@@ -10982,8 +10982,8 @@ class ShellTests(unittest.TestCase):
             (opens, "None => self.fold_inherited_blocks().await?,", ("None => {}", "None => { let _ = self.fold_inherited_blocks(); }")),
             (opens, "match self.database.placed_shards() {", ("if let Some(shards) = self.database.placed_shards() { self.database.start_shards_with(shards).await?; }\n        match None::<()> {",)),
             (moves, "SystemOrigin::Fold { from: owner, to: home, bounds }", ("SystemOrigin::Fold { from: owner, to: owner, bounds }",)),
-            (moves, "self.database.apply_serial_transaction(&write, TransactionOrder::Local, None, &mut None)",
-             ("self.database.apply_serial_transaction(&write, TransactionOrder::Bound { epoch: 0 }, None, &mut None)",)),
+            (moves, "self.database.apply_serial_transaction(&write, TransactionOrder::Local, None)",
+             ("self.database.apply_serial_transaction(&write, TransactionOrder::Bound { epoch: 0 }, None)",)),
             (names, "absent_owners(&rows, |owner| owner == 0)", ("absent_owners(&rows, |_| true)", "absent_owners(&rows, |owner| owner != 0)")),
             (absent, "if !live(owner) {", ("if live(owner) {", "if false {")),
             (code, 'Code::new("rtdb.writer/inherited-fold-answer", Kind::Fault(FaultKind::Internal));',
@@ -13531,13 +13531,13 @@ class ShellTests(unittest.TestCase):
             ("Some(Submission::Write(work)) => {\n                        let mut group",),
         )
         serial = (
-            "let result = Box::pin(database.apply_serial_transaction(\n"
-            "                        &request, origin.transaction(), origin.basis_generation(), &mut decided,\n"
+            "let resolved = Box::pin(database.apply_serial_transaction(\n"
+            "                        &request, origin.transaction(), origin.basis_generation(),\n"
             "                    )).await;"
         )
         self.check_rejected_replacements(
             shell, "a nonbatchable command waits for the serial method before it replies", serial,
-            ("let result = Err(order_error(\"unordered\"));", serial.replace("origin.transaction()", "TransactionOrder::Local"),
+            ("let resolved = Err(order_error(\"unordered\"));", serial.replace("origin.transaction()", "TransactionOrder::Local"),
              serial.replace("origin.basis_generation()", "None")),
         )
 

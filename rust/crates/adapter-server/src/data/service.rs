@@ -1043,18 +1043,21 @@ impl DataService {
                 let submitted = session.submit(request, wire_bytes, |writer, request, wire_bytes| call.submit(writer, request, wire_bytes, decided));
                 let submitted = run(&admitted, submitted, RefusalEffect::MayHaveApplied);
                 tokio::pin!(submitted);
-                let progress_reply = |position| proto::SubmitReply {
+                let progress_reply = |decided: rtdb_writer::adapter_submit::Decided| proto::SubmitReply {
                     database_id: database_id.clone(), refusal_site: None,
-                    outcome: Some(proto::submit_reply::Outcome::Decided(proto::Decided { position })),
+                    outcome: Some(proto::submit_reply::Outcome::Decided(proto::Decided {
+                        position: decided.position,
+                        generation: Some(rtdb_adapter_api::typed::speculative_generation_to_wire(decided.generation)),
+                    })),
                 };
                 let (progress, result) = tokio::select! {
                     biased;
                     decided = &mut progress => (decided.ok(), None),
                     result = &mut submitted => (progress.try_recv().ok(), Some(result)),
                 };
-                if let Some(position) = progress {
+                if let Some(decided) = progress {
                     service.check(&admitted, &database, RefusalEffect::MayHaveApplied)?;
-                    yield progress_reply(position);
+                    yield progress_reply(decided);
                 }
                 let submitted = match result {
                     Some(result) => result,

@@ -1058,10 +1058,13 @@ enum SubmitSite {
   SUBMIT_SITE_ALTERNATIVE = 3;
 }
 
-// Advisory progress after a write is staged on the speculative head. It promises no durability.
+// Advisory progress after the single-owner seat publishes a speculative head containing this decision.
+// A later speculative read in this generation answers at or above the decided position.
 // A final reply or stream failure can still report withdrawal or an unknown outcome.
 message Decided {
   uint64 position = 1;
+  // Present on every emitted Decided.
+  SpeculativeGeneration generation = 2;
 }
 
 message SubmitReply {

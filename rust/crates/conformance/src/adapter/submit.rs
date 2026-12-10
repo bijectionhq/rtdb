@@ -40,6 +40,7 @@ impl Adapter {
             };
             if reply.database_id.as_ref() != self.target.id { return Err("submit replied for another database".into()); }
             if let Some(Outcome::Decided(progress)) = &reply.outcome {
+                typed::speculative_generation(progress.generation.as_ref().ok_or("Decided lacks its generation")?)?;
                 if progress.position == 0 || decided.replace(progress.position).is_some() {
                     return Err("invalid Decided progress".into());
                 }

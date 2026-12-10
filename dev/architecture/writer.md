@@ -76,8 +76,10 @@ A valid basis read at position `s` precedes its write's decision position, and `
 Write-free validation uses an applied cut and accepts no speculative basis.
 An epoch-bound submit that can erase rechecks the writer scope before dispatch even when it carries a speculative basis.
 
-The single-owner writer publishes the staged head before emitting the optional `SubmitReply.decided` progress frame for a burst write.
-`Decided { position }` gives the ordered position and is advisory.
+The single-owner writer emits the optional `SubmitReply.decided` frame only after publishing a speculative head containing the decision.
+For a serial erase, this publication follows its append and lineage ledger settlement.
+`Decided { generation, position }` is advisory progress.
+A subsequent read proves visibility of the decision when `ReadPage.speculative` carries the same generation and a position at or above the decided position.
 The terminal reply can still report a withdrawal or an unknown outcome and retains its existing durability and receipt semantics.
 A replayed receipt or a write-free validation has no new staged position.
 The snapshot and its generation exist only with the hot writer, and parking releases them.

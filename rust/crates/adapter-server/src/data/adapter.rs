@@ -883,7 +883,7 @@ impl WriteCall {
     /// carries erases by unit, so only a catalog write call submits.
     async fn submit_bound(
         &self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize,
-        decided: tokio::sync::oneshot::Sender<u64>,
+        decided: tokio::sync::oneshot::Sender<rtdb_writer::adapter_submit::Decided>,
     ) -> Outcome<SubmitResult> {
         let basis_generation = request.basis_generation.as_ref().map(typed_wire::speculative_generation).transpose()
             .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
@@ -1054,7 +1054,8 @@ impl WriteCall {
 
     /// One submission of the call's submit session, bound to `writer`.
     pub(crate) async fn submit(
-        &self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize, decided: tokio::sync::oneshot::Sender<u64>,
+        &self, writer: WriterBinding, request: SubmitRequest, wire_bytes: usize,
+        decided: tokio::sync::oneshot::Sender<rtdb_writer::adapter_submit::Decided>,
     ) -> Outcome<SubmitResult> {
         if request.basis_generation.is_some() { self.check_reader_authority().await?; } else { self.bound_scope().await?; }
         self.submit_bound(writer, request, wire_bytes, decided).await

@@ -131,6 +131,19 @@ value StagedRow {
     version: history/Version
 }
 
+value SpeculativeGeneration {
+    incarnation: Bytes
+    generation: Integer
+}
+
+entity SpeculativeReadAfterDecided {
+    -- One successful speculative read requested after receiving Decided for the same database.
+    decided_generation: SpeculativeGeneration
+    decided_position: history/Version
+    answer_generation: SpeculativeGeneration
+    answer_position: history/Version
+}
+
 entity WriterState {
     database: history/DatabaseId
     seat: log/SeatWriter
@@ -205,7 +218,8 @@ rule GroupCommitQueuedWrites {
     -- A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
     -- A write whose order fails at its decision (a typed submit's bound epoch or speculative basis, a grant's scope or expiry) is refused before it is decided and takes no position.
     -- The rest of its group is unaffected.
-    -- A staged typed submit on the single-owner writer may emit Decided at its position after the speculative head is published.
+    -- On the single-owner writer a new typed decision may emit Decided { generation, position } only after publication of a speculative head containing the decision.
+    -- A serial erase publishes that head only after its append and lineage ledger settlement, before any Decided for the erase.
     -- Decided is advisory: a later terminal reply may report a withdrawal or an unknown outcome.
     -- The decided writes append as one batch at consecutive positions; each keeps its own receipt, matched by position and retry key.
     -- Group commit marks the batch as submit work, with one frame per staged submit, so the log counts the submits separately in each acknowledged physical batch even if it has to split the group.
@@ -248,6 +262,8 @@ rule GroupCommitQueuedWrites {
 
 rule SpeculativeBasis {
     -- A speculative read answers only from the single-owner seat's published decision snapshot, at its (generation, position).
+    -- Any speculative read issued after receipt of Decided { generation: G, position: p } that answers in G observes p, with an answer position at or above p.
+    -- If the generation ends, the read may refuse NotSeat or answer from a new generation, which cannot establish visibility of that speculative decision.
     -- It carries no durable cut evidence and cannot wake a parked database.
     -- The generation names a fresh head incarnation and a checked monotone counter within it.
     -- A head rebuild or writer restart allocates a fresh incarnation, so a reset counter cannot make an earlier basis live again.
@@ -326,4 +342,9 @@ invariant RefusalNeverStagesWrites {
 invariant FencedWriterInactive {
     for w in WriterState:
         w.seat.fenced implies not w.active
+}
+
+invariant SpeculativeReadObservesDecided {
+    for r in SpeculativeReadAfterDecided:
+        r.answer_generation == r.decided_generation implies r.answer_position.value >= r.decided_position.value
 }

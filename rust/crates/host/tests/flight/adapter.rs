@@ -1630,16 +1630,31 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let Some(submit_reply::Outcome::Decided(decided)) = replies.message().await.unwrap().unwrap().outcome else {
             panic!("the staged decision is the first frame")
         };
+        let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the seat publishes the decision") };
+        let speculative = page.speculative.unwrap();
+        assert_eq!(speculative.generation, decided.generation);
+        assert_eq!(decided.generation, basis.generation);
+        assert!(speculative.position >= decided.position);
         let Some(submit_reply::Outcome::Applied(applied)) = replies.message().await.unwrap().unwrap().outcome else {
             panic!("the terminal frame reports durability")
         };
         assert!(decided.position > basis.position);
         assert_eq!(decided.position, applied.cut.unwrap().position);
         assert!(replies.message().await.unwrap().is_none());
-        let erased = send(&mut client, erase(2, &[b"erased"])).await;
-        let submit_reply::Outcome::Applied(erased) = erased else { panic!("the erase applied") };
+        let write = proto::SubmitRequest { database: "tenant".into(), ..erase(2, &[b"erased"]) };
+        let request = client.request(futures::stream::iter([write]));
+        let mut replies = client.client.submit(request).await.unwrap().into_inner();
+        let Some(submit_reply::Outcome::Decided(decided)) = replies.message().await.unwrap().unwrap().outcome else {
+            panic!("the serial erase emits progress after publishing its new generation")
+        };
         let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the seat publishes a fresh snapshot") };
-        assert_ne!(page.speculative.unwrap().generation, basis.generation);
+        let speculative = page.speculative.unwrap();
+        assert_eq!(speculative.generation, decided.generation);
+        assert_ne!(speculative.generation, basis.generation);
+        assert!(speculative.position >= decided.position);
+        let Some(submit_reply::Outcome::Applied(erased)) = replies.message().await.unwrap().unwrap().outcome else { panic!("the erase applied") };
+        assert_eq!(decided.position, erased.cut.as_ref().unwrap().position);
+        assert!(replies.message().await.unwrap().is_none());
         let stale = proto::SubmitRequest { basis_generation: basis.generation, ..define_and_put(3, &[]) };
         assert!(matches!(send(&mut client, stale).await, submit_reply::Outcome::Refusal(refused)
             if refused.effect() == proto::refusal::Effect::NotApplied && matches!(refused.reason, Some(Reason::GenerationEnded(_)))));

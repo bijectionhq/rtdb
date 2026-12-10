@@ -48,7 +48,7 @@ use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
 use crate::publication::PublicationAdmission;
-use super::adapter_submit::{SpeculativeSubmit, not_seat};
+use super::adapter_submit::{Decided, SpeculativeSubmit, not_seat};
 
 use super::flush::UploadedCut;
 use super::ingest::BindSourceRequest;
@@ -147,7 +147,7 @@ impl Origin {
         }
     }
 
-    fn take_decided(&mut self) -> Option<oneshot::Sender<u64>> {
+    fn take_decided(&mut self) -> Option<oneshot::Sender<Decided>> {
         match self {
             Self::Typed { speculation, .. } => speculation.decided.take(),
             Self::Local(_) | Self::Admitted { .. } | Self::Scoped(..) | Self::Serving { .. } => None,
@@ -322,7 +322,7 @@ impl WriterCore {
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref()).await;
         pages.finish().await?;
-        self.apply_serial_transaction(&request, order, None, &mut None).await
+        self.apply_serial_transaction(&request, order, None).await.map(|resolved| resolved.receipt)
     }
 
     async fn begin_publication(
@@ -377,17 +377,16 @@ impl WriterCore {
     /// Applies a transaction inside an operation that already owns this database.
     #[cfg(test)]
     pub(crate) async fn apply_transaction(&mut self, request: &GuardedWrite) -> Result<Receipt> {
-        self.apply_serial_transaction(request, TransactionOrder::Local, None, &mut None).await
+        self.apply_serial_transaction(request, TransactionOrder::Local, None).await.map(|resolved| resolved.receipt)
     }
 
     pub(super) async fn apply_serial_transaction(
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
-        decided: &mut Option<oneshot::Sender<u64>>,
-    ) -> Result<Receipt> {
+    ) -> Result<SerialReceipt> {
         let mut attempts = 0usize;
-        let receipt = loop {
-            match Box::pin(self.resolve_serial_transaction(request, order, basis, decided)).await {
-                Ok(receipt) => break receipt,
+        let mut resolved = loop {
+            match Box::pin(self.resolve_serial_transaction(request, order, basis)).await {
+                Ok(resolved) => break resolved,
                 Err(error) => {
                     Box::pin(self.writes().recover_after_failure()).await;
                     if error.is(&Kind::Conflict(ConflictKind::ReadFenceAdvanced)) && attempts < 3 {
@@ -398,11 +397,10 @@ impl WriterCore {
                 }
             }
         };
-        if matches!(order, TransactionOrder::Granted { .. }) {
-            return Ok(receipt);
+        if !matches!(order, TransactionOrder::Granted { .. }) {
+            resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.scope()).await?;
         }
-
-        self.write_view().project_receipt(receipt, order.scope()).await
+        Ok(resolved)
     }
 
     /// A granted transaction's scope: the grant's writer epoch, and, unless the transaction is a granted erasure
@@ -433,8 +431,8 @@ impl WriterCore {
     async fn resolve_serial_transaction(
         &mut self,
         request: &GuardedWrite,
-        order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>, decided: &mut Option<oneshot::Sender<u64>>,
-    ) -> Result<Receipt> {
+        order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
+    ) -> Result<SerialReceipt> {
         self.require_speculative_basis(basis)?;
         if basis.is_some() && request.validates_only() {
             return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
@@ -472,7 +470,7 @@ impl WriterCore {
                 if receipt.erasure.is_some() {
                     self.erasure_work().finish_owed_erasure().await?;
                 }
-                return Ok(receipt);
+                return Ok(SerialReceipt { receipt, new_position: None });
             }
             Planned::Append(write) => write,
         };
@@ -480,9 +478,6 @@ impl WriterCore {
         let original = write.at;
         if request.uses_erasure() {
             self.write_state.writer.as_mut().ok_or_else(no_writer)?.pipeline.next_generation();
-        }
-        if let Some(decided) = decided.take() {
-            drop(decided.send(write.version.0));
         }
         let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;
         let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
@@ -494,8 +489,13 @@ impl WriterCore {
             self.publish_exact_mirror();
             self.erasure().report_due().await;
         }
-        Ok(receipt)
+        Ok(SerialReceipt { new_position: Some(receipt.basis.position()), receipt })
     }
+}
+
+pub(super) struct SerialReceipt {
+    pub(super) receipt: Receipt,
+    new_position: Option<u64>,
 }
 
 struct Work {
@@ -616,6 +616,17 @@ impl Observations {
             }))
         })();
         self.snapshot.send_replace(snapshot);
+    }
+
+    fn notify_decided(&self, origin: &mut Origin, position: u64) {
+        let Some(reply) = origin.take_decided() else { return };
+        let published = self.snapshot.borrow();
+        if let Some(snapshot) = published.as_ref()
+            && snapshot.decision.is_live()
+            && snapshot.decision.mark.position >= position
+        {
+            drop(reply.send(Decided { generation: snapshot.decision.mark.generation, position }));
+        }
     }
 }
 
@@ -1549,11 +1560,16 @@ impl Writer {
                 }
                 Submission::Write(work) => {
                     let Work { request, mut origin, .. } = work;
-                    let mut decided = origin.take_decided();
-                    let result = Box::pin(database.apply_serial_transaction(
-                        &request, origin.transaction(), origin.basis_generation(), &mut decided,
+                    let resolved = Box::pin(database.apply_serial_transaction(
+                        &request, origin.transaction(), origin.basis_generation(),
                     )).await;
                     status.publish(&database);
+                    let result = resolved.map(|resolved| {
+                        if let Some(position) = resolved.new_position {
+                            status.notify_decided(&mut origin, position);
+                        }
+                        resolved.receipt
+                    });
                     Box::pin(origin.reply(&database, result)).await;
                     if upload.is_none() {
                         upload = start_cut(&mut database).await;
@@ -2109,9 +2125,7 @@ fn fill(
 fn publish_decided(database: &WriterCore, status: &Observations, staged: &mut VecDeque<Staged>) {
     status.publish_snapshot(database);
     for Staged { work, write } in staged {
-        if let Some(decided) = work.origin.take_decided() {
-            drop(decided.send(write.version.0));
-        }
+        status.notify_decided(&mut work.origin, write.version.0);
     }
 }
 
@@ -2653,7 +2667,7 @@ impl Writes<'_> {
 
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
     pub(super) async fn transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
-        self.database.apply_serial_transaction(request, TransactionOrder::Local, None, &mut None).await
+        self.database.apply_serial_transaction(request, TransactionOrder::Local, None).await.map(|resolved| resolved.receipt)
     }
 
     pub(super) async fn apply_source(&mut self, step: &SourceStep) -> Result<Receipt> {

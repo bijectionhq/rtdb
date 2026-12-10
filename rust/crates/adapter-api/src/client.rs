@@ -160,6 +160,7 @@ where
     }
 
     /// One submit session in request order. Each request may first emit advisory `Decided` progress.
+    /// A subsequent speculative read in that generation observes the decision at its position or later.
     /// A terminal `Applied`, `Validated` or `Refusal` completes the request, and a session-ending refusal closes the stream.
     pub async fn submit(
         &mut self,

@@ -17,11 +17,18 @@ use rtdb_value::{
     error::{ADAPTER_FENCED, Anomaly, ConflictKind, Kind, Result, RouteRefusal},
 };
 
-/// The optional speculative basis and advisory position reply of one typed submit.
+/// The published speculative generation and position of a new typed decision.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Decided {
+    pub generation: SpeculativeGeneration,
+    pub position: u64,
+}
+
+/// The optional speculative basis and progress reply of one typed submit.
 #[derive(Default)]
 pub struct SpeculativeSubmit {
     pub basis_generation: Option<SpeculativeGeneration>,
-    pub decided: Option<tokio::sync::oneshot::Sender<u64>>,
+    pub decided: Option<tokio::sync::oneshot::Sender<Decided>>,
 }
 
 pub fn not_seat() -> Anomaly {
@@ -111,7 +118,8 @@ impl Writes<'_> {
     /// Resolves one submission by `principal` under the writer epoch its exchange bound, alone in the serial order.
     /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's writer epoch.
     pub async fn adapter_submit(&mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit) -> Result<Receipt> {
-        self.database.apply_serial_transaction(&GuardedWrite::adapter(principal, submit), TransactionOrder::Bound { epoch }, None, &mut None).await
+        self.database.apply_serial_transaction(&GuardedWrite::adapter(principal, submit), TransactionOrder::Bound { epoch }, None)
+            .await.map(|resolved| resolved.receipt)
     }
 }
 

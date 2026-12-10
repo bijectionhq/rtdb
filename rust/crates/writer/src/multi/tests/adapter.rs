@@ -1080,7 +1080,9 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
     );
     assert!(refusal.unwrap_err().is(&Kind::Conflict(ConflictKind::GenerationEnded)));
     assert!(rejected.await.is_err());
-    assert_eq!(accepted.await.unwrap(), before + 1);
+    let decided = accepted.await.unwrap();
+    assert_eq!(decided.position, before + 1);
+    assert_eq!(decided.generation, generation);
     assert_eq!(receipt.unwrap().0.basis.position(), before + 1);
 }
 
