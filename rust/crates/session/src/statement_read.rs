@@ -77,6 +77,20 @@ impl Session {
         self.prepare_context_with_timezone(timezone, cancellation).await.map(StatementRead::new)
     }
 
+    /// Prepares against the default database held by the statement when it was created.
+    pub async fn prepare_statement_read_for(
+        &mut self, database: &str, cancellation: &CancellationToken,
+    ) -> Result<StatementRead> {
+        self.prepare_context_in(Some(database), None, cancellation).await.map(StatementRead::new)
+    }
+
+    /// Opens a checked read against the statement's default database and the session's read basis.
+    pub async fn open_statement_read_for(
+        &mut self, database: &str, cancellation: &CancellationToken,
+    ) -> Result<StatementRead> {
+        self.query_context_for(database, cancellation).await.map(StatementRead::new)
+    }
+
     pub async fn open_statement_read(
         &mut self, cancellation: &CancellationToken, checked: bool,
     ) -> Result<StatementRead> {
@@ -307,7 +321,8 @@ impl StatementRead {
         .map(ResultCursor)
     }
 
-    pub async fn execute_copy(
+    /// Opens a columnar cursor for a protocol that delivers Arrow directly.
+    pub async fn execute_columns(
         self,
         query: &PreparedSql,
         arguments: Option<&BoundSqlArguments>,
@@ -748,6 +763,10 @@ impl ResultCursor {
 
     pub async fn next_batch(&mut self) -> Result<Option<FundedBatch>> {
         self.0.next_batch().await
+    }
+
+    pub fn cancel(&mut self) {
+        self.0.cancel();
     }
 
     pub async fn encode_next_batch<T>(&mut self, encode: impl FnOnce(&FundedBatch) -> T) -> Result<Option<T>> {

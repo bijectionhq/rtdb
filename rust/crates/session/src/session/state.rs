@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -587,20 +588,21 @@ impl SessionState {
     pub async fn execute_bound_dml(
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>, reuse_plan: bool,
     ) -> Result<Option<TransactionResult>> {
-        self.execute_sql_dml(statement, arguments.map(crate::BoundSqlArguments::into_arguments), reuse_plan).await
+        self.schedule_sql_dml(statement, arguments.map(crate::BoundSqlArguments::into_arguments), reuse_plan)?.await
     }
 
-    pub async fn execute_uploaded_dml(
-        &mut self, statement: &crate::PreparedSql, arguments: Option<crate::UploadedSqlArguments>, reuse_plan: bool,
-    ) -> Result<Option<TransactionResult>> {
-        self.execute_sql_dml(statement, arguments.map(crate::UploadedSqlArguments::into_arguments), reuse_plan).await
+    /// Validates the statement kind before handing the execution future to the caller's cancellation scope.
+    pub fn schedule_uploaded_dml<'state>(
+        &'state mut self, statement: &crate::PreparedSql, arguments: Option<crate::UploadedSqlArguments>, reuse_plan: bool,
+    ) -> Result<impl Future<Output = Result<Option<TransactionResult>>> + use<'state>> {
+        self.schedule_sql_dml(statement, arguments.map(crate::UploadedSqlArguments::into_arguments), reuse_plan)
     }
 
-    async fn execute_sql_dml(
-        &mut self, statement: &crate::PreparedSql, arguments: Option<SqlArguments>, _reuse_plan: bool,
-    ) -> Result<Option<TransactionResult>> {
+    fn schedule_sql_dml<'state>(
+        &'state mut self, statement: &crate::PreparedSql, arguments: Option<SqlArguments>, _reuse_plan: bool,
+    ) -> Result<impl Future<Output = Result<Option<TransactionResult>>> + use<'state>> {
         let operation = statement.dml_operation(arguments)?;
-        self.execute_scheduled_operation(operation).await
+        Ok(self.execute_scheduled_operation(operation))
     }
 
     pub async fn put_documents(&mut self, write: crate::PutDocuments) -> Result<Option<TransactionResult>> {

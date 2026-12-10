@@ -358,10 +358,9 @@ impl CopyInput {
                     count = count.checked_add(batch.num_rows() as u64).ok_or_else(|| protocol("COPY row count overflow"))?;
                     // An explicit transaction can hold this batch after COPY releases its decoder reservation.
                     let batch = FundedBatch::admit_raw(batch, host.memory())?;
-                    if let Some(documents) = IngestDocuments::from_arrow(&batch, host.memory())? {
-                        let operation = PutDocuments::arrow(table.clone(), documents);
-                        Self::submit(|| Ok(operation), session, host, cancellation).await?;
-                    }
+                    let documents = IngestDocuments::from_arrow(&batch, host.memory())?;
+                    let operation = PutDocuments::arrow(table.clone(), documents);
+                    Self::submit(|| Ok(operation), session, host, cancellation).await?;
                 }
                 Ok(count)
             }

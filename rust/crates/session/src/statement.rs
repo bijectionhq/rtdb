@@ -621,11 +621,6 @@ impl PreparedSql {
         Ok(TxOp::sql(self.data.source.clone(), arguments))
     }
 
-    /// Schedules a write operation for this prepared DML statement.
-    pub fn schedule_dml(&self, arguments: Option<SqlArguments>) -> Result<TxOp> {
-        self.dml_operation(arguments)
-    }
-
     pub(crate) fn bind(&self, context: &Arc<QueryContext>, argument_types: &[LogicalType], execution: bool) -> Result<PreparedQuery> {
         context.check_cancelled()?;
         if self.is_dml() { return Err(kind_error()); }

@@ -9,15 +9,15 @@ use arrow_data::ArrayData;
 use arrow_schema::{DataType, FieldRef, Fields, Schema, UnionFields, ffi::{FFI_ArrowSchema, Flags}};
 use {rtdb_value::decimal_arrow::DecimalParameters, rtdb_columnar::{DeclaredBatch, FundedBatch, FundedColumn, to_field}};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_tx::{ArrowArgumentTypes, SqlArguments};
+use rtdb_session::{ReadableSqlArgumentSchema, Schema as SqlSchema, UploadedSqlArguments};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
-pub(crate) fn logical_schema(schema: &rtdb_plan::Schema) -> Result<Schema> {
+pub(crate) fn logical_schema(schema: &SqlSchema) -> Result<Schema> {
     Ok(Schema::new(schema.fields().iter().map(|field| to_field(&field.name, &field.data_type)).collect::<Result<Vec<_>>>()?))
 }
 pub(crate) struct OwnedSchema { pub schema: Schema, _reservation: Arc<MemoryReservation> }
 impl OwnedSchema {
-    pub(crate) fn logical(schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub(crate) fn logical(schema: &SqlSchema, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let bound = schema.fields().iter().try_fold(4096, |bytes, field| super::add(bytes, super::add(super::mul(field.name.len(), 4)?, super::mul(field.data_type.retained_bytes()?, 16)?)?))?;
         let reservation = memory.reserve(bound)?;
         Ok(Self { schema: logical_schema(schema)?, _reservation: reservation })
@@ -386,8 +386,7 @@ unsafe fn foreign_schema_needs_carrier(schema: &FFI_ArrowSchema, dictionary_orde
 }
 
 pub(crate) struct BoundArguments {
-    pub arguments: SqlArguments,
-    pub names: Vec<String>,
+    pub arguments: UploadedSqlArguments,
     pub _reservation: Arc<MemoryReservation>,
 }
 
@@ -429,8 +428,7 @@ unsafe fn import_arguments_with_lifetime(
     imported.validate_full().map_err(arrow_error)?;
     let array = StructArray::from(imported);
     if array.null_count() > 0 { return Err(super::invalid("The bound record batch may not contain null rows")); }
-    let types = ArrowArgumentTypes::for_readable_columns(Arc::clone(&native_schema), array.columns(), memory)?;
-    let names = native_schema.fields().iter().map(|field| field.name().clone()).collect();
+    let arguments = ReadableSqlArgumentSchema::admit(Arc::clone(&native_schema), array.columns(), memory)?;
     let options = RecordBatchOptions::new().with_row_count(Some(array.len()));
     let batch = if retain {
         let declared_bytes = declared_foreign_buffer_bytes(array.columns())?;
@@ -450,8 +448,7 @@ unsafe fn import_arguments_with_lifetime(
         FundedBatch::from_columns(native_schema, columns, array.len())?
     };
     drop(array);
-    let arguments = SqlArguments::from_admitted_arrow_with_canonical_source(batch, types)?;
-    Ok(BoundArguments { arguments, names, _reservation: schema_charge })
+    Ok(BoundArguments { arguments: arguments.bind(batch)?, _reservation: schema_charge })
 }
 
 fn normalize_foreign_rows(data: ArrayData) -> Result<ArrayData> {
@@ -771,7 +768,7 @@ fn c_data_import_funds_copied_and_retained_buffers_and_releases_on_drop() {
         } else {
             unsafe { import_arguments(&mut c_array, &mut c_schema, &import_memory) }.unwrap()
         };
-        assert_eq!(bound.names, vec!["n", "s"]);
+        assert_eq!(bound.arguments.single_page().unwrap().as_record_batch().schema_ref(), &schema);
         assert!(import_memory.used_bytes() > 0);
         if !retain {
             assert_eq!(export_memory.used_bytes(), 0);

@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
+use arrow_array::ArrayRef;
+use arrow_schema::SchemaRef;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::documents::ArrowDocuments;
-use rtdb_tx::values::{SqlArguments, TxOp};
+use rtdb_tx::values::{ArrowArgumentTypes, SqlArguments, TxOp};
 use rtdb_value::{logical::LogicalType, error::Result, ordered::StructFields, id::TableRef, value::Value};
 
 /// The admitted Arrow arguments of a prepared SQL statement.
@@ -32,7 +34,21 @@ impl BoundSqlArguments {
     }
 }
 
+/// A readable Arrow schema admitted against the original columns before a protocol takes ownership of the page.
+pub struct ReadableSqlArgumentSchema(ArrowArgumentTypes);
+
+impl ReadableSqlArgumentSchema {
+    pub fn admit(schema: SchemaRef, columns: &[ArrayRef], memory: &Arc<MemoryBudget>) -> Result<Self> {
+        ArrowArgumentTypes::for_readable_columns(schema, columns, memory).map(Self)
+    }
+
+    pub fn bind(self, batch: FundedBatch) -> Result<UploadedSqlArguments> {
+        SqlArguments::from_admitted_arrow_with_canonical_source(batch, self.0).map(UploadedSqlArguments)
+    }
+}
+
 /// Positional arguments admitted from a protocol upload, retaining every Arrow page through submission.
+#[derive(Clone, Debug)]
 pub struct UploadedSqlArguments(SqlArguments);
 
 impl UploadedSqlArguments {
@@ -42,6 +58,19 @@ impl UploadedSqlArguments {
 
     pub fn types(&self) -> &[LogicalType] {
         self.0.types()
+    }
+
+    pub fn row_count(&self) -> usize {
+        self.0.row_count()
+    }
+
+    pub fn single_page(&self) -> Option<&FundedBatch> {
+        self.0.single_arrow_page()
+    }
+
+    pub fn single_row(&self) -> Option<BoundSqlArguments> {
+        let page = self.single_page()?;
+        (page.as_record_batch().num_rows() == 1).then(|| BoundSqlArguments(self.0.clone()))
     }
 
     pub fn append(&mut self, next: Self) -> Result<()> {
@@ -61,13 +90,13 @@ impl UploadedSqlArguments {
 pub struct IngestDocuments(ArrowDocuments);
 
 impl IngestDocuments {
-    pub fn from_arrow(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        ArrowDocuments::from_ingest_batch(batch, memory).map(|documents| documents.map(Self))
+    pub fn from_arrow(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        ArrowDocuments::from_ingest_batch(batch, memory).map(Self)
     }
 
-    pub fn from_flight(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    pub fn from_flight(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
         match ArrowDocuments::from_batch(batch, memory)? {
-            Some(documents) => Ok(Some(Self(documents))),
+            Some(documents) => Ok(Self(documents)),
             None => Self::from_arrow(batch, memory),
         }
     }

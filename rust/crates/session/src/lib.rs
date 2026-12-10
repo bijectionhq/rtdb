@@ -32,7 +32,7 @@ pub use scan_dispatch::ScanDispatch;
 
 
 mod inputs;
-pub use inputs::{BoundSqlArguments, IngestDocuments, PutDocuments, UploadedSqlArguments};
+pub use inputs::{BoundSqlArguments, IngestDocuments, PutDocuments, ReadableSqlArgumentSchema, UploadedSqlArguments};
 
 mod shared_plan_entries;
 mod shared_plans;

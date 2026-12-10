@@ -4,7 +4,9 @@ use std::{borrow::Cow, ops::Deref, sync::Arc};
 use arrow_array::{Array, ArrayRef, RecordBatch, StructArray};
 #[cfg(test)]
 use arrow_array::{ListArray, cast::AsArray};
-use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
+use arrow_schema::{DataType, Field, Fields, SchemaRef};
+#[cfg(test)]
+use arrow_schema::Schema;
 use rtdb_budget::allocation::allocation_overflow as overflow;
 use rtdb_columnar::{FundedBatch, from_field};
 use rtdb_columnar::documents::{ArrowDocuments, Documents, plain_scalar_field};
@@ -41,7 +43,7 @@ fn temporal_ingest_preserves_arrow_layout_and_document_values() {
     }).collect::<Vec<_>>();
     let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
     let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
-    let documents = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap().expect("temporal Arrow admission");
+    let documents = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap();
     let table = TableRef::new("public", "docs");
     let arrow = TxOp::PutArrowDocs { table: table.clone(), documents };
     let rows = TxOp::PutDocs { table, documents: Documents::new(docs, &memory).unwrap(), valid_from: None, valid_to: None };
@@ -72,7 +74,7 @@ fn scalar_ingest_batches_read_back_as_their_rows() {
         Arc::new(StringArray::from(vec!["prefix", "left", "right"])),
     ];
     let batch = FundedBatch::admit_raw(RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap().slice(1, 2), &memory).unwrap();
-    let docs = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap().unwrap();
+    let docs = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap();
     let rows = (0..batch.as_record_batch().num_rows()).map(|row| {
         batch.as_record_batch().schema_ref().fields().iter().zip(batch.as_record_batch().columns()).map(|(field, column)| {
             let value = rtdb_columnar::read_execution_value(field, column.as_ref(), row).unwrap();
@@ -86,7 +88,7 @@ fn scalar_ingest_batches_read_back_as_their_rows() {
     assert_eq!(arrow.to_rows(false, &memory).unwrap().rows(), rows.rows());
 
     let null_first = FundedBatch::admit_raw(batch.as_record_batch().slice(1, 1), &memory).unwrap();
-    let null_first = ArrowDocuments::from_ingest_batch(&null_first, &memory).unwrap().unwrap();
+    let null_first = ArrowDocuments::from_ingest_batch(&null_first, &memory).unwrap();
     assert_eq!(null_first.array().column_by_name("number").unwrap().data_type(), &DataType::Null);
 }
 
@@ -152,7 +154,7 @@ fn nested_ingest_does_not_charge_the_unselected_list_prefix() {
     let schema = Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false), Field::new("items", list.data_type().clone(), false)]));
     let batch = RecordBatch::try_new(schema, vec![Arc::new(Int64Array::from(vec![1])), Arc::new(list)]).unwrap();
     let batch = FundedBatch::admit_raw(batch, &source).unwrap();
-    let output = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap().expect("Expected the selected list");
+    let output = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap();
     assert_eq!(output.array().column(1).as_list::<i32>().values().len(), 1);
 }
 
@@ -182,7 +184,7 @@ fn nested_ingest_compacts_list_offsets_and_reads_back_as_its_rows() {
     let fields = vec![Field::new("_id", DataType::Int64, false), Field::new("record", record.data_type().clone(), true)];
     let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), vec![Arc::new(Int64Array::from(vec![1, 2])), Arc::new(record)]).unwrap();
     let batch = FundedBatch::admit_raw(batch, &memory).unwrap();
-    let docs = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap().expect("Expected compatible nested Arrow documents");
+    let docs = ArrowDocuments::from_ingest_batch(&batch, &memory).unwrap();
     let rows = (0..batch.as_record_batch().num_rows()).map(|row| {
         batch.as_record_batch().schema_ref().fields().iter().zip(batch.as_record_batch().columns()).map(|(field, column)| {
             (field.name().clone(), rtdb_columnar::read_execution_value(field, column.as_ref(), row).unwrap())
@@ -434,21 +436,6 @@ impl SqlArguments {
         let _pages = memory.reserve(self.chunks.len().checked_mul(2 * std::mem::size_of::<&RecordBatch>()).ok_or_else(overflow)?)?;
         let Some(pages) = self.uniform_arrow_pages() else { return Ok(None); };
         ArrowDocuments::from_external_pages(&pages, memory)
-    }
-
-    pub fn ingest_named_documents(&self, names: &[String], memory: &Arc<MemoryBudget>) -> Result<Option<ArrowDocuments>> {
-        if let Some(documents) = self.ingest_documents(memory)? { return Ok(Some(documents)); }
-        if !self.chunks.iter().any(|(_, chunk)| matches!(chunk.as_ref(), ArgumentChunk::Arrow { .. })) { return Ok(None); }
-        let batch = self.source_columnar_batch(memory)?;
-        let batch = batch.as_record_batch();
-        if names.len() != batch.num_columns() {
-            return Err(Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Ingest column names disagree with their Arrow pages"));
-        }
-        let fields = batch.schema_ref().fields().iter().zip(names).map(|(field, name)| field.as_ref().clone().with_name(name)).collect::<Vec<_>>();
-        let options = arrow_array::RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
-        let record = RecordBatch::try_new_with_options(Arc::new(Schema::new(fields)), batch.columns().to_vec(), &options)
-            .map_err(|error| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, error.to_string()))?;
-        ArrowDocuments::from_external_pages(&[&record], memory)
     }
 
     pub fn rows(&self) -> impl Iterator<Item = Result<ArgumentRow<'_>>> {

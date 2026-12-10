@@ -808,7 +808,7 @@ impl ProtocolSession {
                 let expected_types = portal.columns.as_ref().map(|columns| columns.iter().map(|column| column.ty).collect::<Vec<_>>());
                 token.run_until_cancelled(Box::pin(async {
                     let cursor = match opened {
-                        Opened::CopyOut => context.execute_copy(query, arguments).await?,
+                        Opened::CopyOut => context.execute_columns(query, arguments).await?,
                         Opened::Rows => context.execute_rows(query, arguments).await?,
                     };
                     if let Some(expected) = expected_types.as_deref() {

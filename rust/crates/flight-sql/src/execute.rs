@@ -329,7 +329,8 @@ async fn execute_control_update(native: &mut Session, control: SessionControl<'_
 
 async fn execute_prepared_update(native: &mut Session, prepared: &PreparedSql, arguments: Option<UploadedSqlArguments>, reuse_plan: bool) -> Result<(), Status> {
     if !prepared.is_dml() { return Err(not_an_update()); }
-    if let Some(result) = Box::pin(native.state_mut().execute_uploaded_dml(prepared, arguments, reuse_plan)).await.map_err(status)? {
+    let write = native.state_mut().schedule_uploaded_dml(prepared, arguments, reuse_plan).map_err(status)?;
+    if let Some(result) = Box::pin(write).await.map_err(status)? {
         if let Some(error) = result.error() { return Err(status(error.clone())); }
     }
     Ok(())

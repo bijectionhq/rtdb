@@ -217,20 +217,24 @@ impl ArrowDocuments {
     }
 
     /// Validates an upload and prepares its Arrow document columns for source storage.
-    pub fn from_ingest_batch(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        Self::from_external_pages(&[batch.as_record_batch()], memory)
+    pub fn from_ingest_batch(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Self::admit_external_pages(&[batch.as_record_batch()], memory)
     }
 
     pub fn from_external_pages(pages: &[&RecordBatch], memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         if pages.is_empty() { return Ok(None); }
+        Self::admit_external_pages(pages, memory).map(Some)
+    }
+
+    fn admit_external_pages(pages: &[&RecordBatch], memory: &Arc<MemoryBudget>) -> Result<Self> {
         let Some(page) = pages.iter().copied().find(|page| page.num_rows() != 0) else {
             let fields = Fields::from(Vec::<Arc<arrow_schema::Field>>::new());
             let layout = DecodedDocumentLayout::new(&fields, memory)?;
             let array = StructArray::new_empty_fields(0, None);
-            return Ok(Some(Self { array, layout, source_bytes: None, input: DocumentInput::Arrow }));
+            return Ok(Self { array, layout, source_bytes: None, input: DocumentInput::Arrow });
         };
         if let Some(documents) = Self::from_canonical_ingest_pages(pages, IngestMode::External, memory)? {
-            return Ok(Some(documents));
+            return Ok(documents);
         }
 
         let original = page.schema_ref();
@@ -251,7 +255,6 @@ impl ArrowDocuments {
             .map_err(|error| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, error.to_string()))?;
         Self::prepare_columns(&batch, &schema, memory)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Arrow upload cannot be aligned to a document layout"))
-            .map(Some)
     }
 
     pub fn from_canonical_ingest(batch: &RecordBatch, mode: IngestMode, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {

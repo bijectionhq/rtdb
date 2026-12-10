@@ -7,6 +7,9 @@
 
 use "./history.allium" as history
 
+-- A C ABI SQL statement prepares and reads against its creation-time default database through the session.
+-- A bound C ABI query takes one argument row and returns a columnar cursor.
+
 enum Readiness {
     regressed
     writable

@@ -10,6 +10,9 @@ Every entry in `RtdbAbi` is mandatory; any incompatible signature change publish
 == Codecs and configuration
 
 Arrow C Data is the sole value codec for statement parameter binding, bulk ingestion, and result cursors.
+Statement classification, preparation, result delivery, and writes use the SQL session ports shared with pgwire.
+Queries and `SET` accept one bound row per execution, while a data modification can consume a batch of argument rows.
+Transaction control through SQL is refused in favor of the ABI's transaction functions.
 Transit encoding and `rtdb-pg-codec` are absent from `rtdb-ffi`.
 Session configuration and transaction characteristics (including read-write `ClientKey`) cross `session_configure` as `rtdb.session.v1.Settings` and `rtdb.session.v1.TxnCharacteristics` protobuf bytes.
 Errors cross `error_bytes` as `rtdb.error.v1.Error` protobuf bytes with typed `Kind` and `Diagnostics`, carrying no SQLSTATE and no Transit payload.

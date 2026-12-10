@@ -14,6 +14,8 @@ The commit's statement deadline is `SessionSettings::statement_timeout`, carried
 SQL and Flight transaction inspection return the session's effective await token after an acknowledged write.
 The node's one `rtdb_session::host::SessionHost` holds the pool's `SessionStateKeyring`: the host stages its key through `rtdb_unit_store::crypt::session_state::SessionStateKeys` (a `pool_keys::PoolKeys` purpose beside the due-signing keys, wrapped under the domain KMS key in both key buckets), so every node of a pool seals and opens portable session state under the same key.
 pgwire, Flight SQL (`ServerDriver::*(…, sessions: SessionHost, …)`, tickets sealed under the host's keyring) and native (`NativeService::new(sessions, …)`) are all built over that one `SessionHost`.
+The C ABI uses the shared session ports for SQL classification, control execution, prepared updates, and document writes.
+It preserves the one-bound-row rule for queries and `SET`, accepts argument batches for DML, and uses the ABI transaction actions for begin, commit and rollback.
 `rtdb-tx` evaluates `HistoryWindow` (`not_before`, `before`) against assigned keeper-witnessed time (refusing `Outside(Early | Late)` terminally and returning retryable `NotYet` when `witnessed_lo < not_before`), checks generic `Guard::{Unchanged, Absent}` against `read`'s `QueryClaim` at the order point, and records keyed retry receipts under `(namespace, retry_key)`.
 Every outcome is a typed per-family refusal or `Anomaly` carrying `rtdb-error-bin` and explicitly stating `NOT_APPLIED` or `MAY_HAVE_APPLIED`.
 The SQL resolver carries each update row's original IID into its mutation batch, then deletes that IID over the put's valid interval when the new locality gives the row a different IID.

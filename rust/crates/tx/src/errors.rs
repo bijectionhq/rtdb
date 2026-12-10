@@ -16,7 +16,6 @@ pub const COPIED_FRAME_AMBIGUOUS: Code =
 pub const COUNT_CONSTRAINT: Code = Code::new("rtdb/count-constraint", Kind::Conflict(ConflictKind::Conflict));
 pub const DEFINITION_AFTER_ROWS: Code =
     Code::new("rtdb/definition-after-rows", Kind::Incorrect(IncorrectKind::Invalid));
-pub const DOCUMENT_SCHEMA: Code = Code::new("rtdb.tx/document-schema", Kind::Incorrect(IncorrectKind::Invalid));
 pub const EMPTY_VALID_TIME: Code = Code::new("rtdb/empty-valid-time", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ENTRY_METADATA: Code = Code::new("rtdb.tx/entry-metadata", Kind::Fault(FaultKind::Internal));
 pub const FEATURE_REQUIRED: Code = Code::new("rtdb/feature-required", Kind::Unsupported(UnsupportedKind::Unsupported));

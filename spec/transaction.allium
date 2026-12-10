@@ -68,6 +68,9 @@ entity Transaction {
 -- Returned rows belong to the same staged resolution as the write and reporting them makes that resolution observed.
 -- An update that changes a column-placed row's key deletes its old IID over the put's valid interval before putting the row at its new IID.
 -- Each row keeps the IID it was read at through staging, including when the update returns a projection.
+-- The C ABI uses the shared session statement and write ports.
+-- It refuses SQL begin, commit and rollback at statement admission and exposes those actions separately on the session.
+-- A bound SET takes one argument row and a prepared data modification can take an argument batch.
 
 ---- Rules
 

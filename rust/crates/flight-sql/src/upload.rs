@@ -117,7 +117,7 @@ impl Service {
                     grant.shrink_to(retained).map_err(status)?;
                     let mut native = connection.borrow().await?;
                     while let Some(batch) = upload.next().await? {
-                        let Some(documents) = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)? else { continue; };
+                        let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
                         let operation = PutDocuments::arrow(table.clone(), documents);
                         if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)?
                             && let Some(error) = result.error()

@@ -131,11 +131,13 @@ pub struct SessionControl<'a>(pub(crate) &'a ControlStatement);
 pub enum ControlKind<'a> {
     Begin,
     SetTransaction,
+    SetSessionCharacteristics,
     Commit,
     Rollback,
     SetTimeZone,
     SetClockTime,
     SetAwaitToken,
+    SetParameter,
     SetRole,
     DiscardAll,
     Show(&'a str),
@@ -152,11 +154,13 @@ impl<'a> SessionControl<'a> {
         match self.0 {
             ControlStatement::Begin(_) => ControlKind::Begin,
             ControlStatement::SetTransaction(_) => ControlKind::SetTransaction,
+            ControlStatement::SetSessionCharacteristics(_) => ControlKind::SetSessionCharacteristics,
             ControlStatement::Commit(_) => ControlKind::Commit,
             ControlStatement::Rollback => ControlKind::Rollback,
             ControlStatement::SetTimeZone(_) => ControlKind::SetTimeZone,
             ControlStatement::SetClockTime(_) => ControlKind::SetClockTime,
             ControlStatement::SetAwaitToken(_) => ControlKind::SetAwaitToken,
+            ControlStatement::SetParameter { .. } => ControlKind::SetParameter,
             ControlStatement::SetRole => ControlKind::SetRole,
             ControlStatement::Discard(DiscardTarget::All) => ControlKind::DiscardAll,
             ControlStatement::Show { name } => ControlKind::Show(name),
@@ -218,25 +222,21 @@ impl Session {
 
     /// Prepares on the current catalogue with the timezone captured by a gateway before a move.
     pub async fn prepare_context_with_timezone(&mut self, timezone: Option<&str>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+        self.prepare_context_in(None, timezone, cancellation).await
+    }
+
+    pub(crate) async fn prepare_context_in(
+        &mut self, database: Option<&str>, timezone: Option<&str>, cancellation: &CancellationToken,
+    ) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             let mut basis = self.state.prepare_basis().await?;
             if let Some(timezone) = timezone { basis.timezone = rtdb_lang::normalize_timezone(timezone)?; }
-            self.service.query_context(self.state.database(), &basis, self.state.application_name(), cancellation).await
-        }).await.ok_or_else(cancelled)?
-    }
-
-    /// Prepares against a statement's captured default database without changing the session's current database.
-    /// `cancellation` must descend from `state().cancellation()`.
-    pub async fn prepare_context_for(&mut self, database: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        cancellation.run_until_cancelled(async {
-            let basis = self.state.prepare_basis().await?;
+            let database = database.unwrap_or_else(|| self.state.database());
             self.service.query_context(database, &basis, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
-    /// Opens a checked read against a statement's captured default database and the session's read basis.
-    /// `cancellation` must descend from `state().cancellation()`.
-    pub async fn query_context_for(&mut self, database: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    pub(crate) async fn query_context_for(&mut self, database: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             let basis = self.state.read_basis().await?;
             self.service.query_context(database, &basis, self.state.application_name(), cancellation).await
