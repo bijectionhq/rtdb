@@ -7,6 +7,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- wr-order R40 reservation lapse (unrun): `cargo test --locked -p rtdb-adapter-server --lib a_lapsed_reservation_is_expired_without_a_mutation_index`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).
 - wr-order R45 ordered pin membership (unrun): `cargo test --locked -p rtdb-history --lib the_pin_membership_total_counts_live_keys_once_at_the_ordered_witness`, `cargo test --locked -p rtdb-fold-persisted --lib pin_`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).
 - SC-SCALE-47 census completion debt. Recorded reads use folded totals and persisted rebuild snapshots for restores and register edits, include native secondary-index bytes, and apply inherited erases and custody revocations through the unified lineage-mask advance path.
   Verify census continuation space and publication costs at production cardinality.

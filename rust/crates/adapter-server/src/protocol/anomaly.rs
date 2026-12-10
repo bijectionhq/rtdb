@@ -430,6 +430,12 @@ mod tests {
     }
 
     #[test]
+    fn a_lapsed_reservation_is_expired_without_a_mutation_index() {
+        let error = rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired);
+        assert_eq!(anomaly_refusal(&error), Some(Reason::Expired(Expired { mutation_index: None })));
+    }
+
+    #[test]
     fn each_decision_leaf_names_its_refusal_whatever_the_code_text() {
         let database = [4; 16];
         let cases = [

@@ -55,6 +55,7 @@ When an ordinary place or family read has no signed footprint or that footprint 
 An indexed place-set observation preserves its signed membership dependency through footprint widening.
 The embedded ordering port derives reservation footprints from the common guards of a conflicting attempt.
 For a sealed guard, it checks the observed cut and reader scope and reuses the authenticated dependency against candidate writes.
+The serving reservation boundary maps a lapsed turn to the existing terminal `Expired` refusal without a mutation index.
 A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
 It compares projected row values and continuation keys, counts or finished groups, independently of physical row origin and transport seals.
 Expiry is one rule, `rtdb_typed::model::Row::live_at` (live strictly before `_expires`), applied by every read at its cut time and by the judge at the batch's commit time: the judge reads the predecessor's stored rows only through its `AtCommit` view, so an expired row, swept or not, is absent to `Absent` guards, add bases, `Condition::Adds` and the batch's overlay, and an `Unchanged` guard conflicts at the head with a matching row live at its basis that has expired since (`TableChanges::expiring`).

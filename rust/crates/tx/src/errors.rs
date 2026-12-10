@@ -72,7 +72,7 @@ pub const REPLAY: Code = Code::new("rtdb.adapter/replay", Kind::Fault(FaultKind:
 /// no effect and is ordered after that turn ends or lapses, at the instant its context names. Retryable.
 pub const RESERVATION_DEFERRED: Code = Code::new("rtdb.tx/reservation-deferred", Kind::Busy(BusyKind::Busy));
 /// A reserved attempt whose turn lapsed before its decision (SHARD-v2 R40, K1 point 5): it ends with no effect.
-pub const RESERVATION_EXPIRED: Code = Code::new("rtdb.tx/reservation-expired", Kind::Conflict(ConflictKind::Conflict));
+pub const RESERVATION_EXPIRED: Code = Code::new("rtdb.tx/reservation-expired", Kind::Conflict(ConflictKind::Expired));
 /// A ticket the ordering owner holds no live turn for, or another principal's (SHARD-v2 R40).
 pub const RESERVATION_INVALID: Code = Code::new("rtdb.tx/reservation-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// A reservation whose footprint is empty or cannot be held (SHARD-v2 R40).

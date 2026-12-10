@@ -16,6 +16,12 @@
         "answer footprints come only from an authenticated observation of the conflicting submission": "(?s)Guard::Answer \\{ sealed \\} => \\{\\s*let answer = self\\.open_recorded_answer\\(sealed\\)\\.map_err\\(invalid\\)\\?;.*?witness\\.check_context\\(self\\.id, self\\.state\\.incarnation, scope\\)\\.map_err\\(invalid\\)\\?;.*?self\\.retained\\(witness\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\.map_err\\(invalid\\)\\?;.*?dependency: witness\\.footprint\\(\\)\\.clone\\(\\).*?Err\\(refusal @ Refusal::AssertFailed.*?footprint: self\\.reservation_footprint\\(request, visibility\\.read_scope\\(\\)\\),",
         "a recorded retry precedes reservation admission": "(?s)if self\\.receipts\\.contains_key\\(&\\(principal, request\\.retry_key\\.clone\\(\\)\\)\\) \\{\\s*return match self\\.submit\\(request, principal, visibility, time\\).*?let turn = match self\\.reservations\\.admit"
       }
+    },
+    {
+      "paths": ["rust/crates/tx/src/errors.rs"],
+      "require": {
+        "the serving order boundary preserves the lapsed turn's expiry kind": "RESERVATION_EXPIRED: Code = Code::new\\(\"rtdb.tx/reservation-expired\", Kind::Conflict\\(ConflictKind::Expired\\)\\);"
+      }
     }
   ]
 }
