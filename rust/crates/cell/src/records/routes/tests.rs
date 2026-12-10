@@ -80,20 +80,84 @@ fn retry() -> ReceiptKey {
 async fn accepted_without_settlement(
     records: &ControlRecords, cell: &Cell, name: &str, pool: &Pool, write: RouteWrite,
 ) -> (RouteIntent, RouteEntry) {
+    let observed = records.settled_route_tip(cell, pool).await.unwrap();
+    let (intent, entry) = pending_route_entry(records, cell, name, pool, write, next_position(observed.as_ref()).unwrap()).await;
+    let bounds = RouteJournalBounds { floor: RoutePosition(1), page: RouteJournalPage::new(entry.clone(), Vec::new()) };
+    let tag = observed.as_ref().map(|bounds| &bounds.tag);
+    records.route_journal_bounds().cas(&records.route_bounds_key(cell, pool).unwrap(), tag, &bounds)
+        .await.unwrap().applied().unwrap();
+    (intent, entry)
+}
+
+async fn pending_route_entry(
+    records: &ControlRecords, cell: &Cell, name: &str, pool: &Pool, write: RouteWrite, position: RoutePosition,
+) -> (RouteIntent, RouteEntry) {
     let key = records.route_key_str(cell, name).unwrap();
     let slot = records.routes().read(&key).await.unwrap();
-    let observed = records.settled_route_tip(cell, pool).await.unwrap();
     let state = slot.as_ref().map_or(RouteState::Vacant, |slot| slot.value.state.clone());
     let intent = RouteIntent { nonce: Uuid::new_v4(), pool: pool.clone(), write };
     let pending = RouteSlot { state: state.clone(), intent: Some(intent.clone()) };
     let tag = slot.as_ref().map(|slot| &slot.tag);
     records.routes().cas(&key, tag, &pending).await.unwrap().applied().unwrap();
-    let entry = intent.entry(name, &state, next_position(observed.as_ref()).unwrap()).unwrap();
-    let bounds = RouteJournalBounds { floor: RoutePosition(1), entry: entry.clone() };
-    let tag = observed.as_ref().map(|bounds| &bounds.tag);
-    records.route_journal_bounds().cas(&records.route_bounds_key(cell, pool).unwrap(), tag, &bounds)
-        .await.unwrap().applied().unwrap();
+    let entry = intent.entry(name, &state, position).unwrap();
     (intent, entry)
+}
+
+#[tokio::test]
+async fn a_crashed_page_commit_resumes_at_any_entry_and_settles_before_the_next_page() {
+    let (records, cell) = records();
+    let pool = Pool::new("p1");
+    let mut entries = Vec::new();
+    for (i, name) in ["a", "b", "c"].into_iter().enumerate() {
+        let n = 1 + i as u64;
+        let write = RouteWrite::Claim { database: db(n.into()), incarnation: Uuid::new_v4() };
+        let (_, entry) = pending_route_entry(&records, &cell, name, &pool, write, RoutePosition(n)).await;
+        entries.push(entry);
+    }
+    let bounds = RouteJournalBounds {
+        floor: RoutePosition(1),
+        page: RouteJournalPage::new(entries[0].clone(), entries[1..].to_vec()),
+    };
+    let key = records.route_bounds_key(&cell, &pool).unwrap();
+    records.route_journal_bounds().cas(&key, None, &bounds).await.unwrap().applied().unwrap();
+    records.settle_route_entry(&cell, &entries[0]).await.unwrap();
+
+    let restarted = ControlRecords::on(records.store().clone());
+    assert_eq!(restarted.route_snapshot(&cell, &pool, None, 16).await.unwrap().position, RoutePosition::ORIGIN);
+    assert_eq!(page(&restarted, &cell, &pool, RoutePosition(1), 1).await, entries[1..2]);
+    assert_eq!(page(&restarted, &cell, &pool, RoutePosition(2), 4).await, entries[2..]);
+
+    let observed = restarted.settled_route_tip(&cell, &pool).await.unwrap();
+    let (_, fourth) = pending_route_entry(&restarted, &cell, "d", &pool,
+        RouteWrite::Claim { database: db(4), incarnation: Uuid::new_v4() }, RoutePosition(4)).await;
+    let (_, fifth) = pending_route_entry(&restarted, &cell, "e", &pool,
+        RouteWrite::Claim { database: db(5), incarnation: Uuid::new_v4() }, RoutePosition(5)).await;
+    let next = RouteJournalPage::new(fourth, vec![fifth]);
+    assert!(restarted.append_route_page(&cell, &pool, observed.as_ref(), next).await.unwrap());
+    let snapshot = restarted.route_snapshot(&cell, &pool, None, 16).await.unwrap();
+    assert_eq!(snapshot.position, RoutePosition(5));
+    assert_eq!(snapshot.routes.len(), 5);
+    let replayed = page(&restarted, &cell, &pool, RoutePosition(1), 16).await;
+    assert_eq!(replayed[..2], entries[1..]);
+    assert_eq!(replayed[2..].iter().map(|entry| entry.position).collect::<Vec<_>>(), [RoutePosition(4), RoutePosition(5)]);
+    let prefix = restarted.route_journal_prefix(&cell, &pool).unwrap();
+    let keys = restarted.store.list(prefix.as_str(), None, 16).await.unwrap();
+    assert_eq!(keys.iter().map(|key| ControlRecords::route_page_tip(key).unwrap()).collect::<Vec<_>>(),
+        [RoutePosition(3), RoutePosition(5)]);
+    restarted.trim_route_journal(&cell, &pool, RoutePosition(2)).await.unwrap();
+    assert!(restarted.route_journal().read(&restarted.route_page_key(&cell, &pool, RoutePosition(3)).unwrap()).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn a_page_with_a_position_gap_cannot_advance_bounds() {
+    let (records, cell) = records();
+    let pool = Pool::new("p1");
+    let closed = |n| RouteEntry {
+        position: RoutePosition(n), event: RouteEvent::PoolClosed { pool: pool.clone() }, projection: None,
+    };
+    let invalid = RouteJournalPage::new(closed(1), vec![closed(3)]);
+    assert!(records.append_route_page(&cell, &pool, None, invalid).await.is_err());
+    assert!(records.route_bounds(&cell, &pool).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -193,7 +257,7 @@ async fn a_cursor_below_the_retained_floor_is_refused_with_the_floor() {
     let raised = RouteJournalBounds { floor: RoutePosition(3), ..bounds.value };
     records.route_journal_bounds().cas(&key, Some(&bounds.tag), &raised).await.unwrap().applied().unwrap();
     for trimmed in [RoutePosition(1), RoutePosition(2)] {
-        records.store().delete(records.route_entry_key(&cell, &pool, trimmed).unwrap().as_str()).await.unwrap();
+        records.store().delete(records.route_page_key(&cell, &pool, trimmed).unwrap().as_str()).await.unwrap();
     }
 
     for cursor in [RoutePosition::ORIGIN, RoutePosition(1)] {
@@ -210,7 +274,7 @@ async fn an_append_raises_the_floor_only_past_the_retained_window() {
     records.bind_name(&cell, &pool, "orders", db(1), RouteClaim::Claim).await.unwrap();
     let bounds = records.route_bounds(&cell, &pool).await.unwrap().unwrap();
     assert_eq!(bounds.floor, RoutePosition(1));
-    assert_eq!(bounds.entry.position, RoutePosition(1));
+    assert_eq!(bounds.page.tip(), RoutePosition(1));
 }
 
 #[tokio::test]
@@ -262,7 +326,7 @@ async fn a_snapshot_starts_at_a_settled_position_while_a_control_cas_is_pending(
 
     let pending = page(&records, &cell, &pool, snapshot.position, 16).await;
     assert_eq!(changes(&pending), [(db(1), RouteChange::Claimed { pool: pool.clone() }, RouteGeneration::FIRST)]);
-    assert_eq!(records.settled_route_tip(&cell, &pool).await.unwrap().unwrap().value.entry.position, RoutePosition(1));
+    assert_eq!(records.settled_route_tip(&cell, &pool).await.unwrap().unwrap().value.page.tip(), RoutePosition(1));
     assert_eq!(page(&records, &cell, &pool, snapshot.position, 16).await, pending);
 }
 
@@ -330,7 +394,7 @@ async fn pool_retirement_loses_the_cas_to_a_concurrent_destination_admission() {
 
     let retry = retry();
     records.reserve_route_move(&cell, "orders", &from, &to, db(1), &retry).await.unwrap();
-    assert!(!records.append_route_entry(&cell, &to, observed.as_ref(), &close).await.unwrap());
+    assert!(!records.append_route_page(&cell, &to, observed.as_ref(), RouteJournalPage::new(close, Vec::new())).await.unwrap());
     assert_eq!(records.retire_route_pool(&cell, &to).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
 }
 
@@ -373,7 +437,7 @@ async fn another_pools_claims_and_disposals_do_not_compete_with_retirement() {
     records.claim_route(&cell, "billing", &active, db(2), true).await.unwrap();
     let route = records.read_route(&cell, "billing").await.unwrap().unwrap().value;
     records.forget_route(&cell, &active, "billing", route.stamp()).await.unwrap();
-    assert!(records.append_route_entry(&cell, &empty, observed.as_ref(), &close).await.unwrap());
+    assert!(records.append_route_page(&cell, &empty, observed.as_ref(), RouteJournalPage::new(close, Vec::new())).await.unwrap());
     assert_eq!(records.route_tip(&cell, &active).await.unwrap(), RoutePosition(2));
     assert_eq!(records.route_tip(&cell, &empty).await.unwrap(), RoutePosition(1));
 }

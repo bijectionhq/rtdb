@@ -114,11 +114,15 @@ The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `E
 
 ### The route journal and feed
 
-Each pool has its own permanent CAS at `route-journal-bounds/<cell>/<pool>/bounds` and immutable entries at `route-journal/<cell>/<pool>/<position>`.
+Each pool has its own permanent CAS at `route-journal-bounds/<cell>/<pool>/bounds` and immutable pages at `route-journal/<cell>/<pool>/<last-position>`.
+A single bounds CAS commits up to 32 entries at consecutive positions and holds their projection data until the page is archived.
 A claim, same-pool rebind, or disposal writes only its own pool's journal.
 A cell-wide name slot carries one durable write intent with a fresh identity, so competing operations on that name cannot commit in different pools.
-Control settles the selected partition's previous entry, rechecks the exact name intent, then compares against the same partition tag when appending.
-An accepted entry settles its name or closure projection before publishing, and a repeated settlement cannot overwrite a later name intent.
+Control settles the selected partition's previous page, rechecks each exact name intent, then compares against the same partition tag when appending.
+Every entry settles its name or closure projection before the page is archived, and a repeated settlement cannot overwrite a later name intent.
+The feed can read the last committed page from the bounds and resume at any entry within a page.
+The snapshot uses the position before that page until it is archived.
+Retention drops a page after its last position falls below the committed floor.
 A pool-local reference index tracks live routes and admitted moves.
 References use admission-specific identities so delayed cleanup cannot remove a later route's reference.
 Pool nodes forward route claims and loss succession to control over the cell peer protocol, which derives the source pool from the live node's certificate.

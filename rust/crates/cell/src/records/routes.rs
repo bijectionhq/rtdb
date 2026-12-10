@@ -16,7 +16,7 @@ mod transition;
 
 /// The newest route changes each pool keeps.
 pub const ROUTE_JOURNAL_RETAINED: u64 = 1 << 20;
-const TRIM_STEP: u64 = 4;
+const ROUTE_PAGE_ENTRIES: usize = 32;
 const APPEND_BUDGET: usize = 64;
 const ROUTE_READS: usize = 32;
 const SCAN_PAGE: usize = 256;
@@ -173,6 +173,28 @@ pub struct RouteEntry {
     projection: Option<RouteProjection>,
 }
 
+/// One bounds CAS accepts this nonempty sequence. Its last position is its archive key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteJournalPage {
+    first: RouteEntry,
+    following: Vec<RouteEntry>,
+}
+
+impl RouteJournalPage {
+    fn new(first: RouteEntry, following: Vec<RouteEntry>) -> Self { Self { first, following } }
+
+    fn tip(&self) -> RoutePosition { self.following.last().unwrap_or(&self.first).position }
+
+    fn entries(&self) -> impl Iterator<Item = &RouteEntry> {
+        std::iter::once(&self.first).chain(&self.following)
+    }
+
+    fn into_entries(self) -> impl Iterator<Item = RouteEntry> {
+        std::iter::once(self.first).chain(self.following)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClosedRoutePool {
@@ -185,7 +207,7 @@ pub struct ClosedRoutePool {
 #[serde(deny_unknown_fields)]
 pub struct RouteJournalBounds {
     pub floor: RoutePosition,
-    pub entry: RouteEntry,
+    pub page: RouteJournalPage,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,7 +244,7 @@ fn unavailable(detail: impl Into<String>) -> Anomaly {
 }
 
 impl ControlRecords {
-    pub fn route_entry_key(&self, cell: &Cell, pool: &Pool, position: RoutePosition) -> Result<RegisterKey> {
+    fn route_page_key(&self, cell: &Cell, pool: &Pool, position: RoutePosition) -> Result<RegisterKey> {
         ControlFamily::RouteJournal.key(cell.as_str(), &[pool.as_str(), &format!("{:020}", position.0)])
     }
 
@@ -234,7 +256,7 @@ impl ControlRecords {
         ControlFamily::RouteJournal.prefix(cell.as_str(), &[pool.as_str()])
     }
 
-    fn route_entry_position(key: &str) -> Result<RoutePosition> {
+    fn route_page_tip(key: &str) -> Result<RoutePosition> {
         key.rsplit('/')
             .next()
             .and_then(|segment| segment.parse::<u64>().ok())
@@ -255,25 +277,27 @@ impl ControlRecords {
 
     #[cfg(test)]
     pub(crate) async fn route_tip(&self, cell: &Cell, pool: &Pool) -> Result<RoutePosition> {
-        Ok(self.route_bounds(cell, pool).await?.map_or(RoutePosition::ORIGIN, |bounds| bounds.entry.position))
+        Ok(self.route_bounds(cell, pool).await?.map_or(RoutePosition::ORIGIN, |bounds| bounds.page.tip()))
     }
 
-    /// The partition's exact CAS observation is returned after helping its last accepted entry settle.
+    /// The partition's exact CAS observation is returned after helping its last accepted page settle.
     async fn settled_route_tip(&self, cell: &Cell, pool: &Pool) -> Result<Option<Tagged<RouteJournalBounds>>> {
         let observed = self.route_journal_bounds().read(&self.route_bounds_key(cell, pool)?).await?;
         if let Some(bounds) = &observed {
-            self.project_route_entry(cell, pool, &bounds.value.entry).await?;
+            self.project_route_page(cell, pool, &bounds.value.page).await?;
         }
         Ok(observed)
     }
 
-    async fn project_route_entry(&self, cell: &Cell, pool: &Pool, entry: &RouteEntry) -> Result<()> {
-        let key = self.route_entry_key(cell, pool, entry.position)?;
+    async fn project_route_page(&self, cell: &Cell, pool: &Pool, page: &RouteJournalPage) -> Result<()> {
+        let key = self.route_page_key(cell, pool, page.tip())?;
         if self.route_journal().read(&key).await?.is_none() {
-            self.settle_route_entry(cell, entry).await?;
+            for entry in page.entries() {
+                self.settle_route_entry(cell, entry).await?;
+            }
             let bounds = self.route_bounds(cell, pool).await?;
-            if bounds.is_some_and(|bounds| bounds.floor <= entry.position) {
-                let _ = self.route_journal().create(&key, entry).await?;
+            if bounds.is_some_and(|bounds| bounds.floor <= page.tip()) {
+                let _ = self.route_journal().create(&key, page).await?;
             }
         }
         Ok(())
@@ -316,16 +340,22 @@ impl ControlRecords {
         Ok(())
     }
 
-    async fn append_route_entry(
-        &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, entry: &RouteEntry,
+    async fn append_route_page(
+        &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, page: RouteJournalPage,
     ) -> Result<bool> {
-        let floor = RoutePosition(entry.position.0.saturating_sub(ROUTE_JOURNAL_RETAINED).saturating_add(1));
-        let next = RouteJournalBounds { floor, entry: entry.clone() };
+        let first = next_position(observed)?.0;
+        if page.following.len() >= ROUTE_PAGE_ENTRIES
+            || page.entries().enumerate().any(|(index, entry)| first.checked_add(index as u64) != Some(entry.position.0))
+        {
+            return Err(unavailable("Route journal page is oversized or has nonconsecutive positions"));
+        }
+        let floor = RoutePosition(page.tip().0.saturating_sub(ROUTE_JOURNAL_RETAINED).saturating_add(1));
+        let next = RouteJournalBounds { floor, page };
         let tag = observed.map(|bounds| &bounds.tag);
         match self.route_journal_bounds().cas(&self.route_bounds_key(cell, pool)?, tag, &next).await? {
             CasOutcome::Conflict => Ok(false),
             CasOutcome::Applied(_) => {
-                self.project_route_entry(cell, pool, entry).await?;
+                self.project_route_page(cell, pool, &next.page).await?;
                 if floor > RoutePosition(1) {
                     self.trim_route_journal(cell, pool, floor).await?;
                 }
@@ -373,8 +403,10 @@ impl ControlRecords {
                 event: RouteEvent::PoolClosed { pool: pool.clone() },
                 projection: None,
             };
-            if self.append_route_entry(cell, pool, observed.as_ref(), &entry).await? {
-                return Ok(entry.position);
+            let position = entry.position;
+            let page = RouteJournalPage::new(entry, Vec::new());
+            if self.append_route_page(cell, pool, observed.as_ref(), page).await? {
+                return Ok(position);
             }
         }
         Err(conflict(pool.as_str()))
@@ -410,8 +442,8 @@ impl ControlRecords {
 
     async fn trim_route_journal(&self, cell: &Cell, pool: &Pool, floor: RoutePosition) -> Result<()> {
         let prefix = self.route_journal_prefix(cell, pool)?;
-        for key in self.store.list(prefix.as_str(), None, TRIM_STEP as usize).await? {
-            if Self::route_entry_position(&key)? >= floor {
+        for key in self.store.list(prefix.as_str(), None, ROUTE_PAGE_ENTRIES).await? {
+            if Self::route_page_tip(&key)? >= floor {
                 break;
             }
             self.store.delete(&key).await?;
@@ -445,7 +477,7 @@ impl ControlRecords {
 }
 
 fn next_position(observed: Option<&Tagged<RouteJournalBounds>>) -> Result<RoutePosition> {
-    let tip = observed.map_or(RoutePosition::ORIGIN, |bounds| bounds.value.entry.position);
+    let tip = observed.map_or(RoutePosition::ORIGIN, |bounds| bounds.value.page.tip());
     let next = tip.next();
     if next == tip {
         return Err(unavailable("Route journal positions exhausted"));

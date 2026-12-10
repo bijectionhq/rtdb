@@ -104,7 +104,7 @@ impl ControlRecords {
         }
         let position = next_position(observed.as_ref())?;
         let entry = intent.entry(name, &slot.value.state, position)?;
-        self.append_route_entry(cell, pool, observed.as_ref(), &entry).await?;
+        self.append_route_page(cell, pool, observed.as_ref(), RouteJournalPage::new(entry, Vec::new())).await?;
         Ok(())
     }
 }

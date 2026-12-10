@@ -6,11 +6,11 @@ impl ControlRecords {
     /// The materialized feed position a read-only pool may use to begin its snapshot.
     async fn snapshot_route_tip(&self, cell: &Cell, pool: &Pool) -> Result<RoutePosition> {
         let Some(bounds) = self.route_bounds(cell, pool).await? else { return Ok(RoutePosition::ORIGIN) };
-        let entry = bounds.entry;
-        if self.route_journal().read(&self.route_entry_key(cell, pool, entry.position)?).await?.is_some() {
-            return Ok(entry.position);
+        let page = bounds.page;
+        if self.route_journal().read(&self.route_page_key(cell, pool, page.tip())?).await?.is_some() {
+            return Ok(page.tip());
         }
-        Ok(RoutePosition(entry.position.0 - 1))
+        Ok(RoutePosition(page.first.position.0 - 1))
     }
 
     /// The journal entries after the exclusive pool cursor, at most `limit`, at consecutive positions.
@@ -20,7 +20,7 @@ impl ControlRecords {
         if after.next() < floor {
             return Ok(RouteChanges::Expired { floor });
         }
-        let tip = bounds.as_ref().map_or(RoutePosition::ORIGIN, |bounds| bounds.entry.position);
+        let tip = bounds.as_ref().map_or(RoutePosition::ORIGIN, |bounds| bounds.page.tip());
         if after > tip {
             return Ok(RouteChanges::Ahead { tip });
         }
@@ -29,34 +29,39 @@ impl ControlRecords {
         }
 
         let prefix = self.route_journal_prefix(cell, pool)?;
-        let start = (after != RoutePosition::ORIGIN).then(|| self.route_entry_key(cell, pool, after)).transpose()?;
+        // Pages are keyed by their last position, so this also lists the page containing after + 1.
+        let start = (after != RoutePosition::ORIGIN).then(|| self.route_page_key(cell, pool, after)).transpose()?;
         let keys = self.store.list(prefix.as_str(), start.as_ref().map(RegisterKey::as_str), limit).await?;
-        let entries: Vec<Option<RouteEntry>> = stream::iter(keys)
-            .map(|key| async move { self.listed(ControlFamily::RouteJournal, &key).await })
+        let mut archived = Vec::with_capacity(keys.len());
+        for key in keys {
+            if Self::route_page_tip(&key)? >= tip {
+                break;
+            }
+            archived.push(key);
+        }
+        // The observed bounds include the last accepted page, even if its projection stopped mid-page.
+        let pages = stream::iter(archived)
+            .map(|key| async move { self.listed::<RouteJournalPage>(ControlFamily::RouteJournal, &key).await })
             .buffered(ROUTE_READS)
-            .try_collect()
-            .await?;
+            .chain(stream::iter(bounds.map(|bounds| Ok(Some(bounds.page)))));
+        futures::pin_mut!(pages);
         let mut expected = after.next();
-        let mut changes = Vec::with_capacity(entries.len());
-        for entry in entries {
-            match entry {
-                Some(entry) if entry.position == expected => {
-                    changes.push(entry);
-                    expected = expected.next();
+        let mut changes = Vec::new();
+        while let Some(page) = pages.try_next().await? {
+            let Some(page) = page else { return self.route_gap(cell, pool, after, expected).await };
+            for entry in page.into_entries().filter(|entry| entry.position > after) {
+                if entry.position != expected {
+                    return self.route_gap(cell, pool, after, expected).await;
                 }
-                _ => return self.route_gap(cell, pool, after, expected).await,
+                let position = entry.position;
+                changes.push(entry);
+                if changes.len() == limit || position == tip {
+                    return Ok(RouteChanges::Page(changes));
+                }
+                expected = expected.next();
             }
         }
-        // The last accepted entry is readable even when control stopped before publishing it.
-        if changes.len() < limit
-            && let Some(bounds) = bounds
-            && bounds.entry.position == expected
-        {
-            changes.push(bounds.entry);
-        } else if changes.len() < limit && expected <= tip {
-            return self.route_gap(cell, pool, after, expected).await;
-        }
-        Ok(RouteChanges::Page(changes))
+        self.route_gap(cell, pool, after, expected).await
     }
 
     async fn route_gap(&self, cell: &Cell, pool: &Pool, after: RoutePosition, expected: RoutePosition) -> Result<RouteChanges> {
@@ -67,7 +72,7 @@ impl ControlRecords {
         Err(unavailable(format!("route journal position {} is missing in {pool}; retry", expected.0)))
     }
 
-    /// The first page takes a published cut before listing the pool's currently routed names.
+    /// The first page takes a published cut before listing the pool's current routes.
     pub async fn route_snapshot(
         &self, cell: &Cell, pool: &Pool, start: Option<(RoutePosition, String)>, limit: usize,
     ) -> Result<RouteSnapshot> {
