@@ -11,11 +11,7 @@
         "an owner's corrections settle once per (decision version, owner) (SHARD-v2 R51)": "let key = \\(evidence\\.cut\\(\\)\\.basis\\.position\\(\\), owner\\);\\s*if self\\.index\\.erasure\\.settled_corrections\\.contains_key\\(&key\\) \\{\\s*return Ok\\(self\\.clone\\(\\)\\);\\s*\\}",
         "applied corrections are recorded in the ledger": "erasure\\.settled_corrections\\.insert\\(key, time\\);\\s*erasure\\.compact_settlements\\(floor\\);",
         "compaction only below the floor: the settled-event ledger drops exactly the entries settled below the history floor, since a cut below it is retired and never re-applied (SHARD-v2 R44)": "self\\.settled_events = std::mem::take\\(&mut self\\.settled_events\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, time\\)\\| \\*time >= floor\\)\\.collect\\(\\);",
-        "compaction only below the floor: the corrections ledger drops exactly the entries settled below the history floor (SHARD-v2 R51)": "self\\.settled_corrections = std::mem::take\\(&mut self\\.settled_corrections\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, time\\)\\| \\*time >= floor\\)\\.collect\\(\\);",
-        "an inherited mask settles each row's counted event from the evidence captured before it, one per projection counting the row, through the settle-once ledger (SHARD-v2 R44)": "for\\ projection\\ in\\ \\&row\\.projections\\ \\{[\\s\\S]*?next\\ =\\ next\\.settle_kept_event\\(\\&event,\\ floor\\)\\?;",
-        "the mask's event is the evidence's own: the row's version and admitted deadline, under the mask's record and owner (SHARD-v2 R44)": "version:\\ row\\.version,\\ deadline:\\ row\\.deadline,",
-        "a row the original mask found expired is the expiry fold's and is not counted by the mask (SHARD-v2 R44)": "if\\ event\\.unexpired_at\\(ending\\.effective\\.0\\)\\ \\{",
-        "a row of another generation than the head's is counted by no section (SHARD-v2 R44)": "if\\ next\\.table\\(\\&row\\.table\\)\\.map\\(\\|definition\\|\\ definition\\.generation\\)\\ !=\\ Some\\(row\\.generation\\)\\ \\{"
+        "compaction only below the floor: the corrections ledger drops exactly the entries settled below the history floor (SHARD-v2 R51)": "self\\.settled_corrections = std::mem::take\\(&mut self\\.settled_corrections\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, time\\)\\| \\*time >= floor\\)\\.collect\\(\\);"
       }
     },
     {
@@ -69,6 +65,60 @@
       ],
       "require": {
         "an owner's share carries its corrections in the encoded record and restores them on decode (SHARD-v2 R51)": "text_erase: tx\\.text_erase\\(\\)\\.map\\(super::entry::owner_section\\)\\.transpose\\(\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/kept_owner.rs"
+      ],
+      "require": {
+        "an inherited mask's rows settle each counted event through the one settle-once path, settle_inherited, once per (event, place) (SHARD-v2 R44)": "if\\s*let\\s*InheritedSettlement::Settled\\(settled\\)\\s*=\\s*settle_inherited\\(\\&meta,\\s*shard,\\s*\\&evidence,\\s*\\&event,\\s*time,\\s*floor\\)\\?\\s*\\{",
+        "an inherited mask's rows settle one counted event per kept-total projection counting the row (SHARD-v2 R44)": "for\\s*projection\\s*in\\s*\\&row\\.projections\\s*\\{",
+        "the owner of a masked row is read from the durable placement at the mask record's cut, by the row's own cell (SHARD-v2 R44)": "let\\s*evidence\\s*=\\s*CellOwnerEvidence::at_cut\\(meta\\.shard_placement\\(\\),\\s*database,\\s*row\\.cell,\\s*at\\)\\?;",
+        "a row the original mask found expired is the expiry fold's and is not counted by the mask (SHARD-v2 R44)": "let\\s*unexpired\\s*=\\s*event\\.unexpired_at\\(time\\.0\\);",
+        "a row of another table generation than the head's is counted by no section (SHARD-v2 R44)": "if\\s*meta\\.table\\(\\&row\\.table\\)\\.map\\(\\|definition\\|\\s*definition\\.generation\\)\\s*!=\\s*Some\\(row\\.generation\\)\\s*\\{",
+        "a record that carries no masked rows leaves the head as it was: inert at one shard (SHARD-v2 R44)": "if\\s*rows\\.is_empty\\(\\)\\s*\\{\\s*return\\s*Ok\\(head\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
+      "require": {
+        "the mask's event is the evidence's own: the row's version and admitted deadline, with no content (SHARD-v2 R44)": "place:\\s*self\\.place\\.clone\\(\\),\\s*row:\\s*self\\.row,\\s*version:\\s*self\\.version,\\s*deadline:\\s*self\\.deadline,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a shard folding a lineage mask record settles the rows it carries through the settle-once ledger (SHARD-v2 R44)": "settle_masked_rows\\(folded,\\s*self\\.shard,\\s*global\\.version\\.0,\\s*\\&mask\\.rows\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/exact.rs"
+      ],
+      "require": {
+        "an exact replay of a lineage mask record settles the rows it carries as the live fold does (SHARD-v2 R44)": "settle_masked_rows\\(folded,\\s*own,\\s*global\\.version\\.0,\\s*\\&mask\\.rows\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "the evidence of the rows a mask ends is captured BEFORE the mask applies to a shard's census (SHARD-v2 R44)": "captured\\.extend\\(writer\\.head\\(\\)\\.capture_masked_rows\\(\\&buffers,\\s*masks\\)\\.await\\?\\);\\s*folded\\.push\\(\\(shard,\\s*writer\\.head\\(\\)\\.census_for_lineage_masks\\(time,\\s*masks\\)\\?\\)\\);",
+        "the captured evidence rides in the lineage mask record (SHARD-v2 R44)": "rows,\\s*\\}\\)\\?\\.into_untyped\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head/row_lookup.rs"
+      ],
+      "require": {
+        "the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)": "let\\s*open\\s*=\\s*self\\.clone\\(\\)\\.with_snapshot\\(self\\.snapshot\\(\\)\\.clone\\(\\)\\.with_lineage_erasures\\(unmasked\\)\\);"
       }
     }
   ]

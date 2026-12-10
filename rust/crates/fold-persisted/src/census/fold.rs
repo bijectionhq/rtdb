@@ -195,6 +195,11 @@ impl CensusFold {
         })
     }
 
+    /// The version row `iid` of the table `table` contributes now: its system time and event ordinal. No content.
+    pub(crate) fn visible_version(&self, table: Iid, iid: Iid) -> Option<(Timestamp, u64)> {
+        self.rows.get(&(table, iid)).and_then(|row| row.timeline.contribution()).map(|version| (version.system_from, version.ordinal))
+    }
+
     pub(crate) fn visible_row(&self, id: RowId) -> bool {
         self.rows.get(&id).is_some_and(|row| row.timeline.contribution().is_some())
     }

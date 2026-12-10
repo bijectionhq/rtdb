@@ -11,7 +11,7 @@
 //! the row unexpired at the cut.
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::history::{DbHead, ShardPlacement};
+use rtdb_fold_persisted::{head::HeadState, history::{DbHead, MaskedRow, ShardPlacement}};
 use rtdb_index::kept_total::KeptEvent;
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}, timestamp::Timestamp};
 
@@ -94,6 +94,50 @@ pub fn settle_inherited(
     meta.settle_kept_event(event, floor).map(InheritedSettlement::Settled)
 }
 
+/// Settles the counted rows an inherited mask's record at the version `at` ends into `shard`'s head (SHARD-v2 R44, R52, R53),
+/// from the payload-free evidence the owners captured before the mask applied and the record carries
+/// ([`rtdb_fold_persisted::sections::LineageMask::rows`]). Each row's owner is read from the durable placement at the cut
+/// ([`CellOwnerEvidence::at_cut`]), and each counted event, one per kept-total projection counting the row, settles through
+/// [`settle_inherited`] and so the (event, place) settle-once ledger: a row another shard owns settles there, a row of another
+/// table generation is no section's here, a row expired at the mask's time is the expiry fold's and counts nothing, and
+/// applied again (a replay, a repeated mask, a handoff's carry) it settles nothing. A record that carries no rows, as one at a
+/// database of one shard, leaves the head as it was.
+pub fn settle_masked_rows(head: HeadState, shard: ShardId, at: u64, rows: &[MaskedRow]) -> Result<HeadState> {
+    if rows.is_empty() {
+        return Ok(head);
+    }
+    let database = head.cut().basis.database_id();
+    let time = head.meta.census_fold().moment_time();
+    let floor = head.catalog().fold().read_floor();
+    let meta = settle_masked_meta(&head.meta, shard, database, at, time, floor, rows)?;
+    Ok(head.with_meta(std::sync::Arc::new(meta)))
+}
+
+/// [`settle_masked_rows`] over a head's metadata: `database` is the cut's database, `at` the mask record's version and `time`
+/// the instant the mask took effect.
+pub fn settle_masked_meta(
+    meta: &DbHead, shard: ShardId, database: [u8; 16], at: u64, time: Timestamp, floor: Timestamp, rows: &[MaskedRow],
+) -> Result<DbHead> {
+    let mut meta = DbHead::clone(meta);
+    for row in rows {
+        if meta.table(&row.table).map(|definition| definition.generation) != Some(row.generation) {
+            continue;
+        }
+        let evidence = CellOwnerEvidence::at_cut(meta.shard_placement(), database, row.cell, at)?;
+        for projection in &row.projections {
+            let event = row.event(database, at, evidence.owner.0, *projection);
+            let unexpired = event.unexpired_at(time.0);
+            if !unexpired {
+                continue;
+            }
+            if let InheritedSettlement::Settled(settled) = settle_inherited(&meta, shard, &evidence, &event, time, floor)? {
+                meta = settled;
+            }
+        }
+    }
+    Ok(meta)
+}
+
 fn forged(message: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_tx::errors::KEPT_EVENT_FORGED, message)
 }
@@ -101,6 +145,7 @@ fn forged(message: &'static str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::cell::Cell;
 
     fn event(owner: u32) -> KeptEvent {
         KeptEvent {
@@ -125,5 +170,43 @@ mod tests {
         let expired = evidence.authenticates_at(&event(2), Timestamp(500));
         assert_eq!(expired.unwrap_err().code, rtdb_tx::errors::KEPT_EVENT_FORGED, "a row expired at the cut is the expiry fold's");
         evidence.authenticates_at(&event(2), Timestamp(499)).unwrap();
+    }
+
+    /// SHARD-v2 R44: the rows an inherited mask ends settle from the payload-free evidence captured before it, once per
+    /// (event, place): an unexpired row counts once per projection, an expired one is the expiry fold's, a row of another
+    /// generation is no section's, another shard's row settles nothing here, and settling again counts nothing. The evidence
+    /// carries no content. GUESSED fixture (unrun): a database of one shard, whose placement answers home at every cut.
+    #[test]
+    fn an_inherited_masks_rows_settle_once_from_evidence_that_carries_no_payload() {
+        use rtdb_fold_persisted::meta::BranchTable;
+        use rtdb_index::section::SectionKey;
+        let table = rtdb_value::id::TableRef::new("app", "rows");
+        let base = DbHead::genesis([1; 16]);
+        let meta = base
+            .advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 5), system_time: Timestamp(100) }).unwrap()
+            .record_erase().unwrap()
+            .define(table.clone(), BranchTable::default(), Timestamp::MIN).unwrap();
+        let generation = meta.table(&table).unwrap().generation;
+        let total = |head: &DbHead, projection: u8| head.kept_erased_total(
+            &SectionKey { table: table.clone(), generation, identity: [projection; 32] }, b"eu", Timestamp::MAX, Timestamp::MAX,
+        ).unwrap().count;
+        let row = |id: u8, deadline: Option<i64>, generation: u64| MaskedRow {
+            table: table.clone(), generation, place: b"eu".to_vec(), cell: Cell::Home, row: [id; 16], version: (90, 1), deadline,
+            projections: vec![[7; 32], [8; 32]],
+        };
+        // The evidence is owned values: no image, no cell content.
+        let evidence = vec![row(1, None, generation), row(2, Some(500), generation), row(3, Some(50), generation), row(4, None, generation + 1)];
+        let settle = |head: &DbHead, shard: u32, at: u64| settle_masked_meta(head, ShardId(shard), [1; 16], at, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
+
+        let settled = settle(&meta, 0, 6);
+        assert_eq!((total(&settled, 7), total(&settled, 8)), (2, 2), "unexpired rows count once per projection");
+        assert!(settled.kept_event_settled(&evidence[1].event([1; 16], 6, 0, [7; 32])));
+        assert!(!settled.kept_event_settled(&evidence[2].event([1; 16], 6, 0, [7; 32])), "an expired row is the expiry fold's");
+        let again = settle(&settled, 0, 6);
+        assert_eq!((total(&again, 7), total(&again, 8)), (2, 2), "a replay counts nothing");
+        let remasked = settle(&settled, 0, 9);
+        assert_eq!(total(&remasked, 7), 2, "another ending of the same events names the same identities");
+        let foreign = settle(&meta, 1, 6);
+        assert_eq!(total(&foreign, 7), 0, "another shard owns the cell: nothing settles here");
     }
 }

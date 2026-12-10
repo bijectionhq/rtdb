@@ -122,7 +122,7 @@ pub use catalog_flush::CatalogFlush;
 pub use rtdb_fold_persisted::catalog::ShardRoot;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
 pub use family::{FamilyClosure, MaskFence, admit_owner};
-pub use kept_owner::{CellOwnerEvidence, InheritedSettlement, settle_inherited};
+pub use kept_owner::{CellOwnerEvidence, InheritedSettlement, settle_inherited, settle_masked_rows};
 pub use exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};
 pub use flush::{ShardFlush, Unpublished, UnpublishedGate};
 pub use fork::{FORK_UNFLUSHED, child_catalog, restore, roots_for_fork, shards_to_flush};

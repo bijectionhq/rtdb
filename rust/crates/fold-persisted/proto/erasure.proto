@@ -13,7 +13,25 @@ message LineageMaskEntry {
   optional uint64 position = 2;
 }
 
+// The payload-free evidence of one counted row an inherited mask ends, captured at its owner before the mask applied (SHARD-v2 R44).
+message MaskedRowEntry {
+  optional string schema = 1;
+  optional string table = 2;
+  optional uint64 generation = 3;
+  optional bytes place = 4;
+  // The row's cell; absent for a home row.
+  optional uint64 cell = 5;
+  optional bytes row = 6;
+  optional int64 version_time = 7;
+  optional uint64 version_ordinal = 8;
+  // The admitted expiry deadline in microseconds; absent for a row that does not expire.
+  optional int64 deadline = 9;
+  repeated bytes projections = 10;
+}
+
 // Records inherited ancestor erasures applied to this database's fold.
 message LineageMask {
   repeated LineageMaskEntry erases = 1;
+  // Additive (SHARD-v2 R44): the counted rows the inherited erases end. Empty at one shard.
+  repeated MaskedRowEntry rows = 2;
 }

@@ -26,7 +26,7 @@ mod text_sample;
 
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
-pub use erasure::{KeptCarries, MaskEnding, MaskedRow, SettledEvents};
+pub use erasure::{KeptCarries, MaskedRow, SettledEvents};
 pub use source::Source;
 pub use staging::{StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit};
 pub use text_epochs::InheritedTextErase;

@@ -1287,17 +1287,24 @@ impl ShardedCore for WriterCore {
         let publication = self.flush_read().publications_under(epoch).publication();
         let names = self.catalogs.lineage_keys.object_names().clone();
         let store = Arc::clone(&self.store);
+        let buffers = Arc::clone(&self.buffers);
         let time = self.commit_time().await?;
         let sharded = self.sharded_or_refuse()?;
         sharded.rest().await?;
         let time = sharded.writers.values().fold(time, |time, writer| time.max(writer.head().meta.census_fold().moment_time()));
         let mut folded = Vec::with_capacity(sharded.writers.len());
+        // SHARD-v2 R44: the counted rows the mask ends, captured payload-free from every shard's head BEFORE the mask applies and
+        // carried in its record. Each shard folds the record and settles the rows it owns once ([`crate::settle_masked_rows`]).
+        let mut captured = std::collections::BTreeSet::new();
         for (&shard, writer) in &sharded.writers {
+            captured.extend(writer.head().capture_masked_rows(&buffers, masks).await?);
             folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));
         }
+        let rows: Vec<_> = captured.into_iter().collect();
         sharded.commit_census_snapshots(folded, &publication, &names, &store, |entries| {
             let mask = Framed::encode(&LineageMask {
                 erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
+                rows,
             })?.into_untyped();
             let snapshot = Framed::encode(&CensusSnapshot { entries })?.into_untyped();
             rtdb_history::Entry::new(vec![mask, snapshot])

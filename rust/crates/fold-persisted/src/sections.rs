@@ -228,6 +228,9 @@ impl TryFrom<proto::Punctured> for Punctured {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LineageMask {
     pub erases: Vec<(DatabaseId, Version)>,
+    /// The counted rows the erases end, captured payload-free at their owners before the mask applied (SHARD-v2 R44). Additive:
+    /// empty at one shard and in a record written before it.
+    pub rows: Vec<crate::history::MaskedRow>,
 }
 
 impl Schema for LineageMask {
@@ -243,6 +246,7 @@ impl Schema for LineageMask {
                 database_id: Some(database_id.0.to_vec()),
                 position: Some(position.0),
             }).collect(),
+            rows: self.rows.iter().map(masked_row_to_proto).collect(),
         }.encode_to_vec())
     }
 
@@ -265,8 +269,33 @@ impl TryFrom<proto::LineageMask> for LineageMask {
             let position = entry.position.ok_or_else(|| invalid("A lineage mask entry requires its position"))?;
             Ok((database_id, Version(position)))
         }).collect::<Result<Vec<_>>>()?;
-        Ok(Self { erases })
+        let rows = mask.rows.into_iter().map(masked_row_of_proto).collect::<Result<Vec<_>>>()?;
+        Ok(Self { erases, rows })
     }
+}
+
+fn masked_row_to_proto(row: &crate::history::MaskedRow) -> proto::MaskedRowEntry {
+    proto::MaskedRowEntry {
+        schema: Some(row.table.schema.clone()), table: Some(row.table.table.clone()), generation: Some(row.generation),
+        place: Some(row.place.clone()),
+        cell: match row.cell { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(cell) },
+        row: Some(row.row.to_vec()), version_time: Some(row.version.0), version_ordinal: Some(row.version.1), deadline: row.deadline,
+        projections: row.projections.iter().map(|projection| projection.to_vec()).collect(),
+    }
+}
+
+fn masked_row_of_proto(row: proto::MaskedRowEntry) -> Result<crate::history::MaskedRow> {
+    let missing = || invalid("A lineage mask row requires every field of its evidence");
+    Ok(crate::history::MaskedRow {
+        table: rtdb_value::id::TableRef::new(row.schema.ok_or_else(missing)?, row.table.ok_or_else(missing)?),
+        generation: row.generation.ok_or_else(missing)?,
+        place: row.place.ok_or_else(missing)?,
+        cell: row.cell.map_or(rtdb_value::cell::Cell::Home, rtdb_value::cell::Cell::At),
+        row: row.row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?,
+        version: (row.version_time.ok_or_else(missing)?, row.version_ordinal.ok_or_else(missing)?),
+        deadline: row.deadline,
+        projections: row.projections.into_iter().map(|bytes| bytes.try_into().map_err(|_| missing())).collect::<Result<Vec<_>>>()?,
+    })
 }
 
 /// Installs a new census register declaration version.
@@ -494,10 +523,16 @@ mod tests {
         assert!(Punctured::try_decode(&proto::Punctured { issuer: Some(vec![1; 15]), erase: Some(4) }.encode_to_vec()).is_err());
         assert!(Punctured::try_decode(&proto::Punctured { issuer: Some(vec![1; 16]), erase: None }.encode_to_vec()).is_err());
 
-        let mask = LineageMask { erases: vec![(DatabaseId([1; 16]), Version(5)), (DatabaseId([2; 16]), Version(9))] };
+        let mask = LineageMask {
+            erases: vec![(DatabaseId([1; 16]), Version(5)), (DatabaseId([2; 16]), Version(9))],
+            rows: vec![crate::history::MaskedRow {
+                table: rtdb_value::id::TableRef::new("app", "rows"), generation: 2, place: b"eu".to_vec(), cell: rtdb_value::cell::Cell::At(7),
+                row: [3; 16], version: (90, 1), deadline: Some(500), projections: vec![[7; 32]],
+            }],
+        };
         assert_eq!(LineageMask::try_decode(&mask.encode().unwrap()).unwrap(), mask);
-        assert!(LineageMask { erases: Vec::new() }.encode().is_err());
-        assert!(LineageMask::try_decode(&proto::LineageMask { erases: Vec::new() }.encode_to_vec()).is_err());
+        assert!(LineageMask { erases: Vec::new(), rows: Vec::new() }.encode().is_err());
+        assert!(LineageMask::try_decode(&proto::LineageMask { erases: Vec::new(), rows: Vec::new() }.encode_to_vec()).is_err());
 
         let register = rtdb_format::census::CensusRegister::with_counters(
             2,

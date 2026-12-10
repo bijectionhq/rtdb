@@ -986,7 +986,8 @@ impl ShardWriter {
                     let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
                     let head = self.pipeline.durable().head();
                     let census = head.load_lineage_mask_census(&snapshot.entries, self.shard).await?;
-                    self.rebase(head.clone().with_folded_lineage_mask(&erases, census))?;
+                    let folded = head.clone().with_folded_lineage_mask(&erases, census);
+                    self.rebase(crate::kept_owner::settle_masked_rows(folded, self.shard, global.version.0, &mask.rows)?)?;
                 }
                 // SHARD-v2 A13, A21: a history floor raise folds at home's version `vg`, raising this shard's read floor
                 // before any later version; the shard acknowledges it through its next `forwarded` call.

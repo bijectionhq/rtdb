@@ -17,7 +17,10 @@ use rtdb_value::coord::TimedCut as Cut;
 use crate::{history::DbHead, meta::HeadLimits};
 use crate::history::RestoreRecord;
 
+mod row_lookup;
 mod sketches;
+
+pub use row_lookup::RowLookup;
 
 use sketches::PublishedSketches;
 

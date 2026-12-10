@@ -745,6 +745,7 @@ mod tests {
             sections: HistoryEntry::new(vec![
                 rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::LineageMask {
                     erases: vec![(rtdb_value::coord::DatabaseId([1; 16]), Version(4))],
+                    rows: Vec::new(),
                 }).unwrap().into_untyped(),
                 rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
                     entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
