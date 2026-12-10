@@ -6,7 +6,7 @@
       ],
       "require": {
         "a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused (SHARD-v2 typed place_by)": "if\\s+self\\.place_by\\s+!=\\s+current\\.place_by\\s+\\{\\s+return\\s+Err\\(format!\\(\\\"Table\\s+\\{table\\}\\s+cannot\\s+change\\s+how\\s+it\\s+is\\s+placed\\\"\\)\\);\\s+\\}",
-        "a typed table is placed only by its key's own place, the one column that never changes with an update (SHARD-v2 typed place_by)": "if\\s+self\\.place_by\\.as_ref\\(\\)\\.is_some_and\\(\\|place_by\\|\\s+place_by\\.column\\s+!=\\s+PLACE\\)\\s+\\{\\s+return\\s+Err\\("
+        "a typed table's placement names no column: it is placed by its key's own place and the marker carries nothing else (SHARD-v2 typed place_by, data.v1 PlaceBy presence-only)": "pub\\s+struct\\s+PlaceBy\\s+\\{\\}"
       }
     },
     {
@@ -14,7 +14,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "a placed table declares the one catalog placement SQL PLACE BY declares, for itself and each index table ahead of their storage (SHARD-v2 typed place_by)": "if\\s+def\\.place_by\\.is_some\\(\\)\\s+\\|\\|\\s+placed\\(&table\\)\\s+\\{\\s+let\\s+class\\s+=\\s+def\\.place_by\\.as_ref\\(\\)\\.map_or\\(rtdb_value::id::PlacementClass::Home,\\s+\\|place_by\\|\\s+rtdb_value::id::PlacementClass::PlaceBy\\s+\\{\\s+column:\\s+place_by\\.column\\.clone\\(\\)\\s+\\}\\);\\s+for\\s+placed_table\\s+in\\s+std::iter::once\\(table\\.clone\\(\\)\\)\\.chain\\(Index::ALL\\.map\\(\\|kind\\|\\s+kind\\.of\\(&def\\.table\\)\\)\\)\\s+\\{\\s+ops\\.push\\(LoweredOp::Catalog\\(CatalogEffect::Declare\\s+\\{\\s+table:\\s+placed_table,\\s+change:\\s+Declaration::Place\\(class\\.clone\\(\\)\\)\\s+\\}\\)\\);",
+        "a placed table declares the one catalog placement SQL PLACE BY declares, for itself and each index table ahead of their storage (SHARD-v2 typed place_by)": "if\\s+def\\.place_by\\.is_some\\(\\)\\s+\\|\\|\\s+placed\\(&table\\)\\s+\\{\\s+let\\s+class\\s+=\\s+def\\.place_by\\.as_ref\\(\\)\\.map_or\\(rtdb_value::id::PlacementClass::Home,\\s+\\|_\\|\\s+rtdb_value::id::PlacementClass::PlaceBy\\s+\\{\\s+column:\\s+rtdb_value::id::KEY_PLACE_COLUMN\\.into\\(\\)\\s+\\}\\);\\s+for\\s+placed_table\\s+in\\s+std::iter::once\\(table\\.clone\\(\\)\\)\\.chain\\(Index::ALL\\.map\\(\\|kind\\|\\s+kind\\.of\\(&def\\.table\\)\\)\\)\\s+\\{\\s+ops\\.push\\(LoweredOp::Catalog\\(CatalogEffect::Declare\\s+\\{\\s+table:\\s+placed_table,\\s+change:\\s+Declaration::Place\\(class\\.clone\\(\\)\\)\\s+\\}\\)\\);",
         "a delete of a row of a placed table names its key's place as its locality value (SHARD-v2 typed place_by)": "Some\\(\\(place,\\s+_\\)\\)\\s+if\\s+is_placed\\s+=>\\s+RowEffect::DeletePlaced\\s+\\{\\s+table:\\s+table\\.table_ref\\(\\),\\s+rows:\\s+vec!\\[located\\(key,\\s+place\\)\\],\\s+valid\\s+\\}",
         "an index entry of a placed table carries the place cell its locality is read from (SHARD-v2 typed place_by)": "if\\s+placed\\s+\\{\\s+cells\\.insert\\(typed::PLACE\\.to_owned\\(\\),\\s+Value::Binary\\(place\\)\\);\\s+\\}",
         "an erase of an index entry of a placed table names its row's place (SHARD-v2 typed place_by)": "index::Entry::Erase\\s+\\{\\s+index,\\s+key,\\s+place\\s+\\}\\s+if\\s+placed\\s+=>\\s+\\{\\s+RowEffect::ErasePlaced\\s+\\{\\s+table:\\s+index,\\s+rows:\\s+vec!\\[located\\(&key,\\s+&place\\)\\],\\s+permit_digest:\\s+permit\\s+\\}",

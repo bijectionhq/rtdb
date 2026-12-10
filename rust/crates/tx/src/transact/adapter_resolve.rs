@@ -1279,8 +1279,8 @@ pub(super) fn lower(
                 // does not repeat the declaration is refused `rtdb.place/immutable`, as the catalog keeps the class the
                 // table was declared with, even across a drop.
                 if def.place_by.is_some() || placed(&table) {
-                    let class = def.place_by.as_ref().map_or(rtdb_value::id::PlacementClass::Home, |place_by|
-                        rtdb_value::id::PlacementClass::PlaceBy { column: place_by.column.clone() });
+                    let class = def.place_by.as_ref().map_or(rtdb_value::id::PlacementClass::Home, |_|
+                        rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() });
                     for placed_table in std::iter::once(table.clone()).chain(Index::ALL.map(|kind| kind.of(&def.table))) {
                         ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: placed_table, change: Declaration::Place(class.clone()) }));
                     }
@@ -1498,11 +1498,11 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             // The placements a record declares are the frame's defines': a table placed by its key's place, and each of its
             // index tables, and no other.
             let declared: BTreeMap<TableRef, rtdb_value::id::PlacementClass> = writes.iter().filter_map(|write| match write {
-                adapter::Write::Define { def, .. } => def.place_by.as_ref().map(|place_by| (def, place_by)),
+                adapter::Write::Define { def, .. } => def.place_by.as_ref().map(|_| def),
                 _ => None,
-            }).flat_map(|(def, place_by)| {
+            }).flat_map(|def| {
                 std::iter::once(def.table.table_ref()).chain(Index::ALL.map(|kind| kind.of(&def.table)))
-                    .map(|table| (table, rtdb_value::id::PlacementClass::PlaceBy { column: place_by.column.clone() })).collect::<Vec<_>>()
+                    .map(|table| (table, rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() })).collect::<Vec<_>>()
             }).collect();
             if receipt.outcome != Outcome::Then || written != effected
                 || tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))
@@ -1763,7 +1763,7 @@ mod tests {
 
     #[test]
     fn a_placed_define_declares_its_placement_for_the_table_and_each_index_table_ahead_of_their_storage() {
-        let class = rtdb_value::id::PlacementClass::PlaceBy { column: "_place".into() };
+        let class = rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() };
         let ops = lower(
             &[adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None }],
             &BTreeSet::new(), 3, Timestamp(20), &|_| false,
@@ -1856,7 +1856,7 @@ mod tests {
     #[test]
     fn a_decision_reads_a_placed_typed_row_at_the_iid_of_the_place_its_key_carries() {
         let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
-        let class = rtdb_value::id::PlacementClass::PlaceBy { column: "_place".into() };
+        let class = rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() };
         let key = rtdb_value::place::row_key(b"tenant", b"a");
         let ReadKey::Point { iid, .. } = typed_point(&keys, &class, &placed_table().table_ref(), &key) else { panic!("a point read") };
         assert_eq!(iid.0[..4], keys.place("", &locality(b"tenant")), "the prefetch reads where the row was written");

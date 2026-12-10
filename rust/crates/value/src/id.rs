@@ -113,13 +113,14 @@ impl PlacementClass {
     /// Whether a row's place follows from its `_id` alone, so a delete or erase by id can address it.
     pub fn placed_by_id(&self) -> bool { self.column() == Some("_id") }
 
-    /// Whether a typed table's rows are placed by the place their keys carry (SHARD-v2): the one column other than `_id`
-    /// an internal column may place a table by, since a typed row's key holds it and it never changes with an update.
+    /// Whether a typed table's rows are placed by the place their keys carry (SHARD-v2): the catalog's own declaration for
+    /// a typed table that is placed, which no client names. A typed definition's `place_by` is a presence marker that
+    /// lowers to this class; only that lowering constructs it.
     pub fn placed_by_key_place(&self) -> bool { self.column() == Some(KEY_PLACE_COLUMN) }
 
-    /// Refuses [`PLACEMENT_INVALID`] for an empty locality column, an internal column other than `_id` and
-    /// [`KEY_PLACE_COLUMN`], or an empty group name. The one validation both a SQL `PLACE BY` and a typed definition's
-    /// placement go through.
+    /// Refuses [`PLACEMENT_INVALID`] for an empty locality column, an internal column other than `_id`, or an empty group
+    /// name. A SQL `PLACE BY` goes through it; a typed definition's placement names no column, so [`KEY_PLACE_COLUMN`]
+    /// is refused here like any internal column.
     pub fn validate(&self) -> Result<()> {
         let invalid = |message: &str| Anomaly::from_code(crate::errors::PLACEMENT_INVALID, message.to_owned());
         if let Self::Group { name, .. } = self && name.is_empty() {
@@ -127,7 +128,7 @@ impl PlacementClass {
         }
         match self.column() {
             Some("") => Err(invalid("A placement needs a locality column")),
-            Some(column) if column.starts_with('_') && column != "_id" && column != KEY_PLACE_COLUMN => {
+            Some(column) if column.starts_with('_') && column != "_id" => {
                 Err(invalid("A table cannot be placed by an internal column"))
             }
             _ => Ok(()),
@@ -558,6 +559,7 @@ mod placement_tests {
         for class in [
             PlacementClass::PlaceBy { column: String::new() },
             PlacementClass::PlaceBy { column: "_valid_from".into() },
+            PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() },
             PlacementClass::Group { name: String::new(), column: "customer".into() },
         ] {
             assert_eq!(class.validate().unwrap_err().code.name, PLACEMENT_INVALID, "{class:?}");
@@ -568,7 +570,7 @@ mod placement_tests {
     #[test]
     fn a_typed_table_is_placed_by_the_place_its_keys_carry() {
         let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
-        assert!(class.validate().is_ok());
+        assert_eq!(class.validate().unwrap_err().code.name, PLACEMENT_INVALID, "no client names the key's place");
         assert!(class.placed_by_key_place() && !class.placed_by_id());
         assert!(!PlacementClass::PlaceBy { column: "customer".into() }.placed_by_key_place());
         assert!(!PlacementClass::Home.placed_by_key_place());

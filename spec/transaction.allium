@@ -248,7 +248,7 @@ rule FailSessionTransaction {
 -- A table defined anew starts a generation whose sections hold every version put since, so every index is sought;
 -- dropping the table leaves its sections unread, and an evolving definition that removes an index stops reading it.
 -- A table defined with place_by is placed across the owners of a sharded database by the place its keys carry (SHARD-v2):
--- its definition declares the one catalog placement SQL PLACE BY declares, PlaceBy over _place, for the table and for
+-- its definition declares the one catalog placement SQL PLACE BY declares, PlaceBy over the key's _place component (presence-only: place_by names no column), for the table and for
 -- each of its index tables, and every row and index entry of it lies at the place its key names. A table defined without
 -- place_by stays at Home, unplaced, as every table was before placement.
 -- A typed submission over placed tables is decided by the one shard that owns every place it reaches, and its receipt is

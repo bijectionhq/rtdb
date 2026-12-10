@@ -171,7 +171,7 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
         }).collect::<Result<_, Status>>()?,
         valid_time: def.valid_time,
         expires: def.expires,
-        place_by: def.place_by.as_ref().map(|place_by| PlaceBy { column: place_by.column.clone() }),
+        place_by: def.place_by.as_ref().map(|_| PlaceBy::place()),
     };
     def.validate().map_err(|_| invalid("an invalid typed table definition"))?;
     Ok(DecodedDefinition { def, visibility })
@@ -234,7 +234,7 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
         valid_time: def.valid_time,
         expires: def.expires,
         visibility: visibility.map(|column| proto::table_def::Visibility { column: column.to_owned() }),
-        place_by: def.place_by.as_ref().map(|place_by| proto::table_def::PlaceBy { column: place_by.column.clone() }),
+        place_by: def.place_by.as_ref().map(|_| proto::table_def::PlaceBy {}),
     }
 }
 
@@ -623,11 +623,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_public_definition_round_trips_its_placement_and_admits_only_its_keys_place() {
+    fn a_public_definition_round_trips_its_presence_only_placement() {
         let table = TableName::new("app", "placed").unwrap();
         let wire = proto::TableDef {
             table: Some(table_to_wire(&table)),
-            place_by: Some(proto::table_def::PlaceBy { column: "_place".into() }),
+            place_by: Some(proto::table_def::PlaceBy {}),
             ..Default::default()
         };
         let DecodedDefinition { def, .. } = definition(&wire).unwrap();
@@ -635,10 +635,6 @@ mod tests {
         assert_eq!(definition_to_wire(&def, None), wire);
         let unplaced = proto::TableDef { place_by: None, ..wire.clone() };
         assert_eq!(definition(&unplaced).unwrap().def.place_by, None);
-        for column in ["", "_id", "owner"] {
-            let invalid_wire = proto::TableDef { place_by: Some(proto::table_def::PlaceBy { column: column.into() }), ..wire.clone() };
-            assert!(definition(&invalid_wire).is_err(), "{column:?}");
-        }
     }
 
     #[test]

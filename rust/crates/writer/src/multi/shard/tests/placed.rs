@@ -27,7 +27,7 @@ fn definition() -> TableDef {
     }
 }
 
-fn class() -> PlacementClass { PlacementClass::PlaceBy { column: "_place".to_owned() } }
+fn class() -> PlacementClass { PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.to_owned() } }
 
 /// A put of the row `id` at the logical place `place`.
 fn put(place: &[u8], id: &[u8]) -> adapter::Mutation {

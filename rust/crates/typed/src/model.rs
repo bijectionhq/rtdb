@@ -403,19 +403,17 @@ impl std::fmt::Display for TableName {
     }
 }
 
-/// How a table is placed across owners (SHARD-v2): the column whose value places each of its rows, and each entry of its
-/// index tables, at the place the owner of that value serves.
-/// The one column a typed table is placed by is its key's own [`PLACE`], so a row's place follows from its key and never
-/// changes with an update ([`PlaceBy::column`] is checked by [`TableDef::validate`]).
-/// It lowers to the catalog's `Declaration::Place(PlacementClass::PlaceBy { column })` that SQL `PLACE BY` declares.
+/// A table placed across owners (SHARD-v2): each of its rows, and each entry of its index tables, lies at the place the
+/// owner of its key's own [`PLACE`] serves. The marker's presence is the whole placement: a typed table is placed by its
+/// key's place and by no other column, so a row's place follows from its key and never changes with an update.
+/// It lowers to the catalog's `Declaration::Place(PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN })` that SQL
+/// `PLACE BY` declares.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlaceBy {
-    pub column: String,
-}
+pub struct PlaceBy {}
 
 impl PlaceBy {
-    /// The placement a typed table placed by its own place declares.
-    pub fn place() -> Self { Self { column: PLACE.to_owned() } }
+    /// The placement a typed table placed by its key's place declares.
+    pub fn place() -> Self { Self {} }
 }
 
 /// A table's whole definition. Defining an identical definition again changes nothing; any other definition replaces
@@ -486,9 +484,6 @@ impl TableDef {
         }
         if let Some(column) = self.columns.iter().find(|column| !column.ty.valid()) {
             return Err(format!("Column {} of {} has an invalid type", column.name, self.table));
-        }
-        if self.place_by.as_ref().is_some_and(|place_by| place_by.column != PLACE) {
-            return Err(format!("Table {} can be placed only by {PLACE}, the place its keys carry", self.table));
         }
         if self.indexes.iter().map(|index| &index.name).collect::<BTreeSet<_>>().len() != self.indexes.len() {
             return Err(format!("Table {} declares an index twice", self.table));
@@ -713,16 +708,12 @@ mod tests {
         assert!(placed(None).evolution(&placed(None)).is_ok(), "an unplaced table stays unplaced");
         assert!(placed_by_place.evolution(&placed(None)).is_err(), "a placement cannot be added");
         assert!(placed(None).evolution(&placed_by_place).is_err(), "a placement cannot be dropped");
-        let other = placed(Some(PlaceBy { column: "hold".to_owned() }));
-        assert!(other.evolution(&placed_by_place).is_err(), "a placement cannot be changed");
     }
 
     #[test]
-    fn only_a_tables_own_place_places_it() {
+    fn a_placement_names_no_column_so_only_a_tables_own_place_can_place_it() {
         assert!(placed(Some(PlaceBy::place())).validate().is_ok());
-        for column in ["", "_id", "hold", "_units"] {
-            assert!(placed(Some(PlaceBy { column: column.to_owned() })).validate().is_err(), "{column:?}");
-        }
+        assert_eq!(serde_json::to_string(&PlaceBy::place()).unwrap(), "{}", "the marker carries no column to name");
     }
 
     #[test]

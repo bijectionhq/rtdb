@@ -263,7 +263,7 @@ pub(crate) fn table_def(def: &TableDef, visibility: Option<&Visibility>) -> prot
         valid_time: Some(def.valid_time),
         expires: Some(def.expires),
         visibility_column: visibility.map(|visibility| visibility.column.clone()),
-        place_by_column: def.place_by.as_ref().map(|place_by| place_by.column.clone()),
+        placed_by_key_place: def.place_by.as_ref().map(|_| true),
     }
 }
 
@@ -275,7 +275,7 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
         indexes: def.indexes.into_iter().map(index_def_of).collect::<Result<_>>()?,
         valid_time: required(def.valid_time, "a definition's valid-time flag")?,
         expires: required(def.expires, "a definition's expiry flag")?,
-        place_by: def.place_by_column.map(|column| rtdb_typed::model::PlaceBy { column }),
+        place_by: def.placed_by_key_place.unwrap_or(false).then(rtdb_typed::model::PlaceBy::place),
     })
 }
 
@@ -1054,7 +1054,7 @@ mod tests {
             indexes: vec![IndexDef { name: "by_tags".into(), kind: IndexKind::Ordered { columns: vec!["tags".into()] } }],
             valid_time: true,
             expires: false,
-            place_by: None,
+            place_by: Some(rtdb_typed::model::PlaceBy::place()),
         };
         let add = BoundedAdd {
             table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: -2, min: 0, max: 10, overflow: Overflow::Refuse,

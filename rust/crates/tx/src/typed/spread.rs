@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{history::ShardPlacement, snapshot::Snapshot};
 use rtdb_typed::{model::TableName, submit::{Guard, Mutation, Submit}};
-use rtdb_value::id::{Place, PlacementClass};
+use rtdb_value::id::{KEY_PLACE_COLUMN, Place, PlacementClass};
 
 use super::placer::place_in;
 
@@ -71,7 +71,7 @@ impl Reach {
 pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let defined: std::collections::BTreeMap<TableName, PlacementClass> = submit.all_ops().filter_map(|op| match op {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => def.place_by.as_ref()
-            .map(|place_by| (def.table.clone(), PlacementClass::PlaceBy { column: place_by.column.clone() })),
+            .map(|_| (def.table.clone(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })),
         _ => None,
     }).collect();
     let class = |table: &TableName| defined.get(table).cloned().unwrap_or_else(|| snapshot.placement(&table.table_ref()).clone());

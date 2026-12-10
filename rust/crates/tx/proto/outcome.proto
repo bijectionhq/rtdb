@@ -607,8 +607,11 @@ message TypedTableDef {
   optional bool valid_time = 4;
   optional bool expires = 5;
   optional string visibility_column = 6;
-  // The column that places the table's rows across owners (SHARD-v2), absent for a table at Home.
-  optional string place_by_column = 7;
+  // True when the table is placed across owners by its key's `_place` component (SHARD-v2), absent for a table at Home.
+  // `place_by_column = 7` named a column that could only be `_place` and was never adopted (hard cutover).
+  reserved 7;
+  reserved "place_by_column";
+  optional bool placed_by_key_place = 8;
 }
 
 message TypedColumn {

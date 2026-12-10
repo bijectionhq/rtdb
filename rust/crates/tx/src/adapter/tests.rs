@@ -695,15 +695,12 @@ fn placed_view() -> View {
 }
 
 #[test]
-fn a_define_cannot_add_change_or_drop_a_tables_placement() {
+fn a_define_cannot_add_or_drop_a_tables_placement() {
     let placed = TableDef { place_by: Some(rtdb_typed::model::PlaceBy::place()), ..def() };
     assert_eq!(decide(&defined(), &submit(vec![Mutation::Define(placed.clone())])).unwrap_err(),
         Refusal::IncompatibleDefinition { mutation: 0 }, "an unplaced table cannot be placed later");
     assert_eq!(decide(&placed_view(), &submit(vec![Mutation::Define(def())])).unwrap_err(),
         Refusal::IncompatibleDefinition { mutation: 0 }, "a placed table cannot be unplaced");
-    let other = TableDef { place_by: Some(rtdb_typed::model::PlaceBy { column: "owner".to_owned() }), ..def() };
-    assert_eq!(decide(&placed_view(), &submit(vec![Mutation::Define(other)])).unwrap_err(),
-        Refusal::InvalidMutation { mutation: 0 }, "only a table's own place places it");
     let BatchOutcome::Writes { writes, .. } = outcome(&placed_view(), &submit(vec![Mutation::Define(placed)])) else { panic!("writes") };
     assert!(writes.is_empty(), "repeating the placement changes nothing");
 }
