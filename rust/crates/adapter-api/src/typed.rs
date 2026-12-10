@@ -830,7 +830,18 @@ pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
 
 /// Resolves continuations before routing so the catalog and a replica both serve the same exact cut.
 pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
+    if let Some(cut) = typed_read_cursor_cut(request)? {
+        request.selector = ReadAt::Exact(cut.position()).to_wire();
+        request.database_id = Some(Bytes::copy_from_slice(&cut.database_id()));
+    }
+    Ok(())
+}
+
+/// Resolves the exact cut named by the continuations without changing the encoded request.
+pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>, Status> {
     use proto::query::Shape;
+    let at = ReadAt::from_wire(request.selector.as_ref());
+    let mut selected = None;
     for query in &request.queries {
         let ranked = match &query.shape {
             Some(Shape::Text(text)) => text.after.as_ref(),
@@ -847,16 +858,15 @@ pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
             _ => return Err(invalid("the section cursor must accompany rows, count or aggregate")),
         };
         let database = cut.database_id();
-        let at = ReadAt::from_wire(request.selector.as_ref());
         if !(at == ReadAt::Head || at == ReadAt::Exact(cut.position()))
             || request.database_id.as_deref().is_some_and(|asked| asked != database.as_slice())
+            || selected.is_some_and(|previous| previous != cut)
         {
             return Err(invalid("a cursor must agree with the exact cut of the read"));
         }
-        request.selector = ReadAt::Exact(cut.position()).to_wire();
-        request.database_id = Some(Bytes::copy_from_slice(&database));
+        selected = Some(cut);
     }
-    Ok(())
+    Ok(selected)
 }
 
 #[cfg(test)]

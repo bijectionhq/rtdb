@@ -327,6 +327,8 @@ The typed engine counts logical inputs after R18 visibility and the admitted R52
 `member_roots` counts distinct destinations of the admitted indexed place set before data predicates or pagination, including those without matching data.
 
 `Read` and `SealedRead` admit at most 4 MiB of encoded protobuf per request across all queries and their explicit places and families.
+The byte count includes unknown or repeated fields that protobuf normalization would discard.
+Continuation routing derives the exact cut without adding fields to the request.
 The adapter reports `LimitExceeded(ReadRequestBytes)` with the byte limit before admitting an oversized query.
 This contract is advertised as `typed.read-request-bytes`.
 Reads without a place set or without access to the data table report zero member roots.

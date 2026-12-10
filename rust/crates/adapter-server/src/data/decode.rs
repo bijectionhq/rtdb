@@ -1,15 +1,16 @@
 //! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.data.v1` requests (I09-54).
 
-use std::{collections::BTreeSet, num::NonZeroU64, time::Duration};
+use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, time::Duration};
 
-use bytes::Bytes;
+use bytes::{Buf, Bytes};
 use prost::Message;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedHoldRequest;
 use rtdb_typed::changes::ChangeLimits;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
-use tonic::Status;
+use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
+use tonic_prost::{ProstCodec, ProstEncoder};
 
 use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, table}};
 use crate::protocol::interests::SealedInterests;
@@ -21,6 +22,40 @@ pub(crate) const MAX_READ_REQUEST_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) fn require_read_request_budget(bytes: usize) -> std::result::Result<(), Status> {
     require_limit(bytes <= MAX_READ_REQUEST_BYTES, proto::refusal::LimitKind::ReadRequestBytes,
         MAX_READ_REQUEST_BYTES as u64, "the typed read exceeds its request byte budget")
+}
+
+/// Checks the full protobuf payload before Prost discards unknown fields or coalesces repeated singular fields.
+pub(crate) struct ReadCodec<Reply, Request>(ProstCodec<Reply, Request>);
+
+impl<Reply, Request> Default for ReadCodec<Reply, Request> {
+    fn default() -> Self { Self(ProstCodec::new()) }
+}
+
+impl<Reply: Message + Send + 'static, Request: Message + Default + Send + 'static> Codec for ReadCodec<Reply, Request> {
+    type Encode = Reply;
+    type Decode = Request;
+    type Encoder = ProstEncoder<Reply>;
+    type Decoder = ReadDecoder<Request>;
+
+    fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
+
+    fn decoder(&mut self) -> Self::Decoder { ReadDecoder(PhantomData) }
+}
+
+pub(crate) struct ReadDecoder<Request>(PhantomData<Request>);
+
+impl<Request: Message + Default> Decoder for ReadDecoder<Request> {
+    type Item = Request;
+    type Error = Status;
+
+    fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
+        decode_read_frame(frame).map(Some)
+    }
+}
+
+fn decode_read_frame<M: Message + Default>(frame: impl Buf) -> std::result::Result<M, Status> {
+    require_read_request_budget(frame.remaining())?;
+    M::decode(frame).map_err(|error| Status::internal(error.to_string()))
 }
 
 const INVALID_DATA_REQUEST: Code = Code::new(
@@ -254,8 +289,10 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
 
     fn try_from(request: &proto::ReadRequest) -> std::result::Result<Self, Status> {
         require_read_request_budget(request.encoded_len())?;
-        let at = ReadAt::from_wire(request.selector.as_ref());
-        let database = request.database_id.as_deref().map(database).transpose()?;
+        let (at, database) = match typed_wire::typed_read_cursor_cut(request)? {
+            Some(cut) => (ReadAt::Exact(cut.position()), Some(DatabaseId(cut.database_id()))),
+            None => (ReadAt::from_wire(request.selector.as_ref()), request.database_id.as_deref().map(database).transpose()?),
+        };
         require(database.is_some() || at == ReadAt::Head, "a selected typed read cut requires a database id")?;
         let query_count = request.queries.len();
         let bound = rtdb_typed::model::MAX_QUERIES;
@@ -695,5 +732,53 @@ mod tests {
                 if limit.kind() == proto::refusal::LimitKind::ReadRequestBytes
                     && limit.limit == Some(MAX_READ_REQUEST_BYTES as u64)));
         }
+    }
+
+    #[test]
+    fn read_frames_count_bytes_that_protobuf_discards() {
+        use crate::protocol::status::decode_status_refusal;
+
+        fn repeated_field<M: Message + Default>(request: M) {
+            let encoded = request.encode_to_vec();
+            let mut payload = encoded.clone();
+            payload.extend_from_slice(&encoded);
+            assert!(payload.len() > MAX_READ_REQUEST_BYTES);
+            assert!(M::decode(payload.as_slice()).unwrap().encoded_len() <= MAX_READ_REQUEST_BYTES);
+            let Some(status) = decode_read_frame::<M>(payload.as_slice()).err() else { panic!("oversized frame admitted") };
+            let refusal = decode_status_refusal(&status).unwrap();
+            assert!(matches!(refusal.reason, Some(proto::refusal::Reason::LimitExceeded(limit))
+                if limit.kind() == proto::refusal::LimitKind::ReadRequestBytes));
+        }
+
+        repeated_field(proto::ReadRequest { database: "x".repeat(MAX_READ_REQUEST_BYTES / 2), ..Default::default() });
+        repeated_field(proto::SealedReadRequest { database_id: Bytes::from(vec![1; MAX_READ_REQUEST_BYTES / 2]), ..Default::default() });
+    }
+
+    #[test]
+    fn a_read_at_the_byte_limit_routes_by_its_cursor() {
+        let mut request = proto::ReadRequest {
+            database: "x".repeat(MAX_READ_REQUEST_BYTES),
+            queries: vec![proto::Query {
+                predicate: Some(proto::Predicate {
+                    table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+                    ..Default::default()
+                }),
+                shape: Some(proto::query::Shape::Count(proto::Empty {})),
+                section_after: Some(proto::SectionCursor {
+                    cut: Some(proto::Cut { database_id: Bytes::from_static(&[2; 16]), position: 17, time_micros: None }),
+                    token: Bytes::from_static(b"section"),
+                }),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let overflow = request.encoded_len() - MAX_READ_REQUEST_BYTES;
+        request.database.truncate(request.database.len() - overflow);
+        assert_eq!(request.encoded_len(), MAX_READ_REQUEST_BYTES);
+        let decoded = DecodedRead::try_from(&request).unwrap();
+        assert_eq!(decoded.at, ReadAt::Exact(17));
+        assert_eq!(decoded.database, Some(DatabaseId([2; 16])));
+        assert!(decoded.queries.is_ok());
+        assert!(request.selector.is_none() && request.database_id.is_none());
     }
 }

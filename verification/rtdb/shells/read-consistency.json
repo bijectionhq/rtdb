@@ -25,6 +25,7 @@
       ],
       "require": {
         "read ingress checks the whole request byte budget before charging memory": "require_read_request_budget\\(body\\.encoded_len\\(\\)\\)\\?;\\s*let charged = charge\\(admitted\\.memory\\(\\), read_request_bytes\\(&mut body\\), 32\\)\\?;",
+        "both read RPCs use the byte-budgeted wire codec": "(?s)data_paths::READ => \\{.*?Grpc::new\\(ReadCodec::default\\(\\)\\).*?grpc\\.server_streaming\\(Method\\(service\\), request\\)\\.await.*?data_paths::SEALED_READ => \\{\\s*unary!\\(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply, ReadCodec::default\\(\\)\\)",
         "the catalog path for writer-scoped reads continues to route to the writer": "(?s)async fn reader\\(&self, admitted: &Admitted, request: &DecodedRead\\) -> Result<Placed<ReadCall>, Status> \\{\\s*let name = &request\\.name;\\s*let at = request\\.at;\\s*let ReadConsistency::Bounded\\(read\\) = ReadConsistency::of\\(request\\.writer_epoch, at\\.exact\\(\\), at\\.at_least\\(\\)\\) else \\{\\s*return self\\.at_writer\\(admitted, name, request\\.writer_epoch\\)\\.await;\\s*\\};"
       }
     },
@@ -34,6 +35,7 @@
       ],
       "require": {
         "read byte overflow carries the typed limit and the maximum": "require_limit\\(bytes <= MAX_READ_REQUEST_BYTES, proto::refusal::LimitKind::ReadRequestBytes,\\s*MAX_READ_REQUEST_BYTES as u64,",
+        "a read frame checks its length before decoding protobuf": "(?s)impl<Request: Message \\+ Default> Decoder for ReadDecoder<Request> \\{.*?decode_read_frame\\(frame\\)\\.map\\(Some\\).*?fn decode_read_frame.*?require_read_request_budget\\(frame\\.remaining\\(\\)\\)\\?;\\s*M::decode\\(frame\\)",
         "sealed read admits bytes before query decoding": "use SealedReadDecodeError::\\{InvalidPredicate, Malformed\\};\\s*require_read_request_budget\\(request\\.encoded_len\\(\\)\\)\\.map_err\\(Malformed\\)\\?;"
       }
     },
