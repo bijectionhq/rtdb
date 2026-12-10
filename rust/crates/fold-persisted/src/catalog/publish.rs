@@ -189,8 +189,19 @@ impl TableCat {
             }
         }
         let recorded = |live: &LiveFile, name: ObjectName| live.descriptor.object_names().any(|held| held == name);
+        let held = |live: &LiveFile, name: ObjectName, file: &publication::DerivedFile| {
+            let Some((identity, generation)) = file.index_sidecar_key().expect("checked sidecar") else {
+                return recorded(live, name);
+            };
+            live.descriptor.sections.iter().any(|section| {
+                section.identity.as_deref() == Some(identity.as_slice()) && section.generation == Some(generation)
+            }) || live.descriptor.artefacts.iter().any(|other| {
+                other.index_sidecar_key().ok().flatten() == Some((identity, generation))
+                    && (other.index_failure().is_none() || file.index_failure().is_some())
+            })
+        };
         let fresh: Vec<ObjectName> = extended.iter()
-            .flat_map(|&(derivation, live)| derivation.artefacts().iter().map(|(name, _)| *name).filter(move |name| !recorded(live, *name)))
+            .flat_map(|&(derivation, live)| derivation.artefacts().iter().filter(move |(name, file)| !held(live, *name, file)).map(|(name, _)| *name))
             .collect();
         let retiring = record.retirements().iter()
             .any(|retirement| self.live_files().any(|live| live.descriptor.artefacts.iter().any(|file| retirement.matches(file))));
@@ -202,7 +213,7 @@ impl TableCat {
             if at <= erase || erase_since_plan(record.publication().base.0, erase.0, at.0, None) {
                 return Decision::ErasedSincePlan(erase);
             }
-            let adds = |derivation: &crate::catalog::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, _)| !recorded(live, *name));
+            let adds = |derivation: &crate::catalog::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, file)| !held(live, *name, file));
             if let Some(name) = extended.iter().filter(|&&(derivation, live)| adds(derivation, live)).map(|(derivation, _)| derivation.trie())
                 .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own).0, erase.0, witness.map(|position| position.0))))
             {
@@ -364,6 +375,10 @@ impl TableCat {
                 let descriptor = Arc::make_mut(&mut live.descriptor);
                 for (name, artefact) in derivation.artefacts() {
                     if descriptor.object_names().any(|held| held == *name) { continue; }
+                    if let Some(key) = artefact.index_sidecar_key().expect("checked sidecar") && artefact.index_failure().is_none() {
+                        descriptor.artefacts.retain(|held| held.index_failure().is_none()
+                            || held.index_sidecar_key().ok().flatten() != Some(key));
+                    }
                     descriptor.artefacts.push(artefact.clone());
                 }
             });

@@ -227,6 +227,7 @@ impl Derivation {
             let object = artefact.object.as_ref().ok_or_else(|| missing("derived file object"))?;
             object.check_seal()?;
             artefact.metadata.as_ref().ok_or_else(|| missing("derived file record"))?;
+            artefact.index_sidecar_key()?;
             Ok((object.name.clone().ok_or_else(|| missing("derived file object name"))?.try_into()?, artefact.clone()))
         }).collect::<Result<Vec<_>>>()?;
         if artefacts.is_empty() { return Err(invalid_publication("A derivation adds no derived file")); }
@@ -298,6 +299,67 @@ pub fn derived_publication(table_oid: u32, base: Version, derivations: Vec<(Obje
             .collect(),
         ..Default::default()
     })
+}
+
+const INDEX_SIDECAR: &str = "index.sidecar-sections";
+const SIGNED_SECTION: &str = "signed-section";
+const SECTION_FAILURE: &str = "section-failure";
+
+impl publication::DerivedFile {
+    /// One immutable run of a backfilled index section. All runs of the section are published together.
+    pub fn index_sidecar(section: publication::IndexSection) -> Result<Self> {
+        Self::index_build_record(section, None)
+    }
+
+    /// Evidence that a file's section is missing after a build attempt.
+    pub fn index_build_failure(section: publication::IndexSection, error: &Anomaly) -> Result<Self> {
+        Self::index_build_record(section, Some(error))
+    }
+
+    fn index_build_record(section: publication::IndexSection, error: Option<&Anomaly>) -> Result<Self> {
+        let length = section.object.as_ref().and_then(|object| object.length)
+            .and_then(|length| i64::try_from(length).ok()).ok_or_else(|| missing("section object length"))?;
+        let generation = section.generation.and_then(|generation| i64::try_from(generation).ok())
+            .ok_or_else(|| missing("section table generation"))?;
+        let mut stats = digest(section.identity, "sidecar projection identity")?.to_vec();
+        if let Some(error) = error { stats.extend_from_slice(error.code.name.as_bytes()); }
+        let file = Self {
+            object: section.object,
+            metadata: Some(rtdb_format::trie::proto::ArtefactRecord {
+                kind: Some(INDEX_SIDECAR.to_owned()),
+                encoding: Some(if error.is_some() { SECTION_FAILURE } else { SIGNED_SECTION }.to_owned()),
+                definition_version: Some(generation),
+                stats: Some(stats),
+                scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32),
+                file_size: Some(length),
+                ..Default::default()
+            }),
+            planned: None,
+        };
+        file.index_sidecar_key()?;
+        Ok(file)
+    }
+
+    pub(crate) fn index_sidecar_key(&self) -> Result<Option<([u8; 32], u64)>> {
+        let Some(record) = self.metadata.as_ref().filter(|record| record.kind.as_deref() == Some(INDEX_SIDECAR))
+            else { return Ok(None) };
+        let stats = record.stats.as_deref().ok_or_else(|| missing("sidecar metadata"))?;
+        let (identity, detail) = stats.split_at_checked(32).ok_or_else(|| missing("sidecar projection identity"))?;
+        match record.encoding.as_deref() {
+            Some(SIGNED_SECTION) if detail.is_empty() => {}
+            Some(SECTION_FAILURE) if !detail.is_empty() && std::str::from_utf8(detail).is_ok() => {}
+            _ => return Err(invalid_publication("An index sidecar has an invalid encoding")),
+        }
+        let generation = record.definition_version.and_then(|generation| u64::try_from(generation).ok())
+            .ok_or_else(|| missing("sidecar table generation"))?;
+        Ok(Some((identity.try_into().expect("32 identity bytes"), generation)))
+    }
+
+    pub(crate) fn index_failure(&self) -> Option<&str> {
+        let record = self.metadata.as_ref()?;
+        if record.kind.as_deref() != Some(INDEX_SIDECAR) || record.encoding.as_deref() != Some(SECTION_FAILURE) { return None; }
+        std::str::from_utf8(record.stats.as_deref()?.get(32..)?).ok()
+    }
 }
 
 /// The derived publication dropping every derived file of each of `retirements` from every live trie of `table`, then
@@ -416,6 +478,18 @@ impl TryFrom<proto::Publication> for PublishRecord {
         let publication = Publication::try_from(&wire)?;
         let derivations = wire.derivations.iter().map(Derivation::try_from_wire).collect::<Result<Vec<_>>>()?;
         let retirements = wire.retirements.iter().map(Retirement::try_from_wire).collect::<Result<Vec<_>>>()?;
+        if let Some(key) = derivations.iter().flat_map(Derivation::artefacts)
+            .find_map(|(_, file)| file.index_sidecar_key().expect("checked sidecar"))
+            && (derivations.len() != 1 || !retirements.is_empty()
+                || derivations[0].artefacts().iter().any(|(_, file)| {
+                    file.index_sidecar_key().expect("checked sidecar") != Some(key)
+                        || (file.index_failure().is_some() && derivations[0].artefacts().len() != 1)
+                })
+                || derivations[0].artefacts().iter().map(|(name, _)| name).collect::<std::collections::BTreeSet<_>>().len()
+                    != derivations[0].artefacts().len())
+        {
+            return Err(invalid_publication("An index sidecar publication must completely cover one file and projection"));
+        }
         if !(derivations.is_empty() && retirements.is_empty()) && !(publication.inputs.is_empty() && publication.tail.is_none() && publication.outputs.is_empty()
             && publication.drop_markers_below.is_none() && publication.absorbs_erase.is_none() && publication.horizon.is_none())
         {

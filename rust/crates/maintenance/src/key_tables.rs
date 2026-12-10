@@ -3,7 +3,7 @@ use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_seal::layout::FIXED;
 use rtdb_format::ipc::pages::ARROW_FILE;
-use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_value::object::ObjectRef, rtdb_fold_persisted::catalog::publish::Publication};
+use {rtdb_value::error::Result, rtdb_value::object::ObjectRef, rtdb_fold_persisted::catalog::publish::Publication};
 use tokio_util::sync::CancellationToken;
 use std::{collections::BTreeSet, sync::Arc};
 use bytes::Bytes;
@@ -11,11 +11,12 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_index::section::{Section, Sign, SignedEntry};
 use rtdb_index::section::SectionKey;
-use rtdb_fold_persisted::index::{Beside, open_section, section_object};
+use rtdb_fold_persisted::index::{Beside, Repair, derive_section_runs, read_section, section_object};
+use rtdb_fold_persisted::snapshot::Snapshot;
+use futures::TryStreamExt;
 use rtdb_index::section::IndexDelta;
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_value::id::Iid;
-use rtdb_store::ObjectRead;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 
 use crate::{CompactionJob, allocation::FreshNames, merge::{MergeOutput, SegmentCompactor, layout::Normalized}};
@@ -26,7 +27,7 @@ impl SegmentCompactor {
         job: &CompactionJob,
         entry: &TableEntry,
         outputs: Vec<MergeOutput>,
-        seed: StatsSeed,
+        snapshot: &Snapshot,
         cancellation: &CancellationToken,
     ) -> Result<PublishRecord> {
         let mut outputs = outputs.into_iter().map(|output| output.finish(&self.memory, cancellation)).collect::<Result<Vec<_>>>()?;
@@ -56,7 +57,7 @@ impl SegmentCompactor {
             let Normalized { data: data_file, metadata: meta_file, summary, run_index, unit_filter } = output.normalize(
                 &self.config,
                 &self.memory,
-                seed,
+                snapshot.stats_seed(),
                 cancellation,
             )?;
             if cancellation.is_cancelled() {
@@ -77,7 +78,7 @@ impl SegmentCompactor {
                 ..Default::default()
             });
         }
-        if self.projections.is_some() {
+        if job.horizon.is_some() && self.projections.is_some() {
             for (file, sections) in files.iter_mut().zip(pruned_sections) {
                 let Some(sections) = sections else { return Err(crate::invalid("A pruning output has no rebuilt sections")); };
                 for (key, entries) in sections.entries {
@@ -85,7 +86,7 @@ impl SegmentCompactor {
                 }
             }
         } else {
-            self.carry_sections(job, &mut files, &written, &mut names).await?;
+            self.carry_sections(job, &mut files, &written, &mut names, snapshot, cancellation).await?;
         }
         let publication = Publication {
             table_oid: entry.oid,
@@ -104,30 +105,58 @@ impl SegmentCompactor {
     /// Carries the inputs' index sections into the outputs for a merge that retains history: each index's sections
     /// are merged into one, and each entry goes with the output holding the event that wrote it
     /// ([`carrier`]), so every output's section holds exactly the entries its own rows wrote and the live files' sections
-    /// still sum to the index at every retained cut. Where an input's section of an index is missing or damaged, no output
-    /// carries one of that index: every read derives each output's again from its rows (`rtdb_fold_persisted::index::
-    /// file_section`), and the answer is the same.
+    /// still sum to the index at every retained cut.
+    /// Missing sections of maintained projections derive from the same input events and their retained histories.
     async fn carry_sections(
         &self, job: &CompactionJob, files: &mut [publication::File], written: &[Option<Written>], names: &mut FreshNames,
+        snapshot: &Snapshot, cancellation: &CancellationToken,
     ) -> Result<()> {
         if files.is_empty() { return Ok(()); }
         let routers = job.mask.as_deref().map(rtdb_fold_persisted::index::masked_router_sections).unwrap_or_default();
+        let maintained: BTreeSet<_> = self.projections.iter().flat_map(|(projections, _)| projections.keys.iter())
+            .filter(|key| key.table == job.table).cloned().collect();
         let keys: BTreeSet<SectionKey> = job.inputs.iter()
             .flat_map(|input| input.trie().index_sections().sections.iter().map(|((identity, generation), _)| SectionKey {
                 table: job.table.clone(), identity: *identity, generation: *generation,
             }))
+            .chain(maintained.iter().cloned())
             .filter(|key| !routers.contains(&key.identity)).collect();
         'keys: for key in keys {
             let mut sections = Vec::with_capacity(job.inputs.len());
             for input in &job.inputs {
-                let object = match section_object(input.trie(), &key) {
-                    Beside::Predates => continue,
-                    Beside::Missing => continue 'keys,
-                    Beside::Held(object) => object,
-                };
-                let bytes = self.store.read_object(&object.key, ObjectRead::Whole).await?;
-                let Ok(section) = open_section(&bytes, object, &key.table, input.cap()) else { continue 'keys };
-                sections.push(section);
+                if cancellation.is_cancelled() { return Err(crate::closed()); }
+                let before = sections.len();
+                if let Beside::Held(held) = section_object(input.trie(), &key) {
+                    let mut intact = true;
+                    for object in held.runs(&key) {
+                        let Some(section) = read_section(&self.store, object, input.cap(), &self.memory).await? else {
+                            intact = false;
+                            break;
+                        };
+                        sections.push(section);
+                    }
+                    if intact { continue; }
+                    sections.truncate(before);
+                } else if matches!(section_object(input.trie(), &key), Beside::Predates) {
+                    continue;
+                }
+                let Some((projections, storage)) = self.projections.as_ref().filter(|_| maintained.contains(&key))
+                    else { continue 'keys };
+                let repair = Repair { memory: &self.memory, derivation: projections.derivation.as_ref() };
+                let derived = derive_section_runs(snapshot, storage, repair, input.trie(), &key, cancellation);
+                futures::pin_mut!(derived);
+                loop {
+                    match derived.try_next().await {
+                        Ok(Some(section)) => sections.push(section),
+                        Ok(None) => break,
+                        Err(error) if cancellation.is_cancelled() => return Err(error),
+                        Err(error) => {
+                            tracing::warn!(table = %job.table, trie = %input.trie().key, projection = ?key.identity,
+                                code = %error.code.name, "Compaction could not derive an input's index section");
+                            continue 'keys;
+                        }
+                    }
+                }
             }
             let merged = Section::merge(sections, i64::MIN)?;
             let mut parts = vec![Vec::new(); files.len()];

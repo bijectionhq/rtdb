@@ -10,6 +10,6 @@ pub const DERIVED_REFUSED: Code = Code::new("rtdb.maintenance/derived-refused", 
 pub const MALFORMED: Code = Code::new("rtdb.jobs/malformed", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PAGE_PATCH: Code = Code::new("rtdb.format/page-patch", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PUBLICATION_TABLE: Code = Code::new("rtdb.maintenance/publication-table", Kind::Fault(FaultKind::Internal));
-pub const REWRITE_STAGING: Code = Code::new("rtdb.maintenance/rewrite-staging", Kind::Fault(FaultKind::Internal));
 pub const ROOT: Code = Code::new("rtdb.jobs/root", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROOT_META: Code = Code::new("rtdb.jobs/root-meta", Kind::Fault(FaultKind::Internal));
+pub const SECTION_FILE_NOT_NAMED: Code = Code::new("rtdb.index/section-file-not-named", Kind::Fault(FaultKind::Internal));

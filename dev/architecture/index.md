@@ -164,14 +164,19 @@ It nets that read's transaction-local events with the retained sections and appl
   An original assertion follows its version.
   A retraction or an assertion of a surviving slice in a later commit follows its row's first event at that commit's system time.
   An entry whose writing event the merge dropped (a version an erase in its row hid, which every read masks) goes with its row's newest kept event, or with the current output where the merge kept none of the row.
-  Where an input's section of an index is missing or damaged, no output carries one of that index, and reads derive each output's again.
+  For a maintained projection whose input section is missing or damaged, a retaining merge derives that input's contributions from retained history and assigns them to its outputs.
+  Maintenance plans missing sections from the root published after compaction.
 - A file's section is a pure function of the file's rows and their rows' retained history (`SectionDerivation`, implemented by the typed store as `TypedDerivation` over `derive_file`): each event applies in commit order over the versions before it, and only the file's own events emit, at their own position and system time.
-  `persisted::file_rows` reads the file's events (under its fork cap and the erase masks) and each written row's history; `derive_section` derives the section from them.
-- Staged generations (round-27 E4, wave 46 I5): an evolving define that adds an index, or changes one into another projection, on a table that does not stage it commits only the stage (`BatchOutcome::Staged`, a `SubmitFrame.Staged` record: the table's committed definition with the index in `Defined::staged`) and answers `IndexBuilding` (`rtdb.data.v1` `Refusal.index_building`).
-  `maintained_keys` names declared and staged indexes alike, so the writer derives a staged index's sections from the stage on, followers and replay alike, and maintenance backfills every earlier file.
+  `persisted::file_row_groups` reads bounded groups of rows under the file's fork cap and the lineage erase masks, with every retained event of each selected row.
+  Backfill publishes the signed runs of one file and projection together on the file's descriptor.
+  A build failure can leave a coded diagnostic on that file's descriptor, where persisted coverage reports it as a missing section with a stalled build.
+- Staged generations (round-27 E4, wave 46 I5): an explicit `Stage` records a target projection with an owner and an expiry.
+  A `Define` adding or changing a projection requires a live stage and coverage at its decision cut, or it answers `IndexBuilding`.
+  `maintained_keys` names declared indexes and live stages, so the writer derives their sections as writes apply and maintenance backfills earlier files while a stage is live.
   A live segment can publish a section only if it derived that index for every write of the table's generation in the segment.
-  An incomplete live segment first flushes its rows and is then backfilled as a file.
-  A retried define requests section coverage at the decision basis.
+  An incomplete live segment counts as missing until a writer flushes its rows and backfill attaches their sidecar.
+  A placed table's coverage conjoins the participating owners' counts.
+  A split inherits the giver's flushed descriptors by reference and a merge readmits those descriptors, including their sidecars.
   Prefetch makes the table's catalog resident at that basis and checks its retained files, durable live segments and speculative writes as one observation.
   Missing coverage returns an unrecorded, retryable `IndexBuilding` refusal.
   The coverage read goes to home for a home table and to every owner for a placed table.

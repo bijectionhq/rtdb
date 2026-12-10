@@ -45,29 +45,44 @@ pub struct CatalogTrie {
 pub struct TrieSections {
     pub last_written: Option<u64>,
     pub sections: Vec<(([u8; 32], u64), PublishedObject)>,
+    failures: Vec<(([u8; 32], u64), Arc<str>)>,
 }
 
 impl TrieSections {
     /// The section of `key`'s index and generation.
-    pub fn section(&self, key: &rtdb_index::section::SectionKey) -> Option<&PublishedObject> {
-        self.sections.iter().find(|((identity, generation), _)| *identity == key.identity && *generation == key.generation)
-            .map(|(_, object)| object)
+    pub fn runs<'a>(&'a self, key: &rtdb_index::section::SectionKey) -> impl Iterator<Item = &'a PublishedObject> {
+        let key = (key.identity, key.generation);
+        self.sections.iter().filter(move |(held, _)| *held == key).map(|(_, object)| object)
+    }
+
+    pub fn failure(&self, key: &rtdb_index::section::SectionKey) -> Option<&Arc<str>> {
+        self.failures.iter().find(|(held, _)| *held == (key.identity, key.generation)).map(|(_, code)| code)
     }
 
     fn of(descriptor: &catalog_pb::publication::File) -> Result<Self> {
-        let sections = descriptor.sections.iter().map(|section| {
+        let mut sections = descriptor.sections.iter().map(|section| {
             let identity = section.identity.as_deref().and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
                 .ok_or_else(|| invalid("A published index section has no projection identity"))?;
             let generation = section.generation.ok_or_else(|| invalid("A published index section has no generation"))?;
             Ok(((identity, generation), PublishedObject::of(&section.object, "index section")?))
         }).collect::<Result<Vec<_>>>()?;
+        let mut failures = Vec::new();
+        for sidecar in &descriptor.artefacts {
+            if let Some(key) = sidecar.index_sidecar_key()? {
+                if let Some(code) = sidecar.index_failure() {
+                    failures.push((key, Arc::from(code)));
+                } else {
+                    sections.push((key, PublishedObject::of(&sidecar.object, "index sidecar")?));
+                }
+            }
+        }
         let last_written = descriptor.summary.as_ref().and_then(|summary| summary.positions.as_ref()).and_then(|positions| positions.last);
-        Ok(Self { last_written, sections })
+        Ok(Self { last_written, sections, failures })
     }
 }
 
 /// The sections of a file that carries none: one of the block-numbered catalog, whose rows predate every index.
-static NO_SECTIONS: TrieSections = TrieSections { last_written: None, sections: Vec::new() };
+static NO_SECTIONS: TrieSections = TrieSections { last_written: None, sections: Vec::new(), failures: Vec::new() };
 
 /// Where a trie's data, metadata and derived files are stored.
 #[derive(Clone, Debug, PartialEq)]
@@ -144,7 +159,8 @@ impl CatalogTrie {
             let size = metadata_file_size.ok_or_else(|| invalid("A published file with a run index has no metadata length"))?;
             index.validate_length(size)?;
         }
-        let derived = descriptor.artefacts.iter().map(|file| {
+        let artefacts = descriptor.artefacts.iter().filter(|file| file.index_sidecar_key().is_ok_and(|key| key.is_none()));
+        let derived = artefacts.clone().map(|file| {
             let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;
             Ok((record, PublishedObject::of(&file.object, "derived")?))
         }).collect::<Result<Vec<_>>>()?;
@@ -154,7 +170,7 @@ impl CatalogTrie {
         };
         let iids = descriptor.summary.as_ref().map(catalog_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
-            state: TrieState::Live, artefacts: descriptor.artefacts.iter().filter_map(|file| file.metadata.clone()).collect(),
+            state: TrieState::Live, artefacts: artefacts.filter_map(|file| file.metadata.clone()).collect(),
             metadata_file_size, run_index, objects, first: None, fork_cap: None, iids })
     }
 

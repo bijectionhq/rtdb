@@ -9,6 +9,7 @@
     "identity.footprint-only-leaf",
     "identity.genesis-assignment-root",
     "identity.spki-client",
+    "index.sidecar-sections",
     "ingress.store-client-security-group",
     "node.pgwire-optional",
     "pool.class-defaults",

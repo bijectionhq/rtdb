@@ -16,6 +16,7 @@
 use async_trait::async_trait;
 use rtdb_value::schema::Schema;
 use rtdb_fold_persisted::catalog::PublishRecord;
+use rtdb_index::section::SectionKey;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -71,10 +72,8 @@ pub enum JobKind {
     Compaction { table: TableRef, output: String },
     /// An intrinsic entity-history job names one trie and has no declaration generation or pack repair.
     Artefact { table: TableRef, kind: String, generation: Option<u64>, tries: Vec<String>, repair: bool },
-    /// The index sections the live files of `table` lack, for every index its database maintains at the root (wave 46
-    /// I1, I5): a staged generation's backfill, or a section a merge could not carry. Each file is replaced by a copy
-    /// carrying them, derived from its rows.
-    Sections { table: TableRef },
+    /// One live trie's missing section of an index maintained at the root.
+    Sections { key: SectionKey, trie: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,15 +100,18 @@ impl JobRequest {
         } }
     }
 
-    /// The request to materialize the index sections the live files of `table` lack, planned at `root`.
-    pub fn sections(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, table: TableRef) -> Self {
-        Self { database_id, root, ledger, job: JobKind::Sections { table } }
+    /// The request to materialize one live trie's complete sidecar.
+    pub fn sections(database_id: [u8; 16], root: JobRoot, ledger: LedgerMark, key: SectionKey, trie: String) -> Self {
+        Self { database_id, root, ledger, job: JobKind::Sections { key, trie } }
     }
 
     /// What a dispatcher ranks workers by: one table's jobs go to the same worker while it lives.
     pub fn affinity(&self) -> Vec<u8> {
         let mut key = self.database_id.to_vec();
-        let (JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. } | JobKind::Sections { table }) = &self.job;
+        let table = match &self.job {
+            JobKind::Compaction { table, .. } | JobKind::Artefact { table, .. } => table,
+            JobKind::Sections { key, .. } => &key.table,
+        };
         key.extend_from_slice(table.schema.as_bytes());
         key.push(0);
         key.extend_from_slice(table.table.as_bytes());
@@ -259,7 +261,7 @@ use std::sync::Mutex;
     #[test]
     fn a_section_request_crosses_to_a_worker_and_goes_where_its_table_s_compactions_go() {
         let sections = JobRequest::sections([1; 16], JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1), LedgerMark::empty(),
-            TableRef::new("public", "docs"));
+            SectionKey { table: TableRef::new("public", "docs"), identity: [3; 32], generation: 1 }, "l01-rc-b00".into());
         assert_eq!(serde_json::from_slice::<JobRequest>(&serde_json::to_vec(&sections).unwrap()).unwrap(), sections);
         assert_eq!(sections.affinity(), request("a").affinity());
     }

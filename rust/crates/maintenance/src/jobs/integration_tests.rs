@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, Taint};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, CatalogTrie, Decision, PageCache, Taint, derived_publication};
+use rtdb_fold_persisted::index::{Beside, section_object};
+use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_value::object::PhysicalObjectName;
@@ -37,6 +39,46 @@ fn catalog(files: Vec<publication::File>) -> BoundedCatalog {
         catalog = catalog.step(Version(flushed.0 + 2), &CatalogEvent::Publish(record)).unwrap();
     }
     catalog
+}
+
+#[tokio::test]
+async fn a_sidecar_publishes_all_runs_once_and_clears_the_file_failure() {
+    let mut input = file(1, 0, &[]);
+    input.summary = Some(publication::Summary {
+        positions: Some(publication::PositionRange { first: Some(1), last: Some(1) }),
+        ..Default::default()
+    });
+    let before = catalog(vec![input]);
+    let table = TableRef::new("public", "foo");
+    let oid = before.table_catalog().entry(&table).unwrap().oid;
+    let key = SectionKey { table: table.clone(), identity: [5; 32], generation: 1 };
+    let run = |seq| publication::IndexSection {
+        identity: Some(key.identity.to_vec()), generation: Some(key.generation), object: Some(object(seq)),
+    };
+    let error = rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::SECTION_ROW_BUDGET, "oversized row");
+    let failure = publication::DerivedFile::index_build_failure(run(49), &error).unwrap();
+    let marker = derived_publication(oid, Version(2), vec![(name(1), vec![failure])]).unwrap();
+    let failed = before.step(Version(3), &CatalogEvent::Publish(marker)).unwrap();
+    let tries = failed.tries(&table).await.unwrap();
+    let failed_view = CatalogTrie::published(&tries.descriptors()[0]).unwrap();
+    assert_eq!(failed_view.index_sections().failure(&key).map(|code| &**code), Some(error.code.name));
+    assert!(matches!(section_object(&failed_view, &key), Beside::Missing));
+
+    let sidecar = |first| derived_publication(oid, Version(3), vec![(name(1), vec![
+        publication::DerivedFile::index_sidecar(run(first)).unwrap(),
+        publication::DerivedFile::index_sidecar(run(first + 1)).unwrap(),
+    ])]).unwrap();
+    let ready = failed.step(Version(4), &CatalogEvent::Publish(sidecar(50))).unwrap();
+    let written = ready.tries(&table).await.unwrap();
+    assert_eq!(written.files(), tries.files());
+    assert_eq!(written.firsts(), tries.firsts());
+    assert_eq!(written.descriptors()[0].data, tries.descriptors()[0].data);
+    assert_eq!(written.descriptors()[0].metadata, tries.descriptors()[0].metadata);
+    assert_eq!(ready.decide(Version(5), &sidecar(60)), Decision::AlreadyApplied);
+    let ready_view = CatalogTrie::published(&written.descriptors()[0]).unwrap();
+    assert!(ready_view.index_sections().failure(&key).is_none());
+    assert!(matches!(section_object(&ready_view, &key), Beside::Held(_)));
+    assert_eq!(ready_view.index_sections().runs(&key).map(|run| run.name).collect::<Vec<_>>(), [name(50), name(51)]);
 }
 
 #[tokio::test]
@@ -150,10 +192,13 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     let jobs = available_jobs(&current).await.unwrap();
     assert_eq!(jobs.len(), 1);
     assert_eq!(jobs[0].names().collect::<Vec<_>>(), [name(4)]);
-    let empty_store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let cancellation = tokio_util::sync::CancellationToken::new();
-    let rewrite = crate::rewrite::rewrite(&current, &empty_store, &table, &[name(4), name(1)], current.at(), &Default::default(), &cancellation).await;
-    assert!(rewrite.unwrap().is_none());
+    let sidecar = publication::DerivedFile::index_sidecar(publication::IndexSection {
+        identity: Some(vec![1; 32]), generation: Some(0), object: file(9, 0, &[]).data,
+    }).unwrap();
+    let record = derived_publication(
+        current.table_catalog().entry(&table).unwrap().oid, current.at(), vec![(name(1), vec![sidecar])],
+    ).unwrap();
+    assert_eq!(current.decide(Version(8), &record), Decision::TaintedInput { name: name(1), erase: Version(5) });
 }
 
 #[tokio::test]

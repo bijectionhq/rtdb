@@ -10,7 +10,6 @@ mod key_tables;
 mod merge;
 pub mod page_values;
 mod publication;
-pub mod rewrite;
 
 pub use derived_lane::{
     DerivedJob, DerivedLane, DerivedLaneHandle, build_derived_job, plan_derived_jobs, uncovered_records,

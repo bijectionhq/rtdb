@@ -293,7 +293,7 @@ impl ReadSet {
     /// What the owners read for `key` say of the sections of the index of projection `identity` of `table` under
     /// `generation`: one owner's answer, or the conjunction of every owner's once the set adopted the others.
     pub fn coverage(&self, table: &TableRef, identity: &[u8; 32], generation: u64) -> Result<crate::index::SectionCoverage> {
-        self.coverages.get(&(table.clone(), *identity, generation)).copied().ok_or_else(miss)
+        self.coverages.get(&(table.clone(), *identity, generation)).cloned().ok_or_else(miss)
     }
 
     /// `None` when `key` is not a prefetched `Count`.
@@ -1244,12 +1244,51 @@ pub struct SectionRows {
     _charge: Arc<MemoryReservation>,
 }
 
-/// Reads [`SectionRows`] for `trie`, a live file of `table` in `snapshot`, charging every held event to `memory`.
-pub async fn file_rows(
-    snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, trie: &CatalogTrie,
+/// Streams disjoint IID groups of a file and their complete retained histories.
+/// A group that cannot be admitted is split without carrying its allocations into the next attempt.
+pub fn file_row_groups<'a>(
+    snapshot: &'a Snapshot, storage: &'a Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    table: &'a TableRef, trie: &'a CatalogTrie, cancellation: &CancellationToken,
+) -> impl futures::Stream<Item = Result<SectionRows>> + use<'a> {
+    let mut reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
+    reader.cancellation = cancellation.clone();
+    let (lo, hi) = trie.iids.map_or((Iid::MIN, Iid::MAX), rtdb_format::IidPrefixRange::bounds);
+    let bounds = (u128::from_be_bytes(lo.0), u128::from_be_bytes(hi.0));
+    futures::stream::try_unfold((reader, vec![bounds]), move |(reader, mut pending)| async move {
+        while let Some((lo, hi)) = pending.pop() {
+            if reader.cancellation.is_cancelled() {
+                return Err(Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Index section derivation was cancelled"));
+            }
+            let span = EventSelection::Span(Iid(lo.to_be_bytes()), Iid(hi.to_be_bytes()));
+            let rows_budget = if lo == hi {
+                Arc::clone(&reader.memory)
+            } else {
+                reader.memory.scope_with_limit(8 << 20)
+            };
+            match file_rows(&reader, table, trie, span, &rows_budget).await {
+                Ok(rows) if rows.events.is_empty() => {}
+                Ok(rows) => return Ok(Some((rows, (reader, pending)))),
+                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) && lo < hi => {
+                    let mid = lo + (hi - lo) / 2;
+                    pending.push((mid + 1, hi));
+                    pending.push((lo, mid));
+                }
+                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+                    return Err(Anomaly::from_code(crate::errors::SECTION_ROW_BUDGET,
+                        format!("Index section cannot admit retained history for row {:?} of {table}", Iid(lo.to_be_bytes()))));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(None)
+    })
+}
+
+async fn file_rows(
+    reader: &Reader<'_>, table: &TableRef, trie: &CatalogTrie, selection: EventSelection<'_>,
+    rows_budget: &Arc<MemoryBudget>,
 ) -> Result<SectionRows> {
-    let reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
-    let mut charge = memory.reserve(4096)?;
+    let mut charge = rows_budget.reserve(4096)?;
     let mut held = 4096_usize;
     let Some(entry) = reader.snapshot.table_entry(table) else {
         return Ok(SectionRows { events: Vec::new(), histories: BTreeMap::new(), _charge: charge });
@@ -1265,9 +1304,9 @@ pub async fn file_rows(
         Ok(())
     };
     super::page_reader::trie_events_in(
-        storage, &reader.memory, &reader.cancellation, &entry.slug, trie, EventSelection::Span(Iid::MIN, Iid::MAX), None, &mut visible,
+        reader.storage, &reader.memory, &reader.cancellation, &entry.slug, trie, selection, None, &mut visible,
     ).await?;
-    section_histories(&reader, table, events, charge, held).await
+    section_histories(reader, table, events, charge, held).await
 }
 
 /// Reads the events that still reside in memory with the same retained history as a file repair.
@@ -1294,7 +1333,11 @@ async fn section_histories(
     let iids: Vec<Iid> = events.iter().map(|event| event.iid).collect::<BTreeSet<_>>().into_iter().collect();
     let mut histories: BTreeMap<Iid, Vec<StoredEvent>> = BTreeMap::new();
     if !iids.is_empty() {
-        reader.visit_selected(table, EventSelection::Selected(&iids), None, &mut |event| {
+        let selection = match iids.as_slice() {
+            [iid] => EventSelection::Span(*iid, *iid),
+            _ => EventSelection::Selected(&iids),
+        };
+        reader.visit_selected(table, selection, None, &mut |event| {
             held = held.saturating_add(event_bytes(&event)?);
             grow(&mut charge, held)?;
             histories.entry(event.iid).or_default().push(event);
@@ -2006,20 +2049,20 @@ mod tests {
     fn adopted_coverage_is_the_conjunction_of_every_owner_and_counts_the_owners_that_answered() {
         use crate::index::SectionCoverage;
         let table = TableRef::new("app", "parts");
-        let covered = SectionCoverage { held: 2, missing: 0, owners: 1 };
-        let lacking = SectionCoverage { held: 1, missing: 1, owners: 1 };
+        let covered = SectionCoverage { held: 2, missing: 0, owners: 1, stalled: None };
+        let lacking = SectionCoverage { held: 1, missing: 1, owners: 1, stalled: None };
 
-        let mut both = coverage_read(5, covered);
-        both.adopt(coverage_read(5, covered)).unwrap();
+        let mut both = coverage_read(5, covered.clone());
+        both.adopt(coverage_read(5, covered.clone())).unwrap();
         let joined = both.coverage(&table, &[7; 32], 3).unwrap();
         assert!(joined.complete() && joined.owners == 2, "two covered owners cover");
 
-        let mut one_lacks = coverage_read(5, covered);
+        let mut one_lacks = coverage_read(5, covered.clone());
         one_lacks.adopt(coverage_read(5, lacking)).unwrap();
         let joined = one_lacks.coverage(&table, &[7; 32], 3).unwrap();
         assert!(!joined.complete() && joined.owners == 2, "an owner without its section uncovers the table");
 
-        let alone = coverage_read(5, covered);
+        let alone = coverage_read(5, covered.clone());
         assert_eq!(alone.coverage(&table, &[7; 32], 3).unwrap().owners, 1, "an owner left out shows as one answer fewer");
         assert!(alone.coverage(&table, &[7; 32], 4).is_err(), "a generation not read is a miss, not an answer");
         assert!(alone.contains(&ReadKey::Coverage { table: table.clone(), identity: [7; 32], generation: 3 }));
@@ -2030,9 +2073,9 @@ mod tests {
         use crate::index::SectionCoverage;
 
         let table = TableRef::new("app", "parts");
-        let covered = SectionCoverage { held: 1, missing: 0, owners: 1 };
-        let missing = SectionCoverage { held: 1, missing: 1, owners: 1 };
-        let earlier = coverage_read(4, covered);
+        let covered = SectionCoverage { held: 1, missing: 0, owners: 1, stalled: None };
+        let missing = SectionCoverage { held: 1, missing: 1, owners: 1, stalled: None };
+        let earlier = coverage_read(4, covered.clone());
         let same = earlier.clone().rebase(read_at(4).cut(), read_at(4)).unwrap();
         assert_eq!(same.coverage(&table, &[7; 32], 3).unwrap(), covered);
 
@@ -2040,7 +2083,7 @@ mod tests {
         let stale = earlier.clone().rebase(later.cut(), later).unwrap();
         assert!(stale.coverage(&table, &[7; 32], 3).is_err());
 
-        let later = coverage_read(5, missing);
+        let later = coverage_read(5, missing.clone());
         let fresh = earlier.rebase(later.cut(), later).unwrap();
         assert_eq!(fresh.coverage(&table, &[7; 32], 3).unwrap(), missing);
     }
@@ -2049,7 +2092,7 @@ mod tests {
     #[test]
     fn a_write_to_the_table_touches_its_coverage_read() {
         let table = TableRef::new("app", "parts");
-        let set = coverage_read(4, crate::index::SectionCoverage { held: 1, missing: 0, owners: 1 });
+        let set = coverage_read(4, crate::index::SectionCoverage { held: 1, missing: 0, owners: 1, stalled: None });
         let there = footprint(5, &table, &[(1, None)]);
         let elsewhere = footprint(5, &TableRef::new("app", "other"), &[(1, None)]);
         assert!(set.touched(4, &[&there]).contains(&ReadKey::Coverage { table: table.clone(), identity: [7; 32], generation: 3 }));

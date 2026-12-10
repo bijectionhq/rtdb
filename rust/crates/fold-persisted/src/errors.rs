@@ -97,6 +97,7 @@ pub const PUBLISH_LEDGER_OVERTAKEN: Code =
 pub const PURGE_RETENTION: Code = Code::new("rtdb.store/purge-retention", Kind::Conflict(ConflictKind::Conflict));
 pub const QUERY_BASIS: Code = Code::new("rtdb/query-basis", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const QUERY_CANCELLED: Code = Code::new("rtdb.query/cancelled", Kind::Interrupted(InterruptedKind::Cancelled));
+pub const SECTION_ROW_BUDGET: Code = Code::new("rtdb.index/section-row-budget", Kind::Busy(BusyKind::ResourceExhausted));
 pub const QUERY_FLUSHED_POSITION: Code = Code::new("rtdb/query-flushed-position", Kind::Fault(FaultKind::Internal));
 pub const RANGE_SEEK_UNRESIDENT: Code = Code::new("rtdb/range-seek-unresident", Kind::Fault(FaultKind::Internal));
 pub const RANGE_WORK_UNRESIDENT: Code = Code::new("rtdb/range-work-unresident", Kind::Fault(FaultKind::Internal));

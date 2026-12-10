@@ -24,12 +24,15 @@ use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, Section,
 use rtdb_value::index_key::{KeyRange, ordered_place, split_ordered_place};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
-use sha2::{Digest as _, Sha256};
+use rtdb_store::ObjectRead;
+use rtdb_unit_store::unit_store::UnitStore;
 
 use crate::catalog::{Admission, CatalogTrie, PublishedObject};
 use crate::head::HeadState;
 use rtdb_format::event::StoredEvent;
 use crate::snapshot::Snapshot;
+use futures::{StreamExt, TryStreamExt};
+use tokio_util::sync::CancellationToken;
 
 /// Router sections masked by the lineage erase ledger, including entries of surviving versions.
 pub fn masked_router_sections(erasures: &LineageErasures) -> std::collections::BTreeSet<[u8; 32]> {
@@ -179,6 +182,47 @@ pub struct Maintained {
     pub declarations: Vec<IndexDeclaration>,
 }
 
+impl Maintained {
+    /// Drops typed projections whose lease expired after the root's decision time.
+    /// A declaration or another live stage of the same identity still maintains it.
+    pub async fn without_expired_stages(
+        mut self, head: &HeadState, storage: &Arc<BufferPool>, now_micros: i64,
+    ) -> Result<Self> {
+        use rtdb_format::event::StoredOperation;
+        use rtdb_typed::{index_projection::{maintained_keys, staged_projection}, model::Defined};
+        use rtdb_value::value::Value;
+        use crate::persisted::{ReadKey, read_with_limit};
+
+        let cut = head.cut();
+        let registry = TableRef::new("sys", "_tables");
+        if self.keys.is_empty() || now_micros <= cut.system_time.0 || !head.snapshot().contains_table(&registry) {
+            return Ok(self);
+        }
+        let read = ReadKey::Range { table: registry.clone(), lo: Vec::new(), hi: Vec::new() };
+        let rows = read_with_limit(head, storage, &[read].into_iter().collect(), cut, 64 << 20).await?;
+        let invalid = || Anomaly::from_code(crate::errors::INVALID_ROW, "The typed registry holds an invalid definition");
+        let mut expired = std::collections::BTreeSet::new();
+        for (_, events) in rows.range(&registry, &[], &[])? {
+            let Some(StoredOperation::Put(cells)) = events.iter()
+                .max_by_key(|event| (event.system_from, event.header().ordinal())).map(|event| &event.operation)
+                else { continue };
+            let Some(Value::Utf8(json)) = cells.get("def") else { return Err(invalid()) };
+            let defined: Defined = serde_json::from_str(json).map_err(|_| invalid())?;
+            let table = defined.def.table.table_ref();
+            let generation = head.meta.definition_at(&table, cut.system_time).map_or(0, |definition| definition.generation);
+            let retained = maintained_keys(&defined, generation, now_micros)
+                .map(|(.., key)| key).collect::<std::collections::BTreeSet<_>>();
+            for stage in defined.live_staged(cut.system_time.0).filter(|stage| stage.expires_at_micros <= now_micros) {
+                let projection = staged_projection(&defined.def, stage).ok_or_else(invalid)?;
+                let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
+                if !retained.contains(&key) { expired.insert(key); }
+            }
+        }
+        self.keys.retain(|key| !expired.contains(key));
+        Ok(self)
+    }
+}
+
 /// The SQL side-index declarations of every table of `meta` as they stood at system time `time` (SHARD-v2 ix-cut): the
 /// table definitions in force then, whatever a later definition changed or dropped. Typed and SQL declarations are
 /// resolved together at one cut ([`Maintained`]); there is no second resolution.
@@ -227,11 +271,18 @@ pub fn covered(snapshot: &Snapshot, key: &SectionKey) -> bool {
 /// evidence is the sections alone: a row count, or an empty row result, says nothing of coverage. `owners` is how many
 /// owners' answers the value conjoins (one for one owner's read), so that an activation can tell an omitted owner from a
 /// covered one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SectionCoverage {
     pub held: u64,
     pub missing: u64,
     pub owners: u32,
+    pub stalled: Option<SectionBuildFailure>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SectionBuildFailure {
+    pub trie: rtdb_format::table_keys::TrieKey,
+    pub code: Arc<str>,
 }
 
 impl SectionCoverage {
@@ -239,8 +290,9 @@ impl SectionCoverage {
     pub fn complete(&self) -> bool { self.owners > 0 && self.missing == 0 }
 
     /// The conjunction of two owners' answers at one basis: covered only where both are, never where one is left out.
-    pub fn and(self, other: Self) -> Self {
-        Self { held: self.held.saturating_add(other.held), missing: self.missing.saturating_add(other.missing), owners: self.owners.saturating_add(other.owners) }
+    pub fn and(&self, other: Self) -> Self {
+        Self { held: self.held.saturating_add(other.held), missing: self.missing.saturating_add(other.missing),
+            owners: self.owners.saturating_add(other.owners), stalled: self.stalled.clone().or(other.stalled) }
     }
 }
 
@@ -249,17 +301,23 @@ impl SectionCoverage {
 /// holds rows of the table and begins at or below `cut`, must carry its section. One owner's answer.
 pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> SectionCoverage {
     let (mut held, mut missing) = (0u64, 0u64);
+    let mut stalled = None;
     for trie in snapshot.trie_entries(&key.table) {
         match section_object(trie, key) {
             Beside::Predates => {}
             Beside::Held(_) => held += 1,
-            Beside::Missing => missing += 1,
+            Beside::Missing => {
+                missing += 1;
+                if stalled.is_none() && let Some(code) = trie.index_sections().failure(key) {
+                    stalled = Some(SectionBuildFailure { trie: trie.key.clone(), code: Arc::clone(code) });
+                }
+            }
         }
     }
     let (live_held, live_missing) = snapshot.live().section_coverage(key, cut);
     // A speculative overlay with rows of the generation that did not derive the projection owes the section too.
     let overlay = u64::from(!snapshot.covers_overlay_sections(key));
-    SectionCoverage { held: held + live_held, missing: missing + live_missing + overlay, owners: 1 }
+    SectionCoverage { held: held + live_held, missing: missing + live_missing + overlay, owners: 1, stalled }
 }
 
 /// Where a file stands for one index: its rows all predate the index's generation (it holds none of its entries), its
@@ -267,7 +325,7 @@ pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> Sect
 #[derive(Clone, Copy, Debug)]
 pub enum Beside<'a> {
     Predates,
-    Held(&'a PublishedObject),
+    Held(&'a crate::catalog::TrieSections),
     Missing,
 }
 
@@ -277,24 +335,30 @@ pub fn section_object<'a>(trie: &'a CatalogTrie, key: &SectionKey) -> Beside<'a>
     if sections.last_written.is_none_or(|last| last < key.generation) {
         return Beside::Predates;
     }
-    sections.section(key).map_or(Beside::Missing, Beside::Held)
+    if sections.runs(key).next().is_some() { Beside::Held(sections) } else { Beside::Missing }
 }
 
-/// Whether `bytes` match the digest and length `object` records.
-fn matches_digest(bytes: &[u8], object: &PublishedObject) -> bool {
-    object.expected.as_ref().is_none_or(|expected| {
-        expected.length.is_none_or(|length| length == bytes.len() as u64) && <[u8; 32]>::from(Sha256::digest(bytes)) == expected.sha256
-    })
-}
-
-/// The section `bytes` hold, read as `object` of `table`'s index: refused `rtdb.index/corrupt-section` where they do not
-/// match the digest the descriptor records. Entries written above `cap`, a fork ancestor's cap, are left out as the
-/// ancestor's events above it are.
-pub fn open_section(bytes: &[u8], object: &PublishedObject, table: &TableRef, cap: Option<Timestamp>) -> Result<Section> {
-    if !matches_digest(bytes, object) {
-        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, format!("An index section of {table} does not match its digest")));
+/// Opens a run after the unit store verifies its catalog digest over the sealed object.
+pub async fn read_section(
+    store: &UnitStore, object: &PublishedObject, cap: Option<Timestamp>, memory: &Arc<MemoryBudget>,
+) -> Result<Option<Section>> {
+    let read = object.expected.as_ref().map_or(ObjectRead::Whole, ObjectRead::Sealed);
+    let size = object.expected.as_ref().and_then(|expected| expected.length);
+    let size = match size {
+        Some(size) => size,
+        None => match store.head(&object.key).await {
+            Ok(head) => head.size,
+            Err(error) if repairable(&error) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        },
+    };
+    let mut admission = Admission::read(memory)?;
+    admission.charge(size)?;
+    match store.read_object(&object.key, read).await {
+        Ok(bytes) => Ok(Section::decode(&bytes).ok().map(|section| capped(section, cap))),
+        Err(error) if repairable(&error) => Ok(None),
+        Err(error) => Err(error.into()),
     }
-    Ok(capped(Section::decode(bytes)?, cap))
 }
 
 fn capped(section: Section, cap: Option<Timestamp>) -> Section {
@@ -319,7 +383,7 @@ pub(crate) enum LiveSectionRead<'a> {
 }
 
 /// The sections of `key` a read at log position `cut` reads within `range`: each live segment's head section of
-/// `snapshot`, and the section of each live file of the table `snapshot` holds resident ([`file_section`]).
+/// `snapshot`, and the section of each live file of the table `snapshot` holds resident ([`file_sections`]).
 /// An overlay, a missing or incomplete live section, or a missing or damaged file section is derived through `repair`.
 /// A file whose rows all predate the index's generation holds none of its
 /// entries and is passed over. Every entry the lineage's erase ledgers hide is masked.
@@ -345,51 +409,68 @@ pub async fn repaired_sections_at(
         sections.push(section);
     }
     for trie in snapshot.trie_entries(&key.table) {
-        let Some(section) = file_section(snapshot, storage, trie, key, repair).await? else { continue };
-        let selected = section.within(range);
-        memory.charge(selected.read_bytes())?;
-        sections.push(selected);
+        let runs = file_sections(snapshot, storage, trie, key, repair, range, &mut memory).await?;
+        sections.extend(runs);
     }
     let mask = EraseMask::for_sections(&sections, |version| hidden(erased, &key.table, version));
     Ok(IndexSections { sections: sections.into(), mask: Arc::new(mask), cut, _memory: vec![Arc::new(memory)] })
 }
 
-/// The section of `key` `trie` holds in `snapshot`, `None` for a file whose rows all predate the key's generation: the
-/// one written beside it, read through `storage`, or, where it is missing, does not match its digest or does not decode,
-/// the one `repair` derives again from the file's rows ([`derive_section`]).
-async fn file_section(
+/// Reads a complete set of runs, or derives all of them again if one is missing or damaged.
+async fn file_sections(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, trie: &CatalogTrie, key: &SectionKey, repair: Repair<'_>,
-) -> Result<Option<Section>> {
-    let object = match section_object(trie, key) {
-        Beside::Predates => return Ok(None),
-        Beside::Held(object) => Some(object),
-        Beside::Missing => None,
-    };
-    if let Some(object) = object {
-        match storage.get(&object.key).await {
-            Ok(lease) => {
-                if let Ok(section) = open_section(lease.as_slice(), object, &key.table, trie.fork_cap) {
-                    return Ok(Some(section));
-                }
+    range: &KeyRange, memory: &mut Admission,
+) -> Result<Vec<Section>> {
+    let mut runs = Vec::new();
+    match section_object(trie, key) {
+        Beside::Predates => return Ok(runs),
+        Beside::Held(held) => {
+            let mut stored = Admission::read(repair.memory)?;
+            let mut intact = true;
+            for object in held.runs(key) {
+                let section = read_section(storage.object_store(), object, trie.fork_cap, repair.memory).await?;
+                let Some(section) = section else {
+                    intact = false;
+                    break;
+                };
+                let selected = section.within(range);
+                stored.charge(selected.read_bytes())?;
+                runs.push(selected);
             }
-            Err(error) if repairable(&error) => {}
-            Err(error) => return Err(error.into()),
+            if intact {
+                drop(stored);
+                for run in &runs { memory.charge(run.read_bytes())?; }
+                return Ok(runs);
+            }
+            runs.clear();
         }
+        Beside::Missing => {}
     }
-    derive_section(snapshot, storage, repair, trie, key).await.map(Some)
+    let cancellation = CancellationToken::new();
+    let derived = derive_section_runs(snapshot, storage, repair, trie, key, &cancellation);
+    futures::pin_mut!(derived);
+    while let Some(section) = derived.try_next().await? {
+        let selected = section.within(range);
+        memory.charge(selected.read_bytes())?;
+        runs.push(selected);
+    }
+    Ok(runs)
 }
 
 fn repairable(error: &StorageError) -> bool {
     matches!(error, StorageError::MissingObject(_) | StorageError::CorruptUnit { .. } | StorageError::InvalidRange { .. })
 }
 
-/// The section of `key` derived again from `trie`'s rows and the versions they retract in `snapshot`
-/// ([`crate::persisted::file_rows`]), as the writer derived it at apply.
-pub async fn derive_section(
-    snapshot: &Snapshot, storage: &Arc<BufferPool>, repair: Repair<'_>, trie: &CatalogTrie, key: &SectionKey,
-) -> Result<Section> {
-    let rows = crate::persisted::file_rows(snapshot, storage, repair.memory, &key.table, trie).await?;
-    repair.derivation.derive(key, &rows.events, &rows.histories)
+/// Derives each run from one disjoint group of rows and their retained histories.
+pub fn derive_section_runs<'a>(
+    snapshot: &'a Snapshot, storage: &'a Arc<BufferPool>, repair: Repair<'a>, trie: &'a CatalogTrie, key: &'a SectionKey,
+    cancellation: &CancellationToken,
+) -> impl futures::Stream<Item = Result<Section>> + use<'a> {
+    crate::persisted::file_row_groups(snapshot, storage, repair.memory, &key.table, trie, cancellation)
+        .map(move |rows| {
+            let rows = rows?;
+            repair.derivation.derive(key, &rows.events, &rows.histories)
+        })
 }
 
 #[cfg(test)]
@@ -411,14 +492,14 @@ mod tests {
     /// whole, and an answer of no owner covers nothing, whatever sections it counts.
     #[test]
     fn section_coverage_is_a_conjunction_and_an_empty_answer_covers_nothing() {
-        let covered = SectionCoverage { held: 2, missing: 0, owners: 1 };
-        let lacking = SectionCoverage { held: 0, missing: 1, owners: 1 };
+        let covered = SectionCoverage { held: 2, missing: 0, owners: 1, stalled: None };
+        let lacking = SectionCoverage { held: 0, missing: 1, owners: 1, stalled: None };
         assert!(covered.complete());
-        assert!(covered.and(covered).complete());
+        assert!(covered.and(covered.clone()).complete());
         assert!(!covered.and(lacking).complete());
-        assert!(!lacking.and(covered).complete());
-        assert_eq!(covered.and(covered).owners, 2);
-        assert!(!SectionCoverage { held: 9, missing: 0, owners: 0 }.complete(), "sections counted by no owner prove nothing");
+        assert!(!SectionCoverage { held: 0, missing: 1, owners: 1, stalled: None }.and(covered.clone()).complete());
+        assert_eq!(covered.and(covered.clone()).owners, 2);
+        assert!(!SectionCoverage { held: 9, missing: 0, owners: 0, stalled: None }.complete(), "sections counted by no owner prove nothing");
     }
 
     fn entry(key: &[u8], iid: u8, at: u64, sign: Sign) -> SignedEntry {

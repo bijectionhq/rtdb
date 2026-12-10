@@ -15,7 +15,7 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{DomainJobs, JobBuilder, JobReply, JobRequest, JobWriter};
+use super::{DomainJobs, JobBuilder, JobKind, JobReply, JobRequest, JobWriter};
 
 /// Workers available to a writer, and the ability to ask one to build a job.
 #[async_trait::async_trait]
@@ -38,16 +38,20 @@ impl JobDispatcher {
     /// Builds `request` on the first worker in its rendezvous order that answers, or in this process when the domain
     /// has no workers. `None` when no worker could be reached: the job is planned again on the next pass.
     pub async fn dispatch(&self, request: JobRequest) -> Result<Option<JobReply>> {
-        let workers = self.workers.workers(self.jobs.domain()).await?;
-        if workers.is_empty() {
-            let built = self.jobs.build(&request, &CancellationToken::new()).await?;
-            return Ok(Some(built.map_or(JobReply::NotOffered, JobReply::Built)));
-        }
-        dispatch_remote(self.workers.as_ref(), workers, &request).await
+        self.dispatch_with_cancellation(&request, &CancellationToken::new()).await
     }
 
-    /// One pass over `db_id`'s jobs at its writer's newest root: its retirements, then each compaction and artefact job
-    /// it offers, dispatched and decided in turn. Reports the decision on each built job.
+    async fn dispatch_with_cancellation(&self, request: &JobRequest, cancellation: &CancellationToken) -> Result<Option<JobReply>> {
+        let workers = self.workers.workers(self.jobs.domain()).await?;
+        if workers.is_empty() {
+            let built = self.jobs.build(request, cancellation).await?;
+            return Ok(Some(built.map_or(JobReply::NotOffered, JobReply::Built)));
+        }
+        dispatch_remote(self.workers.as_ref(), workers, request).await
+    }
+
+    /// One pass over `db_id`'s retirements, compactions, missing sections and artefacts.
+    /// Reports each publication decision, planning sections only after compaction.
     pub async fn pass(&self, db_id: Uuid, db_writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<Vec<Decision>> {
         let Some(root) = db_writer.job_root().await else {
             db_writer.maintain_routers(cancellation).await?;
@@ -56,10 +60,19 @@ impl JobDispatcher {
         if let Err(error) = self.jobs.retire_artefacts(db_id, root, db_writer, cancellation).await {
             tracing::warn!(code = %error.code.name, "Retiring derived files failed; the next pass retries");
         }
-        let mut requests = self.jobs.compaction_requests(db_id, root).await?;
-        requests.extend(self.jobs.artefact_requests(db_id, root, cancellation).await?);
-        requests.extend(self.jobs.section_requests(db_id, root).await?);
-        let decisions = self.publish_requests(db_writer, requests, cancellation).await?;
+        let requests = self.jobs.compaction_requests(db_id, root).await?;
+        let mut decisions = self.publish_requests(db_writer, requests, cancellation).await?;
+        // A writer with an unflushed tail can defer publishing the root of an applied compaction.
+        if let Some(after) = db_writer.job_root().await
+            && (after.through != root.through || after.digest != root.digest || !decisions.contains(&Decision::Applied))
+        {
+            let requests = self.jobs.section_requests(db_id, after).await?;
+            decisions.extend(self.publish_requests(db_writer, requests, cancellation).await?);
+        }
+        if let Some(root) = db_writer.job_root().await {
+            let requests = self.jobs.artefact_requests(db_id, root, cancellation).await?;
+            decisions.extend(self.publish_requests(db_writer, requests, cancellation).await?);
+        }
         db_writer.maintain_routers(cancellation).await?;
         Ok(decisions)
     }
@@ -77,14 +90,17 @@ impl JobDispatcher {
         let mut decisions = Vec::new();
         for request in requests {
             if cancellation.is_cancelled() { break; }
-            match self.dispatch(request.clone()).await {
+            match self.dispatch_with_cancellation(&request, cancellation).await {
                 // A job planned before an entry some erase ledger of the chain now holds is refused, and planned again.
                 Ok(Some(JobReply::Built(record))) => match db_writer.publish_job(record, request.ledger.clone()).await {
                     Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => {}
+                    Err(error) if matches!(&request.job, JobKind::Sections { .. }) => {
+                        tracing::warn!(job = ?request.job, code = %error.code.name, "Publishing a file's index section failed");
+                    }
                     decided => decisions.push(decided?),
                 },
                 Ok(Some(JobReply::NotOffered) | None) => {}
-                Err(error) => tracing::warn!(code = %error.code.name, "A job failed; the next pass plans it again"),
+                Err(error) => tracing::warn!(job = ?request.job, code = %error.code.name, "A job failed; the next pass plans it again"),
             }
         }
         Ok(decisions)

@@ -11,6 +11,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use futures::TryStreamExt;
 use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, PageCache, Successors, root_name, roots::FollowedSuccessors};
@@ -20,8 +21,8 @@ use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_format::trie::TrieConfig;
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
-use rtdb_fold_persisted::index::{Repair, derive_section, unsectioned};
-use rtdb_value::object::ObjectName;
+use rtdb_fold_persisted::index::{Maintained, Repair, derive_section_runs, unsectioned};
+use rtdb_index::section::{Section, SectionKey};
 use rtdb_unit_store::cache::BufferPool;
 use crate::{allocation::FreshNames, key_tables::put_section};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
@@ -250,15 +251,12 @@ impl DomainJobs {
         ).await?);
         let Some(job) = offered_compaction(&catalog, Some(erased), table, output, root.compaction_horizon()).await? else { return Ok(None); };
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
+        let head = self.root_head(db_id, &catalog).await?;
+        let storage = self.section_storage();
+        let projections = self.maintained(&head, &storage).await?;
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
-            Arc::clone(&self.memory), MergeConfig::default())?;
-        let compactor = if job.horizon().is_some() {
-            let head = self.root_head(db_id, &catalog).await?;
-            let projections = self.derived_kinds.sections().maintained(&head, &self.section_storage()).await?;
-            compactor.with_retained_projections(projections)
-        } else {
-            compactor
-        };
+            Arc::clone(&self.memory), MergeConfig::default())?
+            .with_projections(projections, storage);
         compactor.execute(&job, cancellation).await.map(Some)
     }
 
@@ -280,52 +278,74 @@ impl DomainJobs {
         Arc::new(BufferPool::new(Arc::clone(&self.store), SECTION_POOL_BYTES, rtdb_effects::system::monotonic()))
     }
 
-    /// The index sections `root` of `db_id` offers to materialize (wave 46 I1, I5; `dev/architecture/index.md`): one
-    /// request per table a live file of which lacks the section of an index the database maintains at the root (a
-    /// staged generation's backfill, or a section a merge could not carry).
+    async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>) -> Result<Maintained> {
+        let maintained = self.derived_kinds.sections().maintained(head, storage).await?;
+        maintained.without_expired_stages(head, storage, rtdb_effects::system::wall().now().as_micros()).await
+    }
+
+    /// The missing index sections at `root`, each published independently.
     pub async fn section_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let head = self.root_head(db_id, &catalog).await?;
-        let maintained = self.derived_kinds.sections().maintained(&head, &self.section_storage()).await?;
-        let tables: std::collections::BTreeSet<TableRef> = maintained.keys.iter()
-            .filter(|key| !unsectioned(head.snapshot(), key).is_empty())
-            .map(|key| key.table.clone())
-            .collect();
-        Ok(tables.into_iter().map(|table| JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), table)).collect())
+        let maintained = self.maintained(&head, &self.section_storage()).await?;
+        let mut requests = Vec::new();
+        for key in maintained.keys {
+            for trie in unsectioned(head.snapshot(), &key) {
+                requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
+            }
+        }
+        Ok(requests)
     }
 
-    /// Derives every section of an index the database maintains at `root` that a live file of `table` lacks, from the
-    /// file's rows and their histories, and publishes the copies of those files carrying them beside their own
-    /// ([`crate::rewrite::rewrite`]). `None` where no file lacks one, or where one is tainted by an erase (the erasure
-    /// rewrite runs first, and the next plan offers the job again).
+    /// Builds all runs of one file's section. The writer attaches them to its descriptor in one publication.
     async fn build_sections(
-        &self, db_id: Uuid, root: JobRoot, table: &TableRef, store: &Arc<UnitStore>, cancellation: &CancellationToken,
+        &self, db_id: Uuid, root: JobRoot, key: &SectionKey, trie: &str, store: &Arc<UnitStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let head = self.root_head(db_id, &catalog).await?;
         let storage = self.section_storage();
-        let maintained = self.derived_kinds.sections().maintained(&head, &storage).await?;
-        let tries = catalog.tries(table).await?;
-        let named: std::collections::BTreeMap<String, ObjectName> = tries.files().iter().zip(tries.descriptors())
-            .filter_map(|(file, descriptor)| descriptor.trie_key.clone().map(|key| (key, file.object.name)))
-            .collect();
+        let maintained = self.maintained(&head, &storage).await?;
+        if !maintained.keys.contains(key) { return Ok(None); }
         let snapshot = head.snapshot();
+        let Some(input) = unsectioned(snapshot, key).into_iter().find(|input| input.key.to_string() == trie)
+            else { return Ok(None) };
+        let tries = catalog.tries(&key.table).await?;
+        let (file, tainted) = tries.files().iter().zip(tries.tainted()).zip(tries.descriptors())
+            .find_map(|((file, tainted), descriptor)| {
+                (descriptor.trie_key.as_deref() == Some(trie)).then_some((file, tainted))
+            }).ok_or_else(|| Anomaly::from_code(crate::errors::SECTION_FILE_NOT_NAMED,
+                format!("Live trie {trie} of {} has no file in the catalog", key.table)))?;
+        if tainted { return Ok(None); }
+        let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
         let mut names = FreshNames::new();
-        let mut added: std::collections::BTreeMap<ObjectName, Vec<publication::IndexSection>> = std::collections::BTreeMap::new();
-        for key in maintained.keys.iter().filter(|key| key.table == *table) {
-            for trie in unsectioned(snapshot, key) {
-                if cancellation.is_cancelled() { return Err(crate::closed()); }
-                let Some(name) = named.get(&trie.key.to_string()) else { continue };
-                let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
-                let section = derive_section(snapshot, &storage, repair, trie, key).await?;
-                added.entry(*name).or_default().push(put_section(store, &mut names, key, &section).await?);
+        let built: Result<Vec<_>> = async {
+            let runs = derive_section_runs(snapshot, &storage, repair, input, key, cancellation);
+            futures::pin_mut!(runs);
+            let mut added = Vec::new();
+            while let Some(section) = runs.try_next().await? {
+                if section.is_empty() { continue; }
+                added.push(publication::DerivedFile::index_sidecar(put_section(store, &mut names, key, &section).await?)?);
             }
-        }
-        if added.is_empty() { return Ok(None); }
-        let files: Vec<ObjectName> = added.keys().copied().collect();
-        crate::rewrite::rewrite(&catalog, store, table, &files, catalog.at(), &added, cancellation).await
+            if added.is_empty() {
+                added.push(publication::DerivedFile::index_sidecar(put_section(store, &mut names, key, &Section::default()).await?)?);
+            }
+            if cancellation.is_cancelled() { return Err(crate::closed()); }
+            Ok(added)
+        }.await;
+        let added = match built {
+            Ok(added) => added,
+            Err(error) => {
+                tracing::warn!(table = %key.table, %trie, projection = ?key.identity, code = %error.code.name,
+                    "Building an index section failed");
+                if input.index_sections().failure(key).is_some() { return Ok(None); }
+                let marker = put_section(store, &mut names, key, &Section::default()).await?;
+                vec![publication::DerivedFile::index_build_failure(marker, &error)?]
+            }
+        };
+        let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
+        rtdb_fold_persisted::catalog::derived_publication(oid, catalog.at(), vec![(file.object.name, added)]).map(Some)
     }
 
     /// The intrinsic entity-history jobs offered by the pinned root.
@@ -383,7 +403,7 @@ impl DomainJobs {
         let built = match job {
             JobKind::Compaction { table, output } => self.build_compaction(db_id, root, ledger, table, output, store, cancellation).await?,
             JobKind::Artefact { .. } => self.build_artefact(db_id, root, job, store, cancellation).await?,
-            JobKind::Sections { table } => self.build_sections(db_id, root, table, store, cancellation).await?,
+            JobKind::Sections { key, trie } => self.build_sections(db_id, root, key, trie, store, cancellation).await?,
         };
         if built.is_some() {
             publication.keys.publish().await?;

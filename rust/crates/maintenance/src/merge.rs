@@ -58,7 +58,7 @@ pub struct SegmentCompactor {
     snapshots: Arc<dyn SnapshotSource>,
     pub(crate) memory: Arc<MemoryBudget>,
     pub(crate) config: MergeConfig,
-    pub(crate) projections: Option<Arc<Maintained>>,
+    pub(crate) projections: Option<(Arc<Maintained>, Arc<rtdb_unit_store::cache::BufferPool>)>,
 }
 
 impl SegmentCompactor {
@@ -68,8 +68,8 @@ impl SegmentCompactor {
         Ok(Self { store, snapshots, memory, config, projections: None })
     }
 
-    pub(crate) fn with_retained_projections(mut self, projections: Maintained) -> Self {
-        self.projections = Some(Arc::new(projections));
+    pub(crate) fn with_projections(mut self, projections: Maintained, storage: Arc<rtdb_unit_store::cache::BufferPool>) -> Self {
+        self.projections = Some((Arc::new(projections), storage));
         self
     }
 }
@@ -531,7 +531,7 @@ impl SegmentCompactor {
                 result => break result?,
             }
         };
-        self.publish_outputs(job, &entry, outputs, snapshot.snapshot().stats_seed(), cancellation).await
+        self.publish_outputs(job, &entry, outputs, &snapshot.snapshot(), cancellation).await
     }
 
     async fn merge_inputs(&self, job: &CompactionJob, slug: &rtdb_format::table_keys::TableSlug, spill: &Arc<SpillRegion>,
@@ -584,9 +584,11 @@ impl SegmentCompactor {
         let plan = MergePlan { tasks, source_precedence };
         loop {
             let mut initial = MergeOutput::pending(spill.clone(), initial_recency, &job.part, initial_schema.clone());
-            if self.projections.is_some() {
+            if job.horizon.is_some() && self.projections.is_some() {
                 initial.pruned_sections = Some(crate::key_tables::PrunedSections::new(&self.memory)?);
-            } else if job.recency_mode == RecencyMode::Partition && job.carries_sections() {
+            } else if job.recency_mode == RecencyMode::Partition && (job.carries_sections()
+                || self.projections.as_ref().is_some_and(|(projections, _)| projections.keys.iter().any(|key| key.table == job.table)))
+            {
                 initial.written = Some(crate::key_tables::Written::new(&self.memory)?);
             }
             if !retain {
@@ -716,7 +718,7 @@ impl SegmentCompactor {
                 buckets.entry(target).or_default().push(event);
             }
             drop(step);
-            if let Some(projections) = &self.projections {
+            if job.horizon.is_some() && let Some((projections, _)) = &self.projections {
                 self.derive_pruned_sections(projections, &job.table, &mut outputs, &buckets)?;
             }
             for (index, events) in buckets {
