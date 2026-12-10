@@ -338,14 +338,14 @@ impl Cell {
     /// Creates `child` parked on `parent`'s root read as of `cap`.
     pub async fn capped_child(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cap: Timestamp) {
         use rtdb_fold_persisted::placed_roots::{object_at, put_birth_root};
-        use rtdb_writer::{ForkOrigin, ForkPoint};
+        use rtdb_writer::{ChildBasis, PinnedRoot};
         use logkeeper_contract::RootBasis;
 
         let inherited = object_at(self.store.as_ref(), parent, Lsn(at)).await.unwrap();
         let window = rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
         let depth = inherited.depth().unwrap() + 1;
         let RootBasis::Checkpoint(checkpoint) = inherited.basis else { panic!("expected a fork checkpoint"); };
-        let origin = ForkOrigin { point: ForkPoint { at, root, cap: Some(cap), window, depth }, parent: *checkpoint, exact: None, birth_time: Timestamp(self.time.load(Ordering::SeqCst)) };
+        let origin = ChildBasis { point: PinnedRoot { at, root, cap: Some(cap), window, depth }, parent: *checkpoint, exact: None, birth_time: Timestamp(self.time.load(Ordering::SeqCst)) };
         let mut database = self.storage.reader_state(parent).await.unwrap();
         let cold = database.forks().shared_birth(child, &origin, window, None).await.unwrap();
         put_birth_root(self.store.as_ref(), child, &cold).await.unwrap();

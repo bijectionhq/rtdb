@@ -27,7 +27,7 @@ use {
 
 use super::*;
 use crate::{
-    ColdParked, Drained, EquivocationReport, ForkOrigin, ForkPoint, Narrowing, ReadTo, RecordedRestore, Restored,
+    ColdParked, Drained, EquivocationReport, ChildBasis, PinnedRoot, Narrowing, ReadTo, RecordedRestore, Restored,
     Roll, SeatGrant, SegmentReading,
 };
 
@@ -93,9 +93,9 @@ pub(super) enum WriterControl {
     LoadNewestRoot(Reply<()>),
     DropParkedHistory { log: DatabaseLog, segment: SegmentRef, coverage: Checkpoint, reply: Reply<()> },
     PendingLineageMasks(Reply<bool>),
-    ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ForkOrigin> },
-    FilteredBirth { child: Uuid, origin: Box<ForkOrigin>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
-    SharedBirth { child: Uuid, origin: Box<ForkOrigin>, window: Duration, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
+    ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
+    FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
+    SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
     ForkLost { durable: Checkpoint, child: Uuid, birth_time: Timestamp, reply: Reply<(ColdImage, RootBasis)> },
     ResolveRestoreTime { log: DatabaseLog, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
@@ -137,8 +137,8 @@ pub(super) enum AfterCutControl {
         staging: Option<WritingForkStaging>,
         reply: Reply<ColdImage>,
     },
-    ForkRoot { child: Uuid, from: ForkFrom, reply: Reply<ForkOrigin> },
-    ForkPoint { time: Timestamp, reply: Reply<ForkPoint> },
+    ForkRoot { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
+    PinForkRoot { time: Timestamp, reply: Reply<PinnedRoot> },
     RetainedRoot { at: Option<u64>, reply: Reply<(u64, [u8; 32])> },
     ForkAt { child: DatabaseId, at: u64, reply: Reply<(u64, [u8; 32])> },
     RestoreTo { time: Timestamp, keep_undone: Option<String>, reply: Reply<Restored> },
@@ -529,7 +529,7 @@ impl AfterCutControl {
                 let result = db.forks().fork_root(child, from).await;
                 finish(db, status, reply, result);
             }
-            Self::ForkPoint { time, reply } => {
+            Self::PinForkRoot { time, reply } => {
                 let result = db.forks().fork_point(time).await;
                 finish(db, status, reply, result);
             }
@@ -829,20 +829,20 @@ impl WriterHandle {
         self.call_control(WriterControl::PendingLineageMasks).await
     }
 
-    pub async fn cold_fork_point(&self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
+    pub async fn cold_fork_point(&self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         self.call_control(|reply| WriterControl::ColdForkPoint { child, from, reply }).await
     }
 
-    pub async fn fork_root(&self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
+    pub async fn fork_root(&self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         self.call_after_cut(|reply| AfterCutControl::ForkRoot { child, from, reply }).await
     }
 
-    pub async fn fork_point(&self, time: Timestamp) -> Result<ForkPoint> {
-        self.call_after_cut(|reply| AfterCutControl::ForkPoint { time, reply }).await
+    pub async fn fork_point(&self, time: Timestamp) -> Result<PinnedRoot> {
+        self.call_after_cut(|reply| AfterCutControl::PinForkRoot { time, reply }).await
     }
 
     pub async fn filtered_birth(
-        &self, child: Uuid, origin: &ForkOrigin, window: Duration, filter: &ForkFilter, cut: Cut,
+        &self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkFilter, cut: Cut,
         staging: Option<WritingForkStaging>,
     ) -> Result<ColdImage> {
         let (origin, filter) = (Box::new(origin.clone()), filter.clone());
@@ -850,7 +850,7 @@ impl WriterHandle {
     }
 
     pub async fn shared_birth(
-        &self, child: Uuid, origin: &ForkOrigin, window: Duration,
+        &self, child: Uuid, origin: &ChildBasis, window: Duration,
         staging: Option<WritingForkStaging>,
     ) -> Result<ColdImage> {
         let origin = Box::new(origin.clone());

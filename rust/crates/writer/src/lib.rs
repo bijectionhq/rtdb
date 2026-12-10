@@ -16,7 +16,7 @@ pub use multi::{
     Drained, EquivocationReport, FollowerSeed, Narrowing, ScopeRef, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, EraseSite, MultiOptions, Parked, PlannedPublisher, Role, WriterHandle, WriterStatus,
 };
 pub use multi::page_cache;
-pub use multi::fork::{FORK_UNCHECKPOINTED, ForkOrigin, ForkPoint};
+pub use multi::fork::{FORK_UNCHECKPOINTED, ChildBasis, PinnedRoot};
 pub use multi::seat::SeatStatus;
 pub use multi::suspension::{ReadTo, SegmentReading, UnreadSegment};
 pub use multi::{ColdParked, Roll};
