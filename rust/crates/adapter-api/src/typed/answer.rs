@@ -19,6 +19,7 @@ pub struct DecodedAnswer {
     pub section_footprint: Option<ReadFootprint<Bytes>>,
     /// Opaque evidence for `Guard::Answer`, issued by the database that answered the read.
     pub recorded_answer: Option<Bytes>,
+    pub answer_recipe: Bytes,
 }
 
 /// Encode an answer with its already sealed continuations and dependencies.
@@ -28,6 +29,7 @@ pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::A
         &answer.answer,
         answer.section_footprint.as_ref(),
         answer.recorded_answer.clone().unwrap_or_default(),
+        answer.answer_recipe.clone(),
         |footprint| typed_wire::footprint_to_wire(footprint, footprint.derived.as_deref()),
         |cursor| Ok(cursor.to_wire()),
     )
@@ -48,6 +50,7 @@ pub fn sealed_answer_to_wire(
         &answer.answer,
         answer.section_footprint.as_ref(),
         Bytes::new(),
+        Bytes::new(),
         |footprint| typed_wire::footprint_to_wire(footprint, witness),
         |cursor| {
             sealed
@@ -64,6 +67,7 @@ fn encode_answer<C, D>(
     answer: &Answer<AdapterRow, C, D>,
     section_footprint: Option<&ReadFootprint<D>>,
     recorded_answer: Bytes,
+    answer_recipe: Bytes,
     footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
     section_cursor: impl Fn(&C) -> Result<proto::SectionCursor, Status>,
 ) -> Result<proto::Answer, Status> {
@@ -157,6 +161,7 @@ fn encode_answer<C, D>(
     Ok(proto::Answer {
         answer: Some(wire),
         recorded_answer,
+        answer_recipe,
         summary_footprint: match answer {
             Answer::Count(_)
             | Answer::Groups(_)
@@ -355,6 +360,7 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         answer,
         section_footprint,
         recorded_answer: (!wire.recorded_answer.is_empty()).then(|| wire.recorded_answer.clone()),
+        answer_recipe: wire.answer_recipe.clone(),
     })
 }
 

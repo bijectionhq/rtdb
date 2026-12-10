@@ -183,7 +183,13 @@ entity TypedRead {
     -- Independently proven structural invalidations still apply, and a partial aggregate page keeps its frontier dependency.
     -- The invalidation carries the observation cut and consumes the registration, so the client reads and registers a replacement.
     -- The invalidation exposes no row, score or posting data.
-    -- Encoding and decoding a typed answer preserves its opaque recorded-answer seal for use in an ordered guard.
+    -- A recorded answer returns a fixed-width authenticated handle to its held cut, dependency ranges, authority and answer digest.
+    -- The caller echoes the separately authenticated replay recipe, whose digest the held record binds.
+    -- Membership replay reads the held registry ranges under their original valid window and effective authority.
+    -- The held record stores no query operands, grouped values, row images or key material.
+    -- The guard refuses a lapsed handle as InvalidReadWitness and preserves answer equality after re-evaluation.
+    -- Collection releases held records below the authoritative floor.
+    -- A restore retires prior-incarnation records and a family erase retires held records under its purge work.
     -- The recorded answer compares its digest after a candidate change and retains the signed ranges and clocks of the observation.
     -- The summary inputs used to update live counts, groups and totals are absent from the recorded answer dependency.
     -- Projection, visibility and erase invalidations require a new read.

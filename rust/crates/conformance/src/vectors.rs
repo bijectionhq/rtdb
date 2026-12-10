@@ -875,7 +875,7 @@ impl Fixture {
         });
         let mut invalid_witness = self.batch(11, vec![]);
         invalid_witness.guards.push(Guard::Answer {
-            sealed: vec![0; 32],
+            sealed: vec![0; 32], recipe: vec![0; 32],
         });
         let mut late = self.batch(12, vec![put(&def, row(HERE, 2, "late"))]);
         late.within = Some(HistoryWindow::Before(self.time(-60)));

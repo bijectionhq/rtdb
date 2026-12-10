@@ -24,6 +24,8 @@ pub enum KeyFamily {
     WrappedTokenKey,
     /// `db/<db>/roots/`: root objects, positions and the reference of a catalog top page.
     RootOfPositions,
+    /// `held-answers/<db>/<cut>/<digest>`: digests and read ranges for answer replay.
+    HeldAnswer,
     /// Lineage, family and evidence manifests containing identifiers and positions.
     ManifestOfIds,
     /// `collection/`: unified plaintext collection family (root register, retirements, final retirement, claims, tombstones).
@@ -42,6 +44,7 @@ impl KeyFamily {
             ("db", rest) => rest.split_once('/').filter(|(_, path)| path.starts_with("roots/")).map(|_| Self::RootOfPositions),
             ("lineage" | "family", _) => Some(Self::ManifestOfIds),
             ("collection", _) => Some(Self::CollectionOfNames),
+            ("held-answers", _) => Some(Self::HeldAnswer),
             ("data", rest) => match rest.split_once('/') {
                 Some((_, path)) if path.starts_with("erase-ledger/") => Some(Self::EraseLedger),
                 Some((_, path)) if path.starts_with("erase-progress/") => Some(Self::EraseProgress),
@@ -61,7 +64,7 @@ impl KeyFamily {
     pub fn sealed(self) -> bool {
         match self {
             Self::Object | Self::CatalogPage | Self::EraseLedger | Self::EraseProgress | Self::ErasurePatch | Self::AdapterEvidence => true,
-            Self::WrappedTokenKey | Self::RootOfPositions | Self::ManifestOfIds | Self::CollectionOfNames => false,
+            Self::WrappedTokenKey | Self::RootOfPositions | Self::HeldAnswer | Self::ManifestOfIds | Self::CollectionOfNames => false,
         }
     }
 
@@ -74,7 +77,7 @@ impl KeyFamily {
     pub fn space(self) -> FamilySpace {
         match self {
             Self::Object | Self::CatalogPage | Self::EraseLedger | Self::EraseProgress | Self::ErasurePatch | Self::AdapterEvidence => FamilySpace::Unit,
-            Self::WrappedTokenKey | Self::RootOfPositions => FamilySpace::Immutable,
+            Self::WrappedTokenKey | Self::RootOfPositions | Self::HeldAnswer => FamilySpace::Immutable,
             Self::ManifestOfIds | Self::CollectionOfNames => FamilySpace::Register,
         }
     }

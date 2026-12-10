@@ -203,7 +203,7 @@ fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Gu
                 .min())
         }
         Guard::Witnessed { sealed } => view.view.witness_conflict(sealed, Timestamp(view.time)),
-        Guard::Answer { sealed } => view.view.answer_conflict(sealed, Timestamp(view.time)),
+        Guard::Answer { sealed, recipe } => view.view.answer_conflict(sealed, recipe, Timestamp(view.time)),
     }
 }
 

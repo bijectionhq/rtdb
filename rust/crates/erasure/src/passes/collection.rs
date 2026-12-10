@@ -1365,6 +1365,7 @@ impl Reclamation<'_> {
         let mut prefixes = vec![
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
             rtdb_unit_store::receipt_seals::prefix(self.storage.domain_name(), db_id),
+            rtdb_unit_store::held_answers::HeldAnswers::prefix(db_id),
         ];
         prefixes.extend(CollectionRecords::sweep_prefixes(db_id));
         // A descendant reads `db_id`'s erase ledger by reference and follows the successors that name its patches; every

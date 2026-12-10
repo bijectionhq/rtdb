@@ -34,7 +34,7 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace, text::epochs::{self, PartitionLimit, PublishedStatistics}, witness::{DerivedFootprint, MembershipRange, TotalTime, ordered_member}};
+use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace, text::epochs::{self, PartitionLimit, PublishedStatistics}, witness::{DerivedFootprint, MembershipRange, TotalTime}};
 use crate::summary_witness::{CoveredInputs, GroupInputs, SummaryWitness};
 use crate::{index_projection::{ordered_slices, section_key}, filter::{Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
 
@@ -329,20 +329,21 @@ pub(crate) fn membership_valid(registry: &MembershipRegistry, captured: Timestam
     registry.valid.unwrap_or(ValidSelect::At(captured.0))
 }
 
-/// Rechecks the ordered membership selector at the observation's fixed valid-time window.
+/// Rechecks a held registry interval at its original valid-time window.
 pub fn replay_members<'a>(
-    def: &TableDef, membership: MembershipOperand<'_>, family: &[u8], rows: impl Iterator<Item = &'a Row>,
-    access: RowAccess<'_>, visibility: Option<&str>, captured: Timestamp,
+    def: &TableDef, generation: u64, membership: &MembershipRange, rows: impl Iterator<Item = &'a Row>,
+    access: RowAccess<'_>, visibility: Option<&str>,
 ) -> Result<BTreeSet<Vec<u8>>> {
-    let (columns, member_column) = membership_columns(def, membership)?;
-    let (lo, hi) = membership.selector.key_range(&membership.registry.place)?;
-    let valid = if def.valid_time { membership_valid(membership.registry, captured) } else { ValidSelect::All };
-    Ok(rows.filter(|row| row.place == membership.registry.place
-        && valid.admits(&row.valid)
+    let columns = def.indexes.iter().find_map(|index| {
+        let IndexKind::Ordered { columns } = &index.kind else { return None; };
+        (columns.len() == membership.arity
+            && section_key(def, &index.name, generation).as_ref() == Some(&membership.section)).then_some(columns)
+    }).ok_or_else(|| invalid_predicate("No retained membership section"))?;
+    Ok(rows.filter(|row| row.place == membership.place
+        && membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from))
         && access.admits(visibility.and_then(|column| row.visibility_label(column))))
         .filter_map(|row| index::ordered_row_key(columns, row))
-        .filter(|key| &lo <= key && key < &hi)
-        .filter_map(|key| ordered_member(&key, member_column, family))
+        .filter_map(|key| membership.member(&key))
         .collect())
 }
 
@@ -671,7 +672,7 @@ pub async fn answer<S: SectionSource>(
                     _ => None,
                 };
                 let inputs = rows_with_staged(query, committed, additions.iter().copied(), &AdapterOrigin::Staged);
-                let answer = row_answer(query, def, inputs.inspect(|(row, origin)| {
+                let answer = row_answer(query, def, query.predicate.spans_places(), inputs.inspect(|(row, origin)| {
                     if !query.predicate.admits_place(&row.place) || !query.predicate.valid.admits(&row.valid) { return; }
                     let indexed = **origin != AdapterOrigin::Staged && seek.is_some();
                     if !indexed || seek.is_some_and(|seek| seek.key.admits_row(def, row)) {
@@ -682,7 +683,7 @@ pub async fn answer<S: SectionSource>(
                 telemetry.elapsed(clock, started);
                 answer
             } else {
-                row_answer_with_staged(query, def, committed, additions.iter().copied(), &AdapterOrigin::Staged)
+                row_answer_with_staged(query, def, committed, additions.iter().copied(), &AdapterOrigin::Staged, query.predicate.spans_places())
             };
             (answer, None)
         };
@@ -1638,9 +1639,9 @@ pub(crate) fn admitted_staged_rows<'row, 'scope>(
 
 pub(crate) fn row_answer_with_staged<'r, R: Clone + 'r>(
     query: &Query, def: &TableDef, committed: impl Iterator<Item = (&'r Row, &'r R)>,
-    additions: impl Iterator<Item = &'r Row>, staged_origin: &'r R,
+    additions: impl Iterator<Item = &'r Row>, staged_origin: &'r R, include_place: bool,
 ) -> Answer<(Row, R)> {
-    row_answer(query, def, rows_with_staged(query, committed, additions, staged_origin))
+    row_answer(query, def, include_place, rows_with_staged(query, committed, additions, staged_origin))
 }
 
 pub(crate) fn rows_with_staged<'r, R: 'r>(
@@ -1653,14 +1654,13 @@ pub(crate) fn rows_with_staged<'r, R: 'r>(
 
 /// Answers rows, counts and aggregates over visible row versions at one cut.
 pub(crate) fn row_answer<'r, R: Clone + 'r>(
-    query: &Query, def: &TableDef, visible: impl Iterator<Item = (&'r Row, &'r R)>,
+    query: &Query, def: &TableDef, include_place: bool, visible: impl Iterator<Item = (&'r Row, &'r R)>,
 ) -> Answer<(Row, R)> {
     let float_sum = query.has_float_sum(def);
     let mut selected = Vec::with_capacity(if float_sum { visible.size_hint().1.unwrap_or(0) } else { 0 });
     selected.extend(visible.filter(|(row, _)| query.predicate.matches(row)));
     match &query.shape {
         Shape::Rows { project, order, limit, after } => {
-            let include_place = query.predicate.spans_places();
             let key = |row| Keyset::of_page(order, row, include_place, def.valid_time);
             if let Some(after) = after {
                 selected.retain(|(row, _)| after.precedes_row(order, row));

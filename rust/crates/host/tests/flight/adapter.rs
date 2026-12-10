@@ -2227,7 +2227,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         // the one function pool ingress wakes a parked suspended database by, so it is recorded while suspended.
         let present = proto::Guard { guard: Some(proto::guard::Guard::Absent(proto::Predicate {
             table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default()
-        })) };
+        })), answer_recipe: Default::default() };
         let alternative = proto::SubmitRequest {
             mutations: Vec::new(),
             alternative: Some(proto::Alternative {

@@ -705,6 +705,14 @@ impl Collector {
                 let retired: BTreeSet<Uuid> = entry.shards().into_iter().filter(|shard| !placed.contains(shard))
                     .chain(owners.retired.iter().copied()).chain(window_retired.iter().copied()).collect();
                 if let Some(retired) = self.settled_retired_shards(retired.into_iter()).await? {
+                    let answer_databases: BTreeSet<_> = std::iter::once(issuer)
+                        .chain(members.iter().map(|member| member.database))
+                        .chain(owners.current.iter().copied())
+                        .chain(owners.retired.iter().copied())
+                        .collect();
+                    for database in answer_databases {
+                        rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.storage.store()), database).purge().await?;
+                    }
                     // The purge receipt dates each settled surface from this record.
                     let at_micros = self.time.bounded().await.ok().map(|now| now.upper().0);
                     crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)

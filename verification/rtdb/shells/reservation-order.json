@@ -70,7 +70,7 @@
         "rust/crates/database/src/read_tokens.rs"
       ],
       "require": {
-        "a hosted conflict seal binds the authenticated answer dependency and effective authority": "(?s)evidence\\.database != \\*self\\.database_id\\.as_bytes\\(\\) \\|\\| evidence\\.scope != scope\\.read_fingerprint\\(\\).*?Guard::Answer \\{ sealed \\}.*?open_read_token::<AnswerReadToken>.*?witness\\.check_context\\(evidence\\.database, evidence\\.incarnation, scope\\)\\?;.*?dependency: witness\\.footprint\\(\\)\\.clone\\(\\).*?seal_read_token::<ReservationConflictToken>"
+        "a hosted conflict seal binds the authenticated answer dependency and effective authority": "(?s)evidence\\.database != \\*self\\.database_id\\.as_bytes\\(\\) \\|\\| evidence\\.scope != scope\\.read_fingerprint\\(\\).*?Guard::Answer \\{ sealed, recipe \\}.*?open_adapter_answer\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), &self\\.answers, sealed, recipe\\)\\.await\\?;.*?witness\\.check_context\\(evidence\\.database, evidence\\.incarnation, scope\\)\\?;.*?dependency: witness\\.footprint\\(\\)\\.clone\\(\\).*?seal_read_token::<ReservationConflictToken>"
       }
     },
     {

@@ -193,6 +193,10 @@ pub fn selection_to_wire(selection: &Selection) -> proto::Selection {
 
 pub fn guard_to_wire(guard: &Guard) -> proto::Guard {
     use proto::guard::Guard as Wire;
+    let answer_recipe = match guard {
+        Guard::Answer { recipe, .. } => Bytes::copy_from_slice(recipe),
+        _ => Bytes::new(),
+    };
     let guard = match guard {
         Guard::Absent { predicate } => Wire::Absent(predicate_to_wire(predicate)),
         Guard::Unchanged { predicate, since } => Wire::Unchanged(proto::Unchanged {
@@ -200,9 +204,9 @@ pub fn guard_to_wire(guard: &Guard) -> proto::Guard {
             since: *since,
         }),
         Guard::Witnessed { sealed } => Wire::Witnessed(Bytes::copy_from_slice(sealed)),
-        Guard::Answer { sealed } => Wire::Answer(Bytes::copy_from_slice(sealed)),
+        Guard::Answer { sealed, .. } => Wire::Answer(Bytes::copy_from_slice(sealed)),
     };
-    proto::Guard { guard: Some(guard) }
+    proto::Guard { guard: Some(guard), answer_recipe }
 }
 
 fn projection_to_wire(project: &Projection) -> proto::Projection {

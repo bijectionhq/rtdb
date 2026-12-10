@@ -2919,7 +2919,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
         model::{IndexDef, IndexKind, TableName, Value},
         query::{Answer, Shape},
         recorded_answer::RecordedAnswer,
-        submit::{Evidence, Guard, Instant, Mutation, Refusal, SubmitSeal},
+        submit::{Evidence, Instant, Mutation, Refusal, SubmitSeal},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -2987,12 +2987,12 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let cancel = CancellationToken::new();
     let (page, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(1));
-    let observation = RecordedAnswer::capture(page.cut, page.incarnation, &scope, &query, &page.answers[0]).unwrap().unwrap();
-    let sealed = driver.read_tokens().seal_answer(&observation).await.unwrap().unwrap();
+    let observation = RecordedAnswer::capture(page.cut, page.incarnation, &scope, page.erasure_fingerprint, &query, &page.answers[0]).unwrap().unwrap();
+    let sealed = driver.read_tokens().seal_answer(&observation).await.unwrap();
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
     let check = |retry| {
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());
-        request.guards.push(Guard::Answer { sealed: sealed.clone() });
+        request.guards.push(sealed.clone().guard());
         request
     };
     submit(typed_submit(driver.database_id(), 2, vec![grant(a, "other"), grant(b, "cleared")])).await.unwrap();

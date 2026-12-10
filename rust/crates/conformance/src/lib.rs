@@ -17,7 +17,7 @@ use rtdb_typed::{
     model::{Row, SectionCoverage, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
-    submit::{Guard, HistoryWindow, Mutation, Refusal},
+    submit::{HistoryWindow, Mutation, Refusal},
 };
 use rtdb_value::timestamp::Timestamp;
 
@@ -130,7 +130,7 @@ pub enum ReadAnswer {
 pub struct Read {
     pub position: u64,
     pub answer: ReadAnswer,
-    pub recorded_answer: Option<Vec<u8>>,
+    pub recorded_answer: Option<rtdb_typed::recorded_answer::AnswerObservation>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -402,7 +402,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 let written = runner.submit(intervening).await?;
                 assert!(matches!(written, Decision::Applied(_)), "{written:?}");
                 let mut check = check.clone();
-                check.guards.push(Guard::Answer { sealed });
+                check.guards.push(sealed.guard());
                 observed.decision(runner.submit(&check).await?, expected);
             }
             Operation::Changes {

@@ -108,3 +108,5 @@ Both disposal progress and retired shard storage require this receipt and a keep
 A typed erase with a source-place hold derives each held copy's placement from the erased version in the selected history, including when reapplying an erase to a restored cut.
 The derived writes and masks commit in the same decision.
 The copies carry the same hold unit and lifetime as fixed-place copies, so erasing the hold unit reaches all their places.
+
+The family purge retires held answer dependency records for the issuer, its members and their owner databases before it records settlement.

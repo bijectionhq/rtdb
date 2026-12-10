@@ -4,6 +4,7 @@
 extern crate self as rtdb_unit_store;
 
 pub mod crypt;
+pub mod held_answers;
 pub mod cache;
 pub mod delivery;
 pub mod plaintext_cache;

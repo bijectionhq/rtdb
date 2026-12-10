@@ -471,6 +471,8 @@ message Guard {
     // The opaque recorded answer returned in Answer.recorded_answer.
     bytes answer = 4;
   }
+  // Replay inputs paired with the recorded-answer handle.
+  bytes answer_recipe = 5;
 }
 
 // A commit term fills one column of a put at ordering: a declared column, or
@@ -1631,6 +1633,8 @@ message Answer {
   ReadFootprint summary_footprint = 22;
   // Authenticated logical answer of a supported complete read. Use it unchanged in Guard.answer.
   bytes recorded_answer = 24;
+  // Replay input to echo with recorded_answer in Guard.answer_recipe.
+  bytes answer_recipe = 26;
 }
 
 message SpeculativeReadHeader {

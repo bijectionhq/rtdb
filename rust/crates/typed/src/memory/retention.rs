@@ -221,6 +221,7 @@ impl MemoryDatabase {
         let raised_to = self.retention.oldest().map_or(requested.0, |held| held.min(requested.0));
         self.retention.floor = self.retention.floor.max(raised_to);
         self.history = self.history.split_off(&self.retention.floor);
+        self.answers.get_mut().expect("memory answer holds").retain(|handle, _| handle.position >= self.retention.floor);
         let floor = self.retention.floor;
         Ok(self.timed_cut(floor, &self.history[&floor].state))
     }

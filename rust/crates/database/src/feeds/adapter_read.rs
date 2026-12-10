@@ -45,6 +45,7 @@ use crate::feeds::{AdapterChanges, AdapterChangesRequest};
 /// `work` is read off the same view as the answers, in request order when asked for.
 #[derive(Debug)]
 pub struct AdapterRows {
+    pub erasure_fingerprint: [u8; 32],
     pub cut: Cut,
     pub incarnation: u64,
     /// One owner can supply complete ordered commit evidence for this cut.
@@ -129,7 +130,8 @@ pub(crate) async fn read_typed_at(
     opened.insert(registry.clone());
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
     let definitions = registered(&captured, &mut admission).await?;
-    let mut erasures = head.erasure_fingerprint();
+    let erasure_fingerprint = head.erasure_fingerprint();
+    let mut erasures = erasure_fingerprint;
     let mut source = DurableSections {
         head, storage, cut, scope, range: captured, units: None,
         derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
@@ -157,6 +159,7 @@ pub(crate) async fn read_typed_at(
         _ => None,
     };
     Ok(AdapterRows {
+        erasure_fingerprint,
         cut, incarnation: head.incarnation_at(cut.basis.position()), local_sections: head.shard_placement().is_absent(),
         register, answers: result.answers, frame_digest: None, exact_seal: None, certificate, work: result.work,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,

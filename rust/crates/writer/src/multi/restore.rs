@@ -142,6 +142,8 @@ impl Forks<'_> {
             }
             let seat_log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
             self.reconcile_awake_row_deadlines(&seat_log, restore.position, restore.cap, restore.at, time).await?;
+            rtdb_unit_store::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
+                .retire_before(restore.at).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
             if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
@@ -606,6 +608,8 @@ impl Forks<'_> {
 
     async fn expose_restore(&self, log: &DatabaseLog, head: &Versioned<Head>, recorded: &RecordedRestore) -> Result<()> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
+        rtdb_unit_store::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
+            .retire_before(recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
         if let Some(registers) = &log.scoped_heads {

@@ -100,7 +100,7 @@ pub struct AdapterSubmission {
     /// Opened by the writer's token key port. Canonical request bytes contain
     /// the received seals and exclude this request-local evidence.
     pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>>>,
-    pub(crate) answers: std::collections::BTreeMap<Vec<u8>, Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
+    pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
     /// Witnessed guards already judged over every owner's part at the ordered predecessor (SHARD-v2 R43), which the
     /// decision takes in place of evaluating the witness at its own head. Request-local, excluded from canonical bytes.
     pub(crate) owner_judgments: std::collections::BTreeMap<Vec<u8>, OwnerJudgment>,
@@ -220,6 +220,19 @@ pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
 /// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes. Its first byte, `0xff`,
 /// names wire type 7, which no protobuf key takes, so no `rtdb.tx.GuardedWrite` encoding begins with it.
 const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
+
+/// Authenticate the fixed-width handle before reading its named ranges.
+pub async fn open_adapter_answer(
+    database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
+    answers: &rtdb_unit_store::held_answers::HeldAnswers, sealed: &[u8], recipe: &[u8],
+) -> Result<rtdb_typed::recorded_answer::RecordedAnswer> {
+    use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken};
+    let address = rtdb_unit_store::crypt::tokens::open_read_token::<AnswerReadToken>(database, keys, sealed).await?;
+    let handle = AnswerHandle::from_bytes(&address)?;
+    let recipe = rtdb_unit_store::crypt::tokens::open_read_token::<AnswerRecipeToken>(database, keys, recipe).await?;
+    let held = answers.get(handle).await?;
+    rtdb_typed::recorded_answer::RecordedAnswer::open_held(handle, &held, &recipe)
+}
 
 impl GuardedWrite {
     /// The reader-scope token the caller was admitted under (SHARD-v2 R64), `None` for the least clearance.
@@ -366,7 +379,9 @@ impl GuardedWrite {
 
     pub async fn open_adapter_witnesses(
         mut self, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
+        objects: &std::sync::Arc<rtdb_unit_store::unit_store::UnitStore>,
     ) -> Self {
+        let answers = rtdb_unit_store::held_answers::HeldAnswers::new(std::sync::Arc::clone(objects), database);
         if let Some(adapter) = &mut self.adapter {
             for guard in adapter.submit.all_guards() {
                 use rtdb_typed::submit::Guard;
@@ -376,10 +391,12 @@ impl GuardedWrite {
                         let opened = tokens::open_derived_witness(database, keys, sealed).await;
                         adapter.witnesses.insert(sealed.clone(), opened);
                     }
-                    Guard::Answer { sealed } if !adapter.answers.contains_key(sealed) => {
-                        let opened = tokens::open_read_token::<rtdb_index::read_token::AnswerReadToken>(database, keys, sealed).await
-                            .and_then(|evidence| rtdb_typed::recorded_answer::RecordedAnswer::decode(&evidence));
-                        adapter.answers.insert(sealed.clone(), opened);
+                    Guard::Answer { sealed, recipe } => {
+                        let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
+                        if !adapter.answers.contains_key(&key) {
+                            let opened = open_adapter_answer(database, keys, &answers, sealed, recipe).await;
+                            adapter.answers.insert(key, opened);
+                        }
                     }
                     _ => {}
                 }
@@ -404,7 +421,7 @@ impl GuardedWrite {
     /// owners each read their part of at the decision's predecessor (SHARD-v2 R38). Empty for a request with no answer guard.
     pub fn opened_answers(&self) -> impl Iterator<Item = (&[u8], &rtdb_typed::recorded_answer::RecordedAnswer)> {
         self.adapter.iter().flat_map(|adapter| adapter.answers.iter())
-            .filter_map(|(sealed, opened)| opened.as_ref().ok().map(|answer| (sealed.as_slice(), answer)))
+            .filter_map(|((sealed, _), opened)| opened.as_ref().ok().map(|answer| (sealed.as_slice(), answer)))
     }
 
     /// Records the caller's reservation turn (SHARD-v2 R40): its attempt and the class tokens it yields to. A request that is

@@ -886,6 +886,7 @@ fn unchanged(place: &'static [u8], since: u64) -> proto::Guard {
             predicate: Some(items_predicate(&[place])),
             since,
         })),
+        answer_recipe: Bytes::new(),
     }
 }
 
@@ -1938,6 +1939,7 @@ fn append_envelope_charges_each_guard_against_the_per_operation_limit() {
             places: vec![Bytes::from(vec![b'p'; place_bytes])],
             ..Default::default()
         })),
+        answer_recipe: Bytes::new(),
     };
     let limit = APPEND_ENVELOPE.max_bytes_per_operation as usize;
     let fits = (1..limit).rev().find(|bytes| guard(*bytes).encoded_len() <= limit).unwrap();

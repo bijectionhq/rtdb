@@ -1092,6 +1092,9 @@ pub fn submit_rows(rows: &[proto::TableRows]) -> Result<BTreeMap<TableName, Vec<
 pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {
     use proto::guard::Guard;
 
+    if !wire.answer_recipe.is_empty() && !matches!(&wire.guard, Some(Guard::Answer(_))) {
+        return Err(invalid("a replay recipe accompanies an answer guard"));
+    }
     match &wire.guard {
         Some(Guard::Unchanged(unchanged)) => Ok(rtdb_typed::submit::Guard::Unchanged {
             predicate: guard_predicate(unchanged.predicate.as_ref())?,
@@ -1099,7 +1102,9 @@ pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {
         }),
         Some(Guard::Absent(selection)) => Ok(rtdb_typed::submit::Guard::Absent { predicate: guard_predicate(Some(selection))? }),
         Some(Guard::Witnessed(sealed)) => Ok(rtdb_typed::submit::Guard::Witnessed { sealed: sealed.to_vec() }),
-        Some(Guard::Answer(sealed)) => Ok(rtdb_typed::submit::Guard::Answer { sealed: sealed.to_vec() }),
+        Some(Guard::Answer(sealed)) => Ok(rtdb_typed::submit::Guard::Answer {
+            sealed: sealed.to_vec(), recipe: wire.answer_recipe.to_vec(),
+        }),
         None => Err(invalid("missing adapter guard")),
     }
 }

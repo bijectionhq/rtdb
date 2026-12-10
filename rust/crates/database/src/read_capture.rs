@@ -48,15 +48,7 @@ impl CapturedHead {
         rtdb_tx::transact::live_witness(&self.0, storage.engine_files(), witness, scope, now).await
     }
 
-    pub fn erasure_fingerprint(&self) -> [u8; 32] {
-        use sha2::{Digest, Sha256};
-        let mut digest = Sha256::new_with_prefix(self.0.erase_masks().read_fingerprint());
-        for (position, time) in self.0.erases_above(0) {
-            digest.update(position.to_be_bytes());
-            digest.update(time.0.to_be_bytes());
-        }
-        digest.finalize().into()
-    }
+    pub fn erasure_fingerprint(&self) -> [u8; 32] { self.0.erasure_fingerprint() }
 
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
         self.0.meta.check_not_undone(position)

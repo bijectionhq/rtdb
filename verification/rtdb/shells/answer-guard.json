@@ -3,15 +3,15 @@
     {
       "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
       "require": {
-        "placed and local answers both seal the combined observation at the captured cut": "(?s)let mut page = typed_read_page\\(cut, &read, evidence, &witnesses, &tokens\\)\\.await\\?;\\s*if speculative\\.is_none\\(\\) \\{\\s*for \\(\\(query, answer\\), wire\\) in answer_queries\\.into_iter\\(\\)\\.zip\\(&read\\.answers\\)\\.zip\\(&mut page\\.answers\\).*?RecordedAnswer::capture\\(read\\.cut, read\\.incarnation, &scope, &query, answer\\).*?wire\\.recorded_answer = tokens\\.seal_answer\\(&recorded\\)"
+        "placed and local answers both seal the combined observation at the captured cut": "(?s)let mut page = typed_read_page\\(cut, &read, evidence, &witnesses, &tokens\\)\\.await\\?;\\s*if speculative\\.is_none\\(\\) \\{\\s*for \\(\\(query, answer\\), wire\\) in answer_queries\\.into_iter\\(\\)\\.zip\\(&read\\.answers\\)\\.zip\\(&mut page\\.answers\\).*?RecordedAnswer::capture\\(read\\.cut, read\\.incarnation, &scope, read\\.erasure_fingerprint, &query, answer\\).*?let observation = tokens\\.seal_answer\\(&recorded\\)\\.await.*?wire\\.recorded_answer = observation\\.sealed\\.into\\(\\);\\s*wire\\.answer_recipe = observation\\.recipe\\.into\\(\\);"
       }
     },
     {
       "paths": ["rust/crates/typed/src/recorded_answer.rs"],
       "require": {
-        "answer guards retain candidate ranges without the live summary values": "(?s)pub fn capture.*?WitnessEvidence::new\\(\\s*cut, incarnation, scope, WitnessSelection::from\\(&query\\.predicate\\), footprint\\.into_answer_ranges\\(\\), cut\\.system_time,",
+        "answer guards retain candidate ranges without the live summary values": "(?s)pub fn capture.*?let selection = WitnessSelection::from\\(&query\\.predicate\\);.*?WitnessEvidence::new\\(cut, incarnation, scope, selection, footprint\\.into_answer_ranges\\(\\), cut\\.system_time\\);",
 
-        "answer guards seal and open only replayable selections": "(?s)pub fn can_record.*?!query\\.predicate\\.every_place\\(\\).*?Shape::Rows \\{ \\.\\. \\} => query\\.section_after\\.as_ref\\(\\)\\.is_none_or\\(\\|cursor\\| \\{\\s*query\\.staged\\.is_empty\\(\\) && matches!\\(cursor\\.position, SectionPosition::Rows \\{ \\.\\. \\}\\).*?=> query\\.section_after\\.is_none\\(\\).*?Self::can_record\\(query\\) && selectors\\.all\\(\\|\\(family, membership\\)\\| \\{\\s*dependencies\\.next\\(\\)\\.is_some_and\\(\\|dependency\\| dependency\\.section\\.table == membership\\.registry\\.table\\.table_ref\\(\\)\\s*&& dependency\\.place == membership\\.registry\\.place\\s*&& family == dependency\\.family\\.as_slice\\(\\)\\s*&& membership\\.selector\\.key_range\\(&membership\\.registry\\.place\\)\\.as_ref\\(\\)\\.is_ok_and\\(\\|range\\| range == &dependency\\.range\\).*?membership_valid\\(membership\\.registry, captured\\)\\.section_window\\(\\) == window\\)\\)\\s*\\}\\) && dependencies\\.next\\(\\)\\.is_none\\(\\).*?if !Self::admits_dependency\\(query, &footprint, cut\\.system_time\\) \\{ return Ok\\(None\\); \\}.*?if self\\.query\\.predicate\\.has_membership\\(\\) \\|\\| matches!\\(self\\.query\\.shape, Shape::Total \\{ \\.\\. \\}\\) \\{ return Ok\\(None\\); \\}.*?pub fn decode.*?if !Self::admits_dependency\\(&answer\\.query, answer\\.witness\\.footprint\\(\\), answer\\.witness\\.cut\\(\\)\\.system_time\\) \\{\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}"
+        "answer guards seal and open only replayable selections": "(?s)pub fn can_record.*?!query\\.predicate\\.every_place\\(\\).*?Shape::Rows \\{ \\.\\. \\} => query\\.section_after\\.as_ref\\(\\)\\.is_none_or\\(\\|cursor\\| \\{\\s*query\\.staged\\.is_empty\\(\\) && matches!\\(cursor\\.position, SectionPosition::Rows \\{ \\.\\. \\}\\).*?=> query\\.section_after\\.is_none\\(\\).*?Self::can_record\\(query\\) && selectors\\.all\\(\\|\\(family, membership\\)\\| \\{\\s*dependencies\\.next\\(\\)\\.is_some_and\\(\\|dependency\\| dependency\\.section\\.table == membership\\.registry\\.table\\.table_ref\\(\\)\\s*&& dependency\\.place == membership\\.registry\\.place\\s*&& family == dependency\\.family\\.as_slice\\(\\)\\s*&& membership\\.selector\\.key_range\\(&membership\\.registry\\.place\\)\\.as_ref\\(\\)\\.is_ok_and\\(\\|range\\| range == &dependency\\.range\\).*?membership_valid\\(membership\\.registry, captured\\)\\.section_window\\(\\) == window\\)\\)\\s*\\}\\) && dependencies\\.next\\(\\)\\.is_none\\(\\).*?if !Self::admits_dependency\\(query, &footprint, cut\\.system_time\\) \\{ return Ok\\(None\\); \\}.*?pub fn open_held.*?if AnswerHandle::from_body\\(handle\\.position, body\\) != handle \\|\\| recipe\\.len\\(\\) > AnswerRecipeToken::MAX_BYTES.*?if held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != handle\\.position \\|\\| held\\.recipe != recipe_digest\\(recipe\\).*?if !Self::can_record\\(&query\\) \\|\\| query\\.predicate\\.has_membership\\(\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}"
       }
     },
     {
@@ -21,9 +21,40 @@
       }
     },
     {
+      "paths": ["rust/crates/index/src/read_token.rs"],
+      "require": {
+        "the answer token is bounded by the fixed handle and has a distinct replay purpose": "(?s)impl TokenPayload for AnswerReadToken.*?rtdb.read/answer-handle/v1.*?const MAX_BYTES: usize = AnswerHandle::WIDTH;.*?impl TokenPayload for AnswerRecipeToken.*?rtdb.read/answer-recipe/v1.*?const WIDTH: usize = 8 \\+ 32;"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/read_tokens.rs"],
+      "require": {
+        "the database publishes the held ranges and seals only their authenticated address": "(?s)let \\(handle, body, recipe\\) = evidence\\.hold\\(\\)\\?;.*?issuer\\.seal_read_token::<AnswerReadToken>\\(&handle\\.to_bytes\\(\\)\\)\\?;.*?issuer\\.seal_read_token::<AnswerRecipeToken>\\(&recipe\\)\\?;.*?self\\.answers\\.put\\(handle, body\\)\\.await\\?;\\s*issuer\\.check_readable\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/unit-store/src/held_answers.rs"],
+      "require": {
+        "an absent held address lapses as an invalid read witness": "Err\\(Error::MissingObject\\(_\\)\\) => return Err\\(AnswerReadToken::invalid\\(\\)\\)",
+        "history collection preserves only held addresses in retained cuts": "self\\.retire\\(\\|position\\| position < floor\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "an answer handle from before the admitted erase mask is invalid": "if answer\\.erasure_fingerprint\\(\\) != view\\.head\\.erasure_fingerprint\\(\\) \\{\\s*return Ok\\(WitnessCheck::Invalid\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/passes/erasure.rs"],
+      "require": {
+        "the family purge retires held ranges before recording settlement": "(?s)for database in answer_databases \\{\\s*rtdb_unit_store::held_answers::HeldAnswers::new\\(Arc::clone\\(self\\.storage\\.store\\(\\)\\), database\\)\\.purge\\(\\)\\.await\\?;\\s*\\}.*?EraseProgress::Settled"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact.rs"],
       "require": {
-        "the recorder authenticates the answer-purpose seal before decoding evidence": "tokens::open_read_token::<rtdb_index::read_token::AnswerReadToken>\\(database, keys, sealed\\)\\.await\\s*\\.and_then\\(\\|evidence\\| rtdb_typed::recorded_answer::RecordedAnswer::decode\\(&evidence\\)\\)"
+        "the recorder authenticates the answer-purpose seal before decoding evidence": "(?s)open_read_token::<AnswerReadToken>\\(database, keys, sealed\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let recipe = .*?open_read_token::<AnswerRecipeToken>\\(database, keys, recipe\\)\\.await\\?;\\s*let held = answers\\.get\\(handle\\)\\.await\\?;\\s*rtdb_typed::recorded_answer::RecordedAnswer::open_held\\(handle, &held, &recipe\\)"
       }
     },
     {
@@ -32,7 +63,7 @@
         "section replay hydrates candidates before the residual filter": "let mut selection = query\\.predicate\\.clone\\(\\);\\s*if answer\\.reads_ordered_candidates\\(&defined\\.def, access\\) \\{\\s*selection\\.filter = None;\\s*\\}",
         "a stable signed dependency skips re-evaluation": "(?s)let check = match judged \\{.*?None => witnessed_changes\\(view, definitions, answer\\.witness\\(\\), scope\\)\\?,\\s*\\};.*?if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| answer\\.clock_at_ordering\\(time\\) < expiry\\) && !answer\\.staged_expired_at\\(time, access, label\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?sought_rows\\(view, defined, &selection\\)\\?",
         "only a different logical answer conflicts after re-evaluation": "Ok\\(conflict\\(!answer\\.agrees\\(&defined\\.def, rows\\.iter\\(\\), time, access, label\\)\\?\\)\\)",
-        "ordered replay reads only places in the current membership": "(?s)for \\(family, membership\\) in query\\.predicate\\.memberships\\(\\) \\{.*?let Ok\\(places\\) = rtdb_typed::read::replay_members\\(\\s*&registry\\.def, membership, family, registry_rows\\.iter\\(\\), scope\\.for_table\\(label\\.is_some\\(\\)\\), label, answer\\.witness\\(\\)\\.cut\\(\\)\\.system_time,.*?members\\.extend\\(places\\);\\s*\\}\\s*Some\\(members\\).*?let rows = match &members \\{\\s*Some\\(places\\) if places\\.is_empty\\(\\) => Vec::new\\(\\),\\s*Some\\(places\\) => \\{\\s*let predicate = Predicate \\{\\s*places: places\\.clone\\(\\), families: BTreeSet::new\\(\\), filter: selection\\.row_filter\\(\\)\\.cloned\\(\\), \\.\\.selection\\s*\\};\\s*sought_rows\\(view, defined, &predicate\\)\\?",
+        "ordered replay reads only places in the current membership": "(?s)let mut memberships = answer\\.witness\\(\\)\\.footprint\\(\\)\\.memberships\\(\\)\\.peekable\\(\\);.*?for membership in memberships \\{.*?let Ok\\(places\\) = rtdb_typed::read::replay_members\\(\\s*&registry\\.def, generation, membership, registry_rows\\.iter\\(\\), scope\\.for_table\\(label\\.is_some\\(\\)\\), label,.*?members\\.extend\\(places\\);\\s*\\}\\s*Some\\(members\\).*?let rows = match &members \\{\\s*Some\\(places\\) if places\\.is_empty\\(\\) => Vec::new\\(\\),\\s*Some\\(places\\) => \\{\\s*let predicate = Predicate \\{\\s*places: places\\.clone\\(\\), families: BTreeSet::new\\(\\), filter: selection\\.row_filter\\(\\)\\.cloned\\(\\), \\.\\.selection\\s*\\};\\s*sought_rows\\(view, defined, &predicate\\)\\?",
         "an answer without sections rechecks writes only in admitted places and visibility": "(?s)if place_selection && histories\\.iter\\(\\)\\.any\\(\\|\\(key, events\\)\\| \\{\\s*rtdb_value::place::split_key\\(key\\)\\.is_some_and\\(\\|\\(place, _\\)\\| owned\\(place\\)\\).*?if access\\.admits_cell\\(label\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\)\\)\\).*?return stale\\(conflict\\);",
         "an answer without sections rechecks an admitted row that expires": "if !predicate\\.valid\\.admits\\(&row\\.valid\\) \\|\\| !access\\.admits\\(label\\) \\{ return None; \\}\\s*if place_selection \\{ return Some\\(Timestamp\\(expiry\\)\\); \\}",
         "ordered total replay admits carries only from current cleared members": "(?s)let admitted = \\|place: &\\[u8\\]\\| query\\.predicate\\.admits_place\\(place\\) && members\\.as_ref\\(\\)\\.is_none_or\\(\\|members\\| members\\.contains\\(place\\)\\)\\s*&& rtdb_index::total::admits_carry\\(access, label == Some\\(typed::PLACE\\), place\\);.*?view\\.meta\\(\\)\\.kept_erased_total\\(section, place, through, valid_until\\)\\?"
@@ -42,7 +73,7 @@
       "paths": ["rust/crates/typed/src/recorded_answer.rs"],
       "require": {
         "a total guard compares both the signed contribution and admitted carries at the correct clocks": "(?s)pub fn agrees_total.*?let live_at = self\\.clock_at_ordering\\(time\\);.*?signed\\(&target, .*?summary\\.add\\(&entry\\.signed_summary\\(\\)\\).*?carries\\(&key, Timestamp\\(window\\.to\\)\\)\\?.*?total::finish\\(summary, \\*overflow\\).*?let count = total::add_kept\\(total\\.count, kept\\)\\?;.*?Ok\\(answer\\) => Ok\\(digest\\(&answer\\)\\? == Some\\(self\\.digest\\)\\),",
-        "the recorded answer applies the same staged overlay at ordering": "(?s)let additions = admitted_staged_rows\\(&self\\.query, time, access, visibility\\);\\s*let answer = row_answer_with_staged\\(&self\\.query, def, rows\\.map\\(\\|row\\| \\(row, &\\(\\)\\)\\), additions, &\\(\\)\\);",
+        "the recorded answer applies the same staged overlay at ordering": "(?s)let additions = admitted_staged_rows\\(&self\\.query, time, access, visibility\\);\\s*let answer = row_answer_with_staged\\(&self\\.query, def, rows\\.map\\(\\|row\\| \\(row, &\\(\\)\\)\\), additions, &\\(\\), self\\.spans_places\\);",
         "only staged additions observed at the cut can expire out of the answer": "(?s)admitted_staged_rows\\(&self\\.query, self\\.witness\\.cut\\(\\)\\.system_time, access, visibility\\)\\s*\\.any\\(\\|row\\| self\\.query\\.predicate\\.matches\\(row\\) && !row\\.live_at\\(time\\.0\\)\\)",
         "a total guard preserves the valid-time offset of a moving frame": "(?s)pub fn clock_at_ordering.*?if frame\\.moving_valid_time => assigned\\.max\\(frame\\.live_at\\),\\s*Shape::Total \\{ frame: Some\\(frame\\), \\.\\. \\} => frame\\.live_at,.*?let valid = match \\(predicate\\.valid, frame\\) \\{\\s*\\(ValidSelect::At\\(start\\), Some\\(frame\\)\\) if frame\\.moving_valid_time => \\{\\s*let offset = i128::from\\(live_at\\.0\\) - i128::from\\(frame\\.live_at\\.0\\);\\s*let instant = \\(i128::from\\(start\\) \\+ offset\\)\\.min\\(i128::from\\(i64::MAX\\)\\) as i64;\\s*ValidSelect::At\\(instant\\).*?let window = valid\\.section_window\\(\\);.*?valid\\.admits\\(&row\\.valid\\)"
       }
@@ -52,7 +83,7 @@
       "require": {
         "a partial row page witnesses the candidates remaining after its work bound": "(?s)if examined == SECTION_PAGE_WORK \\{\\s*if candidates\\.peek\\(\\)\\.is_none\\(\\) \\{ break; \\}.*?let ranges = bounds\\.iter\\(\\)\\.map\\(\\|bound\\| bound\\.range\\.clone\\(\\)\\)\\.collect\\(\\);.*?return Ok\\(\\(Answer::SectionRows",
         "section replay and serving share the exclusive ordered cursor plan": "(?s)fn ordered_row_plan.*?let mut plan = index::ordered_page\\(def, &query\\.predicate, order, after\\)\\?;.*?plan\\.after_candidate\\(suffix\\.clone\\(\\), place\\.clone\\(\\)\\)",
-        "membership replay uses its ordered interval, fixed valid window and registry scope": "(?s)pub fn replay_members.*?let \\(columns, member_column\\) = membership_columns\\(def, membership\\)\\?;.*?let \\(lo, hi\\) = membership\\.selector\\.key_range\\(&membership\\.registry\\.place\\)\\?;.*?membership_valid\\(membership\\.registry, captured\\).*?row\\.place == membership\\.registry\\.place.*?valid\\.admits\\(&row\\.valid\\).*?access\\.admits\\(visibility\\.and_then\\(\\|column\\| row\\.visibility_label\\(column\\)\\)\\).*?index::ordered_row_key\\(columns, row\\).*?\\.filter\\(\\|key\\| &lo <= key && key < &hi\\).*?ordered_member\\(&key, member_column, family\\)",
+        "membership replay uses its ordered interval, fixed valid window and registry scope": "(?s)pub fn replay_members.*?columns\\.len\\(\\) == membership\\.arity\\s*&& section_key\\(def, &index\\.name, generation\\)\\.as_ref\\(\\) == Some\\(&membership\\.section\\).*?row\\.place == membership\\.place.*?membership\\.valid\\.is_none_or\\(\\|window\\| row\\.valid\\.from < window\\.to && row\\.valid\\.to\\.is_none_or\\(\\|end\\| end > window\\.from\\)\\).*?access\\.admits\\(visibility\\.and_then\\(\\|column\\| row\\.visibility_label\\(column\\)\\)\\).*?index::ordered_row_key\\(columns, row\\).*?membership\\.member\\(&key\\)",
         "a staged edit suppresses the committed timeline at that key": "let committed = committed\\.filter\\(move \\|\\(row, _\\)\\| query\\.staged\\.is_empty\\(\\) \\|\\| !query\\.staged\\.edits\\(&row\\.key\\(\\)\\)\\);",
         "staged additions obey the time and the reader's visibility": "query\\.staged\\.additions\\(time\\.0\\)\\.filter\\(move \\|row\\| access\\.admits\\(visibility\\.and_then\\(\\|column\\| row\\.visibility_label\\(column\\)\\)\\)\\)"
       }

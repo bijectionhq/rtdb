@@ -408,7 +408,7 @@ impl WriterCore {
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let current = self.state().transactions.head();
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
-            .open_adapter_witnesses(self.options.database, self.tokens.as_ref()).await;
+            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), self.buffers.object_store()).await;
         pages.finish().await?;
         let resolved = self.apply_serial_transaction(&request, order, None).await?;
         self.retire_staged_payload_keys().await?;
@@ -810,7 +810,7 @@ impl WriterHandle {
         turn: rtdb_typed::reservation::Turn, speculation: SpeculativeSubmit,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn)
-            .open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref()).await;
+            .open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref(), self.buffers.object_store()).await;
         if request.turn().is_none() {
             let claims = self.verify_claims(&request, None).await;
             return self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, speculation, reply }).await;

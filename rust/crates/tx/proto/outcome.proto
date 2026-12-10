@@ -879,6 +879,7 @@ message TypedGuard {
     bytes witnessed = 3;
     bytes answer = 4;
   }
+  optional bytes answer_recipe = 5;
 }
 
 message Instant {

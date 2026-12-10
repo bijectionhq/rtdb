@@ -76,7 +76,7 @@ impl Predecessor for View {
     }
 
     fn witness_conflict(&self, _: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> { Err(Refusal::InvalidReadWitness) }
-    fn answer_conflict(&self, _: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> { Err(Refusal::InvalidReadWitness) }
+    fn answer_conflict(&self, _: &[u8], _: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> { Err(Refusal::InvalidReadWitness) }
 
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
 
@@ -978,7 +978,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> { self.0.visible(table, predicate) }
         fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> { self.0.changes(predicate, after) }
         fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.witness_conflict(sealed, time) }
-        fn answer_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.answer_conflict(sealed, time) }
+        fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.answer_conflict(sealed, recipe, time) }
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
         fn has_open_ancestor(&self) -> bool { self.0.has_open_ancestor() }
         fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> { self.0.coverage(table, identity) }

@@ -35,7 +35,7 @@ use crate::{
         ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
     },
-    recorded_answer::RecordedAnswer,
+    recorded_answer::{AnswerObservation, RecordedAnswer},
 };
 
 use rtdb_index::{
@@ -43,7 +43,7 @@ use rtdb_index::{
     footprint::{Effect, Use},
     kept_total::KeptTotalIdentity,
     projection::VersionId,
-    read_token::{AnswerReadToken, DerivedReadToken, TokenPayload, TokenSealer},
+    read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer},
     section::{IndexDelta, Section, SectionKey},
     witness::{SummaryClock, WitnessEvidence},
 };
@@ -64,7 +64,7 @@ pub struct MemoryRead {
     pub cut: TimedCut,
     pub result: ReadResult,
     pub witnesses: Vec<Option<Vec<u8>>>,
-    pub recorded_answers: Vec<Option<Vec<u8>>>,
+    pub recorded_answers: Vec<Option<AnswerObservation>>,
 }
 
 pub struct RegisteredWitness(WitnessEvidence<WitnessSelection, SummaryWitness>);
@@ -101,6 +101,7 @@ pub struct MemoryDatabase {
     restores: Vec<(u64, u64)>,
     erasures: Arc<Mutex<purge::Family>>,
     masked_armings: BTreeSet<uuid::Uuid>,
+    answers: Mutex<BTreeMap<AnswerHandle, Vec<u8>>>,
     member: Option<Arc<()>>,
 }
 
@@ -154,6 +155,10 @@ struct Event {
     row: Option<Row>,
 }
 
+fn erasure_fingerprint(erased: &BTreeSet<UnitDigest>) -> Digest {
+    erased.iter().fold(Sha256::new(), |digest, unit| digest.chain_update(unit.0)).finalize().into()
+}
+
 impl MemoryDatabase {
     pub fn create(id: [u8; 16], token_key: [u8; 32]) -> Self {
         let held = held_table();
@@ -180,7 +185,7 @@ impl MemoryDatabase {
         Self {
             id, key, head: birth, retention: retention::Retention::at(birth), state, history, erasures,
             receipts: BTreeMap::new(), reservations: reservation::Book::default(), reservation_limits: None,
-            restores: Vec::new(), masked_armings: BTreeSet::new(), member: Some(member),
+            restores: Vec::new(), masked_armings: BTreeSet::new(), answers: Mutex::default(), member: Some(member),
         }
     }
 
@@ -250,6 +255,7 @@ impl MemoryDatabase {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();
         self.restores.push((cap, marker));
+        self.answers.get_mut().expect("memory answer holds").clear();
         self.reservations.clear();
         self.publish(marker, state, IndexDelta::new(), changes, Vec::new());
         Ok(self.cut())
@@ -265,6 +271,7 @@ impl MemoryDatabase {
     pub fn drop_database(&mut self) {
         self.state = Arc::default();
         self.history.clear();
+        self.answers.get_mut().expect("memory answer holds").clear();
         self.receipts.clear();
         self.reservations.clear();
         self.retention = retention::Retention::default();
@@ -281,7 +288,7 @@ impl MemoryDatabase {
         let mask: BTreeSet<_> = state.events().filter(|event| event.erased(&erased)).map(|event| event.version).collect();
         let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
         let mut source = source::MemorySections { database: self.id, cut, scope, state, mask };
-        let erasures = erased.iter().fold(Sha256::new(), |digest, unit| digest.chain_update(unit.0)).finalize().into();
+        let erasures = erasure_fingerprint(&erased);
         let result = read::answer(&mut source, &mut source::Budget::new(budget), &definitions, queries, cut, scope, erasures, self.state.incarnation, clock).await?;
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
             let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
@@ -290,9 +297,13 @@ impl MemoryDatabase {
             TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
         }).collect::<Result<_>>()?;
         let recorded_answers = result.answers.iter().zip(queries).map(|(answer, query)| {
-            let Some(answer) = RecordedAnswer::capture(cut, self.state.incarnation, scope, query, answer)? else { return Ok(None); };
-            let Some(payload) = answer.encode()? else { return Ok(None); };
-            TokenSealer::new(self.id).seal::<AnswerReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
+            let Some(answer) = RecordedAnswer::capture(cut, self.state.incarnation, scope, erasures, query, answer)? else { return Ok(None); };
+            let (handle, body, recipe) = answer.hold()?;
+            let sealer = TokenSealer::new(self.id);
+            let sealed = sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes();
+            let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();
+            self.answers.lock().expect("memory answer holds").insert(handle, body);
+            Ok(Some(AnswerObservation { sealed, recipe }))
         }).collect::<Result<_>>()?;
         Ok(MemoryRead { cut, result, witnesses, recorded_answers })
     }
@@ -350,8 +361,10 @@ impl MemoryDatabase {
                 self.retained(witness.cut().basis.position()).map_err(invalid)?;
                 Ok(Footprint::Signed { predicate: witness.selection().predicate(), dependency: witness.footprint().clone() })
             }
-            Guard::Answer { sealed } => {
-                let answer = self.open_recorded_answer(sealed).map_err(invalid)?;
+            Guard::Answer { sealed, recipe } => {
+                let answer = self.open_recorded_answer(sealed, recipe).map_err(invalid)?;
+                let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
+                if answer.erasure_fingerprint() != erasure_fingerprint(&erased) { return Err(InvalidFootprint); }
                 let witness = answer.witness();
                 witness.check_context(self.id, self.state.incarnation, scope).map_err(invalid)?;
                 self.retained(witness.cut().basis.position()).map_err(invalid)?;
@@ -569,9 +582,15 @@ impl MemoryDatabase {
         Ok(RegisteredWitness(witness))
     }
 
-    fn open_recorded_answer(&self, sealed: &[u8]) -> Result<RecordedAnswer> {
-        let payload = TokenSealer::new(self.id).open::<AnswerReadToken>(0, &self.key, sealed)?;
-        RecordedAnswer::decode(&payload)
+    fn open_recorded_answer(&self, sealed: &[u8], recipe: &[u8]) -> Result<RecordedAnswer> {
+        let sealer = TokenSealer::new(self.id);
+        let address = sealer.open::<AnswerReadToken>(0, &self.key, sealed)?;
+        let handle = AnswerHandle::from_bytes(&address)?;
+        let recipe = sealer.open::<AnswerRecipeToken>(0, &self.key, recipe)?;
+        self.retained(handle.position).map_err(|_| AnswerReadToken::invalid())?;
+        let answers = self.answers.lock().expect("memory answer holds");
+        let body = answers.get(&handle).ok_or_else(AnswerReadToken::invalid)?;
+        RecordedAnswer::open_held(handle, body, &recipe)
     }
 
     /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.
@@ -1091,9 +1110,10 @@ impl Predecessor for PredecessorView<'_> {
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;
         self.db.match_witness(&witness, Use::Unchanged, self.scope, time).map_err(|_| Refusal::InvalidReadWitness)
     }
-    fn answer_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
+    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
         let invalid = |_| Refusal::InvalidReadWitness;
-        let answer = self.db.open_recorded_answer(sealed).map_err(invalid)?;
+        let answer = self.db.open_recorded_answer(sealed, recipe).map_err(invalid)?;
+        if answer.erasure_fingerprint() != erasure_fingerprint(self.erased) { return Err(Refusal::InvalidReadWitness); }
         let witness = answer.witness();
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(invalid)?;
         let query = answer.query();
@@ -1107,10 +1127,12 @@ impl Predecessor for PredecessorView<'_> {
         let access = self.scope.for_table(label.is_some());
         let is_total = matches!(query.shape, Shape::Total { .. });
         let ordered = answer.reads_ordered_candidates(&table.def.def, access);
-        let membership_erased = !self.erased.is_empty() && query.predicate.memberships().any(|(_, membership)| {
-            before.tables.get(&membership.registry.table).is_some_and(|registry| registry.rows.values().flatten().any(|event| {
-                event.erased(self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.registry.place)
-            }))
+        let membership_erased = !self.erased.is_empty() && witness.footprint().memberships().any(|membership| {
+            let table = &membership.section.table;
+            TableName::new(&table.schema, &table.table).and_then(|name| before.tables.get(&name))
+                .is_some_and(|registry| registry.rows.values().flatten().any(|event| {
+                    event.erased(self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.place)
+                }))
         });
         let possible = answer.staged_expired_at(time, access, label)
             || self.db.match_witness(witness, Use::Unchanged, self.scope, answer.clock_at_ordering(time)).map_err(invalid)?.is_some()
@@ -1131,13 +1153,16 @@ impl Predecessor for PredecessorView<'_> {
             });
         if !possible { return Ok(None); }
         if query.check(&table.def.def).is_err() { return Ok(conflict()); }
-        let members = if query.predicate.has_membership() {
-            let mut members: BTreeSet<_> = query.predicate.exact_destinations().cloned().collect();
-            for (family, membership) in query.predicate.memberships() {
-                let Some(registry) = self.db.state.tables.get(&membership.registry.table) else { return Ok(conflict()); };
+        let mut memberships = witness.footprint().memberships().peekable();
+        let members = if memberships.peek().is_some() {
+            let mut members = query.predicate.places.clone();
+            for membership in memberships {
+                let table = &membership.section.table;
+                let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(conflict()); };
+                let Some(registry) = self.db.state.tables.get(&name) else { return Ok(conflict()); };
                 let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
-                let rows = self.rows.iter().filter(|((name, _), _)| name == &membership.registry.table).flat_map(|(_, rows)| rows);
-                let Ok(places) = read::replay_members(&registry.def.def, membership, family, rows, self.scope.for_table(label.is_some()), label, at.system_time)
+                let rows = self.rows.iter().filter(|((table, _), _)| table == &name).flat_map(|(_, rows)| rows);
+                let Ok(places) = read::replay_members(&registry.def.def, registry.generation, membership, rows, self.scope.for_table(label.is_some()), label)
                     else { return Ok(conflict()); };
                 members.extend(places);
             }
@@ -1509,6 +1534,54 @@ mod tests {
     }
 
     #[test]
+    fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
+        use crate::filter::{Filter, PlaceSetSelector, PlaceSetUnion};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let visibility = DecisionVisibility::unrestricted();
+        apply(&mut db, 1, vec![definition()]);
+        let union = PlaceSetUnion::new((0..2048).map(|id| {
+            PlaceSetSelector::ExactDestination(format!("destination-{id:08}").into_bytes())
+        })).unwrap();
+        let mut query = Query { shape: Shape::Count, ..text() };
+        query.predicate.places.clear();
+        query.predicate.filter = Some(Filter::PlaceSetUnion { union, residual: None });
+        let capture = |db: &MemoryDatabase, query| {
+            complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 24, db.cut().system_time, None))
+                .unwrap().recorded_answers.into_iter().next().flatten().unwrap()
+        };
+        let narrow = capture(&db, Query { shape: Shape::Count, ..text() });
+        let broad = capture(&db, query);
+        assert_eq!(broad.sealed.len(), narrow.sealed.len());
+        assert_eq!(broad.recipe.len(), narrow.recipe.len());
+        let handle = TokenSealer::new(db.id).open::<AnswerReadToken>(0, &db.key, &broad.sealed).unwrap();
+        assert_eq!(handle.len(), AnswerHandle::WIDTH);
+        assert!(db.answers.lock().unwrap()[&AnswerHandle::from_bytes(&handle).unwrap()].len() > 16 * 1024);
+
+        let submit = |db: &mut MemoryDatabase, retry, observation: AnswerObservation| {
+            let request = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(),
+                retry_key: vec![retry; 16], ops: Vec::new(), alternative: None, within: None,
+                guards: vec![observation.guard()],
+            };
+            db.submit(&request, [4; 32], &visibility, Timestamp(i64::from(retry)))
+        };
+        assert!(matches!(submit(&mut db, 2, broad.clone()), Ok(Evidence::Validated { .. })));
+        let staged = Query {
+            shape: Shape::Rows { project: crate::query::Projection::All, order: Vec::new(), limit: 1, after: None },
+            ..text()
+        };
+        let unrelated = capture(&db, staged);
+        assert_eq!(submit(&mut db, 3, AnswerObservation {
+            sealed: broad.sealed.clone(), recipe: unrelated.recipe,
+        }), Err(Refusal::InvalidReadWitness));
+
+        apply(&mut db, 4, vec![put(1, "unrelated", b"subject")]);
+        db.reclaim(db.cut().basis.version()).unwrap();
+        assert_eq!(submit(&mut db, 5, broad), Err(Refusal::InvalidReadWitness));
+    }
+
+    #[test]
     fn answer_guard_compares_the_count_after_a_matching_write() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -1518,10 +1591,10 @@ mod tests {
         let query = Query { shape: Shape::Count, ..text() };
         let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
         let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
-        let check = |db: &mut MemoryDatabase, time, sealed| {
+        let check = |db: &mut MemoryDatabase, time, sealed: AnswerObservation| {
             let request = Submit {
                 database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
-                guards: vec![Guard::Answer { sealed }], ops: Vec::new(), alternative: None, within: None,
+                guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
             };
             db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
@@ -1530,7 +1603,7 @@ mod tests {
         apply(&mut db, 5, vec![put(2, "another", b"subject")]);
         assert_eq!(check(&mut db, 6, sealed.clone()), Err(Refusal::AssertFailed { guard: 0 }));
         let mut invalid = sealed;
-        *invalid.last_mut().unwrap() ^= 1;
+        *invalid.sealed.last_mut().unwrap() ^= 1;
         assert_eq!(check(&mut db, 7, invalid), Err(Refusal::InvalidReadWitness));
     }
 
@@ -1575,7 +1648,7 @@ mod tests {
         let judge = |db: &mut MemoryDatabase, time| {
             let request = Submit {
                 database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
-                guards: vec![Guard::Answer { sealed: seal.clone() }], ops: Vec::new(), alternative: None, within: None,
+                guards: vec![seal.clone().guard()], ops: Vec::new(), alternative: None, within: None,
             };
             db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
@@ -1627,7 +1700,7 @@ mod tests {
         let judge = |db: &mut MemoryDatabase, time| {
             let request = Submit {
                 database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
-                guards: vec![Guard::Answer { sealed: seal.clone() }], ops: Vec::new(), alternative: None, within: None,
+                guards: vec![seal.clone().guard()], ops: Vec::new(), alternative: None, within: None,
             };
             db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
@@ -1680,10 +1753,10 @@ mod tests {
         let key = u32::try_from(stop).unwrap().to_be_bytes().to_vec();
         assert_eq!(rows[0].0.id, key);
         let second_seal = second.recorded_answers.into_iter().next().flatten().unwrap();
-        let judge = |db: &mut MemoryDatabase, time, sealed| {
+        let judge = |db: &mut MemoryDatabase, time, sealed: AnswerObservation| {
             let request = Submit {
                 database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
-                guards: vec![Guard::Answer { sealed }], ops: Vec::new(), alternative: None, within: None,
+                guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
             };
             db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
@@ -1716,7 +1789,7 @@ mod tests {
         let Mutation::Define(def) = definition() else { unreachable!() };
         let answer = read::TypedAnswer { def, visibility_column: None, answer: Answer::Count(0), section_footprint: None };
         let db = MemoryDatabase::create([1; 16], [9; 32]);
-        assert!(RecordedAnswer::capture(db.cut(), 0, &ReaderScope::Unrestricted, &query, &answer).unwrap().is_none());
+        assert!(RecordedAnswer::capture(db.cut(), 0, &ReaderScope::Unrestricted, [0; 32], &query, &answer).unwrap().is_none());
     }
 
     #[test]
@@ -1744,10 +1817,10 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].0.columns["body"], Value::Utf8("draft".into()));
         let sealed = initial.recorded_answers.into_iter().next().flatten().unwrap();
-        let check = |db: &mut MemoryDatabase, time, sealed| {
+        let check = |db: &mut MemoryDatabase, time, sealed: AnswerObservation| {
             let request = Submit {
                 database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
-                guards: vec![Guard::Answer { sealed }], ops: Vec::new(), alternative: None, within: None,
+                guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
             };
             db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
@@ -1832,7 +1905,7 @@ mod tests {
         apply(&mut db, 3, vec![put(2, "kept", b"subject")]);
         let database_id = LogId::of(DatabaseId(db.id)).bytes();
         let request = Submit {
-            database_id, retry_key: vec![4; 16], guards: vec![Guard::Answer { sealed }], ops: Vec::new(), alternative: None, within: None,
+            database_id, retry_key: vec![4; 16], guards: vec![sealed.guard()], ops: Vec::new(), alternative: None, within: None,
         };
         let visibility = DecisionVisibility::unrestricted();
         let SubmitOrder::Conflict { previous, .. } = db.submit_ordered(
@@ -1901,7 +1974,7 @@ mod tests {
             let check = |db: &mut MemoryDatabase, time| {
                 let request = Submit {
                     database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
-                    guards: vec![Guard::Answer { sealed: sealed.clone() }], ops: Vec::new(), alternative: None, within: None,
+                    guards: vec![sealed.clone().guard()], ops: Vec::new(), alternative: None, within: None,
                 };
                 db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
             };
@@ -2514,7 +2587,7 @@ mod tests {
         let registration = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
         let check = |db: &mut MemoryDatabase, observation: usize, time: u8, key: u8| {
             let request = Submit { database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![key; 16],
-                guards: vec![Guard::Answer { sealed: before.recorded_answers[observation].as_ref().unwrap().clone() }],
+                guards: vec![before.recorded_answers[observation].as_ref().unwrap().clone().guard()],
                 ops: Vec::new(), alternative: None, within: None };
             db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
@@ -2583,7 +2656,7 @@ mod tests {
         let check_answer = |db: &mut MemoryDatabase, read: &MemoryRead, retry_key: u8, time: i64| {
             let submit = Submit {
                 database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![retry_key; 16],
-                guards: vec![Guard::Answer { sealed: read.recorded_answers[0].as_ref().unwrap().clone() }],
+                guards: vec![read.recorded_answers[0].as_ref().unwrap().clone().guard()],
                 alternative: None, within: None, ops: Vec::new(),
             };
             db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(time))
@@ -2681,7 +2754,7 @@ mod tests {
         }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5));
         assert_eq!(check(&mut db, 5, Guard::Witnessed { sealed: seal.clone() }), Err(Refusal::AssertFailed { guard: 0 }));
         let recorded = initial.recorded_answers[0].as_ref().unwrap().clone();
-        assert_eq!(check(&mut db, 6, Guard::Answer { sealed: recorded }), Err(Refusal::AssertFailed { guard: 0 }));
+        assert_eq!(check(&mut db, 6, recorded.guard()), Err(Refusal::AssertFailed { guard: 0 }));
 
         let mut prefix = query.clone();
         let Some(Filter::PlaceSet { membership, .. }) = &mut prefix.predicate.filter else { unreachable!() };
@@ -2798,7 +2871,7 @@ mod tests {
         assert_eq!(read(&db).result.answers[0].answer, Answer::Count(4));
         for (retry, guard) in [
             (5, Guard::Witnessed { sealed: seal.clone() }),
-            (6, Guard::Answer { sealed: recorded.clone() }),
+            (6, recorded.clone().guard()),
             (7, Guard::Witnessed { sealed: unsigned_seal.clone() }),
         ] {
             let database_id = LogId::of(DatabaseId(db.id)).bytes();
@@ -2869,7 +2942,7 @@ mod tests {
         assert_eq!(initial.result.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
         let sealed = initial.recorded_answers.into_iter().next().flatten().unwrap();
         let check = |db: &mut MemoryDatabase, time: u8| {
-            let request = Submit { database_id, retry_key: vec![time; 16], guards: vec![Guard::Answer { sealed: sealed.clone() }],
+            let request = Submit { database_id, retry_key: vec![time; 16], guards: vec![sealed.clone().guard()],
                 ops: Vec::new(), alternative: None, within: None };
             db.submit(&request, [4; 32], &visibility, Timestamp(i64::from(time)))
         };
@@ -2988,10 +3061,10 @@ mod tests {
             answer.recorded_answers.into_iter().next().flatten().unwrap()
         };
         let sealed = observe(&db);
-        let check = |db: &mut MemoryDatabase, time: u8, sealed: Vec<u8>| {
+        let check = |db: &mut MemoryDatabase, time: u8, sealed: AnswerObservation| {
             let submit = Submit {
                 database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16], ops: Vec::new(),
-                guards: vec![Guard::Answer { sealed }], alternative: None, within: None,
+                guards: vec![sealed.guard()], alternative: None, within: None,
             };
             db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
         };
@@ -3049,7 +3122,7 @@ mod tests {
         assert_eq!(total(&db, Some(basis), 9), expected);
         let submit = Submit {
             database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![43; 16], ops: Vec::new(),
-            guards: vec![Guard::Answer { sealed }], alternative: None, within: None,
+            guards: vec![sealed.guard()], alternative: None, within: None,
         };
         assert!(matches!(db.submit(&submit, [4; 32], &visibility, Timestamp(11)), Ok(Evidence::Validated { .. })));
         let rows = Query { shape: Shape::Count, ..text() };

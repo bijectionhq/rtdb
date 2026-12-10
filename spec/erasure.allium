@@ -475,3 +475,5 @@ rule RetainedAnchorsAreCompactedToTombstonesThroughTheRemovalRewrite {
     ensures:
         unit.retained_anchor_rows_are_tombstones = true
 }
+
+-- The family purge retires held answer range records before it records the covered erase as settled.

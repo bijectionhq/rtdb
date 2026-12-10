@@ -397,7 +397,8 @@ impl ReadCall {
         let mut witnesses = Vec::new();
         if read.local_sections || speculative.is_none() {
             let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
-            for (selection, answer) in selections.into_iter().zip(&read.answers) {
+            for ((selection, query), answer) in selections.into_iter().zip(&answer_queries).zip(&read.answers) {
+                let recordable = query.is_some();
                 let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
                 let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                     .is_some_and(|footprint| footprint.memberships().next().is_some());
@@ -411,7 +412,9 @@ impl ReadCall {
                     }
                     _ => None,
                 };
-                if indexed_members && witness.is_none() { return Err(Reason::InvalidReadWitness(proto::Empty {})); }
+                if indexed_members && witness.is_none() && !recordable {
+                    return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                }
                 witnesses.push(witness);
             }
         }
@@ -429,12 +432,22 @@ impl ReadCall {
         let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
         if speculative.is_none() {
             for ((query, answer), wire) in answer_queries.into_iter().zip(&read.answers).zip(&mut page.answers) {
-                let Some(query) = query else { continue; };
-                let recorded = RecordedAnswer::capture(read.cut, read.incarnation, &scope, &query, answer)
-                    .map_err(|error| refusal_of(&error))?;
-                if let Some(recorded) = recorded {
-                    wire.recorded_answer = tokens.seal_answer(&recorded).await.map_err(|error| refusal_of(&error))?
-                        .unwrap_or_default().into();
+                if let Some(query) = query {
+                    let recorded = RecordedAnswer::capture(read.cut, read.incarnation, &scope, read.erasure_fingerprint, &query, answer)
+                        .map_err(|error| refusal_of(&error))?;
+                    if let Some(recorded) = recorded {
+                        let observation = tokens.seal_answer(&recorded).await.map_err(|error| refusal_of(&error))?;
+                        wire.recorded_answer = observation.sealed.into();
+                        wire.answer_recipe = observation.recipe.into();
+                    }
+                }
+            }
+            for ((answer, wire), witness) in read.answers.iter().zip(&page.answers).zip(&witnesses) {
+                if witness.is_none() && wire.recorded_answer.is_empty()
+                    && answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
+                        .is_some_and(|footprint| footprint.memberships().next().is_some())
+                {
+                    return Err(Reason::InvalidReadWitness(proto::Empty {}));
                 }
             }
         }
@@ -1418,7 +1431,9 @@ mod tests {
             let page = replies.next().await.unwrap().unwrap();
             let sealed = page.answers[0].recorded_answer.to_vec();
             assert!(!sealed.is_empty());
-            let guard = || Some(typed::Guard::Answer { sealed: sealed.clone() });
+            let guard = || Some(typed::Guard::Answer {
+                sealed: sealed.clone(), recipe: page.answers[0].answer_recipe.to_vec(),
+            });
             let delete = typed::Mutation::Delete { table: table.clone(), place: home.clone(), id: b"row".to_vec() };
             send(3, vec![delete, put(remote)], None).await;
             let (stable, _) = send(4, Vec::new(), guard()).await;

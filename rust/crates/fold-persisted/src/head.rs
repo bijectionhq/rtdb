@@ -691,6 +691,19 @@ impl crate::snapshot::ReadBasis for HeadState {
     }
 }
 
+impl HeadState {
+    pub fn erasure_fingerprint(&self) -> [u8; 32] {
+        use rtdb_fold_core::erasure::{EraseBasis, EraseHead};
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new_with_prefix(self.erase_masks().read_fingerprint());
+        for (position, time) in self.erases_above(0) {
+            digest.update(position.to_be_bytes());
+            digest.update(time.0.to_be_bytes());
+        }
+        digest.finalize().into()
+    }
+}
+
 impl rtdb_fold_core::erasure::EraseBasis for HeadState {
     fn erase_position(&self) -> u64 { self.cut().basis.position() }
     fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { crate::read::masks(self) }

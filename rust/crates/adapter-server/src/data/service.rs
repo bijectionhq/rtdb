@@ -1496,7 +1496,7 @@ mod tests {
         let table = proto::Table { schema: "app".into(), name: "notes".into() };
         let absent = proto::Guard { guard: Some(proto::guard::Guard::Absent(proto::Predicate {
             table: Some(table.clone()), places: vec![bytes::Bytes::from_static(b"tenant")], ..Default::default()
-        })) };
+        })), answer_recipe: Default::default() };
         let alternative = |on_false| SubmitRequest {
             mutations: Vec::new(),
             alternative: Some(proto::Alternative {

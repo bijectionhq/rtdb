@@ -31,14 +31,52 @@ impl TokenPayload for DerivedReadToken {
     }
 }
 
-/// Distinct envelope purpose for the value and re-evaluation recipe of a typed read.
+/// Distinct envelope purpose for the content address of a typed answer's held ranges.
 pub struct AnswerReadToken;
 
 impl TokenPayload for AnswerReadToken {
-    const PURPOSE: &'static str = "rtdb.read/answer/v1";
-    const MAX_BYTES: usize = 16 * 1024;
+    const PURPOSE: &'static str = "rtdb.read/answer-handle/v1";
+    const MAX_BYTES: usize = AnswerHandle::WIDTH;
 
     fn invalid() -> Anomaly { DerivedReadToken::invalid() }
+}
+
+/// Opaque caller-carried replay operands, separate from the held observation address.
+pub struct AnswerRecipeToken;
+
+impl TokenPayload for AnswerRecipeToken {
+    const PURPOSE: &'static str = "rtdb.read/answer-recipe/v1";
+    const MAX_BYTES: usize = 8 * 1024 * 1024;
+
+    fn invalid() -> Anomaly { AnswerReadToken::invalid() }
+}
+
+/// Content address of an answer observation within its retained cut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AnswerHandle {
+    pub position: u64,
+    pub digest: [u8; 32],
+}
+
+impl AnswerHandle {
+    pub const WIDTH: usize = 8 + 32;
+
+    pub fn from_body(position: u64, body: &[u8]) -> Self {
+        Self { position, digest: Sha256::new_with_prefix(b"rtdb.read/held-answer/v1\0").chain_update(body).finalize().into() }
+    }
+
+    pub fn to_bytes(self) -> [u8; Self::WIDTH] {
+        let mut bytes = [0; Self::WIDTH];
+        bytes[..8].copy_from_slice(&self.position.to_be_bytes());
+        bytes[8..].copy_from_slice(&self.digest);
+        bytes
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let (position, digest) = bytes.split_first_chunk::<8>().ok_or_else(AnswerReadToken::invalid)?;
+        let digest = digest.try_into().map_err(|_| AnswerReadToken::invalid())?;
+        Ok(Self { position: u64::from_be_bytes(*position), digest })
+    }
 }
 
 /// An opaque work position for a typed section scan.
@@ -195,7 +233,7 @@ mod tests {
 
         let sealer = TokenSealer::new([1; 16]);
         let derived = header::<DerivedReadToken>(&sealer, "rtdb.read/derived-witness/v1");
-        let answer = header::<AnswerReadToken>(&sealer, "rtdb.read/answer/v1");
+        let answer = header::<AnswerReadToken>(&sealer, "rtdb.read/answer-handle/v1");
         let cursor = header::<SectionCursorToken>(&sealer, "rtdb.read/section-cursor/v1");
         assert!(sealer.open::<DerivedReadToken>(3, &[2; 32], &answer).is_err());
         assert!(sealer.open::<AnswerReadToken>(3, &[2; 32], &cursor).is_err());

@@ -139,9 +139,16 @@ It filters the data line before joining any membership commits, so a membership 
 The unchanged judge folds the admitted owner parts into one version line at the ordered predecessor.
 An expiry matches the same keys and statistics as a signed withdrawal.
 Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, whole-table selections and text interval reads of valid-time tables.
-The typed adapter codec preserves `Answer.recorded_answer` as opaque bytes that callers can pass into `Guard.answer`.
-The recorded answer dependency keeps signed candidate ranges and their clocks.
+`Answer.recorded_answer` seals a fixed-width content address under the database's answer-handle purpose.
+The held record carries the scope and cut, signed candidate ranges, clocks, an erasure fingerprint, the answer digest and a digest of the recipe.
+The client echoes `Answer.answer_recipe` in `Guard.answer_recipe` with the handle.
+The recipe carries the residual, shape, cursor and staged operands under its own token purpose.
+Place selectors and registry intervals are represented once in held evidence.
+Ordered redemption authenticates the handle and recipe and checks the held cut before accepting the guard.
+A missing or retired record is refused as `InvalidReadWitness`.
+The single-log floor and restore retire expired records, and the R53 family purge retires held records before recording settlement.
 Live subscription summary inputs may contain grouped values and are kept on the live witness path.
+The adapter advertises the handle as `typed.held-answer`.
 The node's shared read memory funds typed row seeks, section views, definitions and change pages, for both live and sealed reads.
 Held row and change results retain their admission while the response is projected.
 Preparation evidence reports the configured memory bound.

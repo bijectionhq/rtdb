@@ -12,7 +12,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_index::{
     derive::signed,
     projection::VersionId,
-    read_token::{AnswerReadToken, TokenPayload},
+    read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, TokenPayload},
     section::{SectionKey, Sign, WideSummary},
     total,
     witness::{DerivedFootprint, WitnessEvidence, witness_encoding},
@@ -28,11 +28,43 @@ use crate::{
 };
 
 /// Authenticated recipe and digest of a complete logical answer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordedAnswer {
     witness: WitnessEvidence<WitnessSelection, SummaryWitness>,
     query: Query,
     digest: Digest,
+    spans_places: bool,
+    erasures: Digest,
+}
+
+/// The retained part of an answer observation. It carries no replay operands or result values.
+#[derive(Serialize, Deserialize)]
+struct HeldAnswer {
+    witness: WitnessEvidence<WitnessSelection, SummaryWitness>,
+    recipe: Digest,
+    digest: Digest,
+    spans_places: bool,
+    erasures: Digest,
+}
+
+/// The handle and the caller's replay input. Only the handle is in the token envelope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnswerObservation {
+    pub sealed: Vec<u8>,
+    pub recipe: Vec<u8>,
+}
+
+impl AnswerObservation {
+    pub fn guard(self) -> crate::submit::Guard {
+        crate::submit::Guard::Answer { sealed: self.sealed, recipe: self.recipe }
+    }
+}
+
+const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x01";
+const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
+
+pub fn recipe_digest(recipe: &[u8]) -> Digest {
+    Sha256::new_with_prefix(b"rtdb.read/answer-recipe/v1\0").chain_update(recipe).finalize().into()
 }
 
 #[derive(Serialize)]
@@ -47,9 +79,6 @@ enum AnswerValue<'a> {
 }
 
 impl RecordedAnswer {
-    const ENCODING: &'static [u8] = b"rtdb.answer\x01";
-    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.answer.membership\x04";
-
     pub fn can_record(query: &Query) -> bool {
         !query.predicate.every_place()
             && match &query.shape {
@@ -79,7 +108,9 @@ impl RecordedAnswer {
         }) && dependencies.next().is_none()
     }
 
-    pub fn capture(cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer) -> Result<Option<Self>> {
+    pub fn capture(
+        cut: TimedCut, incarnation: u64, scope: &ReaderScope, erasures: Digest, query: &Query, answer: &TypedAnswer,
+    ) -> Result<Option<Self>> {
         if !Self::can_record(query) { return Ok(None); }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
@@ -88,15 +119,20 @@ impl RecordedAnswer {
         }
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
-        let witness = WitnessEvidence::new(
-            cut, incarnation, scope, WitnessSelection::from(&query.predicate), footprint.into_answer_ranges(), cut.system_time,
-        );
-        Ok(Some(Self { witness, query: query.clone(), digest }))
+        let selection = WitnessSelection::from(&query.predicate);
+        let mut predicate = selection.predicate();
+        predicate.filter = query.predicate.row_filter().cloned();
+        let witness = WitnessEvidence::new(cut, incarnation, scope, selection, footprint.into_answer_ranges(), cut.system_time);
+        let spans_places = query.predicate.spans_places();
+        let query = Query { predicate, ..query.clone() };
+        Ok(Some(Self { witness, query, digest, spans_places, erasures }))
     }
 
     pub fn witness(&self) -> &WitnessEvidence<WitnessSelection, SummaryWitness> { &self.witness }
 
     pub fn query(&self) -> &Query { &self.query }
+
+    pub fn erasure_fingerprint(&self) -> Digest { self.erasures }
 
     /// Ordering advances an implicit or moving clock. A fixed frame keeps its read-time clock.
     pub fn clock_at_ordering(&self, assigned: Timestamp) -> Timestamp {
@@ -128,7 +164,7 @@ impl RecordedAnswer {
         }
         if self.query.section_after.is_some() { return Ok(false); }
         let additions = admitted_staged_rows(&self.query, time, access, visibility);
-        let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &());
+        let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &(), self.spans_places);
         Ok(digest(&answer)? == Some(self.digest))
     }
 
@@ -167,7 +203,7 @@ impl RecordedAnswer {
                     if page.len() == limit {
                         return value_digest(&AnswerValue::Rows { rows: page, resume: &resume });
                     }
-                    resume = Some(Keyset::of_page(order, row, self.query.predicate.spans_places(), def.valid_time));
+                    resume = Some(Keyset::of_page(order, row, self.spans_places, def.valid_time));
                     page.push(projected(&project.apply(Row::clone(row))));
                 }
             }
@@ -254,44 +290,41 @@ impl RecordedAnswer {
         }
     }
 
-    pub fn encode(&self) -> Result<Option<Vec<u8>>> {
-        if let Some(bytes) = self.try_encode()? { return Ok(Some(bytes)); }
-        let mut covered = self.clone();
-        while covered.witness.footprint_mut().merge_neighbours() {
-            if let Some(bytes) = covered.try_encode()? { return Ok(Some(bytes)); }
-        }
-        if covered.witness.footprint_mut().cover_places()
-            && let Some(bytes) = covered.try_encode()?
-        {
-            return Ok(Some(bytes));
-        }
-        if self.query.predicate.has_membership() || matches!(self.query.shape, Shape::Total { .. }) { return Ok(None); }
-        *covered.witness.footprint_mut() = DerivedFootprint::place_selection();
-        covered.try_encode()
-    }
-
-    fn try_encode(&self) -> Result<Option<Vec<u8>>> {
-        let prefix = if self.query.predicate.has_membership() { Self::MEMBERSHIP_ENCODING } else { Self::ENCODING };
-        let size = witness_encoding().serialized_size(self).map_err(|_| AnswerReadToken::invalid())?;
-        if size > (AnswerReadToken::MAX_BYTES - prefix.len()) as u64 { return Ok(None); }
-        let mut bytes = prefix.to_vec();
-        witness_encoding().serialize_into(&mut bytes, self).map_err(|_| AnswerReadToken::invalid())?;
-        Ok(Some(bytes))
-    }
-
-    pub fn decode(authenticated: &[u8]) -> Result<Self> {
-        let (body, membership) = if let Some(body) = authenticated.strip_prefix(Self::MEMBERSHIP_ENCODING) {
-            (body, true)
-        } else {
-            (authenticated.strip_prefix(Self::ENCODING).ok_or_else(AnswerReadToken::invalid)?, false)
+    pub fn hold(&self) -> Result<(AnswerHandle, Vec<u8>, Vec<u8>)> {
+        let mut recipe = RECIPE_ENCODING.to_vec();
+        witness_encoding().with_limit(AnswerRecipeToken::MAX_BYTES as u64)
+            .serialize_into(&mut recipe, &(
+                self.query.predicate.filter.as_ref(), &self.query.shape, &self.query.staged, &self.query.section_after,
+            )).map_err(|_| AnswerReadToken::invalid())?;
+        let held = HeldAnswer {
+            witness: self.witness.clone(), recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasures: self.erasures,
         };
-        let answer: Self = witness_encoding().with_limit(AnswerReadToken::MAX_BYTES as u64)
-            .deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
-        if answer.query.predicate.has_membership() != membership { return Err(AnswerReadToken::invalid()); }
-        if !Self::admits_dependency(&answer.query, answer.witness.footprint(), answer.witness.cut().system_time) {
+        let mut bytes = HELD_ENCODING.to_vec();
+        witness_encoding().serialize_into(&mut bytes, &held).map_err(|_| AnswerReadToken::invalid())?;
+        let handle = AnswerHandle::from_body(self.witness.cut().basis.position(), &bytes);
+        Ok((handle, bytes, recipe))
+    }
+
+    pub fn open_held(handle: AnswerHandle, body: &[u8], recipe: &[u8]) -> Result<Self> {
+        if AnswerHandle::from_body(handle.position, body) != handle || recipe.len() > AnswerRecipeToken::MAX_BYTES {
             return Err(AnswerReadToken::invalid());
         }
-        Ok(answer)
+        let held: HeldAnswer = witness_encoding().with_limit(body.len() as u64)
+            .deserialize(body.strip_prefix(HELD_ENCODING).ok_or_else(AnswerReadToken::invalid)?)
+            .map_err(|_| AnswerReadToken::invalid())?;
+        if held.witness.cut().basis.position() != handle.position || held.recipe != recipe_digest(recipe) {
+            return Err(AnswerReadToken::invalid());
+        }
+        let (filter, shape, staged, section_after) = witness_encoding().with_limit(AnswerRecipeToken::MAX_BYTES as u64)
+            .deserialize(recipe.strip_prefix(RECIPE_ENCODING).ok_or_else(AnswerReadToken::invalid)?)
+            .map_err(|_| AnswerReadToken::invalid())?;
+        let mut predicate = held.witness.selection().predicate();
+        predicate.filter = filter;
+        let query = Query { predicate, shape, staged, section_after };
+        if !Self::can_record(&query) || query.predicate.has_membership() { return Err(AnswerReadToken::invalid()); }
+        Ok(Self {
+            query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasures: held.erasures,
+        })
     }
 }
 

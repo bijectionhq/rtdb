@@ -217,7 +217,7 @@ struct ViewPredecessor {
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
     witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
-    answers: BTreeMap<Vec<u8>, WitnessCheck>,
+    answers: BTreeMap<(Vec<u8>, [u8; 32]), WitnessCheck>,
     unit_versions: Vec<UnitVersion>,
     /// Each unit read, with whether an erase at or before the head closed it.
     erased: BTreeMap<Vec<u8>, bool>,
@@ -275,9 +275,10 @@ impl ViewPredecessor {
         predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
         let mut ids: BTreeSet<(TableName, Vec<u8>)> = submit.rows();
         for guard in submit.all_guards() {
-            if let adapter::Guard::Answer { sealed } = guard {
-                if predecessor.answers.contains_key(sealed) { continue; }
-                let result = match (assigned, request.answers.get(sealed)) {
+            if let adapter::Guard::Answer { sealed, recipe } = guard {
+                let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
+                if predecessor.answers.contains_key(&key) { continue; }
+                let result = match (assigned, request.answers.get(&key)) {
                     // Judged over every owner's part at the ordered predecessor, as a placed database's writer collected them
                     // (SHARD-v2 R38): the witness's verdict is theirs, and an answer a changed witness flags is re-evaluated
                     // exactly over every owner's rows and signed kept-count partials.
@@ -289,7 +290,7 @@ impl ViewPredecessor {
                         return Err(error.clone()),
                     _ => WitnessCheck::Invalid,
                 };
-                predecessor.answers.insert(sealed.clone(), result);
+                predecessor.answers.insert(key, result);
                 continue;
             }
             if let adapter::Guard::Witnessed { sealed } = guard {
@@ -551,8 +552,8 @@ impl Predecessor for ViewPredecessor {
         }
     }
 
-    fn answer_conflict(&self, sealed: &[u8], _: Timestamp) -> std::result::Result<Option<Version>, Refusal> {
-        match self.answers.get(sealed) {
+    fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], _: Timestamp) -> std::result::Result<Option<Version>, Refusal> {
+        match self.answers.get(&(sealed.to_vec(), rtdb_typed::recorded_answer::recipe_digest(recipe))) {
             Some(WitnessCheck::Checked { first, .. }) => Ok(*first),
             Some(WitnessCheck::Invalid) | None => Err(Refusal::InvalidReadWitness),
         }
@@ -644,6 +645,9 @@ fn answer_changed(
     scope: &rtdb_value::labels::ReaderScope, time: Timestamp, judged: Option<super::OwnerJudgment>,
     owner_kept: Option<&dyn super::OwnerKept>,
 ) -> Result<WitnessCheck> {
+    if answer.erasure_fingerprint() != view.head.erasure_fingerprint() {
+        return Ok(WitnessCheck::Invalid);
+    }
     let check = match judged {
         Some(super::OwnerJudgment::Invalid) => WitnessCheck::Invalid,
         Some(super::OwnerJudgment::Checked { first, expiry }) => WitnessCheck::Checked { first, expiry },
@@ -660,18 +664,22 @@ fn answer_changed(
     let conflict = |changed: bool| WitnessCheck::Checked { first: changed.then(|| view.cut.basis.version()), expiry: None };
     let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
     if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
-    let members = if query.predicate.has_membership() {
-        let mut members: BTreeSet<_> = query.predicate.exact_destinations().cloned().collect();
-        for (family, membership) in query.predicate.memberships() {
-            let Some(registry) = definitions.get(&membership.registry.table) else { return Ok(conflict(true)); };
+    let mut memberships = answer.witness().footprint().memberships().peekable();
+    let members = if memberships.peek().is_some() {
+        let mut members = query.predicate.places.clone();
+        for membership in memberships {
+            let table = &membership.section.table;
+            let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(conflict(true)); };
+            let Some(registry) = definitions.get(&name) else { return Ok(conflict(true)); };
             let registry_predicate = Predicate {
-                table: membership.registry.table.clone(), places: BTreeSet::from([membership.registry.place.clone()]),
+                table: name, places: BTreeSet::from([membership.place.clone()]),
                 families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter: None,
             };
             let registry_rows = sought_rows(view, registry, &registry_predicate)?;
-            let label = view.meta().visibility(&membership.registry.table.table_ref()).map(|visibility| visibility.column.as_str());
+            let label = view.meta().visibility(table).map(|visibility| visibility.column.as_str());
+            let generation = view.meta().table(table).map_or(0, |definition| definition.generation);
             let Ok(places) = rtdb_typed::read::replay_members(
-                &registry.def, membership, family, registry_rows.iter(), scope.for_table(label.is_some()), label, answer.witness().cut().system_time,
+                &registry.def, generation, membership, registry_rows.iter(), scope.for_table(label.is_some()), label,
             ) else { return Ok(conflict(true)); };
             members.extend(places);
         }

@@ -183,7 +183,9 @@ impl Runner for Adapter {
         Ok(Read {
             position: cut.position,
             answer,
-            recorded_answer: decoded.recorded_answer.map(|seal| seal.to_vec()),
+            recorded_answer: decoded.recorded_answer.map(|seal| rtdb_typed::recorded_answer::AnswerObservation {
+                sealed: seal.to_vec(), recipe: decoded.answer_recipe.to_vec(),
+            }),
         })
     }
 

@@ -471,7 +471,7 @@ mod tests {
         let rows = vec![row(b"a", b"p", 3, ""), row(b"b", b"p", 1, ""), row(b"c", b"q", 2, ""), row(b"d", b"p", 2, "")];
         let order = vec![OrderKey { column: Column::Field("n".into()), descending: false }];
         let read = query(Shape::Rows { project: Projection::All, order: order.clone(), limit: 2, after: None });
-        let Answer::Rows { rows: page, resume } = crate::read::row_answer(&read, &def(), rows.iter().map(|(row, extra)| (row, extra))) else { panic!("rows") };
+        let Answer::Rows { rows: page, resume } = crate::read::row_answer(&read, &def(), read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra))) else { panic!("rows") };
         assert_eq!(page.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>(), vec![b"b".to_vec(), b"d".to_vec()]);
         assert_eq!(resume, Some(Keyset(vec![Value::Int64(2), Value::Id(b"d".to_vec())])));
     }
@@ -480,14 +480,14 @@ mod tests {
     fn an_integer_sum_that_overflows_answers_null() {
         let rows = vec![row(b"a", b"p", i64::MAX, ""), row(b"b", b"p", 1, "")];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Count, Measure::Sum("n".into())] });
-        assert_eq!(crate::read::row_answer(&read, &def(), rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Int64(2), Value::Null] }]));
+        assert_eq!(crate::read::row_answer(&read, &def(), read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Int64(2), Value::Null] }]));
     }
 
     #[test]
     fn an_integer_sum_converts_only_after_all_values_contribute() {
         let rows = vec![row(b"a", b"p", i64::MAX, ""), row(b"b", b"p", 1, ""), row(b"c", b"p", -1, "")];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Sum("n".into())] });
-        assert_eq!(crate::read::row_answer(&read, &def(), rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![
+        assert_eq!(crate::read::row_answer(&read, &def(), read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![
             Group { key: Vec::new(), measures: vec![Value::Int64(i64::MAX)] },
         ]));
     }
@@ -506,9 +506,9 @@ mod tests {
         let rows = [make(b"b", 0, float(1.0)), make(b"a", 1, float(-1e16)), make(b"a", 0, float(1e16)), make(b"c", 0, Value::Null)];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Sum("n".into())] });
         let expected = Answer::Groups(vec![Group { key: Vec::new(), measures: vec![float(1.0)] }]);
-        assert_eq!(crate::read::row_answer(&read, &def, rows.iter().map(|(row, extra)| (row, extra))), expected);
-        assert_eq!(crate::read::row_answer(&read, &def, rows.iter().rev().map(|(row, extra)| (row, extra))), expected);
-        assert_eq!(crate::read::row_answer(&read, &def, std::iter::once((&rows[3].0, &rows[3].1))),
+        assert_eq!(crate::read::row_answer(&read, &def, read.predicate.spans_places(), rows.iter().map(|(row, extra)| (row, extra))), expected);
+        assert_eq!(crate::read::row_answer(&read, &def, read.predicate.spans_places(), rows.iter().rev().map(|(row, extra)| (row, extra))), expected);
+        assert_eq!(crate::read::row_answer(&read, &def, read.predicate.spans_places(), std::iter::once((&rows[3].0, &rows[3].1))),
             Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Null] }]));
     }
 

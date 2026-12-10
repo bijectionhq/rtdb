@@ -14697,7 +14697,7 @@ class ShellTests(unittest.TestCase):
              "self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, speculation, reply }).await",
              "self.order(request, claims, |reply| Origin::Typed { epoch: 0, grant, seal, speculation, reply }).await"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
-             ".open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref()).await;",
+             ".open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref(), self.buffers.object_store()).await;",
              ";"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "self.input\n            .send(Submission::Write(work))",
@@ -17360,13 +17360,32 @@ class ShellTests(unittest.TestCase):
     def test_ordered_membership_replay_uses_the_admitted_registry_selection(self):
         law = "membership replay uses its ordered interval, fixed valid window and registry scope"
         for original, replacement in (
-            (".filter(|key| &lo <= key && key < &hi)", ""),
-            ("ordered_member(&key, member_column, family)", "ordered_member(&key, 0, family)"),
-            ("&& valid.admits(&row.valid)\n        && access.admits", "&& access.admits"),
+            (".filter_map(|key| membership.member(&key))", ""),
+            ("columns.len() == membership.arity", "columns.len() == 1"),
+            ("&& membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from))", ""),
             ("&& access.admits(visibility.and_then(|column| row.visibility_label(column))))",
              "&& true)"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_held_answer_lifetime_and_authentication(self):
+        for law, original, mutants in (
+            ("an answer handle from before the admitted erase mask is invalid",
+             "if answer.erasure_fingerprint() != view.head.erasure_fingerprint() {", ("if false {",)),
+            ("the family purge retires held ranges before recording settlement",
+             "rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.storage.store()), database).purge().await?;", ("",)),
+            ("the answer token is bounded by the fixed handle and has a distinct replay purpose",
+             "const MAX_BYTES: usize = AnswerHandle::WIDTH;", ("const MAX_BYTES: usize = 16 * 1024;",)),
+            ("the database publishes the held ranges and seals only their authenticated address",
+             "self.answers.put(handle, body).await?;", ("drop(body);",)),
+            ("the database publishes the held ranges and seals only their authenticated address",
+             "seal_read_token::<AnswerReadToken>(&handle.to_bytes())", ("seal_read_token::<AnswerReadToken>(&body)",)),
+            ("an absent held address lapses as an invalid read witness",
+             "Err(Error::MissingObject(_)) => return Err(AnswerReadToken::invalid()),", ("Err(Error::MissingObject(_)) => return Ok(bytes::Bytes::new()),",)),
+            ("history collection preserves only held addresses in retained cuts",
+             "self.retire(|position| position < floor).await", ("self.retire(|position| position > floor).await",)),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, mutants)
 
     def test_answer_ranges_omit_live_summary_values(self):
         for law, original in (
@@ -17398,7 +17417,7 @@ class ShellTests(unittest.TestCase):
              "After::Row(position) => self.order.compare_prefix(score, &row.id, &row.place, position),",
              "After::Row(position) => compare(position),"),
             ("the recorder authenticates the answer-purpose seal before decoding evidence",
-             "tokens::open_read_token::<rtdb_index::read_token::AnswerReadToken>(database, keys, sealed).await",
+             "tokens::open_read_token::<AnswerReadToken>(database, keys, sealed).await",
              "Ok(sealed)"),
             ("a stable signed dependency skips re-evaluation",
              "if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {",
@@ -17411,9 +17430,9 @@ class ShellTests(unittest.TestCase):
             ("answer guards seal and open only replayable selections",
              "}) && dependencies.next().is_none()", "})"),
             ("answer guards seal and open only replayable selections",
-             "if !Self::admits_dependency(&answer.query, answer.witness.footprint(), answer.witness.cut().system_time) {\n            return Err(AnswerReadToken::invalid());\n        }", ""),
+             "if held.witness.cut().basis.position() != handle.position || held.recipe != recipe_digest(recipe)", "if false"),
             ("answer guards seal and open only replayable selections",
-             "if self.query.predicate.has_membership() || matches!(self.query.shape, Shape::Total { .. }) { return Ok(None); }", ""),
+             "AnswerHandle::from_body(handle.position, body) != handle ||", ""),
             ("a total guard preserves the valid-time offset of a moving frame",
              "=> frame.live_at,", "=> assigned,"),
             ("a total guard preserves the valid-time offset of a moving frame",
@@ -17432,8 +17451,8 @@ class ShellTests(unittest.TestCase):
              "places: places.clone(), families: BTreeSet::new(), filter: selection.row_filter().cloned()",
              "places: places.clone(), families: query.predicate.families.clone(), filter: selection.row_filter().cloned()"),
             ("ordered replay reads only places in the current membership",
-             "for (family, membership) in query.predicate.memberships() {",
-             "for (family, membership) in query.predicate.memberships().take(1) {"),
+             "for membership in memberships {",
+             "for membership in memberships.take(1) {"),
             ("answer guards seal and open only replayable selections",
              "query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })",
              "query.staged.is_empty()"),
@@ -17455,8 +17474,8 @@ class ShellTests(unittest.TestCase):
              "Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))",
              "Ok(conflict(true))"),
             ("the recorded answer applies the same staged overlay at ordering",
-             "row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &())",
-             "row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), std::iter::empty(), &())"),
+             "row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &(), self.spans_places)",
+             "row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), std::iter::empty(), &(), self.spans_places)"),
             ("only staged additions observed at the cut can expire out of the answer",
              "self.witness.cut().system_time, access, visibility", "time, access, visibility"),
             ("a staged edit suppresses the committed timeline at that key",
@@ -17767,8 +17786,8 @@ class ShellTests(unittest.TestCase):
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "self.reservation_footprint(request, visibility.read_scope()),", "Ok(Vec::new()),"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
-             "Guard::Answer { sealed } => {\n                let answer = self.open_recorded_answer(sealed).map_err(invalid)?;",
-             "Guard::Answer { sealed } => {\n                let answer = self.decode_recorded_answer(sealed).map_err(invalid)?;"),
+             "Guard::Answer { sealed, recipe } => {\n                let answer = self.open_recorded_answer(sealed, recipe).map_err(invalid)?;",
+             "Guard::Answer { sealed, recipe } => {\n                let answer = self.decode_recorded_answer(sealed, recipe).map_err(invalid)?;"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "self.id, principal, self.state.incarnation,\n                        self.reservation_footprint(request, visibility.read_scope()),",
              "self.id, principal, 0,\n                        self.reservation_footprint(request, visibility.read_scope()),"),

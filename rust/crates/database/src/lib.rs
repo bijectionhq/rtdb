@@ -174,7 +174,9 @@ impl DatabaseHandle {
 
     pub(crate) fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
     pub fn read_tokens(&self) -> self::read_tokens::ReadTokens {
-        self::read_tokens::ReadTokens::new(Uuid::from_bytes(self.database_id), Arc::clone(&self.tokens))
+        self::read_tokens::ReadTokens::new(
+            Uuid::from_bytes(self.database_id), Arc::clone(&self.tokens), Arc::clone(self.buffers.object_store()),
+        )
     }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
     pub fn status(&self) -> AttachmentHealth {

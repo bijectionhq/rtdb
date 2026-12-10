@@ -375,7 +375,7 @@ impl UnitStore {
             (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::AdapterEvidence, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
             (KeyFamily::EraseLedger | KeyFamily::ErasurePatch | KeyFamily::EraseProgress, Some(sealing)) => Ok(sealing.keys.as_ref()),
             (KeyFamily::EraseLedger | KeyFamily::ErasurePatch | KeyFamily::EraseProgress, None) => Err(unsealed()),
-            (KeyFamily::WrappedTokenKey | KeyFamily::RootOfPositions
+            (KeyFamily::WrappedTokenKey | KeyFamily::RootOfPositions | KeyFamily::HeldAnswer
                 | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
         }?;
         Ok(Sealer { keys })

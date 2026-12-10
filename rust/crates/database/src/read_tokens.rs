@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use {
     rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::TokenKeyRing},
-    rtdb_index::read_token::{AnswerReadToken, DerivedReadToken, SectionCursorToken, TokenPayload},
+    rtdb_index::read_token::{AnswerReadToken, AnswerRecipeToken, DerivedReadToken, SectionCursorToken, TokenPayload},
 };
 use rtdb_index::witness::WitnessEvidence;
-use rtdb_typed::{query::SectionCursor, recorded_answer::RecordedAnswer};
+use rtdb_typed::{query::SectionCursor, recorded_answer::{AnswerObservation, RecordedAnswer}};
 use rtdb_typed::{reservation::{AfterConflict, DecidingConflict, Footprint, MAX_FOOTPRINT_BYTES}, submit::Guard};
-use rtdb_unit_store::crypt::tokens::{self, TokenIssuer};
+use rtdb_unit_store::{crypt::tokens::{self, TokenIssuer}, held_answers::HeldAnswers, unit_store::UnitStore};
 use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -18,6 +18,7 @@ use uuid::Uuid;
 pub struct ReadTokens {
     database_id: Uuid,
     keys: Arc<dyn TokenKeyRing>,
+    answers: HeldAnswers,
 }
 
 struct ReservationConflictToken;
@@ -32,8 +33,8 @@ impl TokenPayload for ReservationConflictToken {
 }
 
 impl ReadTokens {
-    pub fn new(database_id: Uuid, keys: Arc<dyn TokenKeyRing>) -> Self {
-        Self { database_id, keys }
+    pub fn new(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, store: Arc<UnitStore>) -> Self {
+        Self { database_id, keys, answers: HeldAnswers::new(store, database_id) }
     }
 
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
@@ -64,15 +65,17 @@ impl ReadTokens {
         Ok(witness)
     }
 
-    pub async fn seal_answer(&self, evidence: &RecordedAnswer) -> Result<Option<Vec<u8>>> {
+    pub async fn seal_answer(&self, evidence: &RecordedAnswer) -> Result<AnswerObservation> {
         if evidence.witness().cut().basis.database_id() != *self.database_id.as_bytes() {
             return Err(AnswerReadToken::invalid());
         }
-        let Some(payload) = evidence.encode()? else { return Ok(None); };
+        let (handle, body, recipe) = evidence.hold()?;
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
-        let token = issuer.seal_read_token::<AnswerReadToken>(&payload)?;
+        let sealed = issuer.seal_read_token::<AnswerReadToken>(&handle.to_bytes())?;
+        let recipe = issuer.seal_read_token::<AnswerRecipeToken>(&recipe)?;
+        self.answers.put(handle, body).await?;
         issuer.check_readable().await?;
-        Ok(Some(token))
+        Ok(AnswerObservation { sealed, recipe })
     }
 
     /// Seals the footprint of a failed guard under the same reader authority that submitted it.
@@ -89,9 +92,8 @@ impl ReadTokens {
                 let witness = self.open_witness(sealed, evidence.incarnation, scope).await?;
                 Footprint::Signed { predicate: witness.selection().predicate(), dependency: witness.footprint().clone() }
             }
-            Guard::Answer { sealed } => {
-                let payload = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), sealed).await?;
-                let answer = RecordedAnswer::decode(&payload)?;
+            Guard::Answer { sealed, recipe } => {
+                let answer = rtdb_tx::transact::open_adapter_answer(self.database_id, self.keys.as_ref(), &self.answers, sealed, recipe).await?;
                 let witness = answer.witness();
                 witness.check_context(evidence.database, evidence.incarnation, scope)?;
                 Footprint::Signed { predicate: answer.query().predicate.clone(), dependency: witness.footprint().clone() }
@@ -199,7 +201,7 @@ mod tests {
     #[tokio::test]
     async fn a_reservation_conflict_seals_the_deciding_footprint_and_binds_its_authority() {
         let id = Uuid::from_bytes([1; 16]);
-        let tokens = ReadTokens::new(id, Arc::new(Key));
+        let tokens = ReadTokens::new(id, Arc::new(Key), Arc::new(rtdb_unit_store::memory::units()));
         let scope = ReaderScope::Unrestricted;
         let evidence = DecidingConflict { database: [1; 16], principal: [2; 32], scope: scope.read_fingerprint(),
             incarnation: 3, position: 4, attempt: [5; 32], guard: 0 };
@@ -222,7 +224,7 @@ mod tests {
     async fn a_conflict_opens_only_for_the_original_authority_at_a_retained_predecessor() {
         use rtdb_typed::reservation::ConflictId;
 
-        let tokens = ReadTokens::new(Uuid::from_bytes([1; 16]), Arc::new(Key));
+        let tokens = ReadTokens::new(Uuid::from_bytes([1; 16]), Arc::new(Key), Arc::new(rtdb_unit_store::memory::units()));
         let scope = ReaderScope::Unrestricted;
         let evidence = DecidingConflict { database: [1; 16], principal: [2; 32], scope: scope.read_fingerprint(),
             incarnation: 3, position: 4, attempt: [5; 32], guard: 0 };
