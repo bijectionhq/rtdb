@@ -84,6 +84,9 @@ pub const PLACED_NOT_ID_KEYED: Code =
     Code::new("rtdb.index/placed-not-id-keyed", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_IMMUTABLE: Code =
     Code::new(rtdb_value::id::PLACEMENT_IMMUTABLE, Kind::Incorrect(IncorrectKind::Invalid));
+/// A rule that holds only for a place one shard owns met a place several shards own (SHARD-v2 R57 §3): refused, retryably,
+/// until the lane that writes the rule per owner lands. Nothing was decided.
+pub const PLACE_SPLIT: Code = Code::new("rtdb.shard/place-split", Kind::Busy(BusyKind::Busy));
 pub const PLACEMENT_TRIMMED: Code = Code::new("rtdb.shard/placement-trimmed", Kind::NotFound(NotFoundKind::NotFound));
 pub const PLACEMENT_INVALID: Code = Code::new(crate::history::PLACEMENT_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_LOCALITY: Code =

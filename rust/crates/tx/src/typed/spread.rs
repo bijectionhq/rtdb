@@ -18,9 +18,9 @@ use std::collections::BTreeSet;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{history::ShardPlacement, snapshot::Snapshot};
 use rtdb_typed::{model::TableName, submit::{Guard, Mutation, Submit}};
-use rtdb_value::id::{KEY_PLACE_COLUMN, Place, PlacementClass};
+use rtdb_value::{cell::Cell, id::{KEY_PLACE_COLUMN, Place, PlacementClass}};
 
-use super::placer::place_in;
+use super::placer::{cell_in, place_in};
 
 /// The places a typed submission reaches.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -29,6 +29,9 @@ pub struct Reach {
     placed: bool,
     /// The places it writes: each row's, and `Home` for a table not placed and for the registry.
     places: BTreeSet<Place>,
+    /// The cells it writes (SHARD-v2 R57): each row's own, which one owner holds, and the `Home` cell for a table not placed
+    /// and for the registry. A row is routed by its cell, never by its place alone.
+    cells: BTreeSet<Cell>,
     /// The places its guards read that it names: another owner's places are read at the version below the decision's.
     reads: BTreeSet<Place>,
     /// Whether it reads places it cannot name before it reads.
@@ -44,6 +47,9 @@ impl Reach {
     /// The places it writes.
     pub fn places(&self) -> &BTreeSet<Place> { &self.places }
 
+    /// The cells it writes: each row's own.
+    pub fn cells(&self) -> &BTreeSet<Cell> { &self.cells }
+
     /// Whether it reads places it cannot name before it reads.
     pub fn is_open(&self) -> bool { self.open }
 
@@ -58,23 +64,23 @@ impl Reach {
     /// in a cross-shard transaction (SHARD-v2 §5).
     pub fn anchor(&self, placement: &ShardPlacement) -> Option<Place> {
         if self.gating {
-            return self.places.iter().all(|place| placement.owner(*place).shard == ShardId::HOME).then_some(Place::Home);
+            return self.places.iter().all(|place| placement.owner_shards(*place).iter().all(|shard| *shard == ShardId::HOME)).then_some(Place::Home);
         }
         Some(self.places.iter().copied().find(|place| !place.is_home()).unwrap_or(Place::Home))
     }
 
-    /// The shards that own the places it writes, and its anchor's: its coordinator and its participants.
+    /// The shards that own the cells it writes, and its anchor's first cell: its coordinator and its participants.
     pub fn owners(&self, placement: &ShardPlacement) -> BTreeSet<ShardId> {
-        let mut owners: BTreeSet<ShardId> = self.places.iter().map(|place| placement.owner(*place).shard).collect();
-        owners.extend(self.anchor(placement).map(|anchor| placement.owner(anchor).shard));
+        let mut owners: BTreeSet<ShardId> = self.cells.iter().map(|cell| placement.owner(*cell).shard).collect();
+        owners.extend(self.anchor(placement).map(|anchor| placement.owner(anchor.anchor_cell()).shard));
         owners
     }
 
     /// Whether deciding it reads or writes anything a shard other than `own` holds, which a writer with no peers cannot do:
     /// a place it names that another shard owns, or any place at all where it is open and another shard holds one.
     pub fn reaches_beyond(&self, placement: &ShardPlacement, own: ShardId) -> bool {
-        let other = |place: &Place| placement.owner(*place).shard != own;
-        self.places.iter().any(other) || self.reads.iter().any(other)
+        let other = |place: &Place| placement.owner_shards(*place).iter().any(|shard| *shard != own);
+        self.cells.iter().any(|cell| placement.owner(*cell).shard != own) || self.reads.iter().any(other)
             || (self.open && placement.shards().chain([ShardId::HOME]).any(|shard| {
                 shard != own && (shard == ShardId::HOME || !placement.ranges_of(shard).is_empty())
             }))
@@ -99,7 +105,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let keys = snapshot.lineage_keys();
     let gating = submit.all_ops().any(|op| matches!(op,
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));
-    let mut reach = Reach { placed: true, places: BTreeSet::new(), reads: BTreeSet::new(), open: erases || witnessed, gating };
+    let mut reach = Reach { placed: true, places: BTreeSet::new(), cells: BTreeSet::new(), reads: BTreeSet::new(), open: erases || witnessed, gating };
     let place_of = |places: &mut BTreeSet<Place>, table: &TableName, place: &[u8]| {
         places.insert(place_in(keys, &class(table), place));
     };
@@ -108,7 +114,11 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     for (table, key) in submit.rows() {
         written.insert(table.clone());
         match rtdb_value::place::split_key(&key) {
-            Some((place, _)) => place_of(&mut reach.places, &table, place),
+            Some((place, _)) => {
+                place_of(&mut reach.places, &table, place);
+                let located = place_in(keys, &class(&table), place);
+                reach.cells.insert(cell_in(keys, &table.table_ref(), located, &key));
+            }
             None => reach.open = true,
         }
     }
@@ -130,17 +140,22 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
             Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => {
                 written.insert(def.table.clone());
                 reach.places.insert(Place::Home);
+                reach.cells.insert(Cell::Home);
             }
             Mutation::Stage { table, .. } | Mutation::DropTable { table, .. } => {
                 written.insert(table.clone());
                 reach.places.insert(Place::Home);
+                reach.cells.insert(Cell::Home);
             }
             Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::Retract { .. } => {}
         }
     }
     for add in submit.all_adds() { written.insert(add.table.clone()); }
-    if written.iter().any(|table| class(table).is_home()) { reach.places.insert(Place::Home); }
+    if written.iter().any(|table| class(table).is_home()) {
+        reach.places.insert(Place::Home);
+        reach.cells.insert(Cell::Home);
+    }
     reach
 }
 
@@ -164,7 +179,8 @@ mod tests {
     }
 
     fn reaching(places: &[Place], open: bool) -> Reach {
-        Reach { placed: true, places: places.iter().copied().collect(), reads: BTreeSet::new(), open, gating: false }
+        let cells = places.iter().map(|place| Cell::in_place(*place, 0)).collect();
+        Reach { placed: true, places: places.iter().copied().collect(), cells, reads: BTreeSet::new(), open, gating: false }
     }
 
     fn global(places: &[Place]) -> Reach { Reach { gating: true, ..reaching(places, true) } }
@@ -191,7 +207,7 @@ mod tests {
         let (place, anchor) = (0u16..).map(|id| {
             let place = id.to_be_bytes();
             (place, place_in(snapshot.lineage_keys(), &class, &place))
-        }).find(|(_, anchor)| two.owner(*anchor).shard == ShardId(2)).unwrap();
+        }).find(|(_, anchor)| two.sole_owner(*anchor).is_some_and(|owner| owner.shard == ShardId(2))).unwrap();
         let submit = Submit {
             database_id: [0; 32], retry_key: vec![1], guards: vec![], alternative: None, within: None,
             ops: vec![Mutation::RowDeadline(RowDeadlineEdit {
@@ -203,6 +219,8 @@ mod tests {
         };
         let reach = reach(&snapshot, &submit);
         assert_eq!(reach.places(), &BTreeSet::from([anchor]));
+        assert_eq!(reach.cells().len(), 1, "a row is one cell");
+        assert_eq!(reach.cells().iter().next().unwrap().place(), anchor, "in its place");
         assert_eq!(reach.anchor(&two), Some(anchor));
         assert_eq!(reach.owners(&two), BTreeSet::from([ShardId(2)]));
     }

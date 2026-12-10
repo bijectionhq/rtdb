@@ -27,24 +27,54 @@ impl ShardId {
 }
 
 /// A unit of ownership: the 4-byte iid prefixes of the placed tables in `[start, end)`, `end` `None` reaching the top
-/// of the prefix space, or `Home`, which owns every row of an undeclared table.
+/// of the prefix space, a range of 64-bit cells (SHARD-v2 R57), or `Home`, which owns every row of an undeclared table.
+///
+/// A cell is a row's `iid[0..8]`, read big-endian: its place, then a coordinate within it. `Prefixes { s, e }` is the
+/// cells `[s ‖ 0x00000000, e ‖ 0x00000000)` and folds as exactly those, so a record written before cells existed means what
+/// it always meant. `Cells` is the only way to name a boundary inside a place; its `end` is canonical, `(p, 2^32)` written
+/// `(p + 1, 0)`, and `None` reaches the top of the cell space.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlaceRange {
     Home,
     Prefixes { start: [u8; 4], end: Option<[u8; 4]> },
+    Cells { start: [u8; 8], end: Option<[u8; 8]> },
 }
 
 impl PlaceRange {
+    /// The cells `[start, end)` of this range as 64-bit numbers, `end` up to `2^64`; `None` for `Home`, which holds none.
+    /// A range that is empty or inverted is `Some((start, end))` with `end <= start`, which a fold refuses.
+    pub fn cell_bounds(&self) -> Option<(u64, u128)> {
+        match self {
+            Self::Home => None,
+            Self::Prefixes { start, end } => Some((
+                u64::from(u32::from_be_bytes(*start)) << 32,
+                end.map_or(1u128 << 64, |end| u128::from(u32::from_be_bytes(end)) << 32),
+            )),
+            Self::Cells { start, end } => Some((u64::from_be_bytes(*start), end.map_or(1u128 << 64, |end| u128::from(u64::from_be_bytes(end))))),
+        }
+    }
+
+    /// The range of the cells `[start, end)`, written as `Prefixes` where both bounds lie on place boundaries (so a range
+    /// that moves whole places is the record it always was) and as `Cells` otherwise. `end` is `2^64` for the top.
+    pub fn of_cells(start: u64, end: u128) -> Self {
+        let top = end >= 1u128 << 64;
+        if start as u32 == 0 && (top || end as u32 == 0) {
+            Self::Prefixes { start: ((start >> 32) as u32).to_be_bytes(), end: (!top).then(|| ((end >> 32) as u32).to_be_bytes()) }
+        } else {
+            Self::Cells { start: start.to_be_bytes(), end: (!top).then(|| (end as u64).to_be_bytes()) }
+        }
+    }
+
     /// The trie partition every placed iid of the range falls in (SHARD-v1 §8, §11 F7): the longest base-four path, two
-    /// bits a level from the most significant, that every prefix in `[start, end)` starts with. `Home`'s, and an empty
-    /// range's, is empty.
+    /// bits a level from the most significant, that every cell in `[start, end)` starts with: up to sixteen levels for the
+    /// four-byte prefix a `Prefixes` range names, up to thirty-two for the eight-byte cell a `Cells` range names. `Home`'s,
+    /// and an empty range's, is empty.
     pub fn part(&self) -> Vec<u8> {
-        let Self::Prefixes { start, end } = self else { return Vec::new() };
-        let first = u32::from_be_bytes(*start);
-        let last = end.map_or(Some(u32::MAX), |end| u32::from_be_bytes(end).checked_sub(1));
-        let Some(last) = last.filter(|&last| last >= first) else { return Vec::new() };
-        let digit = |prefix: u32, level: u32| ((prefix >> (30 - 2 * level)) & 3) as u8;
-        (0..16).map(|level| (digit(first, level), digit(last, level))).take_while(|(low, high)| low == high).map(|(low, _)| low).collect()
+        let Some((first, end)) = self.cell_bounds() else { return Vec::new() };
+        let levels = if matches!(self, Self::Cells { .. }) { 32 } else { 16 };
+        let Some(last) = end.checked_sub(1).filter(|&last| last >= u128::from(first)).map(|last| last as u64) else { return Vec::new() };
+        let digit = |cell: u64, level: u32| ((cell >> (62 - 2 * level)) & 3) as u8;
+        (0..levels).map(|level| (digit(first, level), digit(last, level))).take_while(|(low, high)| low == high).map(|(low, _)| low).collect()
     }
 }
 
@@ -224,6 +254,42 @@ mod tests {
         assert_eq!(places_part(&[sixteenth.clone()]), vec![1, 0]);
         assert_eq!(places_part(&[sixteenth, quarter.clone()]), vec![1]);
         assert!(places_part(&[quarter, PlaceRange::Home]).is_empty());
+    }
+
+    #[test]
+    fn a_cells_range_means_the_cells_a_prefixes_range_means_and_shares_its_partition() {
+        let prefixes = PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) };
+        let cells = PlaceRange::Cells { start: [0x40, 0, 0, 0, 0, 0, 0, 0], end: Some([0x50, 0, 0, 0, 0, 0, 0, 0]) };
+        assert_eq!(prefixes.cell_bounds(), cells.cell_bounds());
+        assert_eq!(prefixes.cell_bounds(), Some((0x40 << 56, 0x50 << 56)));
+        assert_eq!(cells.part(), prefixes.part(), "a whole-place range partitions as the prefixes it spans");
+        let top = PlaceRange::Prefixes { start: [0xc0, 0, 0, 0], end: None };
+        assert_eq!(top.cell_bounds(), Some((0xc0 << 56, 1 << 64)));
+        assert_eq!(PlaceRange::Home.cell_bounds(), None);
+        let one = PlaceRange::Cells { start: [0, 0, 0, 7, 0, 0, 0, 0], end: Some([0, 0, 0, 8, 0, 0, 0, 0]) };
+        assert_eq!(one.part(), PlaceRange::Prefixes { start: [0, 0, 0, 7], end: Some([0, 0, 0, 8]) }.part());
+    }
+
+    #[test]
+    fn a_range_inside_a_place_partitions_below_the_place_s_sixteen_levels() {
+        let half = PlaceRange::Cells { start: [0, 0, 0, 7, 0, 0, 0, 0], end: Some([0, 0, 0, 7, 0x80, 0, 0, 0]) };
+        let place = PlaceRange::Prefixes { start: [0, 0, 0, 7], end: Some([0, 0, 0, 8]) };
+        assert_eq!(half.part().len(), 16 + 1);
+        assert_eq!(&half.part()[..16], &place.part()[..], "the slice's partition lies under its place's");
+        assert_eq!(half.part()[16], 0);
+        assert_eq!(places_part(&[half.clone(), place.clone()]), place.part());
+        let sliver = PlaceRange::Cells { start: [0, 0, 0, 7, 0, 0, 0, 5], end: Some([0, 0, 0, 7, 0, 0, 0, 6]) };
+        assert_eq!(sliver.part().len(), 32, "one cell is its whole eight-byte path");
+        assert!(PlaceRange::Cells { start: [0, 0, 0, 7, 0, 0, 0, 5], end: Some([0, 0, 0, 7, 0, 0, 0, 5]) }.part().is_empty(), "an empty range");
+    }
+
+    #[test]
+    fn a_range_is_written_as_prefixes_where_it_moves_whole_places_and_as_cells_otherwise() {
+        assert_eq!(PlaceRange::of_cells(7 << 32, 8 << 32), PlaceRange::Prefixes { start: [0, 0, 0, 7], end: Some([0, 0, 0, 8]) });
+        assert_eq!(PlaceRange::of_cells(0xc0 << 56, 1 << 64), PlaceRange::Prefixes { start: [0xc0, 0, 0, 0], end: None });
+        assert_eq!(PlaceRange::of_cells(7 << 32 | 9, 8 << 32), PlaceRange::Cells { start: (7u64 << 32 | 9).to_be_bytes(), end: Some((8u64 << 32).to_be_bytes()) });
+        assert_eq!(PlaceRange::of_cells(7 << 32, 1 << 64), PlaceRange::Prefixes { start: [0, 0, 0, 7], end: None });
+        assert_eq!(PlaceRange::of_cells(7 << 32 | 9, 1 << 64), PlaceRange::Cells { start: (7u64 << 32 | 9).to_be_bytes(), end: None });
     }
 
     #[test]

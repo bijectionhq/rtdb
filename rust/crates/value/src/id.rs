@@ -40,9 +40,10 @@ impl Iid {
 /// no placement, or a placed table's four-byte iid prefix.
 /// Every row of a database that never placed a table is at `Home`, and its iid is the whole 16-byte keyed digest.
 ///
-/// **A place is never split.** One four-byte prefix is the finest grain of ownership: every row of a place has one owner
-/// at every version, and a `Place` record moves ranges of whole prefixes, so a range boundary is always prefix-aligned.
-/// A reader of a place therefore asks one shard at a cut (`owner_at`), never two.
+/// **Ownership is decided by a cell, not by a place** (SHARD-v2 R57 §1): a place is the unit of locality, and the unit of
+/// ownership is the 64-bit [`Cell`](crate::cell::Cell) a row's iid starts with (`iid[0..4] ‖ iid[4..8]`). A place with one
+/// owner at a cut is read by asking that owner (`sole_owner_at`); a place several shards own is read by asking each of
+/// `owners_at`. `Home` has no cells and cannot be split.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Place {
     #[default]
@@ -523,6 +524,15 @@ impl RowIids {
 
     /// The place of a row whose locality value is `locality`: `Home` for a home table (SHARD-v1 §7).
     pub fn place(&self, locality: &EntityId) -> Place { self.iids.place_of(&self.class, locality) }
+
+    /// The cell of the row `id` whose locality value is `locality` (SHARD-v2 R57 §1): `Cell::Home` for a home table, otherwise
+    /// the first eight bytes of [`Self::of`]. `None` where [`Self::of`] is.
+    pub fn cell(&self, id: &EntityId, locality: Option<&EntityId>) -> Option<crate::cell::Cell> {
+        if self.class.is_home() {
+            return Some(crate::cell::Cell::Home);
+        }
+        self.of(id, locality).map(|iid| crate::cell::Cell::At(iid.cell()))
+    }
 
     /// The iid of the row `id` whose locality value is `locality`. `None` only where the table is placed by another
     /// column and `locality` is `None`; a home table and a table placed by id ignore `locality`.

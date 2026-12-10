@@ -638,6 +638,30 @@ pub fn sql_place_key(
     Ok(locality_value(table, class, id, document)?.map_or_else(Vec::new, |locality| locality.handle_bytes()))
 }
 
+/// A SQL row's cell (SHARD-v2 R57 §1): `Cell::Home` at `Home`, otherwise the first eight bytes of the iid [`row_iid`] gives
+/// it. It is the placer's other answer beside [`sql_place_key`]: the key names the place, and the cell names the owner
+/// within it, from the one derivation the iid uses. Refuses [`PLACEMENT_LOCALITY`] as [`row_iid`] does.
+pub fn sql_cell(
+    keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
+) -> Result<rtdb_value::cell::Cell> {
+    if class.is_home() {
+        return Ok(rtdb_value::cell::Cell::Home);
+    }
+    Ok(rtdb_value::cell::Cell::At(row_iid(keys, table, class, id, document)?.cell()))
+}
+
+/// A SQL row's canonical place key and its cell, from the one derivation of its locality value (SHARD-v2 R57 §1): what
+/// [`sql_place_key`] and [`sql_cell`] answer, together. A derived entry of the row (an index entry, a deadline slot, a held
+/// copy) lies at the cell this gives, so its place key and its owner never disagree.
+pub fn sql_placed(
+    keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
+) -> Result<(Vec<u8>, rtdb_value::cell::Cell)> {
+    let Some(locality) = locality_value(table, class, id, document)? else { return Ok((Vec::new(), rtdb_value::cell::Cell::Home)) };
+    let place = keys.place_of(class, &locality);
+    let iid = keys.table(table).at(place, id);
+    Ok((locality.handle_bytes(), rtdb_value::cell::Cell::of(place, &iid)))
+}
+
 /// Locates the row IID place named by a canonical SQL place key.
 pub fn sql_place(keys: &rtdb_keys::lineage::LineageKeys, class: &PlacementClass, key: &[u8]) -> Place {
     match EntityId::from_handle_bytes(key) {

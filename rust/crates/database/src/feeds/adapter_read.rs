@@ -198,7 +198,9 @@ impl DurableSections<'_> {
     fn owner_of(&self, table: &TableRef, name: &[u8]) -> Result<ShardId> {
         let (reads, _) = self.shard_read.ok_or_else(missing_rank_owner)?;
         let place = self.head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
-        Ok(reads.owner_at(place, self.cut.basis.version())?.shard)
+        // R57-L2: the sections of a place several shards own lie at each owner, and the ranked read merges them per owner; until
+        // it does, a split place is refused `PLACE_SPLIT`.
+        Ok(reads.placement.require_sole_owner_at(place, self.cut.basis.version().0)?.shard)
     }
 
     /// Pins every shard at this read's cut and holds each owner's head, for the reads of `tables`. The cut's system time

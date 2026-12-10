@@ -3,8 +3,8 @@ use rtdb_value::{error::Result, id::{Iid, PlacementClass}};
 
 use crate::history::ShardPlacement;
 
-/// The top of the four-byte prefix space, the exclusive end of a range that reaches it.
-const TOP: u64 = 1 << 32;
+/// The top of the 64-bit cell space, the exclusive end of a range that reaches it.
+const TOP: u128 = 1 << 64;
 
 /// The rows one partition of a read serves (SHARD-v1 §4, §7).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,41 +27,43 @@ impl PartitionShare {
         }
     }
 
-    /// The partitions `shard`'s state is read as under `placement`: one per prefix range it owns, and, for home, one more
-    /// for the tables placed at `Home`. Home owns every prefix no other shard's range covers; while no other shard owns
-    /// one, home's state is read whole.
+    /// The partitions `shard`'s state is read as under `placement`: one per cell range it owns, and, for home, one more
+    /// for the tables placed at `Home`. Home owns every cell no other shard's range covers, the gaps between them (a
+    /// gap that ends inside a place is a slice of it, SHARD-v2 R57 §4); while no other shard owns one, home's state is read
+    /// whole.
     pub fn shares_at(shard: ShardId, placement: &ShardPlacement, cut: u64) -> Result<Vec<Self>> {
-        let mut ranges = placement.prefix_ranges_at(cut)?.peekable();
+        let mut ranges = placement.cell_ranges_at(cut)?.peekable();
         if shard != ShardId::HOME {
             return Ok(ranges.filter(|(_, _, owner)| *owner == shard)
-                .map(|(start, end, _)| Self::prefixes(start, end)).collect());
+                .map(|(start, end, _)| Self::cells(start, end)).collect());
         }
         if ranges.peek().is_none() {
             return Ok(vec![Self::Whole]);
         }
         let mut gaps = Vec::new();
-        let mut next = 0;
+        let mut next = 0u128;
         for (start, end, _) in ranges {
-            if next < start {
-                gaps.push(Self::prefixes(next, start));
+            if next < u128::from(start) {
+                gaps.push(Self::cells(next as u64, u128::from(start)));
             }
             next = next.max(end);
         }
         if next < TOP {
-            gaps.push(Self::prefixes(next, TOP));
+            gaps.push(Self::cells(next as u64, TOP));
         }
         gaps.push(Self::Shard { placed: None, home: true });
         Ok(gaps)
     }
 
-    /// The share of the placed rows whose prefixes lie in `[start, end)`, `start < end <= 2^32`.
-    fn prefixes(start: u64, end: u64) -> Self {
-        let iid = |prefix: u64, fill: u8| {
+    /// The share of the placed rows whose cells lie in `[start, end)`, `start < end <= 2^64`: the iids from `start` followed
+    /// by zeros to the iids of `end - 1` followed by ones.
+    fn cells(start: u64, end: u128) -> Self {
+        let iid = |cell: u64, fill: u8| {
             let mut bytes = [fill; 16];
-            bytes[..4].copy_from_slice(&(prefix as u32).to_be_bytes());
+            bytes[..8].copy_from_slice(&cell.to_be_bytes());
             Iid(bytes)
         };
-        Self::Shard { placed: Some((iid(start, 0), iid(end - 1, 0xff))), home: false }
+        Self::Shard { placed: Some((iid(start, 0), iid((end - 1) as u64, 0xff))), home: false }
     }
 }
 
@@ -106,13 +108,13 @@ mod tests {
     #[test]
     fn partition_shares_follow_the_cut_across_a_placement_change() {
         let placement = placement();
-        let share = PartitionShare::prefixes(0x8000_0000, 0xc000_0000);
+        let share = PartitionShare::cells(0x8000_0000 << 32, 0xc000_0000 << 32);
         assert!(PartitionShare::shares_at(ShardId(2), &placement, 1).unwrap().is_empty());
         assert!(PartitionShare::shares_at(ShardId::HOME, &placement, 1).unwrap()
-            .contains(&PartitionShare::prefixes(0x8000_0000, TOP)));
+            .contains(&PartitionShare::cells(0x8000_0000 << 32, TOP)));
         assert_eq!(PartitionShare::shares_at(ShardId(2), &placement, 2).unwrap(), [share]);
         assert!(PartitionShare::shares_at(ShardId::HOME, &placement, 2).unwrap()
-            .contains(&PartitionShare::prefixes(0xc000_0000, TOP)));
+            .contains(&PartitionShare::cells(0xc000_0000 << 32, TOP)));
     }
 
     #[test]

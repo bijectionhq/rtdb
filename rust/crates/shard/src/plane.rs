@@ -172,7 +172,7 @@ impl Plane for ShardPlane {
 
     async fn tx_status_at(&self, core: &mut WriterCore, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Option<Receipt>> {
         let owner = core.sharded().map(Sharded::reads)
-            .map(|reads| (reads.placement.owner(anchor).shard, reads))
+            .map(|reads| (reads.placement.owner(anchor.anchor_cell()).shard, reads))
             .filter(|(shard, _)| *shard != ShardId::HOME);
         let Some((shard, reads)) = owner else { return Ok(None) };
         let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, None, anchor)]);

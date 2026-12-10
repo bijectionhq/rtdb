@@ -303,9 +303,9 @@ async fn home_appends_a_place_and_its_head_folds_the_placement_map() {
     let at = writer.writes().append_group(writer_epoch, vec![place]).await.unwrap();
     let placement = writer.head().meta.shard_placement().clone();
     assert_eq!(placement.version(), at.0, "the map's version is the Place's, at offset 0");
-    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0])).shard, ShardId(1));
-    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0])).epoch, Some(1));
-    assert_eq!(placement.owner(Place::Home).shard, ShardId::HOME);
+    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0]).anchor_cell()).shard, ShardId(1));
+    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0]).anchor_cell()).epoch, Some(1));
+    assert_eq!(placement.owner(Place::Home.anchor_cell()).shard, ShardId::HOME);
     writer.writes().append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
 }
 

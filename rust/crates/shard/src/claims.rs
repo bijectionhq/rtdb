@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement
 use rtdb_keys::{claims::{Claim, ClaimEvidence, ClaimVerifier}, tokens::TokenKeyRing};
 use rtdb_value::claim::ClaimRegion;
 use rtdb_unit_store::crypt::tokens::verify_claims_in;
-use rtdb_value::{error::{Anomaly, Result}, id::{Place, TableRef}};
+use rtdb_value::{cell::{Cell as RowCell, CellRange}, error::{Anomaly, Result}, id::TableRef};
 use uuid::Uuid;
 
 /// The code of the refusal a shard writer gives a claim whose footprint reaches a place another shard owns, or the
@@ -85,47 +85,35 @@ pub(super) fn placed<'a>(
     })
 }
 
-/// Whether every region of `evidence`'s footprint lies in a place `shard` owns. A row of a placed table lies at its
-/// iid's prefix, and a row of a table not placed at `Home`; a whole table or an index range of a placed table spans
-/// every prefix; a footprint that names no regions spans the whole database.
+/// Whether every region of `evidence`'s footprint lies in cells `shard` owns. A row of a placed table lies at its iid's
+/// cell, and a row of a table not placed at `Home`; a whole table or an index range of a placed table spans every cell; a
+/// footprint that names no regions spans the whole database.
 fn within(evidence: &ClaimEvidence, head: &HeadState, shard: ShardId) -> bool {
     let placement = head.meta.shard_placement();
     let placed = |table: &TableRef| !head.snapshot().placement(table).is_home();
     let Some(regions) = evidence.footprint.regions() else {
-        return shard == ShardId::HOME && owns_every_prefix(placement, shard);
+        return shard == ShardId::HOME && owns_every_cell(placement, shard);
     };
     regions.iter().all(|region| match region {
+        // R57-L3: a unique claim over a split place reads every owner of the place at the version below the decision, and
+        // commits as an Xact over them; until then a claim is verified by the owner of its row's cell alone.
         ClaimRegion::Row { table, iid } => {
-            let place = if placed(table) {
-                let mut prefix = [0; 4];
-                prefix.copy_from_slice(&iid.0[..4]);
-                Place::At(prefix)
-            } else {
-                Place::Home
-            };
-            placement.owner(place).shard == shard
+            let cell = if placed(table) { RowCell::At(iid.cell()) } else { RowCell::Home };
+            placement.owner(cell).shard == shard
         }
         ClaimRegion::Table(table) | ClaimRegion::IndexRange { table, .. } => {
-            if placed(table) { owns_every_prefix(placement, shard) } else { shard == ShardId::HOME }
+            if placed(table) { owns_every_cell(placement, shard) } else { shard == ShardId::HOME }
         }
     })
 }
 
-/// Whether `shard` owns every four-byte prefix: home while no other shard holds a range, another shard while its
-/// ranges cover the whole prefix space.
-fn owns_every_prefix(placement: &ShardPlacement, shard: ShardId) -> bool {
+/// Whether `shard` owns every cell: home while no other shard holds a range, another shard while its ranges, joined, are the
+/// whole cell space.
+fn owns_every_cell(placement: &ShardPlacement, shard: ShardId) -> bool {
     if shard == ShardId::HOME {
         return placement.shards().all(|other| placement.ranges_of(other).is_empty());
     }
-    let mut next = 0u64;
-    for range in placement.ranges_of(shard) {
-        let PlacedRange::Prefixes { start, end } = range else { return false };
-        if u64::from(start) != next {
-            return false;
-        }
-        next = end.map_or(1 << 32, u64::from);
-    }
-    next == 1 << 32
+    PlacedRange::coalesced(&placement.ranges_of(shard)).iter().filter_map(PlacedRange::cells).eq([CellRange::ALL])
 }
 
 fn cross_shard() -> Anomaly {

@@ -35,6 +35,8 @@ pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use rtdb_value::coord::TimedCut as Cut;
+/// The ownership key of a row (SHARD-v2 R57), under a name that leaves this module's `Cell` the value of a column.
+pub use rtdb_value::cell::Cell as RowCell;
 pub(crate) use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 pub mod peer;
@@ -538,19 +540,53 @@ fn class_of(
     declared.get(table).cloned().unwrap_or_else(|| head.snapshot().placement(table).clone())
 }
 
-/// The place of `id`'s row of `table`, whose placement class is `class` (SHARD-v1 §7): `Home` for a table not placed,
-/// otherwise its iid's four-byte prefix, from its locality value, which `cells` holds for a put.
-fn row_place(
+/// The cell of `id`'s row of `table`, whose placement class is `class` (SHARD-v1 §7, SHARD-v2 R57 §1): `RowCell::Home` for a
+/// table not placed, otherwise the first eight bytes of its iid, from its locality value, which `cells` holds for a put.
+fn row_cell(
     keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &rtdb_value::id::PlacementClass, id: &EntityId,
     cells: Option<&StructFields<Value>>,
-) -> Result<Place> {
+) -> Result<RowCell> {
     if class.is_home() {
-        return Ok(Place::Home);
+        return Ok(RowCell::Home);
     }
-    let iid = rtdb_fold_persisted::live::row_iid(keys, table, class, id, cells)?;
-    let mut place = [0; 4];
-    place.copy_from_slice(&iid.0[..4]);
-    Ok(Place::At(place))
+    Ok(RowCell::At(rtdb_fold_persisted::live::row_iid(keys, table, class, id, cells)?.cell()))
+}
+
+/// What a shard keeps of a transaction it re-applies (SHARD-v2 R57 §3): a row is kept by its cell, which one owner holds at
+/// a cut; state of a whole place (a kept-total carry, a router, a held copy, the receipt anchor) is kept by the place, which
+/// is asked of an owner only where one shard owns the whole place, and refused [`crate::errors::PLACE_SPLIT`] where several
+/// do, until the rule is written per owner.
+pub trait Owns {
+    /// Whether the row at `cell` is kept.
+    fn cell(&self, cell: RowCell) -> bool;
+
+    /// Whether the state of the whole of `place` is kept; refused where several shards own cells of it.
+    fn place(&self, place: Place) -> Result<bool>;
+}
+
+/// The cells `shard` owns by `placement` at its version.
+pub struct OwnedBy<'a> {
+    pub placement: &'a rtdb_fold_persisted::history::ShardPlacement,
+    pub shard: rtdb_format::log_record::shard::ShardId,
+}
+
+impl Owns for OwnedBy<'_> {
+    fn cell(&self, cell: RowCell) -> bool { self.placement.owner(cell).shard == self.shard }
+
+    fn place(&self, place: Place) -> Result<bool> { self.placement.owns_place(self.shard, place) }
+}
+
+/// An [`Owns`] over places alone, for a placement in which no place is split: a row is kept where its place is.
+pub struct ByPlace<F>(F);
+
+impl<F: Fn(Place) -> bool> ByPlace<F> {
+    pub fn new(owns: F) -> Self { Self(owns) }
+}
+
+impl<F: Fn(Place) -> bool> Owns for ByPlace<F> {
+    fn cell(&self, cell: RowCell) -> bool { (self.0)(cell.place()) }
+
+    fn place(&self, place: Place) -> Result<bool> { Ok((self.0)(place)) }
 }
 
 #[derive(Clone, Debug)]
@@ -612,15 +648,15 @@ impl ResolvedTransact {
         db_writer::row_removals(cut, &self.metadata, &self.effects)
     }
 
-    /// This transaction as a shard taking over places from another stream applies it (SHARD-v1 V8, §9 step 2): each row
-    /// effect whose row lies at a place `owns` holds, its metadata and every placement class, which every shard applies,
+    /// This transaction as a shard taking over cells from another stream applies it (SHARD-v1 V8, §9 step 2): each row
+    /// effect whose row lies at a cell `owns` holds, its metadata and every placement class, which every shard applies,
     /// and the Store and erase-scope effects only where `owns` holds `Home`, where every Store and the erase ledger
-    /// are. A row's place is its iid's prefix for a placed table and `Home` otherwise, its class read from `head`, or
-    /// from the transaction's own `Place` effect where it declares one. Its receipt row moves with its anchor place:
-    /// applied only where `owns` holds [`ResolvedTransact::anchor`], so a home-anchored receipt stays with home's
+    /// are. A row's cell is its iid's first eight bytes for a placed table and `RowCell::Home` otherwise, its class read from
+    /// `head`, or from the transaction's own `Place` effect where it declares one. Its receipt row moves with its anchor's
+    /// cell: applied only where `owns` holds [`ResolvedTransact::anchor`]'s first cell, so a home-anchored receipt stays with home's
     /// owner and a receipt anchored at a moved place moves with it. A transaction whose rows and receipt all lie in
-    /// `owns` is unchanged.
-    pub fn retaining_places(&self, head: &HeadState, owns: impl Fn(Place) -> bool) -> Result<Self> {
+    /// `owns` is unchanged. State of a whole place is refused [`crate::errors::PLACE_SPLIT`] where several shards own it.
+    pub fn retaining_places(&self, head: &HeadState, owns: &impl Owns) -> Result<Self> {
         if self.text_erase().is_some() {
             return Err(invalid_record());
         }
@@ -634,33 +670,28 @@ impl ResolvedTransact {
                 Effect::Put { table, cells, .. } => {
                     let id = cells.get("_id")
                         .ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ROW, "A put has no _id"))?.owned_entity_id()?;
-                    owns(row_place(keys, table, &class(table), &id, Some(cells))?)
+                    owns.cell(row_cell(keys, table, &class(table), &id, Some(cells))?)
                 }
                 Effect::Delete { table, id, .. } | Effect::Erase { table, id } => {
-                    owns(row_place(keys, table, &class(table), id, None)?)
+                    owns.cell(row_cell(keys, table, &class(table), id, None)?)
                 }
                 // A version erase names the iid it keyed the row at, which a table placed by a column other than `_id`
                 // cannot recompute from the id alone: its place is that iid's prefix (SHARD-v2 typed places).
-                Effect::EraseIid { table, iid, .. } | Effect::DeletePlaced { table, iid, .. } | Effect::EraseVersions { table, iid, .. } => owns(if class(table).is_home() {
-                    Place::Home
+                Effect::EraseIid { table, iid, .. } | Effect::DeletePlaced { table, iid, .. } | Effect::EraseVersions { table, iid, .. } => owns.cell(if class(table).is_home() {
+                    RowCell::Home
                 } else {
-                    let mut place = [0; 4];
-                    place.copy_from_slice(&iid.0[..4]);
-                    Place::At(place)
+                    RowCell::At(iid.cell())
                 }),
-                Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns(Place::Home),
-                Effect::FoldExpired { table, place, .. } => owns(crate::typed::placer::declared_place(head, &table.table_ref(), place)),
+                Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns.cell(RowCell::Home),
+                // R57-L2: a fold of the expired rows of a whole place is a place aggregate, kept by one owner of the whole place.
+                Effect::FoldExpired { table, place, .. } => owns.place(crate::typed::placer::declared_place(head, &table.table_ref(), place))?,
                 Effect::CensusIndex { table, rows } => {
                     if class(table).is_home() {
-                        if owns(Place::Home) {
+                        if owns.cell(RowCell::Home) {
                             effects.push(effect.clone());
                         }
                     } else {
-                        let kept: Vec<_> = rows.iter().filter(|(iid, _)| {
-                            let mut place = [0; 4];
-                            place.copy_from_slice(&iid.0[..4]);
-                            owns(Place::At(place))
-                        }).cloned().collect();
+                        let kept: Vec<_> = rows.iter().filter(|(iid, _)| owns.cell(RowCell::At(iid.cell()))).cloned().collect();
                         if !kept.is_empty() {
                             effects.push(Effect::CensusIndex { table: table.clone(), rows: kept });
                         }
@@ -675,7 +706,8 @@ impl ResolvedTransact {
                 declared.insert(table.clone(), placement.clone());
             }
         }
-        let receipt_elsewhere = self.receipt_elsewhere || !owns(self.anchor());
+        // The receipt row lies at its anchor's cell: the first cell of its anchor place (SHARD-v2 R57 §3).
+        let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());
         // Another stream stages what it retains over its own catalog, so the sections of the entry it was read from,
         // keyed over the deciding stream's, do not bind it.
         Ok(Self { effects, receipt_elsewhere, appended: None, ..self.clone() })
@@ -687,16 +719,20 @@ impl ResolvedTransact {
     /// copy follows its source place and a kept-total carry its row's place the same way. Every other effect is retained
     /// exactly as [`Self::retaining_places`] retains it.
     pub fn retaining_places_and_routers(
-        &self, head: &HeadState, owns: impl Fn(Place) -> bool, places: crate::typed::placer::TypedPlaces,
+        &self, head: &HeadState, owns: &impl Owns, places: crate::typed::placer::TypedPlaces,
     ) -> Result<Self> {
         use crate::typed::{carry_places::carry_place, hold_places::hold_place, router_places::router_place};
         // A router row lies at its generation's place, a held copy at its source place (SHARD-v2 R33) and a kept-total
         // carry at its row's place (SHARD-v2 ix-guard, R28): each follows its logical place, never the key's iid prefix.
         let logical = |effect: &Effect| router_place(effect).or_else(|| hold_place(effect)).or_else(|| carry_place(effect));
-        let mut retained = self.retaining_places(head, &owns)?;
+        let mut retained = self.retaining_places(head, owns)?;
         retained.effects.retain(|effect| logical(effect).is_none());
-        retained.effects.extend(self.effects.iter()
-            .filter(|effect| logical(effect).is_some_and(|(table, place)| owns(places(head, &table, &place)))).cloned());
+        for effect in &self.effects {
+            // R57-L2 (routers, kept-total carries), R57-L3 (held copies): kept by one owner of the whole logical place.
+            if let Some((table, place)) = logical(effect) && owns.place(places(head, &table, &place))? {
+                retained.effects.push(effect.clone());
+            }
+        }
         Ok(retained)
     }
 

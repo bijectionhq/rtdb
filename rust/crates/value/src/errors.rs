@@ -12,6 +12,7 @@ pub const FUNCTION_TYPE_MISMATCH: Code = Code::new("rtdb.lang/function-type-mism
 pub const INTERVAL_MONTHS_UNCOMPARABLE: Code = Code::new("rtdb.lang/cannot-compare-mdn-interval-with-months", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INTERVAL_UNITS_DIFFER: Code = Code::new("rtdb.lang/cannot-compare-different-unit-intervals", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_BASIS: Code = Code::new("rtdb.value/invalid-basis", Kind::Incorrect(IncorrectKind::Invalid));
+pub const INVALID_CELL_RANGE: Code = Code::new("rtdb.value/invalid-cell-range", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_CELL_NAME: Code = Code::new("rtdb/invalid-cell-name", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_DATE: Code = Code::new("rtdb.value/invalid-date", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_DATE_TIME: Code = Code::new("rtdb/invalid-date-time", Kind::Incorrect(IncorrectKind::Invalid));

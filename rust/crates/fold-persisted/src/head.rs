@@ -337,8 +337,10 @@ impl HeadState {
         self
     }
 
-    pub fn census_for_places(&self, keep: impl Fn(rtdb_value::id::Place) -> bool) -> Result<Self> {
-        use rtdb_value::id::Place;
+    /// The census of the rows whose cell `keep` holds (SHARD-v2 R57 §1): a row is kept or dropped by the cell its iid
+    /// starts with, `Cell::Home` for a row of a table no placement places.
+    pub fn census_for_places(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {
+        use rtdb_value::cell::Cell;
 
         let placed = self.snapshot().table_catalog().entries()
             .filter(|entry| !self.snapshot().placement(&entry.table).is_home())
@@ -346,22 +348,18 @@ impl HeadState {
             .collect::<BTreeSet<_>>();
         let mut meta = self.meta.as_ref().clone();
         meta.census_fold_mut().retain(|(table, iid)| {
-            let place = if placed.contains(&table) {
-                Place::At(iid.0[..4].try_into().expect("a placed IID starts with four place bytes"))
-            } else {
-                Place::Home
-            };
-            keep(place)
+            let cell = if placed.contains(&table) { Cell::At(iid.cell()) } else { Cell::Home };
+            keep(cell)
         })?;
         Ok(self.clone().with_meta(Arc::new(meta)))
     }
 
     pub fn census_for_shard(&self, shard: rtdb_format::log_record::shard::ShardId) -> Result<Self> {
         let placement = self.meta.shard_placement();
-        self.census_for_places(|place| placement.owner(place).shard == shard)
+        self.census_for_places(|cell| placement.owner(cell).shard == shard)
     }
 
-    pub fn census_for_split_receiver(&self, keep: impl Fn(rtdb_value::id::Place) -> bool) -> Result<Self> {
+    pub fn census_for_split_receiver(&self, keep: impl Fn(rtdb_value::cell::Cell) -> bool) -> Result<Self> {
         Ok(self.census_for_places(keep)?.with_zero_census_moments())
     }
 

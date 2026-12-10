@@ -207,7 +207,7 @@ impl ShardWriter {
         }
         let placement = self.head().meta.shard_placement().clone();
         let own = self.shard;
-        let retained = tx.retaining_places(self.head(), |place| placement.owner(place).shard == own)?;
+        let retained = tx.retaining_places(self.head(), &rtdb_tx::transact::OwnedBy { placement: &placement, shard: own })?;
         if !retained.erases() {
             return Ok(());
         }

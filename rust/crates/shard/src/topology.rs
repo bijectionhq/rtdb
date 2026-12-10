@@ -32,9 +32,6 @@ pub const TOPOLOGY_INVALID: &str = "rtdb.shard/topology-invalid";
 /// written nor released (V5). The caller adopts again once it has.
 pub const GIVER_INCOMPLETE: &str = "rtdb.shard/giver-incomplete";
 
-/// The top of the four-byte prefix space, the exclusive end of a range that reaches it.
-const TOP: u64 = 1 << 32;
-
 pub(super) fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, message.to_owned()) }
 
 /// Reads one stream's committed frames from a log that holds it: home's log holds home's stream alone, and a shard's own
@@ -112,7 +109,7 @@ pub(super) fn split_receiver_base(
     base: &rtdb_fold_persisted::head::HeadState, catalog: rtdb_value::coord::SpaceId, places: Vec<PlaceRange>,
 ) -> Result<rtdb_fold_persisted::head::HeadState> {
     let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
-    let base = base.census_for_split_receiver(|place| ranges.iter().any(|range| range.holds(place)))?;
+    let base = base.census_for_split_receiver(|cell| ranges.iter().any(|range| range.holds(cell)))?;
     let catalog = base.catalog().with_catalog_id(catalog).with_places(Some(places))?.with_shard_roots(Vec::new())?;
     Ok(base.with_catalog(Arc::new(catalog)))
 }
@@ -134,8 +131,9 @@ pub async fn split_seated(
     if receiver == ShardId::HOME || placement.epoch(receiver).is_some() {
         return Err(invalid("A split gives places to a new shard"));
     }
+    require_whole_places(&places)?;
     if places.is_empty() || !places.iter().all(|range| owns(&placement, giver.shard(), range)) {
-        return Err(invalid("A split gives only prefix ranges its giver owns"));
+        return Err(invalid("A split gives only cell ranges its giver owns"));
     }
     let epoch = 1;
     // A split is a topology change too: the giver's unspent block goes back to the parent, so the new owner can borrow it (R59).
@@ -241,21 +239,26 @@ pub(super) async fn global_records(log: &dyn StreamTail, after: Version, through
     Ok(globals)
 }
 
-/// Whether every prefix of `range` belongs to `shard` by `placement`: inside one of its ranges, or, for home, inside
-/// no other shard's range. `Home` never moves.
-pub(super) fn owns(placement: &ShardPlacement, shard: ShardId, range: &PlaceRange) -> bool {
-    let PlacedRange::Prefixes { start, end } = PlacedRange::from(range) else { return false };
-    let end = end.map_or(TOP, u64::from);
-    if u64::from(start) >= end {
-        return false;
+/// Refuses [`PLACE_SPLIT`](rtdb_fold_persisted::errors::PLACE_SPLIT) a split that names a range beginning or ending inside a place.
+/// R57-L3: the `Place` fold takes such a range (SHARD-v2 R57 §2), but the handoff of part of a place (the range-filtered adopt of
+/// its tail, slots and carries) is the split protocol's, which this driver does not yet run: it gives whole places and fails
+/// closed on the rest.
+pub(super) fn require_whole_places(places: &[PlaceRange]) -> Result<()> {
+    if places.iter().filter_map(|range| PlacedRange::from(range).cells()).all(|cells| cells.is_place_aligned()) {
+        return Ok(());
     }
-    let overlaps = |owned: &PlacedRange| matches!(*owned,
-        PlacedRange::Prefixes { start: first, end: last } if u64::from(first) < end && u64::from(start) < last.map_or(TOP, u64::from));
+    Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACE_SPLIT, "A split of part of a place needs the split protocol, which is not yet written"))
+}
+
+/// Whether every cell of `range` belongs to `shard` by `placement`: inside one of its ranges, joined, or, for home, inside no
+/// other shard's range. `Home` never moves, and an empty range is no one's.
+pub(super) fn owns(placement: &ShardPlacement, shard: ShardId, range: &PlaceRange) -> bool {
+    let named = PlacedRange::from(range);
+    let Some(cells) = named.cells() else { return false };
     if shard == ShardId::HOME {
-        placement.shards().all(|other| !placement.ranges_of(other).iter().any(|owned| overlaps(owned)))
+        placement.shards().all(|other| !placement.ranges_of(other).iter().any(|owned| owned.overlaps(&named)))
     } else {
-        placement.ranges_of(shard).iter().any(|owned| matches!(*owned,
-            PlacedRange::Prefixes { start: first, end: last } if first <= start && end <= last.map_or(TOP, u64::from)))
+        PlacedRange::coalesced(&placement.ranges_of(shard)).iter().any(|owned| owned.cells().is_some_and(|owned| owned.covers(&cells)))
     }
 }
 
@@ -264,5 +267,6 @@ pub(super) fn place_range(range: &PlacedRange) -> PlaceRange {
     match *range {
         PlacedRange::Home => PlaceRange::Home,
         PlacedRange::Prefixes { start, end } => PlaceRange::Prefixes { start: start.to_be_bytes(), end: end.map(u32::to_be_bytes) },
+        PlacedRange::Cells { start, end } => PlaceRange::Cells { start: start.to_be_bytes(), end: end.map(u64::to_be_bytes) },
     }
 }

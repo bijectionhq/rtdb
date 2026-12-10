@@ -8,7 +8,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_net::{BoundListener, NetStream, Network, dial_name, timeout};
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, id::Place};
+use rtdb_value::{cell::Cell, coord::DatabaseId, error::{Anomaly, Result}};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
@@ -70,14 +70,15 @@ impl Ingress {
         Self { router, seats }
     }
 
-    /// Forwards an admitted request using its resolved pool and database and its logical anchor place.
+    /// Forwards an admitted request using its resolved pool and database and the cell of its logical anchor place
+    /// ([`rtdb_value::id::Place::anchor_cell`]).
     /// The forward operation authenticates the selected member and preserves the request's authorization.
-    pub async fn forward_by_hint<T, F, Sent>(&self, pool: &str, database: DatabaseId, place: Place, forward: F) -> Result<SeatReply<T>>
+    pub async fn forward_by_hint<T, F, Sent>(&self, pool: &str, database: DatabaseId, cell: Cell, forward: F) -> Result<SeatReply<T>>
     where
         F: FnMut(SeatRoute) -> Sent,
         Sent: Future<Output = Result<SeatReply<T>>>,
     {
-        self.router.forward_by_hint(&self.seats, pool, database, place, forward).await
+        self.router.forward_by_hint(&self.seats, pool, database, cell, forward).await
     }
 }
 

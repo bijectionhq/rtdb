@@ -29,7 +29,8 @@ impl<'a> Placement<'a> {
                 .chain(self.ranges.shards().filter(|shard| !self.ranges.ranges_of(*shard).is_empty()))
                 .collect(),
             Some(places) if places.is_empty() => BTreeSet::from([ShardId::HOME]),
-            Some(places) => places.iter().map(|&place| self.ranges.owner(place).shard).collect(),
+            // Place-scoped: a place several shards own is read at each of them (SHARD-v2 R57 §3).
+            Some(places) => places.iter().flat_map(|&place| self.ranges.owner_shards(place)).collect(),
         }
     }
 
@@ -39,7 +40,8 @@ impl<'a> Placement<'a> {
             Some(places) => *places.first()?,
             None => Place::Home,
         };
-        let shard = self.ranges.owner(place).shard;
+        // The coordinator is the owner of the anchor's first cell (SHARD-v2 R57 §3).
+        let shard = self.ranges.owner(place.anchor_cell()).shard;
         let anchor = if shard == ShardId::HOME { Place::Home } else { place };
         Some(WriteRoute { shard, anchor })
     }

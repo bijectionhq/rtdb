@@ -4,9 +4,18 @@ package rtdb.fold;
 
 // The SHARD-v1 placement map as the host placement register snapshots it (Pass B §3.4, SHARD-v1 §1, §9, V7).
 
-// The prefixes `[start, end)` read big-endian, `end` up to 2^32, owned by `shard`.
+// The prefixes `[start, end)` read big-endian, `end` up to 2^32, owned by `shard`. The schema before cells (SHARD-v2 R57):
+// a snapshot of the current schema writes `cells` instead, and reads this only through its ancestor.
 message PlacedRangeEntry {
   optional uint32 start = 1;
+  optional uint64 end = 2;
+  optional uint32 shard = 3;
+}
+
+// The 64-bit cells `[start, end)` (a row's `iid[0..8]` read big-endian), `end` absent reaching the top of the cell space,
+// owned by `shard` (SHARD-v2 R57 §2).
+message PlacedCellEntry {
+  optional uint64 start = 1;
   optional uint64 end = 2;
   optional uint32 shard = 3;
 }
@@ -70,4 +79,5 @@ message ShardPlacementSnapshot {
   repeated ErasedUnitEntry erased_units = 10;
   repeated ShardSeatEntry seats = 11;
   repeated RetiredStreamEntry retired = 12;
+  repeated PlacedCellEntry cells = 13;
 }

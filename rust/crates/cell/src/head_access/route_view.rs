@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 use futures::{StreamExt, stream};
 use rtdb_effects::{Monotonic, Tick};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::{error::{Anomaly, Result}, id::Place};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 
@@ -34,9 +34,9 @@ impl SeatView {
     pub(crate) fn subscribe(&self) -> watch::Receiver<SeatSnapshot> { self.state.subscribe() }
 
     /// Suggests a remote destination for an anchor. Overlapping intents can arise before a topology change commits.
-    pub(crate) fn hint_for(&self, pool: &Pool, database: Db, place: Place) -> Option<SeatHint> {
+    pub(crate) fn hint_for(&self, pool: &Pool, database: Db, cell: rtdb_value::cell::Cell) -> Option<SeatHint> {
         self.state.borrow().get(pool)?.get(&database)?.iter()
-            .filter(|hint| hint.covers(place))
+            .filter(|hint| hint.covers(cell))
             .max_by_key(|hint| (hint.seat_epoch, hint.shard))
             .cloned()
     }
@@ -263,7 +263,7 @@ mod tests {
     async fn the_pool_follower_installs_the_same_hint_for_routing_and_discovery() {
         let records = crate::registers::Registers::in_memory().control_records();
         let pool = Pool::new("one");
-        let place = Place::At(10u32.to_be_bytes());
+        let place = rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At(10u32.to_be_bytes()), 0);
         let hint = SeatHint {
             database: Db(uuid::Uuid::from_u128(1)), shard: rtdb_format::log_record::shard::ShardId(1),
             places: vec![rtdb_fold_persisted::history::PlacedRange::Prefixes { start: 10, end: None }],

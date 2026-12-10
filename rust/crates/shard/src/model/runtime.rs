@@ -206,10 +206,10 @@ fn txn_of<'a>(key: &[u8], txns: &'a [Txn]) -> Option<&'a Txn> {
 
 /// A placement map range as the laws' placement holds it; `Home` never moves.
 fn span_of(range: &PlaceRange) -> Option<Span> {
-    match range {
-        PlaceRange::Home => None,
-        PlaceRange::Prefixes { start, end } => Some(Span { start: u32::from_be_bytes(*start), end: end.map(u32::from_be_bytes) }),
-    }
+    // The laws' spans are whole places; a range inside a place is the split protocol's (SHARD-v2 R57 §7), outside this workload.
+    let (start, end) = range.cell_bounds()?;
+    debug_assert!(start as u32 == 0 && (end >= 1 << 64 || end as u32 == 0), "the laws' workload places whole places");
+    Some(Span { start: (start >> 32) as u32, end: (end < 1 << 64).then(|| (end >> 32) as u32) })
 }
 
 /// The record of a frame of the runtime's log at `lsn`: a `Place` as the laws' global record, a workload transaction

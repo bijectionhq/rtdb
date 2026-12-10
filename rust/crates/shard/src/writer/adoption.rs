@@ -7,7 +7,7 @@ use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, 
 
 use rtdb_value::schema::Schema;
 use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, history::PlacedRange};
-use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}, typed::placer::Locator};
+use rtdb_tx::{system_time::TimeReq, transact::{OwnedBy, Owns, RowCell, TransactState, TransactionRecord}, typed::placer::Locator};
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 
 use super::{ShardWriter, holds_transaction};
@@ -19,6 +19,23 @@ use super::super::port::{Ask, Bound, CommittedFrame, FrameBatch, GlobalRecord, G
 /// index is keyed by version and only grows at its head, so the giver flushes that tail into its own catalog first,
 /// and the merge re-admits it as files.
 pub const SHARD_TAIL_BELOW_HEAD: &str = "rtdb.shard/tail-below-head";
+
+/// What a receiver keeps of the tail it adopts: the cells the handoff moves to it and those it owned already (V8).
+struct OwnedOrMoved<'a> {
+    moved: &'a [PlacedRange],
+    owned: OwnedBy<'a>,
+}
+
+impl Owns for OwnedOrMoved<'_> {
+    fn cell(&self, cell: RowCell) -> bool { self.moved.iter().any(|range| range.holds(cell)) || self.owned.cell(cell) }
+
+    fn place(&self, place: Place) -> Result<bool> {
+        Ok(match place.cells() {
+            Some(window) => PlacedRange::coalesced(self.moved).iter().any(|run| run.cells().is_some_and(|run| run.covers(&window))) || self.owned.place(place)?,
+            None => self.moved.contains(&PlacedRange::Home) || self.owned.place(place)?,
+        })
+    }
+}
 
 impl ShardWriter {
     /// Whether this shard has adopted the tail the `Place` at `place` moved to it.
@@ -40,6 +57,8 @@ impl ShardWriter {
     pub(crate) async fn apply_tail(
         &mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, through: Version, moved: &[PlaceRange],
     ) -> Result<()> {
+        // R57-L3: a handoff of part of a place is the split protocol's; this one moves whole places and refuses the rest.
+        MovedPlaces::new(moved, Locator::new(self.pipeline.durable().head(), self.typed_places)).require_whole_places()?;
         let applied = self.applied_through();
         if frames.iter().any(|frame| frame.version <= applied && holds_transaction(&frame.sections)) {
             return Err(Anomaly::from_code(crate::errors::SHARD_TAIL_BELOW_HEAD,
@@ -69,8 +88,8 @@ impl ShardWriter {
                     let head = self.pipeline.durable().head().clone();
                     let placement = head.meta.shard_placement().clone();
                     let moved: Vec<PlacedRange> = moved.iter().map(PlacedRange::from).collect();
-                    let owns = |place: Place| moved.iter().any(|range| range.holds(place)) || placement.owner(place).shard == self.shard;
-                    let record = TransactionRecord::Tx(tx.retaining_places_and_routers(&head, owns, self.typed_places)?);
+                    let owns = OwnedOrMoved { moved: &moved, owned: OwnedBy { placement: &placement, shard: self.shard } };
+                    let record = TransactionRecord::Tx(tx.retaining_places_and_routers(&head, &owns, self.typed_places)?);
                     self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
                 }
                 Record::Shard(ShardRecord::Place { .. }) => {
@@ -153,7 +172,7 @@ impl ShardWriter {
         let head = self.pipeline.durable().head().clone();
         let placement = head.meta.shard_placement().clone();
         let own = self.shard;
-        let retained = tx.retaining_places_and_routers(&head, |place: Place| placement.owner(place).shard == own, self.typed_places)?;
+        let retained = tx.retaining_places_and_routers(&head, &OwnedBy { placement: &placement, shard: own }, self.typed_places)?;
         self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
         Ok(())
     }
@@ -203,6 +222,7 @@ impl ShardWriter {
     pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {
         self.require_placed()?;
         let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
+        moved.require_whole_places()?;
         let slots = giver.moved_slots(&moved).await?;
         self.port.adopt_slots(&moved, slots).await
     }
@@ -233,6 +253,7 @@ impl ShardWriter {
         }
         self.require_placed()?;
         let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
+        moved.require_whole_places()?; // R57-L2: an epoch set is a place aggregate.
         let epochs = giver.meta.moved_text_epochs(|table, at| moved.holds_carry(table, at));
         let head = self.pipeline.durable().head().clone();
         if epochs.is_empty() && head.meta.moved_text_epochs(|table, at| moved.holds_carry(table, at)).is_empty() {
@@ -249,6 +270,7 @@ impl ShardWriter {
         }
         self.require_placed()?;
         let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
+        moved.require_whole_places()?; // R57-L2: a kept-total carry is a place aggregate.
         let carries = giver.meta.moved_carries(|table, at| moved.holds_carry(table, at));
         let head = self.pipeline.durable().head().clone();
         let carried = !carries.is_empty();

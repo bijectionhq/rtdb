@@ -210,8 +210,9 @@ pub async fn split_remote(
         }
         return Ok(Handoff { giver, receiver, places, epoch, place });
     }
+    super::topology::require_whole_places(&places)?;
     if places.is_empty() || !places.iter().all(|range| owns(&placement, giver, range)) {
-        return Err(invalid("A split gives only prefix ranges its giver owns"));
+        return Err(invalid("A split gives only cell ranges its giver owns"));
     }
     if let Some(seating) = seating {
         seating.record(receiver, named, seat, epoch).await?;

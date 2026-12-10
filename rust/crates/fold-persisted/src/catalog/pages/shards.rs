@@ -52,6 +52,8 @@ pub fn exact_read_root<'a>(candidates: impl IntoIterator<Item = &'a ShardRoot>, 
 pub(super) enum WirePlace {
     Home,
     Prefixes { start: [u8; 4], end: Option<[u8; 4]> },
+    /// SHARD-v2 R57, additive: a range of eight-byte cells.
+    Cells { start: [u8; 8], end: Option<[u8; 8]> },
 }
 
 impl WirePlace {
@@ -59,6 +61,7 @@ impl WirePlace {
         match place {
             PlaceRange::Home => Self::Home,
             PlaceRange::Prefixes { start, end } => Self::Prefixes { start: *start, end: *end },
+            PlaceRange::Cells { start, end } => Self::Cells { start: *start, end: *end },
         }
     }
 
@@ -66,7 +69,8 @@ impl WirePlace {
         match self {
             Self::Home => Ok(PlaceRange::Home),
             Self::Prefixes { start, end } if end.is_none_or(|end| start < end) => Ok(PlaceRange::Prefixes { start, end }),
-            Self::Prefixes { .. } => Err(corrupt("A top page records an empty place range")),
+            Self::Cells { start, end } if end.is_none_or(|end| start < end) => Ok(PlaceRange::Cells { start, end }),
+            Self::Prefixes { .. } | Self::Cells { .. } => Err(corrupt("A top page records an empty place range")),
         }
     }
 }

@@ -695,7 +695,7 @@ impl Committed {
             let TransactionRecord::Tx(tx) = record;
             let head = self.transactions.head().clone();
             let placement = head.meta.shard_placement().clone();
-            let retained = tx.retaining_places_and_routers(&head, |at| placement.owner(at).shard == ShardId::HOME, crate::typed::placer::declared_place)?;
+            let retained = tx.retaining_places_and_routers(&head, &crate::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }, crate::typed::placer::declared_place)?;
             self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
         }
         if merged {

@@ -101,7 +101,7 @@ async fn a_single_owner_typed_submission_is_decided_on_its_owner_and_its_receipt
     let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put(&far, b"r1")]));
     let ShardRequest::Plain(transact) = &request else { panic!("a plain request") };
     assert_eq!(transact.anchor, place_in(&keys, &class(), &far), "the anchor is the place of its row");
-    assert_eq!(two.head().meta.shard_placement().owner(transact.anchor).shard, ShardId(2));
+    assert_eq!(two.head().meta.shard_placement().owner(transact.anchor.anchor_cell()).shard, ShardId(2));
     assert!(applied(&judged(&mut two, request).await), "shard 2 decides the write of its own place");
 }
 
@@ -139,7 +139,7 @@ async fn a_typed_submission_across_two_owners_commits_atomically_on_both() {
     let (far, near) = across(two.head().snapshot().lineage_keys());
     let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put(&far, b"r1"), put(&near, b"r2")]));
     let ShardRequest::Plain(transact) = &request else { panic!("a plain request") };
-    assert_eq!(two.head().meta.shard_placement().owner(transact.anchor).shard, ShardId(2), "the owner of its least place coordinates");
+    assert_eq!(two.head().meta.shard_placement().owner(transact.anchor.anchor_cell()).shard, ShardId(2), "the owner of its least place coordinates");
 
     let receipt = two.run(std::slice::from_ref(&request)).await.remove(0).expect("the transaction commits");
     assert!(applied(receipt.adapter.as_ref().expect("a typed submission answers its evidence")));

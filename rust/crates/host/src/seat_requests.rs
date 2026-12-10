@@ -24,7 +24,7 @@ impl AnchorRouter for SeatRequests {
     async fn route(&self, home: &DatabaseHandle, pool: &str, place: Place, request: AnchoredRequest) -> Result<Receipt> {
         let database = DatabaseId(home.database_id());
         let request = &request;
-        let reply = self.ingress.forward_by_hint(pool, database, place, |route| async move {
+        let reply = self.ingress.forward_by_hint(pool, database, place.anchor_cell(), |route| async move {
             match route.destination {
                 SeatDestination::Home => at_home(home, place, request).await,
                 SeatDestination::Remote { member, seat } => {
@@ -45,7 +45,7 @@ impl AnchorRouter for SeatRequests {
 async fn at_home(home: &DatabaseHandle, place: Place, request: &AnchoredRequest) -> Result<SeatReply<Receipt>> {
     let head = home.current_head().await?;
     let placement = head.shard_placement();
-    if placement.seat_of(placement.owner(place).shard).is_some() {
+    if placement.seat_of(placement.owner(place.anchor_cell()).shard).is_some() {
         return Ok(SeatReply::Moved { placement: Box::new(placement.clone()) });
     }
     match home.execute_at_home(place, request.clone()).await {
@@ -55,7 +55,7 @@ async fn at_home(home: &DatabaseHandle, place: Place, request: &AnchoredRequest)
             // following a definite refusal supplies a redirect.
             if let Ok(head) = home.current_head().await {
                 let placement = head.shard_placement();
-                if placement.seat_of(placement.owner(place).shard).is_some() {
+                if placement.seat_of(placement.owner(place.anchor_cell()).shard).is_some() {
                     return Ok(SeatReply::Moved { placement: Box::new(placement.clone()) });
                 }
             }

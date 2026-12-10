@@ -13,31 +13,44 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use prost::Message;
 use rtdb_format::log_record::shard::{LastGrant, PlaceRange, ShardId, ShardRecord};
-use rtdb_value::schema::{Framed, Schema, SchemaId};
+use rtdb_value::schema::{Ancestor, Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section};
-use rtdb_value::{error::{Anomaly, Result}, id::Place};
+use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place};
 use serde::{Deserialize, Serialize};
 
-use crate::{proto, schemas::{SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
+use crate::{proto, schemas::{PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
 
-/// The refusal of a `Place` record that the placement map cannot fold: an empty prefix range, `Home` given to a shard
-/// other than home, or an epoch below the shard's current one.
+/// The refusal of a `Place` record that the placement map cannot fold: an empty cell range, `Home` given to a shard
+/// other than home, an epoch below the shard's current one, or a place cut into more slices than [`MAX_SLICES_PER_PLACE`].
 pub const PLACEMENT_INVALID: &str = "rtdb.shard/placement-invalid";
 
-/// The top of the four-byte prefix space, the exclusive end of a range that reaches it.
-const TOP: u64 = 1 << 32;
+/// The most slices one place may hold at any version (SHARD-v2 R57 §7): a slice is a maximal run of one place's cells with
+/// one owner (home's runs count), so a place of `k` slices has `k - 1` interior boundaries, each a `Place` the trail holds.
+/// It bounds the placement trail, every `Place` clones the map into it, so it is a bound of the fold itself, **validated
+/// as each `Place` folds and as a snapshot decodes**, never read from configuration: a replay under another configuration
+/// refuses no `Place` that has already folded. A deployment that wants fewer slices refuses a split before it appends one.
+pub const MAX_SLICES_PER_PLACE: usize = 64;
 
-/// A place range as the placement map keeps it: `Home`, or the four-byte iid prefixes `[start, end)` read big-endian,
-/// `end` `None` reaching the top of the prefix space.
+/// The top of the 64-bit cell space, the exclusive end of a range that reaches it.
+const TOP: u128 = 1 << 64;
+
+/// The cells of one place, as a window of the cell space.
+fn place_window(place: u32) -> (u128, u128) { (u128::from(place) << 32, (u128::from(place) + 1) << 32) }
+
+/// A place range as the placement map keeps it: `Home`, the four-byte iid prefixes `[start, end)` read big-endian (`end`
+/// `None` reaching the top of the prefix space), or the 64-bit cells `[start, end)` (`end` `None` reaching the top of the
+/// cell space), the only range that names a boundary inside a place (SHARD-v2 R57 §1, §2).
 ///
-/// **Granularity.** A place is one four-byte iid prefix, and a place is never split: a range moves whole, so a `Place`
-/// range boundary is always a prefix boundary, never inside one prefix's rows, and every row of a place has one owner at
-/// every version. The `Place` fold ([`ShardPlacement::place`]) carves ranges only at the whole-prefix `start` and `end`
-/// the record names, and no record names a finer cut.
+/// **Granularity.** The unit of ownership is a cell, `iid[0..8]`; a `Prefixes { s, e }` range is the cells
+/// `[s << 32, e << 32)` and nothing else, so a record written before cells existed folds as it always did. The `Place`
+/// fold ([`ShardPlacement::place`]) carves the map, an interval map over the cell space, at the `start` and `end` the record
+/// names, and a place is split exactly where a boundary falls inside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum PlacedRange {
     Home,
     Prefixes { start: u32, end: Option<u32> },
+    /// SHARD-v2 R57, additive. A hint or a record that names one is refused by a node that predates it.
+    Cells { start: u64, end: Option<u64> },
 }
 
 impl From<&PlaceRange> for PlacedRange {
@@ -48,21 +61,58 @@ impl From<&PlaceRange> for PlacedRange {
                 start: u32::from_be_bytes(*start),
                 end: end.map(u32::from_be_bytes),
             },
+            PlaceRange::Cells { start, end } => Self::Cells {
+                start: u64::from_be_bytes(*start),
+                end: end.map(u64::from_be_bytes),
+            },
         }
     }
 }
 
 impl PlacedRange {
-    /// Whether `place` falls in this range.
-    pub fn holds(&self, place: Place) -> bool {
-        match (self, place) {
-            (Self::Home, Place::Home) => true,
-            (Self::Prefixes { start, end }, Place::At(prefix)) => {
-                let prefix = u64::from(u32::from_be_bytes(prefix));
-                u64::from(*start) <= prefix && prefix < end.map_or(TOP, u64::from)
-            }
-            _ => false,
+    /// The range of the cells `[start, end)` (`end` up to `2^64`) in its one canonical form: `Prefixes` where both bounds lie
+    /// on place boundaries, `Cells` otherwise, so two ranges over the same cells are equal as values.
+    pub fn of_cells(start: u64, end: u128) -> Self {
+        match PlaceRange::of_cells(start, end) {
+            PlaceRange::Prefixes { start, end } => Self::Prefixes { start: u32::from_be_bytes(start), end: end.map(u32::from_be_bytes) },
+            PlaceRange::Cells { start, end } => Self::Cells { start: u64::from_be_bytes(start), end: end.map(u64::from_be_bytes) },
+            PlaceRange::Home => Self::Home,
         }
+    }
+
+    /// The cells `[start, end)` this range holds, `end` up to `2^64`; `None` for `Home`, which holds none. An empty or
+    /// inverted range has `end <= start`, which a fold refuses.
+    pub fn bounds(&self) -> Option<(u64, u128)> {
+        match *self {
+            Self::Home => None,
+            Self::Prefixes { start, end } => Some((u64::from(start) << 32, end.map_or(TOP, |end| u128::from(end) << 32))),
+            Self::Cells { start, end } => Some((start, end.map_or(TOP, u128::from))),
+        }
+    }
+
+    /// The cells of this range as a [`CellRange`], `None` for `Home` and for an empty range.
+    pub fn cells(&self) -> Option<CellRange> { self.bounds().and_then(|(start, end)| CellRange::wide(u128::from(start), end)) }
+
+    /// Whether the cell `cell` falls in this range: `Home` holds only the `Home` cell, a cell range its cells.
+    pub fn holds(&self, cell: Cell) -> bool {
+        match (self, cell) {
+            (Self::Home, Cell::Home) => true,
+            (Self::Home, Cell::At(_)) | (_, Cell::Home) => false,
+            (range, Cell::At(cell)) => range.bounds().is_some_and(|(start, end)| start <= cell && u128::from(cell) < end),
+        }
+    }
+
+    /// The ranges `ranges` hold, coalesced into maximal runs in cell order, each in its canonical form: what two sets of
+    /// ranges are compared by (SHARD-v2 R57 §2), so a range written as `Prefixes` and the same cells written as `Cells`, or two
+    /// adjacent ranges and the one they make, are equal. `Home` holds no cell and is dropped.
+    pub fn coalesced(ranges: &[Self]) -> Vec<Self> {
+        let cells = ranges.iter().filter_map(Self::cells).collect::<Vec<_>>();
+        CellRange::coalesce(cells).into_iter().map(|run| Self::of_cells(run.start, run.end_wide())).collect()
+    }
+
+    /// Whether some cell lies in both `left` and `right`.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        matches!((self.cells(), other.cells()), (Some(left), Some(right)) if left.overlaps(&right))
     }
 }
 
@@ -74,14 +124,14 @@ pub struct Owner {
     pub epoch: Option<u64>,
 }
 
-/// The placement map: disjoint prefix ranges, each owned by a shard other than home, and each such shard's current
-/// epoch. Home owns `Home` and every prefix no range covers.
+/// The placement map: an interval map over the 64-bit cell space, disjoint cell ranges each owned by a shard other than
+/// home, and each such shard's current epoch. Home owns `Home` and every cell no range covers.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShardPlacement {
     /// The version of the last `Place` folded, 0 while none has.
     version: u64,
-    /// By the range's first prefix: its exclusive end, up to `2^32`, and the shard that owns it.
-    ranges: BTreeMap<u32, (u64, u32)>,
+    /// By the range's first cell: its exclusive end, up to `2^64`, and the shard that owns it.
+    ranges: BTreeMap<u64, (u128, u32)>,
     /// Each shard's current epoch, by shard number. Home has none here.
     epochs: BTreeMap<u32, u64>,
     /// Each shard whose stream lives in its own database (stage 2), by shard number.
@@ -148,7 +198,7 @@ pub struct PlacementChange {
 #[derive(Clone, Debug)]
 struct PlacementStep {
     version: u64,
-    ranges: BTreeMap<u32, (u64, u32)>,
+    ranges: BTreeMap<u64, (u128, u32)>,
     epochs: BTreeMap<u32, u64>,
     /// What the `Place` that made this state moved; `None` for the state the trail began at.
     change: Option<PlacementChange>,
@@ -348,36 +398,115 @@ impl ShardPlacement {
     /// The version of the last `Place` folded: the map's version, which a `Moved` refusal names.
     pub fn version(&self) -> u64 { self.version }
 
-    /// The shard that owns `place`, and its epoch.
-    pub fn owner(&self, place: Place) -> Owner {
-        let Place::At(prefix) = place else { return self.home() };
-        let prefix = u32::from_be_bytes(prefix);
-        match self.ranges.range(..=prefix).next_back() {
-            Some((_, &(end, shard))) if u64::from(prefix) < end => {
-                let shard = ShardId(shard);
-                Owner { shard, epoch: self.epoch(shard) }
-            }
-            _ => self.home(),
-        }
-    }
+    /// The shard that owns `cell`, and its epoch: the row-scoped owner at the map's version.
+    pub fn owner(&self, cell: Cell) -> Owner { self.owner_in(&self.ranges, &self.epochs, cell) }
 
-    /// The shard that owns `place` at the cut `at`, and its epoch then: the map as the `Place` records at or below `at`
-    /// left it, so a place moved by a `Place` at `v` has its old owner at `v - 1` and its new one at `v`, and a failover
-    /// (a `Place` over the same ranges at epoch + 1) changes the epoch at its version. Home owns `Place::Home` and every
-    /// prefix no range covers, with no epoch here.
+    /// The shard that owns `cell` at the cut `at`, and its epoch then: the map as the `Place` records at or below `at`
+    /// left it, so a cell moved by a `Place` at `v` has its old owner at `v - 1` and its new one at `v`, and a failover
+    /// (a `Place` over the same ranges at epoch + 1) changes the epoch at its version. Home owns `Cell::Home` and every
+    /// cell no range covers, with no epoch here. The one owner of a row (SHARD-v2 R57 §2): a cell is never owned by two
+    /// shards at one cut.
     ///
     /// Answers from the `Place` records this map folded, or from the map a root checkpoint restored it from when home's
     /// log is trimmed: a cut below the version that map stands at is refused [`crate::errors::PLACEMENT_TRIMMED`]. A
     /// database of one shard folded no `Place`, so it answers home at every cut.
-    pub fn owner_at(&self, place: Place, at: u64) -> Result<Owner> {
-        let step = self.step_at(at)?;
-        let Place::At(prefix) = place else { return Ok(self.home()) };
-        let prefix = u32::from_be_bytes(prefix);
-        let (ranges, epochs) = step.map_or((&self.ranges, &self.epochs), |step| (&step.ranges, &step.epochs));
-        Ok(match ranges.range(..=prefix).next_back() {
-            Some((_, &(end, shard))) if u64::from(prefix) < end => Owner { shard: ShardId(shard), epoch: epochs.get(&shard).copied() },
-            _ => self.home(),
+    pub fn owner_at(&self, cell: Cell, at: u64) -> Result<Owner> {
+        let (ranges, epochs) = self.maps_at(at)?;
+        Ok(self.owner_in(ranges, epochs, cell))
+    }
+
+    /// The owner of every cell of `place` at the map's version, in cell order: the maximal runs of one owner, which tile the
+    /// place's `2^32` cells with no gap and no overlap (SHARD-v2 R57 §4). A place that was never split is one run. `Home`
+    /// has no cells and names none: its owner is always home ([`Self::sole_owner`]).
+    pub fn owners(&self, place: Place) -> Vec<(CellRange, Owner)> { self.owners_in(&self.ranges, &self.epochs, place) }
+
+    /// [`Self::owners`] at the cut `at`: the place-scoped owners, each with the cells it holds, as the `Place` records at
+    /// or below `at` left them. Refused [`crate::errors::PLACEMENT_TRIMMED`] below the version the map stands at.
+    pub fn owners_at(&self, place: Place, at: u64) -> Result<Vec<(CellRange, Owner)>> {
+        let (ranges, epochs) = self.maps_at(at)?;
+        Ok(self.owners_in(ranges, epochs, place))
+    }
+
+    /// The one owner of the whole of `place` at the map's version, `None` where several shards own cells of it: the fast
+    /// path of a place that was never split, which is every place at N = 1. `Home` is home's.
+    pub fn sole_owner(&self, place: Place) -> Option<Owner> { Self::sole_of(self.owners(place), self.home(), place) }
+
+    /// [`Self::sole_owner`] at the cut `at`. A caller whose rule holds only for a place one shard owns refuses
+    /// [`crate::errors::PLACE_SPLIT`] on `None`, until the rule is written per owner.
+    pub fn sole_owner_at(&self, place: Place, at: u64) -> Result<Option<Owner>> {
+        Ok(Self::sole_of(self.owners_at(place, at)?, self.home(), place))
+    }
+
+    /// The one owner of the whole of `place` at the map's version, refused [`crate::errors::PLACE_SPLIT`] where several shards
+    /// own cells of it. A rule that is not yet written per owner (SHARD-v2 R57 §3) asks a place its owner by this: it fails
+    /// closed, retryably, instead of deciding as if one shard held what several do.
+    pub fn require_sole_owner(&self, place: Place) -> Result<Owner> {
+        self.sole_owner(place).ok_or_else(|| split_place(place))
+    }
+
+    /// [`Self::require_sole_owner`] at the cut `at`.
+    pub fn require_sole_owner_at(&self, place: Place, at: u64) -> Result<Owner> {
+        self.sole_owner_at(place, at)?.ok_or_else(|| split_place(place))
+    }
+
+    /// Whether `shard` owns the whole of `place` at the map's version. A place several shards own, `shard` among them, is
+    /// refused [`crate::errors::PLACE_SPLIT`] as [`Self::require_sole_owner`] refuses it; one `shard` owns no cell of is not its.
+    pub fn owns_place(&self, shard: ShardId, place: Place) -> Result<bool> {
+        match self.sole_owner(place) {
+            Some(owner) => Ok(owner.shard == shard),
+            None if self.owners(place).iter().any(|(_, owner)| owner.shard == shard) => Err(split_place(place)),
+            None => Ok(false),
+        }
+    }
+
+    /// The shards that own any cell of `place` at the map's version, home alone for `Home`.
+    pub fn owner_shards(&self, place: Place) -> BTreeSet<ShardId> {
+        match place {
+            Place::Home => BTreeSet::from([ShardId::HOME]),
+            Place::At(_) => self.owners(place).into_iter().map(|(_, owner)| owner.shard).collect(),
+        }
+    }
+
+    /// The shards that own any cell of `place` at the cut `at`, home alone for `Home`: the owner set a place-scoped read
+    /// or a guard asks, at most the shard count.
+    pub fn owner_shards_at(&self, place: Place, at: u64) -> Result<BTreeSet<ShardId>> {
+        Ok(match place {
+            Place::Home => BTreeSet::from([ShardId::HOME]),
+            Place::At(_) => self.owners_at(place, at)?.into_iter().map(|(_, owner)| owner.shard).collect(),
         })
+    }
+
+    /// Whether more than one shard owns cells of `place` at the map's version.
+    pub fn is_split(&self, place: Place) -> bool { self.sole_owner(place).is_none() }
+
+    fn sole_of(mut owners: Vec<(CellRange, Owner)>, home: Owner, place: Place) -> Option<Owner> {
+        match (place, owners.len()) {
+            (Place::Home, _) => Some(home),
+            (Place::At(_), 1) => owners.pop().map(|(_, owner)| owner),
+            _ => None,
+        }
+    }
+
+    fn owner_in(&self, ranges: &BTreeMap<u64, (u128, u32)>, epochs: &BTreeMap<u32, u64>, cell: Cell) -> Owner {
+        let Cell::At(cell) = cell else { return self.home() };
+        match ranges.range(..=cell).next_back() {
+            Some((_, &(end, shard))) if u128::from(cell) < end => Owner { shard: ShardId(shard), epoch: epochs.get(&shard).copied() },
+            _ => self.home(),
+        }
+    }
+
+    fn owners_in(&self, ranges: &BTreeMap<u64, (u128, u32)>, epochs: &BTreeMap<u32, u64>, place: Place) -> Vec<(CellRange, Owner)> {
+        let Some(window) = place.cells() else { return Vec::new() };
+        shard_runs(ranges, window.start as u128, window.end_wide()).into_iter()
+            .filter_map(|(start, end, shard)| {
+                let owner = if shard == 0 { self.home() } else { Owner { shard: ShardId(shard), epoch: epochs.get(&shard).copied() } };
+                CellRange::wide(start, end).map(|range| (range, owner))
+            }).collect()
+    }
+
+    fn maps_at(&self, at: u64) -> Result<(&BTreeMap<u64, (u128, u32)>, &BTreeMap<u32, u64>)> {
+        let step = self.step_at(at)?;
+        Ok(step.map_or((&self.ranges, &self.epochs), |step| (&step.ranges, &step.epochs)))
     }
 
     fn step_at(&self, at: u64) -> Result<Option<&PlacementStep>> {
@@ -391,10 +520,20 @@ impl ShardPlacement {
         Ok(steps.partition_point(|step| step.version <= at).checked_sub(1).map(|index| &steps[index]))
     }
 
-    /// Non-home ranges at the cut, in prefix order, with their exclusive end and owner.
-    pub(crate) fn prefix_ranges_at(&self, at: u64) -> Result<impl Iterator<Item = (u64, u64, ShardId)> + '_> {
+    /// Non-home ranges at the cut, in cell order, with their exclusive end (up to `2^64`) and owner.
+    pub(crate) fn cell_ranges_at(&self, at: u64) -> Result<impl Iterator<Item = (u64, u128, ShardId)> + '_> {
         let ranges = self.step_at(at)?.map_or(&self.ranges, |step| &step.ranges);
-        Ok(ranges.iter().map(|(&start, &(end, shard))| (u64::from(start), end, ShardId(shard))))
+        Ok(ranges.iter().map(|(&start, &(end, shard))| (start, end, ShardId(shard))))
+    }
+
+    /// The cells `shard` owns at the cut `at`, as maximal ranges in cell order (SHARD-v2 R57 §4): for a shard other than home,
+    /// its ranges joined; for home, the gaps between every other shard's, which with them tile the whole 64-bit cell space,
+    /// so that table-level Coverage over every owner's answer tiles all `2^64` cells. Refused
+    /// [`crate::errors::PLACEMENT_TRIMMED`] below the version the map stands at.
+    pub fn cells_of_at(&self, shard: ShardId, at: u64) -> Result<Vec<CellRange>> {
+        let (ranges, _) = self.maps_at(at)?;
+        Ok(shard_runs(ranges, 0, TOP).into_iter().filter(|&(_, _, of)| of == shard.0)
+            .filter_map(|(first, last, _)| CellRange::wide(first, last)).collect())
     }
 
     /// Every shard that owned `place` at `after` or at some version of `(after, through]` (SHARD-v2 R58): the owners a
@@ -404,9 +543,9 @@ impl ShardPlacement {
     pub fn owners_between(&self, place: Place, after: u64, through: u64) -> Result<std::collections::BTreeSet<ShardId>> {
         let floor = self.trail.0.first().map_or(self.version, |step| step.version);
         let start = after.max(floor);
-        let mut owners = std::collections::BTreeSet::from([self.owner_at(place, start)?.shard]);
+        let mut owners = self.owner_shards_at(place, start)?;
         for step in self.trail.0.iter().filter(|step| start < step.version && step.version <= through) {
-            owners.insert(self.owner_at(place, step.version)?.shard);
+            owners.extend(self.owner_shards_at(place, step.version)?);
         }
         Ok(owners)
     }
@@ -419,24 +558,20 @@ impl ShardPlacement {
             .filter_map(|step| step.change.clone()).collect()
     }
 
-    /// The shards that own any prefix in `[start, end)` now, home where no range covers it.
-    fn givers(&self, start: u32, end: u64) -> impl Iterator<Item = ShardId> + '_ {
-        let mut found = BTreeSet::new();
-        let mut cursor = u64::from(start);
-        for (&first, &(last, shard)) in &self.ranges {
-            if u64::from(first) >= end || last <= u64::from(start) {
-                continue;
-            }
-            if u64::from(first) > cursor {
-                found.insert(ShardId::HOME);
-            }
-            found.insert(ShardId(shard));
-            cursor = cursor.max(last);
+    /// The shards that own any cell in `[start, end)` now, home where no range covers it.
+    fn givers(&self, start: u64, end: u128) -> impl Iterator<Item = ShardId> + '_ {
+        shard_runs(&self.ranges, u128::from(start), end).into_iter().map(|(_, _, shard)| ShardId(shard))
+            .collect::<BTreeSet<_>>().into_iter()
+    }
+
+    /// The shards that own any cell of `range` now, home where no range covers a cell of it: who a `Place` of `range` takes
+    /// cells from, and so whose gate it joins. `Home` is home's; an empty range names none.
+    pub fn range_owners(&self, range: &PlacedRange) -> BTreeSet<ShardId> {
+        match range.bounds() {
+            None => BTreeSet::from([ShardId::HOME]),
+            Some((start, end)) if u128::from(start) < end => self.givers(start, end).collect(),
+            Some(_) => BTreeSet::new(),
         }
-        if cursor < end {
-            found.insert(ShardId::HOME);
-        }
-        found.into_iter()
     }
 
     /// The current epoch of `shard`, `None` for home and for a shard no `Place` named.
@@ -450,15 +585,18 @@ impl ShardPlacement {
     /// Whether a non-home shard currently owns any place prefix.
     pub fn has_placed_owners(&self) -> bool { !self.ranges.is_empty() }
 
-    /// The prefix ranges `shard` owns, in prefix order; home's are every prefix no other shard's range covers.
+    /// The ranges `shard` owns, in cell order, each in its canonical form ([`PlacedRange::of_cells`]): `Prefixes` where a range
+    /// moves whole places, `Cells` where a boundary falls inside one. Home's are every cell no other shard's range covers.
     pub fn ranges_of(&self, shard: ShardId) -> Vec<PlacedRange> {
         self.ranges.iter().filter(|(_, (_, owner))| *owner == shard.0)
-            .map(|(&start, &(end, _))| PlacedRange::Prefixes { start, end: u32::try_from(end).ok() })
+            .map(|(&start, &(end, _))| PlacedRange::of_cells(start, end))
             .collect()
     }
 
     /// Folds the `Place` at version `at`: from it, `places` belong to `shard` under `epoch`.
-    /// A range given back to home leaves the map; every other range is carved out of the ranges it overlaps.
+    /// A range given back to home leaves the map; every other range is carved out of the ranges it overlaps. A range
+    /// may begin or end inside a place, which splits it; a place cut into more than [`MAX_SLICES_PER_PLACE`] slices
+    /// is refused [`PLACEMENT_INVALID`], whatever the configuration of the node that folds it.
     /// A refusal leaves the map as it was.
     pub(crate) fn place(&mut self, places: &[PlacedRange], shard: ShardId, epoch: u64, at: u64) -> Result<()> {
         if at <= self.version {
@@ -471,14 +609,15 @@ impl ShardPlacement {
         let mut next = self.ranges.clone();
         let mut moved = Vec::new();
         let mut from = BTreeSet::new();
+        let mut cut_places = BTreeSet::new();
         for range in places {
             let (start, end) = match *range {
                 PlacedRange::Home if shard == ShardId::HOME => continue,
                 PlacedRange::Home => return Err(invalid("Home stays with home")),
-                PlacedRange::Prefixes { start, end } => (start, end.map_or(TOP, u64::from)),
+                PlacedRange::Prefixes { .. } | PlacedRange::Cells { .. } => range.bounds().ok_or_else(|| invalid("Home stays with home"))?,
             };
-            if u64::from(start) >= end {
-                return Err(invalid("A Place names an empty prefix range"));
+            if u128::from(start) >= end {
+                return Err(invalid("A Place names an empty cell range"));
             }
             from.extend(self.givers(start, end));
             moved.push(*range);
@@ -486,7 +625,9 @@ impl ShardPlacement {
             if shard != ShardId::HOME {
                 next.insert(start, (end, shard.0));
             }
+            cut_places.extend(boundary_places(start, end));
         }
+        check_slices(&next, cut_places)?;
         let trail = Arc::make_mut(&mut self.trail.0);
         if trail.is_empty() {
             trail.push(PlacementStep { version: self.version, ranges: self.ranges.clone(), epochs: self.epochs.clone(), change: None });
@@ -566,6 +707,9 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
 impl Schema for ShardPlacement {
     const NAME: &'static str = SHARD_PLACEMENT_SNAPSHOT_NAME;
     const ID: SchemaId = SHARD_PLACEMENT_SNAPSHOT_ID;
+    /// The snapshot that kept its ranges as four-byte prefixes (SHARD-v2 R57 §2), read as the cells they mean. A node that
+    /// predates cells reads none of the current schema: it refuses a snapshot it cannot read rather than read it as unplaced.
+    const ANCESTORS: &'static [Ancestor<Self>] = &[Ancestor { id: PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::decode_prefixes }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         let stream = |(&shard, stream): (&u32, &OwnStream)| proto::OwnStreamEntry {
@@ -573,8 +717,9 @@ impl Schema for ShardPlacement {
         };
         Ok(proto::ShardPlacementSnapshot {
             version: Some(self.version),
-            ranges: self.ranges.iter().map(|(&start, &(end, shard))| proto::PlacedRangeEntry {
-                start: Some(start), end: Some(end), shard: Some(shard),
+            ranges: Vec::new(),
+            cells: self.ranges.iter().map(|(&start, &(end, shard))| proto::PlacedCellEntry {
+                start: Some(start), end: (end < TOP).then_some(end as u64), shard: Some(shard),
             }).collect(),
             epochs: self.epochs.iter().map(|(&shard, &epoch)| proto::ShardEpochEntry { shard: Some(shard), epoch: Some(epoch) }).collect(),
             streams: self.streams.iter().map(stream).collect(),
@@ -595,23 +740,58 @@ impl Schema for ShardPlacement {
         }.encode_to_vec())
     }
 
-    /// Refuses any absent field, a range that is empty, reaches past the top of the prefix space, overlaps another or
-    /// belongs to home, a shard named twice, and home given an epoch or a stream.
+    /// Refuses any absent field (a range's `end` absent reaches the top of the cell space), a range that is empty, overlaps
+    /// another or belongs to home, a place cut into more than [`MAX_SLICES_PER_PLACE`] slices, a shard named twice, and home
+    /// given an epoch or a stream.
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::ShardPlacementSnapshot::decode(bytes).map_err(|error| invalid_snapshot(error.to_string()))?;
+        if !snapshot.ranges.is_empty() {
+            return Err(invalid_snapshot("A placement snapshot of cells holds no prefix range"));
+        }
+        Self::from_snapshot(snapshot)
+    }
+}
+
+impl ShardPlacement {
+    /// The snapshot of the schema before cells: its ranges are four-byte prefixes `[start, end)`, read as the cells
+    /// `[start << 32, end << 32)` (SHARD-v2 R57 §2).
+    fn decode_prefixes(bytes: &[u8]) -> Result<Self> {
+        let mut snapshot = proto::ShardPlacementSnapshot::decode(bytes).map_err(|error| invalid_snapshot(error.to_string()))?;
+        if !snapshot.cells.is_empty() {
+            return Err(invalid_snapshot("A prefix placement snapshot holds no cell range"));
+        }
+        let field = |name: &str| invalid_snapshot(format!("The placement snapshot requires {name}"));
+        let mut cells = Vec::new();
+        for range in std::mem::take(&mut snapshot.ranges) {
+            let (start, end) = (range.start.ok_or_else(|| field("a range start"))?, range.end.ok_or_else(|| field("a range end"))?);
+            if end > 1 << 32 {
+                return Err(invalid_snapshot("Placement ranges must be nonempty, disjoint and in prefix order"));
+            }
+            cells.push(proto::PlacedCellEntry {
+                start: Some(u64::from(start) << 32), end: (end < 1 << 32).then(|| end << 32), shard: range.shard,
+            });
+        }
+        snapshot.cells = cells;
+        Self::from_snapshot(snapshot)
+    }
+
+    fn from_snapshot(snapshot: proto::ShardPlacementSnapshot) -> Result<Self> {
         let field = |name: &str| invalid_snapshot(format!("The placement snapshot requires {name}"));
         let not_home = |shard: u32| if shard == ShardId::HOME.0 { Err(invalid_snapshot("Home's placement is implicit")) } else { Ok(shard) };
         let mut ranges = BTreeMap::new();
-        let mut reached = 0;
-        for range in snapshot.ranges {
-            let (start, end) = (range.start.ok_or_else(|| field("a range start"))?, range.end.ok_or_else(|| field("a range end"))?);
+        let mut reached = 0u128;
+        for range in snapshot.cells {
+            let start = range.start.ok_or_else(|| field("a range start"))?;
+            let end = range.end.map_or(TOP, u128::from);
             let shard = not_home(range.shard.ok_or_else(|| field("a range owner"))?)?;
-            if u64::from(start) < reached || u64::from(start) >= end || end > TOP {
-                return Err(invalid_snapshot("Placement ranges must be nonempty, disjoint and in prefix order"));
+            if u128::from(start) < reached || u128::from(start) >= end || end > TOP {
+                return Err(invalid_snapshot("Placement ranges must be nonempty, disjoint and in cell order"));
             }
             reached = end;
             ranges.insert(start, (end, shard));
         }
+        check_slices(&ranges, ranges.iter().flat_map(|(&start, &(end, _))| boundary_places(start, end)).collect::<BTreeSet<_>>())
+            .map_err(|error| invalid_snapshot(error.message.unwrap_or_default()))?;
         let mut epochs = BTreeMap::new();
         for entry in snapshot.epochs {
             let shard = not_home(entry.shard.ok_or_else(|| field("an epoch's shard"))?)?;
@@ -704,24 +884,82 @@ fn versions_by_shard(entries: impl Iterator<Item = (Option<u32>, Option<u64>)>, 
     Ok(versions)
 }
 
+fn split_place(place: Place) -> Anomaly {
+    Anomaly::from_code(crate::errors::PLACE_SPLIT, "Several shards own cells of this place, and the rule that asked has no per-owner form yet")
+        .with_context("place", format!("{place:?}").into())
+}
+
 fn invalid_snapshot(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PLACEMENT_SNAPSHOT, message)
 }
 
+/// The maximal runs of `[start, end)`, in cell order, each with the shard that owns it: `0` (home) for a cell no range
+/// covers. Adjacent runs of one shard are one run, so the count of a place's runs is its slices.
+fn shard_runs(ranges: &BTreeMap<u64, (u128, u32)>, start: u128, end: u128) -> Vec<(u128, u128, u32)> {
+    let mut runs: Vec<(u128, u128, u32)> = Vec::new();
+    let mut push = |first: u128, last: u128, shard: u32| {
+        if first >= last {
+            return;
+        }
+        match runs.last_mut() {
+            Some((_, reach, held)) if *held == shard && *reach == first => *reach = last,
+            _ => runs.push((first, last, shard)),
+        }
+    };
+    let mut cursor = start;
+    let begin = u64::try_from(start).ok().and_then(|start| ranges.range(..=start).next_back().map(|(&first, _)| first));
+    for (&first, &(last, shard)) in ranges.range(begin.unwrap_or(0)..) {
+        let first = u128::from(first);
+        if first >= end {
+            break;
+        }
+        if last <= cursor {
+            continue;
+        }
+        let from = first.max(cursor);
+        push(cursor, from, 0);
+        let to = last.min(end);
+        push(from, to, shard);
+        cursor = to;
+    }
+    push(cursor, end, 0);
+    runs
+}
+
+/// The places holding the first and the last cell of `[start, end)`: the only places a range can cut, since a place wholly
+/// inside it is one slice.
+fn boundary_places(start: u64, end: u128) -> [u32; 2] { [(start >> 32) as u32, ((end - 1) >> 32) as u32] }
+
+/// Refuses a map that cuts one of `places` into more than [`MAX_SLICES_PER_PLACE`] slices (SHARD-v2 R57 §7). Only a place
+/// holding a boundary of some range can hold more than one slice, so the places named are the places at the ends of the
+/// ranges a `Place` names, or of every range of a snapshot.
+fn check_slices(ranges: &BTreeMap<u64, (u128, u32)>, places: impl IntoIterator<Item = u32>) -> Result<()> {
+    for place in places {
+        let (start, end) = place_window(place);
+        let slices = shard_runs(ranges, start, end).len();
+        if slices > MAX_SLICES_PER_PLACE {
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A place is cut into more slices than a place may hold")
+                .with_context("place", u64::from(place).into()).with_context("slices", (slices as u64).into())
+                .with_context("max", (MAX_SLICES_PER_PLACE as u64).into()));
+        }
+    }
+    Ok(())
+}
+
 /// Removes `[start, end)` from `ranges`, keeping the parts of each overlapped range outside it.
-fn carve(ranges: &mut BTreeMap<u32, (u64, u32)>, start: u32, end: u64) {
-    let overlapped: Vec<(u32, u64, u32)> = ranges.range(..)
-        .filter(|&(&first, &(last, _))| u64::from(first) < end && u64::from(start) < last)
+fn carve(ranges: &mut BTreeMap<u64, (u128, u32)>, start: u64, end: u128) {
+    let overlapped: Vec<(u64, u128, u32)> = ranges.range(..)
+        .filter(|&(&first, &(last, _))| u128::from(first) < end && u128::from(start) < last)
         .map(|(&first, &(last, shard))| (first, last, shard))
         .collect();
     for (first, last, shard) in overlapped {
         ranges.remove(&first);
         if first < start {
-            ranges.insert(first, (u64::from(start), shard));
+            ranges.insert(first, (u128::from(start), shard));
         }
         if end < last {
-            // `end < last <= 2^32`, so `end` is a prefix.
-            ranges.insert(end as u32, (last, shard));
+            // `end < last <= 2^64`, so `end` is a cell.
+            ranges.insert(end as u64, (last, shard));
         }
     }
 }
@@ -741,12 +979,24 @@ mod tests {
 
     fn at(prefix: u32) -> Place { Place::At(prefix.to_be_bytes()) }
 
+    /// The one owner of `place`, a place no test here splits.
+    fn owner(placement: &ShardPlacement, place: Place) -> Owner { placement.sole_owner(place).expect("an unsplit place") }
+
+    fn owner_at(placement: &ShardPlacement, place: Place, cut: u64) -> Result<Owner> {
+        placement.sole_owner_at(place, cut).map(|owner| owner.expect("an unsplit place"))
+    }
+
+    /// The cell at coordinate `coordinate` of the place with prefix `prefix`.
+    fn cell(prefix: u32, coordinate: u32) -> Cell { Cell::At(u64::from(prefix) << 32 | u64::from(coordinate)) }
+
+    fn cells(start: u64, end: Option<u64>) -> PlacedRange { PlacedRange::Cells { start, end } }
+
     #[test]
     fn an_unplaced_database_has_no_placement_and_everything_is_home_s() {
         let placement = ShardPlacement::default();
         assert!(placement.is_absent());
-        assert_eq!(placement.owner(Place::Home), Owner { shard: ShardId::HOME, epoch: None });
-        assert_eq!(placement.owner(at(7)).shard, ShardId::HOME);
+        assert_eq!(owner(&placement, Place::Home), Owner { shard: ShardId::HOME, epoch: None });
+        assert_eq!(owner(&placement, at(7)).shard, ShardId::HOME);
     }
 
     // Fixtures are guesses (unrun): the prefix range [0, 0x1000) goes to shard 1 at version 10 and to shard 2 at 14.
@@ -769,25 +1019,25 @@ mod tests {
         let mut placement = ShardPlacement::default();
         placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 3, 10).unwrap();
         assert_eq!(placement.version(), 10);
-        assert_eq!(placement.owner(at(0x4000_0000)), Owner { shard: ShardId(1), epoch: Some(3) });
-        assert_eq!(placement.owner(at(0x7fff_ffff)).shard, ShardId(1));
-        assert_eq!(placement.owner(at(0x8000_0000)).shard, ShardId::HOME, "the end is exclusive");
-        assert_eq!(placement.owner(at(0x3fff_ffff)).shard, ShardId::HOME);
+        assert_eq!(owner(&placement, at(0x4000_0000)), Owner { shard: ShardId(1), epoch: Some(3) });
+        assert_eq!(owner(&placement, at(0x7fff_ffff)).shard, ShardId(1));
+        assert_eq!(owner(&placement, at(0x8000_0000)).shard, ShardId::HOME, "the end is exclusive");
+        assert_eq!(owner(&placement, at(0x3fff_ffff)).shard, ShardId::HOME);
 
         // A split carves a range out of shard 1's.
         placement.place(&[prefixes(0x5000_0000, Some(0x6000_0000))], ShardId(2), 1, 12).unwrap();
-        assert_eq!(placement.owner(at(0x4fff_ffff)).shard, ShardId(1));
-        assert_eq!(placement.owner(at(0x5000_0000)), Owner { shard: ShardId(2), epoch: Some(1) });
-        assert_eq!(placement.owner(at(0x6000_0000)).shard, ShardId(1));
+        assert_eq!(owner(&placement, at(0x4fff_ffff)).shard, ShardId(1));
+        assert_eq!(owner(&placement, at(0x5000_0000)), Owner { shard: ShardId(2), epoch: Some(1) });
+        assert_eq!(owner(&placement, at(0x6000_0000)).shard, ShardId(1));
         assert_eq!(placement.ranges_of(ShardId(1)), vec![prefixes(0x4000_0000, Some(0x5000_0000)), prefixes(0x6000_0000, Some(0x8000_0000))]);
 
         // A merge gives shard 2's range back to home.
         placement.place(&[prefixes(0x5000_0000, Some(0x6000_0000))], ShardId::HOME, 0, 14).unwrap();
-        assert_eq!(placement.owner(at(0x5000_0000)).shard, ShardId::HOME);
+        assert_eq!(owner(&placement, at(0x5000_0000)).shard, ShardId::HOME);
 
         // A range reaching the top of the prefix space.
         placement.place(&[prefixes(0xc000_0000, None)], ShardId(3), 1, 15).unwrap();
-        assert_eq!(placement.owner(at(u32::MAX)).shard, ShardId(3));
+        assert_eq!(owner(&placement, at(u32::MAX)).shard, ShardId(3));
     }
 
     #[test]
@@ -796,7 +1046,7 @@ mod tests {
         let range = [prefixes(0, Some(0x1000))];
         placement.place(&range, ShardId(1), 1, 5).unwrap();
         placement.place(&range, ShardId(1), 2, 6).unwrap();
-        assert_eq!(placement.owner(at(1)).epoch, Some(2));
+        assert_eq!(owner(&placement, at(1)).epoch, Some(2));
         let before = placement.clone();
         let refused = placement.place(&range, ShardId(1), 1, 7).unwrap_err();
         assert_eq!(refused.code.name, PLACEMENT_INVALID);
@@ -824,7 +1074,7 @@ mod tests {
         assert!(snapshots.section(SHARD_PLACEMENT_SNAPSHOT_NAME).is_some());
         let decoded = DbHead::restore(&snapshots, &inventory).unwrap();
         assert_eq!(decoded.shard_placement(), placed.shard_placement());
-        assert_eq!(decoded.shard_placement().owner(at(3)), Owner { shard: ShardId(1), epoch: Some(1) });
+        assert_eq!(owner(decoded.shard_placement(), at(3)), Owner { shard: ShardId(1), epoch: Some(1) });
     }
 
     #[test]
@@ -871,7 +1121,7 @@ mod tests {
         assert!(placed.is_seated(ShardId(1), "node-a") && !placed.is_seated(ShardId(1), "node-b"));
         assert_eq!(placed.seated_on("node-a").collect::<Vec<_>>(), vec![ShardId(1)]);
         assert_eq!(placed.seated_on("node-b").count(), 0);
-        assert_eq!(placed.owner_at(Place::At([0x40, 0, 0, 0]), 4).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) },
+        assert_eq!(owner_at(&placed, Place::At([0x40, 0, 0, 0]), 4).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) },
             "the owner and its seat are of the one record");
 
         let failed_over = placed.fold_record(&seated(1, 2, Some("node-b")), 9).unwrap();
@@ -985,7 +1235,7 @@ mod tests {
             places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 2, seat: None,
         };
         let placed = empty.fold_record(&place, 5).unwrap();
-        assert_eq!(placed.owner(at(0x4000_0000)), Owner { shard: ShardId(1), epoch: Some(2) });
+        assert_eq!(owner(&placed, at(0x4000_0000)), Owner { shard: ShardId(1), epoch: Some(2) });
         let staged = placed.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 6).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 7).unwrap()
             .fold_record(&ShardRecord::Mark { w: 8, lease_v: 9, lease_t: 10, last_grant: LastGrant::Delta(vec![]) }, 8).unwrap()
@@ -998,15 +1248,42 @@ mod tests {
 
     #[test]
     fn a_placement_snapshot_with_overlapping_or_home_owned_ranges_is_refused() {
-        let snapshot = |ranges: Vec<(u32, u64, u32)>| proto::ShardPlacementSnapshot {
+        let snapshot = |ranges: Vec<(u64, Option<u64>, u32)>| proto::ShardPlacementSnapshot {
             version: Some(1),
-            ranges: ranges.into_iter().map(|(start, end, shard)| proto::PlacedRangeEntry { start: Some(start), end: Some(end), shard: Some(shard) }).collect(),
+            cells: ranges.into_iter().map(|(start, end, shard)| proto::PlacedCellEntry { start: Some(start), end, shard: Some(shard) }).collect(),
             ..Default::default()
         }.encode_to_vec();
-        assert!(ShardPlacement::try_decode(&snapshot(vec![(0, 10, 1), (10, 20, 2)])).is_ok());
-        for refused in [vec![(0, 10, 1), (5, 20, 2)], vec![(4, 4, 1)], vec![(0, TOP + 1, 1)], vec![(0, 10, 0)]] {
+        assert!(ShardPlacement::try_decode(&snapshot(vec![(0, Some(10), 1), (10, None, 2)])).is_ok(), "an absent end reaches the top of the cell space");
+        for refused in [vec![(0, Some(10), 1), (5, Some(20), 2)], vec![(4, Some(4), 1)], vec![(9, Some(4), 1)], vec![(0, Some(10), 0)], vec![(10, None, 1), (11, None, 2)]] {
             assert_eq!(ShardPlacement::try_decode(&snapshot(refused)).unwrap_err().code.name, "rtdb.shard/invalid-placement-snapshot");
         }
+        let legacy = proto::ShardPlacementSnapshot {
+            version: Some(1), ranges: vec![proto::PlacedRangeEntry { start: Some(0), end: Some(10), shard: Some(1) }], ..Default::default()
+        }.encode_to_vec();
+        assert_eq!(ShardPlacement::try_decode(&legacy).unwrap_err().code.name, "rtdb.shard/invalid-placement-snapshot", "prefix ranges belong to the earlier schema");
+    }
+
+    #[test]
+    fn a_snapshot_of_the_schema_before_cells_reads_its_prefix_ranges_as_the_cells_they_mean() {
+        let legacy = proto::ShardPlacementSnapshot {
+            version: Some(7),
+            ranges: vec![
+                proto::PlacedRangeEntry { start: Some(0x40), end: Some(0x80), shard: Some(1) },
+                proto::PlacedRangeEntry { start: Some(0xc0), end: Some(1 << 32), shard: Some(2) },
+            ],
+            epochs: vec![proto::ShardEpochEntry { shard: Some(1), epoch: Some(3) }, proto::ShardEpochEntry { shard: Some(2), epoch: Some(1) }],
+            ..Default::default()
+        }.encode_to_vec();
+        let upgraded = ShardPlacement::decode_prefixes(&legacy).unwrap();
+        assert_eq!(upgraded.version(), 7);
+        assert_eq!(upgraded.ranges_of(ShardId(1)), vec![prefixes(0x40, Some(0x80))]);
+        assert_eq!(upgraded.ranges_of(ShardId(2)), vec![prefixes(0xc0, None)]);
+        assert_eq!(upgraded.owner(cell(0x40, 0)), Owner { shard: ShardId(1), epoch: Some(3) });
+        assert_eq!(upgraded.owner(cell(0x80, 0)).shard, ShardId::HOME);
+        assert_eq!(upgraded.owner(cell(u32::MAX, u32::MAX)).shard, ShardId(2));
+        assert!(ShardPlacement::reads(PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID) && ShardPlacement::reads(SHARD_PLACEMENT_SNAPSHOT_ID), "both schemas are read");
+        let again = ShardPlacement::try_decode(&upgraded.encode().unwrap()).unwrap();
+        assert_eq!(again, upgraded, "the upgrade writes the schema of cells and reads back the same map");
     }
 
     #[test]
@@ -1015,13 +1292,13 @@ mod tests {
         placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 1, 10).unwrap();
         placement.place(&[prefixes(0x5000_0000, Some(0x6000_0000))], ShardId(2), 1, 20).unwrap();
         let moved = at(0x5500_0000);
-        assert_eq!(placement.owner_at(moved, 10).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) });
-        assert_eq!(placement.owner_at(moved, 19).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) }, "before the Place version");
-        assert_eq!(placement.owner_at(moved, 20).unwrap(), Owner { shard: ShardId(2), epoch: Some(1) }, "at the Place version");
-        assert_eq!(placement.owner_at(moved, 1_000).unwrap(), placement.owner(moved), "after it, the current owner");
-        assert_eq!(placement.owner_at(at(0x4000_0000), 20).unwrap().shard, ShardId(1), "a place the Place left alone keeps its owner");
-        assert_eq!(placement.owner_at(moved, 9).unwrap().shard, ShardId::HOME, "before any Place everything is home's");
-        assert_eq!(placement.owner_at(Place::Home, 15).unwrap().shard, ShardId::HOME);
+        assert_eq!(owner_at(&placement, moved, 10).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) });
+        assert_eq!(owner_at(&placement, moved, 19).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) }, "before the Place version");
+        assert_eq!(owner_at(&placement, moved, 20).unwrap(), Owner { shard: ShardId(2), epoch: Some(1) }, "at the Place version");
+        assert_eq!(owner_at(&placement, moved, 1_000).unwrap(), owner(&placement, moved), "after it, the current owner");
+        assert_eq!(owner_at(&placement, at(0x4000_0000), 20).unwrap().shard, ShardId(1), "a place the Place left alone keeps its owner");
+        assert_eq!(owner_at(&placement, moved, 9).unwrap().shard, ShardId::HOME, "before any Place everything is home's");
+        assert_eq!(owner_at(&placement, Place::Home, 15).unwrap().shard, ShardId::HOME);
     }
 
     #[test]
@@ -1029,8 +1306,8 @@ mod tests {
         let mut placement = ShardPlacement::default();
         placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 1, 10).unwrap();
         placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 2, 30).unwrap();
-        assert_eq!(placement.owner_at(at(0x4100_0000), 29).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) });
-        assert_eq!(placement.owner_at(at(0x4100_0000), 30).unwrap(), Owner { shard: ShardId(1), epoch: Some(2) });
+        assert_eq!(owner_at(&placement, at(0x4100_0000), 29).unwrap(), Owner { shard: ShardId(1), epoch: Some(1) });
+        assert_eq!(owner_at(&placement, at(0x4100_0000), 30).unwrap(), Owner { shard: ShardId(1), epoch: Some(2) });
     }
 
     #[test]
@@ -1040,19 +1317,19 @@ mod tests {
         placement.place(&[prefixes(0x5000_0000, Some(0x6000_0000))], ShardId(2), 1, 20).unwrap();
         let mut restored = ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
         assert_eq!(restored, placement, "the trail is no state of the map");
-        assert_eq!(restored.owner_at(at(0x5500_0000), 20).unwrap().shard, ShardId(2));
-        assert_eq!(restored.owner_at(at(0x5500_0000), 19).unwrap_err().code.name, "rtdb.shard/placement-trimmed");
+        assert_eq!(owner_at(&restored, at(0x5500_0000), 20).unwrap().shard, ShardId(2));
+        assert_eq!(owner_at(&restored, at(0x5500_0000), 19).unwrap_err().code.name, "rtdb.shard/placement-trimmed");
         restored.place(&[prefixes(0x5000_0000, Some(0x6000_0000))], ShardId(3), 1, 40).unwrap();
-        assert_eq!(restored.owner_at(at(0x5500_0000), 39).unwrap().shard, ShardId(2));
-        assert_eq!(restored.owner_at(at(0x5500_0000), 40).unwrap().shard, ShardId(3));
-        assert_eq!(restored.owner_at(at(0x5500_0000), 19).unwrap_err().code.name, "rtdb.shard/placement-trimmed");
+        assert_eq!(owner_at(&restored, at(0x5500_0000), 39).unwrap().shard, ShardId(2));
+        assert_eq!(owner_at(&restored, at(0x5500_0000), 40).unwrap().shard, ShardId(3));
+        assert_eq!(owner_at(&restored, at(0x5500_0000), 19).unwrap_err().code.name, "rtdb.shard/placement-trimmed");
     }
 
     #[test]
     fn an_unplaced_database_answers_home_at_every_cut() {
         let placement = ShardPlacement::default();
         for cut in [0, 1, u64::MAX] {
-            assert_eq!(placement.owner_at(at(5), cut).unwrap(), Owner { shard: ShardId::HOME, epoch: None });
+            assert_eq!(owner_at(&placement, at(5), cut).unwrap(), Owner { shard: ShardId::HOME, epoch: None });
         }
     }
 
@@ -1088,8 +1365,177 @@ mod tests {
         let range = PlaceRange::Prefixes { start: [0x40, 0, 0, 1], end: None };
         assert_eq!(PlacedRange::from(&range), prefixes(0x4000_0001, None));
         assert_eq!(PlacedRange::from(&PlaceRange::Home), PlacedRange::Home);
-        assert!(prefixes(0x4000_0001, None).holds(at(u32::MAX)));
-        assert!(!prefixes(0x4000_0001, None).holds(Place::Home));
-        assert!(PlacedRange::Home.holds(Place::Home));
+        assert!(prefixes(0x4000_0001, None).holds(cell(u32::MAX, 5)));
+        assert!(!prefixes(0x4000_0001, None).holds(cell(0x4000_0000, u32::MAX)), "the cells of the prefix below it are not its");
+        assert!(prefixes(0x4000_0001, None).holds(cell(0x4000_0001, 0)));
+        assert!(!prefixes(0x4000_0001, None).holds(Cell::Home));
+        assert!(PlacedRange::Home.holds(Cell::Home));
+        assert!(!PlacedRange::Home.holds(cell(1, 1)));
+    }
+
+    #[test]
+    fn a_place_inside_a_place_splits_it_and_owners_at_tiles_its_cells_by_owner() {
+        let mut placement = ShardPlacement::default();
+        let split = at(7);
+        assert_eq!(placement.owners(split), vec![(Place::At([0, 0, 0, 7]).cells().unwrap(), Owner { shard: ShardId::HOME, epoch: None })], "an unplaced place is one run of home's");
+        assert!(placement.owners(Place::Home).is_empty(), "home has no cells to name");
+        assert_eq!(placement.sole_owner(Place::Home), Some(Owner { shard: ShardId::HOME, epoch: None }));
+        // Shard 1 takes all of place 7; then shard 2 takes the upper half of its cells.
+        placement.place(&[prefixes(7, Some(8))], ShardId(1), 1, 10).unwrap();
+        assert_eq!(placement.sole_owner(split), Some(Owner { shard: ShardId(1), epoch: Some(1) }));
+        let half = 7u64 << 32 | 0x8000_0000;
+        placement.place(&[cells(half, Some(8 << 32))], ShardId(2), 4, 20).unwrap();
+        let lower = CellRange { start: 7 << 32, end: Some(half) };
+        let upper = CellRange { start: half, end: Some(8 << 32) };
+        assert_eq!(placement.owners(split), vec![
+            (lower, Owner { shard: ShardId(1), epoch: Some(1) }),
+            (upper, Owner { shard: ShardId(2), epoch: Some(4) }),
+        ]);
+        assert!(placement.is_split(split) && placement.sole_owner(split).is_none(), "a split place has no sole owner");
+        assert!(!placement.is_split(at(8)) && !placement.is_split(Place::Home));
+        assert_eq!(placement.owner(cell(7, 0x7fff_ffff)).shard, ShardId(1));
+        assert_eq!(placement.owner(cell(7, 0x8000_0000)).shard, ShardId(2), "the end of one slice is the start of the next");
+        assert_eq!(placement.owner(cell(7, u32::MAX)).shard, ShardId(2));
+        assert_eq!(placement.owner(cell(8, 0)).shard, ShardId::HOME);
+        assert_eq!(placement.owner(Cell::Home).shard, ShardId::HOME);
+        assert_eq!(placement.ranges_of(ShardId(1)), vec![cells(7 << 32, Some(half))], "a range ending inside a place is written as cells");
+        assert_eq!(placement.ranges_of(ShardId(2)), vec![cells(half, Some(8 << 32))]);
+        // The cut decides: before 20 the whole place is shard 1's.
+        assert_eq!(placement.owners_at(split, 19).unwrap().len(), 1);
+        assert_eq!(placement.sole_owner_at(split, 19).unwrap(), Some(Owner { shard: ShardId(1), epoch: Some(1) }));
+        assert_eq!(placement.sole_owner_at(split, 20).unwrap(), None);
+        assert_eq!(placement.owners_at(split, 20).unwrap(), placement.owners(split));
+        assert_eq!(placement.owner_at(cell(7, 0x9000_0000), 19).unwrap().shard, ShardId(1));
+        assert_eq!(placement.owner_at(cell(7, 0x9000_0000), 20).unwrap().shard, ShardId(2));
+        assert_eq!(placement.owner_shards_at(split, 20).unwrap(), BTreeSet::from([ShardId(1), ShardId(2)]));
+        assert_eq!(placement.owner_shards_at(Place::Home, 20).unwrap(), BTreeSet::from([ShardId::HOME]));
+        assert_eq!(placement.owners_between(split, 0, 100).unwrap(), BTreeSet::from([ShardId::HOME, ShardId(1), ShardId(2)]));
+    }
+
+    #[test]
+    fn the_owners_of_a_place_tile_its_cell_space_at_every_cut() {
+        let mut placement = ShardPlacement::default();
+        placement.place(&[cells(5 << 32 | 100, Some(5 << 32 | 900))], ShardId(1), 1, 10).unwrap();
+        placement.place(&[cells(5 << 32 | 500, Some(6 << 32 | 40))], ShardId(2), 1, 20).unwrap();
+        placement.place(&[cells(5 << 32 | 300, Some(5 << 32 | 600))], ShardId::HOME, 0, 30).unwrap();
+        for cut in [0, 10, 15, 20, 25, 30, 99] {
+            for place in [at(4), at(5), at(6), at(7), Place::At([0xff; 4])] {
+                let owners = placement.owners_at(place, cut).unwrap();
+                let whole = place.cells().unwrap();
+                let ranges: Vec<CellRange> = owners.iter().map(|(range, _)| *range).collect();
+                assert_eq!(CellRange::tiles(&ranges, &whole), Ok(()), "place {place:?} at {cut}: {owners:?}");
+                assert!(owners.windows(2).all(|pair| pair[0].1 != pair[1].1), "the runs are maximal");
+            }
+        }
+        let owners = placement.owners_at(at(5), 99).unwrap().into_iter().map(|(range, owner)| (range.start as u32, owner.shard.0)).collect::<Vec<_>>();
+        assert_eq!(owners, vec![(0, 0), (100, 1), (300, 0), (600, 2)], "home's runs count, and a later Place carves an earlier one");
+    }
+
+    #[test]
+    fn a_place_is_refused_that_cuts_one_place_into_more_than_the_slice_bound() {
+        let mut placement = ShardPlacement::default();
+        // Five cells in every ten of place 9 to shard 1: each Place adds a slice of shard 1 and a run of home's between.
+        let mut refused = None;
+        for index in 0..MAX_SLICES_PER_PLACE as u64 {
+            let start = 9u64 << 32 | index * 10;
+            let before = placement.clone();
+            if let Err(error) = placement.place(&[cells(start, Some(start + 5))], ShardId(1), 1, index + 1) {
+                assert_eq!(placement, before, "a refusal leaves the map as it was");
+                refused = Some(error);
+                break;
+            }
+        }
+        assert_eq!(refused.expect("the bound is reached").code.name, PLACEMENT_INVALID);
+        assert_eq!(placement.owners(at(9)).len(), 63, "n slices of shard 1 are 2n + 1 runs with home's, and 32 would be 65");
+        assert!(placement.owners(at(9)).len() <= MAX_SLICES_PER_PLACE);
+    }
+
+    #[test]
+    fn the_slice_bound_is_validated_on_replay_and_on_a_snapshot_whatever_the_configuration() {
+        // A record stream that names MAX + 1 slices of one place is refused by the fold that replays it.
+        let mut replay = ShardPlacement::default();
+        let mut version = 1;
+        let mut result = Ok(());
+        for index in 0..MAX_SLICES_PER_PLACE as u64 {
+            let start = 9u64 << 32 | index * 10;
+            let record = ShardRecord::Place {
+                places: vec![PlaceRange::Cells { start: start.to_be_bytes(), end: Some((start + 5).to_be_bytes()) }],
+                shard: ShardId(1), epoch: 1, seat: None,
+            };
+            match replay.fold_record(&record, version) {
+                Ok(next) => replay = next,
+                Err(error) => { result = Err(error); break; }
+            }
+            version += 1;
+        }
+        assert_eq!(result.unwrap_err().code.name, PLACEMENT_INVALID, "the bound is a law of the fold, not a node's setting");
+        // A snapshot that holds more slices than the bound is refused when it decodes.
+        let entries = (0..=MAX_SLICES_PER_PLACE as u64).map(|index| {
+            let start = 9u64 << 32 | index * 10;
+            proto::PlacedCellEntry { start: Some(start), end: Some(start + 5), shard: Some(1) }
+        }).collect();
+        let snapshot = proto::ShardPlacementSnapshot { version: Some(1), cells: entries, ..Default::default() };
+        assert_eq!(ShardPlacement::try_decode(&snapshot.encode_to_vec()).unwrap_err().code.name, "rtdb.shard/invalid-placement-snapshot");
+    }
+
+    #[test]
+    fn a_range_that_gives_a_slice_back_merges_the_place_and_the_cells_of_two_prefixes_compare_equal_as_one_range() {
+        let mut placement = ShardPlacement::default();
+        let half = 3u64 << 32 | 0x8000_0000;
+        placement.place(&[prefixes(3, Some(4))], ShardId(1), 1, 10).unwrap();
+        placement.place(&[cells(half, Some(4 << 32))], ShardId(2), 1, 20).unwrap();
+        assert!(placement.is_split(at(3)));
+        // Merge back: shard 2's slice returns to shard 1, and the two runs are one.
+        placement.place(&[cells(half, Some(4 << 32))], ShardId(1), 1, 30).unwrap();
+        assert!(!placement.is_split(at(3)), "adjacent cells of one owner are one slice");
+        assert_eq!(placement.sole_owner(at(3)).unwrap().shard, ShardId(1));
+        assert_eq!(placement.owners_at(at(3), 20).unwrap().len(), 2, "the cut still sees the split");
+        assert_eq!(
+            PlacedRange::coalesced(&[cells(3 << 32, Some(half)), cells(half, Some(4 << 32))]),
+            vec![prefixes(3, Some(4))], "two adjacent ranges are the one range, written as the prefixes it moves whole");
+        assert_eq!(PlacedRange::coalesced(&[prefixes(3, Some(4)), PlacedRange::Home]), PlacedRange::coalesced(&[cells(3 << 32, Some(4 << 32))]));
+        assert!(cells(3 << 32 | 5, Some(3 << 32 | 9)).overlaps(&prefixes(3, Some(4))));
+        assert!(!cells(3 << 32 | 5, Some(3 << 32 | 9)).overlaps(&prefixes(4, None)));
+    }
+
+    #[test]
+    fn at_one_shard_every_cell_is_home_s_in_one_run_and_the_map_encodes_no_byte() {
+        let placement = ShardPlacement::default();
+        for cut in [0, 7, u64::MAX] {
+            for place in [Place::Home, at(0), at(0x7fff_ffff), at(u32::MAX)] {
+                assert_eq!(placement.sole_owner_at(place, cut).unwrap(), Some(Owner { shard: ShardId::HOME, epoch: None }));
+                assert!(placement.owners_at(place, cut).unwrap().len() <= 1, "an unplaced place is one run of home's");
+            }
+            assert_eq!(placement.owner_at(cell(3, 9), cut).unwrap(), Owner { shard: ShardId::HOME, epoch: None });
+            assert_eq!(placement.cells_of_at(ShardId::HOME, cut).unwrap(), vec![CellRange::ALL], "home holds every cell");
+            assert!(placement.cells_of_at(ShardId(1), cut).unwrap().is_empty());
+        }
+        assert!(placement.is_absent(), "no placement byte is folded at N = 1");
+        assert_eq!(placement.range_owners(&prefixes(1, Some(2))), BTreeSet::from([ShardId::HOME]));
+        assert_eq!(placement.range_owners(&PlacedRange::Home), BTreeSet::from([ShardId::HOME]));
+        assert_eq!(placement.owner_shards(at(5)), BTreeSet::from([ShardId::HOME]));
+        let mut placed = ShardPlacement::default();
+        placed.place(&[cells(5 << 32 | 8, Some(6 << 32))], ShardId(2), 1, 4).unwrap();
+        assert_eq!(placed.range_owners(&prefixes(5, Some(6))), BTreeSet::from([ShardId::HOME, ShardId(2)]), "a range over a slice names its giver and home's rest");
+        assert_eq!(placed.cells_of_at(ShardId::HOME, 4).unwrap(), vec![CellRange { start: 0, end: Some(5 << 32 | 8) }, CellRange { start: 6 << 32, end: None }]);
+        assert_eq!(placed.cells_of_at(ShardId(2), 4).unwrap(), vec![CellRange { start: 5 << 32 | 8, end: Some(6 << 32) }]);
+        assert_eq!(placed.require_sole_owner(at(5)).unwrap_err().code, crate::errors::PLACE_SPLIT);
+        assert_eq!(placed.require_sole_owner_at(at(5), 4).unwrap_err().code, crate::errors::PLACE_SPLIT);
+        assert_eq!(placed.require_sole_owner_at(at(5), 3).unwrap().shard, ShardId::HOME, "before the Place the place is one run");
+        assert_eq!(placed.owns_place(ShardId(2), at(5)).unwrap_err().code, crate::errors::PLACE_SPLIT, "a shard that owns part of a split place owns no whole of it");
+        assert!(!placed.owns_place(ShardId(3), at(5)).unwrap(), "a shard that owns none of it owns none of it");
+        assert!(placed.owns_place(ShardId::HOME, Place::Home).unwrap());
+        assert!(placed.owns_place(ShardId::HOME, at(9)).unwrap());
+    }
+
+    #[test]
+    fn a_place_range_that_is_empty_in_cells_is_refused_and_a_cell_range_converts_from_the_record() {
+        let mut placement = ShardPlacement::default();
+        assert_eq!(placement.place(&[cells(9, Some(9))], ShardId(1), 1, 3).unwrap_err().code.name, PLACEMENT_INVALID);
+        assert_eq!(placement.place(&[cells(9, Some(2))], ShardId(1), 1, 3).unwrap_err().code.name, PLACEMENT_INVALID);
+        let record = PlaceRange::Cells { start: 9u64.to_be_bytes(), end: None };
+        assert_eq!(PlacedRange::from(&record), cells(9, None));
+        assert_eq!(PlacedRange::from(&record).bounds(), Some((9, 1 << 64)));
+        assert_eq!(PlacedRange::from(&PlaceRange::Prefixes { start: [0, 0, 0, 2], end: None }).bounds(), Some((2 << 32, 1 << 64)));
     }
 }

@@ -670,7 +670,8 @@ impl Sharded {
         };
         let located = self.writers.get(&ShardId::HOME)
             .ok_or_else(|| invalid("Home's writer runs while shards do"))?.typed_place(&table, &place);
-        let owner = self.home.placement().owner(located).shard;
+        // R57-L2: a router is per (table, place, owner); until it is, the one owner of the place orders it, and a split place is refused.
+        let owner = self.home.placement().require_sole_owner(located)?.shard;
         let writer = self.writers.get_mut(&owner).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
             "No writer of the shard that owns the router's place runs here").with_context("shard", owner.0.into()))?;
         writer.commit_router(planned, request).await

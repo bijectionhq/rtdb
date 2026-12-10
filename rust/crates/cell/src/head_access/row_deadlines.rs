@@ -81,8 +81,9 @@ fn shard_databases(placement: &ShardPlacement) -> Vec<(ShardId, Db)> {
         .collect()
 }
 
-/// The shard that owns `row`'s place at `placement`'s head, and the database that holds that shard's slots: home's own for
-/// home and for a shard whose stream lies in home's log (SHARD-v2 R4).
+/// The shard that owns `row`'s cell at `placement`'s head, and the database that holds that shard's slots: home's own for
+/// home and for a shard whose stream lies in home's log (SHARD-v2 R4, R57 §1). A row's deadline slot lies at its base
+/// row's cell, never at the hash of its own key.
 fn owner_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row: &RowAddress) -> (ShardId, Db) {
     deadline_owner_at_head(head, home, &row.table, &row.row_key)
 }
@@ -90,15 +91,20 @@ fn owner_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row: &
 pub(crate) fn deadline_owner_at_head(
     head: &rtdb_database::read_capture::CapturedHead, home: Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8],
 ) -> (ShardId, Db) {
-    // A typed row's place is located by its table's placement in the head: `Home` for a table no placement declares.
-    let place = rtdb_value::place::split_key(row_key).map_or(rtdb_value::id::Place::Home, |(name, _)| {
-        head.row_iids(table).place(&rtdb_value::id::EntityId::Binary(name.to_vec()))
-    });
-    owner_at_place(head.shard_placement(), home, place)
+    // A typed row's cell is located by its table's placement in the head: `Home` for a table no placement declares.
+    let cell = match rtdb_value::place::split_key(row_key) {
+        Some((name, _)) => {
+            let locality = rtdb_value::id::EntityId::Binary(name.to_vec());
+            head.row_iids(table).cell(&rtdb_value::id::EntityId::Binary(row_key.to_vec()), Some(&locality))
+                .unwrap_or(rtdb_value::cell::Cell::Home)
+        }
+        None => rtdb_value::cell::Cell::Home,
+    };
+    owner_at_cell(head.shard_placement(), home, cell)
 }
 
-fn owner_at_place(placement: &ShardPlacement, home: Uuid, place: rtdb_value::id::Place) -> (ShardId, Db) {
-    let shard = placement.owner(place).shard;
+fn owner_at_cell(placement: &ShardPlacement, home: Uuid, cell: rtdb_value::cell::Cell) -> (ShardId, Db) {
+    let shard = placement.owner(cell).shard;
     (shard, Db(placement.stream_of(shard).map_or(home, |own| own.database())))
 }
 
@@ -666,9 +672,9 @@ mod tests {
     fn a_row_s_slots_are_read_at_the_database_of_the_shard_that_owns_its_place_now() {
         let placement = placement();
         assert_eq!(shard_databases(&placement), vec![(ShardId(1), Db(OWN))], "every shard that owns a place, but home, is read");
-        assert_eq!(owner_at_place(&placement, HOME, Place::At([0x50, 0, 0, 0])), (ShardId(1), Db(OWN)));
-        assert_eq!(owner_at_place(&placement, HOME, Place::At([0x90, 0, 0, 0])), (ShardId::HOME, Db(HOME)), "a place no shard owns is home's");
-        assert_eq!(owner_at_place(&placement, HOME, Place::Home), (ShardId::HOME, Db(HOME)));
+        assert_eq!(owner_at_cell(&placement, HOME, rtdb_value::cell::Cell::in_place(Place::At([0x50, 0, 0, 0]), 0)), (ShardId(1), Db(OWN)));
+        assert_eq!(owner_at_cell(&placement, HOME, rtdb_value::cell::Cell::in_place(Place::At([0x90, 0, 0, 0]), 0)), (ShardId::HOME, Db(HOME)), "a place no shard owns is home's");
+        assert_eq!(owner_at_cell(&placement, HOME, rtdb_value::cell::Cell::in_place(Place::Home, 0)), (ShardId::HOME, Db(HOME)));
 
         // A merge gives the places back: the shard owns none, and its database is read no more (its giver's stale copy is
         // never read as the owner's).
@@ -678,7 +684,7 @@ mod tests {
                 shard: ShardId::HOME, epoch: 0, seat: None,
             }, 4).unwrap();
         assert!(shard_databases(&merged).is_empty());
-        assert_eq!(owner_at_place(&merged, HOME, Place::At([0x50, 0, 0, 0])), (ShardId::HOME, Db(HOME)));
+        assert_eq!(owner_at_cell(&merged, HOME, rtdb_value::cell::Cell::in_place(Place::At([0x50, 0, 0, 0]), 0)), (ShardId::HOME, Db(HOME)));
     }
 
     #[test]

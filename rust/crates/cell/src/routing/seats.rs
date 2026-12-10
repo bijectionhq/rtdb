@@ -5,7 +5,7 @@ use std::future::Future;
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_store::register::{Db, NodeId, Pool};
-use rtdb_value::{coord::DatabaseId, error::Result, id::Place};
+use rtdb_value::{cell::Cell, coord::DatabaseId, error::Result};
 
 use crate::{head_access::SeatView, membership::MemberStatus, rank::Candidate};
 
@@ -19,9 +19,11 @@ pub struct ForwardedSeat {
 }
 
 impl ForwardedSeat {
-    /// The receiving seat applies this check to authoritative placement before admitting the request.
-    pub fn check_placement(self, node: &NodeId, place: Place, placement: &ShardPlacement) -> SeatReply<()> {
-        let owner = placement.owner(place);
+    /// The receiving seat applies this check to authoritative placement before admitting the request: the shard owns the
+    /// request's `cell` at the seat epoch and is seated here. A node that holds only some cells of a place answers `Moved`
+    /// for the others (SHARD-v2 R57 §2).
+    pub fn check_placement(self, node: &NodeId, cell: Cell, placement: &ShardPlacement) -> SeatReply<()> {
+        let owner = placement.owner(cell);
         if owner.shard == self.shard && owner.epoch == Some(self.seat_epoch) && placement.is_seated(self.shard, node.as_str()) {
             SeatReply::Answered(())
         } else {
@@ -64,10 +66,11 @@ impl CellRouter {
             .map(Candidate::of))
     }
 
-    /// Sends an anchored request for a database already resolved into a pool at client admission.
+    /// Sends an anchored request for a database already resolved into a pool at client admission, routed by the `cell` of its
+    /// anchor ([`rtdb_value::id::Place::anchor_cell`]).
     /// Only a definite `Moved` permits resending, once, to the owner in the returned placement.
     pub async fn forward_by_hint<T, F, Sent>(
-        &self, seats: &SeatView, pool: &str, database: DatabaseId, place: Place, mut forward: F,
+        &self, seats: &SeatView, pool: &str, database: DatabaseId, cell: Cell, mut forward: F,
     ) -> Result<SeatReply<T>>
     where
         F: FnMut(SeatRoute) -> Sent,
@@ -75,7 +78,7 @@ impl CellRouter {
     {
         let pool = Pool::new(pool);
         let database = Db(database.uuid());
-        let destination = if let Some(hint) = seats.hint_for(&pool, database, place)
+        let destination = if let Some(hint) = seats.hint_for(&pool, database, cell)
             && let Some(member) = self.seat_member(&pool, &hint.node).await?
         {
             SeatDestination::Remote { member: Box::new(member), seat: ForwardedSeat { shard: hint.shard, seat_epoch: hint.seat_epoch } }
@@ -84,7 +87,7 @@ impl CellRouter {
         };
         let first = forward(SeatRoute { pool: pool.clone(), database, destination }).await?;
         let SeatReply::Moved { placement } = first else { return Ok(first); };
-        let owner = placement.owner(place);
+        let owner = placement.owner(cell);
         let destination = if let (Some(node), Some(seat_epoch)) = (placement.seat_of(owner.shard), owner.epoch) {
             let Some(member) = self.seat_member(&pool, &NodeId::new(node)).await? else {
                 return Ok(SeatReply::Moved { placement });
@@ -138,7 +141,7 @@ mod tests {
     #[tokio::test]
     async fn a_wrong_hint_redirects_once_using_the_returned_placement() {
         let (router, seats, pool, database) = routed().await;
-        let place = Place::At(15u32.to_be_bytes());
+        let place = rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At(15u32.to_be_bytes()), 0);
         let placement = ShardPlacement::default().fold_record(&ShardRecord::Place {
             places: vec![PlaceRange::Prefixes { start: 10u32.to_be_bytes(), end: Some(20u32.to_be_bytes()) }],
             shard: ShardId(1), epoch: 2, seat: Some("current".to_owned()),
@@ -155,10 +158,33 @@ mod tests {
         assert_eq!(attempts, [(NodeId::new("previous"), 1), (NodeId::new("current"), 2)]);
     }
 
+    #[test]
+    fn a_node_holding_only_some_cells_of_a_place_answers_moved_for_the_others() {
+        use rtdb_value::{cell::Cell, id::Place};
+        let place = Place::At(15u32.to_be_bytes());
+        let half = 15u64 << 32 | 0x8000_0000;
+        let placed = |shard: u32, node: &str, start: u64, end: u64| ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }],
+            shard: ShardId(shard), epoch: 1, seat: Some(node.to_owned()),
+        };
+        let placement = ShardPlacement::default()
+            .fold_record(&placed(1, "node-a", 15 << 32, half), 1).unwrap()
+            .fold_record(&placed(2, "node-b", half, 16 << 32), 2).unwrap();
+        assert!(placement.is_split(place));
+        let seat = ForwardedSeat { shard: ShardId(1), seat_epoch: 1 };
+        let node = NodeId::new("node-a");
+        assert!(matches!(seat.check_placement(&node, Cell::in_place(place, 0x7fff_ffff), &placement), SeatReply::Answered(())), "the lower half is this seat's");
+        let SeatReply::Moved { placement: carried } = seat.check_placement(&node, Cell::in_place(place, 0x8000_0000), &placement) else {
+            panic!("a cell of the same place that another shard holds answers Moved");
+        };
+        assert_eq!(carried.owner(Cell::in_place(place, u32::MAX)).shard, ShardId(2), "the redirect names the owner of the other half");
+        assert!(matches!(seat.check_placement(&NodeId::new("node-b"), Cell::in_place(place, 0), &placement), SeatReply::Moved { .. }), "and a seat elsewhere is never admitted");
+    }
+
     #[tokio::test]
     async fn a_second_moved_is_returned_and_a_transport_error_is_never_retried() {
         let (router, seats, pool, database) = routed().await;
-        let place = Place::At(15u32.to_be_bytes());
+        let place = rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At(15u32.to_be_bytes()), 0);
         let mut calls = 0;
         let result = router.forward_by_hint(&seats, pool.as_str(), database.0.into(), place, |route| {
             calls += 1;

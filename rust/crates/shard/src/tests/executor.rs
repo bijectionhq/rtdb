@@ -65,7 +65,7 @@ pub(super) fn plain(_: &Database, base: Arc<dyn ShardPort>, _: ShardId) -> Arc<d
 pub(super) fn id_on(writer: &ShardWriter, shard: ShardId) -> i64 {
     let head = writer.head();
     let class = PlacementClass::PlaceBy { column: "_id".into() };
-    (0..).find(|id| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(*id))).shard == shard)
+    (0..).find(|id| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(*id)).anchor_cell()).shard == shard)
         .unwrap()
 }
 
@@ -404,11 +404,9 @@ async fn cross_shard_batches_feed_census_moments_from_shared_keeper_commit_time(
 
     keeper_clock.store(80_000, Ordering::SeqCst);
     let ids2 = [
-        (ids1[0] + 1..).find(|id| writers[0].head().meta.shard_placement().owner(
-            writers[0].head().snapshot().lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)),
+        (ids1[0] + 1..).find(|id| writers[0].head().meta.shard_placement().owner(writers[0].head().snapshot().lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)).anchor_cell(),
         ).shard == ShardId::HOME).unwrap(),
-        (ids1[1] + 1..).find(|id| writers[0].head().meta.shard_placement().owner(
-            writers[0].head().snapshot().lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)),
+        (ids1[1] + 1..).find(|id| writers[0].head().meta.shard_placement().owner(writers[0].head().snapshot().lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(*id)).anchor_cell(),
         ).shard == ShardId(1)).unwrap(),
     ];
     writers[0].transact(&[put(b"x2", Place::Home, &ids2)]).await.remove(0).unwrap();
@@ -447,10 +445,10 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
     let class = PlacementClass::PlaceBy { column: "_id".into() };
     let moved_range = PlacedRange::from(&quarter(0x40));
     let place_of = |writer: &ShardWriter, id: i64| writer.head().snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id));
-    let id_stay = (0..).find(|&id| !moved_range.holds(place_of(&home, id))).unwrap();
-    let id_move = (0..).find(|&id| moved_range.holds(place_of(&home, id))).unwrap();
-    let id_move2 = ((id_move + 1)..).find(|&id| moved_range.holds(place_of(&home, id))).unwrap();
-    let id_on_s2 = ((id_move2 + 1)..).find(|&id| moved_range.holds(place_of(&home, id))).unwrap();
+    let id_stay = (0..).find(|&id| !moved_range.holds(place_of(&home, id).anchor_cell())).unwrap();
+    let id_move = (0..).find(|&id| moved_range.holds(place_of(&home, id).anchor_cell())).unwrap();
+    let id_move2 = ((id_move + 1)..).find(|&id| moved_range.holds(place_of(&home, id).anchor_cell())).unwrap();
+    let id_on_s2 = ((id_move2 + 1)..).find(|&id| moved_range.holds(place_of(&home, id).anchor_cell())).unwrap();
 
     // Write 2 rows at t = 10_000 and 1 row at t = 20_000 on Home before splitting.
     home.transact(&[put(b"p1", Place::Home, &[id_stay, id_move])]).await.remove(0).unwrap();
@@ -903,7 +901,7 @@ fn fold_erase(writer: &mut ShardWriter, units: &[&[u8]], at: Version) {
 fn id_on_shard(writer: &ShardWriter, id: i64) -> ShardId {
     let head = writer.head();
     let class = PlacementClass::PlaceBy { column: "_id".into() };
-    head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id))).shard
+    head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id)).anchor_cell()).shard
 }
 
 /// R5 on a shard other than home (SHARD-v2 A13): once the erase by unit is stamped on the shard, a write at a later version
@@ -1186,7 +1184,7 @@ mod restricted {
     fn nth_on(writer: &ShardWriter, shard: ShardId, n: usize) -> i64 {
         let head = writer.head();
         let class = PlacementClass::PlaceBy { column: "_id".into() };
-        (0..).filter(|id| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(*id))).shard == shard)
+        (0..).filter(|id| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(*id)).anchor_cell()).shard == shard)
             .nth(n).unwrap()
     }
 

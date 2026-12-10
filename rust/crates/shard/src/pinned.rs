@@ -214,12 +214,13 @@ impl ShardReads {
         Ok(Some(Line { heads, _pins: pins, lease }))
     }
 
-    /// The pinned cut over the shards that own `places` at `at` ([`ShardReads::owner_at`]): the shards a read of those
-    /// places touches. No places is home's, as a read with no places still reads its catalog there.
+    /// The pinned cut over the shards that own cells of `places` at `at` ([`ShardReads::owners_at`]): the shards a read of
+    /// those places touches, every owner of a place several shards own (SHARD-v2 R57 §3). No places is home's, as a read with
+    /// no places still reads its catalog there. The pinned owners' answers tile each place's cell space ([`crate::tiling`]).
     pub async fn pin_cut_for(&self, places: &BTreeSet<Place>, at: Version) -> Result<PinnedCut> {
         let mut shards = BTreeSet::new();
         for place in places {
-            shards.insert(self.owner_at(*place, at)?.shard);
+            shards.extend(self.placement.owner_shards_at(*place, at.0)?);
         }
         if shards.is_empty() {
             shards.insert(ShardId::HOME);

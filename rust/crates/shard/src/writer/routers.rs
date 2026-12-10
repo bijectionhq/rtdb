@@ -83,7 +83,7 @@ impl ShardWriter {
     }
 
     /// Refuses [`SHARD_STALE`](rtdb_writer::errors::SHARD_STALE) a change this shard may not order: every change but a
-    /// retirement is the owner's, the shard `owner_at` names for the place at this shard's placement map, at this
+    /// retirement is the owner's, the shard `sole_owner` names for the place at this shard's placement map, at this
     /// shard's epoch. A retirement ends a copy of a tainted generation this shard holds, and touches nothing it serves.
     fn require_router_authority(&self, kernel: &Request) -> Result<()> {
         let (table, place, owners_only) = kernel_place(kernel)?;
@@ -99,8 +99,10 @@ impl ShardWriter {
     /// Whether this shard, at its epoch, owns the router place `place` of `table` at its placement map now: the one test the
     /// router port's authority and the calibration scheduler share, so a giver never orders or schedules what the receiver now owns.
     pub(crate) fn owns_router_place(&self, table: &rtdb_value::id::TableRef, place: &[u8]) -> bool {
-        let owner = self.head().meta.shard_placement().owner(self.typed_place(table, place));
-        owner.shard == self.shard && owner.epoch.is_none_or(|epoch| epoch == self.epoch)
+        // R57-L2: a router is per (table, place, owner), so a place several shards own has no one owner to order it: it is no
+        // shard's, and the change is refused stale until routers are written per owner.
+        self.head().meta.shard_placement().sole_owner(self.typed_place(table, place))
+            .is_some_and(|owner| owner.shard == self.shard && owner.epoch.is_none_or(|epoch| epoch == self.epoch))
     }
 
     /// Orders `request`, a change of a router generation of a place this shard owns, planned against `planned`
@@ -149,8 +151,9 @@ impl ShardWriter {
         let (placement, locator, shard, epoch) =
             (self.head().meta.shard_placement().clone(), rtdb_tx::typed::placer::Locator::new(&head, self.typed_places), self.shard, self.epoch);
         let owns = move |table: &rtdb_value::id::TableRef, place: &[u8]| {
-            let owner = placement.owner(locator.place(table, place));
-            owner.shard == shard && owner.epoch.is_none_or(|held| held == epoch)
+            // R57-L2: as `owns_router_place`, the sole owner of the place.
+            placement.sole_owner(locator.place(table, place))
+                .is_some_and(|owner| owner.shard == shard && owner.epoch.is_none_or(|held| held == epoch))
         };
         let buffers = Arc::clone(&self.buffers);
         let action = plan_router_maintenance_for(&head, &buffers, &memory, &owns, cancelled).await?;

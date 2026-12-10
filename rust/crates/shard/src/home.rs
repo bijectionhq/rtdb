@@ -543,14 +543,14 @@ fn probe(record: &Record, sections: &rtdb_history::Entry) -> rtdb_log::segment_l
 pub(super) fn reach_of(placement: &ShardPlacement, record: &Record, sections: &rtdb_history::Entry) -> Option<Reach> {
     match record {
         Record::Shard(ShardRecord::Place { places, shard, epoch, .. }) => {
-            let held: Vec<PlaceRange> = placement.ranges_of(*shard).iter().map(place_range).collect();
-            if placement.epoch(*shard).is_some_and(|current| current.checked_add(1) == Some(*epoch)) && held == *places {
+            // A failover names the cells the shard holds, compared as joined ranges (SHARD-v2 R57 §2).
+            let named: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
+            if placement.epoch(*shard).is_some_and(|current| current.checked_add(1) == Some(*epoch))
+                && PlacedRange::coalesced(&placement.ranges_of(*shard)) == PlacedRange::coalesced(&named)
+            {
                 return None;
             }
-            let givers = places.iter().map(|range| match range {
-                PlaceRange::Home => ShardId::HOME,
-                PlaceRange::Prefixes { start, .. } => placement.owner(Place::At(*start)).shard,
-            });
+            let givers = named.iter().flat_map(|range| placement.range_owners(range));
             Some(Reach::Shards(std::iter::once(*shard).chain(givers).filter(|shard| *shard != ShardId::HOME).collect()))
         }
         Record::Shard(ShardRecord::Stream { shard, .. } | ShardRecord::Prepare { shard, .. }) => Some(Reach::Shards(BTreeSet::from([*shard]))),
@@ -737,8 +737,9 @@ impl Home {
     /// The placement map as of home's committed global records.
     pub fn placement(&self) -> ShardPlacement { self.lock().meta.shard_placement().clone() }
 
-    /// The shard that owns `place` and its epoch: the edge routes by it (SHARD-v1 §3 step 1).
-    pub fn route(&self, place: Place) -> PlaceOwner { self.lock().meta.shard_placement().owner(place) }
+    /// The shard that owns the anchor `place`'s first cell, and its epoch: the edge routes by it (SHARD-v1 §3 step 1,
+    /// SHARD-v2 R57 §3). The anchor names the coordinator only; a request's rows lie at cells of their own.
+    pub fn route(&self, place: Place) -> PlaceOwner { self.lock().meta.shard_placement().owner(place.anchor_cell()) }
 
     /// The last version appended for `shard`'s stream.
     pub fn stream_head(&self, shard: ShardId) -> Option<Version> { self.lock().streams.get(&shard).copied() }
@@ -823,10 +824,8 @@ impl Home {
         if after_slot && let Record::Shard(ShardRecord::Place { places, shard, .. }) = &record {
             // A `Place` involves the shard it gives to, home, and each current owner of a range it moves.
             let placement = state.meta.shard_placement();
-            let involved = std::iter::once(*shard).chain([ShardId::HOME]).chain(places.iter().map(|range| match range {
-                PlaceRange::Home => ShardId::HOME,
-                PlaceRange::Prefixes { start, .. } => placement.owner(rtdb_value::id::Place::At(*start)).shard,
-            }));
+            let involved = std::iter::once(*shard).chain([ShardId::HOME])
+                .chain(places.iter().flat_map(|range| placement.range_owners(&PlacedRange::from(range))));
             if involved.into_iter().any(|shard| state.xacts.holds(shard)) {
                 return Err(home_slot_held());
             }
@@ -1768,6 +1767,7 @@ fn place_range(range: &PlacedRange) -> PlaceRange {
     match *range {
         PlacedRange::Home => PlaceRange::Home,
         PlacedRange::Prefixes { start, end } => PlaceRange::Prefixes { start: start.to_be_bytes(), end: end.map(u32::to_be_bytes) },
+        PlacedRange::Cells { start, end } => PlaceRange::Cells { start: start.to_be_bytes(), end: end.map(u64::to_be_bytes) },
     }
 }
 

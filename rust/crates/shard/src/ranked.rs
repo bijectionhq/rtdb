@@ -156,7 +156,7 @@ impl RankedCut {
 
 impl ShardReads {
     /// Opens the ranked read of `places`, typed place names `locate` places under the table of `key`, at `at` (SHARD-v2 ix-routers, I4): each name
-    /// routes to the shard `owner_at(place, at)` names, the owners' retention is pinned at `at` and each is waited
+    /// routes to the shard `sole_owner_at(place, at)` names, the owners' retention is pinned at `at` and each is waited
     /// complete through it ([`ShardReads::pin_cut`]), and each reads its sections of `key` within `range` once, under the
     /// pin. A read of no place is home's, as [`ShardReads::pin_cut_for`] answers it.
     pub async fn ranked_cut(
@@ -166,7 +166,9 @@ impl ShardReads {
     ) -> Result<RankedCut> {
         let mut routed: BTreeMap<ShardId, BTreeSet<Vec<u8>>> = BTreeMap::new();
         for name in places {
-            routed.entry(self.owner_at(locate(&key.table, name), at)?.shard).or_default().insert(name.clone());
+            // R57-L2: a ranked read of a place several shards own reads each owner's sections and routes through each owner's
+            // router; until it does, the place's one owner is asked, and a split place is refused `PLACE_SPLIT`.
+            routed.entry(self.placement.require_sole_owner_at(locate(&key.table, name), at.0)?.shard).or_default().insert(name.clone());
         }
         if routed.is_empty() {
             routed.insert(ShardId::HOME, BTreeSet::new());

@@ -455,22 +455,23 @@ pub struct DeadlineOwner {
 
 impl ShardReads {
     /// The owner of the row stored at `row_key` of `table`, resolved from this placement map at its head
-    /// (`owner_at(place, head)`): the shard a due armed under `home` reaches when it fires, whichever shard armed it. A
+    /// (`owner_at(cell, head)`): the shard a due armed under `home` reaches when it fires, whichever shard armed it. A
     /// shard whose stream lives in home's log holds its slots in `home`; one with its own database holds them there. The
-    /// row's place is located by its table's placement in home's published head; with no home head published here nothing
-    /// is placed that this runtime could resolve, and the row lies at `Home`.
+    /// row's cell is located by its table's placement in home's published head, and its slot lies at that cell (SHARD-v2
+    /// R57 §1); with no home head published here nothing is placed that this runtime could resolve, and the row lies at
+    /// `Home`.
     pub fn deadline_owner(&self, home: uuid::Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<DeadlineOwner> {
-        let place = match self.readers.get(&ShardId::HOME).and_then(|reader| reader.head()) {
-            Some(head) => super::writer::row_place(&head, table, row_key),
-            None => rtdb_value::id::Place::Home,
+        let cell = match self.readers.get(&ShardId::HOME).and_then(|reader| reader.head()) {
+            Some(head) => super::writer::row_cell(&head, table, row_key),
+            None => rtdb_value::cell::Cell::Home,
         };
-        self.deadline_owner_of(home, place)
+        self.deadline_owner_of(home, cell)
     }
 
-    /// [`Self::deadline_owner`] for a row at `place`: the shard `owner_at(place, head)` names, where the head is the
+    /// [`Self::deadline_owner`] for a row at `cell`: the shard `owner_at(cell, head)` names, where the head is the
     /// placement map's newest `Place`.
-    pub fn deadline_owner_of(&self, home: uuid::Uuid, place: rtdb_value::id::Place) -> Result<DeadlineOwner> {
-        let owner = self.owner_at(place, Version(self.placement.version()))?;
+    pub fn deadline_owner_of(&self, home: uuid::Uuid, cell: rtdb_value::cell::Cell) -> Result<DeadlineOwner> {
+        let owner = self.owner_at(cell, Version(self.placement.version()))?;
         let database = self.placement.stream_of(owner.shard).map_or(home, |own| own.database());
         Ok(DeadlineOwner { shard: owner.shard, database })
     }
@@ -485,13 +486,27 @@ impl ShardReads {
             .collect()
     }
 
-    /// The shard that owns `place` at the cut `cut`, and its epoch then (SHARD-v2 ix-interface 1): home at every cut of a
-    /// database of one shard. The query layer routes a place's index sections by it, so a place a `Place` moved at `v` has
-    /// its old owner below `v` and its new one from `v`, and a failover (a `Place` at epoch + 1) changes the epoch at its
-    /// version. Answered from the placement map's `Place` records, or from the root checkpoint's map where home's log is
-    /// trimmed; a cut below that is refused `rtdb.shard/placement-trimmed`.
-    pub fn owner_at(&self, place: rtdb_value::id::Place, cut: Version) -> Result<rtdb_fold_persisted::history::PlaceOwner> {
-        self.placement.owner_at(place, cut.0)
+    /// The shard that owns `cell` at the cut `cut`, and its epoch then (SHARD-v2 ix-interface 1, R57 §2): home at every
+    /// cut of a database of one shard. The one owner of a row. The query layer routes a row by it, so a cell a `Place` moved
+    /// at `v` has its old owner below `v` and its new one from `v`, and a failover (a `Place` at epoch + 1) changes the epoch
+    /// at its version. Answered from the placement map's `Place` records, or from the root checkpoint's map where home's log
+    /// is trimmed; a cut below that is refused `rtdb.shard/placement-trimmed`.
+    pub fn owner_at(&self, cell: rtdb_value::cell::Cell, cut: Version) -> Result<rtdb_fold_persisted::history::PlaceOwner> {
+        self.placement.owner_at(cell, cut.0)
+    }
+
+    /// The owners of every cell of `place` at the cut `cut`, with the cells each holds, in cell order: a place-scoped read
+    /// asks each of them and sums or conjoins the answers, which tile the place's cell space ([`crate::tiling`]).
+    pub fn owners_at(
+        &self, place: rtdb_value::id::Place, cut: Version,
+    ) -> Result<Vec<(rtdb_value::cell::CellRange, rtdb_fold_persisted::history::PlaceOwner)>> {
+        self.placement.owners_at(place, cut.0)
+    }
+
+    /// The one owner of the whole of `place` at the cut `cut`, `None` where several shards own cells of it: the fast path of
+    /// a place that was never split.
+    pub fn sole_owner_at(&self, place: rtdb_value::id::Place, cut: Version) -> Result<Option<rtdb_fold_persisted::history::PlaceOwner>> {
+        self.placement.sole_owner_at(place, cut.0)
     }
 
     /// The version `shard` was born at: it contributes to the change feed only above it.

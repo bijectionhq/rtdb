@@ -237,7 +237,7 @@ mod tests {
         // Shard 1 owns prefixes `[0x40, 0x80)`, home the rest.
         let placement = rtdb_database::read_capture::single_shard_placement(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1));
         let rows = by_customer();
-        let owner = |name: &str| placement.owner(rows.place(&customer(name))).shard;
+        let owner = |name: &str| placement.owner(rows.place(&customer(name)).anchor_cell()).shard;
         let names: Vec<String> = (0..).map(|index| format!("customer-{index}")).take(4096).collect();
         let on_one: Vec<&String> = names.iter().filter(|name| owner(name) == ShardId(1)).take(2).collect();
         let at_home = names.iter().find(|name| owner(name) == ShardId::HOME).unwrap();

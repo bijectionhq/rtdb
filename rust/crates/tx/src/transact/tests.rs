@@ -422,12 +422,12 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
         let whole = tx(vec![effect.clone()]);
         assert!(!whole.receipt_elsewhere(), "a record as a log holds it carries no mark: {effect:?}");
         // Owning everything, and owning the anchor but nothing else the effect names: the receipt stays here.
-        assert!(!whole.retaining_places(&head, |_| true)?.receipt_elsewhere(), "owns all: {effect:?}");
-        assert!(!whole.retaining_places(&head, |place| place == Place::Home)?.receipt_elsewhere(), "owns the anchor: {effect:?}");
+        assert!(!whole.retaining_places(&head, &crate::transact::ByPlace::new(|_| true))?.receipt_elsewhere(), "owns all: {effect:?}");
+        assert!(!whole.retaining_places(&head, &crate::transact::ByPlace::new(|place| place == Place::Home))?.receipt_elsewhere(), "owns the anchor: {effect:?}");
         // Owning nothing, the anchor included, moves the receipt with it; an earlier mark is never cleared.
-        assert!(whole.retaining_places(&head, |_| false)?.receipt_elsewhere(), "owns none: {effect:?}");
+        assert!(whole.retaining_places(&head, &crate::transact::ByPlace::new(|_| false))?.receipt_elsewhere(), "owns none: {effect:?}");
         let marked = whole.clone().with_receipt_elsewhere(true);
-        assert!(marked.retaining_places(&head, |_| true)?.receipt_elsewhere(), "an earlier mark survives: {effect:?}");
+        assert!(marked.retaining_places(&head, &crate::transact::ByPlace::new(|_| true))?.receipt_elsewhere(), "an earlier mark survives: {effect:?}");
     }
     // The flag is not encoded: a decoded record holds it clear.
     let marked = tx(Vec::new()).with_receipt_elsewhere(true);
@@ -463,7 +463,7 @@ fn retaining_places_keeps_a_version_erase_of_a_placed_table_where_its_iid_lies()
     let placed = Effect::Place { table: table.clone(), placement: rtdb_value::id::PlacementClass::PlaceBy { column: "place".into() } };
     let both = tx(vec![placed, erase]);
     let kept_at = |owned: Place| -> Result<usize> {
-        Ok(both.retaining_places(&head, |place| place == owned)?.effects().len())
+        Ok(both.retaining_places(&head, &crate::transact::ByPlace::new(|place| place == owned))?.effects().len())
     };
     assert_eq!(kept_at(at)?, 2, "the owner of the iid's place keeps the erase and the declaration");
     assert_eq!(kept_at(Place::Home)?, 1, "another shard keeps the declaration only");
@@ -504,7 +504,7 @@ fn a_router_row_is_retained_where_its_generation_s_place_lies() -> Result<()> {
     let elsewhere = Place::At([1; 4]);
     let places: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([1; 4]) } else { Place::Home };
     let held = |owned: Place| -> Result<Vec<Effect>> {
-        Ok(tx.retaining_places_and_routers(&head, |place| place == owned, places)?.effects().to_vec())
+        Ok(tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == owned), places)?.effects().to_vec())
     };
     let kept = |effects: &[Effect], effect: &Effect| effects.iter().any(|held| held == effect);
     let there = held(elsewhere)?;
@@ -541,7 +541,7 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
     let two = Place::At([2; 4]);
     let places: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
     let held = |owned: Place| -> Result<Vec<Effect>> {
-        Ok(tx.retaining_places_and_routers(&head, |place| place == owned, places)?.effects().to_vec())
+        Ok(tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == owned), places)?.effects().to_vec())
     };
     let (shard_two, home) = (held(two)?, held(Place::Home)?);
     assert!(shard_two.contains(&alpha) && !shard_two.contains(&beta), "shard 2 holds the copy at its place only");
@@ -549,9 +549,9 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
     // After a split moves alpha's place from shard 2 to shard 3, the copy follows it.
     let three = Place::At([3; 4]);
     let moved: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([3; 4]) } else { Place::Home };
-    let receiver = tx.retaining_places_and_routers(&head, |place| place == three, moved)?;
+    let receiver = tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == three), moved)?;
     assert!(receiver.effects().contains(&alpha));
-    let giver = tx.retaining_places_and_routers(&head, |place| place == two, moved)?;
+    let giver = tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == two), moved)?;
     assert!(!giver.effects().contains(&alpha));
     Ok(())
 }
@@ -581,7 +581,7 @@ fn a_kept_total_carry_is_retained_where_its_place_lies() -> Result<()> {
     };
     let (two, three) = (Place::At([2; 4]), Place::At([3; 4]));
     let held = |owned: Place, places: crate::typed::placer::TypedPlaces| -> Result<Vec<Effect>> {
-        Ok(tx.retaining_places_and_routers(&head, |place| place == owned, places)?.effects().to_vec())
+        Ok(tx.retaining_places_and_routers(&head, &crate::transact::ByPlace::new(|place| place == owned), places)?.effects().to_vec())
     };
     let before: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
     let (shard_two, home) = (held(two, before)?, held(Place::Home, before)?);

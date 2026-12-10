@@ -77,7 +77,7 @@ pub(super) struct Place {
 
 #[derive(Message)]
 struct WirePlaceRange {
-    #[prost(oneof = "PlaceSpan", tags = "1, 2")]
+    #[prost(oneof = "PlaceSpan", tags = "1, 2, 3")]
     span: Option<PlaceSpan>,
 }
 
@@ -87,6 +87,9 @@ enum PlaceSpan {
     Home(HomePlace),
     #[prost(message, tag = "2")]
     Prefixes(PrefixRange),
+    /// SHARD-v2 R57: a range of eight-byte cells, additive. A node that predates it refuses the record, whose span it cannot read.
+    #[prost(message, tag = "3")]
+    Cells(CellRange),
 }
 
 #[derive(Message)]
@@ -94,6 +97,14 @@ struct HomePlace {}
 
 #[derive(Message)]
 struct PrefixRange {
+    #[prost(bytes = "vec", tag = "1")]
+    start: Vec<u8>,
+    #[prost(bytes = "vec", optional, tag = "2")]
+    end: Option<Vec<u8>>,
+}
+
+#[derive(Message)]
+struct CellRange {
     #[prost(bytes = "vec", tag = "1")]
     start: Vec<u8>,
     #[prost(bytes = "vec", optional, tag = "2")]
@@ -189,6 +200,9 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
                 PlaceRange::Prefixes { start, end } => PlaceSpan::Prefixes(PrefixRange {
                     start: start.to_vec(), end: end.map(|end| end.to_vec()),
                 }),
+                PlaceRange::Cells { start, end } => PlaceSpan::Cells(CellRange {
+                    start: start.to_vec(), end: end.map(|end| end.to_vec()),
+                }),
             }) }).collect(),
             shard: shard.0, epoch: *epoch, seat: seat.clone(),
         }),
@@ -218,8 +232,12 @@ fn prefix(bytes: Vec<u8>) -> Result<[u8; 4]> {
     bytes.try_into().map_err(|_| invalid("A place range is bounded by 4-byte prefixes"))
 }
 
+fn cell(bytes: Vec<u8>) -> Result<[u8; 8]> {
+    bytes.try_into().map_err(|_| invalid("A cell range is bounded by 8-byte cells"))
+}
+
 fn place(place: WirePlaceRange) -> Result<PlaceRange> {
-    match place.span.ok_or_else(|| invalid("A place range is home or a prefix range"))? {
+    match place.span.ok_or_else(|| invalid("A place range is home, a prefix range or a cell range"))? {
         PlaceSpan::Home(_) => Ok(PlaceRange::Home),
         PlaceSpan::Prefixes(range) => {
             let start = prefix(range.start)?;
@@ -228,6 +246,14 @@ fn place(place: WirePlaceRange) -> Result<PlaceRange> {
                 return Err(invalid("A place range ends after it starts"));
             }
             Ok(PlaceRange::Prefixes { start, end })
+        }
+        PlaceSpan::Cells(range) => {
+            let start = cell(range.start)?;
+            let end = range.end.map(cell).transpose()?;
+            if end.is_some_and(|end| end <= start) {
+                return Err(invalid("A cell range ends after it starts"));
+            }
+            Ok(PlaceRange::Cells { start, end })
         }
     }
 }

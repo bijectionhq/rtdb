@@ -142,13 +142,13 @@ impl NodeShards {
 
     /// Admits a request a node forwarded by seat hint (SHARD-v2 R4), before any shard writer or read sees it: the seated node
     /// checks that this node runs the hinted shard at the hinted seat epoch and that home's placement, as it follows it,
-    /// still gives `place` to that shard at that epoch and seats it here. Anything else is answered
+    /// still gives the first cell of `place` (the request's anchor, [`Place::anchor_cell`]) to that shard at that epoch and seats it here. Anything else is answered
     /// [`SeatReply::Moved`] with the placement the sender needs for its one redirect, which this node never follows itself.
     /// The same check fronts the shard's writes and its reads.
     pub async fn admit_forwarded(&self, database: Uuid, seat: ForwardedSeat, place: Place) -> Result<SeatReply<()>> {
         let SeatObservation { placement, .. } = self.source.observe_placement(database).await?;
         let running = self.shards.running(database).await.get(&seat.shard) == Some(&seat.seat_epoch);
-        Ok(match seat.check_placement(&NodeId::new(self.node.as_str()), place, &placement) {
+        Ok(match seat.check_placement(&NodeId::new(self.node.as_str()), place.anchor_cell(), &placement) {
             SeatReply::Answered(()) if running => SeatReply::Answered(()),
             SeatReply::Answered(()) => SeatReply::Moved { placement: Box::new(placement) },
             moved => moved,
@@ -435,7 +435,7 @@ mod tests {
         let current = ForwardedSeat { shard: ShardId(1), seat_epoch: 1 };
         assert!(matches!(node.admit_forwarded(Uuid::from_u128(1), current, place).await.unwrap(), SeatReply::Moved { .. }),
             "placement seats this node but no writer runs here yet");
-        assert!(matches!(current.check_placement(&NodeId::new("node-b"), place, &placed_on("node-b", 1)), SeatReply::Answered(())));
+        assert!(matches!(current.check_placement(&NodeId::new("node-b"), place.anchor_cell(), &placed_on("node-b", 1)), SeatReply::Answered(())));
     }
 
     struct PeerSeat(forwarded::SeatedRequests);

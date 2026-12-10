@@ -32,16 +32,30 @@ fn sections_from(bytes: &[u8]) -> Result<Entry> { <Entry as Schema>::try_decode(
 
 fn place_range(range: &PlaceRange) -> pb::PlaceRange {
     match range {
-        PlaceRange::Home => pb::PlaceRange { home: true, start: Vec::new(), end: None },
-        PlaceRange::Prefixes { start, end } => pb::PlaceRange { home: false, start: start.to_vec(), end: end.map(|end| end.to_vec()) },
+        PlaceRange::Home => pb::PlaceRange { home: true, start: Vec::new(), end: None, cell_start: Vec::new(), cell_end: None },
+        PlaceRange::Prefixes { start, end } => pb::PlaceRange {
+            home: false, start: start.to_vec(), end: end.map(|end| end.to_vec()), cell_start: Vec::new(), cell_end: None,
+        },
+        PlaceRange::Cells { start, end } => pb::PlaceRange {
+            home: false, start: Vec::new(), end: None, cell_start: start.to_vec(), cell_end: end.map(|end| end.to_vec()),
+        },
     }
 }
 
 fn prefix(bytes: &[u8]) -> Result<[u8; 4]> { <[u8; 4]>::try_from(bytes).map_err(|_| malformed("place prefix")) }
 
+fn cell(bytes: &[u8]) -> Result<[u8; 8]> { <[u8; 8]>::try_from(bytes).map_err(|_| malformed("place cell")) }
+
 fn place_range_from(wire: &pb::PlaceRange) -> Result<PlaceRange> {
     if wire.home {
         return Ok(PlaceRange::Home);
+    }
+    if !wire.cell_start.is_empty() {
+        if !wire.start.is_empty() || wire.end.is_some() {
+            return Err(malformed("place range naming both prefixes and cells"));
+        }
+        let end = wire.cell_end.as_deref().map(cell).transpose()?;
+        return Ok(PlaceRange::Cells { start: cell(&wire.cell_start)?, end });
     }
     let end = wire.end.as_deref().map(prefix).transpose()?;
     Ok(PlaceRange::Prefixes { start: prefix(&wire.start)?, end })

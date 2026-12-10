@@ -172,6 +172,25 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
 }
 
 #[test]
+fn a_cell_range_place_round_trips_at_the_place_tag_and_a_malformed_one_is_refused() {
+    use shard::{PlaceRange, ShardId, ShardRecord};
+    let place = |places| ShardRecord::Place { places, shard: ShardId(2), epoch: 4, seat: None };
+    let record = place(vec![
+        PlaceRange::Cells { start: [0, 0, 0, 7, 0x80, 0, 0, 0], end: Some([0, 0, 0, 8, 0, 0, 0, 0]) },
+        PlaceRange::Cells { start: [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 5], end: None },
+    ]);
+    let encoded = Record::Shard(record.clone()).encode().unwrap();
+    let mut key = Vec::new();
+    prost::encoding::encode_key(52, prost::encoding::WireType::LengthDelimited, &mut key);
+    assert_eq!(&encoded[RECORD_HEADER.len()..][..key.len()], &key[..]);
+    assert_eq!(Record::decode(&encoded).unwrap(), Record::Shard(record));
+    let refused = |record: ShardRecord| Record::decode(&Record::Shard(record).encode().unwrap()).unwrap_err().code.name;
+    let code = "rtdb.format/invalid-log-envelope";
+    assert_eq!(refused(place(vec![PlaceRange::Cells { start: [0, 0, 0, 7, 0, 0, 0, 9], end: Some([0, 0, 0, 7, 0, 0, 0, 9]) }])), code);
+    assert_eq!(refused(place(vec![PlaceRange::Cells { start: [0, 0, 0, 7, 0, 0, 0, 9], end: Some([0, 0, 0, 7, 0, 0, 0, 1]) }])), code);
+}
+
+#[test]
 fn malformed_shard_records_are_refused() {
     use shard::{AdoptedTail, LastGrant, MarkGrant, PlaceRange, ShardId, ShardRecord, XactOutcome};
     let refused = |record: ShardRecord| Record::decode(&Record::Shard(record).encode().unwrap()).unwrap_err().code.name;

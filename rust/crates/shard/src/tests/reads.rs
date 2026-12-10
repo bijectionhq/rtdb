@@ -232,14 +232,14 @@ async fn the_owner_of_a_moved_place_changes_at_the_place_version_and_a_failover_
     let failover = database.home.place(vec![quarter(0x80)], ShardId(2), 2).await.unwrap().through;
     let reads = reads_of(&database, []);
     let before = Version(split.0 - 1);
-    assert_eq!(reads.owner_at(tail, before).unwrap().shard, ShardId(1), "the moved place had its giver before the Place version");
-    assert_eq!(reads.owner_at(tail, split).unwrap().shard, ShardId(3), "and its receiver from it");
-    assert_eq!(reads.owner_at(tail, split).unwrap().epoch, Some(1));
-    assert_eq!(reads.owner_at(ONE, split).unwrap().shard, ShardId(1), "a place the Place left alone keeps its owner");
-    assert_eq!(reads.owner_at(TWO, Version(failover.0 - 1)).unwrap().epoch, Some(1));
-    assert_eq!(reads.owner_at(TWO, failover).unwrap().epoch, Some(2), "a failover is a Place over the same ranges at epoch + 1");
-    assert_eq!(reads.owner_at(TWO, failover).unwrap().shard, ShardId(2));
-    assert_eq!(reads.owner_at(Place::Home, failover).unwrap().shard, ShardId::HOME);
+    assert_eq!(reads.owner_at(tail.anchor_cell(), before).unwrap().shard, ShardId(1), "the moved place had its giver before the Place version");
+    assert_eq!(reads.owner_at(tail.anchor_cell(), split).unwrap().shard, ShardId(3), "and its receiver from it");
+    assert_eq!(reads.owner_at(tail.anchor_cell(), split).unwrap().epoch, Some(1));
+    assert_eq!(reads.owner_at(ONE.anchor_cell(), split).unwrap().shard, ShardId(1), "a place the Place left alone keeps its owner");
+    assert_eq!(reads.owner_at(TWO.anchor_cell(), Version(failover.0 - 1)).unwrap().epoch, Some(1));
+    assert_eq!(reads.owner_at(TWO.anchor_cell(), failover).unwrap().epoch, Some(2), "a failover is a Place over the same ranges at epoch + 1");
+    assert_eq!(reads.owner_at(TWO.anchor_cell(), failover).unwrap().shard, ShardId(2));
+    assert_eq!(reads.owner_at(Place::Home.anchor_cell(), failover).unwrap().shard, ShardId::HOME);
 }
 
 #[tokio::test]
@@ -248,12 +248,12 @@ async fn a_deadline_resolves_to_the_owner_of_its_place_at_home_s_head_whichever_
     two_placed_shards(&database).await;
     let tail = Place::At([0x70, 0, 0, 0]);
     let home = uuid::Uuid::from_u128(0x7001);
-    let armed_by_one = reads_of(&database, []).deadline_owner_of(home, tail).unwrap();
+    let armed_by_one = reads_of(&database, []).deadline_owner_of(home, tail.anchor_cell()).unwrap();
     assert_eq!(armed_by_one.shard, ShardId(1), "shard 1 owns the place when it arms the deadline");
 
     // A split moves the place to shard 3: the same due resolves again at fire time and reaches the receiver.
     database.home.place(vec![tail_of_one()], ShardId(3), 1).await.unwrap();
-    let after_split = reads_of(&database, []).deadline_owner_of(home, tail).unwrap();
+    let after_split = reads_of(&database, []).deadline_owner_of(home, tail.anchor_cell()).unwrap();
     assert_eq!(after_split.shard, ShardId(3));
     assert_eq!(after_split.database, home, "a shard whose stream lives in home's log holds its slots in home's database");
 
@@ -268,8 +268,8 @@ async fn a_database_of_one_shard_has_home_own_every_place_at_every_cut() {
     let database = Database::new();
     let reads = reads_of(&database, []);
     for cut in [Version(0), Version(7), Version(u64::MAX)] {
-        assert_eq!(reads.owner_at(ONE, cut).unwrap().shard, ShardId::HOME);
-        assert_eq!(reads.owner_at(Place::Home, cut).unwrap().epoch, None);
+        assert_eq!(reads.owner_at(ONE.anchor_cell(), cut).unwrap().shard, ShardId::HOME);
+        assert_eq!(reads.owner_at(Place::Home.anchor_cell(), cut).unwrap().epoch, None);
     }
 }
 

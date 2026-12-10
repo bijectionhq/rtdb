@@ -455,6 +455,10 @@ message PlaceRange {
   bool home = 1;
   bytes start = 2;
   optional bytes end = 3;
+  // SHARD-v2 R57, additive: a range of 64-bit cells (8 bytes each, big-endian) `[cell_start, cell_end)`, `cell_end` absent
+  // reaching the top of the cell space, with `start` and `end` unset. A prefix range `[s, e)` is the cells `[s << 32, e << 32)`.
+  bytes cell_start = 4;
+  optional bytes cell_end = 5;
 }
 
 // A stored catalog page: its space (32 bytes), sequence and digest (32 bytes).

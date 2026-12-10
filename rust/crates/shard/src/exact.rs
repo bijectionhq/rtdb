@@ -181,7 +181,7 @@ async fn fold_resolution(
         return Ok(());
     }
     let placement = state.head().meta.shard_placement().clone();
-    let retained = tx.retaining_places(state.head(), |place| placement.owner(place).shard == own)?;
+    let retained = tx.retaining_places(state.head(), &rtdb_tx::transact::OwnedBy { placement: &placement, shard: own })?;
     if !retained.erases() {
         return Ok(());
     }

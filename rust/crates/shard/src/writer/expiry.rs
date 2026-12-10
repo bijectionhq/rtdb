@@ -5,7 +5,7 @@
 //! makes:
 //!
 //! - **Owned places only.** The pass seeks, and iterates its cursor, only over the places the shard owns at its cut
-//!   (`owner_at(place, cut)`): a place another shard owns is skipped whole, so two shards never nominate one row.
+//!   (`owner_at(cell, cut)`): a row at a cell another shard owns is skipped, so two shards never nominate one row.
 //! - **Per-shard arming.** The shard arms its own next due, the earliest future expiry its pass found among its places.
 //!   The arming is keyed by the head and by the placement map's version: a `Place` that moves places to or from the shard
 //!   (a split's receiver, a merge's receiver, a giver) ends it, and the shard inspects again. A successor of the shard (a
@@ -25,24 +25,22 @@ use {
     rtdb_tx::transact::GuardedWrite,
 };
 use rtdb_tx::{transact::HeadState, typed::placer::{Locator, TypedPlaces}};
-use rtdb_value::{error::Result, id::{Place, TableRef}};
+use rtdb_value::{cell::Cell, error::Result, id::{Place, TableRef}};
 
 use rtdb_writer::expiry::{ArmingClock, CLOCK_RETRY_MICROS, Scan, Step, Work, expiry_indexes, expiry_step, sweep_error};
 
 use super::{ShardRequest, ShardWriter};
 
-/// The place the typed row stored at `row_key` of `table` lies at under `head`'s catalog: where a row deadline's due finds
-/// the shard that owns the row (SHARD-v2 R4), and how a handoff tells which rows it moves (SHARD-v2 R12). `places` locates
-/// the key's place name under the table, [`declared_place`](rtdb_tx::typed::placer::declared_place) in every database. A
-/// key that names no place lies at home.
-pub fn row_place(head: &HeadState, table: &TableRef, row_key: &[u8]) -> Place {
-    row_place_by(&Locator::new(head, rtdb_tx::typed::placer::declared_place), table, row_key)
+/// The cell the typed row stored at `row_key` of `table` lies at under `head`'s catalog: where a row deadline's due finds
+/// the shard that owns the row (SHARD-v2 R4, R57 §1), and how a handoff tells which rows it moves (SHARD-v2 R12). `places`
+/// locates the key's place name under the table, [`declared_place`](rtdb_tx::typed::placer::declared_place) in every
+/// database. A key that names no place lies at `Home`.
+pub fn row_cell(head: &HeadState, table: &TableRef, row_key: &[u8]) -> Cell {
+    row_cell_by(&Locator::new(head, rtdb_tx::typed::placer::declared_place), table, row_key)
 }
 
-/// [`row_place`] under `locator`, which the placer a writer holds may have replaced.
-pub fn row_place_by(locator: &Locator, table: &TableRef, row_key: &[u8]) -> Place {
-    split_key(row_key).map_or(Place::Home, |(name, _)| locator.place(table, name))
-}
+/// [`row_cell`] under `locator`, which the placer a writer holds may have replaced.
+pub fn row_cell_by(locator: &Locator, table: &TableRef, row_key: &[u8]) -> Cell { locator.cell(table, row_key) }
 
 impl ShardWriter {
     /// This writer, arming its sweep and bounding its nominations by `clock`.
@@ -117,7 +115,10 @@ impl ShardWriter {
             let memory = Arc::clone(self.pipeline.durable().memory());
             let (shard, locator) = (self.shard, Locator::new(&head, self.typed_places));
             let owned = head.meta.shard_placement().clone();
-            let owns = move |table: &TableRef, name: &[u8]| owned.owner_at(locator.place(table, name), basis).is_ok_and(|owner| owner.shard == shard);
+            // `expiry_step` asks by a row's place name, the unit its pages are keyed by (SHARD-v2 R57 §3). R57-L2: a place
+            // several shards own is skipped whole until the pass asks by row, so no row is nominated by two shards.
+            let owns = move |table: &TableRef, name: &[u8]| owned.sole_owner_at(locator.place(table, name), basis)
+                .is_ok_and(|owner| owner.is_some_and(|owner| owner.shard == shard));
             expiry_step(&head, &self.buffers, &memory, &scan, &owns).await?
         };
         let mut wrote = false;

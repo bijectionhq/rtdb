@@ -597,8 +597,12 @@ impl PlacedDatabase {
         let owns = |shard: ShardId, touch: &crate::feeds::AdapterTouch| -> Result<bool> {
             // A touch of no place (a range erase named by no key) is home's alone.
             let Some((name, _)) = rtdb_value::place::split_key(&touch.key) else { return Ok(shard == ShardId::HOME) };
-            let place = row_iids.place(&rtdb_value::id::EntityId::Binary(name.to_vec()));
-            Ok(reads.owner_at(place, rtdb_value::coord::Version(touch.at))?.shard == shard)
+            // Row-scoped (SHARD-v2 R57): the touch's row lies at its own cell, which one owner holds at the touch's version.
+            let locality = rtdb_value::id::EntityId::Binary(name.to_vec());
+            let cell = row_iids.cell(&rtdb_value::id::EntityId::Binary(touch.key.clone()), Some(&locality)).ok_or_else(|| {
+                Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "A touch of a placed table names no row place")
+            })?;
+            Ok(reads.owner_at(cell, rtdb_value::coord::Version(touch.at))?.shard == shard)
         };
         crate::feeds::read_adapter_changes_merged(
             &home_head, &owners, scoped.then_some(&line as &dyn crate::feeds::LineClock), &self.storage, request, through_all.version.0, owns,

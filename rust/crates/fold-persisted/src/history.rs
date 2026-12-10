@@ -39,7 +39,7 @@ pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage,
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, HeadWitness, logical_fields, logical_fields_of};
 pub use shard_placement::{
-    OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, ShardPlacement, VersionLease,
+    MAX_SLICES_PER_PLACE, OwnStream, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, ShardPlacement, VersionLease,
 };
 
 use std::sync::Arc;
@@ -1084,7 +1084,7 @@ mod tests {
         });
         let placed = head.fold_frame(Cut::new([1; 16], 1), None, None, &Entry::default(), &place, &inventory).unwrap();
         assert_eq!(placed.rest().2.version(), 1);
-        assert_eq!(placed.rest().2.owner(rtdb_value::id::Place::At([0x50, 0, 0, 0])).shard, ShardId(1));
+        assert_eq!(placed.rest().2.owner(rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At([0x50, 0, 0, 0]), 9)).shard, ShardId(1));
         let beacon = placed.fold_frame(Cut::new([1; 16], 2), None, None, &Entry::default(), &Record::Beacon, &inventory).unwrap();
         assert_eq!(beacon.rest().2, placed.rest().2);
         let restored = DbHead::restore(&beacon.snapshots().unwrap(), &inventory).unwrap();

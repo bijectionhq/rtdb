@@ -6,12 +6,19 @@ use futures::{StreamExt, TryStreamExt, stream};
 use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_store::register::{CasOutcome, Db, NodeId, Pool, Register, RegisterKey};
-use rtdb_value::{error::{Anomaly, Result}, id::Place};
+use rtdb_value::{cell::Cell, error::{Anomaly, Result}};
 use serde::{Deserialize, Serialize};
 
 use super::{ROUTE_READS, SCAN_PAGE};
 
 /// A durable intent to seat a remote shard, keyed by home database, shard and seat epoch in its pool.
+///
+/// `places` names the cells the shard is to hold, whole places as `Prefixes` and a slice of a place as `Cells`
+/// (SHARD-v2 R57 §2). A hint is recorded before the `Place` that gives the ranges, so until that `Place` folds, a giver's
+/// hint still names every cell it holds (a superset of what it will), and a false `Moved` is never answered for a cell it
+/// still owns: [`Self::matches_placement`] asks only that some hinted cell is still the shard's. A node answers `Moved` for a
+/// cell of a place that it holds only part of, by the placement ([`ForwardedSeat::check_placement`] in `routing`). A `Cells`
+/// hint read by a node that predates them fails closed: the variant is unknown to it, and its scan refuses.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SeatHint {
@@ -23,32 +30,27 @@ pub struct SeatHint {
 }
 
 impl SeatHint {
-    pub fn covers(&self, place: Place) -> bool { self.places.iter().any(|range| range.holds(place)) }
+    /// Whether the hinted ranges hold `cell`.
+    pub fn covers(&self, cell: Cell) -> bool { self.places.iter().any(|range| range.holds(cell)) }
 
-    /// Confirms the recorded seat and that it still owns some of the hinted range.
+    /// Confirms the recorded seat and that it still owns some of the hinted cells. The hinted and the current ranges are
+    /// compared as coalesced cell ranges, so a range written as prefixes and the same cells written as cells, or two
+    /// adjacent ranges and the one they make, are the same.
     pub(crate) fn matches_placement(&self, placement: &ShardPlacement) -> bool {
         placement.epoch(self.shard) == Some(self.seat_epoch) && placement.is_seated(self.shard, self.node.as_str())
-            && placement.ranges_of(self.shard).iter().any(|current| self.places.iter().any(|hinted| overlaps(current, hinted)))
+            && {
+                let hinted = PlacedRange::coalesced(&self.places);
+                PlacedRange::coalesced(&placement.ranges_of(self.shard)).iter().any(|current| hinted.iter().any(|hinted| current.overlaps(hinted)))
+            }
     }
 
     fn validate(&self) -> Result<()> {
         if self.shard == ShardId::HOME || self.node.as_str().is_empty() || self.places.is_empty()
-            || self.places.iter().any(|range| match range {
-                PlacedRange::Home => true,
-                PlacedRange::Prefixes { start, end } => end.is_some_and(|end| end <= *start),
-            })
+            || self.places.iter().any(|range| range.cells().is_none())
         {
-            return Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "A remote seat hint names a node, a non-home shard and nonempty prefix ranges"));
+            return Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "A remote seat hint names a node, a non-home shard and nonempty cell ranges"));
         }
         Ok(())
-    }
-}
-
-fn overlaps(left: &PlacedRange, right: &PlacedRange) -> bool {
-    match (left, right) {
-        (PlacedRange::Prefixes { start, end }, PlacedRange::Prefixes { start: other, end: other_end }) =>
-            end.is_none_or(|end| *other < end) && other_end.is_none_or(|end| *start < end),
-        _ => false,
     }
 }
 
@@ -149,7 +151,7 @@ impl Routes {
 #[cfg(test)]
 mod tests {
     use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
-    use rtdb_store::register::{Cell, RegisterStore};
+    use rtdb_store::register::RegisterStore;
 
     use super::*;
     use crate::records::{ControlRecords, RouteChanges, RoutePosition};
@@ -159,11 +161,45 @@ mod tests {
             places: vec![PlacedRange::Prefixes { start: 10, end: Some(20) }] }
     }
 
+    fn cell(prefix: u32, coordinate: u32) -> rtdb_value::cell::Cell { rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At(prefix.to_be_bytes()), coordinate) }
+
+    #[test]
+    fn a_hint_covers_the_cells_of_its_ranges_and_a_slice_of_a_place_covers_only_its_own_cells() {
+        let whole = hint(1, "node-a", 1);
+        assert!(whole.covers(cell(10, 0)) && whole.covers(cell(19, u32::MAX)));
+        assert!(!whole.covers(cell(20, 0)) && !whole.covers(rtdb_value::cell::Cell::Home));
+        let slice = SeatHint { places: vec![PlacedRange::Cells { start: 10 << 32 | 0x8000_0000, end: Some(11 << 32) }], ..whole };
+        assert!(!slice.covers(cell(10, 0x7fff_ffff)), "a node holding the upper half of a place answers for the lower half's cells by Moved");
+        assert!(slice.covers(cell(10, 0x8000_0000)) && slice.covers(cell(10, u32::MAX)));
+        assert!(!slice.covers(cell(11, 0)));
+    }
+
+    #[test]
+    fn hints_compare_as_coalesced_ranges_and_a_givers_superset_hint_matches_until_its_place_folds() {
+        let newer = hint(1, "node-b", 2);
+        let placed = |range: PlaceRange| ShardPlacement::default().fold_record(&ShardRecord::Place {
+            places: vec![range], shard: newer.shard, seat: Some(newer.node.to_string()), epoch: newer.seat_epoch,
+        }, 1).unwrap();
+        // The hint names prefixes [10, 20); the placement holds the same cells written as two adjacent cell ranges.
+        let split = placed(PlaceRange::Cells { start: (10u64 << 32).to_be_bytes(), end: Some((15u64 << 32 | 7).to_be_bytes()) })
+            .fold_record(&ShardRecord::Place {
+                places: vec![PlaceRange::Cells { start: (15u64 << 32 | 7).to_be_bytes(), end: Some((20u64 << 32).to_be_bytes()) }],
+                shard: newer.shard, seat: None, epoch: newer.seat_epoch,
+            }, 2).unwrap();
+        assert!(newer.matches_placement(&split), "the same cells under another spelling still match");
+        // The giver's hint, recorded before the Place that gives away the upper half, still names every cell it holds.
+        let giver = placed(PlaceRange::Cells { start: (10u64 << 32).to_be_bytes(), end: Some((14u64 << 32).to_be_bytes()) });
+        assert!(newer.matches_placement(&giver), "a superset hint is not a false Moved: some hinted cell is still the shard's");
+        let disjoint = SeatHint { places: vec![PlacedRange::Cells { start: 14 << 32, end: Some(20 << 32) }], ..newer.clone() };
+        assert!(!disjoint.matches_placement(&giver), "a hint naming none of the shard's cells does not match");
+        assert!(SeatHint { places: vec![PlacedRange::Cells { start: 5, end: Some(5) }], ..newer.clone() }.validate().is_err(), "an empty cell range is no hint");
+    }
+
     #[tokio::test]
     async fn seat_intents_are_paged_idempotent_and_private_to_the_pool_partition() {
         let records = ControlRecords::on(RegisterStore::in_memory());
         let routes = records.seat_routes();
-        let cell = Cell::new("cell");
+        let cell = rtdb_store::register::Cell::new("cell");
         let pool = Pool::new("one");
         let elsewhere = Pool::new("two");
         let first = hint(1, "node-a", 1);

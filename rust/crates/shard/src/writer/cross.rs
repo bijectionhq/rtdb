@@ -62,7 +62,7 @@ use super::super::port::{AppendTerms, Ask, FrameBatch, Granted, ShardFrame, Shar
 use super::super::read::{READ_PATIENCE, ShardReader, retired_below};
 use super::super::xacts::XactEnd;
 use super::entry::{Kind, Ready};
-use super::{Admitted, Planned, READMISSIONS, ShardWriter, home_only, may_gate, replies_of, row_places, stream_record};
+use super::{Admitted, Planned, READMISSIONS, ShardWriter, home_only, may_gate, replies_of, row_cells, stream_record};
 
 /// The first and the longest pause between two queries of a shard's completeness.
 const FIRST_PAUSE: Duration = Duration::from_millis(1);
@@ -190,19 +190,16 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
     let mut split: BTreeMap<ShardId, BTreeSet<ReadKey>> = BTreeMap::new();
     for key in keys {
         let shards: Vec<ShardId> = match &key {
-            ReadKey::Point { table, iid } if placed(table) => {
-                let mut prefix = [0; 4];
-                prefix.copy_from_slice(&iid.0[..4]);
-                vec![placement.owner(rtdb_value::id::Place::At(prefix)).shard]
-            }
+            // Row-scoped (SHARD-v2 R57 §3): a point lies at its iid's cell, which one owner holds.
+            ReadKey::Point { table, iid } if placed(table) => vec![placement.owner(rtdb_value::cell::Cell::At(iid.cell())).shard],
             ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),
             ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } if *table == deadlines => every.iter().copied().collect(),
             ReadKey::Coverage { table, .. } if placed(table) => owners.iter().copied().collect(),
-            ReadKey::Receipt { anchor, .. } => vec![placement.owner(*anchor).shard],
+            ReadKey::Receipt { anchor, .. } => vec![placement.owner(anchor.anchor_cell()).shard],
             ReadKey::CutTime { .. } => every.iter().copied().collect(),
             ReadKey::BatchTime { .. } => vec![own],
             ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } =>
-                vec![placement.owner(rtdb_value::id::Place::Home).shard],
+                vec![placement.owner(rtdb_value::cell::Cell::Home).shard],
         };
         for shard in shards {
             split.entry(shard).or_default().insert(key.clone());
@@ -232,6 +229,15 @@ pub(in crate) fn require_peers_for(head: &HeadState, keys: &BTreeSet<ReadKey>, o
             .with_context("shard", own.0.into()));
     }
     Ok(())
+}
+
+/// The shards `split` sends a placed table's section-coverage request to (SHARD-v2 R57 §4): the owners whose answers must tile
+/// the cell space.
+pub(in crate) fn coverage_owners(head: &HeadState, split: &BTreeMap<ShardId, BTreeSet<ReadKey>>) -> BTreeSet<ShardId> {
+    split.iter()
+        .filter(|(_, keys)| keys.iter().any(|key| matches!(key, ReadKey::Coverage { table, .. } if !head.snapshot().placement(table).is_home())))
+        .map(|(shard, _)| *shard)
+        .collect()
 }
 
 /// How many owners each section-coverage request of `split` is sent to: the answers its conjunction has to hold.
@@ -324,6 +330,7 @@ async fn resolve_keys_across(
     loop {
         let mut split = split_keys(&head, keys, peers.own);
         let owed = owners_owed(&split);
+        let coverage = coverage_owners(&head, &split);
         let own = split.remove(&peers.own).unwrap_or_default();
         let mut round = prefetch(&head, buffers, &own, cut, admission).await?;
         round.read_across(peers.before.0);
@@ -337,6 +344,21 @@ async fn resolve_keys_across(
             }
         }
         require_every_owner(&round, &owed)?;
+        // SHARD-v2 R57 §4: each owner asked a placed table's Coverage names the cells it answers for at the pinned cut by its
+        // own placement map, and the answers tile the whole cell space against the reader's map at that cut, home naming its
+        // gap ranges. An owner left out, or two naming one cell, refuses the read `incomplete`.
+        if !coverage.is_empty() {
+            let mut answers = Vec::with_capacity(coverage.len());
+            for shard in &coverage {
+                let named = if *shard == peers.own {
+                    head.meta.shard_placement()
+                } else {
+                    foreign.get(shard).map(|(state, _)| state.head().meta.shard_placement()).ok_or_else(|| not_running(*shard))?
+                };
+                answers.push(crate::tiling::Answer::named_by(named, *shard, peers.before.0)?);
+            }
+            crate::tiling::require_tiling(head.meta.shard_placement(), peers.before.0, &rtdb_value::cell::CellRange::ALL, &answers)?;
+        }
         let set = match reads.take() {
             Some(mut reads) => {
                 reads.merge(round)?;
@@ -397,14 +419,14 @@ impl ShardWriter {
             return None;
         }
         // An expiry sweep is its owner's alone. Any other typed submission is row work at the places its rows name
-        // ([`row_places`]): one whose owners are several is a cross-shard transaction, its coordinator the owner of its
+        // ([`row_cells`]): one whose owners are several is a cross-shard transaction, its coordinator the owner of its
         // anchor (SHARD-v2 §4).
         if ready.transact.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_some()) {
             return None;
         }
         let placement = self.head().meta.shard_placement();
-        let mut shards: BTreeSet<ShardId> = row_places(&ready.transact, self.head()).into_iter()
-            .map(|place| placement.owner(place).shard).collect();
+        let mut shards: BTreeSet<ShardId> = row_cells(&ready.transact, self.head()).into_iter()
+            .map(|cell| placement.owner(cell).shard).collect();
         if shards.iter().all(|shard| *shard == self.shard) {
             return None;
         }
@@ -518,7 +540,7 @@ impl ShardWriter {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
         }
         let placement = self.head().meta.shard_placement();
-        let owner = placement.owner(request.anchor);
+        let owner = placement.owner(request.anchor.anchor_cell());
         if owner.shard != self.shard {
             return Err(moved(placement.version(), owner.shard));
         }
@@ -842,7 +864,7 @@ impl ShardWriter {
         let mut shares = Vec::new();
         let mut missed = BTreeSet::new();
         for shard in every {
-            let share = tx.retaining_places_and_routers(&head, |place| placement.owner(place).shard == shard, self.typed_places)?;
+            let share = tx.retaining_places_and_routers(&head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard }, self.typed_places)?;
             let writes = stage || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
             if !writes && shard != self.shard {
                 continue;

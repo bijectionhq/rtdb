@@ -6,6 +6,13 @@
 //! `LineageKeys::place_of` gives that class for the logical place's bytes. A table with no declaration stays at `Home`,
 //! whatever its rows' logical places are, so every shard locates its rows exactly as it did before placement.
 //!
+//! **The cell** (SHARD-v2 R57 §1). Ownership is decided by a row's cell, `iid[0..4] ‖ iid[4..8]`: its place, then the first four
+//! bytes of its own keyed digest. A derived entry (an index entry, a deadline slot, a held copy, a witness row) lies at its
+//! base row's cell, never at the hash of its own key, so a write after a split is not an Xact merely because of its derived
+//! entries: every consumer asks [`Locator::cell`] or [`declared_cell`], the one placer, for the base row's key. A derived
+//! row that has an iid of its own builds it with [`rtdb_value::id::Iid::derived`], the base row's `iid[0..8]` then eight
+//! bytes of its own digest, so routing by the iid reaches the base row's owner.
+//!
 //! Every consumer that follows a typed row's logical place across ownership moves locates it here: the routers, the
 //! source-place holds, the kept-total carries, the deadline slots a handoff moves, the expiry sweep's `owns` filter, the
 //! text statistics epochs and the ranked reads. A name is located by its table, never by its bytes alone.
@@ -13,6 +20,7 @@
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_fold_persisted::live::sql_place;
 use rtdb_value::{
+    cell::Cell,
     error::{Anomaly, Result},
     id::{EntityId, Iid, KEY_PLACE_COLUMN, Place, PlacementClass, RowIids, TableRef},
 };
@@ -40,6 +48,31 @@ pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place 
     }
 }
 
+/// The coordinate of the row stored at `key` of `table`: the first four bytes of the row's keyed digest, which a placed row's
+/// iid carries at `iid[4..8]` (`Iid::placed`), so a cell is the same before and after a row is placed anywhere.
+pub fn coordinate_of(keys: &LineageKeys, table: &TableRef, key: &[u8]) -> u32 {
+    let digest = keys.table(table).of(&EntityId::Binary(key.to_vec()));
+    u32::from_be_bytes([digest.0[0], digest.0[1], digest.0[2], digest.0[3]])
+}
+
+/// The cell of the typed row stored at `key` of `table` lying at `place`: `Home` at `Home`, otherwise `place` and the row's
+/// coordinate. The one placer's cell, whichever function located `place`.
+pub fn cell_in(keys: &LineageKeys, table: &TableRef, place: Place, key: &[u8]) -> Cell {
+    match place {
+        Place::Home => Cell::Home,
+        Place::At(_) => Cell::in_place(place, coordinate_of(keys, table, key)),
+    }
+}
+
+/// The cell of the typed row stored at `key` of `table` under `head`'s catalog: [`declared_place`] of its key's place, and its
+/// coordinate. A key that names no place lies at `Home`. A derived entry of the row lies at this cell too.
+pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {
+    match rtdb_value::place::split_key(key) {
+        Some((name, _)) => cell_in(head.snapshot().lineage_keys(), table, declared_place(head, table, name), key),
+        None => Cell::Home,
+    }
+}
+
 /// The iid of the typed row stored at `key` of `table`, whose placement class is `class`: its 16-byte iid at `Home`, and
 /// for a table placed by its key's place, the iid at the place [`place_in`] gives that place, so a row is read where it
 /// is written.
@@ -64,6 +97,15 @@ impl Locator {
 
     /// The place the logical place `name` of `table` lies at.
     pub fn place(&self, table: &TableRef, name: &[u8]) -> Place { (self.places)(&self.head, table, name) }
+
+    /// The cell of the row stored at `key` of `table`, at the place this placer gives its key's logical place: the cell its
+    /// derived entries lie at too (SHARD-v2 R57 §1). A key that names no place lies at `Home`.
+    pub fn cell(&self, table: &TableRef, key: &[u8]) -> Cell {
+        match rtdb_value::place::split_key(key) {
+            Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, name), key),
+            None => Cell::Home,
+        }
+    }
 }
 
 impl std::fmt::Debug for Locator {
@@ -121,6 +163,25 @@ mod tests {
     }
 
     #[test]
+    fn a_sql_row_s_place_key_and_cell_come_from_one_derivation_and_agree_with_its_iid() {
+        use rtdb_fold_persisted::live::{row_iid, sql_cell, sql_placed};
+        let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
+        let table = TableRef::new("public", "orders");
+        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let id = EntityId::Integer(7);
+        let row = StructFields::from([("_id".into(), Value::I64(7)), ("region".into(), Value::Utf8("eu".into()))]);
+        let (key, cell) = sql_placed(&keys, &table, &class, &id, Some(&row)).unwrap();
+        assert_eq!(key, sql_place_key(&table, &class, &id, Some(&row)).unwrap());
+        assert_eq!(cell, sql_cell(&keys, &table, &class, &id, Some(&row)).unwrap());
+        let iid = row_iid(&keys, &table, &class, &id, Some(&row)).unwrap();
+        assert_eq!(cell, Cell::At(iid.cell()), "the cell is the row's iid's first eight bytes");
+        assert_eq!(cell.place(), sql_place(&keys, &class, &key), "the cell lies in the place its key locates");
+        assert_eq!(sql_placed(&keys, &table, &PlacementClass::Home, &id, Some(&row)).unwrap(), (Vec::new(), Cell::Home), "a home row has no cell");
+        let refused = sql_placed(&keys, &table, &class, &id, None).unwrap_err();
+        assert_eq!(refused.code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
+    }
+
+    #[test]
     fn a_sql_place_key_is_equal_on_both_sides_of_a_split_and_a_rebuild() {
         let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
         let table = TableRef::new("public", "orders");
@@ -134,6 +195,24 @@ mod tests {
         assert_eq!(sql_place_key(&table, &by_id, &EntityId::Integer(1), None).unwrap(), EntityId::Integer(1).handle_bytes());
         let refused = sql_place_key(&table, &class, &EntityId::Integer(1), None).unwrap_err();
         assert_eq!(refused.code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
+    }
+
+    #[test]
+    fn a_typed_row_s_cell_is_its_iid_s_first_eight_bytes_and_a_derived_row_takes_its_base_row_s() {
+        let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
+        let table = TableRef::new("app", "items");
+        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let key = rtdb_value::place::row_key(b"alpha", b"r1");
+        let iid = row_iid(&keys, &class, &table, &key).unwrap();
+        let place = place_in(&keys, &class, b"alpha");
+        assert_eq!(cell_in(&keys, &table, place, &key), Cell::At(iid.cell()), "the cell is the iid's first eight bytes");
+        assert_eq!(Cell::of(place, &iid), cell_in(&keys, &table, place, &key));
+        assert_eq!(cell_in(&keys, &table, Place::Home, &key), Cell::Home);
+        let other = rtdb_value::place::row_key(b"alpha", b"r2");
+        assert_eq!(cell_in(&keys, &table, place, &other).place(), place, "two rows of a place lie in its cells");
+        assert_ne!(cell_in(&keys, &table, place, &other), cell_in(&keys, &table, place, &key), "and, by their digests, at their own");
+        let held = Iid::derived(&iid, &[7; 12]);
+        assert_eq!(Cell::of(place, &held), Cell::of(place, &iid), "a derived row routes to its base row's owner");
     }
 
     #[test]

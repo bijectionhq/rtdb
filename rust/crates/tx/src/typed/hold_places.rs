@@ -34,7 +34,9 @@ pub fn hold_place(effect: &Effect) -> Option<(TableRef, Vec<u8>)> {
 /// its source table (SHARD-v2 R33): the owners whose serial decisions order the copies, as the owner of any row is.
 pub fn hold_owners(effects: &[Effect], placement: &ShardPlacement, grant: Version, places: &Locator) -> Result<BTreeSet<ShardId>> {
     effects.iter().filter_map(hold_place)
-        .map(|(table, place)| Ok(placement.owner_at(places.place(&table, &place), grant.0)?.shard))
+        // R57-L3: a held copy lies at its source row's cell, which the hold does not yet carry; until it does the source place is
+        // asked of one owner, and refused PLACE_SPLIT where several shards own it.
+        .map(|(table, place)| Ok(placement.require_sole_owner_at(places.place(&table, &place), grant.0)?.shard))
         .collect()
 }
 

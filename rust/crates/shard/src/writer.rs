@@ -49,7 +49,7 @@ use rtdb_tx::transact::{
 };
 use rtdb_writer::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
+use rtdb_value::{cell::Cell as RowCell, error::{Anomaly, Result}, id::{EntityId, TableRef}, coord::Version, timestamp::Timestamp};
 
 use rtdb_writer::writer::FEATURES;
 use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
@@ -60,7 +60,7 @@ mod cross;
 pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, split_keys};
 mod entry;
 mod expiry;
-pub use expiry::{row_place, row_place_by};
+pub use expiry::{row_cell, row_cell_by};
 mod resolve;
 mod routers;
 
@@ -268,15 +268,10 @@ impl ShardWriter {
         let rows = rtdb_value::id::RowIids::new(head.snapshot().lineage_keys().table(table), head.snapshot().placement(table).clone());
         let iid = rows.of(id, locality).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
             "A point read of a table placed by a column names the row's locality value"))?;
-        let place = if rows.class().is_home() {
-            Place::Home
-        } else {
-            let mut prefix = [0; 4];
-            prefix.copy_from_slice(&iid.0[..4]);
-            Place::At(prefix)
-        };
+        // Row-scoped (SHARD-v2 R57 §3): the row's one owner is the owner of its cell.
+        let cell = if rows.class().is_home() { RowCell::Home } else { RowCell::At(iid.cell()) };
         let placement = head.meta.shard_placement();
-        let owner = placement.owner(place);
+        let owner = placement.owner(cell);
         if owner.shard != self.shard {
             return Err(moved(placement.version(), owner.shard));
         }
@@ -837,10 +832,12 @@ impl ShardWriter {
     fn route(&self, request: &GuardedWrite) -> Result<()> {
         let placement = self.head().meta.shard_placement();
         // Home runs a home-only write, so a `Moved` to its anchor's owner would come straight back: refused definitely.
-        if self.shard == ShardId::HOME && home_only(request) && placement.owner(request.anchor).shard != ShardId::HOME {
-            return Err(home_only_anchor_elsewhere(placement.version(), placement.owner(request.anchor).shard));
+        // The anchor routes by its first cell, which names the coordinator only: rows decide the participants by their own cells.
+        let anchor = request.anchor.anchor_cell();
+        if self.shard == ShardId::HOME && home_only(request) && placement.owner(anchor).shard != ShardId::HOME {
+            return Err(home_only_anchor_elsewhere(placement.version(), placement.owner(anchor).shard));
         }
-        let owner = placement.owner(request.anchor);
+        let owner = placement.owner(anchor);
         if owner.shard != self.shard {
             return Err(moved(placement.version(), owner.shard));
         }
@@ -855,7 +852,7 @@ impl ShardWriter {
             let reach = rtdb_tx::typed::spread::reach(self.head().snapshot(), submit);
             if !reach.is_home() {
                 let anchor = reach.anchor(placement).ok_or_else(typed_global_mixed)?;
-                let owner = placement.owner(anchor).shard;
+                let owner = placement.owner(anchor.anchor_cell()).shard;
                 if owner != self.shard {
                     return Err(misrouted(placement.version(), owner));
                 }
@@ -865,8 +862,8 @@ impl ShardWriter {
                 }
             }
         }
-        if let Some(place) = misplaced_row(request, self.head(), self.shard) {
-            return Err(misrouted(placement.version(), placement.owner(place).shard));
+        if let Some(cell) = misplaced_row(request, self.head(), self.shard) {
+            return Err(misrouted(placement.version(), placement.owner(cell).shard));
         }
         Ok(())
     }
@@ -1024,34 +1021,30 @@ pub(super) fn holds_transaction(sections: &rtdb_history::Entry) -> bool {
     sections.section(<rtdb_fold_persisted::sections::TxBatch as Schema>::NAME).is_some()
 }
 
-/// The first place a row of a placed table that `request` writes lies at and `shard` does not own by `head`'s
-/// placement map (SHARD-v1 §3, §7): a put at its locality value's place, a delete or an erase by `_id` of a table
-/// placed by `_id` at its id's place, a placed delete or erase at its locality value's place, and an erase by iid at its iid's
-/// prefix. A row whose place the request does not name is left to the decision: a locality cell the decision fills in,
-/// and a delete or an erase by `_id` alone of a table placed by another column, which the decision keys only where a
-/// put of the same request named its place, and otherwise refuses. A row of a home table is not checked: in stage 1 a
-/// row of a table no `PLACE BY` places lies where its request's anchor routes it.
-fn misplaced_row(request: &GuardedWrite, head: &HeadState, shard: ShardId) -> Option<Place> {
+/// The first cell a row of a placed table that `request` writes lies at and `shard` does not own by `head`'s placement
+/// map (SHARD-v1 §3, §7, SHARD-v2 R57 §3): a put at its row's cell, a delete or an erase by `_id` of a table placed by `_id`
+/// at its id's cell, a placed delete or erase at its locality value's cell, and an erase by iid at its iid's cell. A row whose
+/// place the request does not name is left to the decision: a locality cell the decision fills in, and a delete or an erase
+/// by `_id` alone of a table placed by another column, which the decision keys only where a put of the same request named its
+/// place, and otherwise refuses. A row of a home table is not checked: in stage 1 a row of a table no `PLACE BY` places lies
+/// where its request's anchor routes it.
+fn misplaced_row(request: &GuardedWrite, head: &HeadState, shard: ShardId) -> Option<RowCell> {
     let placement = head.meta.shard_placement();
-    row_places(request, head).into_iter().find(|place| placement.owner(*place).shard != shard)
+    row_cells(request, head).into_iter().find(|cell| placement.owner(*cell).shard != shard)
 }
 
-/// The place of each row of a placed table `request` writes whose place it names, by `head`'s lineage keys and table
-/// classes ([`misplaced_row`] says which rows): the places a cross-shard transaction takes its slots by (SHARD-v1 §6.1).
-/// A typed submission adds the places it reaches that it can name ([`rtdb_tx::typed::spread::reach`]).
-fn row_places(request: &GuardedWrite, head: &HeadState) -> Vec<Place> {
+/// The cell of each row of a placed table `request` writes whose place it names, by `head`'s lineage keys and table classes
+/// ([`misplaced_row`] says which rows): the cells a cross-shard transaction takes its slots by (SHARD-v1 §6.1), each row's
+/// own, which one owner holds. A typed submission adds the cells of the rows it writes
+/// ([`rtdb_tx::typed::spread::reach`]), and its derived entries lie at those cells too.
+fn row_cells(request: &GuardedWrite, head: &HeadState) -> Vec<RowCell> {
     let keys = head.snapshot().lineage_keys();
     let rows_of = |table: &TableRef| rtdb_value::id::RowIids::new(keys.table(table), head.snapshot().placement(table).clone());
-    let prefix_of = |iid: &rtdb_value::id::Iid| {
-        let mut prefix = [0; 4];
-        prefix.copy_from_slice(&iid.0[..4]);
-        Place::At(prefix)
-    };
-    let mut places = Vec::new();
-    // A typed submission's rows lie where its tables place them: at the place its keys carry in a table placed by it, and
+    let mut cells = Vec::new();
+    // A typed submission's rows lie where its tables place them: at the cell its keys carry in a table placed by it, and
     // at `Home` in a table no `place_by` places (SHARD-v2).
     if let Some((_, submit)) = request.adapter_submit() && submit.sweep_entries().is_none() {
-        places.extend(rtdb_tx::typed::spread::reach(head.snapshot(), submit).places().iter().copied());
+        cells.extend(rtdb_tx::typed::spread::reach(head.snapshot(), submit).cells().iter().copied());
     }
     for effect in request.then.rows.iter().chain(&request.otherwise.rows) {
         match effect {
@@ -1068,30 +1061,30 @@ fn row_places(request: &GuardedWrite, head: &HeadState) -> Vec<Place> {
                             _ => None,
                         },
                     };
-                    places.extend(locality.map(|locality| iids.place(&locality)));
+                    cells.extend(locality.and_then(|locality| iids.cell(&row.id, Some(&locality))));
                 }
             }
             RowEffect::Delete { table, ids, .. } | RowEffect::Erase { table, ids, .. } => {
                 let iids = rows_of(table);
                 if iids.class().column() == Some("_id") {
-                    places.extend(ids.iter().map(|id| iids.place(id)));
+                    cells.extend(ids.iter().filter_map(|id| iids.cell(id, None)));
                 }
             }
             RowEffect::ErasePlaced { table, rows, .. } => {
                 let iids = rows_of(table);
                 if !iids.class().is_home() {
-                    places.extend(rows.iter().map(|row| iids.place(&row.locality)));
+                    cells.extend(rows.iter().filter_map(|row| iids.cell(&row.id, Some(&row.locality))));
                 }
             }
             RowEffect::DeletePlaced { table, rows, .. } => {
                 let iids = rows_of(table);
                 if !iids.class().is_home() {
-                    places.extend(rows.iter().filter_map(|row| iids.of(&row.id, Some(&row.locality))).map(|iid| prefix_of(&iid)));
+                    cells.extend(rows.iter().filter_map(|row| iids.cell(&row.id, Some(&row.locality))));
                 }
             }
         }
     }
-    places
+    cells
 }
 
 /// Whether `request` does anything but row work: a definition, custody, a store, a source, an adapter submission or a

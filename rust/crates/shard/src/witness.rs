@@ -3,7 +3,7 @@
 //!
 //! The unsharded evaluator reads one head. A witness over places on several shards reads one part per owner instead:
 //!
-//! - **Routing by cut.** Each place is the owner's part only where `owner_at(place, cut)` names that shard: the shard
+//! - **Routing by cut.** Each place is the owner's part only where its sole owner at the cut (`sole_owner_at(place, cut)`) is that shard: the shard
 //!   that owned the place at the pinned cut, never the one that owns it now. A commit on a place another shard owns at the
 //!   cut is that owner's to report, so a place that moved after the cut is neither dropped nor counted twice.
 //! - **One cut.** Every owner's part is read from the head the [`PinnedCut`] published for it, so every part reads the
@@ -46,7 +46,9 @@ impl ShardReads {
         let mut parts = Vec::new();
         for part in cut.parts() {
             let shard = part.shard();
-            let owns = |place: &[u8]| match self.owner_at(locate(&table, place), version) {
+            // R57-L2: a witness over a place several shards own observes each owner's partial; until then it is refused
+            // `PLACE_SPLIT` where the place is split.
+            let owns = |place: &[u8]| match self.placement.require_sole_owner_at(locate(&table, place), version.0) {
                 Ok(owner) => owner.shard == shard,
                 Err(error) => {
                     // The place's owner cannot be named at the cut: the part keeps it and the read is refused below, so

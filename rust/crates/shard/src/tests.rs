@@ -421,7 +421,7 @@ async fn a_shard_s_grant_waits_on_an_uncommitted_global_record_and_applies_it_fi
     // The writer, opened over its own database now, applies the shipped Place before deciding at a later version.
     let mut one = database.writer(ShardId(1), 1).await;
     one.transact(&[delete(b"a", ONE)]).await.into_iter().for_each(|reply| { reply.unwrap(); });
-    assert_eq!(one.head().meta.shard_placement().owner(Place::At([0x75, 0, 0, 0])).shard, ShardId(2));
+    assert_eq!(one.head().meta.shard_placement().owner(Place::At([0x75, 0, 0, 0]).anchor_cell()).shard, ShardId(2));
     assert!(one.head().meta.shard_placement().version() >= global.0, "it applied the Place, and every global record after it");
 }
 
@@ -482,7 +482,7 @@ async fn a_shard_writer_refuses_a_placed_row_another_shard_owns_whatever_its_anc
     home.transact(&[declare]).await.remove(0).unwrap();
     let (away, own) = {
         let head = home.head();
-        let owner = |id: i64| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id))).shard;
+        let owner = |id: i64| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id)).anchor_cell()).shard;
         ((0..).find(|id| owner(*id) == ShardId(1)).unwrap(), (0..).find(|id| owner(*id) == ShardId::HOME).unwrap())
     };
     let put = |key: &[u8], ids: &[i64]| GuardedWrite {
@@ -713,7 +713,7 @@ async fn four_shard_writers_run_as_their_own_tasks_each_appending_to_its_own_log
     let ids: Vec<Vec<i64>> = {
         let head = writers[0].head();
         (0..4).map(|shard| (0..).filter(|id| {
-            head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(*id))).shard == ShardId(shard)
+            head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(*id)).anchor_cell()).shard == ShardId(shard)
         }).take(usize::from(ROUNDS)).collect()).collect()
     };
     let mut lanes = Vec::new();

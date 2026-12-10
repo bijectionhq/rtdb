@@ -248,7 +248,7 @@ async fn a_ranked_read_routes_each_place_to_its_owner_at_the_cut_and_keeps_that_
         vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }], ShardId(3), 1,
     ).await.unwrap().through;
     let after = reads_of(&database, [home.reader(), one.reader()]);
-    assert_eq!(after.owner_at(ONE, split).unwrap().shard, ShardId(3), "from the Place on, alpha is the receiver's");
+    assert_eq!(after.owner_at(ONE.anchor_cell(), split).unwrap().shard, ShardId(3), "from the Place on, alpha is the receiver's");
     assert_eq!(served(&cut), statistics, "the scoring phase reads the owners the cut was opened at");
     let again = after.ranked_cut(&places, &ranked_places, at, &source, &key, &everything).await.unwrap();
     assert_eq!(served(&again), statistics, "a read at the same cut still routes to that cut's owners, not the current ones");

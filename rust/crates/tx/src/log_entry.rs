@@ -370,14 +370,14 @@ pub fn share_for(
 ) -> Result<TransactionRecord> {
     let TransactionRecord::Tx(tx) = share_transaction(share)?;
     let placement = head.meta.shard_placement();
-    let elsewhere = placement.owner(tx.anchor()).shard != own;
+    let elsewhere = placement.owner(tx.anchor().anchor_cell()).shard != own;
     let foreign = foreign_deadlines(&tx, head, own)?;
     Ok(TransactionRecord::Tx(tx.with_receipt_elsewhere(elsewhere).with_foreign_deadlines(foreign)))
 }
 
 /// The rows whose deadlines a cross-shard share's submit frame arms that `own` does not own by `head`'s placement map
 /// (SHARD-v2 R12): a share carries the whole frame, so each participant arms only the deadlines of the rows it owns, at the
-/// place the row's table gives its key's logical place ([`crate::typed::placer::declared_place`]).
+/// cell the row's table gives its key ([`crate::typed::placer::declared_cell`]).
 fn foreign_deadlines(
     tx: &crate::transact::ResolvedTransact, head: &rtdb_fold_persisted::head::HeadState, own: rtdb_format::log_record::shard::ShardId,
 ) -> Result<std::collections::BTreeSet<rtdb_history::row_deadline::RowAddress>> {
@@ -390,11 +390,7 @@ fn foreign_deadlines(
     Ok(row_deadlines.iter().map(|edit| rtdb_history::row_deadline::RowAddress {
         table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec(),
     }).filter(|row| {
-        let place = match rtdb_value::place::split_key(&row.row_key) {
-            Some((name, _)) => crate::typed::placer::declared_place(head, &row.table, name),
-            None => rtdb_value::id::Place::Home,
-        };
-        placement.owner(place).shard != own
+        placement.owner(crate::typed::placer::declared_cell(head, &row.table, &row.row_key)).shard != own
     }).collect())
 }
 

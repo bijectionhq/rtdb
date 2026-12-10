@@ -108,7 +108,7 @@ async fn a_refused_write_does_not_fail_the_writes_batched_beside_it() {
     home.transact(&[declare]).await.remove(0).unwrap();
     let (away, own) = {
         let head = home.head();
-        let owner = |id: i64| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id))).shard;
+        let owner = |id: i64| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(id)).anchor_cell()).shard;
         ((0..).find(|id| owner(*id) == ShardId(1)).unwrap(), (0..).find(|id| owner(*id) == ShardId::HOME).unwrap())
     };
     let put = |key: &[u8], id: i64| GuardedWrite {
