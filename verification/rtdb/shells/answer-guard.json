@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/typed/src/witness/answer.rs"],
+      "require": {
+        "answer guards seal and open only replayable selections": "(?s)pub fn can_record.*?&& query\\.predicate\\.membership\\(\\)\\.is_none\\(\\).*?pub fn decode.*?if !Self::can_record\\(&answer\\.query\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact.rs"],
       "require": {
         "the recorder authenticates the answer-purpose seal before decoding evidence": "tokens::open_read_token::<rtdb_value::read_token::AnswerReadToken>\\(database, keys, sealed\\)\\.await\\s*\\.and_then\\(\\|evidence\\| rtdb_typed::witness::RecordedAnswer::decode\\(&evidence\\)\\)"

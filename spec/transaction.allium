@@ -126,6 +126,7 @@ rule CommitTransaction {
 -- Ordering authenticates the observation against the retained cut and effective read scope.
 -- The signed dependency determines which observations can have changed, including expiry before the assigned time.
 -- Without a signed section, use the admitted change and expiry evidence for the selected places and families.
+-- Capturing and opening an answer observation require a selection the ordered evaluator can replay, including its membership where present.
 -- Re-evaluation uses the predecessor and the assigned time, and conflicts only when the logical answer differs.
 -- The logical answer includes selected row values, order and continuation key, or the count or finished groups.
 -- Response seals and the physical origin of a row are delivery metadata.

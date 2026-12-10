@@ -83,8 +83,10 @@ impl RecordedAnswer {
 
     pub fn decode(authenticated: &[u8]) -> Result<Self> {
         let body = authenticated.strip_prefix(Self::ENCODING).ok_or_else(AnswerReadToken::invalid)?;
-        witness_encoding().with_limit(AnswerReadToken::MAX_BYTES as u64)
-            .deserialize(body).map_err(|_| AnswerReadToken::invalid())
+        let answer: Self = witness_encoding().with_limit(AnswerReadToken::MAX_BYTES as u64)
+            .deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
+        if !Self::can_record(&answer.query) { return Err(AnswerReadToken::invalid()); }
+        Ok(answer)
     }
 }
 

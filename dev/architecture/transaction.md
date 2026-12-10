@@ -37,6 +37,7 @@ A typed table is an ordinary table keyed by `_id`; its definition is a row of `s
 The single-owner data API issues `Answer.recorded_answer` for a complete row, count or group answer whose bounded recipe can be sealed.
 `Guard.answer` redeems that seal under the same database, retained cut, restore incarnation and effective read scope.
 The writer checks the signed footprint first, then evaluates only observations the matcher marks as possibly changed at the ordered predecessor and assigned time.
+Indexed place-set reads require membership re-evaluation at the predecessor before they can issue a recorded answer.
 When the read has no signed footprint or the footprint exceeds the seal bound even after widening, the writer checks the selected places' and families' change and expiry evidence.
 It compares projected row values and continuation keys, counts or finished groups, independently of physical row origin and transport seals.
 Expiry is one rule, `rtdb_typed::model::Row::live_at` (live strictly before `_expires`), applied by every read at its cut time and by the judge at the batch's commit time: the judge reads the predecessor's stored rows only through its `AtCommit` view, so an expired row, swept or not, is absent to `Absent` guards, add bases, `Condition::Adds` and the batch's overlay, and an `Unchanged` guard conflicts at the head with a matching row live at its basis that has expired since (`TableChanges::expiring`).

@@ -11,6 +11,7 @@ Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer`
 
 The embedded typed ordering port admits a one-attempt reservation after a caller guard conflict.
 Its footprint is a bounded set of guard predicates and its class is an opaque token.
+The embedded port accepts explicit places and ordinary families whose predicate can be evaluated directly against the candidate's images.
 The submitting caller provides the set of tokens it yields to, and comparison is token equality.
 A reserved attempt defers only to an earlier turn whose footprint its writes would invalidate and whose token it yields to.
 Lapse is the earlier of the caller deadline and the configured attempt lease.

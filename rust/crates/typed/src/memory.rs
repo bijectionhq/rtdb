@@ -304,7 +304,8 @@ impl MemoryDatabase {
         if self.member.is_none() { return Err(reservation::Refusal::InvalidTicket); }
         let limits = self.reservation_limits.ok_or(reservation::Refusal::Disabled)?;
         if footprint.len() > crate::submit::SUBMIT_ENVELOPE.max_guards as usize || footprint.iter().any(|predicate| {
-            self.state.tables.get(&predicate.table).is_none_or(|table| predicate.check(&table.def.def).is_err())
+            predicate.membership().is_some()
+                || self.state.tables.get(&predicate.table).is_none_or(|table| predicate.check(&table.def.def).is_err())
         }) {
             return Err(reservation::Refusal::InvalidFootprint);
         }
@@ -1037,6 +1038,23 @@ mod tests {
         let mut invalid = sealed;
         *invalid.last_mut().unwrap() ^= 1;
         assert_eq!(check(&mut db, 7, invalid), Err(Refusal::InvalidReadWitness));
+    }
+
+    #[test]
+    fn answer_guards_require_a_replayable_place_selection() {
+        use crate::filter::{Filter, IndexedMembership};
+
+        let mut query = Query { shape: Shape::Count, ..text() };
+        assert!(RecordedAnswer::can_record(&query));
+        query.predicate.places.clear();
+        query.predicate.families.insert(b"one".to_vec());
+        query.predicate.filter = Some(Filter::PlaceSet {
+            membership: IndexedMembership {
+                table: table(), index: "membership".into(), place: b"registry".to_vec(), group: Vec::new(),
+            },
+            residual: None,
+        });
+        assert!(!RecordedAnswer::can_record(&query));
     }
 
     #[test]
