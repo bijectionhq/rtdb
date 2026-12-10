@@ -1250,7 +1250,10 @@ fn note_text(row: &rtdb_tx::typed::model::Row) -> Option<&str> {
 /// A typed-table writer that defines `public.notes`, then flushes after each of its writes but the last, so that
 /// each earlier write lands in a file of its own and the last stays live. The clock passes the cell's flush age
 /// before each flush, so every flush cuts, and nothing compacts: the cell runs no compaction job.
-async fn notes_table(writes: &[(&[u8], Option<&str>)]) -> (PlacedCell, Attachment) {
+async fn notes_table(
+    definition: rtdb_tx::adapter_request::Mutation,
+    writes: &[(&[u8], Option<&str>)],
+) -> (PlacedCell, Attachment) {
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
@@ -1260,7 +1263,7 @@ async fn notes_table(writes: &[(&[u8], Option<&str>)]) -> (PlacedCell, Attachmen
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    submit_typed!(&writer, epoch, 0, vec![notes_definition()]);
+    submit_typed!(&writer, epoch, 0, vec![definition]);
     for (index, (key, text)) in writes.iter().enumerate() {
         clock.fetch_add(10, Ordering::SeqCst);
         submit_typed!(&writer, epoch, index as u8 + 1, vec![note_write(key, *text)]);
@@ -1283,7 +1286,7 @@ async fn a_typed_read_answers_the_live_rows_across_flushed_files_and_reports_one
     writes.push((b"c", Some("again")));
     writes.push((b"ab", None));
     writes.push((b"e", Some("live")));
-    let (_cell, driver) = notes_table(&writes).await;
+    let (_cell, driver) = notes_table(notes_definition(), &writes).await;
     let cancel = CancellationToken::new();
     let (whole, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_session::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
     let (rows, resume) = answered_rows(&whole);
@@ -1305,7 +1308,7 @@ async fn a_typed_read_answers_the_live_rows_across_flushed_files_and_reports_one
 #[tokio::test]
 async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
     let keys: [&[u8]; 5] = [b"a", b"b", b"c", b"d", b"e"];
-    let (_cell, driver) = notes_table(&keys.map(|key| (key, Some("v")))).await;
+    let (_cell, driver) = notes_table(notes_definition(), &keys.map(|key| (key, Some("v")))).await;
     let cancel = CancellationToken::new();
     for descending in [false, true] {
         let mut after = None;
@@ -1328,6 +1331,49 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
         if descending { expected.reverse(); }
         assert_eq!(seen, expected, "the pages partition the table in order, descending: {descending}");
     }
+}
+
+#[tokio::test]
+async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::Mutation,
+        typed::{filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}},
+    };
+
+    let mut definition = notes_definition();
+    let Mutation::Define(def) = &mut definition else { unreachable!() };
+    def.indexes.push(IndexDef {
+        name: "by_text".into(),
+        kind: IndexKind::Ordered { columns: vec!["text".into()] },
+    });
+    let (_cell, driver) = notes_table(definition, &[
+        (b"moved", Some("wanted")),
+        (b"moved", Some("other")),
+        (b"deleted", Some("wanted")),
+        (b"deleted", None),
+        (b"flushed", Some("wanted")),
+        (b"live", Some("wanted")),
+    ]).await;
+
+    let cancel = CancellationToken::new();
+    let (scan, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &cancel).await.unwrap();
+    let filter = Filter::Compare {
+        column: Column::Field("text".into()),
+        op: Compare::Eq,
+        value: Value::Utf8("wanted".into()),
+    };
+    let expected = answered_rows(&scan).0.into_iter().filter(|(row, _)| filter.matches(row)).collect::<Vec<_>>();
+    let mut query = notes_rows(0, false, None);
+    query.predicate.filter = Some(filter);
+    let (seek, _) = driver.adapter_read(
+        vec![query], Some(scan.cut.basis.position()), NoEvidence, &cancel,
+    ).await.unwrap();
+    let (hits, resume) = answered_rows(&seek);
+    assert_eq!(hits, expected);
+    assert_eq!(hits.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"flushed".as_slice(), b"live".as_slice()]);
+    assert_eq!(resume, None);
+    assert!(seek.work[&notes().table_ref()].ordered_versions < scan.work[&notes().table_ref()].ordered_versions);
 }
 
 /// R11 on a read at any cut (SHARD-v2 §6): a typed read answers a row only while it is live at the cut's own time. The
