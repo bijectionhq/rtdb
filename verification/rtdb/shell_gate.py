@@ -646,8 +646,17 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "epoch scoring consumes the published place statistics under whole-corpus admission",
-            "captured.text_statistics(&key, source.place, &terms, access, budget.remaining())?",
-            ("captured.text_statistics(&key, source.place, &terms, RowAccess::All, budget.remaining())?",),
+            "captured.text_statistics(&key, place, &terms, access, remaining)",
+            ("captured.text_statistics(&key, place, &terms, RowAccess::All, remaining)",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "whole-corpus admission spends the same budget at every place",
+            "let Some(local) = select(place, access, budget.remaining())? else { return Ok(None); };\n        budget.spend(&local.epochs);",
+            (
+                "let Some(local) = select(place, access, 64)? else { return Ok(None); };\n        budget.spend(&local.epochs);",
+                "let Some(local) = select(place, access, budget.remaining())? else { return Ok(None); };",
+                "let Some(local) = select(place, access, budget.remaining())? else { continue; };\n        budget.spend(&local.epochs);",
+            ),
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "the same guard and live matcher include authenticated epoch advances",

@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_text::score::epoch::{CorpusChange, StatisticsCheckpoint, StatisticsEpoch, StatisticsPublisher};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, labels::RowAccess};
 use serde::{Deserialize, Serialize};
 
 pub use rtdb_text::score::{epoch::CorpusDelta, stability::TextStatistics};
@@ -39,6 +39,23 @@ impl PartitionBudget {
 
     /// Charges the epochs one place's summing admitted.
     pub fn spend(&mut self, epochs: &EpochSelection) { self.remaining = self.remaining.saturating_sub(epochs.len()); }
+}
+
+/// Admits all selected places' published statistics under one reader scope and partition budget.
+/// A missing epoch or an exceeded budget requires exact statistics for the entire corpus.
+pub fn admit<'a>(
+    access: RowAccess<'_>,
+    places: impl ExactSizeIterator<Item = &'a [u8]>,
+    mut select: impl FnMut(&'a [u8], RowAccess<'_>, usize) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit>,
+) -> std::result::Result<Option<Vec<(&'a [u8], PublishedStatistics)>>, PartitionLimit> {
+    let mut budget = PartitionBudget::new(access, places.len())?;
+    let mut published = Vec::new();
+    for place in places {
+        let Some(local) = select(place, access, budget.remaining())? else { return Ok(None); };
+        budget.spend(&local.epochs);
+        published.push((place, local));
+    }
+    Ok(Some(published))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -406,6 +423,22 @@ mod tests {
 
     fn delta(corpus: CorpusDelta) -> PartitionDelta {
         PartitionDelta { corpus, ..PartitionDelta::default() }
+    }
+
+    #[test]
+    fn whole_corpus_admission_spends_one_budget_and_discards_partial_epochs() {
+        let labels = (1..=33).map(|id| vec![id]).collect();
+        let places = [b"a".as_slice(), b"b".as_slice()];
+        assert!(admit(RowAccess::Labels(&labels), places.into_iter(), |_, _, _| unreachable!()).is_err());
+
+        let partitions = (1..=33).map(|id| (Some([id; 32]), CorpusDelta::default())).collect();
+        let epochs = PlaceEpochs::from_corpora(Version(1), Some("label"), partitions).unwrap();
+        let select = |_: &[u8], _, limit| epochs.select(Version(1), 0, None::<Vec<TextLabel>>, &[], limit);
+        assert!(admit(RowAccess::All, places.into_iter(), select).is_err());
+        assert!(admit(RowAccess::All, places.into_iter(), |place, access, limit| {
+            if place == b"b" { return Ok(None); }
+            select(place, access, limit)
+        }).unwrap().is_none());
     }
 
     #[test]

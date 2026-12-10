@@ -44,7 +44,7 @@ use crate::{
         VectorStatistics, effective_limit},
     ranked_sections::RankedSectionsAtPlace,
     seek::{self as index, Index, ReadSeek},
-    text::{Document, Hit, TextRead, epochs::{PartitionBudget, PartitionLimit, PublishedStatistics}},
+    text::{Document, Hit, TextRead, epochs::{self, PartitionLimit, PublishedStatistics}},
     witness::{DerivedFootprint, TotalTime},
 };
 
@@ -1091,18 +1091,9 @@ async fn text_answer<S: SectionSource>(
         && valid.section_window().from < valid.section_window().to
     {
         let terms: Vec<_> = text.terms().collect();
-        (|| {
-            let mut budget = PartitionBudget::new(access, sources.len())?;
-            let mut published = Vec::new();
-            for source in &sources {
-                let Some(local) = captured.text_statistics(&key, source.place, &terms, access, budget.remaining())? else {
-                    return Ok(None);
-                };
-                budget.spend(&local.epochs);
-                published.push(((key.clone(), source.place.to_vec()), local));
-            }
-            Ok(Some(published))
-        })()
+        epochs::admit(access, sources.iter().map(|source| source.place), |place, access, remaining| {
+            captured.text_statistics(&key, place, &terms, access, remaining)
+        })
     } else {
         Ok(None)
     };
@@ -1111,7 +1102,7 @@ async fn text_answer<S: SectionSource>(
         Ok(Some(published)) => {
             let mut epochs = BTreeMap::new();
             let local = published.into_iter().map(|(place, local)| {
-                epochs.insert(place, local.epochs);
+                epochs.insert((key.clone(), place.to_vec()), local.epochs);
                 local.statistics
             });
             let corpus = text.combine_statistics(local, additions.iter().copied(), column);
