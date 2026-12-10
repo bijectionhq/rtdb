@@ -4,7 +4,7 @@ use std::{io, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_format::log_record::{Record, shard::ShardId};
-use rtdb_tx::system_time::TimeReq;
+use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}};
 use rtdb_value::{coord::{Version, WriterEpoch}, timestamp::Timestamp};
 use rtdb_writer::shard::{
     ATTACH_TTL, Ask, CallKey, CommittedFrame, FrameBatch, GrantAsk, HomeEndpoint, HomeSide, MemoryShardDatabases, ShardDatabases,
@@ -40,7 +40,10 @@ fn client(endpoint: &Arc<HomeEndpoint>, role: CallerRole) -> GrpcHome { GrpcHome
 fn grant_ask(shard: u32) -> GrantAsk {
     GrantAsk {
         shard: ShardId(shard), epoch: 9, home_epoch: WriterEpoch(1), globals_through: Version(0), applied_through: Version(0),
-        asks: vec![Ask { floor: Timestamp(5), time: TimeReq::Hint { hint: 7, observed: 5 }, global: true }],
+        asks: vec![Ask {
+            floor: Timestamp(5), time: TimeReq::Hint { hint: 7, observed: 5 }, global: true,
+            window: TimeWindow { not_before: Some(Timestamp(3)), before: Some(Timestamp(90)) },
+        }],
     }
 }
 
@@ -58,6 +61,22 @@ fn a_grant_ask_and_a_frame_batch_survive_the_wire() {
 
     let frame = CommittedFrame::record(Version(9), logkeeper_contract::Lsn(4), Record::Beacon);
     assert_eq!(codec::committed_from(&codec::committed(&frame).unwrap()).unwrap(), frame);
+}
+
+#[test]
+fn a_window_and_its_fit_survive_the_wire_and_an_open_one_adds_no_bytes() {
+    let open = Ask { floor: Timestamp(5), time: TimeReq::Observed(5), global: false, window: TimeWindow::OPEN };
+    let wire = codec::ask(&open);
+    assert_eq!((wire.not_before, wire.before), (None, None), "an absent bound is not sent: N = 1 asks keep their bytes");
+    assert_eq!(codec::ask_from(&wire).unwrap(), open);
+    let granted = rtdb_writer::shard::ShardGrant {
+        version: Version(4), terminal: None, time: Ok(Timestamp(9)), fit: WindowFit::Late, commit_ts: Timestamp(9),
+        witnessed_lo: Timestamp(8), shard: ShardId(1), epoch: 2, home_epoch: WriterEpoch(1),
+    };
+    let reply = rtdb_writer::shard::Granted { grants: vec![granted], globals: Vec::new(), stream: Vec::new() };
+    let back = codec::granted_from(&codec::granted(&reply).unwrap()).unwrap();
+    assert_eq!(back.grants[0].fit, WindowFit::Late);
+    assert_eq!(back, reply);
 }
 
 #[test]

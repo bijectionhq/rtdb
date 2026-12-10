@@ -1,0 +1,57 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/time_window.rs"
+      ],
+      "require": {
+        "a window is half-open: an instant at or past before is late, and one below not_before is early": "if\\s+self\\.before\\.is_some_and\\(\\|before\\|\\s+at\\s+>=\\s+before\\)\\s+\\{\\s+WindowFit::Late\\s+\\}\\s+else\\s+if\\s+self\\.not_before\\.is_some_and\\(\\|not_before\\|\\s+at\\s+<\\s+not_before\\)\\s+\\{\\s+WindowFit::Early\\s+\\}\\s+else\\s+\\{\\s+WindowFit::Inside\\s+\\}",
+        "a typed submission's window is its within, and a plain write's is its before only: not_before stays the witnessed bound's": "None\\s+=>\\s+Self\\s+\\{\\s+not_before:\\s+None,\\s+before:\\s+request\\.window\\.before\\s+\\},"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/sequencer.rs"
+      ],
+      "require": {
+        "the sequencer judges the instant it assigned against the submission's window at grant, once": "let\\s+fit\\s+=\\s+time\\.map_or\\(WindowFit::Inside,\\s+\\|time\\|\\s+request\\.window\\.fit\\(time\\)\\);",
+        "a grant request carries the window of its own submission": "Self\\s+\\{\\s+window:\\s+TimeWindow::of\\(request\\),\\s+\\.\\.Self::observed\\(floor,\\s+terminal\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/port.rs"
+      ],
+      "require": {
+        "an ask carries the window of its own submission to home": "Self\\s+\\{\\s+floor,\\s+time:\\s+TimeReq::Observed\\(floor\\.0\\),\\s+window:\\s+TimeWindow::of\\(request\\),\\s+global\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home hands a batch ask's window to its sequencer": "time:\\s+ask\\.time,\\s+window:\\s+ask\\.window,\\s+slots:\\s+Slots::One,",
+        "home hands a transaction ask's window to its sequencer": "time:\\s+ask\\.ask\\.time,\\s+window:\\s+ask\\.ask\\.window,\\s+slots:\\s+Slots::Framed,",
+        "home returns the sequencer's verdict on every batch grant": "time:\\s+grant\\.time,\\s+fit:\\s+grant\\.fit,\\s+commit_ts,\\s+witnessed_lo,\\s+shard:\\s+grant\\.shard,\\s+epoch:\\s+grant\\.epoch,\\s+home_epoch:\\s+grant\\.home_epoch,\\s+\\}\\)\\.collect\\(\\);",
+        "home returns the sequencer's verdict on a transaction's grant": "terminal:\\s+grant\\.terminal,\\s+time:\\s+grant\\.time,\\s+fit:\\s+grant\\.fit,\\s+commit_ts,\\s+witnessed_lo,\\s+shard:\\s+grant\\.shard,\\s+epoch:\\s+grant\\.epoch,\\s+home_epoch,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/codec.rs"
+      ],
+      "require": {
+        "a window and its verdict cross the wire as optional bounds and a fit, absent when open": "not_before:\\s+ask\\.window\\.not_before\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+before:\\s+ask\\.window\\.before\\.map\\(\\|time\\|\\s+time\\.0\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse": "let\\s+decided\\s+=\\s+if\\s+grant\\.fit\\s+==\\s+WindowFit::Late\\s+\\&\\&\\s+request\\.adapter_submit\\(\\)\\.is_none\\(\\)\\s+\\{\\s+Ok\\(Decided::Answered\\(Err\\(Anomaly::from_code\\(rtdb_tx::errors::WINDOW_EXPIRED,"
+      }
+    }
+  ]
+}

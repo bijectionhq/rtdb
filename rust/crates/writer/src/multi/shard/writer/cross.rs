@@ -41,6 +41,7 @@ use rtdb_fold_persisted::{catalog::Admission, head::HeadState, persisted::{ReadK
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_tx::request::Request;
+use rtdb_tx::time_window::WindowFit;
 use rtdb_tx::transact::{Decision, Effect, Receipt, GuardedWrite, TransactState, TransactionRecord};
 use crate::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
@@ -495,7 +496,14 @@ impl ShardWriter {
             return Err(self.refuse_granted(&granted, transaction, participants, error).await);
         };
 
-        let decided = self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants).await;
+        // R55: the sequencer judged the granted instant against the submission's window. A plain write whose window ended
+        // before the line's time has no instant possible: it is refused by kind without reading any peer, and its `Xact` is
+        // a `Refuse`. A typed submission's refusal is a receipt its decision gives, so it is decided as any other.
+        let decided = if grant.fit == WindowFit::Late && request.adapter_submit().is_none() {
+            Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED, "The transaction window has expired"))))
+        } else {
+            self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants).await
+        };
         // The decision staged nothing this shard keeps: its own share comes back from its `Xact`.
         self.pipeline.withdraw();
         // X1, X2, X8: the `Xact` waits for every participant's answer; one that never answers makes it a `Refuse`.

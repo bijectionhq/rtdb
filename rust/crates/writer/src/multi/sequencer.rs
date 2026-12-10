@@ -18,7 +18,7 @@ use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::WriterEpoch;
 use rtdb_log::frame_header::FrameCoordinates;
-use rtdb_tx::{system_time::{self, TimeReq}, transact::{Frame, GrantedTime}};
+use rtdb_tx::{system_time::{self, TimeReq}, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 /// How many versions one transaction takes: its own, and the adjacent one of a framed grant.
@@ -50,18 +50,21 @@ pub(super) struct GrantRequest {
     pub(super) floor: Timestamp,
     /// The time it asks for. Its observation is replaced by its batch's maximum floor.
     pub(super) time: TimeReq,
+    /// The admitted window the transaction's instant must fall in (R55). The sequencer picks the instant, never the
+    /// submission.
+    pub(super) window: TimeWindow,
     pub(super) slots: Slots,
 }
 
 impl GrantRequest {
     /// The ask of a transaction that takes the observed time.
     pub(super) fn observed(floor: Timestamp, terminal: bool) -> Self {
-        Self { floor, time: TimeReq::Observed(floor.0), slots: Slots::of(terminal) }
+        Self { floor, time: TimeReq::Observed(floor.0), window: TimeWindow::OPEN, slots: Slots::of(terminal) }
     }
 
-    /// The ask of `request`, sampled at `floor`: every transaction takes the observed time.
-    pub(super) fn of(_request: &rtdb_tx::transact::GuardedWrite, floor: Timestamp, terminal: bool) -> Self {
-        Self::observed(floor, terminal)
+    /// The ask of `request`, sampled at `floor`: every transaction takes the observed time, within its own window.
+    pub(super) fn of(request: &rtdb_tx::transact::GuardedWrite, floor: Timestamp, terminal: bool) -> Self {
+        Self { window: TimeWindow::of(request), ..Self::observed(floor, terminal) }
     }
 }
 
@@ -80,6 +83,9 @@ pub(super) struct Grant {
     /// `v + 1`, the version of the transaction's terminal record, when it takes one.
     pub(super) terminal: Option<Version>,
     pub(super) time: GrantedTime,
+    /// Where the granted time sits against the transaction's window (R55): `Inside` where it has none, or the grant
+    /// assigned no time. Anything else is the typed refusal the decision gives: no instant of the window is possible.
+    pub(super) fit: WindowFit,
     pub(super) shard: ShardId,
     pub(super) epoch: u64,
     pub(super) home_epoch: WriterEpoch,
@@ -199,8 +205,10 @@ impl Sequencer {
             if let Ok(time) = time {
                 previous = Some(time);
             }
+            // R55: the instant is the line's, and the window is judged against it here, once.
+            let fit = time.map_or(WindowFit::Inside, |time| request.window.fit(time));
             grants.push(Grant {
-                version, terminal, time, shard: seat.shard, epoch: seat.epoch, home_epoch: self.home_epoch,
+                version, terminal, time, fit, shard: seat.shard, epoch: seat.epoch, home_epoch: self.home_epoch,
             });
             if index + 1 < batch.len() {
                 let taken = request.slots.count();
@@ -410,6 +418,42 @@ mod tests {
         let gated = sequencer.grant_to(seat, stream, after, GlobalGate::Shard { uncommitted: Some(Version(9)) }, &request).unwrap_err();
         assert_eq!(gated.code.name, "rtdb/transaction-order");
         assert_eq!(sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap()[0].version, Version(10), "home speculates past it");
+    }
+
+    #[test]
+    fn a_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind() {
+        let stream = FrameCoordinates::aligned(7);
+        let sequencer = Sequencer::home(WriterEpoch(3), Version(16));
+        let after = Predecessor { next_lsn: Lsn(10), time: Some(Timestamp(900)) };
+        let window = |not_before, before| TimeWindow { not_before: not_before.map(Timestamp), before: before.map(Timestamp) };
+        let asked = |window| GrantRequest { window, ..GrantRequest::observed(Timestamp(1_000), false) };
+        // The line's time here is 1_000 (the floor above the predecessor 900), then 1_001, 1_002, 1_003.
+        let batch = [
+            asked(window(Some(500), Some(2_000))),
+            asked(window(None, Some(1_002))),
+            asked(window(None, Some(1_002))),
+            asked(window(Some(1_500), None)),
+            asked(TimeWindow::OPEN),
+        ];
+        let grants = sequencer.grant(stream, after, GlobalGate::Owner, &batch).unwrap();
+        let shape: Vec<_> = grants.iter().map(|grant| (grant.time, grant.fit)).collect();
+        assert_eq!(shape, vec![
+            (Ok(Timestamp(1_000)), WindowFit::Inside),
+            (Ok(Timestamp(1_001)), WindowFit::Inside),
+            (Ok(Timestamp(1_002)), WindowFit::Late),
+            (Ok(Timestamp(1_003)), WindowFit::Early),
+            (Ok(Timestamp(1_004)), WindowFit::Inside),
+        ], "the instant is the line's; the window only judges it, and a refused one still takes its slot");
+    }
+
+    #[test]
+    fn a_grant_that_assigns_no_time_has_no_window_verdict() {
+        let stream = FrameCoordinates::default();
+        let sequencer = Sequencer::home(WriterEpoch(1), Version(0));
+        let after = Predecessor { next_lsn: Lsn(1), time: Some(Timestamp(i64::MAX - 1)) };
+        let request = [GrantRequest { window: TimeWindow { not_before: None, before: Some(Timestamp(5)) }, ..GrantRequest::observed(Timestamp(0), false) }];
+        let grants = sequencer.grant(stream, after, GlobalGate::Owner, &request).unwrap();
+        assert_eq!((grants[0].time, grants[0].fit), (Err(TimeRefusal::Exhausted), WindowFit::Inside));
     }
 
     #[test]

@@ -165,7 +165,7 @@ async fn a_cross_shard_transaction_commits_across_separate_logs() {
         participants.extend(ports.keys().copied());
         let granted = port.grant_xact(XactAsk {
             shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
-            ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false },
+            ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
             transaction: TRANSACTION, participants: participants.clone(),
         }).await.unwrap();
         let grant = granted.grants[0];
@@ -215,7 +215,7 @@ async fn a_failed_over_own_stream_shard_is_fenced_and_its_undecided_transaction_
     let old = &ports[&ShardId(1)];
     let granted = old.grant_xact(XactAsk {
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
-        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false },
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION,
         participants: BTreeSet::from([ShardId::HOME, ShardId(1)]),
     }).await.unwrap();

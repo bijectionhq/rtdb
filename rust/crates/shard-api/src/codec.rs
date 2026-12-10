@@ -8,7 +8,7 @@ use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId}};
 use rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace};
 use rtdb_value::schema::Schema;
 use rtdb_history::Entry;
-use rtdb_tx::system_time::{TimeReq, TimeRefusal};
+use rtdb_tx::{system_time::{TimeReq, TimeRefusal}, time_window::{TimeWindow, WindowFit}};
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::shard::v1 as pb;
 use rtdb_writer::shard::{
@@ -76,7 +76,10 @@ pub fn ask(ask: &Ask) -> pb::Ask {
         TimeReq::Observed(observed) => pb::ask::Time::Observed(observed),
         TimeReq::Hint { hint, observed } => pb::ask::Time::Hint(pb::Hint { hint, observed }),
     };
-    pb::Ask { floor: ask.floor.0, time: Some(time), global: ask.global }
+    pb::Ask {
+        floor: ask.floor.0, time: Some(time), global: ask.global,
+        not_before: ask.window.not_before.map(|time| time.0), before: ask.window.before.map(|time| time.0),
+    }
 }
 
 pub fn ask_from(wire: &pb::Ask) -> Result<Ask> {
@@ -84,7 +87,8 @@ pub fn ask_from(wire: &pb::Ask) -> Result<Ask> {
         pb::ask::Time::Observed(observed) => TimeReq::Observed(*observed),
         pb::ask::Time::Hint(hint) => TimeReq::Hint { hint: hint.hint, observed: hint.observed },
     };
-    Ok(Ask { floor: Timestamp(wire.floor), time, global: wire.global })
+    let window = TimeWindow { not_before: wire.not_before.map(Timestamp), before: wire.before.map(Timestamp) };
+    Ok(Ask { floor: Timestamp(wire.floor), time, window, global: wire.global })
 }
 
 pub fn grant_ask(ask_: &GrantAsk) -> pb::GrantAsk {
@@ -149,7 +153,23 @@ fn grant(grant: &ShardGrant) -> pb::Grant {
     pb::Grant {
         version: grant.version.0, terminal: grant.terminal.map(|version| version.0), time: Some(time),
         commit_ts: grant.commit_ts.0, witnessed_lo: grant.witnessed_lo.0, shard: grant.shard.0, epoch: grant.epoch,
-        home_epoch: grant.home_epoch.0,
+        home_epoch: grant.home_epoch.0, fit: window_fit(grant.fit) as i32,
+    }
+}
+
+fn window_fit(fit: WindowFit) -> pb::WindowFit {
+    match fit {
+        WindowFit::Inside => pb::WindowFit::Unspecified,
+        WindowFit::Early => pb::WindowFit::Early,
+        WindowFit::Late => pb::WindowFit::Late,
+    }
+}
+
+fn window_fit_from(wire: i32) -> Result<WindowFit> {
+    match pb::WindowFit::try_from(wire).map_err(|_| malformed("window fit"))? {
+        pb::WindowFit::Unspecified => Ok(WindowFit::Inside),
+        pb::WindowFit::Early => Ok(WindowFit::Early),
+        pb::WindowFit::Late => Ok(WindowFit::Late),
     }
 }
 
@@ -159,7 +179,8 @@ fn grant_from(wire: &pb::Grant) -> Result<ShardGrant> {
         pb::grant::Time::Refused(refusal) => Err(time_refusal_from(refusal)?),
     };
     Ok(ShardGrant {
-        version: Version(wire.version), terminal: wire.terminal.map(Version), time, commit_ts: Timestamp(wire.commit_ts),
+        version: Version(wire.version), terminal: wire.terminal.map(Version), time, fit: window_fit_from(wire.fit)?,
+        commit_ts: Timestamp(wire.commit_ts),
         witnessed_lo: Timestamp(wire.witnessed_lo), shard: ShardId(wire.shard), epoch: wire.epoch,
         home_epoch: WriterEpoch(wire.home_epoch),
     })

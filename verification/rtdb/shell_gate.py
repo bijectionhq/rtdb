@@ -3318,10 +3318,10 @@ class ShellTests(unittest.TestCase):
             ("each participant's share holds the decision's effects at the places it owns",
              "tx.retaining_places_and_routers(&head, |place| placement.owner(place).shard == shard, self.typed_places)?",
              "tx.retaining_places_and_routers(&head, |_place| true, self.typed_places)?"),
-            ("every write asks the observed time and no terminal", "time: TimeReq::Observed(floor.0), global }",
-             "time: TimeReq::Observed(floor.0), global: true }"),
+            ("every write asks the observed time and no terminal", "time: TimeReq::Observed(floor.0), window: TimeWindow::of(request), global }",
+             "time: TimeReq::Observed(floor.0), window: TimeWindow::of(request), global: true }"),
             ("home grants an ordinary batch one version per write, no terminal",
-             "time: ask.time, slots: Slots::One,", "time: ask.time, slots: Slots::Framed,"),
+             "time: ask.time, window: ask.window, slots: Slots::One,", "time: ask.time, window: ask.window, slots: Slots::Framed,"),
             ("a request doing anything but row work is routed to home, any other to its anchor's owner",
              "if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }",
              "self.home.route(transact.anchor).shard"),
@@ -5641,6 +5641,44 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_time_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind(self):
+        """SHARD-v2 §6, R55: the store picks the instant, and the one judgement of a window is at the grant."""
+        shell = "time-window"
+        half_open = "a window is half-open: an instant at or past before is late, and one below not_before is early"
+        for law, original, replacement in (
+            (half_open, "at >= before", "at > before"),
+            (half_open, "at < not_before", "at <= not_before"),
+            ("a typed submission's window is its within, and a plain write's is its before only: not_before stays the witnessed bound's",
+             "None => Self { not_before: None, before: request.window.before },",
+             "None => Self { not_before: request.window.not_before, before: request.window.before },"),
+            ("the sequencer judges the instant it assigned against the submission's window at grant, once",
+             "request.window.fit(time)", "WindowFit::Inside"),
+            ("a grant request carries the window of its own submission",
+             "window: TimeWindow::of(request), ..Self::observed", "window: TimeWindow::OPEN, ..Self::observed"),
+            ("an ask carries the window of its own submission to home",
+             "window: TimeWindow::of(request), global }", "window: TimeWindow::OPEN, global }"),
+            ("home hands a batch ask's window to its sequencer",
+             "window: ask.window, slots: Slots::One", "window: TimeWindow::OPEN, slots: Slots::One"),
+            ("home hands a transaction ask's window to its sequencer",
+             "window: ask.ask.window, slots: Slots::Framed", "window: TimeWindow::OPEN, slots: Slots::Framed"),
+            ("home returns the sequencer's verdict on every batch grant",
+             "time: grant.time, fit: grant.fit,\n                        commit_ts",
+             "time: grant.time, fit: WindowFit::Inside,\n                        commit_ts"),
+            ("home returns the sequencer's verdict on a transaction's grant",
+             "time: grant.time, fit: grant.fit,\n                            commit_ts",
+             "time: grant.time, fit: WindowFit::Inside,\n                            commit_ts"),
+            ("a window and its verdict cross the wire as optional bounds and a fit, absent when open",
+             "not_before: ask.window.not_before.map(|time| time.0),", "not_before: None,"),
+            ("a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse",
+             "grant.fit == WindowFit::Late", "grant.fit == WindowFit::Early"),
+            ("a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse",
+             "WindowFit::Late && request.adapter_submit().is_none()", "WindowFit::Late"),
+            ("a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse",
+             "Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED,",
+             "Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_PENDING,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_home_s_xact_ledger_the_participant_hold_and_the_installed_end(self):
         shell = "xact-ledger"
         held = "let held = state.xacts.holds(ask.shard);\n                if !held && !state.armed.gates(ask.shard) {\n                    let seat = Seat { shard: ask.shard, epoch: ask.epoch };\n                    "
@@ -7949,8 +7987,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "every production ask takes the observed time at its floor with no lead",
-            "time: TimeReq::Observed(floor.0), slots: Slots::of(terminal) }",
-            ("time: TimeReq::Hint { hint: floor.0, observed: floor.0 }, slots: Slots::of(terminal) }",),
+            "time: TimeReq::Observed(floor.0), window: TimeWindow::OPEN, slots: Slots::of(terminal) }",
+            ("time: TimeReq::Hint { hint: floor.0, observed: floor.0 }, window: TimeWindow::OPEN, slots: Slots::of(terminal) }",),
         )
 
     def test_a_session_write_s_joined_read_across_shards_seals_its_claim_at_the_read(self):

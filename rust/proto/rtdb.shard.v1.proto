@@ -38,6 +38,10 @@ message Ask {
     Hint hint = 3;
   }
   bool global = 4;
+  // SHARD-v2 R55, additive: the admitted time window of the submission. Home's sequencer assigns the instant at grant
+  // and judges it against the window; an absent bound is open.
+  optional int64 not_before = 5;
+  optional int64 before = 6;
 }
 
 message GrantAsk {
@@ -83,6 +87,14 @@ message Grant {
   uint32 shard = 7;
   uint64 epoch = 8;
   uint64 home_epoch = 9;
+  // SHARD-v2 R55, additive: where the granted time sits against the ask's window. Unspecified is inside.
+  WindowFit fit = 10;
+}
+
+enum WindowFit {
+  WINDOW_FIT_UNSPECIFIED = 0;
+  WINDOW_FIT_EARLY = 1;
+  WINDOW_FIT_LATE = 2;
 }
 
 message GlobalRecord {

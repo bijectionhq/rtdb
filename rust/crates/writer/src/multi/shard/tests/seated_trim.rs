@@ -166,7 +166,7 @@ async fn coordinate(seated: &Seated) -> ShardGrant {
     let ask = XactAsk {
         shard: SHARD, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0),
         applied_through: seated.writer.applied_through(),
-        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false },
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: [8; 32], participants: std::collections::BTreeSet::from([ShardId::HOME, SHARD]),
     };
     let granted = seated.port.grant_xact(ask).await.unwrap();

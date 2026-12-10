@@ -7,7 +7,7 @@ use std::{collections::BTreeSet, time::Duration};
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_value::coord::WriterEpoch;
-use rtdb_tx::{system_time::TimeReq, transact::{Frame, GrantedTime}};
+use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnsupportedKind}, coord::Version, timestamp::Timestamp};
 
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
@@ -93,6 +93,9 @@ pub struct Ask {
     /// The time its system time may not fall below: the shard's ordering clock sample.
     pub floor: Timestamp,
     pub time: TimeReq,
+    /// The admitted window the transaction's instant must fall in (SHARD-v2 §6, R55): home's sequencer assigns the
+    /// instant at grant and judges it against this window ([`ShardGrant::fit`]).
+    pub window: TimeWindow,
     /// Whether home's own transaction may write a global record of the visible class (V6), which gates the grants
     /// of every other shard until it commits or is released. Only home's asks carry it.
     pub global: bool,
@@ -117,6 +120,9 @@ pub struct ShardGrant {
     pub version: Version,
     pub terminal: Option<Version>,
     pub time: GrantedTime,
+    /// Where the granted time sits against the ask's window (R55). Anything but `Inside` is the typed refusal the
+    /// decision gives, and a coordinator ends its transaction on it without reading a peer.
+    pub fit: WindowFit,
     /// The keeper-witnessed commit time recorded for the batch.
     pub commit_ts: Timestamp,
     /// The lower bound of the keepers' witness of the round that gave `commit_ts`, never below any an earlier append
@@ -137,9 +143,9 @@ impl ShardGrant {
 }
 
 impl Ask {
-    /// The ask of `request`, sampled at `floor`: every transaction asks the observed time.
-    pub fn of(_request: &rtdb_tx::transact::GuardedWrite, floor: Timestamp, global: bool) -> Self {
-        Self { floor, time: TimeReq::Observed(floor.0), global }
+    /// The ask of `request`, sampled at `floor`: every transaction asks the observed time, within its own window.
+    pub fn of(request: &rtdb_tx::transact::GuardedWrite, floor: Timestamp, global: bool) -> Self {
+        Self { floor, time: TimeReq::Observed(floor.0), window: TimeWindow::of(request), global }
     }
 }
 

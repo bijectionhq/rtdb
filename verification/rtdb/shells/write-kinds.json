@@ -40,7 +40,7 @@
         "rust/crates/writer/src/multi/shard/port.rs"
       ],
       "require": {
-        "every write asks the observed time and no terminal": "pub\\s+fn\\s+of\\(_request:\\s*&rtdb_tx::transact::GuardedWrite,\\s*floor:\\s*Timestamp,\\s*global:\\s*bool\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*floor,\\s*time:\\s*TimeReq::Observed\\(floor\\.0\\),\\s*global\\s*\\}\\s*\\}"
+        "every write asks the observed time and no terminal": "pub\\s+fn\\s+of\\(request:\\s*&rtdb_tx::transact::GuardedWrite,\\s*floor:\\s*Timestamp,\\s*global:\\s*bool\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*floor,\\s*time:\\s*TimeReq::Observed\\(floor\\.0\\),\\s*window:\\s*TimeWindow::of\\(request\\),\\s*global\\s*\\}\\s*\\}"
       }
     },
     {
@@ -48,7 +48,7 @@
         "rust/crates/writer/src/multi/shard/home.rs"
       ],
       "require": {
-        "home grants an ordinary batch one version per write, no terminal": "pub\\(crate\\)\\s+async\\s+fn\\s+grant_for\\([^)]*\\)\\s*->\\s*Result<Option<Granted>>\\s*\\{[^;]*;[^;]*;\\s*let\\s+requests\\s*=\\s*ask\\.asks\\.iter\\(\\)\\.map\\(\\|ask\\|\\s*GrantRequest\\s*\\{\\s*floor:\\s*if\\s+ask\\.floor\\s*==\\s*Timestamp::MIN\\s*\\{\\s*witnessed\\s*\\}\\s*else\\s*\\{\\s*ask\\.floor\\s*\\},\\s*time:\\s*ask\\.time,\\s*slots:\\s*Slots::One,"
+        "home grants an ordinary batch one version per write, no terminal": "pub\\(crate\\)\\s+async\\s+fn\\s+grant_for\\([^)]*\\)\\s*->\\s*Result<Option<Granted>>\\s*\\{[^;]*;[^;]*;\\s*let\\s+requests\\s*=\\s*ask\\.asks\\.iter\\(\\)\\.map\\(\\|ask\\|\\s*GrantRequest\\s*\\{\\s*floor:\\s*if\\s+ask\\.floor\\s*==\\s*Timestamp::MIN\\s*\\{\\s*witnessed\\s*\\}\\s*else\\s*\\{\\s*ask\\.floor\\s*\\},\\s*time:\\s*ask\\.time,\\s*window:\\s*ask\\.window,\\s*slots:\\s*Slots::One,"
       }
     },
     {

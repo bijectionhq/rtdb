@@ -198,7 +198,7 @@ async fn a_frame_that_fails_a_validity_condition_is_void() {
 /// Home's ask for one transaction that may write a visible-class global record.
 fn global_ask(epoch: WriterEpoch) -> GrantAsk {
     let mut asks = ask(ShardId::HOME, epoch.0, epoch);
-    asks.asks = vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: true }];
+    asks.asks = vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: true }];
     asks
 }
 

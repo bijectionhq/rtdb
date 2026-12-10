@@ -17,6 +17,7 @@ pub mod adapter;
 pub mod values;
 pub mod ingest;
 pub mod system_time;
+pub mod time_window;
 pub mod time;
 
 pub use values::*;

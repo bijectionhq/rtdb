@@ -86,6 +86,14 @@ entity WriterState {
     global_gate_armed: Boolean
     shard_count: Integer
 
+    invariant TimeWindowFilledAtGrant {
+        -- SHARD-v2 §6 V11, R55: a submission carries an admitted window [not_before, before), never an instant.
+        -- Home's sequencer assigns the instant at grant, non-decreasing in version with ties ordered by version, and judges it against the window once.
+        -- Where no instant of the window is possible the grant carries the typed verdict (early or late) and the decision refuses by kind.
+        -- Every acceptance-relative term of the decision is filled from the granted instant.
+        last_commit_time_micros >= 0
+    }
+
     invariant RefusedResolutionPublishesNoWrites {
         -- Resolution = Accepted { writes } | Refused(Refusal): a refused resolution owns and publishes no writes.
         staged_bytes >= 0

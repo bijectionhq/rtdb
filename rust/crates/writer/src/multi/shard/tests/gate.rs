@@ -23,7 +23,7 @@ fn history_window() -> rtdb_history::Entry {
 /// Home's ask for `count` transactions that may write a visible-class global record.
 fn global_asks(count: usize) -> GrantAsk {
     let mut asks = ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH);
-    asks.asks = vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: true }; count];
+    asks.asks = vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: true }; count];
     asks
 }
 

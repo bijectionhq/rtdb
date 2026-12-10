@@ -126,7 +126,7 @@ async fn a_batch_queued_behind_an_open_xact_waits_for_the_copy_and_commits_above
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let ask = XactAsk {
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
-        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false },
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: [8; 32],
         participants: std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]),
     };

@@ -22,7 +22,7 @@ async fn opened() -> (Database, ShardGrant) {
 async fn granted(database: Database) -> (Database, ShardGrant) {
     let ask = XactAsk {
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
-        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), global: false },
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION,
         participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]),
     };
@@ -331,4 +331,26 @@ async fn a_follower_from_a_trimmed_root_is_complete_once_the_mark_after_home_s_c
     assert_eq!(retracted.last_grant.get(&ShardId::HOME), Some(&Version(0)), "home owes nothing any more");
     assert_eq!(Marks::newest(Some(retracted)).complete_through(v, &trimmed), Some(true));
     assert_eq!(Marks::newest(Some(owing)).complete_through(v, &trimmed), Some(false), "the stale vector holds a reader back");
+}
+
+/// SHARD-v2 §6, R55: home's sequencer assigns each instant at grant and judges it against the window the ask carries.
+/// A window the line can satisfy is filled, and one it cannot (it ends before the line's time, or has not opened) is
+/// refused by kind, never by a requested instant: the grant still names a time. UNRUN: the instants rest on the
+/// 1_000 floor of the `ask` fixture and a genesis database with no predecessor time.
+#[tokio::test]
+async fn a_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind() {
+    use rtdb_tx::time_window::{TimeWindow, WindowFit};
+    let database = Database::new();
+    let open = Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: TimeWindow::OPEN, global: false };
+    let bounded = |not_before: Option<i64>, before: Option<i64>| Ask {
+        window: TimeWindow { not_before: not_before.map(Timestamp), before: before.map(Timestamp) }, ..open
+    };
+    let mut batch = ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH);
+    batch.asks = vec![bounded(None, Some(1_000_000)), bounded(None, Some(1)), bounded(Some(9_000_000), None), open];
+    let granted = database.home.grant(batch).await.unwrap();
+    let fits: Vec<WindowFit> = granted.grants.iter().map(|grant| grant.fit).collect();
+    assert_eq!(fits, vec![WindowFit::Inside, WindowFit::Late, WindowFit::Early, WindowFit::Inside]);
+    assert!(granted.grants.iter().all(|grant| grant.time.is_ok()), "the line's instant is assigned either way: V11 and V1 keep their slot");
+    let times: Vec<_> = granted.grants.iter().map(|grant| grant.time.unwrap()).collect();
+    assert!(times.windows(2).all(|pair| pair[0] < pair[1]), "the instants stay strictly increasing in version order");
 }
