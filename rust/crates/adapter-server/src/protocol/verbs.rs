@@ -25,7 +25,7 @@ use crate::cell::decode::{
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::data::decode::{
-    DecodedCensusRequest, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedSealedChanges, DecodedSealedRead,
+    DecodedCensusRequest, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     SealedChangeRange, SealedReadDecodeError,
 };
 use rtdb_effects::WallTime;
@@ -158,29 +158,28 @@ impl SubmitSession {
 
 /// The replies of one admitted read on the route bound to `bound`: its pages at one admitted cut, through the
 /// terminal page, or one refusal. A malformed request is refused before the route opens anything.
-pub fn read<'a, F>(
+pub(crate) fn read<'a, F>(
     bound: DatabaseId,
-    reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'a,
-    request: proto::ReadRequest,
+    reader: impl FnOnce(DecodedRead) -> F + Send + 'a,
+    request: DecodedRead,
 ) -> Result<impl Stream<Item = Result<proto::ReadReply, Status>> + Send + 'a, Status>
 where
     F: Future<Output = Outcome<ReadStream>> + Send + 'a,
 {
     use proto::read_reply::Outcome;
 
-    data::read(&request)?;
     Ok(async_stream::try_stream! {
-        let query_count = request.queries.len();
-        let expected_database = request.database_id.clone();
-        let read_at = typed_wire::ReadAt::from_wire(request.selector.as_ref());
+        let query_count = request.query_count;
+        let expected_database = request.database;
+        let read_at = request.at;
         let expected_at = read_at.exact();
-        let seal_kind = super::read_seal_kind(&request);
+        let seal_kind = request.seal;
         let require_cut_evidence = seal_kind.is_some();
         let report_work = request.report_work;
-        let database_id = expected_database.clone().unwrap_or_else(|| to_wire(bound));
+        let database_id = to_wire(expected_database.unwrap_or(bound));
         let reply = |outcome| proto::ReadReply { database_id: database_id.clone(), outcome: Some(outcome) };
-        let admitted = match expected_database.as_deref() {
-            Some(database) => admit(bound, database),
+        let admitted = match expected_database {
+            Some(database) => admit(bound, &database.0),
             None => Ok(()),
         };
         let started = match admitted {

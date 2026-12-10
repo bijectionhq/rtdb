@@ -24,7 +24,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "the catalog path for writer-scoped reads continues to route to the writer": "(?s)async fn reader\\(&self, admitted: &Admitted, request: &proto::ReadRequest\\) -> Result<Placed<ReadCall>, Status> \\{\\s*let name = &request\\.database;\\s*let ReadConsistency::Bounded\\(read\\) = ReadConsistency::of\\(request\\.writer_epoch, request\\.at, request\\.min_cut\\) else \\{\\s*return self\\.at_writer\\(admitted, name, request\\.writer_epoch\\)\\.await;\\s*\\};"
+        "the catalog path for writer-scoped reads continues to route to the writer": "(?s)async fn reader\\(&self, admitted: &Admitted, request: &DecodedRead\\) -> Result<Placed<ReadCall>, Status> \\{\\s*let name = &request\\.name;\\s*let at = request\\.at;\\s*let ReadConsistency::Bounded\\(read\\) = ReadConsistency::of\\(request\\.writer_epoch, at\\.exact\\(\\), at\\.at_least\\(\\)\\) else \\{\\s*return self\\.at_writer\\(admitted, name, request\\.writer_epoch\\)\\.await;\\s*\\};"
       }
     },
     {
@@ -32,7 +32,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a replica-bound call answers only the bounded read it was bound to": "(?s)let read = match \\(&self\\.database, request\\.min_cut\\) \\{\\s*\\(Reading::Replica \\{ attachment, read, \\.\\. \\}, _\\) => \\{\\s*attachment\\.adapter_read_replica\\(queries, \\*read, until, read_evidence, &scope, &self\\.cancellation, request\\.report_work\\)\\.await\\s*\\}"
+        "a replica-bound call answers only the bounded read it was bound to": "(?s)let \\(\\(read, view\\), speculative\\) = match \\(&self\\.database, at\\) \\{\\s*\\(Reading::Replica \\{ \\.\\. \\}, typed_wire::ReadAt::Speculative\\) => return Err\\(Reason::NotSeat\\(proto::Empty \\{\\}\\)\\),.*?\\(Reading::Replica \\{ attachment, read, \\.\\. \\}, _\\) => \\{\\s*\\(attachment\\.adapter_read_replica\\(queries, \\*read, until, read_evidence, &scope, &self\\.cancellation, request\\.report_work\\)\\.await\\s*\\.map_err\\(\\|error\\| read_cut_refusal\\(database, at\\.exact\\(\\), &error\\)\\)\\?, None\\)\\s*\\}"
       }
     },
     {

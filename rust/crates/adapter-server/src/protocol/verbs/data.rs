@@ -241,40 +241,6 @@ pub(crate) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), 
     Ok(())
 }
 
-pub(crate) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
-    use rtdb_adapter_api::typed::ReadAt;
-    let at = ReadAt::from_wire(request.selector.as_ref());
-    match &request.database_id {
-        Some(bytes) => database(bytes)?,
-        None => require(
-            at == ReadAt::Head,
-            "a selected typed read cut requires a database id",
-        )?,
-    }
-    require_limit(
-        request.queries.len() <= rtdb_typed::model::MAX_QUERIES,
-        proto::refusal::LimitKind::BatchSize,
-        rtdb_typed::model::MAX_QUERIES as u64,
-        "a read names at most 64 queries",
-    )?;
-    for query in &request.queries {
-        match &query.shape {
-            Some(proto::query::Shape::Describe(describe)) => table(describe.table.as_ref())?,
-            Some(_) => table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?,
-            None => return Err(invalid_request_status("a query names its shape")),
-        };
-    }
-    if at == ReadAt::Speculative {
-        require(!request.require_cut_evidence && request.seal_evidence() == proto::SealKind::Covering
-            && request.queries.iter().all(|query| query.staged.is_none() && query.section_after.is_none()),
-            "a speculative read carries no cut evidence, staged edits or retained section cursor")?;
-    }
-    require(
-        at.exact().is_some() || request.seal_evidence() == proto::SealKind::Covering || request.require_cut_evidence,
-        "an exact adapter seal is asked for with the cut evidence",
-    )
-}
-
 pub(crate) fn change_open(open: &proto::ChangesOpen) -> Result<(), Status> {
     database(&open.database_id)?;
     if let Some(after) = open.event_pages.as_ref().and_then(|options| options.after.as_ref()) {

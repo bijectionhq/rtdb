@@ -53,7 +53,7 @@ where
 /// One read's replies on the route bound to `BOUND`; the stream owns `backend` until its last reply.
 fn read_replies(backend: TestBackend, request: proto::ReadRequest) -> BoxStream<'static, Result<proto::ReadReply, Status>> {
     try_stream! {
-        let mut replies = Box::pin(verbs::read(BOUND, |request| backend.read(request), request)?);
+        let mut replies = Box::pin(verbs::read(BOUND, |request| backend.read(request), DecodedRead::try_from(&request)?)?);
         while let Some(reply) = replies.next().await {
             yield reply?;
         }
@@ -63,14 +63,14 @@ fn read_replies(backend: TestBackend, request: proto::ReadRequest) -> BoxStream<
 
 /// One read's replies on the route bound to `BOUND`, opened by `reader`.
 fn read_with<F>(
-    reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'static,
+    reader: impl FnOnce(DecodedRead) -> F + Send + 'static,
     request: proto::ReadRequest,
 ) -> BoxStream<'static, Result<proto::ReadReply, Status>>
 where
     F: Future<Output = Outcome<ReadStream>> + Send + 'static,
 {
     try_stream! {
-        let mut replies = Box::pin(verbs::read(BOUND, reader, request)?);
+        let mut replies = Box::pin(verbs::read(BOUND, reader, DecodedRead::try_from(&request)?)?);
         while let Some(reply) = replies.next().await {
             yield reply?;
         }
@@ -186,17 +186,17 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream> {
+    async fn read(&self, request: DecodedRead) -> Outcome<ReadStream> {
         let (register_version, register_digest) = ungrouped_register();
         let page = |position, complete| proto::ReadPage {
             cut: Some(cut(position)),
-            answers: request.queries.iter().map(|_| proto::Answer { answer: Some(proto::answer::Answer::Count(1)), ..Default::default() }).collect(),
+            answers: (0..request.query_count).map(|_| proto::Answer { answer: Some(proto::answer::Answer::Count(1)), ..Default::default() }).collect(),
             complete,
             register_version,
             register_digest: register_digest.clone(),
             ..Default::default()
         };
-        let pages = if request.queries.is_empty() {
+        let pages = if request.query_count == 0 {
             vec![Ok(page(1, true))]
         } else {
             vec![Ok(page(1, false)), Ok(page(if self.changed_read_cut { 2 } else { 1 }, true))]
@@ -920,7 +920,7 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
     let second_version = edited.version();
     let second_digest = Bytes::copy_from_slice(&edited.digest());
     let first_digest = register_digest.clone();
-    let reader = move |_: proto::ReadRequest| async move {
+    let reader = move |_: DecodedRead| async move {
         let chunks = [
             Ok(proto::ReadPage {
                 cut: Some(cut(8)),
@@ -992,8 +992,10 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
     let reader = {
         let reason = reason.clone();
         let request = request.clone();
-        move |received| async move {
-            assert_eq!(received, request);
+        move |received: DecodedRead| async move {
+            assert_eq!(received.database.map(to_wire), request.database_id);
+            assert_eq!(received.name, request.database);
+            assert_eq!(received.at, typed_wire::ReadAt::from_wire(request.selector.as_ref()));
             Err(reason)
         }
     };
@@ -2100,8 +2102,8 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
     let evidence = |byte| proto::ReadCutEvidence { sealed: Some(sealed.clone()), ..held_evidence(byte) };
     let (first, second) = (evidence(7), evidence(8));
     let expected = first.clone();
-    let reader = move |request: proto::ReadRequest| async move {
-        assert!(request.require_cut_evidence);
+    let reader = move |request: DecodedRead| async move {
+        assert!(request.seal.is_some());
         let chunks = [(false, first), (true, second)]
             .into_iter()
             .map(|(complete, evidence)| {
@@ -2139,7 +2141,7 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
 
     for (database, matching) in [(DATABASE, true), ([9; 16], false)] {
         let request = proto::ReadRequest::default();
-        let reader = move |_: proto::ReadRequest| async move {
+        let reader = move |_: DecodedRead| async move {
             let (register_version, register_digest) = ungrouped_register();
             let chunks = [
                 Ok(proto::ReadPage {
@@ -2656,13 +2658,13 @@ fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_defau
     assert_eq!(proto::ReadRequest::default().seal_evidence(), proto::SealKind::Covering);
     assert!(fields::seal_kind(covering.sealed.as_ref(), proto::ReadRequest::default().seal_evidence()).is_ok());
     let exact_without_evidence = proto::ReadRequest { seal_evidence: proto::SealKind::Exact.into(), ..Default::default() };
-    assert!(data::read(&exact_without_evidence).is_err(), "an exact seal rides the cut evidence");
+    assert!(DecodedRead::try_from(&exact_without_evidence).is_err(), "an exact seal rides the cut evidence");
 }
 
 #[tokio::test]
 async fn adapter_read_returns_cut_retired_with_the_requested_position() {
     let request = proto::ReadRequest { database_id: Some(Bytes::from_static(&DATABASE)), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(5)), ..Default::default() };
-    assert_eq!(crate::protocol::read_seal_kind(&request), Some(proto::SealKind::Exact));
+    assert_eq!(DecodedRead::try_from(&request).unwrap().seal, Some(proto::SealKind::Exact));
     let retired = proto::refusal::Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(5)) });
     let expected = retired.clone();
     let mut output = read_with(move |_| async move { Err(retired) }, request);

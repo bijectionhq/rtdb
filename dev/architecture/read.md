@@ -210,6 +210,7 @@ The authenticated pool relay admits `Data.Read` under the caller's own credentia
 The serving process returns a protected page's delivery deadline in `x-rtdb-answer-deadline`, which each relay installs on its downstream connection before forwarding any page.
 
 A hosted `rtdb.data.v1.Data.Read` without a read selector is a certified head read, including when the client requests exact or covering seal evidence or supplies its writer epoch.
+Ingress uses one decoded cut and query plan for local routing, authorization and reply checks.
 The ingress node asks the current writer on its local attachment or through the peer-only `Data.ReadIndex` RPC.
 The writer checks the caller's Read authority and any bound writer epoch, certifies one exact cut, and returns it with the database's follower fanout.
 The writer checks the managed epoch and suspension in the same certification command under the probed tenure.

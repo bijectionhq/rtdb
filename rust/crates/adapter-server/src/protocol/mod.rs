@@ -30,15 +30,6 @@ pub const APPEND_ENVELOPE: proto::AppendEnvelope = proto::AppendEnvelope {
     max_bytes_per_operation: SUBMIT_ENVELOPE.max_bytes_per_operation,
 };
 
-/// A named position always carries Exact evidence. A head lookup can opt into either kind.
-pub fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
-    if matches!(request.selector.as_ref(), Some(proto::read_request::Selector::At(_))) {
-        Some(proto::SealKind::Exact)
-    } else {
-        request.require_cut_evidence.then(|| request.seal_evidence())
-    }
-}
-
 pub use anomaly::anomaly_refusal;
 pub use database::gone;
 pub use verbs::{ChangeFeedPort, FeedPage, FeedRead, WatchSubscription, watch_bytes_refusal, watch_memory, watch_subscription_refusal};

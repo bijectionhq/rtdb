@@ -13,6 +13,9 @@ use futures::StreamExt;
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Duration;
+use super::decode::DecodedRead;
+#[cfg(test)]
+use crate::protocol::proto::ReadRequest;
 
 use crate::protocol::pages::{
     TypedChangeSource, TypedChangesRead, certified_cut_evidence, frame_sealed_exactly, project_typed_changes, read_cut, sealed_exactly,
@@ -21,7 +24,7 @@ use crate::protocol::pages::{
 use crate::protocol::{
     ChangeFeedPort, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
-    proto::{self, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
+    proto::{self, HandoffRequest, SubmitRequest, refusal::Reason},
     receipt_submit,
     interests::{Admission, InterestId, InterestIndex},
     verbs::WitnessAdvances,
@@ -319,14 +322,13 @@ impl ReadCall {
     /// cut, or an exact position within the history window; on a replica, only the bounded read it was bound to. The
     /// lineage's erase ledgers apply as they do to every read. Unchecked: a read is served only through
     /// [`ReadCall::checked_read`].
-    async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {
+    async fn read(&self, request: DecodedRead) -> Outcome<AdapterRead> {
         use rtdb_database::feeds::AdapterReadEvidence;
         use rtdb_typed::{filter::ValidSelect, recorded_answer::RecordedAnswer};
 
         let database = self.database_id();
-        let at = typed_wire::ReadAt::from_wire(request.selector.as_ref());
-        let queries = typed_wire::queries(&request.queries)
-            .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
+        let at = request.at;
+        let queries = request.queries?;
         if queries.iter().any(|query| query.query.is_describe()) {
             let name = self.database.name();
             let rights = self.principal.capability().map_or_else(|| self.principal.rights_on(name), |capability| capability.rights());
@@ -342,13 +344,12 @@ impl ReadCall {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| WitnessSelection::from(&query.predicate))
         }).collect();
-        let read_evidence = match crate::protocol::read_seal_kind(&request) {
+        let read_evidence = match request.seal {
             Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
             Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
             None => AdapterReadEvidence::None,
         };
-        let wait = Duration::from_millis(u64::from(request.wait_millis)).min(verbs::MAX_READ_WAIT);
-        let until = self.monotonic.now().saturating_add(wait);
+        let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.principal.reader_scope(self.database.name());
         let ((read, view), speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {})),
@@ -442,9 +443,9 @@ impl ReadCall {
     /// The read's pages, checked against the call's scope before the read and, for each captured page, again after
     /// its snapshot: a page whose scope a successor fenced or a suspension narrowed after its capture is refused, never
     /// delivered.
-    pub(crate) async fn checked_read(self: Arc<Self>, request: ReadRequest) -> Outcome<AdapterRead> {
+    pub(crate) async fn checked_read(self: Arc<Self>, request: DecodedRead) -> Outcome<AdapterRead> {
         let reading = self;
-        let speculative = typed_wire::ReadAt::from_wire(request.selector.as_ref()) == typed_wire::ReadAt::Speculative;
+        let speculative = request.at == typed_wire::ReadAt::Speculative;
         if speculative { reading.check_reader_authority().await?; } else { reading.bound_scope().await?; }
         let read = match reading.read(request).await {
             Ok(read) => read,
@@ -1349,7 +1350,7 @@ mod tests {
             let writer = Arc::new(PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
             let mut request = typed_read();
             request.queries[0].predicate.as_mut().unwrap().places = vec![home.clone().into(), remote.clone().into()];
-            let mut replies = reading(&writer, epoch).await.checked_read(request).await.unwrap().chunks;
+            let mut replies = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let page = replies.next().await.unwrap().unwrap();
             let sealed = page.answers[0].recorded_answer.to_vec();
             assert!(!sealed.is_empty());
@@ -1412,7 +1413,7 @@ mod tests {
             let selection = family_query.predicate.as_mut().unwrap();
             selection.places.clear();
             selection.families = vec![bytes::Bytes::from_static(b"tenant")];
-            let mut answer = reading(&writer, epoch).await.checked_read(ReadRequest { queries: vec![query, family_query], ..read() })
+            let mut answer = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&ReadRequest { queries: vec![query, family_query], ..read() }).unwrap())
                 .await.unwrap().chunks;
             let page = answer.next().await.unwrap().unwrap();
             let Some(proto::read_footprint::Dependency::Derived(sealed)) =
@@ -1507,9 +1508,9 @@ mod tests {
             let (writer, epoch, _) = writer(&cell, &Registers::in_memory()).await;
             define(&writer).await;
             let read = reading(&writer, epoch).await;
-            let plain = Arc::clone(&read).checked_read(typed_read()).await.unwrap().chunks.next().await.unwrap().unwrap();
+            let plain = Arc::clone(&read).checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap().chunks.next().await.unwrap().unwrap();
             let request = ReadRequest { report_work: true, ..typed_read() };
-            let mut profiled = read.checked_read(request).await.unwrap().chunks.next().await.unwrap().unwrap();
+            let mut profiled = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks.next().await.unwrap().unwrap();
             let work = std::mem::take(&mut profiled.work);
             assert_eq!(profiled, plain);
             let [work] = work.as_slice() else { panic!("expected one query work report") };
@@ -1528,7 +1529,7 @@ mod tests {
                 define(&writer).await;
                 seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
                 let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-                let read = reading(&writer, epoch).await.checked_read(typed_read()).await.unwrap();
+                let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap();
                 monotonic.sleep(Duration::from_millis(log.limits.quiet_ms())).await;
                 let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
                 let successor_epoch = log.head().await.unwrap().version.0;
@@ -1550,7 +1551,7 @@ mod tests {
                 define(&writer).await;
                 seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
                 let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
-                let read = reading(&writer, epoch).await.checked_read(typed_read()).await.unwrap();
+                let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap();
                 let mut chunks = read.chunks;
                 let page = chunks.next().await.expect("the captured page is answered").expect("its scope is current");
                 assert_eq!(page.answers.len(), 1);
@@ -1569,7 +1570,7 @@ mod tests {
             let registers = Registers::in_memory();
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
-            let read = reading(&writer, epoch).await.checked_read(read()).await.unwrap();
+            let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&read()).unwrap()).await.unwrap();
             let successor = suspension::successor(&cell, DATABASE, 2, epoch).await;
             let successor_epoch = cell.logs().head(DATABASE).await.unwrap().version.0;
             assert!(successor_epoch > epoch);
@@ -1586,7 +1587,7 @@ mod tests {
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, seat) = writer(&cell, &registers).await;
             define(&writer).await;
-            let read = reading(&writer, epoch).await.checked_read(typed_read()).await.unwrap();
+            let read = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await.unwrap();
             seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
             suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
             let mut chunks = read.chunks;
@@ -1768,7 +1769,7 @@ mod tests {
             for (id, (rights, count)) in [(read, 0), (read.with(Right::ReadProtected), 1)].into_iter().enumerate() {
                 for attachment in [&writer, &follower] {
                     let bound = make_call(rights).bind(replica(Arc::clone(attachment), &request), Right::Read).unwrap();
-                    let mut read = Arc::new(bound).checked_read(request.clone()).await.unwrap().chunks;
+                    let mut read = Arc::new(bound).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
                     let reply = read.next().await.unwrap().unwrap();
                     assert!(matches!(&reply.answers[0].answer, Some(proto::answer::Answer::Count(n)) if *n == count));
                     assert_eq!(reply.definitions[0].visibility.as_ref().unwrap().column, "_place");
@@ -1801,7 +1802,7 @@ mod tests {
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
-                async move { Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(request).await }
+                async move { Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await }
             };
 
             let at_least = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(defined)), wait_millis: 10_000, ..typed_read() };
@@ -1830,7 +1831,7 @@ mod tests {
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
-                async move { Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(request).await }
+                async move { Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await }
             };
 
             let exact = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(defined)), wait_millis: 10_000, ..typed_read() };
@@ -1864,7 +1865,7 @@ mod tests {
                     covering_seal: None,
                 };
                 async move {
-                    Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(typed_read()).await
+                    Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(DecodedRead::try_from(&typed_read()).unwrap()).await
                 }
             };
             let mut chunks = read_on(basis).await.unwrap().chunks;

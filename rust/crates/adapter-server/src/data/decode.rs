@@ -1,10 +1,10 @@
 //! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.data.v1` requests (I09-54).
 
-use std::{collections::BTreeSet, num::NonZeroU64};
+use std::{collections::BTreeSet, num::NonZeroU64, time::Duration};
 
 use bytes::Bytes;
 use rtdb_adapter_api::status::invalid_request_status;
-use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery};
+use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
 use tonic::Status;
 
@@ -96,6 +96,65 @@ pub(crate) struct DecodedSealedRead {
     pub(crate) at: u64,
     pub(crate) queries: Vec<DecodedQuery>,
     pub(crate) report_work: bool,
+}
+
+pub(crate) struct DecodedRead {
+    pub(crate) name: String,
+    pub(crate) database: Option<DatabaseId>,
+    pub(crate) writer_epoch: Option<u64>,
+    pub(crate) at: ReadAt,
+    pub(crate) describes: bool,
+    pub(crate) seal: Option<proto::SealKind>,
+    pub(crate) wait: Duration,
+    pub(crate) report_work: bool,
+    pub(crate) query_count: usize,
+    pub(crate) queries: std::result::Result<Vec<DecodedQuery>, proto::refusal::Reason>,
+}
+
+impl TryFrom<&proto::ReadRequest> for DecodedRead {
+    type Error = Status;
+
+    fn try_from(request: &proto::ReadRequest) -> std::result::Result<Self, Status> {
+        let at = ReadAt::from_wire(request.selector.as_ref());
+        let database = request.database_id.as_deref().map(database).transpose()?;
+        require(database.is_some() || at == ReadAt::Head, "a selected typed read cut requires a database id")?;
+        let query_count = request.queries.len();
+        let bound = rtdb_typed::model::MAX_QUERIES;
+        require_limit(query_count <= bound, proto::refusal::LimitKind::BatchSize, bound as u64, "a read names at most 64 queries")?;
+        let mut describes = false;
+        for query in &request.queries {
+            match &query.shape {
+                Some(proto::query::Shape::Describe(describe)) => {
+                    table(describe.table.as_ref())?;
+                    describes = true;
+                }
+                Some(_) => table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?,
+                None => return Err(invalid_request_status("a query names its shape")),
+            }
+        }
+        let requested_seal = request.seal_evidence();
+        if at == ReadAt::Speculative {
+            require(!request.require_cut_evidence && requested_seal == proto::SealKind::Covering
+                && request.queries.iter().all(|query| query.staged.is_none() && query.section_after.is_none()),
+                "a speculative read carries no cut evidence, staged edits or retained section cursor")?;
+        }
+        require(at.exact().is_some() || requested_seal == proto::SealKind::Covering || request.require_cut_evidence,
+            "an exact adapter seal is asked for with the cut evidence")?;
+        let seal = if at.exact().is_some() { Some(proto::SealKind::Exact) }
+            else { request.require_cut_evidence.then_some(requested_seal) };
+        Ok(Self {
+            name: request.database.clone(),
+            database,
+            writer_epoch: request.writer_epoch,
+            at,
+            describes,
+            seal,
+            wait: Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::verbs::MAX_READ_WAIT),
+            report_work: request.report_work,
+            query_count,
+            queries: typed_wire::queries(&request.queries).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {})),
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -257,6 +316,34 @@ fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_read_decodes_scope_evidence_and_wait_from_one_selector() {
+        let database = DatabaseId([6; 16]);
+        let mut request = proto::ReadRequest {
+            database: "orders".into(),
+            database_id: Some(Bytes::copy_from_slice(&database.0)),
+            writer_epoch: Some(5),
+            selector: ReadAt::Exact(12).to_wire(),
+            wait_millis: u32::MAX,
+            ..Default::default()
+        };
+        let exact = DecodedRead::try_from(&request).unwrap();
+        assert_eq!(exact.database, Some(database));
+        assert_eq!(exact.writer_epoch, Some(5));
+        assert_eq!(exact.at, ReadAt::Exact(12));
+        assert_eq!(exact.seal, Some(proto::SealKind::Exact));
+        assert_eq!(exact.wait, crate::protocol::verbs::MAX_READ_WAIT);
+        assert!(exact.queries.unwrap().is_empty());
+
+        request.selector = ReadAt::Speculative.to_wire();
+        assert!(DecodedRead::try_from(&request).unwrap().seal.is_none());
+        request.require_cut_evidence = true;
+        assert!(DecodedRead::try_from(&request).is_err());
+        request.require_cut_evidence = false;
+        request.database_id = None;
+        assert!(DecodedRead::try_from(&request).is_err());
+    }
 
     #[test]
     fn decode_rejects_inverted_byte_range() {

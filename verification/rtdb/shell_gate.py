@@ -13686,11 +13686,11 @@ class ShellTests(unittest.TestCase):
     def test_suspension_checks_bound_calls_but_allows_erases_and_tallies(self):
         for law, original, replacement in (
             ("reads check the writer scope after capturing each chunk",
-             "let snapshot = reading.monotonic.now();\n                reading.bound_scope_after_snapshot(snapshot).await?;",
+             "let snapshot = reading.monotonic.now();\n                if speculative { reading.check_reader_authority().await?; } else { reading.bound_scope_after_snapshot(snapshot).await?; }",
              "reading.bound_scope().await?;"),
             ("reads check the writer scope after capturing each chunk",
-             "\n    async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {",
-             "\n    pub(crate) async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {"),
+             "\n    async fn read(&self, request: DecodedRead) -> Outcome<AdapterRead> {",
+             "\n    pub(crate) async fn read(&self, request: DecodedRead) -> Outcome<AdapterRead> {"),
             ("a read publishes its delivery view only for a page that passed its checked read",
              "let read = reading.checked_read(request).await?;",
              "let read = reading.read(request).await?;"),
@@ -14815,8 +14815,8 @@ class ShellTests(unittest.TestCase):
              "            return self.at_writer(admitted, name, request.writer_epoch).await;\n",
              ("            return self.reader_anywhere(admitted, name, request.writer_epoch).await;\n",)),
             ("the catalog path for writer-scoped reads continues to route to the writer",
-             "ReadConsistency::of(request.writer_epoch, request.at, request.min_cut) else {",
-             ("ReadConsistency::of(None, request.at, request.min_cut) else {",)),
+             "ReadConsistency::of(request.writer_epoch, at.exact(), at.at_least()) else {",
+             ("ReadConsistency::of(None, at.exact(), at.at_least()) else {",)),
             ("a replica-bound call answers only the bounded read it was bound to",
              "attachment.adapter_read_replica(queries, *read, until, read_evidence, &scope, &self.cancellation, request.report_work).await",
              ("attachment.adapter_read(queries, request.at, read_evidence, &scope, &self.cancellation, request.report_work).await",)),
@@ -15074,8 +15074,11 @@ class ShellTests(unittest.TestCase):
              "                service.check_certified_delivery(&admitted, &database).await?;\n                service.check_read",
              ("                service.check_read",)),
             ("the certifying call checks the caller and passes managed scope into its one round",
+             "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_writer::ReadIndex> {\n"
              "        self.check_reader_authority().await?;",
-             ("        self.bound_scope().await?;", "")),
+             ("    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_writer::ReadIndex> {\n"
+              "        self.bound_scope().await?;",
+              "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_writer::ReadIndex> {")),
             ("the relay rotates only inside the demand-sized follower prefix",
              "        placed.truncate(width);",
              ("",)),
