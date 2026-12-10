@@ -166,6 +166,8 @@ pub struct IndexedMembership {
     pub selector: MembershipSelector,
     /// An omitted selection on a bitemporal index uses the admitted cut's valid instant.
     pub valid: Option<ValidSelect>,
+    /// Ordered index column whose Binary or Id value names the destination place.
+    pub member_column: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

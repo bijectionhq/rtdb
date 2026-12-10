@@ -916,7 +916,10 @@ class ShellTests(unittest.TestCase):
             (read, "dependency.members_at(&visible, cut.system_time)", ("dependency.members_at(&visible, Timestamp::MAX)",)),
             (interval, "ordered_keys(read, &self.range, ScanDirection::Forward, temporal)", ("ordered_keys(read, &self.range, ScanDirection::Forward, None)",)),
             (interval, "key >= self.range.1.as_slice()", ("false",)),
-            (interval, "0..self.arity", ("0..0",)),
+            (interval, "0..column", ("0..0",)),
+            (interval, "ordered_member(key, self.member_column, &self.family)", ("ordered_member(key, 0, &self.family)",)),
+            (interval, "crate::derive::entry_row(key, self.arity)", ("self.member(key)",)),
+            (read, "dependency.registry_keys_at(&read, cut.system_time)", ("dependency.members_at(&read, cut.system_time)",)),
             (interval, "Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.within(window)),",
              ("Some(window) => entry.temporal_bounds().map_or(0, |(slice, _)| slice.width()),",)),
             (interval, "width * i128::from(entry.signed_summary().rows)", ("width * i128::from(entry.summary.rows)",)),
@@ -15069,6 +15072,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_ordered_membership_replay_uses_the_admitted_registry_selection(self):
+        law = "membership replay uses its ordered interval, fixed valid window and registry scope"
+        for original, replacement in (
+            (".filter(|key| &lo <= key && key < &hi)", ""),
+            ("ordered_member(&key, member_column, family)", "ordered_member(&key, 0, family)"),
+            ("&& valid.admits(&row.valid)\n        && access.admits", "&& access.admits"),
+            ("&& access.admits(visibility.and_then(|column| row.visibility_label(column))))",
+             "&& true)"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
     def test_answer_guard_rejects_unsealed_evidence_and_unconditional_conflicts(self):
         shell = "answer-guard"
         for law, original, replacement in (
@@ -15139,13 +15153,6 @@ class ShellTests(unittest.TestCase):
              " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
             ("embedded total replay admits carries only from current cleared members",
              " && members.as_ref().is_none_or(|members| members.contains(place))", ""),
-            ("membership replay uses its ordered interval, fixed valid window and registry scope",
-             "index::ordered_row_key(columns, row).is_some_and(|key| lo <= key && key < hi)", "true"),
-            ("membership replay uses its ordered interval, fixed valid window and registry scope",
-             "&& valid.admits(&row.valid)\n        && access.admits", "&& access.admits"),
-            ("membership replay uses its ordered interval, fixed valid window and registry scope",
-             "&& access.admits(visibility.and_then(|column| row.visibility_label(column))))",
-             "&& true)"),
             ("only a different logical answer conflicts after re-evaluation",
              "Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))",
              "Ok(conflict(true))"),

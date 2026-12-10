@@ -387,6 +387,7 @@ fn place_set(membership: &IndexedMembership, residual: Option<&Filter>) -> proto
         residual: residual.map(|operand| filter(operand).into()),
         valid: membership.valid.map(valid_select),
         ordered_selector,
+        member_column: Some(membership.member_column.clone()),
     }
 }
 
@@ -411,6 +412,7 @@ fn place_set_of(set: proto::filter::PlaceSet) -> Result<Filter> {
             place: required(set.place, "a membership index place")?,
             selector,
             valid: set.valid.map(valid_select_of).transpose()?,
+            member_column: required(set.member_column.filter(|name| !name.is_empty()), "a membership member column")?,
         },
         residual: set.residual.map(|operand| filter_of(unboxed::<proto::Filter>(operand)).map(Box::new)).transpose()?,
     })
@@ -1227,6 +1229,7 @@ mod tests {
             membership: IndexedMembership {
                 table: TableName::new("app", "registry").unwrap(),
                 index: "by_rank".into(),
+                member_column: "destination".into(),
                 place: b"registry".to_vec(),
                 selector: MembershipSelector::Range {
                     lower: Some(vec![Value::Int64(2)]),

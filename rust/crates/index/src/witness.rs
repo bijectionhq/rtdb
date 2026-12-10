@@ -4,7 +4,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
 use crate::{footprint::{Effect, Footprint, Matcher, Use}, section::{IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, Summary, ValidSlice, WideSummary}};
-use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, skip_ordered_field, split_ordered_place};
+use rtdb_value::index_key::{KeyRange, OrderedField, ordered_place, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_place};
 use crate::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -26,8 +26,8 @@ pub struct WitnessEvidence<S, A> {
 impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + DeserializeOwned> WitnessEvidence<S, A> {
     const ENCODING: &'static [u8] = b"rtdb.witness\x05";
     const COMPACT_ENCODING: &'static [u8] = b"rtdb.witness.compact\x01";
-    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership\x01";
-    const COMPACT_MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership.compact\x01";
+    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership\x02";
+    const COMPACT_MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.witness.membership.compact\x02";
 
     pub fn new(
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: S,
@@ -149,7 +149,7 @@ enum Sections<A> {
 }
 
 /// An ordered interval in a membership section of another table.
-/// The indexed row id is a logical member of the selected family.
+/// One declared ordered column names a logical member of the selected family.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MembershipRange {
     pub section: SectionKey,
@@ -157,27 +157,38 @@ pub struct MembershipRange {
     pub place: Vec<u8>,
     pub family: Vec<u8>,
     pub arity: usize,
+    pub member_column: usize,
     /// A fixed valid-time window for a bitemporal membership projection.
     pub valid: Option<ValidSlice>,
 }
 
 impl MembershipRange {
+    fn keys_at<'section, 'read>(
+        &'read self, read: &'read IndexRead<'section>, time: Timestamp,
+    ) -> impl Iterator<Item = &'section [u8]> + use<'section, 'read> {
+        let temporal = self.valid.map(|window| (window, time.0));
+        crate::derive::ordered_keys(read, &self.range, ScanDirection::Forward, temporal)
+    }
+
     /// The member ids nominated by already-admitted sections at one pin.
     /// Several visible tuples can name the same member when the selection spans valid instants.
     pub fn members_at<'section, 'read>(
         &'read self, read: &'read IndexRead<'section>, time: Timestamp,
     ) -> impl Iterator<Item = Vec<u8>> + use<'section, 'read> {
-        let temporal = self.valid.map(|window| (window, time.0));
-        crate::derive::ordered_keys(read, &self.range, ScanDirection::Forward, temporal)
-            .filter_map(|key| self.member(key))
+        self.keys_at(read, time).filter_map(|key| self.member(key))
+    }
+
+    /// Registry storage keys to hydrate for visibility admission, before routing the admitted destinations.
+    pub fn registry_keys_at<'section, 'read>(
+        &'read self, read: &'read IndexRead<'section>, time: Timestamp,
+    ) -> impl Iterator<Item = Vec<u8>> + use<'section, 'read> {
+        self.keys_at(read, time).filter(|key| self.member(key).is_some())
+            .filter_map(|key| crate::derive::entry_row(key, self.arity))
     }
 
     pub fn member(&self, key: &[u8]) -> Option<Vec<u8>> {
         if key < self.range.0.as_slice() || key >= self.range.1.as_slice() { return None; }
-        let (_, mut rest) = split_ordered_place(key)?;
-        for _ in 0..self.arity { rest = skip_ordered_field(rest)?; }
-        let (member, _) = split_ordered_place(rest)?;
-        (!member.is_empty() && rtdb_value::place::family_of(&member) == self.family.as_slice()).then_some(member)
+        ordered_member(key, self.member_column, &self.family)
     }
 
     fn changed<'a>(&self, entries: impl Iterator<Item = &'a SignedEntry>) -> Effect {
@@ -193,6 +204,15 @@ impl MembershipRange {
         }
         if delta.values().any(|rows| *rows != 0) { Effect::Recheck } else { Effect::Stable }
     }
+}
+
+/// Reads the destination from an ordered membership tuple, whose column is resolved against its index declaration.
+pub fn ordered_member(key: &[u8], column: usize, family: &[u8]) -> Option<Vec<u8>> {
+    let (_, mut rest) = split_ordered_place(key)?;
+    for _ in 0..column { rest = skip_ordered_field(rest)?; }
+    let (OrderedField::Binary(member) | OrderedField::Id(member), _) = split_ordered_field(rest)? else { return None; };
+    (!member.is_empty() && u16::try_from(member.len()).is_ok() && rtdb_value::place::family_of(&member) == family)
+        .then_some(member)
 }
 
 /// The answer semantics a consumer supplies for a signed summary.
@@ -604,9 +624,11 @@ mod tests {
             assert!(ordered_field(&FieldValue::Int64(rank), &mut key));
             key
         };
-        let entry = |id: &[u8], rank, at: u8, valid: ValidSlice| {
+        let entry = |member: &[u8], rank, at: u8, valid: ValidSlice| {
             let mut key = bound(rank);
-            key.extend(ordered_place(id));
+            assert!(ordered_field(&FieldValue::Binary(member), &mut key));
+            assert!(ordered_field(&FieldValue::Bool(true), &mut key));
+            key.extend(ordered_place(&[b'g', at]));
             let version = VersionId { iid: [at; 16], system_from: i64::from(at), ordinal: 0 };
             version.encode(&mut key);
             valid.append(&mut key);
@@ -629,10 +651,12 @@ mod tests {
         let membership = MembershipRange {
             section: SectionKey { table: TableRef::new("app", "registry"), identity: [2; 32], generation: 1 },
             range: (bound(2), bound(4)), place: place.to_vec(), family: b"family".to_vec(),
-            arity: 1, valid: Some(ValidSlice { from: 8, to: 9 }),
+            arity: 3, member_column: 1, valid: Some(ValidSlice { from: 8, to: 9 }),
         };
         let read = IndexRead::new(&sections, 6, &mask);
         assert_eq!(membership.members_at(&read, Timestamp(6)).collect::<Vec<_>>(), vec![b"family\0admitted".to_vec()]);
+        assert_eq!(membership.registry_keys_at(&read, Timestamp(6)).collect::<Vec<_>>(),
+            vec![rtdb_value::place::row_key(place, b"g\x01")]);
     }
 
     #[test]

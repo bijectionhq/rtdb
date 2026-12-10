@@ -34,9 +34,9 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace, text::epochs::{self, PartitionLimit, PublishedStatistics}, witness::{DerivedFootprint, MembershipRange, TotalTime}};
+use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace, text::epochs::{self, PartitionLimit, PublishedStatistics}, witness::{DerivedFootprint, MembershipRange, TotalTime, ordered_member}};
 use crate::summary_witness::{CoveredInputs, GroupInputs, SummaryWitness};
-use crate::{index_projection::{ordered_slices, section_key}, filter::{IndexedMembership, Keyset, MembershipSelector, Predicate, ValidSelect}, model::{Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{IndexedMembership, Keyset, MembershipSelector, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
 
 mod work;
 
@@ -257,13 +257,15 @@ async fn indexed_members<S: SectionSource>(
     cut: Cut, budget: &mut S::Budget,
 ) -> Result<(BTreeSet<Vec<u8>>, MembershipRange)> {
     let def = &defined.def;
-    let columns = membership_columns(def, membership)?;
+    let (columns, member_column) = membership_columns(def, membership)?;
     let table = def.table.table_ref();
     let section = section_key(def, &membership.index, captured.generation(&table))
         .ok_or_else(|| invalid_predicate("No membership section"))?;
     let range = membership_range(membership)?;
     let valid = def.valid_time.then(|| membership_valid(membership, cut.system_time).section_window());
-    let dependency = MembershipRange { section, range, place: membership.place.clone(), family: family.to_vec(), arity: columns.len(), valid };
+    let dependency = MembershipRange {
+        section, range, place: membership.place.clone(), family: family.to_vec(), arity: columns.len(), member_column, valid,
+    };
     let access = scope.for_table(captured.visibility_column(&table).is_some());
     if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
     let sections = captured.sections(&dependency.section, &dependency.range, &[], budget).await?;
@@ -272,8 +274,7 @@ async fn indexed_members<S: SectionSource>(
         None
     } else {
         let mut keys = BTreeSet::new();
-        for member in dependency.members_at(&read, cut.system_time) {
-            let key = row_key(&membership.place, &member);
+        for key in dependency.registry_keys_at(&read, cut.system_time) {
             budget.charge((key.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
             keys.insert(key);
         }
@@ -288,10 +289,15 @@ async fn indexed_members<S: SectionSource>(
     Ok((places, dependency))
 }
 
-fn membership_columns<'a>(def: &'a TableDef, membership: &IndexedMembership) -> Result<&'a [String]> {
+fn membership_columns<'a>(def: &'a TableDef, membership: &IndexedMembership) -> Result<(&'a [String], usize)> {
     let Some(IndexKind::Ordered { columns }) = def.index(&membership.index).map(|index| &index.kind) else {
         return Err(invalid_predicate("The place set names no ordered membership index"));
     };
+    let member_column = columns.iter().position(|name| name == &membership.member_column)
+        .filter(|_| def.column(&membership.member_column).is_some_and(|column| {
+            matches!(column.ty, ColumnType::Binary | ColumnType::Id)
+        }))
+        .ok_or_else(|| invalid_predicate("The member column must be a declared Binary or Id column in the membership index"))?;
     let tuple = |values: &[TypedValue]| !values.is_empty() && values.len() <= columns.len()
         && values.iter().zip(columns).all(|(value, name)| def.column(name).is_some_and(|column| {
             if value.is_null() { column.nullable } else { column.ty.admits(value) }
@@ -313,7 +319,7 @@ fn membership_columns<'a>(def: &'a TableDef, membership: &IndexedMembership) -> 
     if membership.valid.is_some_and(|valid| valid.section_window().width() == 0) {
         return Err(invalid_predicate("The membership valid-time window is empty"));
     }
-    Ok(columns)
+    Ok((columns, member_column))
 }
 
 pub(crate) fn membership_range(membership: &IndexedMembership) -> Result<KeyRange> {
@@ -340,14 +346,15 @@ pub fn replay_members<'a>(
     def: &TableDef, membership: &IndexedMembership, family: &[u8], rows: impl Iterator<Item = &'a Row>,
     access: RowAccess<'_>, visibility: Option<&str>, captured: Timestamp,
 ) -> Result<BTreeSet<Vec<u8>>> {
-    let columns = membership_columns(def, membership)?;
+    let (columns, member_column) = membership_columns(def, membership)?;
     let (lo, hi) = membership_range(membership)?;
     let valid = if def.valid_time { membership_valid(membership, captured) } else { ValidSelect::All };
-    Ok(rows.filter(|row| row.place == membership.place && family_of(&row.id) == family
+    Ok(rows.filter(|row| row.place == membership.place
         && valid.admits(&row.valid)
         && access.admits(visibility.and_then(|column| row.visibility_label(column))))
-        .filter(|row| index::ordered_row_key(columns, row).is_some_and(|key| lo <= key && key < hi))
-        .map(|row| row.id.clone())
+        .filter_map(|row| index::ordered_row_key(columns, row))
+        .filter(|key| &lo <= key && key < &hi)
+        .filter_map(|key| ordered_member(&key, member_column, family))
         .collect())
 }
 

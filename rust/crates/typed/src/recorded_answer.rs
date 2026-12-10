@@ -48,7 +48,7 @@ enum AnswerValue<'a> {
 
 impl RecordedAnswer {
     const ENCODING: &'static [u8] = b"rtdb.answer\x01";
-    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.answer.membership\x01";
+    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.answer.membership\x02";
 
     pub fn can_record(query: &Query) -> bool {
         !query.predicate.every_place()

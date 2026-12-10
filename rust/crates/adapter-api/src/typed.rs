@@ -497,6 +497,9 @@ pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
 fn indexed_membership(set: &proto::filter::PlaceSet) -> Result<IndexedMembership, Status> {
     use proto::filter::place_set::OrderedSelector;
 
+    if set.member_column.is_empty() {
+        return Err(invalid("missing membership member column"));
+    }
     let values = |values: &[proto::TypedValue]| values.iter().map(|item| value(Some(item))).collect::<Result<Vec<_>, _>>();
     if set.ordered_selector.is_some() && !set.group.is_empty() {
         return Err(invalid("a membership group cannot accompany a prefix or range"));
@@ -518,6 +521,7 @@ fn indexed_membership(set: &proto::filter::PlaceSet) -> Result<IndexedMembership
         place: set.place.to_vec(),
         selector,
         valid: set.valid.as_ref().map(|valid| valid_select(Some(valid))).transpose()?,
+        member_column: set.member_column.clone(),
     })
 }
 

@@ -1292,19 +1292,21 @@ mod tests {
             table: registry.clone(),
             columns: vec![
                 ColumnDef { name: "rank".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+                ColumnDef { name: "destination".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
                 ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
             ],
-            indexes: vec![IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["rank".into()] } }],
+            indexes: vec![IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "destination".into()] } }],
             valid_time: true, expires: false, place_by: None,
         };
         apply(&mut root, 1, vec![Mutation::Define(data), Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } }]);
         let grant = |member: &[u8], label: &[u8], unit: &[u8], rank, from| Mutation::Put {
             table: registry.clone(),
             row: PutRow {
-                id: member.to_vec(), place: b"registry".to_vec(), units: BTreeSet::from([unit.to_vec()]),
+                id: format!("grant-{rank}").into_bytes(), place: b"registry".to_vec(), units: BTreeSet::from([unit.to_vec()]),
                 valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(from + 10)), expires: None,
                 columns: BTreeMap::from([
                     ("rank".into(), Term::Value(Value::Int64(rank))),
+                    ("destination".into(), Term::Value(Value::Binary(member.to_vec()))),
                     ("label".into(), Term::Value(Value::Binary(label.to_vec()))),
                 ]),
             },
@@ -1326,7 +1328,7 @@ mod tests {
                 filter: Some(Filter::PlaceSet { membership: IndexedMembership {
                     table: registry, index: "ordered".into(), place: b"registry".to_vec(),
                     selector: MembershipSelector::Range { lower: None, upper: None },
-                    valid: Some(ValidSelect::All),
+                    valid: Some(ValidSelect::All), member_column: "destination".into(),
                 }, residual: None }),
             },
             shape: Shape::Count, staged: Default::default(), section_after: None,
@@ -1597,7 +1599,7 @@ mod tests {
         query.predicate.families.insert(b"one".to_vec());
         query.predicate.filter = Some(Filter::PlaceSet {
             membership: IndexedMembership {
-                table: table(), index: "membership".into(), place: b"registry".to_vec(), selector: MembershipSelector::Group(Vec::new()), valid: None,
+                table: table(), index: "membership".into(), place: b"registry".to_vec(), selector: MembershipSelector::Group(Vec::new()), valid: None, member_column: "member".into(),
             },
             residual: None,
         });
@@ -2427,8 +2429,11 @@ mod tests {
         let grants = TableName::new("app", "grants").unwrap();
         let catalog = TableDef {
             table: grants.clone(),
-            columns: vec![ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into()] } }],
+            columns: vec![
+                ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+                ColumnDef { name: "member".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
+            ],
+            indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
             valid_time: false, expires: false, place_by: None,
         };
         apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
@@ -2439,9 +2444,12 @@ mod tests {
             Mutation::Put { table, row }
         };
         let grant = |number, group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
-            id: member(number), place: b"grant-index".to_vec(), units: BTreeSet::from([b"grants".to_vec()]),
+            id: format!("grant-{number}").into_bytes(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"grants".to_vec()]),
             expires: None, valid_from: None, valid_to: None,
-            columns: BTreeMap::from([("group".into(), Term::Value(Value::Utf8(group.into())))]),
+            columns: BTreeMap::from([
+                ("group".into(), Term::Value(Value::Utf8(group.into()))),
+                ("member".into(), Term::Value(Value::Binary(member(number)))),
+            ]),
         } };
         apply(&mut db, 2, (0..70).map(data_row).chain((0..69).map(|id| grant(id, "cleared"))).collect());
         let query = Query {
@@ -2449,7 +2457,7 @@ mod tests {
                 table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::All,
                 filter: Some(Filter::PlaceSet { membership: IndexedMembership {
                     table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
-                    selector: MembershipSelector::Group(vec![Value::Utf8("cleared".into())]), valid: None,
+                    selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]), valid: None, member_column: "member".into(),
                 }, residual: None }),
             },
             shape: Shape::Count, staged: Default::default(), section_after: None,
@@ -2504,18 +2512,18 @@ mod tests {
             table: registry.clone(),
             columns: vec![
                 ColumnDef { name: "rank".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
-                ColumnDef { name: "tag".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+                ColumnDef { name: "member".into(), ty: ColumnType::Id, nullable: false, backfill: None },
             ],
-            indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "tag".into()] } }],
+            indexes: vec![IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] } }],
             valid_time: true, expires: false, place_by: None,
         };
         apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(definition)]);
         let grant = |id: &[u8], rank, from, to| Mutation::Put { table: registry.clone(), row: PutRow {
-            id: id.to_vec(), place: b"registry".to_vec(), units: BTreeSet::from([b"authority".to_vec()]),
+            id: [b"grant-".as_slice(), id].concat(), place: b"registry".to_vec(), units: BTreeSet::from([b"authority".to_vec()]),
             valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None,
             columns: BTreeMap::from([
                 ("rank".into(), Term::Value(Value::Int64(rank))),
-                ("tag".into(), Term::Value(Value::Utf8("member\0tag".into()))),
+                ("member".into(), Term::Value(Value::Id(id.to_vec()))),
             ]),
         } };
         let member = |id: u8, place: &[u8]| {
@@ -2536,7 +2544,7 @@ mod tests {
                 filter: Some(Filter::PlaceSet { membership: IndexedMembership {
                     table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(),
                     selector: MembershipSelector::Range { lower: Some(vec![Value::Int64(10)]), upper: Some(vec![Value::Int64(20)]) },
-                    valid: Some(ValidSelect::At(25)),
+                    valid: Some(ValidSelect::At(25)), member_column: "member".into(),
                 }, residual: None }),
             },
             shape: Shape::Count, staged: Default::default(), section_after: None,
@@ -2565,6 +2573,16 @@ mod tests {
         membership.selector = MembershipSelector::Prefix(vec![Value::Int64(10)]);
         membership.valid = None;
         assert_eq!(read(&db, None, &prefix).result.answers[0].answer, Answer::Count(1));
+        let mut group = prefix;
+        let Some(Filter::PlaceSet { membership, .. }) = &mut group.predicate.filter else { unreachable!() };
+        membership.selector = MembershipSelector::Group(vec![Value::Int64(10), Value::Id(a.to_vec())]);
+        assert_eq!(read(&db, None, &group).result.answers[0].answer, Answer::Count(1));
+        for invalid_column in ["missing", "rank"] {
+            let Some(Filter::PlaceSet { membership, .. }) = &mut group.predicate.filter else { unreachable!() };
+            membership.member_column = invalid_column.into();
+            let refused = complete(db.read(&[group.clone()], None, &scope, 1 << 20, db.cut().system_time, None));
+            assert_eq!(refused.err().unwrap().code, crate::errors::INVALID_PREDICATE);
+        }
     }
 
     #[test]
@@ -2580,14 +2598,20 @@ mod tests {
         let grants = TableName::new("app", "grants").unwrap();
         apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(TableDef {
             table: grants.clone(),
-            columns: vec![ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into()] } }],
+            columns: vec![
+                ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+                ColumnDef { name: "member".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
+            ],
+            indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
             valid_time: false, expires: false, place_by: None,
         })]);
         let grant = |place: &[u8], group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
-            id: place.to_vec(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"grants".to_vec()]),
+            id: [b"grant-".as_slice(), place].concat(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"grants".to_vec()]),
             expires: None, valid_from: None, valid_to: None,
-            columns: BTreeMap::from([("group".into(), Term::Value(Value::Utf8(group.into())))]),
+            columns: BTreeMap::from([
+                ("group".into(), Term::Value(Value::Utf8(group.into()))),
+                ("member".into(), Term::Value(Value::Binary(place.to_vec()))),
+            ]),
         } };
         let member = b"tenant\0one";
         let empty = b"tenant\0empty";
@@ -2607,7 +2631,7 @@ mod tests {
                 table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::All,
                 filter: Some(Filter::PlaceSet { membership: IndexedMembership {
                     table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
-                    selector: MembershipSelector::Group(vec![Value::Utf8("cleared".into())]), valid: None,
+                    selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]), valid: None, member_column: "member".into(),
                 }, residual: None }),
             },
             shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None },

@@ -760,6 +760,7 @@ message Filter {
       Tuple prefix = 7;
       OrderedRange range = 8;
     }
+    optional string member_column = 9;
   }
   oneof kind {
     Compare compare = 1;

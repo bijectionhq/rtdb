@@ -105,11 +105,13 @@ An indexed place-set filter selects one named family through an ordered membersh
 It accepts a complete indexed tuple, a tuple prefix or an ordered range with inclusive lower and exclusive upper tuple bounds.
 Unbounded range ends use the edge of the registry place.
 The host updates its membership rows in the same commit as the authority change.
-Each admitted membership row's id names one logical place in the family, so one operand can select more than 64 members.
+The operand declares an ordered Binary or Id column whose value names the destination in the family.
+Null, empty, oversized and out-of-family destinations admit no member.
+Distinct admitted destinations form the place set, which can select more than 64 members.
 The reader opens the membership section at the data cut and applies the same reader scope independently to the membership table.
 For a bitemporal membership table, the reader selects the explicit valid instant or window, defaulting to the admitted cut's instant.
 The membership table can express validity with its valid timeline and requires a definition without row expiry.
-An index-served answer binds the membership section, ordered interval, generation and fixed valid window alongside its data dependency.
+An index-served answer binds the membership section, generation, ordered interval, destination column and fixed valid window alongside its data dependency.
 The live matcher and `Guard.witnessed` invalidate when the net membership of any member changes, including when a member joins an otherwise empty data range.
 On an indexed place-set read, writes at other family members stay outside the data footprint until a membership change.
 The current evaluator serves this operand on a single owner and refuses when the membership and data evidence would need independent shard routes.

@@ -360,8 +360,7 @@ message Filter {
     KeysetSide side = 3;
   }
   message Filters { repeated Filter filters = 1; }
-  // An outer read filter for one Predicate family. The indexed rows in the
-  // selected ordered interval have member place names as their ids.
+  // An outer read filter for one Predicate family.
   message PlaceSet {
     message Tuple { repeated TypedValue values = 1; }
     // Tuple bounds are inclusive below and exclusive above.
@@ -381,6 +380,8 @@ message Filter {
       Tuple prefix = 7;
       OrderedRange range = 8;
     }
+    // Required Binary or Id column in the ordered index. Its value names the member place.
+    string member_column = 9;
   }
   oneof filter {
     Compare compare = 1;

@@ -1992,14 +1992,18 @@ mod tests {
     fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
         use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, Summary}, witness::{DerivedFootprint, MembershipRange}};
         use rtdb_typed::filter::ValidSelect;
-        use rtdb_value::index_key::{ordered_place, prefix_range};
+        use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place, prefix_range};
 
         let data = SectionKey { table: table().table_ref(), identity: [4; 32], generation: 1 };
         let section = SectionKey { table: TableRef::new("app", "grants"), identity: [5; 32], generation: 1 };
         let place = b"cleared".to_vec();
         let range = prefix_range(ordered_place(&place));
-        let key = [range.0.as_slice(), ordered_place(b"family\0new").as_slice()].concat();
-        let membership = MembershipRange { section: section.clone(), range, place, family: b"family".to_vec(), arity: 0, valid: None };
+        let mut key = range.0.clone();
+        assert!(ordered_field(&FieldValue::Binary(b"family\0new"), &mut key));
+        key.extend(ordered_place(b"grant-42"));
+        let membership = MembershipRange {
+            section: section.clone(), range, place, family: b"family".to_vec(), arity: 1, member_column: 0, valid: None,
+        };
         let footprint = DerivedFootprint::ranges(data, vec![prefix_range(ordered_place(b"family\0existing"))])
             .with_membership(membership);
         let cut = Cut { basis: Basis::new([1; 16], 5), system_time: Timestamp(50) };

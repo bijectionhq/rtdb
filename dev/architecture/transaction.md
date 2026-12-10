@@ -49,6 +49,7 @@ A moving frame keeps the recorded offset between its expiry clock and valid inst
 Indexed place-set observations also seal the signed membership dependency.
 When either dependency may have changed, the ordered evaluator resolves the recorded ordered interval at its registry place under the reader's scope and re-answers over the resulting member places.
 The predecessor supplies system time for the registry snapshot, while membership retains the observation's valid-time selection.
+Replay derives destinations from the declared member column used by the signed dependency.
 An observation of a staged row, count or group answer seals the overlay with the query.
 Ordering applies that overlay at the assigned time, so both a retracted key and the committed timeline beneath a replacement stay hidden.
 An admitted staged addition can expire between reading and ordering even when the footprint has seen no committed write.

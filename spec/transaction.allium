@@ -132,6 +132,7 @@ rule CommitTransaction {
 -- An indexed place-set observation authenticates the membership dependency alongside the answer dependency.
 -- When either may have changed, ordering resolves the ordered membership interval at the registry place under the recorded read scope and replays the answer over the resulting members.
 -- Ordered replay uses the predecessor's system cut and the membership valid window fixed by the observation.
+-- Replay derives each destination from the declared member column used by the signed dependency.
 -- Re-evaluation uses the predecessor and the assigned time, and conflicts only when the logical answer differs.
 -- A staged row, count or group answer replays its sealed query overlay at the assigned time.
 -- An edited key suppresses its committed timeline, and a staged addition contributes only while live and admitted to the recorded reader scope.

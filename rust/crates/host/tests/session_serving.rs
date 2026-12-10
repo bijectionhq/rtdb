@@ -2937,7 +2937,13 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
         let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
         def.valid_time = table == registry;
         def.table = table;
-        def.indexes = vec![IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } }];
+        let mut fields = vec!["text".into()];
+        if def.valid_time {
+            use rtdb_typed::model::{ColumnDef, ColumnType};
+            def.columns.push(ColumnDef { name: "member".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+            fields.push("member".into());
+        }
+        def.indexes = vec![IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: fields } }];
         Mutation::Define(def)
     };
     let member = |place: &[u8]| {
@@ -2946,8 +2952,11 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
         Mutation::Put { table, row }
     };
     let grant = |place: &[u8], group: &str| {
-        let Mutation::Put { mut row, .. } = note_write(place, Some(group)) else { unreachable!() };
+        use rtdb_typed::submit::Term;
+        let id = [b"grant-".as_slice(), place].concat();
+        let Mutation::Put { mut row, .. } = note_write(&id, Some(group)) else { unreachable!() };
         row.place = b"grants".to_vec();
+        row.columns.insert("member".into(), Term::Value(Value::Binary(place.to_vec())));
         row.valid_from = Some(Instant::At(10));
         row.valid_to = Some(Instant::At(50));
         Mutation::Put { table: registry.clone(), row }
@@ -2969,6 +2978,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
                 upper: Some(vec![Value::Utf8("other".into())]),
             },
             valid: Some(rtdb_typed::filter::ValidSelect::At(25)),
+            member_column: "member".into(),
         },
         residual: None,
     });

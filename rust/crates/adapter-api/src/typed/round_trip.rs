@@ -141,13 +141,17 @@ fn codec_round_trips_an_indexed_place_set_and_its_residual() {
     selected.filter = Some(Filter::PlaceSet {
         membership: IndexedMembership {
             table: TableName::new("app", "grants").unwrap(),
-            index: "by_clearance".into(), place: b"grant-index".to_vec(),
+            index: "by_clearance".into(), place: b"grant-index".to_vec(), member_column: "destination".into(),
             selector: MembershipSelector::Group(vec![Value::Binary(b"principal".to_vec())]), valid: None,
         },
         residual: Some(Box::new(Filter::IsNull(Column::Expires))),
     });
     let wire = protobuf(predicate_to_wire(&selected));
     assert_eq!(predicate(Some(&wire)).unwrap(), selected);
+    let mut missing_column = wire.clone();
+    let Some(proto::filter::Filter::PlaceSet(set)) = missing_column.filter.as_mut().unwrap().filter.as_mut() else { unreachable!() };
+    set.member_column.clear();
+    assert!(predicate(Some(&missing_column)).is_err());
     let selection = proto::Selection { table: wire.table, filter: wire.filter, ..Default::default() };
     assert!(super::selection(&selection).is_err());
     for selector in [

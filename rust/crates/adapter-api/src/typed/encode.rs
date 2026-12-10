@@ -111,6 +111,7 @@ fn place_set_to_wire(membership: &IndexedMembership, residual: Option<&Filter>) 
         residual: residual.map(|operand| filter_to_wire(operand).into()),
         valid: membership.valid.map(valid_select_to_wire),
         ordered_selector,
+        member_column: membership.member_column.clone(),
     }
 }
 
