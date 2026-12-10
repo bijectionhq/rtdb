@@ -21,7 +21,7 @@ use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 use tokio::sync::watch;
 
-use super::{port::ShardPort, read_pins::{ReadPin, ReadPins}};
+use super::{port::ShardPort, read_lease::ReadLease, read_pins::{ReadPin, ReadPins}};
 
 /// The code of the refusal of a fresh read whose shard was not complete through the read's version within the read's
 /// patience: a shard whose writer died stays incomplete until home fences its epoch (V9).
@@ -61,15 +61,30 @@ pub struct ShardProgress {
     /// The versions pinned readers hold, with how many hold each: the retention floor of this shard's database
     /// ([`ReadPin`]).
     pins: Arc<ReadPins>,
+    /// Whether the shard's writer runs on another node, or the progress is a follower's: its state is read through its database
+    /// ([`super::RemotePeers`]), and no trim or compaction of that database reads [`ShardProgress::pin`]. A cut over it holds its
+    /// retention as a read lease at home instead ([`super::ReadLease`], SHARD-v2 ix-interface 2).
+    remote: bool,
 }
 
 impl ShardProgress {
     pub fn new(applied: Version, epoch: u64) -> Arc<Self> {
         Arc::new(Self {
             progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
-            epoch: AtomicU64::new(epoch), pins: Arc::new(ReadPins::default()),
+            epoch: AtomicU64::new(epoch), pins: Arc::new(ReadPins::default()), remote: false,
         })
     }
+
+    /// The progress of a shard whose writer runs elsewhere, as a coordinator or follower reads it ([`ShardProgress::is_remote`]).
+    pub fn remote(applied: Version, epoch: u64) -> Arc<Self> {
+        Arc::new(Self {
+            progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
+            epoch: AtomicU64::new(epoch), pins: Arc::new(ReadPins::default()), remote: true,
+        })
+    }
+
+    /// Whether the shard's database is trimmed and compacted by a writer this reader shares no memory with.
+    pub fn is_remote(&self) -> bool { self.remote }
 
     /// Holds retention at `at` on this shard until the returned pin drops: its log and files are neither trimmed nor
     /// flushed away while any pin is held ([`ShardProgress::pinned_floor`]), and the shard's history floor stays at or
@@ -236,6 +251,15 @@ impl ShardReader {
 
     /// Holds this shard's retention at `at` until the pin drops ([`ShardProgress::pin`]).
     pub fn pin(&self, at: Version) -> ReadPin { self.progress.pin(at) }
+
+    /// Whether this reader reads a shard that runs on another node, or a follower of it ([`ShardProgress::is_remote`]).
+    pub fn is_remote(&self) -> bool { self.progress.is_remote() }
+
+    /// Takes the lease that holds `shards`' retention at `at` through this reader's port, for owners [`ShardReader::is_remote`]
+    /// ([`ReadLease::take`]).
+    pub async fn lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLease> {
+        ReadLease::take(Arc::clone(&self.port), shards, at).await
+    }
 
     /// The lowest system time a pinned reader holds on this shard ([`ShardProgress::pinned_floor_time`]).
     pub fn pinned_floor_time(&self) -> Option<Timestamp> { self.progress.pinned_floor_time() }

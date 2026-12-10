@@ -56,17 +56,19 @@ use super::super::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Seque
 use super::gate::{Armed, Reach};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame};
 use super::port::{
-    Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Registration, Reopened, ShardFrame, ShardGrant, ShardPort, XactAsk,
-    StreamRound, stale,
+    Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, ShardFrame, ShardGrant, ShardPort,
+    XactAsk, StreamRound, stale,
 };
 use super::xacts::{Owed, Predicted, XactEnd, XactLedger};
 
 mod failover;
 mod mark;
 mod own;
+mod read_leases;
 
 pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
 pub use own::{LEASE_MICROS, LEASE_VERSIONS, SHARD_LEASE_DUE};
+pub use read_leases::{READ_LEASE_MAX, READ_LEASE_TTL};
 
 /// Home's runtime for one database: shard 0, the owner of `HOME` and of every global record.
 pub struct Home {
@@ -132,6 +134,8 @@ struct HomeState {
     own: own::OwnStreams,
     /// The Marks home wrote (SHARD-v2 §3).
     marks: mark::MarkLedger,
+    /// The retention leases of pinned cuts over owners their reader cannot pin in memory (SHARD-v2 ix-interface 2, A21).
+    read_leases: read_leases::ReadLeases,
     /// The shards that have not registered this home's epoch (SHARD-v2 §7): home grants nothing while one has not.
     registry: failover::Registry,
     /// What a resumed home knows of the old home's grants, which decides the frames it granted before the failover
@@ -630,6 +634,7 @@ impl Home {
                 xacts,
                 own: own::OwnStreams { unknown_through, ..Default::default() },
                 marks: mark::MarkLedger::resumed(Version(meta_mark_w)),
+                read_leases: read_leases::ReadLeases::default(),
                 registry: failover::Registry::seeded(awaiting),
                 takeover,
             }),
@@ -1181,6 +1186,20 @@ impl Home {
     /// (SHARD-v2 §4 X9, [`XactLedger::open_floor`]): the shard's trim keeps the `Xact` at `v + 1` of its own stream while it
     /// is open. `None` where it coordinates none.
     pub fn xact_floor(&self, shard: ShardId) -> Option<Version> { self.lock().xacts.open_floor(shard) }
+
+    /// The lowest version a live read lease holds on `shard` (SHARD-v2 ix-interface 2, A21): a pinned cut whose reader cannot pin
+    /// the shard in memory holds its retention here. The shard's seat keeps its own log (`trim_due`) while one is held, and a
+    /// history floor raise is clamped to it ([`Home::read_floors`]). A lease that lapsed holds nothing. `None` where none is live.
+    pub fn read_floor(&self, shard: ShardId) -> Option<Version> { self.lock().read_leases.floor(shard, std::time::Instant::now()) }
+
+    /// [`ShardPort::take_read_lease`] as of `now`: the lease clock is an argument, so a test lets a lease lapse without waiting for
+    /// its whole ttl. Only liveness reads it, never what a cut reads.
+    pub fn take_read_lease_at(&self, shards: BTreeSet<ShardId>, at: Version, now: std::time::Instant) -> ReadLeaseGrant {
+        self.lock().read_leases.take(shards, at, now)
+    }
+
+    /// The lowest version a live read lease holds on each shard that has one ([`Home::read_floor`]).
+    pub fn read_floors(&self) -> BTreeMap<ShardId, Version> { self.lock().read_leases.floors(std::time::Instant::now()) }
 
     /// Whether `shard` is complete through `v` (V5): no version at or below `v` it was granted is still unwritten and
     /// unreleased, so every frame it will write at or below `v` is in home's log.
@@ -2019,6 +2038,17 @@ impl ShardPort for Home {
     async fn register(&self, held: Option<u64>) -> Result<Registration> {
         let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader registered"))?;
         Ok(home.register_lease(held))
+    }
+
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
+        Ok(self.take_read_lease_at(shards, at, std::time::Instant::now()))
+    }
+
+    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.lock().read_leases.renew(id, std::time::Instant::now()) }
+
+    async fn release_read_lease(&self, id: u64) -> Result<()> {
+        self.lock().read_leases.release(id);
+        Ok(())
     }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {

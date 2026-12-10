@@ -1,0 +1,100 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/read_leases.rs"
+      ],
+      "require": {
+        "a lease is taken for its ttl and never past its maximum (SHARD-v2 ix-interface 2)": "let until = \\(now \\+ READ_LEASE_TTL\\)\\.min\\(cap\\);",
+        "a renewal extends a lease to its ttl and never past its maximum": "lease\\.until = \\(now \\+ READ_LEASE_TTL\\)\\.min\\(lease\\.cap\\);",
+        "a lease home does not hold, or that lapsed, is refused on renewal, never taken again": "let lease = self\\.held\\.get_mut\\(&id\\)\\.ok_or_else\\(\\|\\| lapsed\\(id\\)\\)\\?;",
+        "a lapsed lease holds no floor: the seated trim proceeds": "filter\\(\\|lease\\| lease\\.until > now && lease\\.shards\\.contains\\(&shard\\)\\)\\.map\\(\\|lease\\| lease\\.at\\)\\.min\\(\\)",
+        "a lapsed lease is refused CutRetired, so its reader may not read the cut": "Anomaly::from_code\\(crate::errors::CUT_RETIRED, \"The read lease lapsed"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home answers a shard's read floor from the live read leases": "pub fn read_floor\\(&self, shard: ShardId\\) -> Option<Version> \\{ self\\.lock\\(\\)\\.read_leases\\.floor\\(shard, std::time::Instant::now\\(\\)\\) \\}",
+        "a renewal is home's, and refused when lapsed": "self\\.lock\\(\\)\\.read_leases\\.renew\\(id, std::time::Instant::now\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/seated.rs"
+      ],
+      "require": {
+        "a seated trim asks home's read floor and trims nothing while a lease holds, or while home does not answer": "home\\.read_floor\\(writer\\.shard\\(\\)\\)\\.await \\{\\s*Ok\\(floor\\) => floor\\.is_some\\(\\),\\s*Err\\(error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*\\};",
+        "a seated trim honours a read lease as it honours a local pin": "writer\\.reader\\(\\)\\.pinned\\(\\) \\|\\| leased"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "home's own trim of a shard honours a read lease": "\\.is_some_and\\(\\|reader\\| reader\\.pinned\\(\\)\\)\\s*\\|\\| self\\.home\\.read_floor\\(shard\\)\\.is_some\\(\\)",
+        "a history floor raise is clamped to every live read lease, home's shard included (A21)": "let mut pins = self\\.home\\.read_floors\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/pinned.rs"
+      ],
+      "require": {
+        "a cut holds the owners its reader cannot pin in memory by one read lease at home": "let remote: BTreeSet<ShardId> = readers\\.iter\\(\\)\\.filter\\(\\|reader\\| reader\\.is_remote\\(\\)\\)\\.map\\(ShardReader::shard\\)\\.collect\\(\\);\\s*let lease = match readers\\.iter\\(\\)\\.find\\(\\|reader\\| reader\\.is_remote\\(\\)\\) \\{\\s*Some\\(reader\\) => Some\\(Arc::new\\(reader\\.lease\\(remote\\.clone\\(\\), at\\)\\.await\\?\\)\\),",
+        "the lease is taken before the cut waits for completeness": "let lease = match readers[\\s\\S]*?let pins: Vec<ReadPin> = readers[\\s\\S]*?try_join_all\\(readers\\.iter\\(\\)\\.map\\(\\|reader\\| reader\\.await_complete\\(at\\)\\)\\)\\.await\\?;",
+        "a cut whose lease lapsed while it waited is refused": "if let Some\\(lease\\) = &lease \\{\\s*lease\\.require_held\\(\\)\\?;\\s*\\}",
+        "a part is read only while its lease is held": "pub async fn index\\([^)]*\\) -> Result<IndexSections> \\{\\s*self\\.require_held\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/read_lease.rs"
+      ],
+      "require": {
+        "a reader that cannot show its lease held refuses CutRetired: expiry is a liveness trigger, never a licence to read": "if self\\.lost\\.load\\(Ordering::Acquire\\) \\|\\| now >= until \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED,",
+        "a renewal home refused ends the cut's right to read": "Err\\(error\\) if error\\.is\\(&Kind::NotFound\\(NotFoundKind::CutRetired\\)\\) => \\{\\s*held\\.lost\\.store\\(true, Ordering::Release\\);",
+        "the instant a lease is held until counts from the call's send": "let sent = Instant::now\\(\\);\\s*match port\\.renew_read_lease\\(id\\)\\.await \\{\\s*Ok\\(renewed\\) => held\\.extend\\(sent, renewed\\),",
+        "a dropped lease stops renewing and is released": "self\\.renewing\\.abort\\(\\);\\s*// Released at home[\\s\\S]*?port\\.release_read_lease\\(id\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/ranked.rs"
+      ],
+      "require": {
+        "a ranked read opens only on a cut whose lease is held": "cut\\.require_held\\(\\)\\?;\\s*Ok\\(RankedCut \\{ cut, time, parts \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/witness.rs"
+      ],
+      "require": {
+        "a witness is judged only on a cut whose lease is held": "cut\\.require_held\\(\\)\\?;\\s*let version: Version = cut\\.version\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/paths.rs"
+      ],
+      "forbid": {
+        "a follower may not ask a seat's read floor (SHARD-v2 ix-interface 2)": "FOLLOWER_CALLS:\\s*\\[&str;\\s*\\d+\\]\\s*=\\s*\\[[^\\]]*READ_FLOOR"
+      },
+      "require": {
+        "a follower or a feed may take, renew and release a read lease": "FOLLOWER_CALLS:\\s*\\[&str;\\s*\\d+\\]\\s*=\\s*\\[[^\\]]*TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE\\]"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/service.rs"
+      ],
+      "require": {
+        "only a shard's own writer asks its read floor": "async fn read_floor\\([^)]*\\) -> Result<pb::ReadFloorReply> \\{\\s*role\\.owns\\(q\\.shard\\)\\?;"
+      }
+    }
+  ]
+}

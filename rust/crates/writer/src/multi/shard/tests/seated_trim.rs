@@ -267,3 +267,71 @@ async fn a_participant_crashing_after_the_coordinator_s_trim_attempt_still_finds
     assert_ne!(reseated.xact_end(grant.version).await.unwrap(), XactEnd::Void,
         "the Xact is found: the participant is not voided out of a decided transaction");
 }
+
+// SHARD-v2 ix-interface 2, A21: a pinned cut over an owner its reader cannot pin in memory holds the owner's retention as a read
+// lease at home. The fixtures below are guesses (written unrun): the cut's reader is a remote one over the seated shard's
+// published head, reaching home through the shard's own port.
+
+/// The reads of a node that holds the seated shard only as a remote owner: its reader's progress is `remote`, published with
+/// the head the seat's writer holds.
+fn remote_reads(seated: &Seated) -> ShardReads {
+    let applied = seated.writer.applied_through();
+    let progress = ShardProgress::remote(applied, 1);
+    progress.publish(&seated.writer.head().clone(), applied);
+    let reader = ShardReader::new(SHARD, HOME_EPOCH, Arc::clone(&seated.port) as Arc<dyn ShardPort>, progress);
+    ShardReads {
+        readers: std::collections::BTreeMap::from([(SHARD, reader)]),
+        placement: seated.loopback.database.home.placement(), born: std::collections::BTreeMap::new(),
+    }
+}
+
+/// A cut pins a remote owner, a seated trim during the cut keeps its data, and the release lets the trim proceed.
+#[tokio::test]
+async fn a_cut_over_a_remote_owner_holds_its_seated_trim_until_it_drops() {
+    let mut seated = seated().await;
+    seated.write(0, 6).await;
+    let before = seated.held();
+    let listed = ListedRoot::default();
+    let root = seated.root();
+    listed.record(seated.writer.epoch(), &root);
+    let reads = remote_reads(&seated);
+    let cut = reads.pin_cut(&std::collections::BTreeSet::from([SHARD]), root.frontier).await.unwrap();
+    assert!(!seated.writer.reader().pinned(), "the cut pins nothing in the seat's memory: the owner is remote to it");
+    assert_eq!(seated.loopback.database.home.read_floor(SHARD), Some(root.frontier), "its retention is a lease at home");
+    cut.require_held().unwrap();
+
+    seated.trim.after(&listed, &seated.writer, &*seated.home).await;
+    assert_eq!(seated.held(), before, "a seated trim during the cut keeps the data the cut reads");
+
+    drop(cut);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while seated.loopback.database.home.read_floor(SHARD).is_some() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }).await.expect("dropping the cut releases its lease at home");
+    seated.trim.after(&listed, &seated.writer, &*seated.home).await;
+    assert_eq!(seated.held(), 0, "once the cut is released the trim proceeds");
+}
+
+/// A lease whose holder died expires: home answers no floor, the seated trim proceeds, and a renewal is refused CutRetired.
+#[tokio::test]
+async fn a_lease_whose_holder_died_expires_and_the_seated_trim_proceeds() {
+    use crate::multi::shard::READ_LEASE_TTL;
+    let mut seated = seated().await;
+    seated.write(0, 6).await;
+    let before = seated.held();
+    let listed = ListedRoot::default();
+    let root = seated.root();
+    listed.record(seated.writer.epoch(), &root);
+    // Taken as of a past instant, so it lapses 300 ms from now without the test waiting out its whole ttl; nothing renews it.
+    let past = std::time::Instant::now().checked_sub(READ_LEASE_TTL - Duration::from_millis(300)).expect("the clock is past the ttl");
+    let grant = seated.loopback.database.home.take_read_lease_at(std::collections::BTreeSet::from([SHARD]), root.frontier, past);
+    seated.trim.after(&listed, &seated.writer, &*seated.home).await;
+    assert_eq!(seated.held(), before, "a live lease holds the trim");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(seated.loopback.database.home.read_floor(SHARD), None, "the holder stopped renewing: the lease lapsed");
+    let refused = ShardPort::renew_read_lease(&*seated.port, grant.id).await.unwrap_err();
+    assert_eq!(refused.code.name, crate::errors::CUT_RETIRED.name, "a lapsed lease is not renewed: its reader may not read the cut");
+    seated.trim.after(&listed, &seated.writer, &*seated.home).await;
+    assert_eq!(seated.held(), 0, "an expired lease releases its pin: the seated trim proceeds");
+}

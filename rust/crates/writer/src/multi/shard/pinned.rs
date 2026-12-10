@@ -4,7 +4,10 @@
 //! scoring, must see one snapshot in both, and must not have a trim or a flush drop what the second phase reads. A
 //! [`PinnedCut`] is opened at a version `v`:
 //!
-//! - it pins every owning shard's retention at `v` first ([`ReadPin`]), so nothing below `v` goes while it waits;
+//! - it pins every owning shard's retention at `v` first ([`ReadPin`]), so nothing below `v` goes while it waits; a shard
+//!   whose reader cannot pin it in memory, a follower or an owner on another node, is held by one lease at home instead
+//!   ([`ReadLease`]: keyed, renewed, released on drop, expiring with a maximum), which the shard's seated trim and the
+//!   history floor raise both respect, and a cut whose lease lapsed refuses [`PinnedCut::require_held`];
 //! - it waits until V5' completeness holds for every owning shard through `v`, or refuses Busy
 //!   `rtdb.shard/incomplete` once the readers' patience is spent, releasing its pins;
 //! - it keeps the state each shard published once complete, a value: a write or a flush after it leaves the cut as it was,
@@ -12,7 +15,7 @@
 //!
 //! The pins release when the cut drops. At N = 1 the cut is one reader, home's, which never waits on another shard.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::log_record::shard::ShardId;
@@ -23,6 +26,7 @@ use rtdb_value::index_key::KeyRange;
 use rtdb_typed::index::section::SectionKey;
 use super::index_read::{IndexSections, SectionSource};
 use super::read::{ShardReader, ShardReads, not_running};
+use super::read_lease::ReadLease;
 use super::read_pins::ReadPin;
 
 /// One shard's part of a [`PinnedCut`]: its reader, pinned at the cut's version, and the state the shard published once
@@ -34,6 +38,8 @@ pub struct PinnedShard {
     head: HeadState,
     reader: Option<ShardReader>,
     _pin: ReadPin,
+    /// The lease holding the cut's retention on shards this process cannot pin ([`PinnedCut::require_held`]).
+    lease: Option<Arc<ReadLease>>,
 }
 
 impl PinnedShard {
@@ -49,11 +55,16 @@ impl PinnedShard {
     /// database of one shard, which has no shard runtime.
     pub fn reader(&self) -> Option<&ShardReader> { self.reader.as_ref() }
 
+    /// Refuses [`crate::errors::CUT_RETIRED`] once the lease that holds this part's retention is no longer shown held
+    /// ([`ReadLease::require_held`]): a part of a shard this process pins in memory is held while the cut lives.
+    pub fn require_held(&self) -> Result<()> { self.lease.as_ref().map_or(Ok(()), |lease| lease.require_held()) }
+
     /// The sections of `key` within `range` the part reads at the cut's version: the head sections and the section of
     /// every segment visible there, under the same pin, so neither a flush, a compaction nor a trim drops one while the
     /// cut lives. A visible segment whose section is missing or damaged has it derived again; refused
     /// `rtdb.index/section-missing` where that is impossible (no empty fallback).
     pub async fn index(&self, source: &SectionSource, key: &SectionKey, range: &KeyRange) -> Result<IndexSections> {
+        self.require_held()?;
         source.sections(&self.head, key, range, self.version).await
     }
 }
@@ -62,9 +73,17 @@ impl PinnedShard {
 pub struct PinnedCut {
     version: Version,
     parts: BTreeMap<ShardId, PinnedShard>,
+    /// The lease at home that holds the retention of the parts this process cannot pin in memory, `None` when every owner is
+    /// pinned here.
+    lease: Option<Arc<ReadLease>>,
 }
 
 impl PinnedCut {
+    /// Refuses [`crate::errors::CUT_RETIRED`] once the cut's lease at home lapsed (SHARD-v2 ix-interface 2): the lease expiring is
+    /// a liveness trigger only, and what the cut read may have been trimmed since, so no phase of the read goes on through it.
+    /// Every read of a part ([`PinnedShard::index`]) and every phase of a ranked read calls this first.
+    pub fn require_held(&self) -> Result<()> { self.lease.as_ref().map_or(Ok(()), |lease| lease.require_held()) }
+
     /// The version every part is complete through and read at.
     pub fn version(&self) -> Version { self.version }
 
@@ -74,8 +93,8 @@ impl PinnedCut {
     /// The cut of a database of one shard: home's single part at `at`, over the state the writer read it from, holding
     /// the writer's retention through `pin` ([`ReadPin`]). It never waits: at N = 1 a version the writer applied is complete.
     pub fn single(at: Version, head: HeadState, pin: ReadPin) -> Self {
-        let part = PinnedShard { shard: ShardId::HOME, version: at, head, reader: None, _pin: pin };
-        Self { version: at, parts: BTreeMap::from([(ShardId::HOME, part)]) }
+        let part = PinnedShard { shard: ShardId::HOME, version: at, head, reader: None, _pin: pin, lease: None };
+        Self { version: at, parts: BTreeMap::from([(ShardId::HOME, part)]), lease: None }
     }
 
     /// The part of `shard`, `None` for a shard the cut does not hold.
@@ -95,16 +114,28 @@ impl ShardReads {
         self.require_not_retired(at)?;
         let readers = shards.iter().map(|shard| self.readers.get(shard).cloned().ok_or_else(|| not_running(*shard)))
             .collect::<Result<Vec<ShardReader>>>()?;
-        // Pinned before the wait, so a trim or a flush that runs while the cut waits cannot take what it will read.
+        // Pinned before the wait, so a trim or a flush that runs while the cut waits cannot take what it will read. The owners
+        // this process cannot pin in memory (a follower, or a seat on another node) are held by one lease at home, which
+        // their seats' trim and the history floor raise read; the lease is dropped, and so released, if the cut is refused.
+        let remote: BTreeSet<ShardId> = readers.iter().filter(|reader| reader.is_remote()).map(ShardReader::shard).collect();
+        let lease = match readers.iter().find(|reader| reader.is_remote()) {
+            Some(reader) => Some(Arc::new(reader.lease(remote.clone(), at).await?)),
+            None => None,
+        };
         let pins: Vec<ReadPin> = readers.iter().map(|reader| reader.pin(at)).collect();
         futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(at))).await?;
+        // A lease that lapsed while the cut waited protects nothing: the cut is refused rather than read.
+        if let Some(lease) = &lease {
+            lease.require_held()?;
+        }
         let mut parts = BTreeMap::new();
         for (reader, pin) in readers.into_iter().zip(pins) {
             let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;
             let shard = reader.shard();
-            parts.insert(shard, PinnedShard { shard, version: at, head, reader: Some(reader), _pin: pin });
+            let held = if remote.contains(&shard) { lease.clone() } else { None };
+            parts.insert(shard, PinnedShard { shard, version: at, head, reader: Some(reader), _pin: pin, lease: held });
         }
-        Ok(PinnedCut { version: at, parts })
+        Ok(PinnedCut { version: at, parts, lease })
     }
 
     /// The pinned cut over the shards that own `places` at `at` ([`ShardReads::owner_at`]): the shards a read of those

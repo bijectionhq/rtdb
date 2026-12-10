@@ -12,7 +12,7 @@ use rtdb_tx::system_time::{TimeReq, TimeRefusal};
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::shard::v1 as pb;
 use rtdb_writer::shard::{
-    AppendTerms, Ask, BatchGranted, Report, SubmitAnswer, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, Registration, ShardFrame,
+    AppendTerms, Ask, BatchGranted, Report, SubmitAnswer, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
     ShardGrant, ShardRoot, StreamRound, XactAsk, XactEnd,
 };
 
@@ -312,6 +312,15 @@ pub fn registration(registration: Registration) -> pb::RegisterReply {
 pub fn registration_from(wire: &pb::RegisterReply) -> Registration {
     let ttl = if wire.ttl_nanos == u64::MAX { Duration::MAX } else { Duration::from_nanos(wire.ttl_nanos) };
     Registration { id: wire.id, ttl }
+}
+
+pub fn read_lease(grant: ReadLeaseGrant) -> pb::ReadLeaseReply {
+    let ttl_nanos = u64::try_from(grant.ttl.as_nanos()).unwrap_or(u64::MAX);
+    pb::ReadLeaseReply { id: grant.id, ttl_nanos, error: None }
+}
+
+pub fn read_lease_from(wire: &pb::ReadLeaseReply) -> ReadLeaseGrant {
+    ReadLeaseGrant { id: wire.id, ttl: Duration::from_nanos(wire.ttl_nanos) }
 }
 
 pub fn end(end: XactEnd) -> pb::XactEndReply {

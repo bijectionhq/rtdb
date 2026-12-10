@@ -236,6 +236,31 @@ message XactFloorReply {
   rtdb.error.v1.Error error = 15;
 }
 
+// A pinned cut's lease on retention at home (SHARD-v2 ix-interface 2, A21): the shards a reader cannot pin in memory, a follower's or
+// another node's, and the version the cut reads at.
+message TakeReadLeaseRequest {
+  repeated uint32 shards = 1;
+  uint64 at = 2;
+}
+
+message ReadLeaseIdRequest {
+  uint64 id = 1;
+}
+
+// id names the lease for its renewal and release; ttl_nanos is how long it lives from the call, never past the maximum from its first.
+message ReadLeaseReply {
+  uint64 id = 1;
+  uint64 ttl_nanos = 2;
+  rtdb.error.v1.Error error = 15;
+}
+
+// held: a live lease holds the shard's retention; floor is the lowest version one holds.
+message ReadFloorReply {
+  bool held = 1;
+  uint64 floor = 2;
+  rtdb.error.v1.Error error = 15;
+}
+
 message OwedReply {
   bool owes = 1;
   optional uint64 lost_floor = 2;
@@ -432,4 +457,8 @@ service ShardPort {
   rpc Registered(ShardRequest) returns (Done);
   rpc PublishShardRoot(PublishShardRootRequest) returns (PublishShardRootReply);
   rpc XactFloor(ShardRequest) returns (XactFloorReply);
+  rpc TakeReadLease(TakeReadLeaseRequest) returns (ReadLeaseReply);
+  rpc RenewReadLease(ReadLeaseIdRequest) returns (ReadLeaseReply);
+  rpc ReleaseReadLease(ReadLeaseIdRequest) returns (Done);
+  rpc ReadFloor(ShardRequest) returns (ReadFloorReply);
 }

@@ -35,6 +35,8 @@ impl ShardReads {
         &self, cut: &PinnedCut, source: &SectionSource, witness: &WitnessEvidence, scope: &ReaderScope, now: Timestamp,
         locate: fn(&[u8]) -> Place,
     ) -> Result<LiveWitness> {
+        // A cut whose lease at home lapsed is never read: what its parts held may have been trimmed.
+        cut.require_held()?;
         let version: Version = cut.version();
         let refused: Mutex<Option<Anomaly>> = Mutex::new(None);
         let mut parts = Vec::new();

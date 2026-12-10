@@ -465,6 +465,14 @@ impl ShardPort for OwnLogPort {
 
     async fn register(&self, held: Option<u64>) -> Result<Registration> { self.home().register(held).await }
 
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<super::port::ReadLeaseGrant> {
+        self.home().take_read_lease(shards, at).await
+    }
+
+    async fn renew_read_lease(&self, id: u64) -> Result<super::port::ReadLeaseGrant> { self.home().renew_read_lease(id).await }
+
+    async fn release_read_lease(&self, id: u64) -> Result<()> { self.home().release_read_lease(id).await }
+
     /// Takes the shard's own database over, so nothing appended through the old seat lands after this, reads its
     /// stream's frames above `after` where they lie, and reports them to home with the versions it is granted again.
     /// The shard's epoch stays: the takeover is the fence (V9). A frame home owed whose append was lost is reported

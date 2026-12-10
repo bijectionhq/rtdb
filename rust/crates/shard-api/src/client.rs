@@ -5,6 +5,7 @@
 //! the reply and keep their codes.
 
 use std::{
+    collections::BTreeSet,
     io,
     pin::Pin,
     sync::Arc,
@@ -15,7 +16,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::{error_codec::decode_anomaly, shard::v1 as pb};
 use rtdb_writer::shard::{
-    BatchGranted, CallKey, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, HomeLog, HomeSide, Owing, Registration, Resending,
+    BatchGranted, CallKey, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, HomeLog, HomeSide, Owing, ReadLeaseGrant, Registration, Resending,
     Report, ShardRoot, SubmitAnswer, StreamRound, XactAsk, XactEnd, peer_lost,
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -209,6 +210,27 @@ impl HomeSide for GrpcHome {
     async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> {
         let reply: pb::XactFloorReply = self.call(paths::XACT_FLOOR, pb::ShardRequest { shard: shard.0 }).await?;
         Ok(reply.open.then_some(Version(reply.floor)))
+    }
+
+    async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> {
+        let reply: pb::ReadFloorReply = self.call(paths::READ_FLOOR, pb::ShardRequest { shard: shard.0 }).await?;
+        Ok(reply.held.then_some(Version(reply.floor)))
+    }
+
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
+        let request = pb::TakeReadLeaseRequest { shards: shards.into_iter().map(|shard| shard.0).collect(), at: at.0 };
+        let reply: pb::ReadLeaseReply = self.call(paths::TAKE_READ_LEASE, request).await?;
+        Ok(codec::read_lease_from(&reply))
+    }
+
+    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> {
+        let reply: pb::ReadLeaseReply = self.call(paths::RENEW_READ_LEASE, pb::ReadLeaseIdRequest { id }).await?;
+        Ok(codec::read_lease_from(&reply))
+    }
+
+    async fn release_read_lease(&self, id: u64) -> Result<()> {
+        let _: pb::Done = self.call(paths::RELEASE_READ_LEASE, pb::ReadLeaseIdRequest { id }).await?;
+        Ok(())
     }
 
     async fn owed(&self, shard: ShardId) -> Result<Owing> {

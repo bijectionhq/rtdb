@@ -7,7 +7,7 @@
       "require": {
         "a seated node trims its shard's own log only below a root home's root of roots lists, held with the seat epoch it was published at, and only as that seat (SHARD-v2 R1, R4)": "let\\s+Some\\(root\\)\\s*=\\s*listed\\.at\\(writer\\.epoch\\(\\)\\)\\s*else\\s*\\{\\s*return\\s*\\};",
         "the listed root is recorded only by the flush that saw home list it, and is read back only for the seat's own epoch (SHARD-v2 R1, R4)": "\\.filter\\(\\|\\(held,\\s*_\\)\\|\\s*\\*held\\s*==\\s*epoch\\)",
-        "a seated trim takes home's trim floors: a pinned reader, the Stream and the last trim, through the one shared function (SHARD-v2 R1, ix-interface 2)": "if\\s*!trim_due\\(&root,\\s*Version\\(self\\.since\\),\\s*last,\\s*writer\\.reader\\(\\)\\.pinned\\(\\),\\s*open\\)\\s*\\{\\s*return;\\s*\\}",
+        "a seated trim takes home's trim floors: a pinned reader, the Stream and the last trim, through the one shared function (SHARD-v2 R1, ix-interface 2)": "if\\s*!trim_due\\(&root,\\s*Version\\(self\\.since\\),\\s*last,\\s*writer\\.reader\\(\\)\\.pinned\\(\\)\\s*\\|\\|\\s*leased,\\s*open\\)\\s*\\{\\s*return;\\s*\\}",
         "a seated trim takes the X9 bound from home, and trims nothing when home does not answer (SHARD-v2 §4 X9)": "let\\s+open\\s*=\\s*match\\s+home\\.xact_floor\\(writer\\.shard\\(\\)\\)\\.await\\s*\\{\\s*Ok\\(open\\)\\s*=>\\s*open,\\s*Err\\(error\\)\\s*=>\\s*\\{[^}]*\\breturn;\\s*\\}\\s*\\};",
         "a seated trim drops through the database's trim, which drops every segment through the drop-intent journal (SHARD-v2 R1)": "match\\s+self\\.databases\\.trim\\(self\\.database,\\s*&root\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*\\*self\\.trimmed"
       }

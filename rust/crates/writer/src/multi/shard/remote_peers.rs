@@ -130,7 +130,7 @@ impl RemotePeers {
                 progress
             }
             None => {
-                let progress = ShardProgress::new(read.applied, read.epoch);
+                let progress = ShardProgress::remote(read.applied, read.epoch);
                 let reader = ShardReader::new(shard, self.home_epoch, Arc::clone(&self.port), Arc::clone(&progress));
                 self.readers.lock().unwrap_or_else(|error| error.into_inner()).insert(shard, (reader, Arc::clone(&progress)));
                 progress

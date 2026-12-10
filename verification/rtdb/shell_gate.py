@@ -3640,6 +3640,98 @@ class ShellTests(unittest.TestCase):
             "pub struct ShardFront {",
             ("fn listen() { let _ = tokio::net::TcpListener::bind(\"0.0.0.0:0\"); }\npub struct ShardFront {",))
 
+    def test_a_pinned_cut_holds_a_remote_owner_by_a_lease_that_expires_and_is_never_read_once_lapsed(self):
+        shell = "read-lease"
+        ledger = "a lease is taken for its ttl and never past its maximum (SHARD-v2 ix-interface 2)"
+        for law, original, replacements in (
+            (ledger, "let until = (now + READ_LEASE_TTL).min(cap);", ("let until = now + READ_LEASE_TTL;",)),
+            ("a renewal extends a lease to its ttl and never past its maximum",
+             "lease.until = (now + READ_LEASE_TTL).min(lease.cap);", ("lease.until = now + READ_LEASE_TTL;", "lease.until = now + READ_LEASE_MAX;")),
+            ("a lease home does not hold, or that lapsed, is refused on renewal, never taken again",
+             "let lease = self.held.get_mut(&id).ok_or_else(|| lapsed(id))?;",
+             ("let lease = self.held.entry(id).or_insert(Lease { shards: BTreeSet::new(), at: Version(0), until: now, cap: now + READ_LEASE_MAX });",)),
+            ("a lapsed lease holds no floor: the seated trim proceeds",
+             "filter(|lease| lease.until > now && lease.shards.contains(&shard))",
+             ("filter(|lease| lease.shards.contains(&shard))", "filter(|lease| lease.until >= now && lease.shards.contains(&shard))")),
+            ("a lapsed lease is refused CutRetired, so its reader may not read the cut",
+             "Anomaly::from_code(crate::errors::CUT_RETIRED, \"The read lease lapsed or home does not hold it: the cut it held may be trimmed\")",
+             ("Anomaly::from_code(crate::errors::INCOMPLETE, \"The read lease lapsed or home does not hold it: the cut it held may be trimmed\")",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+        self.check_rejected_replacements(
+            shell, "home answers a shard's read floor from the live read leases",
+            "self.lock().read_leases.floor(shard, std::time::Instant::now())", ("self.lock().xacts.open_floor(shard)", "None"))
+        self.check_rejected_replacements(
+            shell, "a renewal is home's, and refused when lapsed",
+            "self.lock().read_leases.renew(id, std::time::Instant::now())", ("Ok(ReadLeaseGrant { id, ttl: READ_LEASE_TTL })",))
+        self.check_rejected_replacements(
+            shell, "a seated trim honours a read lease as it honours a local pin",
+            "writer.reader().pinned() || leased", ("writer.reader().pinned()",))
+        self.check_rejected_replacements(
+            shell, "a seated trim asks home's read floor and trims nothing while a lease holds, or while home does not answer",
+            "read leases; its own log is not trimmed and the next flush tries again\");\n                return;",
+            ("read leases; its own log is not trimmed and the next flush tries again\");\n                false",))
+        self.check_rejected_replacements(
+            shell, "home's own trim of a shard honours a read lease",
+            ".is_some_and(|reader| reader.pinned())\n            || self.home.read_floor(shard).is_some()", (".is_some_and(|reader| reader.pinned())",))
+        self.check_rejected_replacements(
+            shell, "a history floor raise is clamped to every live read lease, home's shard included (A21)",
+            "let mut pins = self.home.read_floors();", ("let mut pins = BTreeMap::new();",))
+        self.check_rejected_replacements(
+            shell, "a cut holds the owners its reader cannot pin in memory by one read lease at home",
+            "Some(reader) => Some(Arc::new(reader.lease(remote.clone(), at).await?)),", ("Some(_) => None,",))
+        self.check_rejected_replacements(
+            shell, "the lease is taken before the cut waits for completeness",
+            "        let remote: BTreeSet<ShardId> = readers.iter().filter(|reader| reader.is_remote()).map(ShardReader::shard).collect();\n"
+            "        let lease = match readers.iter().find(|reader| reader.is_remote()) {\n"
+            "            Some(reader) => Some(Arc::new(reader.lease(remote.clone(), at).await?)),\n"
+            "            None => None,\n"
+            "        };\n"
+            "        let pins: Vec<ReadPin> = readers.iter().map(|reader| reader.pin(at)).collect();\n"
+            "        futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(at))).await?;\n",
+            ("        let remote: BTreeSet<ShardId> = readers.iter().filter(|reader| reader.is_remote()).map(ShardReader::shard).collect();\n"
+             "        let pins: Vec<ReadPin> = readers.iter().map(|reader| reader.pin(at)).collect();\n"
+             "        futures::future::try_join_all(readers.iter().map(|reader| reader.await_complete(at))).await?;\n"
+             "        let lease = match readers.iter().find(|reader| reader.is_remote()) {\n"
+             "            Some(reader) => Some(Arc::new(reader.lease(remote.clone(), at).await?)),\n"
+             "            None => None,\n"
+             "        };\n",))
+        self.check_rejected_replacements(
+            shell, "a cut whose lease lapsed while it waited is refused",
+            "        if let Some(lease) = &lease {\n            lease.require_held()?;\n        }\n", ("",))
+        self.check_rejected_replacements(
+            shell, "a part is read only while its lease is held",
+            "        self.require_held()?;\n        source.sections(", ("        source.sections(",))
+        for law, original, replacements in (
+            ("a reader that cannot show its lease held refuses CutRetired: expiry is a liveness trigger, never a licence to read",
+             "if self.lost.load(Ordering::Acquire) || now >= until {",
+             ("if self.lost.load(Ordering::Acquire) {", "if now >= until {")),
+            ("a renewal home refused ends the cut's right to read",
+             "held.lost.store(true, Ordering::Release);\n                            return;", ("held.lost.store(false, Ordering::Release);\n                            return;",)),
+            ("the instant a lease is held until counts from the call's send",
+             "let sent = Instant::now();\n                    match port.renew_read_lease(id).await {",
+             ("match port.renew_read_lease(id).await {\n                        // counted from the answer\n",)),
+            ("a dropped lease stops renewing and is released",
+             "self.renewing.abort();\n        // Released at home", ("// Released at home",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+        self.check_rejected_replacements(
+            shell, "a ranked read opens only on a cut whose lease is held",
+            "        cut.require_held()?;\n        Ok(RankedCut { cut, time, parts })", ("        Ok(RankedCut { cut, time, parts })",))
+        self.check_rejected_replacements(
+            shell, "a witness is judged only on a cut whose lease is held",
+            "        cut.require_held()?;\n        let version: Version = cut.version();", ("        let version: Version = cut.version();",))
+        self.check_rejected_replacements(
+            shell, "only a shard's own writer asks its read floor",
+            "    role.owns(q.shard)?;\n    let floor = endpoint.read_floor(ShardId(q.shard)).await?;", ("    let floor = endpoint.read_floor(ShardId(q.shard)).await?;",))
+        self.check_forbidden_replacements(
+            shell, "a follower may not ask a seat's read floor (SHARD-v2 ix-interface 2)",
+            "[FORWARDED, STREAM_ROUND, COMPLETENESS, MARK, REGISTER, XACT_READY, XACT_END, TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE];",
+            ("[FORWARDED, READ_FLOOR, STREAM_ROUND, COMPLETENESS, MARK, REGISTER, XACT_READY, XACT_END, TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE];",))
+        self.check_rejected_replacements(
+            shell, "a follower or a feed may take, renew and release a read lease",
+            "TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE];", ("RENEW_READ_LEASE, RELEASE_READ_LEASE];",))
+
     def test_a_database_of_one_shard_runs_no_shard_endpoint_and_nothing_listens(self):
         shell = "remote-port"
         self.check_rejected_replacements(
@@ -4480,10 +4572,10 @@ class ShellTests(unittest.TestCase):
             (".filter(|(_, _)| true)", ".filter(|(held, _)| *held != epoch)"))
         self.check_rejected_replacements(
             shell, "a seated trim takes home's trim floors: a pinned reader, the Stream and the last trim, through the one shared function (SHARD-v2 R1, ix-interface 2)",
-            "if !trim_due(&root, Version(self.since), last, writer.reader().pinned(), open) {",
-            ("if !trim_due(&root, Version(self.since), last, false, open) {", "if !trim_due(&root, Version(0), last, writer.reader().pinned(), open) {",
-             "if !trim_due(&root, Version(self.since), None, writer.reader().pinned(), open) {",
-             "if !trim_due(&root, Version(self.since), last, writer.reader().pinned(), None) {"))
+            "if !trim_due(&root, Version(self.since), last, writer.reader().pinned() || leased, open) {",
+            ("if !trim_due(&root, Version(self.since), last, false, open) {", "if !trim_due(&root, Version(0), last, writer.reader().pinned() || leased, open) {",
+             "if !trim_due(&root, Version(self.since), None, writer.reader().pinned() || leased, open) {",
+             "if !trim_due(&root, Version(self.since), last, writer.reader().pinned() || leased, None) {"))
         self.check_rejected_replacements(
             shell, "a seated trim takes the X9 bound from home, and trims nothing when home does not answer (SHARD-v2 §4 X9)",
             "let open = match home.xact_floor(writer.shard()).await {",
@@ -4516,7 +4608,7 @@ class ShellTests(unittest.TestCase):
             ("q: pb::PublishShardRootRequest) -> Result<pb::PublishShardRootReply> {\n",))
         self.check_forbidden_replacements(
             shell, "a follower may not publish a shard root (SHARD-v2 R4)",
-            "XACT_READY, XACT_END];", ("XACT_READY, XACT_END, PUBLISH_SHARD_ROOT];",))
+            "RELEASE_READ_LEASE];", ("RELEASE_READ_LEASE, PUBLISH_SHARD_ROOT];",))
         seated = "a seated node's flush publishes the flushed root to home through PublishShardRoot at the shard's seat epoch and returns only once home lists it, so the receiver's files are reachable through its own listed root and it is a member of the erase plan (SHARD-v2 R4, R5c; reachability: ObjectRef life edges 252085a0ab; erasure: 0896b8cc5f)"
         self.check_rejected_replacements(
             shell, seated, "if self.home.publish_shard_root(self.shard, self.epoch, root.clone()).await? {",

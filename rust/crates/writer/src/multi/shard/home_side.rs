@@ -16,6 +16,7 @@
 //! | `xact_ready`, `xact_end` | X2 durable-prefix answer, X7 end | level-triggered reads of home's ledger |
 //! | `forwarded`, `stream_round`, `completeness` | V5, §4 reads | reads |
 //! | `mark`, `register` | §3 on-demand Mark, lease registration | a Mark is keyed by its `w`; a registration is a TTL lease, so a lost reply leaks one that expires |
+//! | `take_read_lease`, `renew_read_lease`, `release_read_lease`, `read_floor` | ix-interface 2, A21: a pinned cut's retention on an owner its reader cannot pin in memory | a lease is a TTL lease with a maximum, so a lost reply leaks one that expires; a renewal and a release name its id; `read_floor` is a read |
 //! | `publish_shard_root` | R4 root publication: a seated shard's flushed root reaches home's root of roots | keyed by the root, monotone; only at the current seat epoch |
 //! | `attach`, `registered`, `census_fence`, `home_epoch`, `pushed`, `pushed_after` | §7 beacon and registration of a home epoch, wake-ups | reads, set-inserts and monotone raises |
 //!
@@ -29,7 +30,7 @@
 //! the rest) travel in-band and are never repeated.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     future::Future,
     sync::{Arc, Mutex},
     time::Duration,
@@ -45,7 +46,7 @@ use super::home::Home;
 use super::home_log::HomeLog;
 use super::own_log::ShardDatabases;
 use super::port::{
-    CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, Registration, ShardPort, StreamRound, XactAsk,
+    CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, ReadLeaseGrant, Registration, ShardPort, StreamRound, XactAsk,
 };
 use super::xacts::XactEnd;
 
@@ -221,6 +222,16 @@ pub trait HomeSide: Send + Sync {
     /// The version of the oldest transaction `shard` coordinates whose participants' copies are not all durable (X9,
     /// [`Home::xact_floor`]): the shard's trim keeps the `Xact` above it. `None` where none is open.
     async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>>;
+    /// The lowest version a live read lease holds on `shard` ([`Home::read_floor`]): a pinned cut whose reader cannot pin the shard
+    /// in memory keeps the shard's own log from being trimmed while its lease lives. `None` where none is held. A home that does
+    /// not answer is no answer: the seat trims nothing.
+    async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>>;
+    /// Takes a read lease on `shards` at `at` ([`ShardPort::take_read_lease`]).
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant>;
+    /// Renews the read lease `id` ([`ShardPort::renew_read_lease`]).
+    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant>;
+    /// Releases the read lease `id` ([`ShardPort::release_read_lease`]).
+    async fn release_read_lease(&self, id: u64) -> Result<()>;
     async fn owed(&self, shard: ShardId) -> Result<Owing>;
     /// The frames home owes `shard`, in order: every one not yet settled by a report below.
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>>;
@@ -280,6 +291,12 @@ impl HomeSide for LocalHome {
     async fn home_epoch(&self) -> Result<WriterEpoch> { Ok(self.0.home_epoch()) }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { Ok(self.0.ack_holds(shard)) }
     async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { Ok(self.0.xact_floor(shard)) }
+    async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { Ok(self.0.read_floor(shard)) }
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
+        ShardPort::take_read_lease(&*self.0, shards, at).await
+    }
+    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { ShardPort::renew_read_lease(&*self.0, id).await }
+    async fn release_read_lease(&self, id: u64) -> Result<()> { ShardPort::release_read_lease(&*self.0, id).await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
         Ok(Owing { owes: self.0.owes(shard), lost_floor: self.0.lost_floor(shard) })
     }
@@ -450,6 +467,12 @@ impl HomeSide for HomeEndpoint {
     async fn home_epoch(&self) -> Result<WriterEpoch> { self.local.home_epoch().await }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { self.local.ack_holds(shard).await }
     async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { self.local.xact_floor(shard).await }
+    async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { self.local.read_floor(shard).await }
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
+        self.local.take_read_lease(shards, at).await
+    }
+    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.local.renew_read_lease(id).await }
+    async fn release_read_lease(&self, id: u64) -> Result<()> { self.local.release_read_lease(id).await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
         let mut owing = self.local.owed(shard).await?;
         owing.owes |= self.ledger().mail.get(&shard).is_some_and(|pending| !pending.is_empty());
@@ -597,6 +620,12 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn home_epoch(&self) -> Result<WriterEpoch> { resending(self.attempts, || self.inner.home_epoch()).await }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { resending(self.attempts, || self.inner.ack_holds(shard)).await }
     async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { resending(self.attempts, || self.inner.xact_floor(shard)).await }
+    async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { resending(self.attempts, || self.inner.read_floor(shard)).await }
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
+        resending(self.attempts, || self.inner.take_read_lease(shards.clone(), at)).await
+    }
+    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { resending(self.attempts, || self.inner.renew_read_lease(id)).await }
+    async fn release_read_lease(&self, id: u64) -> Result<()> { resending(self.attempts, || self.inner.release_read_lease(id)).await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> { resending(self.attempts, || self.inner.owed(shard)).await }
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { resending(self.attempts, || self.inner.mail(shard)).await }
     async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> {
@@ -662,6 +691,11 @@ impl ShardPort for RemoteShardPort {
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.home.completeness(shard, through).await }
     async fn mark(&self, through: Version) -> Result<Version> { self.home.mark(through).await }
     async fn register(&self, held: Option<u64>) -> Result<Registration> { self.home.register(held).await }
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
+        self.home.take_read_lease(shards, at).await
+    }
+    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.home.renew_read_lease(id).await }
+    async fn release_read_lease(&self, id: u64) -> Result<()> { self.home.release_read_lease(id).await }
     async fn xact_ready(&self, v: Version) -> Result<()> { self.home.xact_ready(v).await }
     async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.home.xact_end(v).await }
 }
@@ -762,6 +796,12 @@ impl HomeSide for LossyHome {
     async fn home_epoch(&self) -> Result<WriterEpoch> { lossy!(self, "home_epoch", self.inner.home_epoch()) }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { lossy!(self, "ack_holds", self.inner.ack_holds(shard)) }
     async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { lossy!(self, "xact_floor", self.inner.xact_floor(shard)) }
+    async fn read_floor(&self, shard: ShardId) -> Result<Option<Version>> { lossy!(self, "read_floor", self.inner.read_floor(shard)) }
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
+        lossy!(self, "take_read_lease", self.inner.take_read_lease(shards, at))
+    }
+    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { lossy!(self, "renew_read_lease", self.inner.renew_read_lease(id)) }
+    async fn release_read_lease(&self, id: u64) -> Result<()> { lossy!(self, "release_read_lease", self.inner.release_read_lease(id)) }
     async fn owed(&self, shard: ShardId) -> Result<Owing> { lossy!(self, "owed", self.inner.owed(shard)) }
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { lossy!(self, "mail", self.inner.mail(shard)) }
     async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> { lossy!(self, "admit", self.inner.admit(batch, on_behalf)) }

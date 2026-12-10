@@ -78,6 +78,11 @@ impl RankedCut {
     /// ([`SectionSource::maintained_at`]), never the head's.
     pub fn pinned(&self) -> &PinnedCut { &self.cut }
 
+    /// Refuses [`crate::errors::CUT_RETIRED`] once the lease that holds a remote owner's retention lapsed
+    /// ([`PinnedCut::require_held`]): each phase of the read, the statistics, the scoring and the hydration, calls it before it
+    /// reads, so a read never goes on through a cut whose data a seated trim may have dropped.
+    pub fn require_held(&self) -> Result<()> { self.cut.require_held() }
+
     /// The shards the read routed to, in shard order.
     pub fn shards(&self) -> impl Iterator<Item = ShardId> + '_ { self.parts.keys().copied() }
 
@@ -192,6 +197,7 @@ impl ShardReads {
             time = time.max(source.cut_time(part.head(), at).await?);
             parts.insert(shard, RankedPart { sections: part.index(source, key, range).await?, places });
         }
+        cut.require_held()?;
         Ok(RankedCut { cut, time, parts })
     }
 }

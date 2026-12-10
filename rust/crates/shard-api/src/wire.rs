@@ -22,5 +22,5 @@ wire!(
     pb::Done, pb::GrantReply, pb::GrantBatchReply, pb::SubmitBatchReply, pb::XactEndReply, pb::ForwardedReply, pb::StreamRoundReply, pb::CompletenessReply,
     pb::MarkReply, pb::RegisterReply, pb::HomeEpochReply, pb::AckHoldsReply, pb::OwedReply, pb::MailReply,
     pb::CensusFenceReply, pb::PushedReply, pb::PublishShardRootReply,
-    pb::XactFloorReply,
+    pb::XactFloorReply, pb::ReadLeaseReply, pb::ReadFloorReply,
 );

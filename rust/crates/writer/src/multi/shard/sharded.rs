@@ -228,11 +228,13 @@ impl Sharded {
     /// Whether `shard` coordinates a transaction whose participants' copies are not all durable (X9).
     pub fn holds_open_xact(&self, shard: ShardId) -> bool { self.home.xact_floor(shard).is_some() }
 
-    /// Whether a pinned reader holds `shard`'s retention ([`super::ShardProgress::pin`]): its trim waits while one does.
+    /// Whether a pinned reader holds `shard`'s retention ([`super::ShardProgress::pin`]), or a live read lease does
+    /// ([`Home::read_floor`]: a cut whose reader runs on another node or follows the shard): its trim waits while one does.
     pub fn pinned(&self, shard: ShardId) -> bool {
         self.writers.get(&shard).map(|writer| writer.reader())
             .or_else(|| self.lanes.get(&shard).map(|lane| lane.reader()))
             .is_some_and(|reader| reader.pinned())
+            || self.home.read_floor(shard).is_some()
     }
 
     /// The lowest system time a pinned reader holds on `shard`, `None` while none does ([`super::ShardProgress::pinned_floor_time`]).
@@ -245,12 +247,20 @@ impl Sharded {
     /// The lowest version a pinned reader holds on each shard other than home that has one (SHARD-v2 A21, ix-interface 2):
     /// the cut a history floor raise is clamped to on that shard. Every shard counts on home's one version line, so no
     /// mapping is needed: a pin names the global version it reads at.
+    ///
+    /// A cut over an owner this process cannot pin in memory holds a read lease at home ([`Home::read_floors`]): its floor is
+    /// clamped to as a local pin's is, on every shard, home's included.
     pub(crate) fn shard_pins(&self) -> Vec<(ShardId, Version)> {
-        self.shards().into_iter().filter(|shard| *shard != ShardId::HOME).filter_map(|shard| {
-            let floor = self.writers.get(&shard).map(|writer| writer.reader().pinned_floor())
-                .or_else(|| self.lanes.get(&shard).map(|lane| lane.reader().pinned_floor())).flatten()?;
-            Some((shard, floor))
-        }).collect()
+        let mut pins = self.home.read_floors();
+        for shard in self.shards().into_iter().filter(|shard| *shard != ShardId::HOME) {
+            let local = self.writers.get(&shard).map(|writer| writer.reader().pinned_floor())
+                .or_else(|| self.lanes.get(&shard).map(|lane| lane.reader().pinned_floor())).flatten();
+            if let Some(floor) = local {
+                let held = pins.entry(shard).or_insert(floor);
+                *held = (*held).min(floor);
+            }
+        }
+        pins.into_iter().collect()
     }
 
     /// Logs the global `sections`, a history floor raise, on home's stream as a visible-class record, which gates every

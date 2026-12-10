@@ -125,6 +125,14 @@ impl ShardPort for UnpublishedGate {
 
     async fn register(&self, held: Option<u64>) -> Result<Registration> { self.port.register(held).await }
 
+    async fn take_read_lease(&self, shards: std::collections::BTreeSet<ShardId>, at: Version) -> Result<super::port::ReadLeaseGrant> {
+        self.port.take_read_lease(shards, at).await
+    }
+
+    async fn renew_read_lease(&self, id: u64) -> Result<super::port::ReadLeaseGrant> { self.port.renew_read_lease(id).await }
+
+    async fn release_read_lease(&self, id: u64) -> Result<()> { self.port.release_read_lease(id).await }
+
     async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
         self.port.reopen(shard, epoch, home_epoch, after, owed).await
     }

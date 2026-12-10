@@ -303,7 +303,17 @@ impl SeatedTrim {
                 return;
             }
         };
-        if !trim_due(&root, Version(self.since), last, writer.reader().pinned(), open) {
+        // A cut over this shard held by a reader on another node, or by a follower, pins nothing in this process: its retention is
+        // a read lease at home (SHARD-v2 ix-interface 2), asked as the X9 floor is. A home that does not answer is no answer.
+        let leased = match home.read_floor(writer.shard()).await {
+            Ok(floor) => floor.is_some(),
+            Err(error) => {
+                tracing::warn!(code = %error.code, shard = writer.shard().0,
+                    "Home did not answer the shard's read leases; its own log is not trimmed and the next flush tries again");
+                return;
+            }
+        };
+        if !trim_due(&root, Version(self.since), last, writer.reader().pinned() || leased, open) {
             return;
         }
         match self.databases.trim(self.database, &root).await {

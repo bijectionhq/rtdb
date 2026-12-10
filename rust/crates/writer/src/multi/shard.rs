@@ -49,6 +49,7 @@ mod pinned;
 mod index_read;
 mod ranked;
 mod witness;
+mod read_lease;
 mod read_pins;
 mod remote_peers;
 mod remote_topology;
@@ -71,7 +72,7 @@ mod tests;
 
 use std::sync::Arc;
 
-pub use home::{ATTACH_TTL, Attached, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, SHARD_LEASE_DUE};
+pub use home::{ATTACH_TTL, Attached, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SHARD_LEASE_DUE};
 pub use own_log::{
     MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
@@ -88,7 +89,7 @@ pub use serving::ShardServing;
 pub use slots::{DeadlineSlots, MovedPlaces};
 pub use home_log::{DeadlineSink, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
-    AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
+    AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
     SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, XactAsk, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
 };
 pub(crate) use port::late;
@@ -108,6 +109,7 @@ pub use read::{
 };
 pub use pinned::{PinnedCut, PinnedShard};
 pub use ranked::{OwnerStatistics, RankedCut, observed_epochs};
+pub use read_lease::ReadLease;
 pub use read_pins::{ReadPin, ReadPins};
 pub use index_read::{IndexSections, SectionSource};
 pub use rtdb_fold_persisted::history::PlacementChange;

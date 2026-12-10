@@ -288,6 +288,17 @@ pub struct Registration {
     pub ttl: Duration,
 }
 
+/// A pinned cut's lease on retention at home (SHARD-v2 ix-interface 2): the lease a reader holds for a shard it cannot pin in
+/// memory, which a follower or a node other than the shard's seat is. It is keyed by `id`, renewed by naming it, and expires `ttl`
+/// after the last call that named it, and never lives past the maximum from its first ([`READ_LEASE_MAX`](super::home::READ_LEASE_MAX)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadLeaseGrant {
+    /// What a renewal and the release name.
+    pub id: u64,
+    /// How long the lease lives from the call that answered it.
+    pub ttl: Duration,
+}
+
 /// The calls a shard writer makes on home.
 #[async_trait::async_trait]
 pub trait ShardPort: Send + Sync {
@@ -344,6 +355,29 @@ pub trait ShardPort: Send + Sync {
     async fn register(&self, held: Option<u64>) -> Result<Registration> {
         let _ = held;
         Ok(Registration { id: 0, ttl: Duration::MAX })
+    }
+
+    /// Takes a lease on retention at `at` for `shards` (SHARD-v2 ix-interface 2, A21): while it lives, home answers each shard's seat a
+    /// read floor at or below `at` ([`Home::read_floor`](super::Home::read_floor)), so the seat's trim and the history floor raise
+    /// keep what a cut at `at` reads. The reader of a shard it cannot pin in memory takes it before it waits for completeness, renews it
+    /// every third of the answered `ttl` and releases it when the cut drops; it expires if the reader dies. A port that holds no
+    /// lease refuses [`SHARD_UNSUPPORTED`], and a cut over a remote owner is then refused.
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
+        let _ = (shards, at);
+        Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "This port holds no read lease"))
+    }
+
+    /// Renews the lease `id` ([`ShardPort::take_read_lease`]), never past its maximum. A lease that lapsed, or that home does not hold,
+    /// is refused [`CUT_RETIRED`](crate::errors::CUT_RETIRED): the cut it held may be trimmed, and its reader must not read it.
+    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> {
+        let _ = id;
+        Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "This port holds no read lease"))
+    }
+
+    /// Ends the lease `id` at once; one home does not hold changes nothing.
+    async fn release_read_lease(&self, id: u64) -> Result<()> {
+        let _ = id;
+        Ok(())
     }
 
     /// Reopens `shard`'s stream after a submission whose outcome its writer does not know, or whose versions home

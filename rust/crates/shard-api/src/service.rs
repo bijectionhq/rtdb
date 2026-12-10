@@ -202,6 +202,26 @@ async fn xact_floor(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardR
     Ok(pb::XactFloorReply { open: floor.is_some(), floor: floor.map_or(0, |v| v.0), error: None })
 }
 
+async fn take_read_lease(endpoint: Arc<HomeEndpoint>, q: pb::TakeReadLeaseRequest) -> Result<pb::ReadLeaseReply> {
+    let shards = q.shards.into_iter().map(ShardId).collect();
+    Ok(codec::read_lease(endpoint.take_read_lease(shards, Version(q.at)).await?))
+}
+
+async fn renew_read_lease(endpoint: Arc<HomeEndpoint>, q: pb::ReadLeaseIdRequest) -> Result<pb::ReadLeaseReply> {
+    Ok(codec::read_lease(endpoint.renew_read_lease(q.id).await?))
+}
+
+async fn release_read_lease(endpoint: Arc<HomeEndpoint>, q: pb::ReadLeaseIdRequest) -> Result<pb::Done> {
+    endpoint.release_read_lease(q.id).await?;
+    Ok(pb::Done::default())
+}
+
+async fn read_floor(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::ReadFloorReply> {
+    role.owns(q.shard)?;
+    let floor = endpoint.read_floor(ShardId(q.shard)).await?;
+    Ok(pb::ReadFloorReply { held: floor.is_some(), floor: floor.map_or(0, |v| v.0), error: None })
+}
+
 async fn owed(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::OwedReply> {
     role.owns(q.shard)?;
     Ok(codec::owed(endpoint.owed(ShardId(q.shard)).await?))
@@ -387,6 +407,10 @@ impl Service<http::Request<Body>> for ShardService {
             paths::REGISTERED => call!(registered, role),
             paths::PUBLISH_SHARD_ROOT => call!(publish_shard_root, role),
             paths::XACT_FLOOR => call!(xact_floor, role),
+            paths::TAKE_READ_LEASE => call!(take_read_lease),
+            paths::RENEW_READ_LEASE => call!(renew_read_lease),
+            paths::RELEASE_READ_LEASE => call!(release_read_lease),
+            paths::READ_FLOOR => call!(read_floor, role),
             _ => Box::pin(async { Ok(Status::unimplemented("Unknown shard peer call").into_http()) }),
         }
     }
