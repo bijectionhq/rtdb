@@ -3547,6 +3547,7 @@
    "rtdb.data.v1.RowDueEvent.scope=1",
    "rtdb.data.v1.RowDueEvent.sequence=8",
    "rtdb.data.v1.RowDueEvent.ticket=6",
+   "rtdb.data.v1.RowEvent.before=11",
    "rtdb.data.v1.RowEvent.delete=7",
    "rtdb.data.v1.RowEvent.erased=8",
    "rtdb.data.v1.RowEvent.id=4",
