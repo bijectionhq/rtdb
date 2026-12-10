@@ -5663,6 +5663,12 @@ class ShellTests(unittest.TestCase):
             grant_roots,
             (grant_roots.replace("PublicCall::of(&request)?;", "Admitted::of(&request)?;\n        capability_admits(&call, Verb::GrantRoots)?;"),))
         self.check_rejected_replacements(
+            shell, "grant roots passes the decoded pool to the public directory",
+            "heads.grant_roots(&pool)", ('heads.grant_roots(&rtdb_cell::records::Pool::new("other"))',))
+        self.check_rejected_replacements(
+            shell, "the public directory checks the decoded pool before observing roots",
+            "if pool.as_str() != watch.pool.as_str() {", ("if false {",))
+        self.check_rejected_replacements(
             shell, "a public call is admitted before any credential or chain is read",
             "if route == Route::Public {",
             ("let _early = Credentials::parse(headers)?;\n        if route == Route::Public {",

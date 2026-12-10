@@ -12,7 +12,7 @@ use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::
 use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
-use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
+use rtdb_cell::{head_evidence::{BindingRefusal, NameGone}, records::Pool};
 use crate::cell::decode::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter};
 use crate::data::decode::{CensusQuery, DecodedPendingRowDues, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
@@ -70,9 +70,9 @@ impl NodeHeads {
     /// The root set this node admits chains under, answered to any caller: the cell's grant roots and this pool's
     /// signer, as public keys, signature rules and maximum scopes, with the versions a chain names. It carries no
     /// private key, seed or token, and only a fresh observation answers it, so a superseded set is never served.
-    pub fn grant_roots(&self, request: &proto::GrantRootsRequest) -> Reply<proto::GrantRootSet> {
+    pub fn grant_roots(&self, pool: &Pool) -> Reply<proto::GrantRootSet> {
         let watch = self.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-        if request.pool != watch.pool {
+        if pool.as_str() != watch.pool.as_str() {
             return Err(Reason::Forbidden(Empty {}));
         }
         let held = watch.roots.observed().map_err(|error| refusal(&error))?;

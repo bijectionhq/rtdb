@@ -406,6 +406,7 @@ rule RootSetIsPublicVerificationMaterial {
     -- Integrity comes from server-authenticated TLS against the cell CA, which names the node's pool, and from the roots themselves: a rotation is accepted only when signed under the rule it replaces, so a client that holds a rule verifies every later one by its signatures.
     -- A plain listener carries no integrity, and refusing it there protects nothing, since whoever can tamper with a plain connection can answer for the node; a client reads the set over TLS.
     -- Only a fresh observation answers: a node whose set is stale or unobserved answers Unavailable, never a superseded set, and a request naming another pool is refused Forbidden.
+    -- GrantRoots admits the pool name once and checks that pool before opening the public observation.
     when: PublicRootSetRequested(client, node, pool)
     requires: pool == node.pool and node.roots.fresh
 

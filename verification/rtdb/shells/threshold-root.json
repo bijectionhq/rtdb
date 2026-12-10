@@ -34,6 +34,22 @@
       "require": {
         "a public call is admitted before any credential or chain is read": "async\\ fn\\ admission\\((?:(?!Credentials::parse|capability_chain)[\\s\\S])*?if\\s+route\\s*==\\s*Route::Public\\s*\\{\\s*return\\s+Ok\\(Entered::Public\\(PublicCall\\s*\\{\\s*memory:\\s*Arc::clone\\(memory\\),\\s*scope\\s*\\}\\)\\);\\s*\\}\\s*let\\s+credentials\\s*=\\s*Credentials::parse\\(headers\\)\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "grant roots passes the decoded pool to the public directory": "let DecodedGrantRoots\\(pool\\) = DecodedGrantRoots::try_from\\(request\\)\\?;\\s*let outcome = match heads\\.grant_roots\\(&pool\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route.rs"
+      ],
+      "require": {
+        "the public directory checks the decoded pool before observing roots": "(?s)pub fn grant_roots\\(&self, pool: &Pool\\).*?if pool\\.as_str\\(\\) != watch\\.pool\\.as_str\\(\\) \\{\\s*return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\);\\s*\\}\\s*let held = watch\\.roots\\.observed\\(\\)"
+      }
     }
   ]
 }

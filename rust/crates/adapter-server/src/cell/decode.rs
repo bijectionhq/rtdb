@@ -22,6 +22,17 @@ fn decode_database_id(bytes: &[u8]) -> Result<DatabaseId, Status> {
     DatabaseId::from_slice(bytes).ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
 }
 
+pub(crate) struct DecodedGrantRoots(pub(crate) Pool);
+
+impl TryFrom<&proto::GrantRootsRequest> for DecodedGrantRoots {
+    type Error = Status;
+
+    fn try_from(request: &proto::GrantRootsRequest) -> Result<Self, Status> {
+        require(crate::protocol::verbs::directory::feed_component(&request.pool), "grant_roots requires a pool name")?;
+        Ok(Self(Pool::new(request.pool.clone())))
+    }
+}
+
 /// Up to 1024 distinct database identities in wire order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedHeadsRequest {
@@ -918,6 +929,15 @@ fn decode_scope(scope: Option<&proto::ScopeRef>) -> std::result::Result<ScopeRef
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grant_roots_decodes_the_pool_component() {
+        let decode = |pool: &str| DecodedGrantRoots::try_from(&proto::GrantRootsRequest { pool: pool.into() });
+        assert_eq!(decode("pool-blue_1").unwrap().0.as_str(), "pool-blue_1");
+        for invalid in ["", ".", "..", "p/q"] {
+            assert!(decode(invalid).is_err());
+        }
+    }
     use rtdb_adapter_api::data::v1::HeadQuery;
 
     #[test]

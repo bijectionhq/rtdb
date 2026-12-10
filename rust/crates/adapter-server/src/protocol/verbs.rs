@@ -18,7 +18,7 @@ use tonic::Status;
 
 use crate::cell::decode::{
     BindSourceDecodeError, DecodedArmedDeadlines, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
-    DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
+    DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedGrantRoots, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
     DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedUnbindSource, LifecycleDecodeError,
 };
@@ -1247,10 +1247,8 @@ pub async fn feed_position(
 /// The node's public root set, for any caller.
 pub fn grant_roots(heads: &NodeHeads, request: &proto::GrantRootsRequest) -> Result<proto::GrantRootsReply, Status> {
     use proto::grant_roots_reply::Outcome;
-    if !directory::feed_component(&request.pool) {
-        return Err(invalid_request_status("grant_roots requires a pool name"));
-    }
-    let outcome = match heads.grant_roots(request) {
+    let DecodedGrantRoots(pool) = DecodedGrantRoots::try_from(request)?;
+    let outcome = match heads.grant_roots(&pool) {
         Ok(roots) => Outcome::Roots(roots),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::GrantRoots, reason, true)),
     };

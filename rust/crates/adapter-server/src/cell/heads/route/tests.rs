@@ -465,8 +465,8 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
     watch.roots.roots_rotated(RootVersions { cell: 1, signer: 1 });
     watch.roots.for_version(RootVersions { cell: 1, signer: 1 }).await.unwrap();
 
-    let request = proto::GrantRootsRequest { pool: "pool".into() };
-    let set = fixture.heads.grant_roots(&request).unwrap();
+    let pool = Pool::new("pool");
+    let set = fixture.heads.grant_roots(&pool).unwrap();
     assert_eq!(set.version, 1, "the cell root set version a chain under the assignment root names");
     let ids: Vec<_> = set.roots.iter().map(|root| root.root_id.as_str()).collect();
     assert_eq!(ids, ["pool-signer", ASSIGNMENT_ROOT]);
@@ -488,10 +488,10 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
         assert!(!encoded.windows(32).any(|window| window == seed), "no signing seed is answered");
     }
 
-    assert_eq!(fixture.heads.grant_roots(&proto::GrantRootsRequest { pool: "elsewhere".into() }), Err(Reason::Forbidden(Empty {})),
+    assert_eq!(fixture.heads.grant_roots(&Pool::new("elsewhere")), Err(Reason::Forbidden(Empty {})),
         "a node answers its own pool's set only");
     watch.roots.roots_rotated(RootVersions { cell: 2, signer: 1 });
-    assert!(fixture.heads.grant_roots(&request).is_err(), "a superseded set is never answered");
+    assert!(fixture.heads.grant_roots(&pool).is_err(), "a superseded set is never answered");
 }
 
 #[tokio::test]
@@ -612,7 +612,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
             && changed.register_version == 1 && changed.register_digest.len() == 32
             && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: 0, time_micros: None })));
     let backend = route.bind(principal, None);
-    assert_eq!(route.grant_roots(&proto::GrantRootsRequest { pool: "pool".into() }).unwrap().version, 1);
+    assert_eq!(route.grant_roots(&Pool::new("pool")).unwrap().version, 1);
     assert_eq!(backend.heads(vec![DatabaseId(allowed.0.into_bytes())]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Default::default()))));
 }
 
