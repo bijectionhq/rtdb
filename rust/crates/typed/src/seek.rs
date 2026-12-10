@@ -656,13 +656,7 @@ impl OrderedPage {
 
     /// A point read can return versions whose indexed fields differ from the candidate's.
     pub fn matches_entry(&self, entry: &[u8], row: &super::model::Row) -> bool {
-        let mut key = ordered_place(&row.place);
-        for column in &self.columns {
-            let value = row.columns.get(column).unwrap_or(&Value::Null);
-            if !ordered_field(&value.field(), &mut key) { return false; }
-        }
-        ordered_bytes(&row.id, &mut key);
-        key == entry
+        ordered_row_key(&self.columns, row).is_some_and(|key| key == entry)
     }
 
     pub fn ranges<'a>(&'a self, place: &'a [u8]) -> impl Iterator<Item = OrderedRun<'a>> + 'a {
@@ -685,6 +679,16 @@ impl OrderedPage {
             (lo < hi).then_some(OrderedRun { range: (lo, hi), suffix_start: prefix.len(), place })
         })
     }
+}
+
+fn ordered_row_key(columns: &[String], row: &super::model::Row) -> Option<Vec<u8>> {
+    let mut key = ordered_place(&row.place);
+    for column in columns {
+        let value = row.columns.get(column).unwrap_or(&Value::Null);
+        if !ordered_field(&value.field(), &mut key) { return None; }
+    }
+    ordered_bytes(&row.id, &mut key);
+    Some(key)
 }
 
 pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], after: Option<&Keyset>) -> Option<OrderedPage> {

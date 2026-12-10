@@ -4216,3 +4216,5 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - er-mask R52 exact mirror admission (unrun): `cargo test --locked -p rtdb-fold-persisted --lib exact_mirror_masking_observes_an_ancestor_commit_during_a_mark_lease`.
 - er-mask R53 inherited segment purge (unrun): `cargo test --locked -p rtdb-writer --test erasure_suite parked_forks_share_one_physical_rewrite_of_the_ancestors_segment` and `cargo test --locked -p rtdb-erasure --lib a_negative_segment_filter_only_excludes_exact_typed_data_targets`.
 - er-mask R52 direct typed version masks (unrun): `cargo test --locked -p rtdb-fold-persisted --lib a_captured_closed_unit_masks_a_typed_put_without_a_members_exact_resolution`, `cargo test --locked -p rtdb-database --lib a_masked_version_keeps_older_rows_hidden_only_in_its_own_valid_slice`, and `cargo test --locked -p rtdb-host --test session_serving a_fork_childs_read_from_before_its_parents_erase_reads_the_row_absent`.
+
+- Per commit: `tidy(typed): extract the typed ordered row key` (t1-rtdb). Built: no. From the repository root, run `cargo test --locked -p rtdb-typed --lib seek`.
