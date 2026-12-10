@@ -4,18 +4,19 @@ use std::collections::BTreeMap;
 
 use bincode::Options;
 use prost::Message;
-use rtdb_index::{section::SectionKey, text::epochs::{ErasePartition, TextLabel}};
+use rtdb_index::{section::SectionKey, text::epochs::{ErasePartition, SourceErase, TextLabel}};
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
     id::TableRef,
-    schema::{Schema, SchemaId},
+    schema::{Ancestor, Schema, SchemaId},
     timestamp::Timestamp,
 };
 
-use crate::{proto, schemas::{TEXT_ERASE_CORRECTIONS_ID, TEXT_ERASE_CORRECTIONS_NAME}};
+use crate::{proto, schemas::{NUMERIC_TEXT_ERASE_CORRECTIONS_ID, TEXT_ERASE_CORRECTIONS_ID, TEXT_ERASE_CORRECTIONS_NAME}};
 
 pub type TextErasePartitions = BTreeMap<(SectionKey, Vec<u8>), BTreeMap<TextLabel, ErasePartition>>;
+pub type TextEraseSources = BTreeMap<(SectionKey, Vec<u8>), SourceErase>;
 
 /// Evidence for the affected projections and places of one owner at one admitted erase cut.
 /// At each named place it includes the complete signed transition, including other writes in the same commit.
@@ -23,24 +24,31 @@ pub type TextErasePartitions = BTreeMap<(SectionKey, Vec<u8>), BTreeMap<TextLabe
 pub struct TextEraseCorrections {
     cut: TimedCut,
     places: TextErasePartitions,
+    sources: TextEraseSources,
 }
 
 impl TextEraseCorrections {
     pub fn new(cut: TimedCut, places: TextErasePartitions) -> Result<Self> {
+        Self::from_transitions(cut, places, TextEraseSources::new())
+    }
+
+    pub(crate) fn from_transitions(cut: TimedCut, places: TextErasePartitions, sources: TextEraseSources) -> Result<Self> {
         let version = cut.basis.version();
-        if version.0 == 0 || cut.system_time == Timestamp::MAX || places.values().any(|labels| {
-            labels.is_empty() || labels.values().any(|label| {
+        if version.0 == 0 || cut.system_time == Timestamp::MAX || places.iter().any(|(place, labels)| {
+            (labels.is_empty() && !sources.contains_key(place)) || labels.values().any(|label| {
                 label.published.iter().any(|sample| {
                     sample.count <= 0 || sample.from > sample.through || sample.through >= version
                 }) || label.live.corpus.frequencies.keys().any(|term| term.len() != 32)
             })
-        }) {
+        }) || sources.iter().any(|(place, edit)| !places.contains_key(place) || edit.retired.is_empty()) {
             return Err(invalid());
         }
-        Ok(Self { cut, places })
+        Ok(Self { cut, places, sources })
     }
 
     pub fn cut(&self) -> TimedCut { self.cut }
+
+    pub fn has_sources(&self) -> bool { !self.sources.is_empty() }
 
     pub fn covers(&self, section: &SectionKey, place: &[u8]) -> bool {
         self.places.contains_key(&(section.clone(), place.to_vec()))
@@ -50,12 +58,38 @@ impl TextEraseCorrections {
         self.places.keys().map(|(section, _)| &section.table)
     }
 
-    pub fn partitions(self) -> TextErasePartitions { self.places }
+    pub fn into_transitions(self) -> (TextErasePartitions, TextEraseSources) {
+        (self.places, self.sources)
+    }
+
+    fn decode_numeric(bytes: &[u8]) -> Result<Self> {
+        let frame = proto::TextEraseCorrections::decode(bytes).map_err(|_| invalid())?;
+        if !frame.source_transitions.is_empty() { return Err(invalid()); }
+        Self::decode_frame(frame)
+    }
+
+    fn decode_frame(frame: proto::TextEraseCorrections) -> Result<Self> {
+        let database = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
+        let basis = Cut::new(database, frame.version.ok_or_else(invalid)?);
+        let system_time = Timestamp(frame.clock.ok_or_else(invalid)?);
+        let places = decode_ordered(&frame.partitions)?;
+        let sources = if frame.source_transitions.is_empty() {
+            TextEraseSources::new()
+        } else {
+            let sources: TextEraseSources = decode_ordered(&frame.source_transitions)?;
+            if sources.is_empty() { return Err(invalid()); }
+            sources
+        };
+        Self::from_transitions(TimedCut { basis, system_time }, places, sources)
+    }
 }
 
 impl Schema for TextEraseCorrections {
     const NAME: &'static str = TEXT_ERASE_CORRECTIONS_NAME;
     const ID: SchemaId = TEXT_ERASE_CORRECTIONS_ID;
+    const ANCESTORS: &'static [Ancestor<Self>] = &[
+        Ancestor { id: NUMERIC_TEXT_ERASE_CORRECTIONS_ID, decode_and_upgrade: Self::decode_numeric },
+    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::TextEraseCorrections {
@@ -63,21 +97,20 @@ impl Schema for TextEraseCorrections {
             version: Some(self.cut.basis.position()),
             clock: Some(self.cut.system_time.0),
             partitions: codec().serialize(&self.places).map_err(|_| invalid())?,
+            source_transitions: if self.sources.is_empty() { Vec::new() }
+                else { codec().serialize(&self.sources).map_err(|_| invalid())? },
         }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let evidence = proto::TextEraseCorrections::decode(bytes).map_err(|_| invalid())?;
-        let database = evidence.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
-        let basis = Cut::new(database, evidence.version.ok_or_else(invalid)?);
-        let system_time = Timestamp(evidence.clock.ok_or_else(invalid)?);
-        let places = codec().with_limit(evidence.partitions.len() as u64)
-            .deserialize(&evidence.partitions).map_err(|_| invalid())?;
-        if codec().serialize(&places).map_err(|_| invalid())? != evidence.partitions {
-            return Err(invalid());
-        }
-        Self::new(TimedCut { basis, system_time }, places)
+        Self::decode_frame(proto::TextEraseCorrections::decode(bytes).map_err(|_| invalid())?)
     }
+}
+
+fn decode_ordered<T: serde::de::DeserializeOwned + serde::Serialize>(bytes: &[u8]) -> Result<T> {
+    let value = codec().with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| invalid())?;
+    if codec().serialize(&value).map_err(|_| invalid())? != bytes { return Err(invalid()); }
+    Ok(value)
 }
 
 fn codec() -> impl Options {

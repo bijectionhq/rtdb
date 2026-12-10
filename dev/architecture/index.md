@@ -314,6 +314,9 @@ The signed live transition then uses the ordinary drift and denominator rules.
 The checkpoint encodes the corrected sample values and their original clocks in version order under the existing wire format.
 The `rtdb.fold.TextEraseCorrections` owner section carries sample intervals and the signed live and deadline deltas at a specified erase cut.
 The correction port checks the database, version and clock against the applying head and resolves only the named projection and place checkpoints.
+For a source-backed checkpoint the owner resolves numeric corrections from the exact retired version histories and the cut's ordinary source edits.
+Each history image contributes only to samples from that image's cut through the cut before its next image.
+The durable evidence binds source retirement and numeric subtraction together, and apply checks both against the predecessor before installing the corrected checkpoint.
 When an erase transaction carries that admitted owner section, replay uses the signed evidence for the named places and still stages its posting entries.
 The recorded transition includes any ordinary writes to those places in the same batch, which prevents double subtraction and intermediate publication.
 Restore, snapshot reopen and place handoff carry those clocks with the corresponding values.

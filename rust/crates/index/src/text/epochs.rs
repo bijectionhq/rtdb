@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use samples::{AxisValue, Samples};
 
 pub use rtdb_text::score::{epoch::CorpusDelta, stability::TextStatistics};
-pub use sources::SourceDeltas;
+pub use sources::{SourceDeltas, SourceErase};
 use sources::Sources;
 
 /// Labels are domain-separated lineage digests. The unlabelled partition has no label digest.
@@ -450,6 +450,24 @@ impl PlaceEpochs {
         Ok(next)
     }
 
+    /// Resolves the erased source versions to numeric changes in the original sample intervals.
+    pub fn source_erasure(&self, cut: TimedCut, edit: &SourceErase) -> Result<Option<BTreeMap<TextLabel, ErasePartition>>> {
+        if cut.basis.version() <= self.through() { return Err(invalid()); }
+        self.sources.as_ref().map(|sources| sources.erase(cut.basis.version(), edit).map(|(_, corrections)| corrections)).transpose()
+    }
+
+    /// Folds the recorded numeric evidence and retires the corresponding source histories atomically.
+    pub fn apply_source_erasure(
+        &self, cut: TimedCut, edit: &SourceErase, corrections: BTreeMap<TextLabel, ErasePartition>, floor: Version,
+    ) -> Result<Self> {
+        let sources = self.sources.as_ref().ok_or_else(invalid)?;
+        let (sources, expected) = sources.erase(cut.basis.version(), edit)?;
+        if expected != corrections { return Err(invalid()); }
+        let mut next = self.fold_erasure(cut, corrections, floor)?;
+        next.sources = Some(sources);
+        Ok(next)
+    }
+
     pub fn matches_visibility(&self, visibility: Option<&str>) -> bool { self.images.visibility.as_deref() == visibility }
 
     pub fn through(&self) -> Version { self.images.through }
@@ -584,6 +602,13 @@ impl PlaceEpochs {
     /// Applies pre-resolved numeric erase evidence from this owner.
     /// The live transition is signed once and includes any ordinary writes to these partitions in the same commit.
     pub fn apply_erasure(
+        &self, cut: TimedCut, corrections: BTreeMap<TextLabel, ErasePartition>, floor: Version,
+    ) -> Result<Self> {
+        if self.sources.is_some() { return Err(invalid()); }
+        self.fold_erasure(cut, corrections, floor)
+    }
+
+    fn fold_erasure(
         &self, cut: TimedCut, corrections: BTreeMap<TextLabel, ErasePartition>, floor: Version,
     ) -> Result<Self> {
         let at = cut.basis.version();

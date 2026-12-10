@@ -211,6 +211,8 @@ rule ReadTotal {
 -- Underflow anywhere in that interval refuses the correction without publishing a partial change.
 -- The numeric fold shares the other partitions, folds the signed live transition at the erase cut, and persists the corrected sample values and original clocks.
 -- Owner correction evidence binds the database, ordered version, and clock of the erase and names the corrected projection, place, and label partitions.
+-- Source-backed evidence resolves exact retired versions against the predecessor and carries the ordinary source changes at each corrected place in the same cut.
+-- Replay checks those source changes and the numeric evidence against the same predecessor, corrects the samples, and removes the retired versions from the source history.
 -- An owner refuses evidence for another cut or a missing local place checkpoint.
 -- Transaction apply and replay fold admitted correction evidence with that erase's rows.
 -- The evidence owns the complete signed statistics transition of its named projection and place, while signed postings still fold normally.

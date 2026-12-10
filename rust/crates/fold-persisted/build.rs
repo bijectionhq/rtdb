@@ -73,6 +73,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let id: [u8; 32] = Sha256::digest(prefixes.encode_to_vec()).into();
             writeln!(schemas, "pub const PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
         }
+        if symbol == "TEXT_ERASE_CORRECTIONS" {
+            let mut numeric = canonical.clone();
+            numeric.file[0].message_type[0].field.retain(|field| field.number() <= 4);
+            let id: [u8; 32] = Sha256::digest(numeric.encode_to_vec()).into();
+            writeln!(schemas, "pub const NUMERIC_TEXT_ERASE_CORRECTIONS_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
         if symbol == "TEXT_EPOCHS_SNAPSHOT" {
             let mut unpartitioned = canonical;
             unpartitioned.file[0].message_type[0].field.retain(|field| field.number() <= 5);

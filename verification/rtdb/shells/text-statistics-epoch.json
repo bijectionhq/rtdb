@@ -153,8 +153,9 @@
         "a signed change shares unaffected label and deadline state": "(?s)pub struct PlaceEpochs \\{\\s*images: LabelEpochImages,\\s*expiry: OrdMap<TextLabel, Arc<ExpiryTimeline>>,.*?pub struct LabelEpochImages \\{[^}]*partitions: OrdMap<TextLabel, Arc<CorpusEpochs>>,.*?struct ExpiryTimeline \\{[^}]*live: Option<OrdMap<i64, i128>>,\\s*minima: OrdMap<Version, Option<i64>>,",
         "deadline pruning keeps the last baseline at or below the floor": "(?s)if let Some\\(baseline\\) = self\\.minima\\.range\\(\\.\\.=floor\\)\\.next_back\\(\\)\\.map\\(\\|\\(at, _\\)\\| \\*at\\) \\{\\s*while let Some\\(oldest\\) = self\\.minima\\.get_min\\(\\)\\.map\\(\\|\\(at, _\\)\\| \\*at\\)\\.filter\\(\\|at\\| \\*at < baseline\\) \\{\\s*self\\.minima\\.remove\\(&oldest\\);",
         "restore clips the sample tree at its retained cap": "fn rewind\\(&self, cap: Version\\) -> Option<Self> \\{\\s*self\\.at\\(cap\\)\\?;\\s*let mut result = self\\.clone\\(\\);\\s*result\\.values\\.keep\\(Version\\(0\\)\\.\\.=cap\\);\\s*Some\\(result\\)",
-        "erasure applies the signed live transition after the bounded sample subtractions": "(?s)pub fn apply_erasure\\(.*?let range = subtraction\\.from\\.\\.=subtraction\\.through;\\s*match subtraction\\.axis \\{.*?StatisticsAxis::Documents => epochs\\.documents\\.values\\.subtract\\(range, subtraction\\.count\\)\\?,.*?StatisticsAxis::Length => epochs\\.length\\.values\\.subtract\\(range, subtraction\\.count\\)\\?,.*?axis\\.values\\.subtract\\(range, subtraction\\.count\\)\\?;.*?live\\.insert\\(label, correction\\.live\\);\\s*\\}\\s*next\\.apply\\(at, cut\\.system_time\\.0, live, floor\\)",
-        "source provenance and its label corpus apply the same signed transition": "(?s)pub fn apply_sources\\(.*?let mut next = self\\.apply\\(at, cut\\.system_time\\.0, sources::by_label\\(&changes\\), floor\\)\\?;\\s*if let Some\\(history\\) = &mut next\\.sources \\{\\s*history\\.apply\\(at, &changes\\)\\?;"
+        "erasure applies the signed live transition after the bounded sample subtractions": "(?s)fn fold_erasure\\(.*?let range = subtraction\\.from\\.\\.=subtraction\\.through;\\s*match subtraction\\.axis \\{.*?StatisticsAxis::Documents => epochs\\.documents\\.values\\.subtract\\(range, subtraction\\.count\\)\\?,.*?StatisticsAxis::Length => epochs\\.length\\.values\\.subtract\\(range, subtraction\\.count\\)\\?,.*?axis\\.values\\.subtract\\(range, subtraction\\.count\\)\\?;.*?live\\.insert\\(label, correction\\.live\\);\\s*\\}\\s*next\\.apply\\(at, cut\\.system_time\\.0, live, floor\\)",
+        "source provenance and its label corpus apply the same signed transition": "(?s)pub fn apply_sources\\(.*?let mut next = self\\.apply\\(at, cut\\.system_time\\.0, sources::by_label\\(&changes\\), floor\\)\\?;\\s*if let Some\\(history\\) = &mut next\\.sources \\{\\s*history\\.apply\\(at, &changes\\)\\?;",
+        "source-backed replay verifies the numeric evidence before installing retired sources": "(?s)pub fn apply_source_erasure\\(.*?let \\(sources, expected\\) = sources\\.erase\\(cut\\.basis\\.version\\(\\), edit\\)\\?;\\s*if expected != corrections \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let mut next = self\\.fold_erasure\\(cut, corrections, floor\\)\\?;\\s*next\\.sources = Some\\(sources\\);"
       }
     },
     {
@@ -179,7 +180,7 @@
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],
       "require": {
-        "erase evidence is bound to the applying timed cut and its named place checkpoints": "(?s)pub fn with_text_erase_corrections\\(.*?let cut = evidence\\.cut\\(\\);\\s*if cut != self\\.head\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}.*?for \\(\\(key, place\\), labels\\) in evidence\\.partitions\\(\\) \\{\\s*let previous = self\\.text_epochs\\(&key, &place\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let epochs = previous\\.apply_erasure\\(cut, labels, floor\\)\\?;\\s*next\\.install_text_epochs\\(key, place, epochs\\);"
+        "erase evidence is bound to the applying timed cut and its named place checkpoints": "(?s)pub fn with_text_erase_corrections\\(.*?let cut = evidence\\.cut\\(\\);\\s*if cut != self\\.head\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}.*?let \\(places, mut sources\\) = evidence\\.into_transitions\\(\\);\\s*for \\(\\(key, place\\), labels\\) in places \\{\\s*let previous = self\\.text_epochs\\(&key, &place\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let epochs = if let Some\\(edit\\) = sources\\.remove\\(&\\(key\\.clone\\(\\), place\\.clone\\(\\)\\)\\) \\{\\s*previous\\.apply_source_erasure\\(cut, &edit, labels, floor\\)\\?\\s*\\} else \\{\\s*previous\\.apply_erasure\\(cut, labels, floor\\)\\?\\s*\\};\\s*next\\.install_text_epochs\\(key, place, epochs\\);"
       }
     },
     {
@@ -187,7 +188,7 @@
         "rust/crates/fold-persisted/src/sections/text_erase.rs"
       ],
       "require": {
-        "ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes": "(?s)sample\\.count <= 0 \\|\\| sample\\.from > sample\\.through \\|\\| sample\\.through >= version.*?if codec\\(\\)\\.serialize\\(&places\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\? != evidence\\.partitions \\{\\s*return Err\\(invalid\\(\\)\\);"
+        "ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes": "(?s)sample\\.count <= 0 \\|\\| sample\\.from > sample\\.through \\|\\| sample\\.through >= version.*?let places = decode_ordered\\(&frame\\.partitions\\)\\?;.*?let sources: TextEraseSources = decode_ordered\\(&frame\\.source_transitions\\)\\?;.*?if codec\\(\\)\\.serialize\\(&value\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\? != bytes \\{ return Err\\(invalid\\(\\)\\); \\}"
       }
     },
     {
@@ -195,7 +196,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "text erase replay checks the section admission and the erase cut before folding": "(?s)let expected_erasure = .*?if let Some\\(evidence\\) = tx\\.text_erase\\(\\) \\{.*?if expected_erasure\\.is_none\\(\\)\\s*\\|\\| evidence\\.cut\\(\\) != \\(Cut \\{ basis: receipt\\.basis, system_time: receipt\\.system_time \\}\\)\\s*\\|\\| !self\\.head\\.meta\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\s*\\.any\\(\\|\\(family, id\\)\\| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID\\)\\s*\\|\\| evidence\\.tables\\(\\)\\.any\\(\\|table\\| !tables\\.contains\\(table\\)\\)"
+        "text erase replay checks the section admission and the erase cut before folding": "(?s)let expected_erasure = .*?if let Some\\(evidence\\) = tx\\.text_erase\\(\\) \\{.*?if expected_erasure\\.is_none\\(\\)\\s*\\|\\| evidence\\.cut\\(\\) != \\(Cut \\{ basis: receipt\\.basis, system_time: receipt\\.system_time \\}\\)\\s*\\|\\| !self\\.head\\.meta\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\s*\\.any\\(\\|\\(family, id\\)\\| family == TextEraseCorrections::NAME && \\(\\s*id == TextEraseCorrections::ID\\s*\\|\\| \\(!evidence\\.has_sources\\(\\) && TextEraseCorrections::ANCESTORS\\.iter\\(\\)\\.any\\(\\|ancestor\\| ancestor\\.id == id\\)\\)\\s*\\)\\)\\s*\\|\\| evidence\\.tables\\(\\)\\.any\\(\\|table\\| !tables\\.contains\\(table\\)\\)"
       }
     },
     {
@@ -212,6 +213,14 @@
       ],
       "require": {
         "transaction evidence owns the complete SQL text statistics transition of its named place": "for \\(place, mut changes\\) in [^\\n]* \\{\\s*if text_erase\\.is_some_and\\(\\|evidence\\| evidence\\.covers\\(&target\\.key, &place\\)\\) \\{ continue; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/text/epochs/sources.rs"
+      ],
+      "require": {
+        "erase corrects each original source interval and subtracts remaining live contribution once": "(?s)next\\.apply\\(at, &edit\\.changes\\)\\?;.*?for version in &edit\\.retired \\{.*?let through = images\\.peek\\(\\)\\.map_or\\(last, \\|\\(next, _\\)\\| Version\\(next\\.0 - 1\\)\\);\\s*image\\.subtractions\\(from, through, corrections\\)\\?;.*?if let Some\\(erased\\) = next\\.0\\.remove\\(version\\)\\s*&& let Some\\(live\\) = erased\\.current\\(\\).*?live\\.subtract\\(live\\);"
       }
     }
   ]

@@ -1,15 +1,22 @@
 //! Numeric source-version history for cut-bound text statistics.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use imbl::OrdMap;
 use rtdb_value::{coord::Version, error::Result};
 use serde::{Deserialize, Serialize};
 
-use super::{CorpusDelta, PartitionDelta, TextLabel, invalid};
+use super::{CorpusDelta, ErasePartition, PartitionDelta, SampleSubtraction, StatisticsAxis, TextLabel, invalid};
 use crate::projection::VersionId;
 
 pub type SourceDeltas = BTreeMap<VersionId, (TextLabel, PartitionDelta)>;
+
+/// The sources retired at an erase cut and the ordinary signed changes at the same place and cut.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceErase {
+    pub retired: BTreeSet<VersionId>,
+    pub changes: SourceDeltas,
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Sources(OrdMap<VersionId, Arc<Source>>);
@@ -21,6 +28,34 @@ struct Source {
 }
 
 impl Sources {
+    pub(super) fn erase(
+        &self, at: Version, edit: &SourceErase,
+    ) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {
+        let last = Version(at.0.checked_sub(1).ok_or_else(invalid)?);
+        let mut next = self.clone();
+        next.apply(at, &edit.changes)?;
+        let mut corrections = by_label(&edit.changes).into_iter().map(|(label, live)| {
+            (label, ErasePartition { live, published: Vec::new() })
+        }).collect::<BTreeMap<_, _>>();
+        for version in &edit.retired {
+            if let Some(previous) = self.0.get(version) {
+                let mut images = previous.images.iter().peekable();
+                let corrections = &mut corrections.entry(previous.label).or_default().published;
+                while let Some((&from, image)) = images.next() {
+                    if from > last { return Err(invalid()); }
+                    let through = images.peek().map_or(last, |(next, _)| Version(next.0 - 1));
+                    image.subtractions(from, through, corrections)?;
+                }
+            }
+            if let Some(erased) = next.0.remove(version)
+                && let Some(live) = erased.current()
+            {
+                corrections.entry(erased.label).or_default().live.subtract(live);
+            }
+        }
+        Ok((next, corrections))
+    }
+
     pub(super) fn apply(&mut self, at: Version, changes: &SourceDeltas) -> Result<()> {
         for (&version, (label, delta)) in changes {
             let mut source = self.0.get(&version).map_or_else(
@@ -75,6 +110,33 @@ impl Sources {
                 && !source.images.is_empty()
                 && source.images.iter().all(|(at, image)| (since..=through).contains(at) && valid_image(image))
         })
+    }
+}
+
+impl PartitionDelta {
+    fn subtract(&mut self, other: &Self) {
+        self.corpus.documents -= other.corpus.documents;
+        self.corpus.length -= other.corpus.length;
+        for (term, &count) in &other.corpus.frequencies {
+            *self.corpus.frequencies.entry(term.clone()).or_default() -= count;
+        }
+        for (&expiry, &count) in &other.expiries {
+            *self.expiries.entry(expiry).or_default() -= count;
+        }
+        self.corpus.frequencies.retain(|_, count| *count != 0);
+        self.expiries.retain(|_, count| *count != 0);
+    }
+
+    fn subtractions(&self, from: Version, through: Version, out: &mut Vec<SampleSubtraction>) -> Result<()> {
+        let mut add = |axis, count| {
+            if count > 0 { out.push(SampleSubtraction { axis, from, through, count }); }
+        };
+        add(StatisticsAxis::Documents, self.corpus.documents);
+        add(StatisticsAxis::Length, self.corpus.length);
+        for (term, &count) in &self.corpus.frequencies {
+            add(StatisticsAxis::Frequency(term.as_slice().try_into().map_err(|_| invalid())?), count);
+        }
+        Ok(())
     }
 }
 

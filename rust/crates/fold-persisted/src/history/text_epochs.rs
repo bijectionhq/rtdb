@@ -5,10 +5,10 @@ use std::{collections::BTreeMap, sync::Arc};
 use bincode::Options;
 use prost::Message;
 use rtdb_index::{section::SectionKey, text::epochs::{PlaceEpochs, legacy}};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, schema::{Ancestor, Schema, SchemaId}};
+use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, schema::{Ancestor, Schema, SchemaId}};
 
 use super::DbHead;
-use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::TextEraseCorrections};
+use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::{TextEraseCorrections, TextEraseSources}};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TextEpochs(imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>);
@@ -48,6 +48,22 @@ impl DbHead {
         self.index_mut().text_epochs.0.insert((key, place), Arc::new(epochs));
     }
 
+    /// Resolves exact source edits against the ordered predecessor, without opening payload files.
+    pub fn prepare_text_erase(&self, cut: TimedCut, sources: TextEraseSources) -> Result<TextEraseCorrections> {
+        if cut.basis.database_id() != self.head().basis.database_id()
+            || cut.basis.version() <= self.head().basis.version()
+            || cut.system_time < self.head().system_time
+        {
+            return Err(invalid());
+        }
+        let places = sources.iter().map(|(key, edit)| {
+            let previous = self.text_epochs(&key.0, &key.1).ok_or_else(invalid)?;
+            let corrections = previous.source_erasure(cut, edit)?.ok_or_else(invalid)?;
+            Ok((key.clone(), corrections))
+        }).collect::<Result<_>>()?;
+        TextEraseCorrections::from_transitions(cut, places, sources)
+    }
+
     /// Applies evidence authenticated by the ordered erase at this cut.
     /// The caller supplies the complete signed transition for the affected places.
     pub fn with_text_erase_corrections(&self, evidence: TextEraseCorrections) -> Result<Self> {
@@ -55,9 +71,14 @@ impl DbHead {
         if cut != self.head() { return Err(invalid()); }
         let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
         let mut next = self.clone();
-        for ((key, place), labels) in evidence.partitions() {
+        let (places, mut sources) = evidence.into_transitions();
+        for ((key, place), labels) in places {
             let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
-            let epochs = previous.apply_erasure(cut, labels, floor)?;
+            let epochs = if let Some(edit) = sources.remove(&(key.clone(), place.clone())) {
+                previous.apply_source_erasure(cut, &edit, labels, floor)?
+            } else {
+                previous.apply_erasure(cut, labels, floor)?
+            };
             next.install_text_epochs(key, place, epochs);
         }
         Ok(next)
@@ -356,6 +377,56 @@ mod tests {
             .statistics(before.basis.version(), &[]).unwrap().1;
         assert_eq!((stats(&place).documents, stats(&place).length), (9, 18));
         assert_eq!((stats(&foreign).documents, stats(&foreign).length), (10, 20));
+        Ok(())
+    }
+
+    #[test]
+    fn text_statistics_erase_evidence_retires_historical_sources_with_same_cut_writes() -> Result<()> {
+        use rtdb_index::{projection::VersionId, text::epochs::SourceErase};
+        use rtdb_value::schema::Framed;
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let version = |id, time| VersionId { iid: [id; 16], system_from: time, ordinal: 1 };
+        let erase = version(1, 100);
+        let kept = version(2, 100);
+        let replacement = version(1, 110);
+        let inserted = version(3, 120);
+        let delta = |sign, length| (None, PartitionDelta {
+            corpus: CorpusDelta { documents: sign, length: sign * length, frequencies: BTreeMap::new() },
+            ..PartitionDelta::default()
+        });
+        let seed = PlaceEpochs::from_sources(cut(10, 100), None, BTreeMap::from([
+            (erase, delta(1, 3)), (kept, delta(1, 2)),
+        ]))?;
+        let before = seed.apply_sources(cut(11, 110), BTreeMap::from([
+            (erase, delta(-1, 3)), (replacement, delta(1, 4)),
+        ]), Version(0))?;
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let place = b"place".to_vec();
+        let mut head = DbHead::genesis([1; 16]).advance(cut(11, 110))?;
+        head.install_text_epochs(key.clone(), place.clone(), before);
+        let sources = BTreeMap::from([((key.clone(), place.clone()), SourceErase {
+            retired: [erase].into_iter().collect(), changes: BTreeMap::from([(inserted, delta(1, 2))]),
+        })]);
+        let evidence = head.prepare_text_erase(cut(12, 120), sources)?;
+        let frame = Framed::encode(&evidence)?.into_untyped();
+        let opened: TextEraseCorrections = frame.decode()?;
+        assert_eq!(opened, evidence);
+        let (mut partitions, sources) = opened.into_transitions();
+        partitions.get_mut(&(key.clone(), place.clone())).unwrap().get_mut(&None).unwrap().live.corpus.length += 1;
+        let wrong = TextEraseCorrections::from_transitions(cut(12, 120), partitions, sources)?;
+        let staged = head.advance(cut(12, 120))?;
+        assert!(staged.with_text_erase_corrections(wrong).is_err());
+        let applied = staged.with_text_erase_corrections(evidence)?;
+        let epochs = applied.text_epochs(&key, &place).unwrap();
+        let historical = epochs.statistics(Version(10), &[]).unwrap().1;
+        let current = epochs.statistics(Version(12), &[]).unwrap().1;
+        assert_eq!((historical.documents, historical.length), (1, 2));
+        assert_eq!((current.documents, current.length), (3, 8));
+        let retry = epochs.source_erasure(cut(13, 130), &SourceErase {
+            retired: [erase].into_iter().collect(), changes: BTreeMap::new(),
+        })?;
+        assert!(retry.unwrap().is_empty());
         Ok(())
     }
 

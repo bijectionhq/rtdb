@@ -207,8 +207,10 @@
   "rtdb.fold.TextEraseCorrections": {
    "crate": "rtdb-fold-persisted",
    "type": "TextEraseCorrections",
-   "schema_id": "proto:56c43c9b0c5f184d0659ca8228c3b3feedb752d334103dae04cadc51690610a7",
-   "ancestors": [],
+   "schema_id": "proto:c3642a72943c2c85743678267bfbccd3536a120923c9f00508a79c31a6d53223",
+   "ancestors": [
+    "expr:NUMERIC_TEXT_ERASE_CORRECTIONS_ID"
+   ],
    "proto_scope": "rtdb.fold.TextEraseCorrections"
   },
   "rtdb.fold.TxBatch": {
@@ -4154,6 +4156,7 @@
    "rtdb.fold.TextEraseCorrections.clock=3",
    "rtdb.fold.TextEraseCorrections.database=1",
    "rtdb.fold.TextEraseCorrections.partitions=4",
+   "rtdb.fold.TextEraseCorrections.source_transitions=5",
    "rtdb.fold.TextEraseCorrections.version=2",
    "rtdb.fold.TimeType.bit_width=2",
    "rtdb.fold.TimeType.unit=1",

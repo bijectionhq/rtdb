@@ -555,7 +555,10 @@ impl TransactState {
             if expected_erasure.is_none()
                 || evidence.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })
                 || !self.head.meta.admitted_schemas().schemas()
-                    .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
+                    .any(|(family, id)| family == TextEraseCorrections::NAME && (
+                        id == TextEraseCorrections::ID
+                        || (!evidence.has_sources() && TextEraseCorrections::ANCESTORS.iter().any(|ancestor| ancestor.id == id))
+                    ))
                 || evidence.tables().any(|table| !tables.contains(table))
             {
                 return Err(invalid_record());
