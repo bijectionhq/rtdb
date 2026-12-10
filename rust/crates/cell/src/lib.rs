@@ -49,7 +49,6 @@ pub mod due;
 pub mod due_queue;
 pub mod due_runner;
 pub mod fired_dues;
-pub mod shard_homes;
 mod erasure_bridge;
 pub use erasure_bridge::{CollectionParts, DomainCollection, ReadOnlyReclaim, TerminalRetentionReader, erasure_options};
 pub(crate) mod fresh;

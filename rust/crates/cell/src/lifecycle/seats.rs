@@ -1186,11 +1186,6 @@ impl Seats {
             .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "A database runs at least one shard"))?;
         let serving = self.writer_for(db)?;
         let writer = serving.writer();
-        // The receiver's database is routable to its home before it exists, so a due armed under it is never orphaned.
-        self.registers
-            .shard_homes()
-            .record(&self.pool, split.database, crate::shard_homes::ShardHome { home: db, shard: split.receiver })
-            .await?;
         writer.start_shards_with(shards).await?;
         let handoff = writer
             .split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.database.0, split.node.clone())

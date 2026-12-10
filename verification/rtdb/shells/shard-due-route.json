@@ -2,20 +2,82 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
+        "rust/crates/writer/src/multi/shard/home_log.rs"
       ],
       "require": {
-        "a due armed under a shard's database is owned by its home, read at every fire (SHARD-v2 R4, R11)": "Ok\\(self\\.registers\\.shard_homes\\(\\)\\.of\\(&self\\.pool,\\s*db\\)\\.await\\?\\.map_or\\(db,\\s*\\|shard\\|\\s*shard\\.home\\)\\)",
-        "a due's head gate is its owner's head, so a shard's due is neither lost as headless nor fired against a stale seat (SHARD-v2 R4, R11)": "async fn classify_head\\(&self,\\s*db:\\s*Db\\)\\s*->\\s*Result<HeadFireState>\\s*\\{\\s*let db = self\\.owning\\(db\\)\\.await\\?;",
-        "a shard's expiry due wakes its home's writer, which runs the shard's lane (SHARD-v2 R11)": "let owner = self\\.owning\\(db\\)\\.await\\?;\\s*match self\\.classify_head\\(owner\\)\\.await\\?\\s*\\{\\s*HeadFireState::Cold => match self\\.acts\\.wake\\(owner,"
+        "a shard's frame settles through a writer that reports under home's database, never under its own (SHARD-v2 R4, R12)": "DeadlineWriter::of_shard\\(\\s*seat,\\s*rtdb_store::register::Db\\(self\\.db_log\\.database\\),\\s*sink\\.home,",
+        "a shard's frame names its shard as the hint of the deadlines it arms (SHARD-v2 R4)": "\\.map\\(\\|edits\\|\\s*edits\\.by_shard\\(shard\\)\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
       ],
       "require": {
-        "a split records the receiver's database under its home before it places the receiver (SHARD-v2 R4)": "\\.shard_homes\\(\\)\\s*\\.record\\(&self\\.pool,\\s*split\\.database,[^;]*?\\.await\\?;\\s*writer\\.start_shards_with\\(shards\\)"
+        "the pool arms and ends a deadline under the database the writer reports under, not the one whose head holds the roots (SHARD-v2 R4)": "reporter\\.arm_row_deadline\\(self\\.reported\\.0,\\s*timer\\)[\\s\\S]*?reporter\\.row_deadlines_ended\\(self\\.reported\\.0,\\s*&self\\.ended\\)",
+        "a deadline arms with the hint of the shard whose frame decided it (SHARD-v2 R4)": "let target = self\\.target;\\s*let timer = \\|armed: Armed\\| RowDeadlineDue \\{\\s*target,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_db.rs"
+      ],
+      "require": {
+        "home's deadline sink names home's database, whose id the pool knows (SHARD-v2 R4)": "DeadlineSink::new\\(\\s*objects,[^;]*?rtdb_store::register::Db\\(self\\.db_log\\.database\\),\\s*\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines.rs"
+      ],
+      "require": {
+        "a due's target is typed: unsharded, or a shard of a database of shards, never a shard number (SHARD-v2 R4)": "pub enum DueTarget\\s*\\{(?:\\s*///[^\\n]*)*\\s*#\\[default\\]\\s*Unsharded,(?:\\s*///[^\\n]*)*\\s*Shard\\(ShardId\\),\\s*\\}",
+        "a timer of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)": "#\\[serde\\(default,\\s*skip_serializing_if\\s*=\\s*\"DueTarget::is_unsharded\"\\)\\]\\s*pub target:\\s*DueTarget,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/due.rs"
+      ],
+      "require": {
+        "a due of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)": "#\\[serde\\(default,\\s*skip_serializing_if\\s*=\\s*\"DueTarget::is_unsharded\"\\)\\]\\s*pub target:\\s*DueTarget,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a due's slot is resolved when it fires, by home's writer, and the hint names no database (SHARD-v2 R4)": "DueTarget::Unsharded\\s*=>\\s*db,\\s*DueTarget::Shard\\(_\\)\\s*=>\\s*self\\.work\\.deadline_holder\\(db,\\s*row\\)\\.await\\?,",
+        "the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)": "let Some\\(seated\\)\\s*=\\s*self\\.acts\\.residency\\(\\)\\.get\\(home\\)[\\s\\S]*?self\\.acts\\.wake\\(home,[\\s\\S]*?shard_reads\\(\\)\\.await\\?[\\s\\S]*?reads\\.deadline_owner\\(home\\.0,\\s*&row\\.row_key\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/read.rs"
+      ],
+      "require": {
+        "home's writer resolves the owner of the row's place from its placement at its head, through owner_at (SHARD-v2 R4)": "let owner = self\\.owner_at\\(place,\\s*Version\\(self\\.placement\\.version\\(\\)\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "a due is fired against the database that holds its slot, and recorded under home (SHARD-v2 R4)": "let log = logs\\.database\\(holder\\.0\\);[\\s\\S]*?RowDeadlineIndex::new\\(registers\\.shared\\(\\)\\.objects\\(\\),\\s*&memory,\\s*pool,\\s*holder\\);\\s*let row = RowAddress[\\s\\S]*?FiredDue\\s*\\{\\s*db,\\s*timer:\\s*due\\.clone\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lib.rs",
+        "rust/crates/cell/src/records.rs",
+        "rust/crates/cell/src/registers.rs",
+        "rust/crates/cell/src/lifecycle/seats.rs",
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "forbid": {
+        "the shard-home register and the owning resolver are gone: a headless database's due is superseded (SHARD-v2 R4)": "shard_homes|ShardHomes?\\b|shard-home|fn owning\\("
       }
     }
   ]

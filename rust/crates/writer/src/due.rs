@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 
+pub use rtdb_fold_persisted::row_deadlines::DueTarget;
 use rtdb_value::{error::Result, id::TableRef};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -88,6 +89,9 @@ pub struct RowDeadlineDue {
     pub role: String,
     pub at_micros: i64,
     pub event_id: Uuid,
+    /// Where the pool routes the deadline when it fires (SHARD-v2 R4): `Unsharded` at N = 1, and then absent.
+    #[serde(default, skip_serializing_if = "DueTarget::is_unsharded")]
+    pub target: DueTarget,
 }
 
 impl From<&rtdb_fold_persisted::row_deadlines::RowDeadlineTimer> for RowDeadlineDue {
@@ -98,6 +102,7 @@ impl From<&rtdb_fold_persisted::row_deadlines::RowDeadlineTimer> for RowDeadline
             role: timer.role.clone(),
             at_micros: timer.at_micros,
             event_id: timer.event_id,
+            target: timer.target,
         }
     }
 }
@@ -110,6 +115,7 @@ impl From<&RowDeadlineDue> for rtdb_fold_persisted::row_deadlines::RowDeadlineTi
             role: due.role.clone(),
             at_micros: due.at_micros,
             event_id: due.event_id,
+            target: due.target,
         }
     }
 }
@@ -695,6 +701,7 @@ mod tests {
             pending_releases: vec![release(1)],
             final_lease_release: Some(release(2)),
             row_deadlines: vec![RowDeadlineDue {
+                target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
                 table: TableRef::new("public", "jobs"),
                 row_key: vec![9],
                 role: "retry".into(),

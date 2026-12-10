@@ -1350,6 +1350,7 @@ mod tests {
         let timers = registers.timers();
         let db = Db(Uuid::from_u128(79));
         let row = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
             event_id: Uuid::from_u128(80),
         };
@@ -1555,6 +1556,7 @@ mod tests {
         let db = Db(Uuid::from_u128(3));
         let event_id = Uuid::from_u128(99);
         let row = RowDeadlineDue {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: TableRef::new("public", "tasks"),
             row_key: vec![1],
             role: "due".into(),
@@ -1731,6 +1733,7 @@ mod tests {
         let timers = registers.timers();
         let db = Db(Uuid::from_u128(92));
         let row = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
             event_id: Uuid::from_u128(93),
         };

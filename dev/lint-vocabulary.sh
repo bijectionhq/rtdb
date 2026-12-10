@@ -54,6 +54,8 @@ self_describing_skips=(
   'rust/crates/fold-persisted/src/meta/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
   # The placement map is reached only through fold metadata's CBOR.
   'rust/crates/fold-persisted/src/history/shard_placement.rs:(erased_units|fences|last_grants|lease|mark_w|prepared|seats|streams)'
+  # A row-deadline timer is JSON alone: an invitation's payload and the fired index's register envelope.
+  'rust/crates/fold-persisted/src/row_deadlines.rs:target'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'
   'rust/crates/storage/src/reclaim/image.rs:key_settlements'
   # The binary record writes a receipt through `record_receipt`, which leaves this out.

@@ -2467,7 +2467,7 @@ class ShellTests(unittest.TestCase):
             ("each exact keeper group settles before the next, and a partial append reports Unknown",
              "if landed.is_some() { error.after_prefix() } else { error }", "error"),
             ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
-             "reporter.arm_row_deadline(db.0, timer).await", "Ok(())"),
+             "reporter.arm_row_deadline(self.reported.0, timer).await", "Ok(())"),
             ("an arming is published before its exact keeper group and ended slots are forgotten after settlement",
              "settle(&self.log).await?;", ""),
         ):
@@ -5458,20 +5458,51 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_due_armed_under_a_shards_database_is_routed_to_its_home(self):
+    def test_a_shards_row_deadline_is_homes_and_resolved_to_its_owner_when_it_fires(self):
         shell = "shard-due-route"
         for law, original, replacement in (
-            ("a due armed under a shard's database is owned by its home, read at every fire (SHARD-v2 R4, R11)",
-             "map_or(db, |shard| shard.home))", "map_or(db, |_| db))"),
-            ("a due's head gate is its owner's head, so a shard's due is neither lost as headless nor fired against a stale seat (SHARD-v2 R4, R11)",
-             "async fn classify_head(&self, db: Db) -> Result<HeadFireState> {\n        let db = self.owning(db).await?;",
-             "async fn classify_head(&self, db: Db) -> Result<HeadFireState> {"),
-            ("a shard's expiry due wakes its home's writer, which runs the shard's lane (SHARD-v2 R11)",
-             "HeadFireState::Cold => match self.acts.wake(owner,", "HeadFireState::Cold => match self.acts.wake(db,"),
-            ("a split records the receiver's database under its home before it places the receiver (SHARD-v2 R4)",
-             ".record(&self.pool, split.database,", ".record(&self.pool, db,"),
+            ("a shard's frame settles through a writer that reports under home's database, never under its own (SHARD-v2 R4, R12)",
+             "seat, rtdb_store::register::Db(self.db_log.database), sink.home,", "seat, rtdb_store::register::Db(self.db_log.database), rtdb_store::register::Db(self.db_log.database),"),
+            ("a shard's frame names its shard as the hint of the deadlines it arms (SHARD-v2 R4)",
+             ".map(|edits| edits.by_shard(shard))", ".map(|edits| edits)"),
+            ("the pool arms and ends a deadline under the database the writer reports under, not the one whose head holds the roots (SHARD-v2 R4)",
+             "reporter.arm_row_deadline(self.reported.0, timer).await", "reporter.arm_row_deadline(db.0, timer).await"),
+            ("the pool arms and ends a deadline under the database the writer reports under, not the one whose head holds the roots (SHARD-v2 R4)",
+             "reporter.row_deadlines_ended(self.reported.0, &self.ended).await", "reporter.row_deadlines_ended(self.db.0, &self.ended).await"),
+            ("a deadline arms with the hint of the shard whose frame decided it (SHARD-v2 R4)",
+             "let timer = |armed: Armed| RowDeadlineDue {\n                target,", "let timer = |armed: Armed| RowDeadlineDue {\n                target: DueTarget::Unsharded,"),
+            ("home's deadline sink names home's database, whose id the pool knows (SHARD-v2 R4)",
+             "rtdb_store::register::Db(self.db_log.database),\n        ))", "rtdb_store::register::Db(uuid::Uuid::nil()),\n        ))"),
+            ("a due's target is typed: unsharded, or a shard of a database of shards, never a shard number (SHARD-v2 R4)",
+             "    Shard(ShardId),\n}", "    Shard(u32),\n}"),
+            ("a due's target is typed: unsharded, or a shard of a database of shards, never a shard number (SHARD-v2 R4)",
+             "    #[default]\n    Unsharded,", "    Unsharded,"),
+            ("a timer of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)",
+             "#[serde(default, skip_serializing_if = \"DueTarget::is_unsharded\")]\n    pub target: DueTarget,\n}\n\n/// The folded",
+             "pub target: DueTarget,\n}\n\n/// The folded"),
+            ("a due of a database of one shard encodes without a target, so its bytes are today's (SHARD-v2 R4)",
+             "#[serde(default, skip_serializing_if = \"DueTarget::is_unsharded\")]\n    pub target: DueTarget,",
+             "pub target: DueTarget,"),
+            ("a due's slot is resolved when it fires, by home's writer, and the hint names no database (SHARD-v2 R4)",
+             "DueTarget::Shard(_) => self.work.deadline_holder(db, row).await?,", "DueTarget::Shard(_) => db,"),
+            ("home's writer resolves the owner of the row's place from its placement at its head, through owner_at (SHARD-v2 R4)",
+             "self.owner_at(place, Version(self.placement.version()))?", "self.owner_at(place, Version(0))?"),
+            ("the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)",
+             "reads.deadline_owner(home.0, &row.row_key)?", "reads.deadline_owner(home.0, &[])?"),
+            ("a due is fired against the database that holds its slot, and recorded under home (SHARD-v2 R4)",
+             "&memory, pool, holder);\n    let row = RowAddress", "&memory, pool, db);\n    let row = RowAddress"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        for original, replacement in (
+            ("pub mod fired_dues;\n", "pub mod fired_dues;\npub mod shard_homes;\n"),
+            ("    async fn classify_head(&self, db: Db) -> Result<HeadFireState> {",
+             "    async fn owning(&self, db: Db) -> Result<Db> { Ok(db) }\n    async fn classify_head(&self, db: Db) -> Result<HeadFireState> {"),
+            ("    pub(crate) fn timer_notices(&self)", "    pub fn shard_homes(&self) {}\n    pub(crate) fn timer_notices(&self)"),
+        ):
+            self.check_forbidden_replacements(
+                shell, "the shard-home register and the owning resolver are gone: a headless database's due is superseded (SHARD-v2 R4)",
+                original, (replacement,),
+            )
 
     def test_a_shard_sweeps_only_the_places_it_owns_and_arms_its_own_next_expiry(self):
         shell = "shard-sweep"

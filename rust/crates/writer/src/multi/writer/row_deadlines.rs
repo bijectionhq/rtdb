@@ -8,7 +8,7 @@ use rtdb_log::{DatabaseLog, append_capacity::AppendKind,
     segment_log::{AppendFailure, SeatedLog, SegmentLogError, append_group_ranges},
 };
 use rtdb_store::register::{Db, Pool, RegisterStore};
-use crate::due::{DueReporter, RowDeadlineDue};
+use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
 use rtdb_tx::{
     adapter::{BatchOutcome, SubmitFrame},
     adapter_request::{Branch, Mutation, RowDeadlineEdit, RowDeadlineEdited},
@@ -24,6 +24,9 @@ pub(in crate::multi) struct DeadlineEdits {
     removals: RowRemovals,
     edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>,
     transition: DeadlineTransition,
+    /// The shard whose frame decided them, which a deadline they arm names as its hint (SHARD-v2 R4); `Unsharded` for a
+    /// database of one shard.
+    target: DueTarget,
 }
 
 impl DeadlineEdits {
@@ -32,9 +35,14 @@ impl DeadlineEdits {
     fn from_append(write: &Append) -> Result<Option<Self>> {
         let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections)? else {
             return Ok((!write.head_removals.is_empty())
-                .then(|| Self { removals: write.head_removals.clone(), edits: Vec::new(), transition: DeadlineTransition::LineageMask }));
+                .then(|| Self { removals: write.head_removals.clone(), edits: Vec::new(), transition: DeadlineTransition::LineageMask, target: DueTarget::Unsharded }));
         };
         Self::of_transaction(&tx)
+    }
+
+    /// These edits as `shard`'s frame decided them: the deadlines they arm name it as their hint (SHARD-v2 R4).
+    pub(in crate::multi) fn by_shard(self, shard: rtdb_format::log_record::shard::ShardId) -> Self {
+        Self { target: DueTarget::Shard(shard), ..self }
     }
 
     /// The edits a shard's frame decides (SHARD-v2 R12): its own transaction, or the share of a cross-shard transaction
@@ -67,7 +75,7 @@ impl DeadlineEdits {
             None => None,
         };
         let Some((branch, row_deadlines)) = row_deadlines else {
-            return Ok((!removals.is_empty()).then_some(Self { removals, edits: Vec::new(), transition: DeadlineTransition::Transaction }));
+            return Ok((!removals.is_empty()).then_some(Self { removals, edits: Vec::new(), transition: DeadlineTransition::Transaction, target: DueTarget::Unsharded }));
         };
         let request = tx.canonical_request().ok_or_else(invalid_frame)?.decode()?;
         let (_, submit) = request.adapter_submit().ok_or_else(invalid_frame)?;
@@ -79,7 +87,7 @@ impl DeadlineEdits {
             let Some(Mutation::RowDeadline(edit)) = ops.get(receipt.mutation_ordinal as usize) else { return Err(invalid_frame()); };
             Ok((edit.clone(), receipt.clone()))
         }).collect::<Result<Vec<_>>>()?;
-        Ok(Some(Self { removals, edits, transition: DeadlineTransition::Transaction }))
+        Ok(Some(Self { removals, edits, transition: DeadlineTransition::Transaction, target: DueTarget::Unsharded }))
     }
 }
 
@@ -108,18 +116,23 @@ impl DeadlineBatch {
 /// A passive append port for a group that may reserve deadline roots at the head.
 pub(in crate::multi) struct DeadlineWriter {
     seat: SeatedLog,
+    /// The database whose head holds the roots.
     db: Db,
+    /// The database the pool knows the deadlines under (SHARD-v2 R4): home's, never a shard database, whose id carries no
+    /// marker the pool could tell it by. It is `db` itself for a database of one shard.
+    reported: Db,
     objects: RegisterStore,
     memory: Arc<MemoryBudget>,
     reporter: Option<Arc<dyn DueReporter>>,
 }
 
 impl DeadlineWriter {
-    /// The port of a shard's database, over the sink its frames' deadlines settle into (SHARD-v2 R12, R16).
+    /// The port of a shard's database `db`, over the sink its frames' deadlines settle into (SHARD-v2 R12, R16), reporting
+    /// them to the pool under `home` (SHARD-v2 R4).
     pub(in crate::multi) fn of_shard(
-        seat: &SeatedLog, db: Db, objects: &RegisterStore, memory: &Arc<MemoryBudget>, reporter: Option<&Arc<dyn DueReporter>>,
+        seat: &SeatedLog, db: Db, home: Db, objects: &RegisterStore, memory: &Arc<MemoryBudget>, reporter: Option<&Arc<dyn DueReporter>>,
     ) -> Self {
-        Self { seat: seat.clone(), db, objects: objects.clone(), memory: Arc::clone(memory), reporter: reporter.cloned() }
+        Self { seat: seat.clone(), db, reported: home, objects: objects.clone(), memory: Arc::clone(memory), reporter: reporter.cloned() }
     }
 }
 
@@ -128,6 +141,7 @@ impl Authority {
         Some(DeadlineWriter {
             seat: self.db_log.seat()?.clone(),
             db: Db(self.db_log.database),
+            reported: Db(self.db_log.database),
             objects: self.row_deadline_store.clone()?,
             memory: Arc::clone(&self.memory),
             reporter: self.due_reporter.clone(),
@@ -267,11 +281,11 @@ impl DeadlineWriter {
             match log.reserve_row_deadline_append(observed, append).await {
                 Ok(observed) => {
                     let reserved = ReservedRowDeadlines {
-                        log: log.clone(), observed, append, db, ended, reporter: self.reporter.clone(),
+                        log: log.clone(), observed, append, reported: self.reported, ended, reporter: self.reporter.clone(),
                     };
                     if let Some(reporter) = &self.reporter {
                         for timer in timers.values() {
-                            if let Err(error) = reporter.arm_row_deadline(db.0, timer).await {
+                            if let Err(error) = reporter.arm_row_deadline(self.reported.0, timer).await {
                                 reserved.cancel().await?;
                                 return Err(before_append(error));
                             }
@@ -310,7 +324,9 @@ impl DeadlineEdits {
             let armed = slots.edit(role, edit.edit, || receipt.armed.expect("an arming edit has an arming receipt").event_id)
                 .map_err(|error| refused(receipt.mutation_ordinal, error))?;
             if armed != receipt.armed { return Err(invalid_frame()); }
+            let target = self.target;
             let timer = |armed: Armed| RowDeadlineDue {
+                target,
                 table: key.table.clone(), row_key: key.bytes.to_vec(), role: role.to_owned(),
                 at_micros: armed.at_micros, event_id: armed.event_id,
             };
@@ -326,6 +342,7 @@ impl DeadlineEdits {
         }
         let (next, fired) = index.stage_rows_ending(roots, rows, self.transition).await?;
         ended.extend(fired.into_iter().map(|fired| RowDeadlineDue {
+            target: DueTarget::Unsharded,
             table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         }).chain(cancelled.iter().map(RowDeadlineDue::from)));
@@ -338,7 +355,8 @@ pub(super) struct ReservedRowDeadlines {
     log: DatabaseLog,
     observed: Versioned<Head>,
     append: RowDeadlineAppend,
-    db: Db,
+    /// The database the pool knows the deadlines under (home's), not the one whose head holds the roots.
+    reported: Db,
     ended: Vec<RowDeadlineDue>,
     reporter: Option<Arc<dyn DueReporter>>,
 }
@@ -354,9 +372,9 @@ impl ReservedRowDeadlines {
     async fn settle(self) -> Result<()> {
         settle(&self.log).await?;
         if let Some(reporter) = self.reporter.filter(|_| !self.ended.is_empty())
-            && let Err(error) = reporter.row_deadlines_ended(self.db.0, &self.ended).await
+            && let Err(error) = reporter.row_deadlines_ended(self.reported.0, &self.ended).await
         {
-            tracing::warn!(code = %error.code, database = %self.db.0,
+            tracing::warn!(code = %error.code, database = %self.reported.0,
                 "The pool did not forget the fired row deadlines this write ended; its readers forget them");
         }
         Ok(())
@@ -426,6 +444,7 @@ impl MemoryDeadlines {
             let removed = edits.removals.removes(&RowAddress { table: table.clone(), row_key: row_key.clone() });
             if removed {
                 ended.push(RowDeadlineDue {
+                    target: DueTarget::Unsharded,
                     table: table.clone(), row_key: row_key.clone(), role: role.clone(),
                     at_micros: armed.at_micros, event_id: armed.event_id,
                 });
@@ -445,7 +464,27 @@ impl MemoryDeadlines {
     /// The slots armed now, in row and role order.
     pub(in crate::multi) fn armed(&self) -> Vec<RowDeadlineDue> {
         self.slots.lock().unwrap_or_else(|error| error.into_inner()).iter().map(|((table, row_key, role), armed)| RowDeadlineDue {
+            target: DueTarget::Unsharded,
             table: table.clone(), row_key: row_key.clone(), role: role.clone(), at_micros: armed.at_micros, event_id: armed.event_id,
         }).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_format::log_record::shard::ShardId;
+
+    fn edits() -> DeadlineEdits {
+        DeadlineEdits {
+            removals: RowRemovals::default(), edits: Vec::new(), transition: DeadlineTransition::Transaction, target: DueTarget::Unsharded,
+        }
+    }
+
+    #[test]
+    fn the_deadlines_of_a_shard_s_frame_name_that_shard_as_their_hint_and_a_database_of_one_shard_names_none() {
+        assert_eq!(edits().target, DueTarget::Unsharded);
+        assert_eq!(edits().by_shard(ShardId(2)).target, DueTarget::Shard(ShardId(2)));
+        assert_eq!(edits().by_shard(ShardId::HOME).target, DueTarget::Shard(ShardId::HOME));
     }
 }

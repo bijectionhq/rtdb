@@ -809,6 +809,9 @@ struct RecordingPoolWork {
     ops: Mutex<Vec<String>>,
     fence_still_named: Mutex<bool>,
     collection_pending: Mutex<usize>,
+    /// The database whose head holds the slot of a home's row deadline now: what home's writer would resolve from its
+    /// placement at its head. A home it names none of holds its own slots.
+    holders: Mutex<std::collections::BTreeMap<Db, Db>>,
 }
 
 #[async_trait]
@@ -829,6 +832,10 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
     async fn reclaim(&self, db: Db) -> Result<()> {
         self.ops.lock().push(format!("reclaim:{db}"));
         Ok(())
+    }
+    async fn deadline_holder(&self, home: Db, _: &rtdb_cell::due::RowDeadlineDue) -> Result<Db> {
+        self.ops.lock().push(format!("deadline_holder:{home}"));
+        Ok(self.holders.lock().get(&home).copied().unwrap_or(home))
     }
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
         self.ops.lock().push(format!("close_fork_edge:{parent}->{child}"));
@@ -1000,7 +1007,7 @@ async fn node_due_executor_classifies_heads_gates_leases_defers_suspended_rows_a
     assert!(heads.wakes.lock().is_empty());
 
     // Amendment 7: row deadlines defer while Suspended and supersede on EndMoved / EndDropped.
-    let row = RowDeadlineDue { table: TableRef::new("public", "t"), row_key: vec![1], role: "due".into(), at_micros: 100, event_id: Uuid::from_u128(9) };
+    let row = RowDeadlineDue { target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded, table: TableRef::new("public", "t"), row_key: vec![1], role: "due".into(), at_micros: 100, event_id: Uuid::from_u128(9) };
     assert_eq!(runner.fire_purpose(susp_db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Deferred);
     assert_eq!(runner.fire_purpose(moved_db, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Superseded);
     assert_eq!(runner.fire_purpose(dropped_db, &DuePurpose::RowDeadline(row)).await.unwrap(), FireOutcome::Superseded);
@@ -1087,39 +1094,44 @@ async fn node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound
 }
 
 #[tokio::test]
-async fn a_due_armed_under_a_shards_database_wakes_its_home_and_follows_the_seat() {
-    use rtdb_cell::due::{DuePurpose, RowDeadlineDue};
-    use rtdb_cell::due_runner::{DueExecutor, FireOutcome, HeadFireState};
-    use rtdb_cell::shard_homes::ShardHome;
+async fn a_row_deadline_a_shard_armed_is_homes_and_is_resolved_to_its_owner_at_every_fire() {
+    use rtdb_cell::due::{DuePurpose, DueTarget, RowDeadlineDue};
+    use rtdb_cell::due_runner::FireOutcome;
+    use rtdb_format::log_record::shard::ShardId;
 
-    let registers = rtdb_cell::registers::Registers::in_memory();
-    let (_records, heads, _acts, _sources, _work, executor, runner) = due_harness_on(registers.clone());
+    let (_records, heads, _acts, _sources, work, _executor, runner) = due_harness();
     let home = Db(Uuid::from_u128(801));
     let shard_two = Db(Uuid::from_u128(802));
-    let stray = Db(Uuid::from_u128(803));
+    let shard_three = Db(Uuid::from_u128(803));
+    let headless = Db(Uuid::from_u128(804));
     heads.insert_live(home, 2, 10, 1);
-    registers.shard_homes().record(&Pool::new("p1"), shard_two, ShardHome { home, shard: 2 }).await.unwrap();
+    let row = |target| RowDeadlineDue {
+        target, table: TableRef::new("public", "t"), row_key: vec![1], role: "due".into(), at_micros: 100, event_id: Uuid::from_u128(9),
+    };
 
-    // The shard's database has no head of its own: its due is gated by home's head, and a database no shard names is lost as before.
-    assert_eq!(executor.head_state(shard_two).await.unwrap(), HeadFireState::Cold);
-    assert_eq!(executor.head_state(stray).await.unwrap(), HeadFireState::OtherEnd);
+    // The due is home's: gated by home's head, its slot resolved by home's writer at the fire. Shard 2 holds it first.
+    work.holders.lock().insert(home, shard_two);
+    let armed_by_two = DuePurpose::RowDeadline(row(DueTarget::Shard(ShardId(2))));
+    let _ = runner.fire_purpose(home, &armed_by_two).await;
+    assert_eq!(*work.ops.lock(), vec![format!("deadline_holder:{home}")]);
 
-    // Shard 2's expiry due wakes home, whose writer runs the shard's lane.
-    let expiry = DuePurpose::RowExpiry { at_micros: 5 };
-    assert_eq!(runner.fire_purpose(shard_two, &expiry).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*heads.wakes.lock(), vec![home]);
-    assert_eq!(executor.head_state(shard_two).await.unwrap(), HeadFireState::Hot);
-    assert_eq!(runner.fire_purpose(shard_two, &expiry).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*heads.wakes.lock(), vec![home]);
+    // A split or a merge moves the row's place to shard 3: the same due, armed by shard 2, resolves again and is
+    // carried to the owner now, not to the lane that armed it.
+    work.holders.lock().insert(home, shard_three);
+    let _ = runner.fire_purpose(home, &armed_by_two).await;
+    assert_eq!(*work.ops.lock(), vec![format!("deadline_holder:{home}"); 2]);
 
-    // A seat transfer parks home's writer; the same due, fired again, reaches the writer that holds home next.
-    heads.hot_dbs.lock().remove(&home);
-    assert_eq!(runner.fire_purpose(shard_two, &expiry).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*heads.wakes.lock(), vec![home, home]);
+    // A database of one shard resolves nothing: its due is its own, as it always was.
+    work.ops.lock().clear();
+    let _ = runner.fire_purpose(home, &DuePurpose::RowDeadline(row(DueTarget::Unsharded))).await;
+    assert!(work.ops.lock().is_empty());
 
-    // A row deadline armed under the shard is gated by home's head: it ends with home, and a database no shard names is superseded.
-    let row = RowDeadlineDue { table: TableRef::new("public", "t"), row_key: vec![1], role: "due".into(), at_micros: 100, event_id: Uuid::from_u128(9) };
-    assert_eq!(runner.fire_purpose(stray, &DuePurpose::RowDeadline(row.clone())).await.unwrap(), FireOutcome::Superseded);
+    // Headless means dead: a due of a database no head names, a shard's database included, is superseded.
+    assert_eq!(runner.fire_purpose(headless, &armed_by_two).await.unwrap(), FireOutcome::Superseded);
+    assert_eq!(runner.fire_purpose(shard_two, &armed_by_two).await.unwrap(), FireOutcome::Superseded);
+    assert!(work.ops.lock().is_empty());
+
+    // It ends with home.
     heads.heads.lock().insert(home, (3, 10, 1, Standing::Ended(TerminalDecision::Dropped { end_position: 10 })));
-    assert_eq!(runner.fire_purpose(shard_two, &DuePurpose::RowDeadline(row)).await.unwrap(), FireOutcome::Superseded);
+    assert_eq!(runner.fire_purpose(home, &armed_by_two).await.unwrap(), FireOutcome::Superseded);
 }

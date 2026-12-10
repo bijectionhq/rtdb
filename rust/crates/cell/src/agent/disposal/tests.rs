@@ -191,7 +191,6 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | crate::records::ControlFamily::PoolDomain
             | crate::records::ControlFamily::CensusFence
             | crate::records::ControlFamily::GrantRoots
-            | crate::records::ControlFamily::ShardHome
             | crate::records::ControlFamily::PoolSigner => {}
         }
     }

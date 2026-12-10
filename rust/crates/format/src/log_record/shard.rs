@@ -19,7 +19,7 @@ pub enum RecordScope {
 
 /// A shard of one database: a serial writer and its version-monotone stream.
 /// Home, whose head is the database's identity, is shard 0, the stream tag a frame elides.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ShardId(pub u32);
 
 impl ShardId {

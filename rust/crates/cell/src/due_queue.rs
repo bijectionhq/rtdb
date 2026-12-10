@@ -1472,6 +1472,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let timer = |row_key: &[u8], role: &str, at_millis: i64, event: u128| RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: TableRef::new("app", "ranges"), row_key: row_key.to_vec(), role: role.into(),
             at_micros: at_millis * 1_000, event_id: uuid::Uuid::from_u128(event),
         };

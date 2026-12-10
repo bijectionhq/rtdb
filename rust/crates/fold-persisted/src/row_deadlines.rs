@@ -1,6 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::object_keys::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
@@ -16,6 +17,26 @@ use crate::cow_tree::{self, AllocatedPageStore, Edit, NoSummary, PageReader};
 const ROW_DEADLINE_INDEX_FORMAT: u32 = 4;
 const ROW_DEADLINE_SLOT_FORMAT: u32 = 5;
 
+/// Where the pool routes a row deadline when it fires (SHARD-v2 R4, R11, R12): the database armed it under is always
+/// the one the head names, home, and the target says which part of it owns the slot.
+///
+/// A database of one shard is `Unsharded`, the absent encoding, so its timers' bytes are today's. A database of shards
+/// arms `Shard(giver)`: a hint, not an authority. When the due fires, home's writer resolves the shard that owns the
+/// row's place at home's head (`owner_at`), whatever shard armed it, so a split, a merge or a seat transfer since the
+/// arming changes where the due lands and never the due. There is no way to say "one shard, with a shard number".
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub enum DueTarget {
+    /// The slot lives in the database's own head: a database of one shard.
+    #[default]
+    Unsharded,
+    /// The slot was armed by this shard of a database of shards; the owner of the row's place at fire time decides.
+    Shard(ShardId),
+}
+
+impl DueTarget {
+    pub fn is_unsharded(&self) -> bool { matches!(self, Self::Unsharded) }
+}
+
 /// One armed row-deadline slot as the due runner arms it (binding Amendment 7): the row's table and
 /// key, the deadline role, its Store-microsecond time, and the event id it fires under.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -26,6 +47,9 @@ pub struct RowDeadlineTimer {
     pub role: String,
     pub at_micros: i64,
     pub event_id: Uuid,
+    /// Absent for a database of one shard (SHARD-v2 R4): its timers encode as they always did.
+    #[serde(default, skip_serializing_if = "DueTarget::is_unsharded")]
+    pub target: DueTarget,
 }
 
 /// The folded system table storing per-row deadline edits and the removal markers of rows and tables, so row-deadline
@@ -212,6 +236,7 @@ pub fn armed_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer
     for (row, entry) in slots {
         for (role, armed) in entry.armed() {
             timers.push(RowDeadlineTimer {
+                target: DueTarget::Unsharded,
                 table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(),
                 at_micros: armed.at_micros, event_id: armed.event_id,
             });
@@ -226,6 +251,7 @@ pub fn pending_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTim
     for (row, entry) in slots {
         for (role, fired) in entry.pending() {
             timers.push(RowDeadlineTimer {
+                target: DueTarget::Unsharded,
                 table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(),
                 at_micros: fired.armed.at_micros, event_id: fired.armed.event_id,
             });
@@ -496,6 +522,7 @@ impl<'a> RowDeadlineIndex<'a> {
                 let (address, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
                 for (role, armed) in slots.armed() {
                     visit(RowDeadlineTimer {
+                        target: DueTarget::Unsharded,
                         table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
                         at_micros: armed.at_micros, event_id: armed.event_id,
                     }).await?;
@@ -574,6 +601,7 @@ impl<'a> RowDeadlineIndex<'a> {
         for row in removed.keys() {
             let slots = self.read_slots(&root, &slot_key(row)).await?;
             armed.extend(slots.armed().map(|(role, slot)| RowDeadlineTimer {
+                target: DueTarget::Unsharded,
                 table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(),
                 at_micros: slot.at_micros, event_id: slot.event_id,
             }));

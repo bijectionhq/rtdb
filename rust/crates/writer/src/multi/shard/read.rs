@@ -411,7 +411,30 @@ pub struct FreshRead {
     pub heads: Vec<ShardHead>,
 }
 
+/// Where a row's deadline slot lives now: the shard that owns the row's place at home's head, and the database that
+/// holds that shard's stream (SHARD-v2 R4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeadlineOwner {
+    pub shard: ShardId,
+    pub database: uuid::Uuid,
+}
+
 impl ShardReads {
+    /// The owner of the row stored at `row_key`, resolved from this placement map at its head (`owner_at(place, head)`):
+    /// the shard a due armed under `home` reaches when it fires, whichever shard armed it. A shard whose stream lives in
+    /// home's log holds its slots in `home`; one with its own database holds them there.
+    pub fn deadline_owner(&self, home: uuid::Uuid, row_key: &[u8]) -> Result<DeadlineOwner> {
+        self.deadline_owner_of(home, super::writer::row_place(row_key))
+    }
+
+    /// [`Self::deadline_owner`] for a row at `place`: the shard `owner_at(place, head)` names, where the head is the
+    /// placement map's newest `Place`.
+    pub fn deadline_owner_of(&self, home: uuid::Uuid, place: rtdb_value::id::Place) -> Result<DeadlineOwner> {
+        let owner = self.owner_at(place, Version(self.placement.version()))?;
+        let database = self.placement.stream_of(owner.shard).map_or(home, |own| own.database());
+        Ok(DeadlineOwner { shard: owner.shard, database })
+    }
+
     /// Every shard the placement map gives a range, and home: the shards a read no `PLACE BY` predicate bounds touches
     /// (SHARD-v1 §4). It comes from placement, never from the writers running here: a placed shard no writer runs for
     /// is still an owner of ranges the read touches, and [`ShardReads::fresh`] refuses it Busy

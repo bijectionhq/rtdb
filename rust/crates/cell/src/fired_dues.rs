@@ -209,6 +209,7 @@ mod tests {
         FiredDue {
             db: Db(Uuid::from_u128(db)),
             timer: RowDeadlineTimer {
+                target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
                 table: TableRef::new("app", table), row_key: row_key.to_vec(), role: purpose.into(), at_micros: 5_000,
                 event_id: Uuid::from_u128(event),
             },

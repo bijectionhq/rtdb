@@ -21,19 +21,23 @@ use crate::due::RowDeadlineDue;
 /// Where a shard's database settles the row deadlines its frames edit (SHARD-v2 R12): the object store holding the
 /// deadline index's pages, the memory its reads reserve, and the pool's timer sink. A log without one settles nothing,
 /// as a database of one stream with no row-deadline store does not.
+///
+/// The pool knows a database of shards by home's id alone: a shard database's id carries no marker, so every deadline a
+/// shard's frame arms or ends is reported under `home`, with the arming shard as a hint (SHARD-v2 R4, R12).
 #[derive(Clone)]
 pub struct DeadlineSink {
     objects: rtdb_store::register::RegisterStore,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     reporter: Option<Arc<dyn crate::due::DueReporter>>,
+    home: rtdb_store::register::Db,
 }
 
 impl DeadlineSink {
     pub fn new(
         objects: rtdb_store::register::RegisterStore, memory: Arc<rtdb_budget::memory::MemoryBudget>,
-        reporter: Option<Arc<dyn crate::due::DueReporter>>,
+        reporter: Option<Arc<dyn crate::due::DueReporter>>, home: rtdb_store::register::Db,
     ) -> Self {
-        Self { objects, memory, reporter }
+        Self { objects, memory, reporter, home }
     }
 }
 
@@ -247,8 +251,10 @@ impl HomeLog for SegmentHomeLog {
         let mut edited = Vec::with_capacity(frames.len());
         let mut carried: Option<i64> = None;
         for frame in frames {
+            // The deadlines a frame arms name the shard of its stream as their hint (SHARD-v2 R4).
+            let shard = stream_shard(frame.coordinates.stream);
             edited.push(match &self.deadlines {
-                Some(_) => DeadlineEdits::of_frame(&frame.record, &frame.sections)?,
+                Some(_) => DeadlineEdits::of_frame(&frame.record, &frame.sections)?.map(|edits| edits.by_shard(shard)),
                 None => None,
             });
             let mut entry = Entry {
@@ -271,7 +277,7 @@ impl HomeLog for SegmentHomeLog {
                 // having been taken over, never will.
                 settle_deadlines(&seat.log).await?;
                 let writer = DeadlineWriter::of_shard(
-                    seat, rtdb_store::register::Db(self.db_log.database), &sink.objects, &sink.memory, sink.reporter.as_ref(),
+                    seat, rtdb_store::register::Db(self.db_log.database), sink.home, &sink.objects, &sink.memory, sink.reporter.as_ref(),
                 );
                 writer.append(&batch, &records, AppendKind::Other).await.map_err(|error| attempt_anomaly(error.into_attempt()))
             }

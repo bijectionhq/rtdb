@@ -32,7 +32,7 @@
         "rust/crates/writer/src/multi/writer/row_deadlines.rs"
       ],
       "require": {
-        "a write forgets the fired slots it ended only after its append settled": "settle\\(&self\\.log\\)\\.await\\?;\\s+if let Some\\(reporter\\) = self\\.reporter\\.filter\\(\\|_\\| !self\\.ended\\.is_empty\\(\\)\\)\\s+&& let Err\\(error\\) = reporter\\.row_deadlines_ended\\(self\\.db\\.0, &self\\.ended\\)\\.await"
+        "a write forgets the fired slots it ended only after its append settled": "settle\\(&self\\.log\\)\\.await\\?;\\s+if let Some\\(reporter\\) = self\\.reporter\\.filter\\(\\|_\\| !self\\.ended\\.is_empty\\(\\)\\)\\s+&& let Err\\(error\\) = reporter\\.row_deadlines_ended\\(self\\.reported\\.0, &self\\.ended\\)\\.await"
       }
     },
     {

@@ -59,6 +59,7 @@ pub(crate) async fn stage_move(
     let mut pending = Vec::new();
     destination.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |fired| {
         pending.push(RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         });
@@ -75,11 +76,14 @@ pub(crate) async fn fire(registers: &Registers, logs: &PoolLog, marker: &DueMark
     if due.event_id != event_id || due.at_micros < 0 || pacing_millis(due.at_micros) > marker.at {
         return Err(invalid("The row deadline payload does not match the marker"));
     }
-    fire_timer(registers, logs, &marker.pool, db, &due).await
+    fire_timer(registers, logs, &marker.pool, db, db, &due).await
 }
 
+/// Fires `row`, a deadline of `db`, against the database `holder` whose head holds its slot: `db` itself, or, for a due
+/// armed by a shard of a database of shards, the database of the shard that owns the row now (SHARD-v2 R4). The due,
+/// its invitation and its fired entry stay `db`'s whoever holds the slot.
 pub(crate) async fn fire_due(
-    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, row: &crate::due::RowDeadlineDue,
+    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, holder: Db, row: &crate::due::RowDeadlineDue,
 ) -> Result<bool> {
     if pool.as_str() != logs.scope.pool.as_str() {
         return Err(invalid("The deadline pool does not match this pool log"));
@@ -88,21 +92,23 @@ pub(crate) async fn fire_due(
     if due.at_micros < 0 {
         return Err(invalid("The row deadline timestamp is negative"));
     }
-    fire_timer(registers, logs, pool, db, &due).await
+    fire_timer(registers, logs, pool, db, holder, &due).await
 }
 
 async fn fire_timer(
-    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, due: &RowDeadlineTimer,
+    registers: &Registers, logs: &PoolLog, pool: &Pool, db: Db, holder: Db, due: &RowDeadlineTimer,
 ) -> Result<bool> {
     let event_id = due.event_id;
-    let log = logs.database(db.0);
+    // The head that holds the slot and its roots; the suspension, the fired entry and the invitation are `db`'s.
+    let log = logs.database(holder.0);
+    let named = logs.database(db.0);
     // Adoption stages invitations before it publishes the destination head.
     let mut observed = log.head().await.map_err(|error| {
         rtdb_log::log_error(if error == Refusal::NotFound { Refusal::Busy } else { error })
     })?;
 
     let memory = MemoryBudget::new(1 << 20);
-    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, db);
+    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, holder);
     let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
 
     for _ in 0..8 {
@@ -115,8 +121,8 @@ async fn fire_timer(
             Head::End { .. } => return Ok(true),
             Head::Cold(_) | Head::Hot { .. } => {}
         }
-        registers.control_records().suspension_admission(&Cell::new(log.db.cell.as_str()), db).await?
-            .require_unsuspended(&log.db)?;
+        registers.control_records().suspension_admission(&Cell::new(named.db.cell.as_str()), db).await?
+            .require_unsuspended(&named.db)?;
         let roots = match RowDeadlineHead::from_head(&observed) {
             Ok(RowDeadlineHead::Open(roots)) => roots,
             Ok(_) => return Ok(true),
@@ -243,6 +249,7 @@ mod tests {
         };
         let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
         let timer = |role: &str, id| RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros: 0, event_id: Uuid::from_u128(id),
         };
         let ready = timer("ready", 8);
@@ -296,6 +303,79 @@ mod tests {
         let mut frozen = Vec::new();
         index.visit_fired(fired, RowRange { table: None, start: b"", end: None }, None, |row| { frozen.push(row); Ok(true) }).await.unwrap();
         assert_eq!(frozen, pending);
+        });
+    }
+
+    async fn fired_in(registers: &Registers, logs: &PoolLog, pool: &Pool, holder: Db) -> usize {
+        let head = logs.database(holder.0).head().await.unwrap();
+        let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&head).unwrap() else { panic!("expected an open head"); };
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, holder);
+        let mut fired = 0;
+        index.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |_| { fired += 1; Ok(true) }).await.unwrap();
+        fired
+    }
+
+    #[test]
+    fn a_deadline_a_shard_armed_fires_at_the_database_that_owns_its_row_and_only_once() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+        let objects = rtdb_store::register::RegisterStore::in_memory().space().clone();
+        let pool = Pool::new("pool");
+        let (cell_id, pool_id) = (CellId::new("cell").unwrap(), PoolId::new(pool.as_str()).unwrap());
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+        let registers = Registers::new(objects.clone());
+        let raw = Arc::new(FireStore {
+            inner: LogRegisters::new(registers.shared().objects().clone(), Arc::clone(&monotonic)),
+            fail_publication: Arc::new(AtomicBool::new(false)),
+            fail_adoption: None,
+        });
+        let tier = LogTier::new(
+            keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
+            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        ).unwrap().with_feed_key_lookup(raw);
+        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
+            .with_scoped_heads(tier.scoped_heads());
+
+        // Home's due names shard 2 as its hint. Shard 2 and shard 3 each hold the row's slot, in their own databases.
+        let (home, shard_two, shard_three) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(12)), Db(Uuid::from_u128(13)));
+        let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
+        let ready = RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Shard(rtdb_format::log_record::shard::ShardId(2)),
+            table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_micros: 0, event_id: Uuid::from_u128(8),
+        };
+        for holder in [shard_two, shard_three] {
+            let log = logs.database(holder.0);
+            let created = log.create(Bytes::from_static(b"root")).await.unwrap();
+            let memory = MemoryBudget::new(1 << 20);
+            let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, holder);
+            let mut slots = Slots::default();
+            slots.edit(&ready.role, Edit::Set { at_micros: 0 }, || ready.event_id).unwrap();
+            let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
+            log.compare_row_deadline_roots(created, roots).await.unwrap();
+        }
+        let due = crate::due::RowDeadlineDue::from(&ready);
+        // The dedup key is (home, the deadline's identity): the hint is no part of it, so re-routing never fires twice.
+        let unhinted = RowDeadlineTimer { target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded, ..ready.clone() };
+        assert_eq!(DueMarker::of_row_deadline(pool.clone(), home, &ready), DueMarker::of_row_deadline(pool.clone(), home, &unhinted));
+
+        // It fires at the database that holds the row now: shard 2's, and no other.
+        assert!(fire_due(&registers, &logs, &pool, home, shard_two, &due).await.unwrap());
+        assert_eq!(fired_in(&registers, &logs, &pool, shard_two).await, 1);
+        assert_eq!(fired_in(&registers, &logs, &pool, shard_three).await, 0);
+
+        // The row's place moved to shard 3: the same due, resolved again, reaches shard 3, once however often it fires.
+        assert!(fire_due(&registers, &logs, &pool, home, shard_three, &due).await.unwrap());
+        let head = logs.database(shard_three.0).head().await.unwrap();
+        assert!(fire_due(&registers, &logs, &pool, home, shard_three, &due).await.unwrap());
+        assert_eq!(logs.database(shard_three.0).head().await.unwrap(), head);
+        assert_eq!(fired_in(&registers, &logs, &pool, shard_three).await, 1);
+        assert_eq!(fired_in(&registers, &logs, &pool, shard_two).await, 1);
         });
     }
 
@@ -471,6 +551,7 @@ mod tests {
         drop(writer);
 
         let timer = |role: &str, at_micros, id| RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id: Uuid::from_u128(id),
         };
         let ready = timer("ready", 0, 18);
@@ -573,6 +654,7 @@ mod tests {
         let created = log.create(Bytes::from_static(b"root")).await.unwrap();
         let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
         let ready = RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_micros: 0, event_id: Uuid::from_u128(18),
         };
         let memory = MemoryBudget::new(1 << 20);
@@ -692,6 +774,7 @@ mod tests {
         drop(writer);
 
         let timer = |role: &str, at_micros, id| RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id: Uuid::from_u128(id),
         };
         let earlier_fired = timer("earlier", 0, 28);
@@ -919,6 +1002,7 @@ mod tests {
 
         // Fire both fire_above and armed_above while parked at 50 ms (> cap 10 ms).
         let timer = |role: &str, at_micros, event_id| RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id,
         };
         assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &timer("fire_above", 20_000, fire_above_id))).await.unwrap());
@@ -1057,6 +1141,7 @@ mod tests {
 
         let table = TableRef::new("app", "ranges");
         let timer = |row_key: &[u8], role: &str, id| RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: table.clone(), row_key: row_key.to_vec(), role: role.into(), at_micros: 0, event_id: Uuid::from_u128(id),
         };
         let fired = [

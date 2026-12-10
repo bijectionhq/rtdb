@@ -55,6 +55,7 @@ mod adoption;
 mod cross;
 mod entry;
 mod expiry;
+pub(crate) use expiry::row_place;
 mod resolve;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;

@@ -137,6 +137,8 @@ pub const RETRY_CONFLICT: Code = Code::new("rtdb.multi/retry-conflict", Kind::Co
 pub const ROUTE: Code = Code::new("rtdb.multi/route", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROW_DEADLINE_EARLY: Code = Code::new("rtdb.cell/row-deadline-early", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROW_DEADLINE_PAYLOAD: Code = Code::new("rtdb.cell/row-deadline-payload", Kind::Fault(FaultKind::Internal));
+/// A row deadline armed by a shard waits for home's writer to resolve the row's owner (SHARD-v2 R4); the due fires again.
+pub const ROW_DEADLINE_UNRESOLVED: Code = Code::new("rtdb.cell/row-deadline-unresolved", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const ROW_DEADLINE_READ_MOVED: Code = Code::new("rtdb.cell/row-deadline-read-moved", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SEAL: Code = Code::new("rtdb.multi/seal", Kind::Fault(FaultKind::Internal));
 pub const SEAL_TERMINAL: Code = Code::new("rtdb.multi/seal-terminal", Kind::Incorrect(IncorrectKind::Invalid));

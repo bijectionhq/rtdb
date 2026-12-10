@@ -259,6 +259,9 @@ impl super::super::WriterCore {
     /// pool's timer sink (SHARD-v2 R12). `None` where the pool has no row-deadline store.
     pub(crate) fn shard_deadlines(&self) -> Option<super::DeadlineSink> {
         let objects = self.options.row_deadline_store.clone()?;
-        Some(super::DeadlineSink::new(objects, Arc::clone(&self.options.memory), self.options.due_reporter.clone()))
+        // Home's database is the one the pool knows the deadlines of every shard under (SHARD-v2 R4).
+        Some(super::DeadlineSink::new(
+            objects, Arc::clone(&self.options.memory), self.options.due_reporter.clone(), rtdb_store::register::Db(self.db_log.database),
+        ))
     }
 }
