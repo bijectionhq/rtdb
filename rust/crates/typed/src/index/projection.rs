@@ -8,6 +8,7 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest as _, Sha256};
 
 use super::section::{Sign, SignedEntry, Summary};
+use super::spatial::SpatialImage;
 use crate::model::RouterScheme;
 
 /// One row version: the entity it belongs to and the event that wrote it, its system time and its ordinal there.
@@ -48,6 +49,13 @@ pub trait RowImage {
 
     fn append_ordered_field(&self, column: &str, key: &mut Vec<u8>) -> bool {
         ordered_field(&self.field(column), key)
+    }
+
+    fn spatial(&self, column: &str) -> SpatialImage<'_> {
+        match self.field(column) {
+            FieldValue::Point { lon, lat } => SpatialImage::Point { lon, lat },
+            _ => SpatialImage::Null,
+        }
     }
 }
 
@@ -247,7 +255,7 @@ impl Projection {
     fn prefix(&self, row: &dyn RowImage) -> Option<Vec<u8>> {
         let mut prefix = ordered_place(row.place());
         for partition in &self.partitions {
-            if !ordered_field(&row.field(partition), &mut prefix) { return None; }
+            if !row.append_ordered_field(partition, &mut prefix) { return None; }
         }
         Some(prefix)
     }
@@ -299,11 +307,10 @@ impl Projection {
                 }
             }
             Kind::Spatial { column } => {
-                let FieldValue::Point { lon, lat } = row.field(column) else { return Derived::default() };
-                if !lon.is_finite() || !lat.is_finite() { return Derived::default(); }
-                let leaf = rtdb_geometry::cells::leaf_of([lon, lat]);
-                let payload = [filters.as_slice(), &lon.to_bits().to_be_bytes(), &lat.to_bits().to_be_bytes()].concat();
-                entries.push((keyed(&leaf.raw().to_be_bytes()), payload, self.contribution(row, 0)));
+                row.spatial(column).project(|key, residual| {
+                    let payload = [filters.as_slice(), residual].concat();
+                    entries.push((keyed(key), payload, self.contribution(row, 0)));
+                });
             }
             Kind::Vector { column, dimensions, .. } => {
                 let FieldValue::Vector(vector) = row.field(column) else { return Derived::default() };

@@ -10,11 +10,57 @@ use rtdb_geometry::{
 };
 use rtdb_value::{
     error::{Anomaly, Result},
+    index_key::ordered_instant,
     spatial_geometry::SpatialValue,
 };
 
 pub const WORK_STEPS: usize = 10_000_000;
 pub const WORK_BYTES: usize = 8 << 20;
+
+pub const COVER_RECIPE: &str = rtdb_geometry::spatial_index::ENCODING;
+pub const COVERING_GEOMETRY: u8 = 0;
+/// This row requires exact evaluation even if a query's cover names no posting for it.
+pub const GEOMETRY_RESIDUAL: u8 = 1;
+
+pub fn covering_key(key: i64) -> [u8; 9] {
+    let mut encoded = [COVERING_GEOMETRY; 9];
+    encoded[1..].copy_from_slice(&ordered_instant(key));
+    encoded
+}
+
+/// One version's spatial input, as supplied by its row representation.
+pub enum SpatialImage<'a> {
+    Null,
+    Point { lon: f64, lat: f64 },
+    Tagged(&'a [u8]),
+    Residual,
+}
+
+impl SpatialImage<'_> {
+    pub(super) fn project(self, mut post: impl FnMut(&[u8], &[u8])) {
+        match self {
+            Self::Null => {}
+            Self::Point { lon, lat } => {
+                if !lon.is_finite() || !lat.is_finite() { return; }
+                let leaf = rtdb_geometry::cells::leaf_of([lon, lat]);
+                let mut payload = [0; 16];
+                payload[..8].copy_from_slice(&lon.to_be_bytes());
+                payload[8..].copy_from_slice(&lat.to_be_bytes());
+                post(&leaf.raw().to_be_bytes(), &payload);
+            }
+            Self::Tagged(bytes) => {
+                let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
+                match Location::decode(bytes, &mut work).and_then(|location| location.keys(&mut work)) {
+                    Ok(keys) => {
+                        for &key in keys.as_slice() { post(&covering_key(key), &[]); }
+                    }
+                    Err(_) => post(&[GEOMETRY_RESIDUAL], &[]),
+                }
+            }
+            Self::Residual => post(&[GEOMETRY_RESIDUAL], &[]),
+        }
+    }
+}
 
 pub struct Location {
     pub geometry: Geometry,

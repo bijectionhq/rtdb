@@ -9,6 +9,7 @@ use rtdb_format::{
     derived::{IndexDeclaration, KindId},
     event::{StoredEvent, StoredOperation, written_basis},
     ordered_index_key::{AtomRef, KeyCodec, ORDERED_KIND, float_order},
+    spatial_index_spec::{SPATIAL_KIND, SpatialSpec},
     vector_index_spec::{VECTOR_KIND, VectorSpec, routing_components},
 };
 use rtdb_text::spec::SearchSpec;
@@ -18,6 +19,7 @@ use rtdb_typed::{
         projection::{Kind, Ordered, Projection, RowImage, VersionId},
         router::{CommittedRouter, invalid_record},
         section::{IndexDelta, Section, SectionKey},
+        spatial::{COVER_RECIPE, SpatialImage},
     },
     model::{ColumnDef, RouterScheme},
 };
@@ -34,11 +36,12 @@ use super::{SectionDerivation, derive::{derive_events, derive_file, version_of},
 pub const SEARCH_KIND: KindId = KindId::literal("search");
 
 pub fn maintained_kind(kind: &KindId) -> bool {
-    *kind == ORDERED_KIND || *kind == SEARCH_KIND || *kind == VECTOR_KIND
+    *kind == ORDERED_KIND || *kind == SEARCH_KIND || *kind == VECTOR_KIND || *kind == SPATIAL_KIND
 }
 
 /// The signed-section projections a SQL declaration maintains under a table incarnation.
 pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<IndexTarget<'static>>> {
+    let spatial = (declaration.kind == SPATIAL_KIND).then(|| SpatialSpec::decode(&declaration.spec)).transpose()?;
     let kinds: Vec<_> = if declaration.kind == ORDERED_KIND {
         vec![Kind::Ordered(Ordered::SqlRows { columns: declaration.columns.clone() })]
     } else if declaration.kind == SEARCH_KIND {
@@ -51,18 +54,26 @@ pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<In
         vec![Kind::Vector {
             column: column.clone(), dimensions, model: None, router: RouterScheme::LearnedPerPlace,
         }]
+    } else if spatial.is_some() {
+        let [column] = declaration.columns.as_slice() else {
+            return Err(rtdb_typed::index::spatial::invalid("A spatial index requires one geometry column"));
+        };
+        vec![Kind::Spatial { column: column.clone() }]
     } else {
         return Ok(Vec::new());
     };
     kinds.into_iter().map(|kind| {
-        let projection = Projection {
-            kind, filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), backfills: None,
-        };
+        let partitions = spatial.as_ref().map_or_else(Vec::new, |_| declaration.partition_columns.clone());
+        let projection = Projection { kind, filters: Vec::new(), partitions, sums: Vec::new(), backfills: None };
         projection.validate()?;
         let mut target = IndexTarget::unrouted(declaration.table.clone(), generation, projection);
         if declaration.kind == SEARCH_KIND || declaration.kind == VECTOR_KIND {
             target.key.identity = Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
                 .chain_update(target.key.identity).finalize().into();
+        }
+        if spatial.is_some() {
+            target.key.identity = Sha256::new_with_prefix(b"rtdb.index.v1/sql-spatial-iid\0")
+                .chain_update(target.key.identity).chain_update(COVER_RECIPE).chain_update(&declaration.spec).finalize().into();
         }
         Ok(target)
     }).collect()
@@ -110,6 +121,14 @@ impl RowImage for &SqlImage<'_> {
         };
         KeyCodec::encode_atom(atom, key);
         true
+    }
+
+    fn spatial(&self, column: &str) -> SpatialImage<'_> {
+        match self.cells.get(column) {
+            Some(Value::Binary(bytes)) => SpatialImage::Tagged(bytes),
+            Some(Value::Null | Value::Undefined) | None => SpatialImage::Null,
+            Some(_) => SpatialImage::Residual,
+        }
     }
 }
 
@@ -186,6 +205,76 @@ mod tests {
         position::TxId,
         time::{EventPosition, Interval, TemporalBounds},
     };
+
+    #[test]
+    fn sql_spatial_sections_retain_rows_without_a_cover_and_retract_old_partitions() {
+        use rtdb_format::spatial_index_spec::TAGGED_WKB_V1;
+        use rtdb_typed::index::spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL};
+        use rtdb_value::spatial_geometry::SpatialValue;
+
+        let mut declaration = IndexDeclaration {
+            table: TableRef::new("public", "places"),
+            name: "by_location".into(),
+            kind: SPATIAL_KIND,
+            columns: vec!["location".into()],
+            partition_columns: vec!["zone".into()],
+            generation: 1,
+            spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode(),
+        };
+        let target = targets(&declaration, 0).unwrap().pop().unwrap();
+        declaration.partition_columns.clear();
+        assert_ne!(target.key, targets(&declaration, 0).unwrap()[0].key);
+        assert_ne!(target.key.identity, target.projection.identity());
+
+        let put = |at, zone: &str, location, valid_time| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([7; 16]),
+            system_from: Timestamp(10 * at),
+            commit_position: 0,
+            valid_time,
+            operation: StoredOperation::Put(StructFields::from([
+                ("zone".into(), Value::Utf8(zone.into())),
+                ("location".into(), location),
+            ])),
+            recency: None,
+        };
+        let mut point = vec![1, 1, 0, 0, 0];
+        point.extend_from_slice(&2.0f64.to_le_bytes());
+        point.extend_from_slice(&3.0f64.to_le_bytes());
+        let geometry = SpatialValue::Position { point: &point, accuracy: Some(5.0) }.encode().unwrap();
+        let first = put(1, "west", Value::Binary(geometry), Interval::ALL);
+        let replacement = put(2, "east", Value::Binary(vec![9]), Interval::from_micros(10, 20).unwrap());
+        let histories = BTreeMap::from([(first.iid, vec![replacement.clone(), first.clone()])]);
+        let delta = write_entries(
+            std::slice::from_ref(&target), std::slice::from_ref(&replacement), &[vec![first.clone()]], 0,
+        ).unwrap();
+        let sections = [
+            derive_target(&target, std::slice::from_ref(&first), &histories).unwrap(),
+            derive_target(&target, std::slice::from_ref(&replacement), &histories).unwrap(),
+        ];
+        assert_eq!(sections[1], Section::new(delta[&target.key].clone()));
+
+        let scan = |zone, tag, system, valid| {
+            let mut prefix = ordered_place(b"");
+            KeyCodec::encode_atom(AtomRef::Text(zone), &mut prefix);
+            prefix.push(tag);
+            let bounds = TemporalBounds {
+                system_time: Interval::from_micros(system, system + 1).unwrap(),
+                valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
+            };
+            let mask = EraseMask::default();
+            IndexRead::new(&sections, 2, &mask)
+                .entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, 20)
+                .map(|entry| entry.version).collect::<Vec<_>>()
+        };
+        assert_eq!(scan("west", COVERING_GEOMETRY, 10, 15), [version_of(&first)]);
+        assert!(scan("west", COVERING_GEOMETRY, 20, 15).is_empty());
+        assert_eq!(scan("west", COVERING_GEOMETRY, 20, 25), [version_of(&first)]);
+        assert!(scan("east", COVERING_GEOMETRY, 20, 15).is_empty());
+        assert_eq!(scan("east", GEOMETRY_RESIDUAL, 20, 15), [version_of(&replacement)]);
+    }
 
     #[test]
     fn sql_vector_repair_retracts_the_committed_route_at_the_same_valid_slice_as_apply() {
