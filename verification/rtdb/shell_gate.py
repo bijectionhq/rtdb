@@ -5954,9 +5954,17 @@ class ShellTests(unittest.TestCase):
             ("an uncleared constraint domain is refused before the Xact's grant holds any participant (SHARD-v2 R45)",
              "ready.transact.require_constraint_domains(&self.head().meta, ready.visibility)?;",
              ("ready.transact.require_constraint_domains(&self.head().meta, ready.visibility).ok();", ";")),
-            ("a range or an unfiltered grouped bound's domain is the whole table, which the writer must clear (SHARD-v2 R45)",
-             "let whole = !definition.constraints.is_empty() || definition.grouped_constraints.values().any(|rule| rule.equals.is_empty());",
-             ("let whole = !definition.constraints.is_empty();",)),
+            ("a table every branch writes with a range constraint, and a grouped bound no equality narrows, is the whole table, which the writer must clear (SHARD-v2 R45)",
+             "if !definition.constraints.is_empty() && visibility.require(governed, None).is_err() {",
+             ("if false && visibility.require(governed, None).is_err() {",)),
+            ("a grouped bound is refused before any hold unless the plan proves it moves no group: a row every branch puts that its equalities do not select (SHARD-v2 R45)",
+             "if !rule.equals.is_empty() && !self.puts_qualifying(&table, rule) {\n                    continue;\n                }",
+             ("if !rule.equals.is_empty() {\n                    continue;\n                }", "if true {\n                    continue;\n                }")),
+            ("a grouped bound's domain is the label its equalities fix on the governed column, else the whole table (SHARD-v2 R45)",
+             "if visibility.require(governed, fixed).is_err() {", ("if visibility.require(governed, None).is_err() && fixed.is_none() {",)),
+            ("a put qualifies for a bound by its own literal cells, in every branch of the request (SHARD-v2 R45)",
+             "qualifies(&self.then) && (self.otherwise.is_empty() || qualifies(&self.otherwise))",
+             ("qualifies(&self.then)", "qualifies(&self.then) || qualifies(&self.otherwise)")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

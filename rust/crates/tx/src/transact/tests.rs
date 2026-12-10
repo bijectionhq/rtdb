@@ -1078,8 +1078,9 @@ fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before
 }
 
 /// SHARD-v2 R45: a writer that does not clear the whole constraint domain of a table every branch of its request writes is
-/// refused `ConstraintAboveWriter` from the definitions alone, before any hold; an unrestricted writer, and a grouped bound fixed
-/// on the governed label (a narrower domain the decision proves), are not. The R40 turn and the R45 claims ride outside the
+/// refused `ConstraintAboveWriter` from the definitions alone, before any hold, and so is one that puts a row into a grouped bound
+/// fixed on a label above it (a domain the request's own cells determine); an unrestricted writer, a row outside the group, and a
+/// delete (whose stored cells only the decision reads), are not. The R40 turn and the R45 claims ride outside the
 /// canonical bytes. (Unrun; fixture guessed from `request_value`, whose both branches write `public.docs`.)
 #[test]
 fn an_uncleared_constraint_domain_is_refused_from_the_definitions_alone() {
@@ -1103,6 +1104,21 @@ fn an_uncleared_constraint_domain_is_refused_from_the_definitions_alone() {
     assert!(request.require_constraint_domains(&whole, Some(&DecisionVisibility::unrestricted())).is_ok());
     let fixed = meta_with([("label".to_owned(), b"low".to_vec())].into());
     assert!(request.require_constraint_domains(&fixed, Some(&low)).is_ok(), "a narrower domain is the decision's to prove");
+    let putting = |label: &[u8]| {
+        let mut request = request_value(vec![7; 16]);
+        request.otherwise = Effects::default();
+        request.then.rows = vec![RowEffect::Put { table: docs.clone(), rows: vec![Row {
+            id: EntityId::String("a".into()), valid: None,
+            cells: StructFields::from([("label".to_owned(), Cell::Value(Value::Binary(label.to_vec())))]),
+        }], if_absent: false }];
+        request
+    };
+    let high_rule = meta_with([("label".to_owned(), b"high".to_vec())].into());
+    assert_eq!(putting(b"high").require_constraint_domains(&high_rule, Some(&low)).unwrap_err().code, crate::errors::CONSTRAINT_ABOVE_WRITER,
+        "a row the plan puts into a group fixed on a label above the writer is refused before any hold");
+    assert!(putting(b"other").require_constraint_domains(&high_rule, Some(&low)).is_ok(), "a row that is not in the group moves nothing");
+    let low_rule = meta_with([("label".to_owned(), b"low".to_vec())].into());
+    assert!(putting(b"low").require_constraint_domains(&low_rule, Some(&low)).is_ok(), "a domain the writer dominates is cleared");
     let turned = request.clone()
         .with_turn(rtdb_typed::reservation::Turn { attempt: None, yields_to: [rtdb_typed::reservation::ClassToken([1; 32])].into() })
         .with_unique_claims(UniqueClaims::new(rtdb_value::coord::Version(3)));

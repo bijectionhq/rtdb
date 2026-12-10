@@ -332,20 +332,52 @@ impl GuardedWrite {
         tables
     }
 
+    /// Whether every branch of the request puts, into `table`, a row that qualifies for the grouped constraint `rule` by its own
+    /// cells (the rule's `equals` all hold of the row's literal cells): the rule's group is moved whichever branch is taken,
+    /// which the request's keys alone prove.
+    fn puts_qualifying(&self, table: &TableRef, rule: &rtdb_fold_persisted::meta::GroupedCount) -> bool {
+        fn binary(row: &Row, column: &str) -> Option<Vec<u8>> {
+            match row.cells.get(column) {
+                Some(Cell::Value(Value::Binary(bytes) | Value::FixedSizeBinary(bytes))) => Some(bytes.clone()),
+                _ => None,
+            }
+        }
+        let qualifies = |effects: &Effects| effects.rows.iter().any(|effect| matches!(effect,
+            RowEffect::Put { table: put, rows, .. } if put == table
+                && rows.iter().any(|row| rule.equals.iter().all(|(column, expected)| binary(row, column).as_deref() == Some(expected.as_slice())))));
+        qualifies(&self.then) && (self.otherwise.is_empty() || qualifies(&self.otherwise))
+    }
+
     /// Refuses [`CONSTRAINT_ABOVE_WRITER`](crate::errors::CONSTRAINT_ABOVE_WRITER) where `visibility` (the admitted caller's, else
-    /// the adapter submission's) does not clear the whole constraint domain of a table every branch of the request writes, read
-    /// off the definitions `meta` holds (SHARD-v2 R45): a table with an ordered range constraint, or a grouped one that counts
-    /// every row. Those domains are the whole table whichever rows the decision writes, so the refusal is the decision's own,
-    /// decided before any hold is taken or any partial read; a narrower domain (a grouped bound fixed on the governed label) is
-    /// left to the decision, which proves it exactly. An unrestricted caller clears everything.
+    /// the adapter submission's) does not clear a constraint domain the request's keys determine, read off the definitions `meta`
+    /// holds (SHARD-v2 R45), before any hold is taken or any partial read. Every domain the plan fixes is judged here:
+    ///
+    /// - a table every branch writes with an ordered range constraint: the whole table;
+    /// - a grouped constraint with no `equals`, which every row of such a table counts towards: the whole table;
+    /// - a grouped constraint with `equals`, where every branch puts a row whose own cells satisfy them: the label `equals` fixes on
+    ///   the table's label column, else the whole table (the same domain the decision's clearance takes).
+    ///
+    /// What depends on stored data stays with the decision: a delete or an erase names a row whose cells only the store holds, so
+    /// whether it moves a constrained group is the decision's to prove. An unrestricted caller clears everything.
     pub fn require_constraint_domains(&self, meta: &DbHead, visibility: Option<&DecisionVisibility>) -> Result<()> {
         let visibility = visibility.or_else(|| self.adapter.as_ref().map(|adapter| &adapter.visibility));
         let Some(visibility) = visibility.filter(|visibility| !visibility.is_unrestricted()) else { return Ok(()) };
+        let above = || Anomaly::from_code(crate::errors::CONSTRAINT_ABOVE_WRITER, "The constraint is above the writer");
         for table in self.written_by_every_branch() {
             let Some(definition) = meta.table(&table).filter(|definition| !definition.dropped) else { continue };
-            let whole = !definition.constraints.is_empty() || definition.grouped_constraints.values().any(|rule| rule.equals.is_empty());
-            if whole && visibility.require(meta.visibility(&table).is_some(), None).is_err() {
-                return Err(Anomaly::from_code(crate::errors::CONSTRAINT_ABOVE_WRITER, "The constraint is above the writer"));
+            let label = meta.visibility(&table);
+            let governed = label.is_some();
+            if !definition.constraints.is_empty() && visibility.require(governed, None).is_err() {
+                return Err(above());
+            }
+            for rule in definition.grouped_constraints.values() {
+                if !rule.equals.is_empty() && !self.puts_qualifying(&table, rule) {
+                    continue;
+                }
+                let fixed = label.and_then(|label| rule.equals.get(&label.column)).map(Vec::as_slice);
+                if visibility.require(governed, fixed).is_err() {
+                    return Err(above());
+                }
             }
         }
         Ok(())
