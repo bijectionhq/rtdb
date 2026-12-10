@@ -41,14 +41,26 @@ impl RecordedAnswer {
 
     pub fn can_record(query: &Query) -> bool {
         query.section_after.is_none() && !query.predicate.every_place()
-            && query.predicate.membership().is_none()
             && matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })
+    }
+
+    fn admits_dependency(query: &Query, footprint: &DerivedFootprint<SummaryWitness>) -> bool {
+        Self::can_record(query) && match (query.predicate.membership(), footprint.membership()) {
+            (None, None) => true,
+            (Some(membership), Some(dependency)) => dependency.section.table == membership.table.table_ref()
+                && dependency.place == membership.place
+                && query.predicate.families.len() == 1
+                && query.predicate.families.contains(&dependency.family)
+                && crate::seek::ordered_prefix(&membership.place, &membership.group).as_ref() == Some(&dependency.range),
+            _ => false,
+        }
     }
 
     pub fn capture(cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer) -> Result<Option<Self>> {
         if !Self::can_record(query) { return Ok(None); }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
+        if !Self::admits_dependency(query, &footprint) { return Ok(None); }
         let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
         let witness = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&query.predicate), footprint, cut.system_time);
         Ok(Some(Self { witness, query: query.clone(), digest }))
@@ -84,6 +96,7 @@ impl RecordedAnswer {
         {
             return Ok(Some(bytes));
         }
+        if self.query.predicate.membership().is_some() { return Ok(None); }
         *covered.witness.footprint_mut() = DerivedFootprint::place_selection();
         covered.try_encode()
     }
@@ -100,7 +113,7 @@ impl RecordedAnswer {
         let body = authenticated.strip_prefix(Self::ENCODING).ok_or_else(AnswerReadToken::invalid)?;
         let answer: Self = witness_encoding().with_limit(AnswerReadToken::MAX_BYTES as u64)
             .deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
-        if !Self::can_record(&answer.query) { return Err(AnswerReadToken::invalid()); }
+        if !Self::admits_dependency(&answer.query, answer.witness.footprint()) { return Err(AnswerReadToken::invalid()); }
         Ok(answer)
     }
 }

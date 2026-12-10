@@ -37,11 +37,13 @@ A typed table is an ordinary table keyed by `_id`; its definition is a row of `s
 The single-owner data API issues `Answer.recorded_answer` for a complete row, count or group answer whose bounded recipe can be sealed.
 `Guard.answer` redeems that seal under the same database, retained cut, restore incarnation and effective read scope.
 The writer checks the signed footprint first, then evaluates only observations the matcher marks as possibly changed at the ordered predecessor and assigned time.
-Indexed place-set reads require membership re-evaluation at the predecessor before they can issue a recorded answer.
+Indexed place-set observations also seal the signed membership dependency.
+When either dependency may have changed, the ordered evaluator resolves the recorded group at its registry place under the reader's scope and re-answers over the resulting member places.
 An observation of a staged row, count or group answer seals the overlay with the query.
 Ordering applies that overlay at the assigned time, so both a retracted key and the committed timeline beneath a replacement stay hidden.
 An admitted staged addition can expire between reading and ordering even when the footprint has seen no committed write.
-When the read has no signed footprint or the footprint exceeds the seal bound even after widening, the writer checks the selected places' and families' change and expiry evidence.
+When an ordinary place or family read has no signed footprint or that footprint exceeds the seal bound even after widening, the writer checks the selected places' and families' change and expiry evidence.
+An indexed place-set observation preserves its signed membership dependency through footprint widening.
 It compares projected row values and continuation keys, counts or finished groups, independently of physical row origin and transport seals.
 Expiry is one rule, `rtdb_typed::model::Row::live_at` (live strictly before `_expires`), applied by every read at its cut time and by the judge at the batch's commit time: the judge reads the predecessor's stored rows only through its `AtCommit` view, so an expired row, swept or not, is absent to `Absent` guards, add bases, `Condition::Adds` and the batch's overlay, and an `Unchanged` guard conflicts at the head with a matching row live at its basis that has expired since (`TableChanges::expiring`).
 `BoundedAdd.expires` is absolute (`rtdb.data.v1.BoundedAdd.expires_at_micros`) and admitted only in a table with a lifetime: a row the add creates takes it, and a live row keeps the later of its own and the add's, so an expiry only rises.

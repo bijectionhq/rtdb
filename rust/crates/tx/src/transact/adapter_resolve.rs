@@ -488,7 +488,29 @@ fn answer_changed(
     let conflict = |changed: bool| WitnessCheck::Checked { first: changed.then(|| view.cut.basis.version()), expiry: None };
     let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
     if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
-    let rows = sought_rows(view, defined, &query.predicate)?;
+    let rows = if let Some(membership) = query.predicate.membership() {
+        let Some(registry) = definitions.get(&membership.table) else { return Ok(conflict(true)); };
+        let registry_predicate = Predicate {
+            table: membership.table.clone(), places: BTreeSet::from([membership.place.clone()]),
+            families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+        };
+        let registry_rows = sought_rows(view, registry, &registry_predicate)?;
+        let label = view.meta().visibility(&membership.table.table_ref()).map(|visibility| visibility.column.as_str());
+        let family = query.predicate.families.first().expect("a sealed membership names one family");
+        let Ok(places) = rtdb_typed::read::replay_members(
+            &registry.def, membership, family, registry_rows.iter(), scope.for_table(label.is_some()), label,
+        ) else { return Ok(conflict(true)); };
+        if places.is_empty() {
+            Vec::new()
+        } else {
+            let predicate = Predicate {
+                places, families: BTreeSet::new(), filter: query.predicate.row_filter().cloned(), ..query.predicate.clone()
+            };
+            sought_rows(view, defined, &predicate)?
+        }
+    } else {
+        sought_rows(view, defined, &query.predicate)?
+    };
     Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))
 }
 

@@ -2912,6 +2912,79 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
 }
 
 #[tokio::test]
+async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_typed::{
+        filter::{Filter, IndexedMembership},
+        model::{IndexDef, IndexKind, TableName, Value},
+        query::{Answer, Shape},
+        recorded_answer::RecordedAnswer,
+        submit::{Evidence, Guard, Mutation, Refusal, SubmitSeal},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.fetch_add(1, Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let registry = TableName::new("app", "registry").unwrap();
+    let define = |table| {
+        let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+        def.table = table;
+        def.indexes = vec![IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } }];
+        Mutation::Define(def)
+    };
+    let member = |place: &[u8]| {
+        let Mutation::Put { table, mut row } = note_write(b"note", Some("visible")) else { unreachable!() };
+        row.place = place.to_vec();
+        Mutation::Put { table, row }
+    };
+    let grant = |place: &[u8], group: &str| {
+        let Mutation::Put { mut row, .. } = note_write(place, Some(group)) else { unreachable!() };
+        row.place = b"grants".to_vec();
+        Mutation::Put { table: registry.clone(), row }
+    };
+    let a = b"tenant\0a";
+    let b = b"tenant\0b";
+    let installed = submit_typed!(&writer, epoch, 1, vec![define(notes()), define(registry.clone()),
+        member(a), member(b), grant(a, "cleared"), grant(b, "other")]);
+    assert!(matches!(installed.adapter, Some(Evidence::Applied { .. })));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let mut query = notes_query(Shape::Count);
+    query.predicate.places.clear();
+    query.predicate.families.insert(b"tenant".to_vec());
+    query.predicate.filter = Some(Filter::PlaceSet {
+        membership: IndexedMembership {
+            table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(), group: vec![Value::Utf8("cleared".into())],
+        },
+        residual: None,
+    });
+    let scope = ReaderScope::Unrestricted;
+    let cancel = CancellationToken::new();
+    let (page, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+    assert_eq!(page.answers[0].answer, Answer::Count(1));
+    let observation = RecordedAnswer::capture(page.cut, page.incarnation, &scope, &query, &page.answers[0]).unwrap().unwrap();
+    let sealed = driver.read_tokens().seal_answer(&observation).await.unwrap().unwrap();
+    let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
+    let check = |retry| {
+        let mut request = typed_submit(driver.database_id(), retry, Vec::new());
+        request.guards.push(Guard::Answer { sealed: sealed.clone() });
+        request
+    };
+    submit(typed_submit(driver.database_id(), 2, vec![grant(a, "other"), grant(b, "cleared")])).await.unwrap();
+    let (equal, _) = submit(check(3)).await.unwrap();
+    assert!(matches!(equal.adapter, Some(Evidence::Validated { .. })));
+    submit(typed_submit(driver.database_id(), 4, vec![grant(b, "other")])).await.unwrap();
+    let (changed, _) = submit(check(5)).await.unwrap();
+    assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+}
+
+#[tokio::test]
 async fn a_family_resolution_folds_only_the_expired_child_event() {
     use rtdb_typed::{model::{IndexDef, IndexKind, OnExpire}, query::{Answer, Shape}, submit::{EraseUnits, Evidence, Instant, Mutation}};
     use rtdb_value::labels::ReaderScope;

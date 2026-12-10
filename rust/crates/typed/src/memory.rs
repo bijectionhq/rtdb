@@ -1022,15 +1022,33 @@ impl Predecessor for PredecessorView<'_> {
         let Some(table) = table else { return Ok(conflict()); };
         let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
         let access = self.scope.for_table(label.is_some());
+        let membership_erased = !self.erased.is_empty() && query.predicate.membership().is_some_and(|membership| {
+            before.tables.get(&membership.table).is_some_and(|registry| registry.rows.values().flatten().any(|event| {
+                event.erased(self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.place)
+            }))
+        });
         let possible = answer.staged_expired_at(time, access, label)
             || self.db.match_witness(witness, Use::Unchanged, self.scope, time).map_err(invalid)?.is_some()
+            || membership_erased
             || (table.def.def.expires || !self.erased.is_empty()) && before.tables.get(name).is_some_and(|table| table.rows.values().flatten().any(|event| {
                 event.row.as_ref().is_some_and(|row| query.predicate.matches(row) && row.live_at(at.system_time.0)
                     && (event.erased(self.erased) || !row.live_at(time.0)))
             }));
         if !possible { return Ok(None); }
         if query.check(&table.def.def).is_err() { return Ok(conflict()); }
-        let rows = table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(self.erased))).map(|(row, _)| row);
+        let members = if let Some(membership) = query.predicate.membership() {
+            let Some(registry) = self.db.state.tables.get(&membership.table) else { return Ok(conflict()); };
+            let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
+            let family = query.predicate.families.first().expect("a sealed membership names one family");
+            let rows = self.rows.iter().filter(|((name, _), _)| name == &membership.table).flat_map(|(_, rows)| rows);
+            let Ok(members) = read::replay_members(&registry.def.def, membership, family, rows, self.scope.for_table(label.is_some()), label)
+                else { return Ok(conflict()); };
+            Some(members)
+        } else {
+            None
+        };
+        let rows = table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(self.erased)))
+            .map(|(row, _)| row).filter(|row| members.as_ref().is_none_or(|members| members.contains(&row.place)));
         Ok(if answer.agrees(&table.def.def, rows, time, access, label).map_err(invalid)? { None } else { conflict() })
     }
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
@@ -1220,7 +1238,7 @@ mod tests {
     }
 
     #[test]
-    fn answer_guards_require_a_replayable_place_selection() {
+    fn answer_guards_require_a_signed_membership_dependency() {
         use crate::filter::{Filter, IndexedMembership};
 
         let mut query = Query { shape: Shape::Count, ..text() };
@@ -1233,7 +1251,10 @@ mod tests {
             },
             residual: None,
         });
-        assert!(!RecordedAnswer::can_record(&query));
+        let Mutation::Define(def) = definition() else { unreachable!() };
+        let answer = read::TypedAnswer { def, visibility_column: None, answer: Answer::Count(0), section_footprint: None };
+        let db = MemoryDatabase::create([1; 16], [9; 32]);
+        assert!(RecordedAnswer::capture(db.cut(), 0, &ReaderScope::Unrestricted, &query, &answer).unwrap().is_none());
     }
 
     #[test]
@@ -2032,9 +2053,18 @@ mod tests {
         assert_eq!(initial.result.answers[0].answer, Answer::Count(69));
         let sealed = initial.witnesses[0].as_ref().unwrap();
         let watch = db.register_witness(sealed, &scope).unwrap();
+        let check_answer = |db: &mut MemoryDatabase, read: &MemoryRead, retry_key: u8, time: i64| {
+            let submit = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![retry_key; 16],
+                guards: vec![Guard::Answer { sealed: read.recorded_answers[0].as_ref().unwrap().clone() }],
+                alternative: None, within: None, ops: Vec::new(),
+            };
+            db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(time))
+        };
 
         apply(&mut db, 3, vec![grant(69, "other"), data_row(70)]);
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(3)).unwrap(), None);
+        assert!(matches!(check_answer(&mut db, &initial, 93, 4), Ok(Evidence::Validated { .. })));
 
         apply(&mut db, 4, vec![grant(69, "cleared")]);
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
@@ -2046,10 +2076,12 @@ mod tests {
             guards: vec![Guard::Witnessed { sealed: sealed.clone() }], alternative: None, within: None, ops: Vec::new(),
         };
         assert_eq!(db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5)), Err(Refusal::AssertFailed { guard: 0 }));
+        assert_eq!(check_answer(&mut db, &initial, 95, 5), Err(Refusal::AssertFailed { guard: 0 }));
 
         apply(&mut db, 6, vec![grant(95, "cleared")]);
         assert_eq!(db.witness_changes(&current_watch, &scope, Timestamp(6)).unwrap(), Some(db.cut().basis.version()));
         assert_eq!(read(&db).result.answers[0].answer, Answer::Count(70));
+        assert!(matches!(check_answer(&mut db, &current, 97, 7), Ok(Evidence::Validated { .. })));
     }
 
     #[test]

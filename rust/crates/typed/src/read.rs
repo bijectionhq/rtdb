@@ -211,19 +211,10 @@ async fn indexed_members<S: SectionSource>(
     budget: &mut S::Budget,
 ) -> Result<(BTreeSet<Vec<u8>>, MembershipRange)> {
     let def = &defined.def;
-    let Some(IndexKind::Ordered { columns }) = def.index(&membership.index).map(|index| &index.kind) else {
-        return Err(invalid_predicate("The place set names no ordered membership index"));
-    };
-    if def.valid_time || def.expires || membership.group.len() != columns.len()
-        || !membership.group.iter().zip(columns).all(|(value, name)| def.column(name).is_some_and(|column| {
-            if value.is_null() { column.nullable } else { column.ty.admits(value) }
-        }))
-    {
-        return Err(invalid_predicate("A place set needs a complete group of a non-temporal membership index"));
-    }
+    membership_columns(def, membership)?;
     let table = def.table.table_ref();
     let section = section_key(def, &membership.index, captured.generation(&table))
-        .ok_or_else(|| invalid_predicate("The place set names no membership section"))?;
+        .ok_or_else(|| invalid_predicate("No membership section"))?;
     let range = index::ordered_prefix(&membership.place, &membership.group)
         .ok_or_else(|| invalid_predicate("A membership group value is not orderable"))?;
     let dependency = MembershipRange { section, range, place: membership.place.clone(), family: family.to_vec() };
@@ -252,6 +243,36 @@ async fn indexed_members<S: SectionSource>(
         }
     }
     Ok((places, dependency))
+}
+
+fn membership_columns<'a>(def: &'a TableDef, membership: &IndexedMembership) -> Result<&'a [String]> {
+    let Some(IndexKind::Ordered { columns }) = def.index(&membership.index).map(|index| &index.kind) else {
+        return Err(invalid_predicate("The place set names no ordered membership index"));
+    };
+    if def.valid_time || def.expires || membership.group.len() != columns.len()
+        || !membership.group.iter().zip(columns).all(|(value, name)| def.column(name).is_some_and(|column| {
+            if value.is_null() { column.nullable } else { column.ty.admits(value) }
+        }))
+    {
+        return Err(invalid_predicate("A place set needs a complete group of a non-temporal membership index"));
+    }
+    Ok(columns)
+}
+
+/// Rechecks a membership group over visible rows at its recorded registry place.
+pub fn replay_members<'a>(
+    def: &TableDef, membership: &IndexedMembership, family: &[u8], rows: impl Iterator<Item = &'a Row>,
+    access: RowAccess<'_>, visibility: Option<&str>,
+) -> Result<BTreeSet<Vec<u8>>> {
+    let columns = membership_columns(def, membership)?;
+    let range = index::ordered_prefix(&membership.place, &membership.group)
+        .ok_or_else(|| invalid_predicate("A membership group value is not orderable"))?;
+    Ok(rows.filter(|row| row.place == membership.place && family_of(&row.id) == family
+        && access.admits(visibility.and_then(|column| row.visibility_label(column))))
+        .filter_map(|row| {
+            let values = columns.iter().map(|name| row.columns.get(name).cloned().unwrap_or(TypedValue::Null)).collect::<Vec<_>>();
+            (index::ordered_prefix(&row.place, &values).as_ref() == Some(&range)).then(|| row.id.clone())
+        }).collect())
 }
 
 /// Answers typed queries at the section source's pinned cut.

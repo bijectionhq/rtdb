@@ -127,6 +127,8 @@ rule CommitTransaction {
 -- The signed dependency determines which observations can have changed, including expiry before the assigned time.
 -- Without a signed section, use the admitted change and expiry evidence for the selected places and families.
 -- Capturing and opening an answer observation require a selection the ordered evaluator can replay, including its membership where present.
+-- An indexed place-set observation authenticates the membership dependency alongside the answer dependency.
+-- When either may have changed, ordering resolves the membership group at the registry place under the recorded read scope and replays the answer over the resulting members.
 -- Re-evaluation uses the predecessor and the assigned time, and conflicts only when the logical answer differs.
 -- A staged row, count or group answer replays its sealed query overlay at the assigned time.
 -- An edited key suppresses its committed timeline, and a staged addition contributes only while live and admitted to the recorded reader scope.
