@@ -81,5 +81,5 @@ pub const TRANSPORT: Code = Code::new(
 
 pub const MISSING_EGRESS: Code = Code::new(
     "rtdb.grpc/missing-egress",
-    Kind::Unavailable(UnavailableKind::Unavailable),
+    Kind::Forbidden(ForbiddenKind::PermissionDenied),
 );

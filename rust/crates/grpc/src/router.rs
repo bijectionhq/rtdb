@@ -149,12 +149,13 @@ mod tests {
                 .body(Body::empty())
                 .unwrap();
             let response = router.call(request).await.unwrap();
-            assert_eq!(response.headers()["grpc-status"], "14", "{method}");
+            assert_eq!(response.headers()["grpc-status"], "7", "{method}");
             let status = tonic::Status::from_header_map(response.headers()).unwrap();
             let anomaly = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
-            assert_eq!(anomaly.kind, rtdb_value::error::Kind::Unavailable(
-                rtdb_value::error::UnavailableKind::Unavailable,
+            assert_eq!(anomaly.kind, rtdb_value::error::Kind::Forbidden(
+                rtdb_value::error::ForbiddenKind::PermissionDenied,
             ), "{method}");
+            assert_eq!(anomaly.effect(), rtdb_value::error::OutcomeEffect::NotApplied, "{method}");
             assert_eq!(anomaly.message.as_deref(), Some("The request has no answer-egress fence"));
         }
     }

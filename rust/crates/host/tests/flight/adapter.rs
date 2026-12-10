@@ -1640,7 +1640,7 @@ async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
             .unwrap();
         let response = service.call(request).await.unwrap();
         let status = tonic::Status::from_header_map(response.headers()).unwrap();
-        assert_eq!(status.code(), tonic::Code::Unavailable, "{method}");
+        assert_eq!(status.code(), tonic::Code::PermissionDenied, "{method}");
         let failure = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
         assert_eq!(failure.effect(), rtdb_value::error::OutcomeEffect::NotApplied, "{method}");
         assert_eq!(failure.message.as_deref(), Some("The request has no answer-egress fence"));
