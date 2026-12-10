@@ -195,12 +195,10 @@ impl MaskingMarks {
         MaskingMarkRegisters::new(self.registers.objects()).advance_masking_mark(&self.domain, Db(db), to).await
     }
 
-    /// Whether some database of `ledgers` has a masking mark past the entry `ledgers` records of it: `own`'s mark read
-    /// afresh, each other's as leased.
-    pub async fn marked_past(&self, own: Uuid, ledgers: &LedgerMark) -> Result<bool> {
+    /// Whether a live masking mark is past the entry captured for its database.
+    async fn marked_past(&self, ledgers: &LedgerMark) -> Result<bool> {
         for (db, newest) in &ledgers.0 {
-            let db = Uuid::from_bytes(*db);
-            let mark = if db == own { self.read(db).await? } else { self.leased(db).await? };
+            let mark = self.read(Uuid::from_bytes(*db)).await?;
             if mark.erase > *newest { return Ok(true); }
         }
         Ok(false)
@@ -594,8 +592,8 @@ impl EraseLedger {
         Ok(position)
     }
 
-    /// Fresh evidence that no ledger of the chain `mark` was read under has gained an entry since: the database's own
-    /// masking mark read afresh and each other's as leased, or, without marks, every ledger listed again.
+    /// Fresh evidence that no ledger of the captured chain has advanced, independent of any ancestor mark lease.
+    /// Without masking marks, every ledger is listed again.
     pub fn exact_masking(&self, mark: LedgerMark) -> Arc<dyn crate::exact_mirror::ExactMasking> {
         Arc::new(ExactMaskWitness { ledger: self.clone(), mark })
     }
@@ -611,7 +609,7 @@ impl crate::exact_mirror::ExactMasking for ExactMaskWitness {
     async fn ledgers_unchanged(&self) -> Result<bool> {
         let ledger = &self.ledger;
         if let Some(marks) = &ledger.marks {
-            return Ok(!marks.marked_past(ledger.database, &self.mark).await?);
+            return Ok(!marks.marked_past(&self.mark).await?);
         }
         let chain = self.mark.0.iter().map(|(db, _)| Uuid::from_bytes(*db)).collect::<Vec<_>>();
         Ok(!overtaken(ledger.store.as_ref(), &ledger.domain, &chain, &self.mark).await?)
@@ -1024,6 +1022,27 @@ mod tests {
         let remasked = reader.remasked(&captured, &erasures, 1024 * SUBJECT_BYTES).await.unwrap().unwrap();
         assert!(remasked.erases(&docs, first, Timestamp(10), 0));
         assert!(remasked.erases(&docs, second, Timestamp(15), 0));
+    }
+
+    #[tokio::test]
+    async fn exact_mirror_masking_observes_an_ancestor_commit_during_a_mark_lease() {
+        let store = rtdb_unit_store::memory::writer();
+        let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+        let (root, fork) = (Uuid::from_u128(20), Uuid::from_u128(21));
+        let ledger = EraseLedger::new(Arc::clone(&store), (*store).clone(), "test".into(), fork, Some(marks.clone()));
+        let captured = LedgerMark(vec![(root.into_bytes(), None), (fork.into_bytes(), None)]);
+        let masking = ledger.exact_masking(captured);
+        assert_eq!(marks.leased(root).await.unwrap().erase, None);
+        assert!(masking.ledgers_unchanged().await.unwrap());
+
+        write(store.as_ref(), "test", root, 3, Timestamp(10), Timestamp(20), &[], &[], &[[1; 32]], &[], &[root, fork], None, EraseInflight::default())
+            .await.unwrap();
+        assert!(masking.ledgers_unchanged().await.unwrap());
+        marks.advance(root, MaskingMark { erase: Some(3) }).await.unwrap();
+
+        assert_eq!(marks.leased(root).await.unwrap().erase, None);
+        assert!(!masking.ledgers_unchanged().await.unwrap());
     }
 
     /// The fork family's closure: a unit the root's erase by unit closed is closed for a fork taken before the erase, a

@@ -189,6 +189,7 @@ A node without an accepting follower refuses a certified read, while counting th
 A client-pinned read without a writer epoch uses the caller's min cut or exact position (`ReadConsistency::Bounded`).
 Explicit bounds with a writer epoch and catalog-only calls keep the writer's existing scoped paths.
 Both `AtLeast` and `Exact` refuse below the live floor, and the admitted capture uses current durable masks.
+An exact mirror rechecks each live masking mark, including the marks of its ancestors, before reusing its captured ledger prefix.
 An unresolved family erase refuses the read until the member's resolution is available.
 SQL sessions (pgwire, Flight SQL) read only a database attached to this node's catalog, which this node writes; on any other node they are refused `lost_placement`, to be routed to the writer, so they never read a replica.
 `SealedChanges` and `SealedRead` read exact cuts of a terminally sealed database, which no later commit changes.

@@ -9986,6 +9986,18 @@ class ShellTests(unittest.TestCase):
             f"if {journal} || {ledger} {{", (f"if {journal} {{", f"if {ledger} {{"),
         )
 
+    def test_exact_mirror_rejects_stale_ledger_evidence(self):
+        self.check_rejected_replacements(
+            "view-cache", "mirror admission rejects an advanced captured ledger",
+            "return Ok(!marks.marked_past(&self.mark).await?);", ("return Ok(true);",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "the mirror checks every captured ledger against its live masking mark",
+            "let mark = self.read(Uuid::from_bytes(*db)).await?;",
+            ("let mark = self.leased(Uuid::from_bytes(*db)).await?;",
+             "let mark = MaskingMark { erase: *newest };"),
+        )
+
     def test_residence_rejects_sealing_outside_the_discovered_lineage(self):
         confinement = "units: self.units.clone().confined_to(rtdb_keys::names::LineageId(founder.into_bytes())),"
         self.check_rejected_replacements(

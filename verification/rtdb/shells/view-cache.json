@@ -45,6 +45,15 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "mirror admission rejects an advanced captured ledger": "return Ok\\(!marks\\.marked_past\\(&self\\.mark\\)\\.await\\?\\);",
+        "the mirror checks every captured ledger against its live masking mark": "async fn marked_past\\(&self, ledgers: &LedgerMark\\) -> Result<bool> \\{\\s*for \\(db, newest\\) in &ledgers\\.0 \\{\\s*let mark = self\\.read\\(Uuid::from_bytes\\(\\*db\\)\\)\\.await\\?;\\s*if mark\\.erase > \\*newest \\{ return Ok\\(true\\); \\}\\s*\\}\\s*Ok\\(false\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/database/src/writes.rs"
       ],
       "require": {
