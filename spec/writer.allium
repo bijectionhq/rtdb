@@ -64,6 +64,7 @@ rule ReleaseAbandonedPublication {
 -- An ingress call cannot choose the database's staging-stock ceiling.
 -- It checks the admitted database and seated writer epoch before opening the directory or consulting a terminal receipt.
 -- A scoped grant must still be live when a queued operation reaches the writer.
+-- Stage and Abandon recheck the same admission at root installation after their page I/O.
 -- Reading a manifest authenticates each part body before the writer can form the joint decision.
 -- Replacing one part changes only its own body and the path to its directory slot.
 -- A refused or interrupted directory write leaves the acknowledged directory and its charge standing.

@@ -272,7 +272,7 @@ impl WriterCore {
         let (staged, edit) = directory.stage(meta.staging_root(), id, key, expected, part, staging_limit, meta.witnessed_lo()).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
-            self.commit_staging_root(edit, staging_limit).await?;
+            self.commit_staging_root(admission, id, edit, staging_limit).await?;
         }
         Ok(staged)
     }
@@ -292,7 +292,7 @@ impl WriterCore {
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, witnessed.lower(), expires_at).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
-            self.commit_staging_root(edit, 0).await?;
+            self.commit_staging_root(admission, id, edit, 0).await?;
         }
         Ok(released)
     }
@@ -355,11 +355,11 @@ impl WriterCore {
 
     /// Commits the directory built by one Stage or Abandon over the current staging stock.
     /// The caller stores the immutable directory before requesting this installation.
-    pub async fn commit_staging_root(
-        &mut self, edit: rtdb_fold_persisted::history::StagingRootEdit, staging_limit: u64,
+    async fn commit_staging_root(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+        edit: rtdb_fold_persisted::history::StagingRootEdit, staging_limit: u64,
     ) -> Result<()> {
-        self.refresh_for_write().await?;
-        self.require_admitted(RequestKind::Write)?;
+        self.begin_publication(admission, id).await?;
         let epoch = self.authority()?;
         let current = self.state().transactions.head().meta.staging_root();
         if current == &edit.next { return Ok(()); }
@@ -3914,6 +3914,11 @@ mod waiting_tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
+        let binding = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: binding, grant: None };
+        let id = rtdb_tx::publication::PublicationId {
+            database: binding.db_log, principal: [1; 32], key: vec![2; 16],
+        };
         let before = writer.head().cut();
         let next = StagingRoot::new(
             Some(RootRef {
@@ -3925,15 +3930,40 @@ mod waiting_tests {
             None,
         ).unwrap();
         let stage = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: next.clone() };
-        let refused = writer.commit_staging_root(stage.clone(), 2047).await.unwrap_err();
+        let refused = writer.commit_staging_root(admission, &id, stage.clone(), 2047).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::STAGING_EXHAUSTED);
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
-        writer.commit_staging_root(stage.clone(), 2048).await.unwrap();
+        writer.commit_staging_root(admission, &id, stage.clone(), 2048).await.unwrap();
         assert_eq!(writer.head().meta.staging_root(), &next);
-        writer.commit_staging_root(stage, 0).await.unwrap();
-        writer.commit_staging_root(StagingRootEdit { predecessor: next, next: StagingRoot::EMPTY }, 0).await.unwrap();
+        writer.commit_staging_root(admission, &id, stage, 0).await.unwrap();
+        writer.commit_staging_root(admission, &id, StagingRootEdit { predecessor: next, next: StagingRoot::EMPTY }, 0).await.unwrap();
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         assert_eq!(writer.head().cut(), before);
+    }
+
+    #[tokio::test]
+    async fn a_grant_that_expires_before_staging_root_install_leaves_the_root_and_cut_held() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
+        use rtdb_typed::submit::SubmitGrant;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let binding = writer.writes().adapter_writer().await.unwrap();
+        let id = rtdb_tx::publication::PublicationId {
+            database: binding.db_log, principal: [1; 32], key: vec![2; 16],
+        };
+        let expiry = Timestamp(writer.options.wall.now().as_micros().saturating_add(100));
+        let admission = PublicationAdmission { writer: binding, grant: Some(SubmitGrant { expiry, erases: false }) };
+        writer.begin_publication(admission, &id).await.unwrap();
+        let cut = writer.head().cut();
+        cell.time.store(expiry.0, std::sync::atomic::Ordering::SeqCst);
+        let edit = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: StagingRoot::EMPTY };
+        let error = writer.commit_staging_root(admission, &id, edit, 0).await.unwrap_err();
+        assert_eq!(error.code, crate::errors::WORKLOAD_GRANT);
+        assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
+        assert_eq!(writer.head().cut(), cut);
     }
 
     #[tokio::test]

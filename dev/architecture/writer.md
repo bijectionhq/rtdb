@@ -138,6 +138,7 @@ An assertion refusal leaves the publication open.
 SHARD can hand a manifest-bound `Directory::prepare_publish` result to `Plane::write` and carry the participant decision and its receipt at the Xact grant.
 The deployment configures the database's durable staging stock at `DatabaseOpener::with_staging_stock`, with a default of 64 MiB per database.
 The hosted Stage command gets this limit from the ordered writer and checks the growth before allocating part pages.
+Stage and Abandon confirm the same database, writer epoch and grant again before installing their root edits after page I/O.
 The publication path still needs staged-key erasure, authenticated replay for effects wider than one transaction frame, and incremental guard validation.
 
 The shard runtime above this single-log writer is its own subsystem: see [shard.md](shard.md).
