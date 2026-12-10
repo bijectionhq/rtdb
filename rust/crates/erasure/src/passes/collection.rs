@@ -205,18 +205,23 @@ impl ByReachability {
         }
     }
 
-    pub async fn collect_parked(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<()> {
+    pub async fn collect_parked(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<Collected> {
         let log = pool.database(db);
         let reclamation = Reclamation::over(storage, KeeperTime::new(&log)).with_retirement_opt(self.retirement.as_ref());
-        reclamation.collect_db(&log).await?;
-        let Some(lost) = reclamation.lost_predecessor(db).await? else { return Ok(()) };
-        let Some(ended) = pool.lost_end(lost).await? else { return Ok(()) };
+        let mut collected = reclamation.collect_db(&log).await?;
+        let Some(lost) = reclamation.lost_predecessor(db).await? else { return Ok(collected) };
+        let Some(ended) = pool.lost_end(lost).await? else { return Ok(collected) };
         match reclamation.release_lost(ended).await {
-            Ok(_) | Err(LossReleaseRefusal::Await(
+            Ok(predecessor) => {
+                collected.deleted += predecessor.deleted;
+                collected.pending += predecessor.pending;
+            }
+            Err(LossReleaseRefusal::Await(
                 rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage,
-            )) => Ok(()),
-            Err(error) => Err(error.into_anomaly(lost)),
+            )) => collected.pending += 1,
+            Err(error) => return Err(error.into_anomaly(lost)),
         }
+        Ok(collected)
     }
 
     pub async fn close_fork_edge(&self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid) -> Result<()> {
@@ -604,7 +609,7 @@ impl Reclamation<'_> {
                 Ok(collected) => Ok(collected),
                 Err(LossReleaseRefusal::Await(
                     rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage,
-                )) => Ok(Collected::default()),
+                )) => Ok(Collected { deleted: 0, pending: 1 }),
                 Err(error) => Err(error.into_anomaly(log.database())),
             };
         }

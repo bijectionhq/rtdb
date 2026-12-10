@@ -5948,9 +5948,12 @@ class ShellTests(unittest.TestCase):
              "return match self.release_lost(lost).await {",
              "return match Ok(Collected::default()) {"),
             ("a fresh lost head waits on the release marker",
-             ")) => Ok(Collected::default()),\n                Err(error) => Err(error.into_anomaly(log.database())),",
+             ")) => Ok(Collected { deleted: 0, pending: 1 }),\n                Err(error) => Err(error.into_anomaly(log.database())),",
              ")) => self.collect_after_head(log.database(), false, Some(head)).await,\n"
              "                Err(error) => Err(error.into_anomaly(log.database())),"),
+            ("the collector locates the declared predecessor and obtains its checked log witness",
+             "let Some(ended) = pool.lost_end(lost).await? else { return Ok(collected) };",
+             "let Some(ended) = pool.lost_end(db).await? else { return Ok(collected) };"),
             ("the retirement snapshot settles ordinary records before final retirement",
              "self.settle_records(&mut family, db, records, keep_upload_tags).await?",
              "self.settle_records(&mut family, db, collection.retirements(db).await?, keep_upload_tags).await?"),

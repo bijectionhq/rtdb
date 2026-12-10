@@ -808,6 +808,7 @@ impl rtdb_cell::due_runner::SourceDuePort for RecordingSourceDue {
 struct RecordingPoolWork {
     ops: Mutex<Vec<String>>,
     fence_still_named: Mutex<bool>,
+    collection_pending: Mutex<usize>,
 }
 
 #[async_trait]
@@ -817,9 +818,9 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("erase:{db}"));
         Ok(())
     }
-    async fn collect(&self, db: Db) -> Result<()> {
+    async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
         self.ops.lock().push(format!("collect:{db}"));
-        Ok(())
+        Ok(rtdb_erasure::Collected { deleted: 0, pending: *self.collection_pending.lock() })
     }
     async fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<Option<rtdb_store::register::Millis>> {
         self.ops.lock().push(format!("dispose:{}", ended.db()));
@@ -845,6 +846,22 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("app:{db}:{}", app.at_micros));
         Ok(rtdb_cell::due_runner::FireOutcome::Done)
     }
+}
+
+#[tokio::test]
+async fn collection_due_retries_held_retirements_without_waking_the_database() {
+    use rtdb_cell::due::DuePurpose;
+    use rtdb_cell::due_runner::FireOutcome;
+
+    let (_records, heads, _acts, _sources, work, _executor, runner) = due_harness();
+    let db = Db(Uuid::from_u128(705));
+    let purpose = DuePurpose::Collect { due_at_micros: None };
+
+    *work.collection_pending.lock() = 1;
+    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::NotYet);
+    *work.collection_pending.lock() = 0;
+    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::Done);
+    assert!(heads.wakes.lock().is_empty());
 }
 
 fn test_pool_log() -> rtdb_log::PoolLog {

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{Head, Versioned};
-use rtdb_erasure::{ByReachability, DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
+use rtdb_erasure::{ByReachability, Collected, DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 use rtdb_fold_persisted::catalog::{Successors, roots::FollowedSuccessors};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, restorable_floor::RestorableFloor};
 use rtdb_maintenance::jobs::SuccessorSource;
@@ -122,7 +122,7 @@ impl DomainCollection {
         self.reach.dispose(&self.erasure(opener), pool, ended).await
     }
 
-    pub async fn collect_parked(&self, opener: &DatabaseOpener, pool: &PoolLog, db: Uuid) -> Result<()> {
+    pub async fn collect_parked(&self, opener: &DatabaseOpener, pool: &PoolLog, db: Uuid) -> Result<Collected> {
         self.reach.collect_parked(&self.erasure(opener), pool, db).await
     }
 

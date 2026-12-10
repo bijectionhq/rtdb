@@ -85,8 +85,8 @@ pub trait PoolDueWork: Send + Sync {
     async fn erase(&self, db: Db) -> Result<()>;
     /// Drives the ordered resolution of one marked erase in its live family.
     async fn resolve_family(&self, issuer: Db, position: u64) -> Result<()>;
-    /// Pool-level file collection pass (`collect_parked`), waking no database.
-    async fn collect(&self, db: Db) -> Result<()>;
+    /// Pool-level file collection pass (`collect_parked`), waking no database and reporting outstanding retirements.
+    async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected>;
     /// Pool-level disposal of a checked dropped `End` head. Returns `Some(next_at_ms)` if work remains.
     async fn dispose(&self, ended: LogEnded) -> Result<Option<Millis>>;
     /// Erasure verification reclaim pass on the writer currently held by this node.
@@ -288,7 +288,7 @@ impl PoolDueWork for NodePoolDueWork {
         failure.map_or(Ok(()), Err)
     }
 
-    async fn collect(&self, db: Db) -> Result<()> {
+    async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
         self.databases.collection().collect_parked(self.databases.opener(), &self.log, db.0).await
     }
 
@@ -579,8 +579,8 @@ impl DueExecutor for NodeDueExecutor {
                 Ok(FireOutcome::Done)
             }
             DuePurpose::Collect { .. } => {
-                self.work.collect(db).await?;
-                Ok(FireOutcome::Done)
+                let collected = self.work.collect(db).await?;
+                Ok(if collected.pending == 0 { FireOutcome::Done } else { FireOutcome::NotYet })
             }
             DuePurpose::PinExpiry { at_micros } => match self.classify_head(db).await? {
                 HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => {
