@@ -1602,7 +1602,6 @@
    "rtdb.vector/type",
    "rtdb.vector/unknown-option",
    "rtdb.vector/zero-norm",
-   "rtdb.version/already-selected",
    "rtdb.writer/cut-not-applied",
    "rtdb.writer/expiry-sweep",
    "rtdb.writer/fork-cap-uncut",
@@ -11447,6 +11446,12 @@
     "error.code rtdb.edge/front-io"
    ],
    "reason": "0a654f16d5 retired rtdb.edge/front-io when the front moved onto Network"
+  },
+  {
+   "names": [
+    "error.code rtdb.version/already-selected"
+   ],
+   "reason": "Remove the uncalled process version installer and its unreachable error."
   }
  ]
 }
