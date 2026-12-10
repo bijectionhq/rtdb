@@ -264,7 +264,7 @@ pub fn lower_data_submit(
     Ok(decode_transaction(request, frame.within)?.bind(writer.db_log))
 }
 
-/// Stage receives a transaction body under a publication target that admission has already decoded.
+/// Decode a part under a publication target that admission has already decoded.
 pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Part, DataSubmitError> {
     use crate::protocol::verbs::data::{SubmitError, publication_part_envelope};
 
@@ -285,7 +285,7 @@ pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes:
             Part::new(transaction.guards, transaction.ops, transaction.alternative)
         }
     };
-    part.map_err(|_| invalid_request_status("Stage accepts transaction parts").into())
+    part.map_err(|_| invalid_request_status("Publication parts must be transactional").into())
 }
 
 pub(crate) struct DecodedSubmit {

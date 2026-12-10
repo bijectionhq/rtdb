@@ -66,8 +66,8 @@ fn writer_refusal(verb: Verb, error: Anomaly) -> Status {
     status_from_anomaly(error, effect)
 }
 
-fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize) -> Result<Part, Status> {
-    let part = lower_publication_part(&proto::SubmitRequest {
+fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize) -> Result<Part, Status> {
+    lower_publication_part(&proto::SubmitRequest {
         database: target.name.clone(),
         database_id: to_wire(target.database),
         writer_epoch: target.writer_epoch,
@@ -78,10 +78,14 @@ fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_byt
         rows: part.rows,
         ..Default::default()
     }, wire_bytes).map_err(|error| match error {
-        DataSubmitError::EnvelopeExceeded => refusal(Verb::Stage, Reason::AppendEnvelopeExceeded(proto::Empty {}), false),
+        DataSubmitError::EnvelopeExceeded => refusal(verb, Reason::AppendEnvelopeExceeded(proto::Empty {}), false),
         DataSubmitError::Malformed(status) => status,
-        DataSubmitError::RequiresOrderedControl => unsupported_status("ordered-control", "Stage accepts transaction parts"),
-    })?;
+        DataSubmitError::RequiresOrderedControl => unsupported_status("ordered-control", "Publication parts must be transactional"),
+    })
+}
+
+fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize) -> Result<Part, Status> {
+    let part = lower_part(Verb::Stage, target, part, wire_bytes)?;
     if part.carries_erasure() {
         return Err(unsupported_status("publication-erase", "A staged part cannot carry erasure"));
     }
@@ -143,9 +147,17 @@ impl WriteCall {
         let (writer, id) = self.publication_binding(Verb::Publish, &target).await?;
         let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
         let visibility = self.principal.decision_visibility(self.database.name(), asserted);
+        let wire_bytes = request.encoded_len();
+        let terminal = request.terminal.map(|part| {
+            let part = lower_part(Verb::Publish, &target, part, wire_bytes)?
+                .with_reader_scope_token(visibility.reader_scope_token());
+            self.admit_every_place(part.guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
+                .map_err(|reason| refusal(Verb::Publish, reason, false))?;
+            Ok::<_, Status>(part)
+        }).transpose()?;
         let (receipt, exact) = self.attachment().adapter_publish(
             AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
-            id, manifest, within, visibility, seal, &self.cancellation,
+            id, manifest, terminal.as_ref(), within, visibility, seal, &self.cancellation,
         )
             .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
         let result = self.submit_receipt(writer.database, &receipt, exact, kind).await

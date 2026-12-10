@@ -1945,7 +1945,33 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let request = client.request(stage(3, b"c", unprotected(b"c")));
         let held = client.client.stage(request).await.unwrap().into_inner();
-        let abandon = proto::AbandonRequest { target: Some(target(3)), manifest: held.manifest };
+        let publish = proto::PublishRequest {
+            target: Some(target(3)),
+            manifest: held.manifest,
+            terminal: Some(proto::PublicationPart { mutations: erase(3, &[b"private"]).mutations, ..Default::default() }),
+            ..Default::default()
+        };
+        let request = client.request(publish.clone());
+        let reply = client.client.publish(request).await.unwrap().into_inner();
+        let Some(submit_reply::Outcome::Applied(applied)) = &reply.outcome else { panic!("expected an applied erase: {reply:?}") };
+        assert_eq!(applied.erasures.len(), 1);
+        let erased_at = applied.cut.as_ref().unwrap().position;
+        assert!(erased_at > cuts[0]);
+        assert_eq!(count(&mut client, Some(cuts[0])).await, 2);
+        assert_eq!(count(&mut client, Some(erased_at)).await, 3);
+
+        let retry = client.request(publish.clone());
+        let retry = client.client.publish(retry).await.unwrap().into_inner();
+        let Some(submit_reply::Outcome::Applied(replayed)) = retry.outcome else { panic!("expected the original receipt") };
+        assert_eq!(replayed.cut, applied.cut);
+        assert_eq!(replayed.erasures, applied.erasures);
+        let changed = client.request(proto::PublishRequest { terminal: None, ..publish });
+        let failed = client.client.publish(changed).await.unwrap_err();
+        assert!(matches!(decode_status_refusal(&failed).unwrap().reason, Some(Reason::KeyConflict(_))));
+
+        let request = client.request(stage(4, b"d", unprotected(b"d")));
+        let held = client.client.stage(request).await.unwrap().into_inner();
+        let abandon = proto::AbandonRequest { target: Some(target(4)), manifest: held.manifest };
         let request = client.request(abandon.clone());
         let released = client.client.abandon(request).await.unwrap().into_inner();
         let request = client.request(abandon);

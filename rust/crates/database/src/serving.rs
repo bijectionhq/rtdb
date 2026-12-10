@@ -928,13 +928,13 @@ impl PlacedDatabase {
     pub async fn adapter_publish(
         &self, writer: rtdb_typed::submit::AdapterWriter, grant: Option<rtdb_typed::submit::SubmitGrant>,
         id: rtdb_tx::publication::PublicationId,
-        manifest: rtdb_value::hash::Digest, within: Option<rtdb_typed::submit::HistoryWindow>,
+        manifest: rtdb_value::hash::Digest, terminal: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: rtdb_value::labels::DecisionVisibility, seal: rtdb_typed::submit::SubmitSeal,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, within, visibility, seal))
+            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal))
                 .await.ok_or_else(interrupted)?
         }).await
     }

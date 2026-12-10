@@ -122,6 +122,9 @@ It leaves the row cut at the preceding transaction.
 The catalog checkpoint retains the directory reference and the balance across log trim.
 A fork starts without the parent's pending publications, and restore drops the pending directory of the restored database.
 A terminal decision requires the exact manifest and orders the parts by their placement cell span and name.
+`PublishRequest.terminal` supplies one optional final part through the ordinary transaction-part envelope.
+Its guards and selected mutations, including an erase, join the same decision as the staged parts.
+The receipt binds the final part so retrying the same publication key with a different part conflicts.
 `rtdb_tx::publication::PartKey.cell` holds a `PartCell` covering the rows of either arm and of condition adds.
 The R57 placement map resolves those cells to their current owners for handoff and Xact.
 The home cell is explicit and unsplit.
@@ -175,6 +178,7 @@ The first decision records the database erase mark, folded closure copies above 
 A shard attach supplies its held placement and marks to the same descriptor constructor.
 Handoff preserves the descriptor, and a placed Publish gives each owner the original unit sets and fold set of each of its protected parts.
 Each check uses the typed transaction's closure predicate at the durable head, with fresh lineage masks and the folded closure markers.
-The publication path still needs staged-key erasure, authenticated replay for effects wider than one transaction frame, and reusable evidence for the other guard forms.
+The publication path still needs authenticated replay for effects wider than one transaction frame and reusable evidence for the other guard forms.
+The scoped coordinator needs to pass the terminal erase and each owner's staged settlements through its grant.
 
 The shard runtime above this single-log writer is its own subsystem: see [shard.md](shard.md).

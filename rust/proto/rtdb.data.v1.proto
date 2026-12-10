@@ -863,6 +863,8 @@ message PublishRequest {
   SealKind seal_evidence = 4;
   // Effective for the decision where the admitted staged parts carry the same scope.
   optional bytes reader_scope_token = 5;
+  // One bounded final part, ordered with the staged manifest. It may carry erasure.
+  PublicationPart terminal = 6;
 }
 
 // Commitment to the canonical SubmitReply, including its original frame and cut evidence.

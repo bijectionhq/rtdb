@@ -3511,6 +3511,7 @@
    "rtdb.data.v1.PublishRequest.reader_scope_token=5",
    "rtdb.data.v1.PublishRequest.seal_evidence=4",
    "rtdb.data.v1.PublishRequest.target=1",
+   "rtdb.data.v1.PublishRequest.terminal=6",
    "rtdb.data.v1.PublishRequest.within=3",
    "rtdb.data.v1.PurgeReceipt.KeptTotal.database_id=1",
    "rtdb.data.v1.PurgeReceipt.KeptTotal.generation=4",
