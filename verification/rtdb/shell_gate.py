@@ -5567,6 +5567,18 @@ class ShellTests(unittest.TestCase):
              "let (owner, db) = owner_of(&placement, database, &row);", "let (owner, db) = (ShardId::HOME, Db(database));"),
             ("every shard that owns a place, and no merged one, has its database read (SHARD-v2 R12)",
              ".filter(|(shard, _)| !placement.ranges_of(*shard).is_empty())", ".filter(|(_, _)| true)"),
+            ("the pool's fired-index check resolves the row's slot through the placement owner, and reads that owner's database (SHARD-v2 R12)",
+             "owners.deadline_database(due.db, &due.timer.row_key).await?", "owners.deadline_database(due.db, &[]).await?"),
+            ("the pool's fired-index check resolves the row's slot through the placement owner, and reads that owner's database (SHARD-v2 R12)",
+             "self.standing_at(pool, due, holder).await?;", "self.standing_at(pool, due, due.db).await?;"),
+            ("a slot whose owner cannot be resolved here is never judged spurious (SHARD-v2 R12)",
+             "FiredStanding::Spurious if !resolved => FiredStanding::Undecided,", "FiredStanding::Spurious if false => FiredStanding::Undecided,"),
+            ("the fired-index check reads the slots of the database it resolved, not the due's (SHARD-v2 R12)",
+             "&memory, pool, holder);", "&memory, pool, due.db);"),
+            ("the pool's owner resolver is the one a fire reads: home's writer names the owner of the row's place (SHARD-v2 R4, R12)",
+             "reads.deadline_owner(home.0, row_key)?.database", "reads.deadline_owner(home.0, &[])?.database"),
+            ("the node installs its placement-owner resolver into the pool's head access (SHARD-v2 R12)",
+             "settings.heads.access().install_deadline_owners(agent.deadline_owners());", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

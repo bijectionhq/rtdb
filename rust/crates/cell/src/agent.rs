@@ -492,6 +492,8 @@ impl Agent {
     pub fn residency(&self) -> &Residency { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
     pub fn due_runner(&self) -> &Arc<DueRunner> { &self.due_runner }
+    /// The placement-owner resolver the pool's fired-index check reads a row's slot through (SHARD-v2 R12).
+    pub fn deadline_owners(&self) -> Arc<dyn crate::head_access::DeadlineOwners> { self.pool_work.clone() }
 
     pub async fn resolve_family_member(&self, member: DatabaseId, issuer: DatabaseId, position: u64) -> Result<()> {
         self.pool_work.resolve_family_member(Db(member.uuid()), Db(issuer.uuid()), position).await

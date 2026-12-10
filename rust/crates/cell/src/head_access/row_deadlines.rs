@@ -96,6 +96,14 @@ struct RowDeadlineRead {
     roots: RowDeadlineRoots,
 }
 
+/// Resolves the database that holds a row's deadline slot now: the database of the shard that owns the row's place at
+/// `home`'s head (SHARD-v2 R4, R12), the resolver a fire reads through (`ShardReads::deadline_owner`).
+#[async_trait::async_trait]
+pub trait DeadlineOwners: Send + Sync {
+    /// `None` where this node cannot resolve it (it holds no writer of `home`); `home` itself where `home` runs one shard.
+    async fn deadline_database(&self, home: Db, row_key: &[u8]) -> Result<Option<Db>>;
+}
+
 /// Decides whether a caller may list fired deadlines of a database.
 #[async_trait::async_trait]
 pub trait FiredDueGate: Send {
@@ -242,7 +250,25 @@ impl HeadAccess {
     }
 
     async fn fired_standing(&self, pool: &Pool, due: &FiredDue) -> Result<FiredStanding> {
-        let log = self.logs.of(pool)?.database(due.db.0);
+        // The slot lies at the database of the shard that owns the row's place now, never at the giver's stale copy; where
+        // the owner cannot be resolved here the due's database is read as before, and a verdict of spurious is withheld.
+        let (holder, resolved) = match self.owners.get() {
+            Some(owners) => match owners.deadline_database(due.db, &due.timer.row_key).await? {
+                Some(holder) => (holder, true),
+                None => (due.db, false),
+            },
+            None => (due.db, true),
+        };
+        let standing = self.standing_at(pool, due, holder).await?;
+        Ok(match standing {
+            FiredStanding::Spurious if !resolved => FiredStanding::Undecided,
+            standing => standing,
+        })
+    }
+
+    /// What `holder`'s head says of `due`: `holder` is the database whose slots are read.
+    async fn standing_at(&self, pool: &Pool, due: &FiredDue, holder: Db) -> Result<FiredStanding> {
+        let log = self.logs.of(pool)?.database(holder.0);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
             Err(Refusal::NotFound) => return Ok(FiredStanding::Undecided),
@@ -253,7 +279,7 @@ impl HeadAccess {
             RowDeadlineHead::Moving(_) | RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Spurious),
         };
         let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(self.registers.shared().objects(), &memory, pool, due.db);
+        let index = RowDeadlineIndex::new(self.registers.shared().objects(), &memory, pool, holder);
         let row = RowAddress { table: due.timer.table.clone(), row_key: due.timer.row_key.clone() };
         Ok(match index.slots(roots, &row).await?.get(&due.timer.role) {
             Some(Slot::FiredPending(slot)) if slot.armed.event_id == due.timer.event_id =>

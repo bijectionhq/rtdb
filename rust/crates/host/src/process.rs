@@ -562,6 +562,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
     agent.bind_pool_acts(&lifecycle_acts);
+    settings.heads.access().install_deadline_owners(agent.deadline_owners());
     {
         let (registers, pool, node) = (registers.clone(), agent.pool().clone(), rtdb_store::register::NodeId::new(agent.node_id()));
         let addresses = Addresses {

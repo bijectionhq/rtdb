@@ -145,6 +145,17 @@ pub struct NodePoolDueWork {
     family_peers: Option<Arc<crate::agent::Mover>>,
 }
 
+/// The pool's fired-index check resolves a row's slot by the same placement owner a fire does (SHARD-v2 R4, R12): home's
+/// writer, where this node holds it, names the owner of the row's place at its head (`ShardReads::deadline_owner`).
+#[async_trait]
+impl crate::head_access::DeadlineOwners for NodePoolDueWork {
+    async fn deadline_database(&self, home: Db, row_key: &[u8]) -> Result<Option<Db>> {
+        let Some(seated) = self.acts.residency().get(home).and_then(|tenancy| tenancy.held()) else { return Ok(None) };
+        let Some(reads) = seated.writer.writer().shard_reads().await? else { return Ok(Some(home)) };
+        Ok(Some(Db(reads.deadline_owner(home.0, row_key)?.database)))
+    }
+}
+
 impl NodePoolDueWork {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
