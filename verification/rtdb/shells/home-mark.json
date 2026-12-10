@@ -293,6 +293,26 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs"
+      ],
+      "require": {
+        "home answers a registration a finite lease of ATTACH_TTL, in process and over the wire (SHARD-v2 §3)": "Registration\\s*\\{\\s*id,\\s*ttl:\\s*ATTACH_TTL\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/mark.rs",
+        "rust/crates/writer/src/multi/shard/home.rs",
+        "rust/crates/writer/src/multi/shard/home_side.rs",
+        "rust/crates/shard-api/src/service.rs",
+        "rust/crates/shard-api/src/client.rs"
+      ],
+      "forbid": {
+        "a remote Register is never answered an unbounded ttl: Duration::MAX is only the default port's, which writes no Mark (SHARD-v2 §3)": "Duration::MAX"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/multi/shard/read.rs"
       ],
       "require": {

@@ -230,6 +230,21 @@ async fn a_registration_whose_reply_was_lost_expires() {
     assert_ne!(renewed.id, leaked, "the lost registration expired: its renewal is a new registration");
 }
 
+/// SHARD-v2 §3: home answers a remote Register a finite ttl, so a dead follower's registration expires and cannot hold
+/// the backstop Mark forever; only the in-process default port, which writes no Mark, answers `Duration::MAX`.
+#[tokio::test]
+async fn a_remote_register_answers_a_finite_ttl_and_expires() {
+    let remote = staged_remote(2).await;
+    let port = RemoteShardPort::new(remote.home_side());
+    let registered = port.register(None).await.unwrap();
+    assert!(registered.ttl < std::time::Duration::MAX, "a remote registration is a finite lease");
+    assert_eq!(registered.ttl, crate::multi::shard::ATTACH_TTL);
+    // The lease clock is ticked past the TTL, not slept: the unrenewed registration is gone, its renewal a new one.
+    let later = std::time::Instant::now() + registered.ttl + std::time::Duration::from_millis(100);
+    let renewed = remote.endpoint.home().register_at(Some(registered.id), later);
+    assert_ne!(renewed.id, registered.id, "a registration nobody renewed expired");
+}
+
 /// A node without a writer asks home for a Mark and for state, and grants nothing.
 #[tokio::test]
 async fn a_follower_port_marks_and_registers_and_owns_no_stream() {

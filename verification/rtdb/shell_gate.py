@@ -450,6 +450,15 @@ class ShellTests(unittest.TestCase):
                     self.assertTrue(failures, (law, replacement))
                     self.assertIn(f"{shell}: forbidden {law}", failures[0])
 
+    def test_a_remote_register_is_a_finite_lease(self):
+        shell = "home-mark"
+        self.check_rejected_replacements(
+            shell, "home answers a registration a finite lease of ATTACH_TTL, in process and over the wire (SHARD-v2 §3)",
+            "Registration { id, ttl: ATTACH_TTL }", ("Registration { id, ttl: Duration::MAX }", "Registration { id, ttl: LEASE }"))
+        self.check_forbidden_replacements(
+            shell, "a remote Register is never answered an unbounded ttl: Duration::MAX is only the default port's, which writes no Mark (SHARD-v2 §3)",
+            "Registration { id, ttl: ATTACH_TTL }", ("Registration { id, ttl: Duration::MAX }",))
+
     def test_captured_family_mask_only_advances_across_committed_ledger_entries(self):
         shell = "captured-erasure"
         for law, original, mutant in (
