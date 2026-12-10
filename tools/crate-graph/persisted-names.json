@@ -7080,6 +7080,7 @@
    "rtdb.data.v1.Refusal.LimitKind.LIMIT_KIND_FEED_KEY_BYTES=10",
    "rtdb.data.v1.Refusal.LimitKind.LIMIT_KIND_PAGE_BYTES=4",
    "rtdb.data.v1.Refusal.LimitKind.LIMIT_KIND_PAGE_SIZE=9",
+   "rtdb.data.v1.Refusal.LimitKind.LIMIT_KIND_READ_REQUEST_BYTES=14",
    "rtdb.data.v1.Refusal.LimitKind.LIMIT_KIND_ROW_DEADLINES=2",
    "rtdb.data.v1.Refusal.LimitKind.LIMIT_KIND_SPLIT_CHILDREN=13",
    "rtdb.data.v1.Refusal.LimitKind.LIMIT_KIND_UNSPECIFIED=0",

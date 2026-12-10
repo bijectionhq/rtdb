@@ -457,7 +457,7 @@ rule RefuseSubmitOverItsEnvelope {
     -- One guard, mutation or condition member, with the row a put names, is at most 2 MiB.
     -- So one submit carries at most about 2 MiB of typed rows each named once, and a row named by many puts costs each of them its bytes.
     -- The point reads of an append are its guards: the writer judges each guard at the ordered predecessor, each predicate naming at most 64 places and families and 1024 filter terms, so one append judges at most 2048 predicates and reads nothing else.
-    -- Rows a client reads to build a submit are its own reads, outside the append: one read carries at most 64 queries at one cut, each predicate at most 64 places and 1024 filter terms, and each answer page at most 4096 rows.
+    -- Rows a client reads to build a submit are its own reads, outside the append: one read carries at most 64 queries at one cut in a 4 MiB request, each predicate at most 1024 filter terms, and each answer page at most 4096 rows.
     -- A submission over any bound is refused AppendEnvelopeExceeded, NOT_APPLIED, before it is judged; it records nothing and its submit session stays open.
     when: TypedSubmitJudged(submit)
     requires: submit.exceeds_envelope

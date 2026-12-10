@@ -629,6 +629,9 @@ entity FollowedRead {
     -- log grows, driven by no reader.
     -- A replica admits a caller's bounded read or a head read bounded by its writer's certified cut.
     -- The adapter decodes each live read's database, selected cut, evidence and queries once and uses that selection for local routing and reply checks.
+    -- Read and SealedRead admit at most 4 MiB of encoded protobuf across the complete request, including every explicit place and family selector.
+    -- Exceeding that budget refuses LimitExceeded(ReadRequestBytes) before query admission.
+    -- The number of selectors in an explicit read predicate has no independent limit.
     -- A read naming the least cut it must see (min_cut) is answered at the follower's admitted cut, its applied head
     -- once that head is at or above min_cut, and never below it.
     -- A read naming an exact position is answered at exactly that position once the replica has applied it.

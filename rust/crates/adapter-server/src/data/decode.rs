@@ -3,6 +3,7 @@
 use std::{collections::BTreeSet, num::NonZeroU64, time::Duration};
 
 use bytes::Bytes;
+use prost::Message;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedHoldRequest;
@@ -13,6 +14,14 @@ use tonic::Status;
 use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, table}};
 use crate::protocol::interests::SealedInterests;
 use rtdb_adapter_api::data::v1 as proto;
+
+/// Maximum encoded protobuf size of one typed read request, across all queries.
+pub(crate) const MAX_READ_REQUEST_BYTES: usize = 4 * 1024 * 1024;
+
+pub(crate) fn require_read_request_budget(bytes: usize) -> std::result::Result<(), Status> {
+    require_limit(bytes <= MAX_READ_REQUEST_BYTES, proto::refusal::LimitKind::ReadRequestBytes,
+        MAX_READ_REQUEST_BYTES as u64, "the typed read exceeds its request byte budget")
+}
 
 const INVALID_DATA_REQUEST: Code = Code::new(
     "rtdb.data-api/invalid-request",
@@ -244,6 +253,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
     type Error = Status;
 
     fn try_from(request: &proto::ReadRequest) -> std::result::Result<Self, Status> {
+        require_read_request_budget(request.encoded_len())?;
         let at = ReadAt::from_wire(request.selector.as_ref());
         let database = request.database_id.as_deref().map(database).transpose()?;
         require(database.is_some() || at == ReadAt::Head, "a selected typed read cut requires a database id")?;
@@ -361,6 +371,7 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
 
     fn try_from(request: proto::SealedReadRequest) -> std::result::Result<Self, Self::Error> {
         use SealedReadDecodeError::{InvalidPredicate, Malformed};
+        require_read_request_budget(request.encoded_len()).map_err(Malformed)?;
         let database = database(&request.database_id).map_err(Malformed)?;
         require(!request.queries.is_empty(), "a sealed read names at least one query").map_err(Malformed)?;
         require_limit(request.queries.len() <= rtdb_typed::model::MAX_QUERIES,
@@ -649,9 +660,40 @@ mod tests {
 
         request.queries[0].predicate.as_mut().unwrap().places = (0..=rtdb_typed::model::MAX_PLACES)
             .map(|index| Bytes::copy_from_slice(&index.to_be_bytes())).collect();
+        let wider = DecodedSealedRead::try_from(request.clone()).unwrap();
+        assert_eq!(wider.queries[0].query.predicate.places.len(), 65);
+        let live = proto::ReadRequest { queries: request.queries.clone(), ..Default::default() };
+        assert_eq!(DecodedRead::try_from(&live).unwrap().queries.unwrap()[0].query.predicate.places.len(), 65);
+        request.queries[0].predicate.as_mut().unwrap().filter = Some(proto::Filter::default());
         assert!(matches!(DecodedSealedRead::try_from(request.clone()), Err(SealedReadDecodeError::InvalidPredicate(id)) if id == database));
         request.queries[0].shape = None;
         assert!(matches!(DecodedSealedRead::try_from(request), Err(SealedReadDecodeError::Malformed(status))
             if status.code() == tonic::Code::InvalidArgument));
+    }
+
+    #[test]
+    fn typed_reads_refuse_the_whole_request_byte_budget() {
+        use crate::protocol::status::decode_status_refusal;
+        require_read_request_budget(MAX_READ_REQUEST_BYTES).unwrap();
+        let query = proto::Query {
+            predicate: Some(proto::Predicate {
+                places: vec![Bytes::from(vec![1; MAX_READ_REQUEST_BYTES / 2])],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let queries = vec![query.clone(), query];
+        let live = proto::ReadRequest { queries: queries.clone(), ..Default::default() };
+        let Err(live) = DecodedRead::try_from(&live) else { panic!("oversized live request admitted") };
+        let sealed = proto::SealedReadRequest { queries, ..Default::default() };
+        let Err(SealedReadDecodeError::Malformed(sealed)) = DecodedSealedRead::try_from(sealed)
+            else { panic!("oversized sealed request did not return a typed limit") };
+        for error in [live, sealed] {
+            let refusal = decode_status_refusal(&error).unwrap();
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+            assert!(matches!(refusal.reason, Some(proto::refusal::Reason::LimitExceeded(limit))
+                if limit.kind() == proto::refusal::LimitKind::ReadRequestBytes
+                    && limit.limit == Some(MAX_READ_REQUEST_BYTES as u64)));
+        }
     }
 }

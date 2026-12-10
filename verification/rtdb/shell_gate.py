@@ -16443,6 +16443,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_read_request_uses_one_byte_budget(self):
+        shell = "read-consistency"
+        for law, original, replacements in (
+            ("read ingress checks the whole request byte budget before charging memory",
+             "require_read_request_budget(body.encoded_len())?;", ("require_read_request_budget(body.queries.len())?;",)),
+            ("read byte overflow carries the typed limit and the maximum",
+             "require_limit(bytes <= MAX_READ_REQUEST_BYTES, proto::refusal::LimitKind::ReadRequestBytes,",
+             ("require_limit(true, proto::refusal::LimitKind::ReadRequestBytes,",
+              "require_limit(bytes <= MAX_READ_REQUEST_BYTES, proto::refusal::LimitKind::BatchSize,")),
+            ("sealed read admits bytes before query decoding",
+             "require_read_request_budget(request.encoded_len()).map_err(Malformed)?;",
+             ("", "require_read_request_budget(request.queries.len()).map_err(Malformed)?;")),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_query_work_reports_the_distinct_admitted_place_set_roots(self):
         shell = "read-consistency"
         count = "query work counts distinct admitted place set roots before matching data"

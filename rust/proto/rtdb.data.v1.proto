@@ -1280,6 +1280,7 @@ message ReadRequest {
   }
   // At most 64 queries, all answered at one cut. A read with none reads the
   // cut alone, as a writer's opening head read does.
+  // The encoded request has a 4 MiB budget across all queries.
   repeated Query queries = 3;
   // For a head lookup, include the frame identity and requested seal kind.
   // A named position always includes cut evidence.
@@ -1998,7 +1999,7 @@ message SealedReadRequest {
   bytes database_id = 1;
   // The exact cut (pinned floor <= at <= terminal).
   uint64 at = 2;
-  // 1 to 64 queries, all answered at at.
+  // 1 to 64 queries, all answered at at, with a 4 MiB encoded request budget.
   repeated Query queries = 3;
   reserved 4;
   reserved "preparation_estimate";
@@ -2961,6 +2962,8 @@ message Refusal {
     LIMIT_KIND_FEED_INTERVALS = 12;
     // Maximum number of split children in one terminal split.
     LIMIT_KIND_SPLIT_CHILDREN = 13;
+    // Maximum encoded request bytes across all queries of a Read or SealedRead.
+    LIMIT_KIND_READ_REQUEST_BYTES = 14;
   }
 
   // DEFINITE: the request exceeded a closed protocol limit. Nothing was applied.

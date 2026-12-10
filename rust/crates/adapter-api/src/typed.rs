@@ -540,10 +540,6 @@ pub fn predicate(predicate: Option<&proto::Predicate>) -> Result<Predicate, Stat
     let predicate = predicate.ok_or_else(|| invalid("missing typed predicate"))?;
     let places: BTreeSet<Vec<u8>> = predicate.places.iter().map(|place| place.to_vec()).collect();
     let families: BTreeSet<Vec<u8>> = predicate.families.iter().map(|family| family.to_vec()).collect();
-    // Neither places nor families selects every place, which admission grants the writer epoch alone.
-    if places.len() + families.len() > rtdb_typed::model::MAX_PLACES {
-        return Err(invalid("a predicate names at most 64 places and families"));
-    }
     Ok(Predicate {
         table: table(predicate.table.as_ref())?,
         places,
@@ -551,6 +547,14 @@ pub fn predicate(predicate: Option<&proto::Predicate>) -> Result<Predicate, Stat
         valid: valid_select(predicate.valid.as_ref())?,
         filter: predicate.filter.as_ref().map(filter).transpose()?,
     })
+}
+
+fn guard_predicate(wire: Option<&proto::Predicate>) -> Result<Predicate, Status> {
+    let predicate = predicate(wire)?;
+    if predicate.places.len() + predicate.families.len() > rtdb_typed::model::MAX_PLACES {
+        return Err(invalid("a guard predicate names at most 64 places and families"));
+    }
+    Ok(predicate)
 }
 
 fn projection(projection: Option<&proto::Projection>) -> Projection {
@@ -1018,10 +1022,10 @@ pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {
 
     match &wire.guard {
         Some(Guard::Unchanged(unchanged)) => Ok(rtdb_typed::submit::Guard::Unchanged {
-            predicate: predicate(unchanged.predicate.as_ref())?,
+            predicate: guard_predicate(unchanged.predicate.as_ref())?,
             since: unchanged.since,
         }),
-        Some(Guard::Absent(selection)) => Ok(rtdb_typed::submit::Guard::Absent { predicate: predicate(Some(selection))? }),
+        Some(Guard::Absent(selection)) => Ok(rtdb_typed::submit::Guard::Absent { predicate: guard_predicate(Some(selection))? }),
         Some(Guard::Witnessed(sealed)) => Ok(rtdb_typed::submit::Guard::Witnessed { sealed: sealed.to_vec() }),
         Some(Guard::Answer(sealed)) => Ok(rtdb_typed::submit::Guard::Answer { sealed: sealed.to_vec() }),
         None => Err(invalid("missing adapter guard")),

@@ -24,7 +24,17 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
+        "read ingress checks the whole request byte budget before charging memory": "require_read_request_budget\\(body\\.encoded_len\\(\\)\\)\\?;\\s*let charged = charge\\(admitted\\.memory\\(\\), read_request_bytes\\(&mut body\\), 32\\)\\?;",
         "the catalog path for writer-scoped reads continues to route to the writer": "(?s)async fn reader\\(&self, admitted: &Admitted, request: &DecodedRead\\) -> Result<Placed<ReadCall>, Status> \\{\\s*let name = &request\\.name;\\s*let at = request\\.at;\\s*let ReadConsistency::Bounded\\(read\\) = ReadConsistency::of\\(request\\.writer_epoch, at\\.exact\\(\\), at\\.at_least\\(\\)\\) else \\{\\s*return self\\.at_writer\\(admitted, name, request\\.writer_epoch\\)\\.await;\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/decode.rs"
+      ],
+      "require": {
+        "read byte overflow carries the typed limit and the maximum": "require_limit\\(bytes <= MAX_READ_REQUEST_BYTES, proto::refusal::LimitKind::ReadRequestBytes,\\s*MAX_READ_REQUEST_BYTES as u64,",
+        "sealed read admits bytes before query decoding": "use SealedReadDecodeError::\\{InvalidPredicate, Malformed\\};\\s*require_read_request_budget\\(request\\.encoded_len\\(\\)\\)\\.map_err\\(Malformed\\)\\?;"
       }
     },
     {

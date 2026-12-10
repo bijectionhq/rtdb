@@ -344,8 +344,8 @@ impl ValidSelect {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Predicate {
     pub table: TableName,
-    /// Explicit places. With `families`, at most [`MAX_PLACES`]; neither names any where the predicate selects every
-    /// place ([`Predicate::every_place`]).
+    /// Explicit places. When neither places nor families are present, the predicate selects every place
+    /// ([`Predicate::every_place`]).
     pub places: BTreeSet<Vec<u8>>,
     /// Place families: a family selects every place whose bytes up to the member separator (a zero byte) are it.
     #[serde(default)]
@@ -402,6 +402,9 @@ impl Predicate {
     }
 
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
+        if self.places.len() + self.families.len() > MAX_PLACES {
+            return Err("A guard predicate names at most 64 places and families".to_owned());
+        }
         self.check_filter(def, self.filter.as_ref())
     }
 
@@ -418,9 +421,6 @@ impl Predicate {
     fn check_filter(&self, def: &TableDef, filter: Option<&Filter>) -> Result<(), String> {
         if def.table != self.table {
             return Err("A predicate is checked against another table".to_owned());
-        }
-        if self.places.len() + self.families.len() > MAX_PLACES {
-            return Err("A predicate names at most 64 places and families".to_owned());
         }
         if !def.valid_time && self.valid != ValidSelect::All {
             return Err(format!("Table {} has no valid time", def.table));
