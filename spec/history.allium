@@ -136,8 +136,9 @@ entity RaisedFloor {
     -- From the record on, every read below the raised time is refused CutRetired, on the writer, on every follower that applied the record and on every later writer, because the catalog's read floor is what both the live and the sealed read law read; a sealed database's pinned floor is the restorable floor its seal left, which the raise already moved.
     -- The act then raises the head annex's restorable floor and publishes a root at the head, which records that floor as its writer history floor; collection then reaps the roots, files and log segments below it, compaction drops the versions below it, and the Changes feed pushes one RestorableFloorsAdvanced for it (read.allium).
     -- Clamping rule: a raise never passes a cut something still reads. It goes to the lowest of the requested cut and the cut each holder keeps: a live history pin (a feed Hold among them) from its cursor, or its batch where it has none; a live scoped hold from its floor's batch; a read pinned on the database from its batch; a pending fork's pinned cut; a linked fork child's birth cut. A disposed, unlinked child holds nothing. The answer names the holder that clamped it.
-    -- A raise to or below the floor in force changes nothing and logs nothing; a repeat after an interrupted raise finishes it.
-    -- A raise past the head is refused; a database of more than one shard refuses a raise until its shard runtime raises its shards' floors.
+    -- A raise to or below the floor in force changes nothing and logs nothing.
+    -- A repeat or the successor writer's takeover flush finishes a recorded raise whose annex or published root is still below the raised floor.
+    -- A raise past the head is refused; a database of multiple shards completes the gating global after every shard has acknowledged the raise.
     -- An in-place restore keeps the raised floor: the retention register is monotone across a restore, and every restorable cut lies at or above it.
     -- A fork child starts with no raised floor of its own: its birth catalog carries the parent's read floor.
     database: DatabaseId

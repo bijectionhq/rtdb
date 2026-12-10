@@ -87,10 +87,7 @@ impl WriterCore {
             head.meta.fold_control(&section, head.meta.head().basis.position())?;
             self.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
         }
-        if self.floor_raise_pending().await? {
-            self.flush_read().advance_history_floor(writer_epoch).await?;
-            self.flush_writer().publish_raised_floor(writer_epoch).await?;
-        }
+        let _ = self.flush_writer().finish_raised_floor(writer_epoch).await?;
         let log = &self.db_log.seat().ok_or_else(no_writer)?.log;
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
         let floor = RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?;
@@ -148,7 +145,7 @@ impl WriterCore {
 
     /// Whether the last raise this head folded is not yet in force: the head annex's floor, or the newest root's
     /// `writer_history_floor`, still lies below the first batch at the raised time.
-    async fn floor_raise_pending(&self) -> Result<bool> {
+    pub(super) async fn floor_raise_pending(&self) -> Result<bool> {
         let head = self.state().transactions.head().clone();
         let Some(raised) = head.meta.raised_floor() else { return Ok(false) };
         let expected = rtdb_fold_persisted::persisted::batch_written_at(&head, &self.buffers, raised.time).await?;

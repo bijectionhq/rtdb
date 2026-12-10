@@ -269,9 +269,21 @@ impl FlushWriter<'_> {
     pub async fn flush(&mut self) -> Result<Option<Lsn>> {
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
+        if let Some(published) = self.finish_raised_floor(writer_epoch).await? {
+            return Ok(Some(published));
+        }
         let flushed = self.flush_as(writer_epoch, Trigger::Policy).await?;
         self.cover_rolled(writer_epoch).await?;
         Ok(flushed)
+    }
+
+    /// Publishes a replayed floor raise that a previous writer did not finish.
+    pub(super) async fn finish_raised_floor(&mut self, writer_epoch: AppendAuthority) -> Result<Option<Lsn>> {
+        if self.database.sharded.is_some() || !self.database.floor_raise_pending().await? {
+            return Ok(None);
+        }
+        self.database.flush_read().advance_history_floor(writer_epoch).await?;
+        self.publish_raised_floor(writer_epoch).await.map(Some)
     }
 
     /// Once its log rolled (IDEAL §0.1, every `D_SEG`), the writer cuts a root at its head if no checkpoint yet covers
@@ -291,10 +303,13 @@ impl FlushWriter<'_> {
             }
             while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
             self.publish_current_root(writer_epoch).await?;
-            self.database.flush_read().register_roots(writer_epoch, None).await?;
         }
+        self.database.flush_read().register_roots(writer_epoch, None).await?;
         self.drop_covered_segments(writer_epoch).await?;
         // An awake writer is never parked, so this is what retires its root objects, at most a roll late.
+        if self.database.state().transactions.head().meta.raised_floor().is_some() {
+            self.database.flush_read().arm_collect().await;
+        }
         self.database.flush_read().collect_or_warn().await;
         Ok(())
     }
@@ -558,13 +573,14 @@ impl FlushWriter<'_> {
     /// Flushes every live row and publishes a root at the head, whose `RootPublish` records the restorable floor a raise
     /// left in force as its `writer_history_floor`, then drops the segments it covers and collects: the half of a floor
     /// raise that lets the history below the floor go (spec/history.allium `RaiseFloor`).
-    pub(super) async fn publish_raised_floor(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+    async fn publish_raised_floor(&mut self, writer_epoch: AppendAuthority) -> Result<Lsn> {
         while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
-        self.publish_current_root(writer_epoch).await?;
+        let published = self.publish_current_root(writer_epoch).await?;
         self.database.flush_read().register_roots(writer_epoch, None).await?;
+        self.database.flush_read().arm_collect().await;
         self.drop_covered_segments(writer_epoch).await?;
         self.database.flush_read().collect_or_warn().await;
-        Ok(())
+        Ok(published)
     }
 
     pub(super) async fn publish_current_root(&mut self, writer_epoch: AppendAuthority) -> Result<Lsn> {

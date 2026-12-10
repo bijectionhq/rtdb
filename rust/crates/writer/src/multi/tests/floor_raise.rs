@@ -150,6 +150,34 @@ async fn collection_reaps_the_roots_below_a_raised_floor() {
 }
 
 #[tokio::test]
+async fn a_takeover_resumes_a_floor_raise_interrupted_before_collection() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    let target = &receipts[2];
+    let position = target.basis.position();
+    let authority = writer.authority().unwrap();
+    let section = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::HistoryFloorRaised {
+        position: rtdb_value::coord::Version(position),
+        time: target.system_time.0,
+    }).unwrap();
+    writer.writes().append_sections(authority, section).await.unwrap();
+    let log = cell.logs.observer(DATABASE);
+    assert!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap().position < position);
+    let before = root_objects(&cell, DATABASE).await.len();
+    drop(writer);
+
+    let mut successor = cell.writer(DATABASE, 2).await;
+    successor.flush_writer().flush().await.unwrap();
+    let floor = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+    assert_eq!(floor.position, position);
+    assert!(refused_below_the_floor(&successor, &receipts[1]));
+    assert!(successor.state().newest_root().unwrap().root_publish.writer_history_floor >= position);
+    assert!(root_objects(&cell, DATABASE).await.len() < before);
+}
+
+#[tokio::test]
 async fn a_raise_advances_the_restorable_floor_once() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
