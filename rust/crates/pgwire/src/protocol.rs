@@ -167,7 +167,7 @@ impl ResultLayout {
 }
 
 struct ReturningPortal {
-    rows: rtdb_tx::resolution::ReturnedRows,
+    rows: rtdb_session::ReturnedRows,
     read: StatementRead,
     layout: Option<ResultLayout>,
     batch: usize,

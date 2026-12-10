@@ -142,7 +142,7 @@ pub struct NodePoolDueWork {
     databases: Arc<dyn WriterDatabases>,
     disposal: DisposalRunner,
     acts: Arc<LifecycleActs>,
-    family_peers: Option<Arc<crate::agent::Mover>>,
+    family_peers: Option<Arc<crate::agent::mover::Mover>>,
 }
 
 /// The pool's fired-index check resolves a row's slot by the same placement owner a fire does (SHARD-v2 R4, R12): home's
@@ -179,7 +179,7 @@ impl NodePoolDueWork {
         Self { cell, pool, me, registers, log, databases, disposal, acts, family_peers: None }
     }
 
-    pub(crate) fn with_family_peers(mut self, peers: Arc<crate::agent::Mover>) -> Self {
+    pub(crate) fn with_family_peers(mut self, peers: Arc<crate::agent::mover::Mover>) -> Self {
         self.family_peers = Some(peers);
         self
     }

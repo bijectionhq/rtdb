@@ -2894,7 +2894,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::Digest, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
     assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
     let origins = answered_rows(&read).0.iter().map(|(row, origin)| (row.id.clone(), *origin)).collect::<Vec<_>>();
-    assert_eq!(origins, vec![(b"k".to_vec(), rtdb_typed::read::AdapterOrigin { database: None, position: second.basis.position() })],
+    assert_eq!(origins, vec![(b"k".to_vec(), rtdb_typed::read::AdapterOrigin::Committed { database: None, position: second.basis.position() })],
         "the visible version's own write position");
 
     seat.maintenance().restore_to(first.system_time, None).await.unwrap();

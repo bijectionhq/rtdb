@@ -1135,7 +1135,7 @@ mod tests {
         let proto::Write { kind: Some(proto::write::Kind::EndExpiries(entries)) } = write(&ended) else { panic!("ended entries") };
         for expiries in [vec![7, -3], vec![7, 7], Vec::new()] {
             let refused = proto::Write { kind: Some(proto::write::Kind::EndExpiries(proto::write::EndExpiries { expiries, ..entries.clone() })) };
-            assert_eq!(write_of(refused).unwrap_err().code, super::super::INVALID);
+            assert_eq!(write_of(refused).unwrap_err().code.name, super::super::INVALID);
         }
     }
 }

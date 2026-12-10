@@ -126,7 +126,7 @@ fn encode_answer<C, D>(
         }
         Answer::Total { count, sums } => Wire::Total(Total {
             count: *count,
-            sums: sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
+            sums: sums.iter().map(|sum| sum.to_be_bytes().to_vec().into()).collect(),
         }),
         Answer::Ranked(page) => Wire::Ranked(Rows {
             arrow_ipc: ranked_ipc(def, page)?,

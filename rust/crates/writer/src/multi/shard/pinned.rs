@@ -91,6 +91,15 @@ struct Line {
     lease: Option<Arc<ReadLease>>,
 }
 
+impl std::fmt::Debug for PinnedCut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PinnedCut")
+            .field("version", &self.version)
+            .field("shards", &self.parts.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
 impl PinnedCut {
     /// The cut's system time, the one function every pinned read judges expiry and visibility at (ranked, witness, total): the time
     /// of the version line at the cut (SHARD-v2 ix-interface 2, R36), so two reads at one cut over different owner subsets, before

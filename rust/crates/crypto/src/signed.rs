@@ -16,10 +16,16 @@ pub trait Signable: Sized {
     fn decode_cbor(bytes: &[u8]) -> Option<Self>;
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Signed<T: Signable> {
     bytes: Vec<u8>,
     payload: PhantomData<T>,
+}
+
+impl<T: Signable> Clone for Signed<T> {
+    fn clone(&self) -> Self {
+        Self { bytes: self.bytes.clone(), payload: PhantomData }
+    }
 }
 
 /// A bounded payload and its COSE Sig_structure, ready for an external signer.

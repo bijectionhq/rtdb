@@ -1271,8 +1271,8 @@ async fn concurrent_exact_submits_at_n_above_one_group_and_each_gets_its_own_sea
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
-    let writes: Vec<_> = (1..=6u8).map(|n| submission(&cell, &writer, u64::from(n), vec![], vec![put_value(&[b'a' + n], b"v")])).collect();
-    let refused = submission(&cell, &writer, 7, vec![unchanged()], vec![put_value(b"never", b"v")]);
+    let writes: Vec<_> = (1..=6u8).map(|n| submission(&cell, &writer, n, vec![], vec![put_value(&[b'a' + n], b"v")])).collect();
+    let refused = submission(&cell, &writer, 7, vec![Guard::Unchanged { predicate: ids_between(b"a", b"z"), since: 0 }], vec![put_value(b"never", b"v")]);
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;

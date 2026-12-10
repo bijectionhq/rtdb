@@ -493,7 +493,7 @@ impl SegmentLog {
         Keep: Future<Output = Result<()>> + Send,
     {
         let log = &self.seated_on().map_err(DropCoveredError::Log)?.log;
-        self.drop_covered_with(coverage, roots, through, |segment, end| {
+        self.drop_covered_with(coverage, roots, through, move |segment, end| {
             let keep = keep_evidence(segment.clone(), end);
             async move {
                 keep.await.map_err(DropCoveredError::Evidence)?;
@@ -672,7 +672,9 @@ impl SegmentLog {
         let mut records = records.into_iter();
         let mut groups = bounds.into_iter().map(|range| {
             let (at, first) = records.next().expect("group is nonempty");
-            let group = std::iter::once(first).chain(records.by_ref().take(range.len() - 1)).collect::<Vec<_>>();
+            let group = std::iter::once(first)
+                .chain(records.by_ref().take(range.len() - 1).map(|(_, record)| record))
+                .collect::<Vec<_>>();
             (at, group)
         });
         let mut sent = Vec::new();

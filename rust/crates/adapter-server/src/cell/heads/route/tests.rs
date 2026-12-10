@@ -1570,7 +1570,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     let first_roll = fixture.log.head(&address).await.unwrap().unwrap();
     let key = head_key(&address);
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    writer.append(Lsn(2), vec![evidence_record(&19i64.to_be_bytes())]).await.unwrap();
+    writer.append(Lsn(2), vec![evidence_record(&19i64.to_be_bytes())], AppendKind::Other).await.unwrap();
     let replacement = fixture.log.seal(&address, first_roll.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
     let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();

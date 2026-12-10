@@ -3451,7 +3451,7 @@ async fn a_raise_at_two_shards_is_folded_on_both_and_refuses_reads_below_it_on_t
     let mut writer = wake(&cell, &handle, cold).await;
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
-    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
     let high = writer.shard_transact(&placed_put(3, 3, "high", Place::Home)).await.unwrap();
@@ -3510,7 +3510,7 @@ async fn a_pin_on_shard_two_clamps_a_raise_and_the_reply_names_the_shard() {
     let mut writer = wake(&cell, &handle, cold).await;
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
-    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     let high = writer.shard_transact(&placed_put(2, 2, "high", Place::Home)).await.unwrap();
     let at = rtdb_value::coord::Version(low.basis.position());
@@ -3573,7 +3573,7 @@ async fn every_read_path_of_an_idle_shard_refuses_below_the_raised_floor_and_ans
     let mut writer = wake(&cell, &handle, cold).await;
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
-    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
     let high = writer.shard_transact(&placed_put(3, 3, "high", Place::Home)).await.unwrap();

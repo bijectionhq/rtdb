@@ -2279,11 +2279,11 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         let mut rows = session.query_sql("SELECT n FROM protected_rows", Vec::new()).await.unwrap();
         let mut results = Vec::new();
         while let Some(batch) = rows.next_batch().await.unwrap() {
-            results.push(batch.as_record_batch());
+            results.push(batch.as_record_batch().clone());
         }
         assert_eq!(ints(&results), expected);
         let mut rows = session.query_sql("SELECT n FROM public_rows", Vec::new()).await.unwrap();
-        assert_eq!(ints(&[rows.next_batch().await.unwrap().unwrap().as_record_batch()]), [21]);
+        assert_eq!(ints(&[rows.next_batch().await.unwrap().unwrap().as_record_batch().clone()]), [21]);
 
         let caller = rtdb_session::connection::Caller {
             owner: rtdb_session::connection::CallerOwner::Anonymous, principal, mac: None,
@@ -2301,7 +2301,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         let mut rows = context.execute(&statement, Vec::new()).await.unwrap();
         let mut results = Vec::new();
         while let Some(batch) = rows.next_batch().await.unwrap() {
-            results.push(batch.as_record_batch());
+            results.push(batch.as_record_batch().clone());
         }
         assert_eq!(ints(&results), expected);
     }

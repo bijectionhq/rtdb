@@ -17,7 +17,7 @@ use logkeeper_contract::KeyDigest;
 use rtdb_effects::WallClock;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_log::append_capacity::AppendCapacity;
-use rtdb_store::register::{Domain, NodeId as MemberNode, Pool};
+use rtdb_store::register::{Db, Domain, NodeId as MemberNode, Pool};
 use rtdb_tx::ingest::SourceRuntime;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};

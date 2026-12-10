@@ -69,16 +69,16 @@ async fn an_erase_by_unit_is_covered_in_home_s_database_and_in_each_shard_s() {
     let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
 
     clock.store(105, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     // 48 places, each one row carrying the unit, so both shards hold rows below the erase's version.
     let places: Vec<Vec<u8>> = (0..48u8).map(|index| vec![b'p', index]).collect();
     clock.store(110, Ordering::SeqCst);
     let rows = places.iter().map(|place| put(place, place, UNIT)).collect();
-    writer.adapter_submit(epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     writer.flush().await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
-    writer.adapter_submit(epoch, [4; 32], submit(3, vec![erase(UNIT)]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.adapter_submit(epoch, [4; 32], submit(3, vec![erase(UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
     // The flush publishes each shard's root and home's root of roots listing them, over the erase's ledger entry.
     writer.flush().await.unwrap();
 

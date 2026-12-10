@@ -330,7 +330,7 @@ impl CellService {
                 feature: "RetirePool".into(),
             }))?;
             handed_off = true;
-            let position = backend.retire(pool, body.retry_key, chain, capability.subject_key()).await
+            let position = backend.retire(pool, body.retry_key.to_vec(), chain, capability.subject_key()).await
                 .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})))?;
             Ok(proto::PoolRetired { pool: body.pool, position: position.0 })
         };

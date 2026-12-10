@@ -57,7 +57,8 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
 pub(in crate::transact) fn retry_receipt(view: &View<'_>, key: &TxKey) -> Result<Option<Receipt>> {
     let Some(stored) = view.receipt(key.namespace, &key.key)? else { return Ok(None); };
     stored.require_comparable_body()?;
-    if stored.fingerprint.as_slice() != key.key.as_slice() { return Err(invalid_record()); }
+    let fingerprint: [u8; 32] = key.key.as_slice().try_into().map_err(|_| invalid_record())?;
+    if stored.fingerprint != fingerprint { return Err(invalid_record()); }
     Ok(Some(replay(&stored.receipt)))
 }
 

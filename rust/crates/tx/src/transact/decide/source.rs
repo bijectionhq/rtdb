@@ -50,7 +50,7 @@ pub(crate) fn decide_source(
         basis: Basis::new(view.cut.basis.database_id(), position),
         system_time: time,
     };
-    let (outcome, Decided { metadata, effects }) = match decided(view, step, cut, &retry.key.key) {
+    let (outcome, Decided { metadata, effects }) = match decided(view, step, cut) {
         Ok(decided) => (Outcome::Then, decided),
         Err(error) if db_writer::needs_reads(&error) => return Err(error),
         Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),
@@ -101,7 +101,7 @@ pub(in crate::transact) fn retry_receipt(view: &View<'_>, retry: &SourceRetry) -
 
 /// The source step `step` decides at `cut`, with the rows an ingest writes: a binding names its owner, which must be the
 /// database whose log takes the step, as every later step of the binding is judged against that log's own database.
-fn decided(view: &View<'_>, step: &SourceStep, cut: Cut, key: &[u8]) -> Result<Decided> {
+fn decided(view: &View<'_>, step: &SourceStep, cut: Cut) -> Result<Decided> {
     let mut candidate = Candidate::new(view, cut, None)?;
     let section = match step {
         SourceStep::Bind {
@@ -164,7 +164,7 @@ fn decided(view: &View<'_>, step: &SourceStep, cut: Cut, key: &[u8]) -> Result<D
         },
         SourceStep::Ingest(ingest) => {
             let writes = ingest.rows.iter().map(ingest_effect).collect::<Result<Vec<_>>>()?;
-            candidate.execute(&Effects::rows(writes), key)?;
+            candidate.execute(&Effects::rows(writes), &rtdb_value::labels::DecisionVisibility::unrestricted())?;
             candidate.check_constraints()?;
             SourceSection::Advance {
                 bound_at: ingest.bound_at,

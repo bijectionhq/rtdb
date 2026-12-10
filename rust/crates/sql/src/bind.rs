@@ -741,7 +741,7 @@ impl<'input> StatementBinder<'_, 'input> {
         let evaluated = Arc::new(input.extend(evaluated)?);
         let differs = differences.into_iter().reduce(|left, right| Expr::binary(BinaryOp::Or, left, right))
             .unwrap_or(Expr::Literal(Value::Bool(false)));
-        let changed = evaluated.filter(differs)?;
+        let changed = Arc::new(evaluated.filter(differs)?);
         Ok(Arc::new(changed.project(output)?))
     }
 

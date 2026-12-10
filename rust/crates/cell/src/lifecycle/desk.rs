@@ -946,20 +946,22 @@ impl LifecycleDesk {
         };
 
         let planned = request.planned();
-        let outcome = self.with_receipt(&pool, receipt_key, now_millis, fingerprint, planned, async |created_fresh, watermark| {
-            if matches!(&request, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. } | LifecycleRequest::Attach { .. }) {
-                self.records.require_open_route_pool(&self.cell, &pool).await?;
+        let pool_ref = &pool;
+        let request_ref = &request;
+        let outcome = self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, planned, move |created_fresh, watermark| async move {
+            if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. } | LifecycleRequest::Attach { .. }) {
+                self.records.require_open_route_pool(&self.cell, pool_ref).await?;
             }
 
             let act = if created_fresh { act } else { act.retried() };
-            if let LifecycleRequest::Attach { child, name, reservation_receipt, principals, .. } = &request {
-                self.claim_attach(caller, &pool, *child, name, reservation_receipt, principals, watermark).await?;
+            if let LifecycleRequest::Attach { child, name, reservation_receipt, principals, .. } = request_ref {
+                self.claim_attach(caller, pool_ref, *child, name, reservation_receipt, principals, watermark).await?;
             }
             match act {
                 LifecycleAct::MovePool { name, db, to_pool } => {
-                    self.prepare_pool_move(&pool, name, db, to_pool, receipt_key).await
+                    self.prepare_pool_move(pool_ref, name, db, to_pool, receipt_key).await
                 }
-                other => self.dispatch(&pool, other).await,
+                other => self.dispatch(pool_ref, other).await,
             }
         }).await?;
 
@@ -982,20 +984,25 @@ impl LifecycleDesk {
         hash.update(b"rtdb/retire-pool/v1\0");
         hash.update(pool.as_str().as_bytes());
         let fingerprint = hash.finalize().into();
-        self.with_receipt(&pool, receipt_key, now_millis, fingerprint, None, async |_, _| {
-            self.dispatch(&pool, LifecycleAct::RetirePool { pool: pool.clone() }).await
+        let pool_ref = &pool;
+        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, None, move |_, _| async move {
+            self.dispatch(pool_ref, LifecycleAct::RetirePool { pool: pool_ref.clone() }).await
         }).await
     }
 
-    async fn with_receipt(
+    async fn with_receipt<F, Fut>(
         &self,
         pool: &Pool,
         receipt_key: &ReceiptKey,
         now_millis: i64,
         fingerprint: [u8; 32],
         planned: Option<Db>,
-        work: impl AsyncFnOnce(bool, i64) -> Result<LifecycleOutcome>,
-    ) -> Result<LifecycleOutcome> {
+        work: F,
+    ) -> Result<LifecycleOutcome>
+    where
+        F: FnOnce(bool, i64) -> Fut,
+        Fut: std::future::Future<Output = Result<LifecycleOutcome>> + Send,
+    {
         // Check receipt key against the single per-pool `expired_through` watermark and skew (T37).
         let watermark = self
             .records
