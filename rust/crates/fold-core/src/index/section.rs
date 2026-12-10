@@ -475,6 +475,16 @@ impl<'a> IndexRead<'a> {
             && self.admitted.is_none_or(|admitted| admitted.contains(&entry.version))
     }
 
+    /// Signed writes after the admitted basis up to this cut, with version admission and erase masks applied.
+    /// Consumers assemble all entries of a commit before matching, and take lifecycle invalidations from the ordered
+    /// history alongside the sections. This streams entries by section and key.
+    pub fn signed_writes<'read>(
+        &'read self, range: &'read KeyRange, after: u64,
+    ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
+        self.sections.iter().flat_map(move |section| section.in_range(range))
+            .filter(move |entry| entry.at > after && self.counted(entry))
+    }
+
     /// Pulls visible entries from the range in the requested direction, netting each key and version as it arrives.
     pub fn entries<'read>(
         &'read self, range: &KeyRange, direction: ScanDirection,
@@ -705,6 +715,23 @@ mod tests {
             assert_eq!(summary.rows, 1);
             assert_eq!(summary.sums, [7]);
         }
+    }
+
+    #[test]
+    fn signed_writes_keep_both_signs_only_in_the_authorized_commit_interval() {
+        let visible = entry(b"in/a", 1, 2, Sign::Plus, 0);
+        let removed = entry(b"in/a", 1, 3, Sign::Minus, 0);
+        let erased = entry(b"in/b", 2, 2, Sign::Plus, 0);
+        let withheld = entry(b"in/c", 3, 2, Sign::Plus, 0);
+        let outside = entry(b"out/d", 1, 2, Sign::Plus, 0);
+        let future = entry(b"in/e", 1, 4, Sign::Plus, 0);
+        let mask = EraseMask::new([erased.version]);
+        let admitted = BTreeSet::from([visible.version, removed.version, erased.version, outside.version, future.version]);
+        let sections = [Section::new(vec![visible.clone(), removed.clone(), erased, withheld, outside, future])];
+        let ranges = prefix_range(b"in/".to_vec());
+        let read = read(&sections, 3, &mask).with_admitted_versions(Some(&admitted));
+        assert_eq!(read.signed_writes(&ranges, 1).collect::<Vec<_>>(), [&visible, &removed]);
+        assert_eq!(read.signed_writes(&ranges, 2).collect::<Vec<_>>(), [&removed]);
     }
 
     #[test]

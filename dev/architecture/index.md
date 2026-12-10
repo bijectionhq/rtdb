@@ -127,6 +127,8 @@ Fuse keeps independent text and vector dependencies and feeds both from the same
 Text corpus changes fold independently of the hit predicate, with assertions and retractions summed across the commit before the verdict.
 For a live witness, the BM25 corner bounds certify the current prefix order and its separation from outsiders.
 Successive commits update the witness's corpus totals, and an evaluation after a wake centers a new witness at the new cut.
+The matcher owns this state across commits and provides section-qualified routing ranges for the interest index.
+An empty live text ranking remains stable as its corpus changes until a candidate matches.
 For `unchanged`, the verdict uses exact corpus totals so that code observing numeric scores has the same dependency.
 Both uses take erase, generation and placement invalidations from the commit source without exposing erased keys.
 The ranker subtracts the indexed contributions at edited keys and uses the projection's document analysis for the admitted staged replacements.

@@ -1,5 +1,7 @@
 //! A projection read's dependencies and their matching against one complete signed commit.
 
+use std::sync::Arc;
+
 use rtdb_format::index_key::KeyRange;
 use serde::{Deserialize, Serialize};
 
@@ -31,8 +33,16 @@ impl Footprint {
         self.candidates.iter().chain(self.text.iter().flat_map(|text| &text.documents))
     }
 
-    pub fn matcher(&self, use_as: Use) -> Matcher<'_> {
-        Matcher { footprint: self, use_as, statistics: self.text.as_ref().map(|text| text.stability.center.clone()) }
+    pub fn ranges_in<'a>(&'a self, (lo, hi): &'a KeyRange) -> impl Iterator<Item = &'a KeyRange> + 'a {
+        let overlaps = move |ranges: &'a [KeyRange]| {
+            let start = ranges.partition_point(|(_, end)| !end.is_empty() && end <= lo);
+            ranges[start..].iter().take_while(move |(start, _)| hi.is_empty() || start < hi)
+        };
+        overlaps(&self.candidates).chain(self.text.iter().flat_map(move |text| overlaps(&text.documents)))
+    }
+
+    pub fn matcher(self: &Arc<Self>, use_as: Use) -> Matcher {
+        Matcher { footprint: Arc::clone(self), use_as, statistics: self.text.as_ref().map(|text| text.stability.center.clone()) }
     }
 }
 
@@ -51,8 +61,8 @@ pub enum Use {
 
 /// A live registration folds successive commits until its read is evaluated again.
 /// A guard folds the same evidence in commit order and uses its first conflict.
-pub struct Matcher<'a> {
-    footprint: &'a Footprint,
+pub struct Matcher {
+    footprint: Arc<Footprint>,
     use_as: Use,
     statistics: Option<TextStatistics>,
 }
@@ -63,7 +73,7 @@ pub enum Effect {
     Recheck,
 }
 
-impl Matcher<'_> {
+impl Matcher {
     /// `entries` contains both signs and only changes visible under this read's authority and temporal selection.
     /// Supply all partitions of the projection before asking for a verdict so their contributions can cancel.
     /// `residual` tests candidate changes (such as a covered filter or a distance bound).
@@ -197,7 +207,10 @@ impl TextStability {
     /// scoring input must have strictly separated score intervals wherever their order matters.
     pub fn centered(center: TextStatistics, candidates: &[TextCandidate], prefix: usize) -> Self {
         let prefix = prefix.min(candidates.len());
-        let bounds = if center.valid() && center.documents > 0 && center.length > 0 {
+        let bounds = if candidates.is_empty() {
+            let all = CountBand { min: 0, max: i128::MAX };
+            Some(TextBounds { documents: all, length: all, frequencies: vec![all; center.frequencies.len()] })
+        } else if center.valid() && center.documents > 0 && center.length > 0 {
             [64, 128, 256, 512, 1024, 2048, 4096].into_iter()
                 .map(|divisor| TextBounds::around(&center, divisor))
                 .find(|bounds| bounds.proves_order(candidates, prefix))
@@ -279,21 +292,20 @@ mod tests {
         }
     }
 
-    fn text() -> Footprint {
+    fn text() -> Arc<Footprint> {
         let center = TextStatistics { documents: 200, length: 10_000, frequencies: vec![30] };
         let strong = TextCandidate { length: 40, frequencies: vec![(0, 20)] };
         let weak = TextCandidate { length: 90, frequencies: vec![(0, 1)] };
-        Footprint::text(
+        Arc::new(Footprint::text(
             vec![prefix_range(b"documents/".to_vec())],
             vec![vec![prefix_range(b"postings/query/".to_vec())]],
             TextStability::centered(center, &[strong, weak], 1),
-        )
+        ))
     }
 
     #[test]
     fn one_matcher_checks_both_signs_range_ends_and_residuals() {
-        let footprint = Footprint::keys(vec![(b"b".to_vec(), b"d".to_vec())]);
-        let mut matcher = footprint.matcher(Use::Unchanged);
+        let mut matcher = Arc::new(Footprint::keys(vec![(b"b".to_vec(), b"d".to_vec())])).matcher(Use::Unchanged);
         let removed = entry(b"c", Sign::Minus, 0);
         assert_eq!(matcher.commit([&removed], false, |_| false), Effect::Stable);
         assert_eq!(matcher.commit([&entry(b"d", Sign::Plus, 0)], false, |_| true), Effect::Stable);
@@ -324,5 +336,24 @@ mod tests {
         for use_as in [Use::Live, Use::Unchanged] {
             assert_eq!(footprint.matcher(use_as).commit([&before, &after], false, |_| false), Effect::Stable);
         }
+    }
+
+    #[test]
+    fn an_empty_live_text_result_waits_for_a_candidate_even_as_its_corpus_grows() {
+        let center = TextStatistics { documents: 0, length: 0, frequencies: vec![0] };
+        let footprint = Arc::new(Footprint::text(
+            vec![prefix_range(b"documents/".to_vec())],
+            vec![vec![prefix_range(b"postings/query/".to_vec())]],
+            TextStability::centered(center, &[], 0),
+        ));
+        let mut live = footprint.matcher(Use::Live);
+        let mut guard = footprint.matcher(Use::Unchanged);
+        drop(footprint);
+        let other = entry(b"documents/other", Sign::Plus, 12);
+        assert_eq!(live.commit([&other], false, |_| true), Effect::Stable);
+        assert_eq!(guard.commit([&other], false, |_| true), Effect::Recheck);
+        let added = entry(b"documents/hit", Sign::Plus, 3);
+        let posting = entry(b"postings/query/hit", Sign::Plus, 1);
+        assert_eq!(live.commit([&added, &posting], false, |_| true), Effect::Recheck);
     }
 }

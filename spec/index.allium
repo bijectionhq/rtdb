@@ -143,6 +143,7 @@ rule MatchDerivedCommit {
     -- Scope and temporal admission apply to the writes before matching.
     -- Erase, generation and placement invalidations enter separately from key bytes.
     -- E5: a text live witness compares accumulated signed corpus changes to its centered bounds on document count, average length and each query term's frequency.
+    -- If the read has no candidate, corpus drift alone cannot change it; a candidate write still wakes it.
     -- The scorer and the bounds use the same BM25 factors.
     -- A mutation may use the numeric score, so unchanged guards the exact corpus statistics.
     when: DerivedCommitMatched(invalidated, candidate_change, live, outside_box, statistics_changed, recheck)

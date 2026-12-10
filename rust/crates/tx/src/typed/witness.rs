@@ -1,6 +1,6 @@
 //! Generation and place admission for a typed read's derived-key witness.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
 use rtdb_fold_core::index::{
@@ -8,7 +8,7 @@ use rtdb_fold_core::index::{
     witness::{Effect, Footprint, Matcher, Use},
 };
 use rtdb_fold_persisted::index::{IndexDelta, SectionKey};
-use rtdb_format::index_key::split_ordered_place;
+use rtdb_format::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
 use rtdb_keys::tokens::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::TimedCut, error::Result, labels::ReaderScope, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
@@ -102,8 +102,8 @@ pub struct DerivedFootprint {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct ProjectionFootprint {
-    sections: Sections,
-    keys: Footprint,
+    sections: Arc<Sections>,
+    keys: Arc<Footprint>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,12 +116,14 @@ enum Sections {
 
 impl DerivedFootprint {
     pub fn new(places: BTreeMap<SectionKey, BTreeSet<Vec<u8>>>, keys: Footprint) -> Self {
-        Self { projections: vec![ProjectionFootprint { sections: Sections::Partitioned(places), keys }] }
+        Self { projections: vec![ProjectionFootprint {
+            sections: Arc::new(Sections::Partitioned(places)), keys: Arc::new(keys),
+        }] }
     }
 
     pub fn ranges(section: SectionKey, ranges: Vec<rtdb_format::index_key::KeyRange>) -> Self {
         Self { projections: vec![ProjectionFootprint {
-            sections: Sections::OrderedRanges(section), keys: Footprint::keys(ranges),
+            sections: Arc::new(Sections::OrderedRanges(section)), keys: Arc::new(Footprint::keys(ranges)),
         }] }
     }
 
@@ -130,17 +132,41 @@ impl DerivedFootprint {
         self
     }
 
-    pub fn matcher(&self, use_as: Use) -> DerivedMatcher<'_> {
+    /// The selection ranges to index per projection and generation, including text statistics.
+    pub fn visit_ranges(&self, mut visit: impl FnMut(&SectionKey, &KeyRange)) {
+        for projection in &self.projections {
+            match projection.sections.as_ref() {
+                Sections::OrderedRanges(section) => {
+                    for range in projection.keys.ranges() { visit(section, range); }
+                }
+                Sections::Partitioned(partitions) => {
+                    for (section, places) in partitions {
+                        for place in places {
+                            let range = prefix_range(ordered_place(place));
+                            let (place_lo, place_hi) = &range;
+                            for (lo, hi) in projection.keys.ranges_in(&range) {
+                                let start = lo.max(place_lo);
+                                let end = if hi.is_empty() { place_hi } else { hi.min(place_hi) };
+                                if start < end { visit(section, &(start.clone(), end.clone())); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn matcher(&self, use_as: Use) -> DerivedMatcher {
         DerivedMatcher { projections: self.projections.iter()
-            .map(|part| (&part.sections, part.keys.matcher(use_as))).collect() }
+            .map(|part| (Arc::clone(&part.sections), part.keys.matcher(use_as))).collect() }
     }
 }
 
-pub struct DerivedMatcher<'a> {
-    projections: Vec<(&'a Sections, Matcher<'a>)>,
+pub struct DerivedMatcher {
+    projections: Vec<(Arc<Sections>, Matcher)>,
 }
 
-impl DerivedMatcher<'_> {
+impl DerivedMatcher {
     /// Match one ordered commit across its selected parts. The caller admits valid time, expiry and row authority
     /// independently of any candidate residual. The projection footprint excludes writes from every other generation.
     pub fn commit(
@@ -153,7 +179,7 @@ impl DerivedMatcher<'_> {
         if invalidated { return Effect::Recheck; }
         let mut effect = Effect::Stable;
         for (sections, matcher) in &mut self.projections {
-            let result = match sections {
+            let result = match sections.as_ref() {
                 Sections::OrderedRanges(section) => {
                     let entries = writes.get(section).into_iter().flatten().filter(|entry| admitted(entry));
                     matcher.commit(entries, false, &mut residual)
@@ -177,7 +203,6 @@ impl DerivedMatcher<'_> {
 mod tests {
     use super::*;
     use rtdb_fold_core::index::{projection::VersionId, section::{Sign, Summary}};
-    use rtdb_format::index_key::{ordered_place, prefix_range};
     use rtdb_value::id::TableRef;
 
     #[test]
@@ -255,5 +280,22 @@ mod tests {
                 DerivedReadToken::invalid().kind);
         }
         assert_eq!(make(vec![7; DerivedReadToken::MAX_BYTES]).encode().unwrap(), None);
+    }
+
+    #[test]
+    fn an_interest_routes_each_range_only_under_its_own_section_generation() {
+        let left = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
+        let right = SectionKey { generation: 2, ..left.clone() };
+        let place = |name: &[u8]| BTreeSet::from([name.to_vec()]);
+        let footprint = DerivedFootprint::new(
+            BTreeMap::from([(left.clone(), place(b"left")), (right.clone(), place(b"right"))]),
+            Footprint::keys(vec![(Vec::new(), Vec::new())]),
+        );
+        let mut routes = BTreeMap::new();
+        footprint.visit_ranges(|key, range| { routes.insert(key.clone(), range.clone()); });
+        assert_eq!(routes, BTreeMap::from([
+            (left, prefix_range(ordered_place(b"left"))),
+            (right, prefix_range(ordered_place(b"right"))),
+        ]));
     }
 }
