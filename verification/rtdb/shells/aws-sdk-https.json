@@ -1,9 +1,12 @@
 {
   "checks": [
     {
-      "paths": ["Cargo.toml", "rust/crates/*/Cargo.toml"],
-      "cargo_aws_https": "an AWS SDK default HTTPS connector",
-      "note": "The RTDB workspace leaves AWS transport to net and outbound. The SDK clients in RTDB receive the outbound connector explicitly."
+      "paths": ["**/Cargo.toml"],
+      "cargo_aws_https": {
+        "sdk": "an AWS SDK default HTTPS connector",
+        "logkeeper": "the Logkeeper default-https feature"
+      },
+      "note": "RTDB supplies the outbound connector to AWS clients. No repository manifest may enable an SDK HTTPS connector or opt Logkeeper into one."
     }
   ]
 }

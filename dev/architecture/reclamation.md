@@ -22,7 +22,7 @@ When the due still owes a pruning publication or a covered log drop, it takes an
 The timer returns an idle writer it woke to its parked state and continues waiting for storage and lease settlement.
 The collection catalog records each admitted log drop by database, segment identity and fenced extent.
 An intent survives restart, and its settlement includes a witnessed deadline for segment key leases.
-At Logkeeper pin `643e1c5f`, drop admission requires a fenced segment and a verified checkpoint covering its end.
+At Logkeeper pin `a19d52b3`, drop admission requires a fenced segment and a verified checkpoint covering its end.
 The key home retries an existing tombstone into the recovery region, while a full Logkeeper drop can lose the description it needs to recheck admission.
 On replay RTDB uses the recorded admission and requires key deletion to acknowledge both regions, through a successful full Logkeeper drop or a direct retry at the key home.
 Keeper byte removal is best effort.

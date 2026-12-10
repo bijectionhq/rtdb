@@ -6,6 +6,7 @@ Spec: [trust.allium](../../spec/trust.allium) · Lean namespace: `RTDB.Trust` ·
 
 The AWS Private CA issuer and AWS HTTPS credential providers use the same outbound Smithy transport as storage and CloudWatch.
 Their HTTPS trust comes from explicitly configured PEM anchors under exact Infrastructure grants.
+Those grants also govern the AWS clients RTDB provides for Logkeeper's storage and segment-key custody.
 The signed function URL has a separate HTTPS origin and trust bundle, and the cell CA anchors validate the node certificates returned by the issuer.
 
 `rtdb-crypto` owns canonical SPKI public keys, deterministic signed envelopes, AES-GCM, and HKDF-SHA256 over AWS-LC.

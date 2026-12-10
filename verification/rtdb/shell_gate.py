@@ -43,49 +43,52 @@ def shell_paths(root, patterns):
     return sorted(files)
 
 
-def cargo_aws_https_failures(root, sources, shell, law):
-    workspace = tomllib.loads((root / "Cargo.toml").read_text()).get("workspace", {}).get("dependencies", {})
+def cargo_aws_https_failures(root, sources, shell, laws):
+    manifests = {path: tomllib.loads(source) for path, source in sources.items()}
+    workspaces = {path.parent.resolve(): manifest["workspace"].get("dependencies", {})
+                  for path, manifest in manifests.items() if "workspace" in manifest}
     connector_features = {
-        "default-https-client", "client-hyper", "tls-rustls", "legacy-client", "rustls",
-        "default-client", "legacy-rustls-ring", "rustls-aws-lc", "rustls-aws-lc-fips",
-        "rustls-ring", "s2n-tls",
+        "default", "default-https-client", "client-hyper", "tls-rustls", "legacy-client", "rustls",
+        "default-client", "legacy-https-client", "legacy-rustls-ring", "rustls-aws-lc",
+        "rustls-aws-lc-fips", "rustls-ring", "s2n-tls", "__rustls", "wire-mock",
     }
 
     def fields(dependency):
         return dependency if isinstance(dependency, dict) else {}
 
-    def sdk(package):
-        return package.startswith("aws-sdk-") or package in {
-            "aws-config", "aws-smithy-runtime", "aws-smithy-http-client",
-        }
-
-    for path, source in sources.items():
-        manifest = tomllib.loads(source)
-        if manifest.get("package", {}).get("name") in {"rtdb-net", "rtdb-outbound"}:
-            continue
+    for path, manifest in manifests.items():
+        if workspace_path := manifest.get("package", {}).get("workspace"):
+            workspace = workspaces.get((path.parent / workspace_path).resolve(), {})
+        else:
+            workspace = next((workspaces[parent] for parent in path.resolve().parents if parent in workspaces), {})
         tables = [manifest, *manifest.get("target", {}).values()]
         dependencies = [table.get(key, {}) for table in tables
                         for key in ("dependencies", "dev-dependencies", "build-dependencies")]
         dependencies.append(manifest.get("workspace", {}).get("dependencies", {}))
-        sdk_aliases = set()
+        aliases = {}
         for table in dependencies:
             for name, dependency in table.items():
                 local = fields(dependency)
                 inherited = fields(workspace.get(name)) if local.get("workspace") else {}
                 package = local.get("package", inherited.get("package", name))
-                if not sdk(package):
+                sdk_defaults = package.startswith("aws-sdk-") or package == "aws-config"
+                if sdk_defaults or package in {"aws-smithy-runtime", "aws-smithy-http-client"}:
+                    law, forbidden = laws["sdk"], connector_features
+                elif package == "logkeeper-net":
+                    law, forbidden = laws["logkeeper"], {"default-https"}
+                else:
                     continue
-                sdk_aliases.add(name)
-                features = set(local.get("features", []))
-                defaults = "default" in features or local.get("default-features", inherited.get("default-features", True))
-                if (defaults and (package.startswith("aws-sdk-") or package == "aws-config")
-                        or features & connector_features):
+                aliases.setdefault(name, {})[law] = forbidden
+                defaults = local.get("default-features", inherited.get("default-features", True))
+                features = forbidden.intersection(local.get("features", []))
+                if features or (sdk_defaults and defaults):
                     yield f"{path.relative_to(root)}: {shell}: forbidden {law} ({name})"
         for entries in manifest.get("features", {}).values():
             for entry in entries:
                 alias, _, feature = entry.partition("/")
-                if alias.removesuffix("?") in sdk_aliases and feature in connector_features | {"default"}:
-                    yield f"{path.relative_to(root)}: {shell}: forbidden {law} ({entry})"
+                for law, forbidden in aliases.get(alias.removesuffix("?"), {}).items():
+                    if feature in forbidden:
+                        yield f"{path.relative_to(root)}: {shell}: forbidden {law} ({entry})"
 
 
 def check_shell(root, manifest):
@@ -527,28 +530,54 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
-    def test_aws_sdk_default_https_cannot_be_enabled_outside_transport_crates(self):
+    def test_aws_and_logkeeper_default_https_features_are_forbidden_in_every_manifest(self):
+        manifest = RULES / "aws-sdk-https.json"
+        sdk = "an AWS SDK default HTTPS connector"
+        logkeeper = "the Logkeeper default-https feature"
+        workspace = (
+            '[workspace.dependencies]\n'
+            'aws-sdk-s3 = { version = "1", default-features = false }\n'
+            'keeper-wire = { package = "logkeeper-net", version = "1", default-features = false }\n'
+        )
+        for path, source, law in (
+            ("Cargo.toml", workspace.replace('false }', 'false, features = ["default-https-client"] }', 1), sdk),
+            ("rust/crates/s3/Cargo.toml", '[dependencies]\naws-sdk-s3 = { workspace = true, features = ["default-https-client"] }\n', sdk),
+            ("rust/crates/s3/Cargo.toml", '[dependencies]\naliased = { package = "aws-sdk-s3", version = "1" }\n', sdk),
+            ("rust/crates/s3/Cargo.toml", '[dependencies]\naliased = { package = "aws-config", version = "1", default-features = false }\n'
+             '[features]\nhttps = ["aliased?/client-hyper"]\n', sdk),
+            ("rust/crates/outbound/Cargo.toml", '[package]\nname = "rtdb-outbound"\n'
+             '[dependencies]\naws-sdk-s3 = { workspace = true, features = ["legacy-https-client"] }\n', sdk),
+            ("bench/probe/Cargo.toml", '[target.\'cfg(unix)\'.build-dependencies]\naws-sdk-s3 = "1"\n', sdk),
+            ("Cargo.toml", workspace.replace('package = "logkeeper-net", version = "1", default-features = false',
+             'package = "logkeeper-net", version = "1", default-features = false, features = ["default-https"]'), logkeeper),
+            ("rust/crates/log/Cargo.toml", '[dev-dependencies]\nkeeper-wire = { workspace = true, features = ["default-https"] }\n', logkeeper),
+            ("entirely/new/workspace/Cargo.toml", '[dependencies]\nkeeper = { package = "logkeeper-net", version = "1", optional = true }\n'
+             '[features]\ncloud = ["keeper?/default-https"]\n', logkeeper),
+            ("bench/probe/Cargo.toml", '[package]\nworkspace = ".."\n'
+             '[dependencies]\nnetworker.workspace = true\n[features]\ncloud = ["networker/default-https"]\n', logkeeper),
+        ):
+            with self.subTest(path=path, source=source), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "Cargo.toml").write_text(workspace)
+                (root / "bench").mkdir()
+                (root / "bench/Cargo.toml").write_text('[workspace.dependencies]\nnetworker = { package = "logkeeper-net", version = "1" }\n')
+                self.assertEqual(check_shell(root, manifest), [])
+                driver = root / path
+                driver.parent.mkdir(parents=True, exist_ok=True)
+                driver.write_text(source)
+                self.assertTrue(any(f"{path}: {manifest.stem}: forbidden {law}" in failure
+                                    for failure in check_shell(root, manifest)))
+
+    def test_the_manifest_shell_allows_logkeeper_s3_with_injected_transport(self):
         manifest = RULES / "aws-sdk-https.json"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "Cargo.toml").write_text((ROOT / "Cargo.toml").read_text())
-            driver = root / "rust/crates/s3/Cargo.toml"
-            driver.parent.mkdir(parents=True)
-            source = (ROOT / driver.relative_to(root)).read_text()
-            driver.write_text(source)
+            (root / "Cargo.toml").write_text(
+                '[dependencies]\nlogkeeper-net = { version = "1", features = ["s3"] }\n'
+                'helper = { version = "1", features = ["default-https"] }\n'
+                'aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio"] }\n'
+            )
             self.assertEqual(check_shell(root, manifest), [])
-            original = "aws-sdk-s3.workspace = true"
-            self.assertIn(original, source)
-            for replacement, suffix in (
-                ('aws-sdk-s3 = { workspace = true, features = ["default-https-client"] }', ""),
-                ('aliased = { package = "aws-sdk-s3", version = "1" }', ""),
-                ('aliased = { package = "aws-config", version = "1", default-features = false }',
-                 '\n[features]\nhttps = ["aliased?/client-hyper"]\n'),
-            ):
-                with self.subTest(replacement=replacement):
-                    driver.write_text(source.replace(original, replacement, 1) + suffix)
-                    failures = check_shell(root, manifest)
-                    self.assertTrue(any("forbidden an AWS SDK default HTTPS connector" in failure for failure in failures))
 
     def test_segment_unit_filters_cannot_omit_rows_or_claim_unproved_absence(self):
         shell = "segment-unit-filter"

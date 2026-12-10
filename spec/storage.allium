@@ -58,6 +58,7 @@ entity PublicationReceipt {
 ---- Rules
 
 -- AWS exchanges for S3 data, registers and key buckets and for KMS keys use the pooled streaming outbound transport.
+-- RTDB supplies Logkeeper's register and object ports and injects its AWS clients into the KMS wrapper used for Logkeeper segment keys.
 -- Each HTTPS exchange requires an Infrastructure grant for the exact origin and authenticates the server with the grant's pinned trust anchors.
 -- A region change or an SDK endpoint override can reach only another origin already admitted by the grant.
 

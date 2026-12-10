@@ -102,6 +102,8 @@ rule RetireTokenKeyGeneration {
         authority.retired_token_gens = authority.retired_token_gens.add(old_gen)
 }
 
+-- RTDB's AWS clients for Logkeeper storage and segment keys authenticate each exact granted origin with pinned anchors.
+
 rule OidcConfersOnlyConfiguredAccess {
     -- Discovery and issuer-advertised endpoints are admitted under the HTTPS External scope in source.allium.
     -- The configured issuer supplies the trust anchors used on every exchange.

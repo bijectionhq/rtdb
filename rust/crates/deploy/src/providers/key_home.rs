@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use keyhome::{AwsKms, KeyBucket, Kms, Versioning};
+use logkeeper_net::SharedHttpClient;
 use rtdb_effects::Effects;
 use rtdb_host::KeyHomeMedia;
 use rtdb_keys::{BucketKeyService, StorageDomain};
-use rtdb_outbound::AwsHttpClient;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::deployment::{Deployment, KmsKeyArn};
@@ -25,7 +25,7 @@ pub(super) async fn open(deployment: &Deployment, effects: &Effects) -> Result<K
         }
         Deployment::Cloud(cloud) => {
             let keys = &cloud.keys;
-            let http = super::aws_http(effects)?;
+            let http = SharedHttpClient::new(super::aws_http(effects)?);
             let primary = regional_config(http.clone(), &keys.kms_key_arn).await;
             let replica = regional_config(http, &keys.replica_kms_key_arn).await;
             let kms = AwsKms::with_replica(
@@ -46,7 +46,7 @@ pub(super) async fn key_service(deployment: &Deployment, effects: &Effects) -> R
     use rtdb_s3::key_bucket::{KmsDomainKey, S3KeyBucket};
     use rtdb_keys::Medium;
 
-    async fn medium(http: AwsHttpClient, bucket: &str, key: &KmsKeyArn) -> Medium {
+    async fn medium(http: SharedHttpClient, bucket: &str, key: &KmsKeyArn) -> Medium {
         let aws = regional_config(http, key).await;
         Medium {
             bucket: Arc::new(S3KeyBucket::new(aws_sdk_s3::Client::new(&aws), bucket)),
@@ -57,7 +57,7 @@ pub(super) async fn key_service(deployment: &Deployment, effects: &Effects) -> R
     match deployment {
         Deployment::Local(local) => BucketKeyService::files(domain, local.keys.directory.clone()).await,
         Deployment::Cloud(cloud) => {
-            let http = super::aws_http(effects)?;
+            let http = SharedHttpClient::new(super::aws_http(effects)?);
             let primary = medium(http.clone(), &cloud.keys.primary_bucket, &cloud.keys.kms_key_arn).await;
             let replica = medium(http, &cloud.keys.replica_bucket, &cloud.keys.replica_kms_key_arn).await;
             BucketKeyService::open(domain, primary, replica).await
@@ -145,7 +145,7 @@ async fn bucket(name: &str, bucket: &str, aws: &aws_config::SdkConfig) -> Result
     }))
 }
 
-async fn regional_config(http: AwsHttpClient, key: &KmsKeyArn) -> aws_config::SdkConfig {
+async fn regional_config(http: SharedHttpClient, key: &KmsKeyArn) -> aws_config::SdkConfig {
     aws_config::defaults(aws_config::BehaviorVersion::latest())
         .http_client(http)
         .region(aws_config::Region::new(key.region().to_owned()))
@@ -163,9 +163,17 @@ fn require_never_versioned(bucket: &str, versioning: &aws_sdk_s3::operation::get
 
 #[cfg(test)]
 mod key_home_bucket_tests {
-    use aws_sdk_s3::{operation::get_bucket_versioning::GetBucketVersioningOutput, types::{BucketVersioningStatus, MfaDeleteStatus}};
+    use std::{num::NonZeroUsize, sync::Arc, time::{Duration, SystemTime}};
 
-    use super::require_never_versioned;
+    use aws_sdk_s3::{operation::get_bucket_versioning::GetBucketVersioningOutput, types::{BucketVersioningStatus, MfaDeleteStatus}};
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, PoolRole, local::LocalAuthority, subject::logkeeper::LogkeeperSubjectCodec};
+    use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
+    use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
+    use rtdb_value::names::NodeId;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::{AwsKms, Kms, SharedHttpClient, require_never_versioned};
 
     #[test]
     fn a_key_home_bucket_that_was_ever_versioned_is_refused() {
@@ -177,5 +185,56 @@ mod key_home_bucket_tests {
         ] {
             assert_eq!(require_never_versioned("keys", &versioning).unwrap_err().code.name, "rtdb.server/key-home-versioned", "{versioning:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn logkeeper_key_wrap_uses_the_injected_pinned_transport() {
+        let timeout = Duration::from_secs(5);
+        let authority = LocalAuthority::serving(
+            rtdb_effects::system::wall(), Duration::from_secs(3600), LogkeeperSubjectCodec,
+            ClientDomain::new("example.test").unwrap(),
+        ).unwrap();
+        let subject = NodeSubject {
+            node: NodeId::new(uuid::Uuid::new_v4()).unwrap(),
+            scope: PoolAddress::new("cell", "kms").unwrap(),
+            role: PoolRole::Member,
+        };
+        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), SystemTime::now()).await.unwrap();
+        let acceptance = Acceptance::Tls(Arc::new(identity.server_only_config().unwrap()));
+        let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
+        let mut listener = network.bind(NetAddress::memory("kms.example.test:443")).await.unwrap();
+        let origin = "https://kms.example.test";
+        let anchors = TrustAnchors::new(vec![authority.root().as_ref().to_vec()]).unwrap();
+        let grant = Infrastructure::new(network, vec![InfrastructureEndpoint::new(origin, Some(anchors)).unwrap()], None).unwrap();
+        let http = SharedHttpClient::new(AwsHttpClient::new(
+            HttpClient::new(grant, MemoryBudget::new(1 << 20)),
+            NonZeroTimeout::new(timeout).unwrap(), NonZeroUsize::new(1 << 20).unwrap(),
+        ));
+
+        let config = aws_sdk_kms::config::Builder::new()
+            .behavior_version(aws_config::BehaviorVersion::latest())
+            .region(aws_config::Region::new("us-east-1"))
+            .credentials_provider(aws_sdk_kms::config::Credentials::new("fixture", "test-secret", None, None, "test"))
+            .endpoint_url(origin)
+            .http_client(http)
+            .build();
+        let kms = AwsKms::new(aws_sdk_kms::Client::from_conf(config), "fixture-key", "domain");
+        let serve = async {
+            let mut connection = listener.accept().await.unwrap().secure_server(&acceptance, timeout).await.unwrap();
+            let mut headers = Vec::new();
+            while !headers.ends_with(b"\r\n\r\n") { headers.push(connection.read_u8().await.unwrap()); }
+            let headers = String::from_utf8(headers).unwrap().to_ascii_lowercase();
+            assert!(headers.contains("\r\nx-amz-target: trentservice.encrypt\r\n"));
+            assert!(headers.contains("\r\nauthorization: aws4-hmac-sha256 credential=fixture/"));
+            let body = r#"{"CiphertextBlob":"d3JhcHBlZA=="}"#;
+            connection.write_all(format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/x-amz-json-1.1\r\nContent-Length: {}\r\n\r\n{body}", body.len(),
+            ).as_bytes()).await.unwrap();
+        };
+        let wrap = async {
+            let wrapped = kms.wrap(b"segment", &keyhome::Key32::new([7; 32])).await.unwrap();
+            assert_eq!(wrapped.as_slice(), b"wrapped");
+        };
+        tokio::time::timeout(timeout, async { tokio::join!(serve, wrap) }).await.unwrap();
     }
 }
