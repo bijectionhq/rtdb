@@ -29,6 +29,8 @@ pub use adapter_resolve::{
 pub use rtdb_index::footprint::Use;
 mod candidate;
 mod outcome;
+mod unique_claims;
+pub use unique_claims::{UniqueClaim, UniqueClaims};
 pub(crate) mod decide;
 mod entry;
 pub use entry::{Metadata, MetadataSections};
@@ -91,6 +93,12 @@ pub struct AdapterSubmission {
     /// an answer guard's exact re-evaluation sums in place of the deciding head's own partial. Request-local, excluded from
     /// canonical bytes. `None` at N = 1: the head's partial is the whole.
     pub(crate) owner_kept: Option<OwnerKeptPartials>,
+    /// The caller's reservation turn (SHARD-v2 R40, K1): the attempt it holds and the class tokens it yields to, which the
+    /// ordering owner orders the decision by. Request-local, excluded from canonical bytes; the default holds no turn.
+    pub(crate) turn: rtdb_typed::reservation::Turn,
+    /// Every owner's exact unique-key claims at the ordered predecessor (SHARD-v2 R45), which a unique condition over a
+    /// placed table is judged over. Request-local, excluded from canonical bytes. `None` at N = 1: the head holds every claim.
+    pub(crate) unique_claims: Option<UniqueClaims>,
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
     pub(crate) closed_ancestors: bool,
 }
@@ -114,6 +122,27 @@ pub trait OwnerKept: Send + Sync {
     /// The kept counts of `place` at or before `through`, by admission time, summed over the owners of the place.
     /// Refused where the owners of the place at the pinned predecessor cannot be named: a partial is never left out.
     fn timeline(&self, section: &rtdb_index::section::SectionKey, place: &[u8], through: Timestamp) -> rtdb_value::error::Result<Vec<(Timestamp, u64)>>;
+}
+
+/// The refusal of the ordering owner's reservation `refusal` (SHARD-v2 R40, K1), as a typed error: a lapsed turn ends
+/// `Expired` with no effect, and a full book is `CapacityExceeded`.
+pub fn reservation_refused(refusal: rtdb_typed::reservation::Refusal) -> Anomaly {
+    use rtdb_typed::reservation::Refusal;
+    match refusal {
+        Refusal::Disabled => Anomaly::from_code(crate::errors::RESERVATION_DISABLED, "The ordering owner takes no reservation"),
+        Refusal::EmptyFootprint | Refusal::InvalidFootprint =>
+            Anomaly::from_code(crate::errors::RESERVATION_FOOTPRINT, "The reservation's footprint cannot be held"),
+        Refusal::CapacityExceeded => Anomaly::capacity_exceeded(),
+        Refusal::InvalidTicket => Anomaly::from_code(crate::errors::RESERVATION_INVALID, "The ordering owner holds no live turn for the ticket"),
+        Refusal::Expired => Anomaly::from_code(crate::errors::RESERVATION_EXPIRED, "The reserved turn lapsed before its decision"),
+    }
+}
+
+/// The answer to a submission deferred behind an earlier live reservation it yields to (SHARD-v2 R40): no effect is held, and
+/// the submission is ordered again once that turn ends or at `until`, when it lapses.
+pub fn reservation_deferred(until: Timestamp) -> Anomaly {
+    Anomaly::from_code(crate::errors::RESERVATION_DEFERRED, "The submission yields to an earlier reservation's turn")
+        .with_context("until-micros", until.0.into())
 }
 
 /// A shared [`OwnerKept`].
@@ -204,7 +233,8 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, submit, publication_manifest, publication_intent, publication_settlement: None, visibility,
-                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None, closed_ancestors: false,
+                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None,
+                turn: Default::default(), unique_claims: None, closed_ancestors: false,
             }),
             request_digest: None,
             request_memory: None, anchor: Default::default(),
@@ -261,6 +291,31 @@ impl GuardedWrite {
         self.adapter.iter().flat_map(|adapter| adapter.answers.iter())
             .filter_map(|(sealed, opened)| opened.as_ref().ok().map(|answer| (sealed.as_slice(), answer)))
     }
+
+    /// Records the caller's reservation turn (SHARD-v2 R40): its attempt and the class tokens it yields to. A request that is
+    /// no adapter submission takes no turn.
+    pub fn with_turn(mut self, turn: rtdb_typed::reservation::Turn) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.turn = turn;
+        }
+        self
+    }
+
+    /// The reservation turn the decision is ordered by, `None` where the request holds none and yields to nothing.
+    pub fn turn(&self) -> Option<&rtdb_typed::reservation::Turn> {
+        self.adapter.as_ref().map(|adapter| &adapter.turn).filter(|turn| !turn.is_inert())
+    }
+
+    /// Records every owner's exact unique-key claims at the decision's predecessor (SHARD-v2 R45).
+    pub fn with_unique_claims(mut self, claims: UniqueClaims) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.unique_claims = Some(claims);
+        }
+        self
+    }
+
+    /// The owners' unique-key claims at the decision's predecessor, `None` where none were assembled (N = 1).
+    pub fn unique_claims(&self) -> Option<&UniqueClaims> { self.adapter.as_ref().and_then(|adapter| adapter.unique_claims.as_ref()) }
 
     /// Records every owner's kept-count partials at the decision's predecessor, which an answer guard's exact re-evaluation sums.
     pub fn with_owner_kept(mut self, kept: OwnerKeptPartials) -> Self {

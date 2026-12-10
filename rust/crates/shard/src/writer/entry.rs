@@ -33,6 +33,10 @@ impl ShardRequest {
         }
     }
 
+    /// The reservation turn the request's decision is ordered by (SHARD-v2 R40): the caller's attempt and the class tokens it
+    /// yields to, carried on its transaction. `None` where it holds none and yields to nothing.
+    pub fn turn(&self) -> Option<&rtdb_typed::reservation::Turn> { self.transact().turn() }
+
     /// The restricting visibility its decision reads under, `None` where the caller reads everything.
     fn visibility(&self) -> Option<&DecisionVisibility> {
         match self {

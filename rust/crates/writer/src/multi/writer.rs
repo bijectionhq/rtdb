@@ -606,7 +606,18 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let request = GuardedWrite::adapter_admitted(principal, submit, visibility)
+        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default()).await
+    }
+
+    /// [`Self::adapter_submit`] under the caller's reservation `turn` (SHARD-v2 R40, K1): the attempt it holds and the class
+    /// tokens it yields to travel with the request to the owner that decides it, which orders it by the database's one
+    /// reservation sequence. The default turn orders as [`Self::adapter_submit`] does.
+    pub async fn adapter_submit_ordered(
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
+        turn: rtdb_typed::reservation::Turn,
+    ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn)
             .open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref()).await;
         let claims = self.verify_claims(&request, None).await;
         self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, reply }).await

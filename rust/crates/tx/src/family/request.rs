@@ -68,7 +68,8 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 publication_intent: adapter.publication_intent.map(|digest| array(digest, "publication intent")).transpose()?,
                 publication_settlement: None,
                 visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
-                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None, closed_ancestors: false,
+                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None,
+                turn: Default::default(), unique_claims: None, closed_ancestors: false,
             })
         }).transpose()?,
         request_digest: None,
