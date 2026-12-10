@@ -568,10 +568,12 @@ impl ResolvedTransact {
                         .ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ROW, "A put has no _id"))?.owned_entity_id()?;
                     owns(row_place(keys, table, &class(table), &id, Some(cells))?)
                 }
-                Effect::Delete { table, id, .. } | Effect::Erase { table, id } | Effect::EraseVersions { table, id, .. } => {
+                Effect::Delete { table, id, .. } | Effect::Erase { table, id } => {
                     owns(row_place(keys, table, &class(table), id, None)?)
                 }
-                Effect::EraseIid { table, iid, .. } | Effect::DeletePlaced { table, iid, .. } => owns(if class(table).is_home() {
+                // A version erase names the iid it keyed the row at, which a table placed by a column other than `_id`
+                // cannot recompute from the id alone: its place is that iid's prefix (SHARD-v2 typed places).
+                Effect::EraseIid { table, iid, .. } | Effect::DeletePlaced { table, iid, .. } | Effect::EraseVersions { table, iid, .. } => owns(if class(table).is_home() {
                     Place::Home
                 } else {
                     let mut place = [0; 4];

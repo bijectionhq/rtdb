@@ -406,6 +406,39 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     Ok(())
 }
 
+/// A version erase of a row of a table placed by a column other than `_id` follows the iid it was keyed at, as an erase by
+/// iid does (SHARD-v2 typed places): its id alone names no locality value, so the retention never recomputes the place.
+#[test]
+fn retaining_places_keeps_a_version_erase_of_a_placed_table_where_its_iid_lies() -> Result<()> {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let table = TableRef::new("app", "rows");
+    let at = Place::At([7, 7, 7, 7]);
+    let mut iid = [0u8; 16];
+    iid[..4].copy_from_slice(&[7, 7, 7, 7]);
+    let tx = |effects: Vec<Effect>| ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
+        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, appended: None,
+    };
+    let erase = Effect::EraseVersions {
+        table: table.clone(), id: EntityId::Binary(b"key".to_vec()), iid: rtdb_value::id::Iid(iid), versions: Vec::new(),
+        ends_visible: false, kept_counts: Default::default(),
+    };
+    let placed = Effect::Place { table: table.clone(), placement: rtdb_value::id::PlacementClass::PlaceBy { column: "place".into() } };
+    let both = tx(vec![placed, erase]);
+    let kept_at = |owned: Place| -> Result<usize> {
+        Ok(both.retaining_places(&head, |place| place == owned)?.effects().len())
+    };
+    assert_eq!(kept_at(at)?, 2, "the owner of the iid's place keeps the erase and the declaration");
+    assert_eq!(kept_at(Place::Home)?, 1, "another shard keeps the declaration only");
+    Ok(())
+}
+
 /// `retaining_places_and_routers` keeps a router lifecycle row where the typed place its generation's scope names lies, the
 /// way a replay of an `Adopted` at home (home locating every typed place at `Home`) and the shards' tails retain it, and
 /// never where plain `retaining_places` would put it (SHARD-v2 ix-routers).

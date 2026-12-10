@@ -6146,7 +6146,7 @@ class ShellTests(unittest.TestCase):
              "Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,",
              "Effect::Place { .. } | Effect::CensusIndex { .. } => true,\n            Effect::DeletePlaced { .. } => false,"),
             ("a share keeps a placed delete where its iid's prefix lies, a home table's at Home",
-             "Effect::EraseIid { table, iid, .. } | Effect::DeletePlaced { table, iid, .. } => owns(",
+             "Effect::EraseIid { table, iid, .. } | Effect::DeletePlaced { table, iid, .. } | Effect::EraseVersions { table, iid, .. } => owns(",
              "Effect::DeletePlaced { .. } => owns(Place::Home),\n                Effect::EraseIid { table, iid, .. } => owns("),
             ("a placed delete's row is a row the transaction writes",
              "Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok(",
