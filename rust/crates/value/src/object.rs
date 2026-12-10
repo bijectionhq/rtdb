@@ -1,11 +1,26 @@
+//! Stable stored-object names and references.
+
 use std::{fmt, str::FromStr};
 
-use {rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId};
-use rtdb_value::{
+use crate::{
+    coord::SpaceId,
+    hash::Digest,
     error::{Anomaly, Result},
     ordered_hex::{invalid_storage_key, lex_hex, parse_lex_hex},
 };
 use uuid::{Uuid, Variant};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ObjectName {
+    pub database_id: SpaceId,
+    pub seq: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjectRef {
+    pub name: ObjectName,
+    pub digest: Digest,
+}
 
 /// The immutable address of an allocation within one storage root.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

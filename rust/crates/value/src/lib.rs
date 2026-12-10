@@ -36,6 +36,7 @@ pub mod numeric;
 pub mod numeric_list;
 pub mod order;
 pub mod ordered;
+pub mod object;
 pub mod ordered_hex;
 pub mod place;
 pub mod position;

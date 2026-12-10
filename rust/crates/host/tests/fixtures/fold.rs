@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_blob::key::ObjectKey;
 use {rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
 use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
-use rtdb_columnar::object_keys::published_object_key;
+use rtdb_value::object::published_object_key;
 use {
     rtdb_fold_persisted::{HeadState, PartitionState, catalog::{BoundedCatalog, CatalogEvent, PageCache, TableCatalog}, history::{Restore, ShardPlacement, DbHead}, live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer}, read::{DatabaseCapture, Read}},
     rtdb_value::labels::Visibility,

@@ -1,5 +1,5 @@
 use rtdb_fold_persisted::catalog::proto::publication;
-use rtdb_columnar::object_keys::PhysicalObjectName;
+use rtdb_value::object::PhysicalObjectName;
 use rtdb_seal::layout::Paging;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;

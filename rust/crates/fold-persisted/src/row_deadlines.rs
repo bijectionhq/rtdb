@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::{Arc, atomic::{At
 use bytes::Bytes;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::object_keys::PhysicalObjectName;
+use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use {rtdb_log::deadline::RowDeadlineRoots, rtdb_value::row_deadline::{Armed, FiredPending, Slot, Slots}};
 use rtdb_store::register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope};

@@ -11,7 +11,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::catalog::PublishRecord;
-use rtdb_columnar::object_keys::published_object_key;
+use rtdb_value::object::published_object_key;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::{chain_link, chain_seed}};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, root_key};
 use rtdb_fold_persisted::head::HeadState;
@@ -31,7 +31,7 @@ use rtdb_unit_store::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{StatsSeed, TableRef}, timestamp::Timestamp, coord::Version, position::TxId},
-    rtdb_budget::memory::MemoryBudget, rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::RootPublish,
+    rtdb_budget::memory::MemoryBudget, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::RootPublish,
 };
 
 use crate::due::{Disposition, DueSet};
@@ -1120,7 +1120,7 @@ pub(crate) fn cut_in_progress() -> Anomaly {
 pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
     record.wire().outputs.iter().flat_map(|file| file.object_names())
         .chain(record.derivations().iter().flat_map(|derivation| derivation.artefacts().iter().map(|(name, _)| *name)))
-        .map(|name| -> Result<ObjectKey> { Ok(ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name)?)?) })
+        .map(|name| -> Result<ObjectKey> { Ok(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?) })
         .collect()
 }
 

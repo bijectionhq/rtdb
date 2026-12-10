@@ -2,7 +2,7 @@
 //! under its shard's catalog id, and home's root lists every other shard's newest root beside its own image.
 //! A database of one shard lists none, and its top pages keep the bytes they had before shards.
 
-use {rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId};
+use {rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_value::{error::Result, coord::{Lsn, Version}};
 use serde::{Deserialize, Serialize};

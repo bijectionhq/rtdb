@@ -235,7 +235,7 @@ pub(crate) fn dispatch(
 mod tests {
     use std::sync::Arc;
 
-    use {rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
+    use {rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
     use rtdb_fold_persisted::catalog::publish::Publication;
     use rtdb_fold_core::erasure::LedgerMark;
     use rtdb_fold_persisted::{

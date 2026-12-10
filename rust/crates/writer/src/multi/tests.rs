@@ -2528,7 +2528,7 @@ async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_co
     let built = worker.build(&request, &cancellation).await.unwrap().expect("the root offers the job");
     let lost = worker.build(&request, &cancellation).await.unwrap().expect("a second worker builds the same job");
     let objects = |record: &rtdb_fold_persisted::catalog::PublishRecord| record.publication().outputs.iter()
-        .map(|output| rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(output.name).unwrap()).unwrap())
+        .map(|output| rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(output.name).unwrap()).unwrap())
         .collect::<Vec<_>>();
     let (published, abandoned) = (objects(&built), objects(&lost));
     assert!(published.iter().all(|key| !abandoned.contains(key)), "each build writes under fresh names");
@@ -2652,7 +2652,7 @@ async fn table_files(catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, tab
     let mut files = Vec::new();
     for descriptor in catalog.tries(table).await.unwrap().descriptors() {
         for name in descriptor.object_names() {
-            files.push(rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name).unwrap()).unwrap());
+            files.push(rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap());
         }
     }
     files
@@ -3692,7 +3692,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref())
             .write_root_register(db_id, epoch.0, [(root_publish.through.0, root_publish.root)], None)
             .await.unwrap();
-        let root = rtdb_budget::kernel::ObjectRef {
+        let root = rtdb_value::object::ObjectRef {
             name: rtdb_fold_persisted::catalog::root_name(rtdb_fold_persisted::catalog::database_id(db_id), root_publish.through),
             digest: root_publish.root,
         };

@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_unit_store::crypt::lineage::{self, lineage};
 use rtdb_fold_persisted::catalog::proto::publication;
-use rtdb_columnar::object_keys::published_object_key;
+use rtdb_value::object::published_object_key;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, NoSuccessors};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
@@ -17,7 +17,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::unit_store::UnitStore;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version},
-    rtdb_budget::{memory::MemoryBudget, kernel::ObjectRef},
+    rtdb_budget::memory::MemoryBudget, rtdb_value::object::ObjectRef,
 };
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
@@ -35,7 +35,7 @@ pub(super) struct Member {
     /// shard stream's database (SHARD-v2 R5c) the database of shards that published it, which owns the lineage.
     pub(super) keys: Uuid,
     /// The newest root, which `catalog` installs.
-    root: rtdb_budget::kernel::ObjectRef,
+    root: rtdb_value::object::ObjectRef,
     pub(super) catalog: Arc<BoundedCatalog>,
     /// The through of the root `catalog` installs, which coverage is recorded against.
     pub(super) through: u64,
@@ -379,7 +379,7 @@ async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &m
 #[cfg(test)]
 mod tests {
     use rtdb_format::trie::proto::{ArtefactRecord, TemporalMetadata, TrieMetadata};
-    use {rtdb_value::id::Iid, rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId};
+    use {rtdb_value::id::Iid, rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId};
 
     use super::*;
 

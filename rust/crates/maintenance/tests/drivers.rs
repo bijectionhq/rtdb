@@ -7,7 +7,7 @@ use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache};
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionJob, CompactionPublisher, CycleDriver, CycleWorker, available_jobs};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 

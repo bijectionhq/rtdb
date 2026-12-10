@@ -982,7 +982,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     #[tokio::test]
     async fn a_published_trie_is_read_under_its_descriptor_object_names() {
         use rtdb_fold_persisted::catalog::proto::publication;
-        use rtdb_columnar::object_keys::PhysicalObjectName;
+        use rtdb_value::object::PhysicalObjectName;
 
         let units = MemoryUnits::new();
         let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;

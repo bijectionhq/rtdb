@@ -7,13 +7,13 @@ use rtdb_store::ObjectRead;
 use std::{io::Write as _, sync::Arc};
 
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
-use rtdb_columnar::object_keys::{PhysicalObjectName, published_object_key};
+use rtdb_value::object::{PhysicalObjectName, published_object_key};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_seal::layout::{FIXED, Paging};
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication};
 use tokio_util::sync::CancellationToken;
 
 const COPY_CHUNK: u64 = 8 << 20;

@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use {rtdb_budget::kernel::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, PageCache, Successors, root_name, roots::FollowedSuccessors};
 use rtdb_fold_persisted::derived::{DerivedBuilder, DerivedKinds, DerivedPublisher, entity_history::DESCRIPTOR as ENTITY_HISTORY};
@@ -22,7 +22,7 @@ use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_format::{derived::KindId, trie::TrieConfig};
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_fold_persisted::index::{Repair, derive_section, unsectioned};
-use rtdb_budget::kernel::ObjectName;
+use rtdb_value::object::ObjectName;
 use rtdb_unit_store::cache::BufferPool;
 use crate::{allocation::FreshNames, key_tables::put_section};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};

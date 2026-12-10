@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, HashSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::{OrdMap, ordmap::DiffItem};
-use {rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId};
+use {rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId};
 use rtdb_seal::layout::FIXED;
 use rtdb_value::hash::Digest;
 use rtdb_keys::lineage::ObjectNameKey;

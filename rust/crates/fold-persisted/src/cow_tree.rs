@@ -8,7 +8,7 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
-use rtdb_columnar::object_keys::PhysicalObjectName;
+use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{
     COW_TREE_ERROR, DecodedPage, Edge, MAX_FANOUT, MAX_LEAF_ROWS, MAX_PAGE_BYTES, Page,
     PageDescriptor, RootRef, Row, decode_referenced, digest, encode,

@@ -1317,7 +1317,7 @@ def main():
         "rust/crates/query/src/point_read.rs",
         "rust/crates/query/src/side_indexes.rs",
         "rust/crates/query-scan/src/side_index.rs",
-        "rust/crates/columnar/src/object_keys.rs",
+        "rust/crates/value/src/object.rs",
         "rust/crates/format/src/table_keys.rs",
         "rust/crates/fold-persisted/src/catalog/trie_catalog.rs",
         "rust/crates/fold-persisted/tests/catalogs.rs",

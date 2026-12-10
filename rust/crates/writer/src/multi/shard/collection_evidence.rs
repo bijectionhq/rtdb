@@ -93,7 +93,7 @@ pub(super) fn home_line(view: &ShardStorageView, raised: Version) -> Option<Lsn>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_budget::kernel::ObjectRef;
+    use rtdb_value::object::ObjectRef;
     use rtdb_fold_persisted::catalog::root_name;
     use rtdb_format::log_record::{Record, shard::ShardId};
 

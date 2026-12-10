@@ -5,7 +5,7 @@ use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
     rtdb_keys::lineage::LineageKeys,
-    rtdb_budget::kernel::ObjectRef, rtdb_value::coord::SpaceId,
+    rtdb_value::object::ObjectRef, rtdb_value::coord::SpaceId,
 };
 
 use crate::catalog::{CatalogTrie, TrieCatalog};
@@ -191,7 +191,7 @@ impl HeadState {
 
     /// This head taking from `root`, which the `RootPublish` it is about to fold names, each sketch page it does not hold
     /// as stored: see [`BoundedCatalog::with_adopted_sketches`].
-    pub async fn with_adopted_sketches(&self, root: rtdb_budget::kernel::ObjectRef) -> Result<Self> {
+    pub async fn with_adopted_sketches(&self, root: rtdb_value::object::ObjectRef) -> Result<Self> {
         if !self.catalog().adopts_sketches() { return Ok(self.clone()); }
         Ok(self.with_statistics_of(self.catalog().with_adopted_sketches(root).await?))
     }
@@ -713,7 +713,7 @@ mod tests {
     use rtdb_format::table_keys::TrieKey;
     use {
         rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value, coord::Version},
-        rtdb_budget::kernel::{ObjectName, ObjectRef}, crate::catalog::publish::Publication,
+        rtdb_value::object::{ObjectName, ObjectRef}, crate::catalog::publish::Publication,
     };
 
     use super::*;
@@ -948,7 +948,7 @@ mod tests {
         metadata.write_leaf(&page).unwrap();
         let bytes = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap().0.write().unwrap();
         let (data, meta) = (allocated(20), allocated(21));
-        let key = rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(meta).unwrap()).unwrap();
+        let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(meta).unwrap()).unwrap();
         let length = bytes.len() as u64;
         let digest = put_unit(store, &key, bytes.into()).await.sha256;
         let output = ObjectRef { name: data, digest: [20; 32] };

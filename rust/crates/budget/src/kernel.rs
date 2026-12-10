@@ -1,12 +1,6 @@
 #![forbid(unsafe_code)]
 
-use rtdb_value::{coord::SpaceId, hash::Digest};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ObjectName {
-    pub database_id: SpaceId,
-    pub seq: u64,
-}
+use rtdb_value::{coord::SpaceId, hash::Digest, object::ObjectName};
 
 /// The erasure authority supplies this grant type when a key service is opened for retirement.
 ///
@@ -19,12 +13,6 @@ pub trait RetirementGrant {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Name {
     Obj(ObjectName),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ObjectRef {
-    pub name: ObjectName,
-    pub digest: Digest,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]

@@ -769,7 +769,7 @@ mod tests {
 
     #[tokio::test]
     async fn decide_kernel_stages_source_and_a_write_and_evaluates_publication() {
-        use {rtdb_budget::kernel::ObjectName, rtdb_fold_persisted::catalog::publish::Publication};
+        use {rtdb_value::object::ObjectName, rtdb_fold_persisted::catalog::publish::Publication};
         use rtdb_fold_core::erasure::LedgerMark;
         use rtdb_fold_persisted::catalog::PublishRecord;
         use rtdb_source_state::{

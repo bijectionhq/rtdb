@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_maintenance::page_values::{blooming_blocks, patch_block_slots, patch_metadata};
-use rtdb_columnar::object_keys::PhysicalObjectName;
+use rtdb_value::object::PhysicalObjectName;
 use rtdb_seal::layout::FIXED;
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_fold_persisted::catalog::CatalogTrie;

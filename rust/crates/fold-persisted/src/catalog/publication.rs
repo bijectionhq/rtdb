@@ -4,7 +4,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::catalog::BoundedCatalog;
 
-use {rtdb_value::{id::TableRef, coord::Version}, rtdb_budget::kernel::ObjectName};
+use {rtdb_value::{id::TableRef, coord::Version}, rtdb_value::object::ObjectName};
 
 /// The outcome of deciding a publication against a table's catalog.
 /// Every variant other than `Applied` leaves the catalog unchanged.

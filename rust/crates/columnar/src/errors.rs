@@ -54,10 +54,6 @@ pub const INVALID_TRIE_KEY: Code = Code::new(
     "rtdb.format/invalid-trie-key",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const UNRESOLVABLE_OBJECT_NAME: Code = Code::new(
-    "rtdb.format/unresolvable-object-name",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const INVALID_HANDLE: Code = Code::new(
     "rtdb.owned/invalid-handle",
     Kind::Incorrect(IncorrectKind::Invalid),

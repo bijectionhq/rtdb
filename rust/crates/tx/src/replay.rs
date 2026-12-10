@@ -16,7 +16,7 @@ use rtdb_value::id::Place;
 use crate::transact::{Receipt, TransactState, TransactionRecord};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},
-    rtdb_budget::kernel::ObjectRef, rtdb_fold_persisted::catalog::publish::{ForkEdge, RootPublish},
+    rtdb_value::object::ObjectRef, rtdb_fold_persisted::catalog::publish::{ForkEdge, RootPublish},
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

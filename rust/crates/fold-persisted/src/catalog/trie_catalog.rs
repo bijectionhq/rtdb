@@ -4,10 +4,10 @@ use rtdb_value::calendar::CivilDate;
 use rtdb_format::{IidPrefixRange, run_index::RunIndexRef, trie::proto as trie_pb};
 use crate::catalog::proto as catalog_pb;
 use rtdb_format::table_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey};
-use rtdb_columnar::object_keys::published_object_key;
+use rtdb_value::object::published_object_key;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
-use rtdb_budget::kernel::ObjectName;
+use rtdb_value::object::ObjectName;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 mod naming;
@@ -683,8 +683,8 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crat
 
 #[cfg(test)]
 mod published_tests {
-    use rtdb_columnar::object_keys::PhysicalObjectName;
-    use rtdb_budget::kernel::ObjectName;
+    use rtdb_value::object::PhysicalObjectName;
+    use rtdb_value::object::ObjectName;
 
     use super::*;
 

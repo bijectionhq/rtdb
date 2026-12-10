@@ -41,7 +41,7 @@ use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::KeyringRegions;
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_unit_store::unit_store::UnitStore;
-use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_budget::kernel::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
@@ -344,7 +344,7 @@ async fn reach_catalogs_in(
         let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, &cache).await?;
         for descriptor in files {
             for name in descriptor.object_names() {
-                reachable.insert(ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name)?)?);
+                reachable.insert(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);
             }
             reachable.extend(super::erasure::successor_objects(storage.store().as_ref(), storage.units(), &descriptor, historical).await?);
         }

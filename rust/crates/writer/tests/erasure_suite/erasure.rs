@@ -864,8 +864,8 @@ async fn published_data(db: &WriterHandle) -> Vec<Stored> {
 
 fn stored(object: &rtdb_fold_persisted::catalog::proto::publication::PhysicalObject) -> Stored {
     let sealed = object.sealed.as_ref().unwrap();
-    let name: rtdb_budget::kernel::ObjectName = object.name.clone().unwrap().try_into().unwrap();
-    let key = rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name).unwrap()).unwrap();
+    let name: rtdb_value::object::ObjectName = object.name.clone().unwrap().try_into().unwrap();
+    let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
     Stored { key, seal: sealed.seal().unwrap(), pages: sealed.page_count() }
 }
 
@@ -973,8 +973,8 @@ async fn a_read_through_the_patched_view_never_returns_the_erased_row() {
 
 /// The metadata `descriptor` names, opened.
 async fn opened_metadata(cell: &Cell, descriptor: &rtdb_fold_persisted::catalog::proto::publication::File) -> rtdb_format::metadata::MetadataFile {
-    let name: rtdb_budget::kernel::ObjectName = descriptor.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-    let key = rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name).unwrap()).unwrap();
+    let name: rtdb_value::object::ObjectName = descriptor.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
+    let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
     let bytes = cell.units().read_object(&key, ObjectRead::Whole).await.unwrap();
     let length = bytes.len() as u64;
     let run_index = descriptor.run_index.as_ref().map(rtdb_format::run_index::RunIndexRef::from);
@@ -2233,8 +2233,8 @@ async fn history_objects(db: &WriterHandle) -> BTreeSet<rtdb_blob::key::ObjectKe
     tries.descriptors().iter().flat_map(|descriptor| descriptor.artefacts.iter())
         .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_fold_persisted::derived::entity_history::DESCRIPTOR.id.as_str()))
         .map(|artefact| {
-            let name: rtdb_budget::kernel::ObjectName = artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-            rtdb_blob::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name).unwrap()).unwrap()
+            let name: rtdb_value::object::ObjectName = artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
+            rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap()
         })
         .collect()
 }

@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_columnar::object_keys::{PhysicalObjectName, published_object_key};
+use rtdb_value::object::{PhysicalObjectName, published_object_key};
 use rtdb_fold_persisted::{PartitionState, PartitionValue};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache};
 use rtdb_fold_persisted::catalog::TrieCatalog;
@@ -20,7 +20,7 @@ use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value, coord::Version},
-    rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication,
+    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication,
 };
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;

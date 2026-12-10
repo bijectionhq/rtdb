@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, trie::{FileClass, FileMeta}};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{self, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
 use rtdb_keys::names::{LineageId, UnitSeal};
 use sha2::{Digest as _, Sha256};
 
@@ -40,14 +40,14 @@ impl publication::File {
     }
 
     /// Every object the descriptor names: its data, its metadata and each derived file.
-    pub fn object_names(&self) -> impl Iterator<Item = kernel::ObjectName> + '_ {
-        self.objects().filter_map(|object| kernel::ObjectName::try_from(object.name.clone()?).ok())
+    pub fn object_names(&self) -> impl Iterator<Item = ObjectName> + '_ {
+        self.objects().filter_map(|object| ObjectName::try_from(object.name.clone()?).ok())
     }
 
     /// Every object the descriptor names, with what its stored bytes are sealed under, if they are sealed.
-    pub fn sealed_objects(&self) -> impl Iterator<Item = (kernel::ObjectName, Option<UnitSeal>)> + '_ {
+    pub fn sealed_objects(&self) -> impl Iterator<Item = (ObjectName, Option<UnitSeal>)> + '_ {
         self.objects().filter_map(|object| {
-            let name = kernel::ObjectName::try_from(object.name.clone()?).ok()?;
+            let name = ObjectName::try_from(object.name.clone()?).ok()?;
             Some((name, object.sealed.as_ref().and_then(publication::SealedUnder::seal)))
         })
     }
@@ -129,13 +129,13 @@ impl publication::SealedUnder {
     pub fn page_count(&self) -> u32 { self.pages.unwrap_or_default() }
 }
 
-impl From<kernel::ObjectName> for publication::ObjectName {
-    fn from(name: kernel::ObjectName) -> Self {
+impl From<ObjectName> for publication::ObjectName {
+    fn from(name: ObjectName) -> Self {
         Self { database_id: Some(name.database_id.0.to_vec()), sequence: Some(name.seq) }
     }
 }
 
-impl TryFrom<publication::ObjectName> for kernel::ObjectName {
+impl TryFrom<publication::ObjectName> for ObjectName {
     type Error = Anomaly;
 
     fn try_from(wire: publication::ObjectName) -> Result<Self> {
@@ -146,7 +146,7 @@ impl TryFrom<publication::ObjectName> for kernel::ObjectName {
     }
 }
 
-/// Projects a file descriptor onto the kernel's view of it: the data object's name and digest.
+/// Projects a file descriptor onto its history reference: the data object's name and digest.
 impl TryFrom<&publication::File> for ObjectRef {
     type Error = Anomaly;
 
@@ -201,14 +201,14 @@ pub struct PublishRecord {
 /// One live trie a derived publication extends, and the derived files it adds, each with the name of its object.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Derivation {
-    trie: kernel::ObjectName,
-    artefacts: Vec<(kernel::ObjectName, publication::DerivedFile)>,
+    trie: ObjectName,
+    artefacts: Vec<(ObjectName, publication::DerivedFile)>,
 }
 
 impl Derivation {
     /// The data object of the trie the artefacts extend.
-    pub fn trie(&self) -> kernel::ObjectName { self.trie }
-    pub fn artefacts(&self) -> &[(kernel::ObjectName, publication::DerivedFile)] { &self.artefacts }
+    pub fn trie(&self) -> ObjectName { self.trie }
+    pub fn artefacts(&self) -> &[(ObjectName, publication::DerivedFile)] { &self.artefacts }
 
     fn try_from_wire(wire: &publication::Derivation) -> Result<Self> {
         let trie = wire.trie.clone().ok_or_else(|| missing("derivation trie"))?.try_into()?;
@@ -228,7 +228,7 @@ impl Derivation {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Retirement {
     Version { kind: String, definition: rtdb_format::table_keys::ArtefactId, version: u64 },
-    File(kernel::ObjectName),
+    File(ObjectName),
 }
 
 impl Retirement {
@@ -237,7 +237,7 @@ impl Retirement {
         match self {
             Self::Version { .. } => file.metadata.as_ref().is_some_and(|record| Self::of(record).as_ref() == Some(self)),
             Self::File(name) => file.object.as_ref().and_then(|object| object.name.clone())
-                .and_then(|held| kernel::ObjectName::try_from(held).ok()) == Some(*name),
+                .and_then(|held| ObjectName::try_from(held).ok()) == Some(*name),
         }
     }
 
@@ -276,7 +276,7 @@ impl From<&Retirement> for publication::DerivedRetirement {
 /// It has no inputs, tail or outputs: each trie keeps its data and metadata objects, and gains the derived files, which are
 /// stored under fresh object names.
 /// A log `Publish` record and a chained publication frame both carry it.
-pub fn derived_publication(table_oid: u32, base: Version, derivations: Vec<(kernel::ObjectName, Vec<publication::DerivedFile>)>)
+pub fn derived_publication(table_oid: u32, base: Version, derivations: Vec<(ObjectName, Vec<publication::DerivedFile>)>)
     -> Result<PublishRecord>
 {
     PublishRecord::try_from(proto::Publication {
@@ -293,7 +293,7 @@ pub fn derived_publication(table_oid: u32, base: Version, derivations: Vec<(kern
 /// adding `derivations`' derived files, planned against the catalog at `base`.
 /// Carrying both makes replacing one definition version with the next a single step.
 pub fn derived_retirement(table_oid: u32, base: Version, retirements: Vec<Retirement>,
-    derivations: Vec<(kernel::ObjectName, Vec<publication::DerivedFile>)>) -> Result<PublishRecord>
+    derivations: Vec<(ObjectName, Vec<publication::DerivedFile>)>) -> Result<PublishRecord>
 {
     PublishRecord::try_from(proto::Publication {
         table_oid: Some(table_oid),
@@ -444,7 +444,7 @@ impl TryFrom<&proto::Publication> for Publication {
         Ok(Self {
             table_oid,
             base: Lsn(wire.base.ok_or_else(|| missing("publication base"))?),
-            inputs: wire.inputs.iter().cloned().map(kernel::ObjectName::try_from).collect::<Result<_>>()?,
+            inputs: wire.inputs.iter().cloned().map(ObjectName::try_from).collect::<Result<_>>()?,
             tail,
             outputs: wire.outputs.iter().map(ObjectRef::try_from).collect::<Result<_>>()?,
             drop_markers_below: wire.drop_markers_below.map(Version),
@@ -510,7 +510,7 @@ mod tests {
         );
     }
 
-    fn name(seq: u64) -> kernel::ObjectName { kernel::ObjectName { database_id: SpaceId([3; 32]), seq } }
+    fn name(seq: u64) -> ObjectName { ObjectName { database_id: SpaceId([3; 32]), seq } }
 
     fn descriptor(seq: u64, key: TrieKey) -> publication::File {
         publication::File {

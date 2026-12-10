@@ -9,10 +9,10 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::catalog::proto::publication;
-use rtdb_columnar::object_keys::published_object_key;
+use rtdb_value::object::published_object_key;
 use rtdb_fold_persisted::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId};
 
 use rtdb_fold_persisted::sketch::SketchCatalog;
 use rtdb_fold_core::erasure::ErasedSubjects;

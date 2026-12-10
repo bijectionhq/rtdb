@@ -1,7 +1,7 @@
 use rtdb_format::trie::proto::ArtefactRecord;
 use crate::catalog::PublishRecord;
 use crate::catalog::Decision;
-use {rtdb_value::{error::Result, id::TableRef}, rtdb_budget::kernel::ObjectName, rtdb_format::table_keys::TrieKey};
+use {rtdb_value::{error::Result, id::TableRef}, rtdb_value::object::ObjectName, rtdb_format::table_keys::TrieKey};
 
 /// The file an artefact is built over.
 pub enum DerivedInput {

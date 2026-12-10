@@ -7,7 +7,7 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_store::ExpectedObject;
 use rtdb_budget::kernel::{Edge, Name};
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::ObjectName};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::ObjectName};
 
 use rtdb_fold_core::erasure::LineageErasures;
 
@@ -392,7 +392,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use {rtdb_budget::kernel::ObjectRef, rtdb_value::coord::SpaceId};
+    use {rtdb_value::object::ObjectRef, rtdb_value::coord::SpaceId};
 
     use super::*;
 

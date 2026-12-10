@@ -1,5 +1,5 @@
 use prost::Message;
-use {rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId, crate::catalog::publish::RootPublish as KernelRootPublish};
+use {rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId, crate::catalog::publish::RootPublish as KernelRootPublish};
 use rtdb_format::catalog::entry::DroppedSketches;
 use rtdb_value::schema::{Schema, SchemaId};
 use crate::catalog::{PublishRecord, proto as catalog_pb};
@@ -252,7 +252,7 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use {rtdb_budget::kernel::ObjectRef, crate::catalog::publish::Publication};
+    use {rtdb_value::object::ObjectRef, crate::catalog::publish::Publication};
 
     fn name(seq: u64) -> ObjectName {
         ObjectName { database_id: SpaceId([9; 32]), seq }

@@ -11,7 +11,7 @@ use rtdb_format::{ipc::ArrowFileWriter, metadata::MetadataBuilder, page_director
 use rtdb_format::trie::proto::TemporalMetadata;
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_columnar::object_keys::{PhysicalObjectName, published_object_key};
+use rtdb_value::object::{PhysicalObjectName, published_object_key};
 use rtdb_seal::layout::FIXED;
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
@@ -29,7 +29,7 @@ use rtdb_format::log_record::shard::places_part;
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use {
     rtdb_value::{error::{Anomaly, Result}, time::{EventPosition, Interval}, id::{StatsSeed, TableRef}, ordered::StructFields, logical::TimeUnit, coord::Version, position::TxId, value::Value},
-    rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication,
+    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication,
 };
 use tokio_util::sync::CancellationToken;
 

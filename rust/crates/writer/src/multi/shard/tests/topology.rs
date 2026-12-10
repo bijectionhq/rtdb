@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use rtdb_budget::kernel::ObjectRef;
+use rtdb_value::object::ObjectRef;
 use rtdb_format::log_record::shard::AdoptedTail;
 use rtdb_fold_persisted::catalog::{ShardRoot, root_name};
 use rtdb_log::frame_header::FrameCoordinates;

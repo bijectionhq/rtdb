@@ -70,3 +70,7 @@ pub const INVALID_KEY: Code = Code::new(
     "rtdb.format/invalid-key",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const UNRESOLVABLE_OBJECT_NAME: Code = Code::new(
+    "rtdb.format/unresolvable-object-name",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

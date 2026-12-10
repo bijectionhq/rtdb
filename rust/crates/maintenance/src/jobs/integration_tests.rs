@@ -6,8 +6,8 @@ use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, Taint};
 use rtdb_fold_persisted::catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
-use {rtdb_budget::kernel::{Edge, Name}, rtdb_columnar::object_keys::PhysicalObjectName};
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication};
+use {rtdb_budget::kernel::{Edge, Name}, rtdb_value::object::PhysicalObjectName};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication};
 
 fn name(seq: u64) -> ObjectName {
     PhysicalObjectName { database_id: uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7]), sequence: seq }.history_name()
@@ -65,7 +65,7 @@ async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
     let jobs = available_jobs(&catalog(vec![file(1, 0, &[])])).await.unwrap();
     let slug = rtdb_format::table_keys::TableSlug::recorded("public$foo").unwrap();
     let input = jobs[0].inputs()[0].trie();
-    assert_eq!(input.data_key(&slug).unwrap().as_str(), rtdb_columnar::object_keys::published_object_key(name(1)).unwrap());
+    assert_eq!(input.data_key(&slug).unwrap().as_str(), rtdb_value::object::published_object_key(name(1)).unwrap());
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@ use std::{fs::File, io::{self, Read}, path::Path, sync::atomic::{AtomicU64, Orde
 use bytes::Bytes;
 use rtdb_blob::error::Error;
 
-use rtdb_columnar::object_keys::PhysicalObjectName;
+use rtdb_value::object::PhysicalObjectName;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 

@@ -12,7 +12,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Kind, Result, UnsupportedKind}, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
-    rtdb_budget::kernel::ObjectRef, crate::catalog::publish::{ForkEdge, RootPublish},
+    rtdb_value::object::ObjectRef, crate::catalog::publish::{ForkEdge, RootPublish},
 };
 use uuid::Uuid;
 

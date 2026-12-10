@@ -5,13 +5,13 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_format::trie::proto::ArtefactRecord;
 use crate::catalog::{Retirement, derived_retirement, proto::publication};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_columnar::object_keys::published_object_key;
+use rtdb_value::object::published_object_key;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::allocation::ObjectAllocator;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_seal::layout::FIXED;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::ObjectName};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_value::object::ObjectName};
 use crate::derived::{DerivedCatalog, DerivedInput, StagedDerived};
 
 use crate::catalog::Decision;
@@ -119,8 +119,8 @@ mod tests {
     use rtdb_store::ObjectRead;
     use parking_lot::Mutex;
     use crate::catalog::PublishRecord;
-    use rtdb_columnar::object_keys::PhysicalObjectName;
-    use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_budget::kernel::ObjectName};
+    use rtdb_value::object::PhysicalObjectName;
+    use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_value::object::ObjectName};
 
     use super::*;
     use crate::catalog::{CatalogTrie, TrieCatalog};

@@ -3,7 +3,7 @@ use rtdb_format::catalog::entry::TableEntry;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_seal::layout::FIXED;
 use rtdb_format::ipc::pages::ARROW_FILE;
-use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_budget::kernel::ObjectRef, rtdb_fold_persisted::catalog::publish::Publication};
+use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_value::object::ObjectRef, rtdb_fold_persisted::catalog::publish::Publication};
 use tokio_util::sync::CancellationToken;
 use std::{collections::BTreeSet, sync::Arc};
 use bytes::Bytes;

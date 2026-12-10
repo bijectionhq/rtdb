@@ -149,8 +149,8 @@ impl ForkRoot {
         }
     }
 
-    pub fn catalog_root(&self) -> rtdb_budget::kernel::ObjectRef {
-        rtdb_budget::kernel::ObjectRef {
+    pub fn catalog_root(&self) -> rtdb_value::object::ObjectRef {
+        rtdb_value::object::ObjectRef {
             name: crate::catalog::root_name(crate::catalog::database_id(self.catalog_owner()), rtdb_value::coord::Lsn(self.at)),
             digest: self.filtered.as_ref().map(|image| image.digest)
                 .or_else(|| self.shared.as_ref().map(|image| image.digest)).unwrap_or(self.root),
