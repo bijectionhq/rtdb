@@ -573,6 +573,10 @@ pub(crate) struct RecordBody<'a> {
     /// The shard this staging applies for (SHARD-v2 R44, R51): it settles the kept events whose row cell it owns, an event
     /// another shard owns being that owner's, and its own corrections once per decision.
     pub(crate) kept_owner: rtdb_format::log_record::shard::ShardId,
+    /// The legal deadline the record's receipt stated (`Receipt::erasure`), which each erase this staging records holds as its
+    /// own: the bound in force at the commit, never recomputed from a configuration at replay (SHARD-v2 §5.1 K11). `None` for a
+    /// record that erases nothing.
+    pub(crate) erase_by: Option<Timestamp>,
 }
 
 #[derive(Clone, Copy)]
@@ -633,7 +637,8 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner } = record;
+    let RecordBody { metadata, effects, text_erase, text_writes, row_addresses: address_source, foreign_deadlines, kept_owner, erase_by } = record;
+    let erase_by = || erase_by.ok_or_else(super::invalid_record);
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
@@ -663,7 +668,7 @@ fn stage_over(
                 // A unit's marker is an erase by unit's closure: the record owes an erase ledger entry naming the unit,
                 // so its erase has a legal deadline even where it reached no version.
                 if *table == crate::erased_units::marker_table() {
-                    meta = meta.record_erase()?;
+                    meta = meta.record_erase(erase_by()?)?;
                 }
                 if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) {
                     labels.push(label.to_vec());
@@ -678,14 +683,14 @@ fn stage_over(
             Effect::DeletePlaced { table, iid, valid, .. } => buffer.delete_iid(table, *iid, *valid)?,
             Effect::Erase { table, id } => {
                 buffer.erase(table.clone(), id)?;
-                meta = meta.record_erase()?;
+                meta = meta.record_erase(erase_by()?)?;
             }
             Effect::EraseIid { table, iid, .. } => {
                 buffer.erase_iid(table, *iid)?;
-                meta = meta.record_erase()?;
+                meta = meta.record_erase(erase_by()?)?;
             }
             Effect::EraseVersions { table, id, iid, versions, ends_visible, kept_counts } => {
-                meta = meta.record_erase()?;
+                meta = meta.record_erase(erase_by()?)?;
                 if !kept_counts.is_empty() {
                     let EntityId::Binary(key) = id else { return Err(super::invalid_record()); };
                     let (place, _) = rtdb_value::place::split_key(key).ok_or_else(super::invalid_record)?;
@@ -708,7 +713,7 @@ fn stage_over(
                     }
                 }
             }
-            Effect::FamilyErase { .. } => meta = meta.record_erase()?,
+            Effect::FamilyErase { .. } => meta = meta.record_erase(erase_by()?)?,
             // A unit's registration, freeze or closure at its anchor, and its marker at the writing owner (SHARD-v2 §5.1): fold
             // state of the owner that keeps the effect, which no event carries.
             Effect::Anchor { unit, change } => meta = meta.fold_anchor(unit, change)?,

@@ -88,6 +88,7 @@ pub(crate) struct DecisionSnapshot {
     live: Weak<()>,
     memory: Arc<MemoryBudget>,
     adapter_receipt_retention: std::time::Duration,
+    legal_erasure_bound: std::time::Duration,
 }
 
 impl DecisionSnapshot {
@@ -110,6 +111,7 @@ impl DecisionSnapshot {
         loop {
             let mut write = WriteContext::new(features, claims, None).with_visibility(visibility);
             write.adapter_receipt_retention = self.adapter_receipt_retention;
+            write.legal_erasure_bound = self.legal_erasure_bound;
             let frame = Frame::at(Version(self.mark.position + 1)).with_commit_ts(cut.system_time);
             let context = DecisionContext::for_write(frame, cut.system_time, write);
             let more = match dispatch_request(&self.head, &self.memory, &reads, &kernel, context)? {
@@ -225,6 +227,7 @@ impl SpeculativeHead {
             live: Arc::downgrade(&self.live),
             memory: Arc::clone(self.durable.memory()),
             adapter_receipt_retention: self.durable.adapter_receipt_retention(),
+            legal_erasure_bound: self.durable.legal_erasure_bound(),
         })
     }
 
@@ -449,6 +452,7 @@ impl SpeculativeHead {
         resident: Option<&HeadState>,
     ) -> Result<SpeculationDecision> {
         context.write.adapter_receipt_retention = self.durable.adapter_receipt_retention();
+        context.write.legal_erasure_bound = self.durable.legal_erasure_bound();
 
         if let Request::Publication(_) = request {
             let head = self.durable_read()?;

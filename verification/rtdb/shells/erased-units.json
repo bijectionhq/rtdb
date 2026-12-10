@@ -162,7 +162,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "a record putting a unit's marker records an erase, so its entry has a legal deadline (R5b)": "if\\s+\\*table\\s*==\\s*crate::erased_units::marker_table\\(\\)\\s*\\{\\s*meta\\s*=\\s*meta\\.record_erase\\(\\)\\?;\\s*\\}"
+        "a record putting a unit's marker records an erase, so its entry has a legal deadline (R5b)": "if\\s+\\*table\\s*==\\s*crate::erased_units::marker_table\\(\\)\\s*\\{\\s*meta\\s*=\\s*meta\\.record_erase\\(erase_by\\(\\)\\?\\)\\?;\\s*\\}"
       }
     },
     {

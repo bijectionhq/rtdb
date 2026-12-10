@@ -3,7 +3,7 @@
   "rtdb.fold.CatalogHeadSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
-   "schema_id": "proto:2eb2a1391210d490d5aade0912c72107d25ca5d3d0aab2565aad5e8125986b48",
+   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
    "ancestors": [
     "expr:crate::schemas::NAMED_CATALOG_HEAD_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_CATALOG_HEAD_SNAPSHOT_ID"
@@ -41,7 +41,7 @@
   "rtdb.fold.DefinitionsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
-   "schema_id": "proto:2eb2a1391210d490d5aade0912c72107d25ca5d3d0aab2565aad5e8125986b48",
+   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
    "ancestors": [
     "expr:crate::schemas::NAMED_DEFINITIONS_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_DEFINITIONS_SNAPSHOT_ID"
@@ -51,7 +51,7 @@
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
-   "schema_id": "proto:2eb2a1391210d490d5aade0912c72107d25ca5d3d0aab2565aad5e8125986b48",
+   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
    "ancestors": [
     "expr:crate::schemas::NAMED_ERASURE_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_ERASURE_SNAPSHOT_ID"
@@ -68,7 +68,7 @@
   "rtdb.fold.HeadCutSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
-   "schema_id": "proto:2eb2a1391210d490d5aade0912c72107d25ca5d3d0aab2565aad5e8125986b48",
+   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
    "ancestors": [
     "expr:crate::schemas::NAMED_HEAD_CUT_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_HEAD_CUT_SNAPSHOT_ID"
@@ -78,7 +78,7 @@
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
-   "schema_id": "proto:2eb2a1391210d490d5aade0912c72107d25ca5d3d0aab2565aad5e8125986b48",
+   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
    "ancestors": [
     "expr:crate::schemas::NAMED_HEAD_WITNESS_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_HEAD_WITNESS_SNAPSHOT_ID"
@@ -131,7 +131,7 @@
   "rtdb.fold.LineageSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
-   "schema_id": "proto:2eb2a1391210d490d5aade0912c72107d25ca5d3d0aab2565aad5e8125986b48",
+   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
    "ancestors": [
     "expr:crate::schemas::NAMED_LINEAGE_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_LINEAGE_SNAPSHOT_ID"
@@ -162,7 +162,7 @@
   "rtdb.fold.RetentionSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
-   "schema_id": "proto:2eb2a1391210d490d5aade0912c72107d25ca5d3d0aab2565aad5e8125986b48",
+   "schema_id": "proto:17272ca4a75ace0e6de3b6b3c1d18e0e5f87b1675e8e3c6f113eef1d2dddf63f",
    "ancestors": [
     "expr:crate::schemas::NAMED_RETENTION_SNAPSHOT_ID",
     "expr:crate::schemas::UNSETTLED_RETENTION_SNAPSHOT_ID"
@@ -198,7 +198,7 @@
   "rtdb.fold.ScopedHoldEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "ScopedHoldEdit",
-   "schema_id": "proto:5899cf9ab1b7f687bfc949ff139c434d422920673c48b6494aa1e5473553c478",
+   "schema_id": "proto:2ef0cf7f7ec4e7904ae6e68a228c472a9ecc8672badb69c908fc8a14587ae3e6",
    "ancestors": [
     "expr:crate::schemas::UNSETTLED_SCOPED_HOLD_EDIT_ID"
    ],
@@ -243,7 +243,7 @@
   "rtdb.fold.TableDefinitions": {
    "crate": "rtdb-fold-persisted",
    "type": "TableDefinitions",
-   "schema_id": "proto:5899cf9ab1b7f687bfc949ff139c434d422920673c48b6494aa1e5473553c478",
+   "schema_id": "proto:2ef0cf7f7ec4e7904ae6e68a228c472a9ecc8672badb69c908fc8a14587ae3e6",
    "ancestors": [
     "expr:crate::schemas::UNSETTLED_TABLE_DEFINITIONS_ID"
    ],
@@ -4149,6 +4149,7 @@
    "rtdb.fold.DefinitionsSnapshot.tables=1",
    "rtdb.fold.DroppedSketches.oid=1",
    "rtdb.fold.DroppedSketches.through=2",
+   "rtdb.fold.EraseDeadlineEntry.admitted=3",
    "rtdb.fold.EraseDeadlineEntry.at=1",
    "rtdb.fold.EraseDeadlineEntry.deadline=2",
    "rtdb.fold.ErasedUnitEntry.digest=1",

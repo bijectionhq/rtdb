@@ -77,6 +77,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
         erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
         adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+        legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
         erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
     };
     let (opened, object_retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")

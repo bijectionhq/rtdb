@@ -80,6 +80,7 @@ pub fn node_domain(
     seat: PoolSeat<'_>,
     parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
+    erasure_time: Arc<dyn rtdb_maintenance::jobs::ErasureTime>,
 ) -> Result<NodeDomain> {
     let StorageMedia { domain, objects, keys, keyrings } = media;
     let Keys::Retiring(retirement) = keys else {
@@ -120,8 +121,33 @@ pub fn node_domain(
         domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
         collection.clone(), crate::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
         opened.settings.erase_ledger_bytes,
-    ).with_removal(removal, Arc::clone(collection.erasure_behind_registry()), Arc::clone(&opened.settings.wall)));
+    ).with_removal(removal, Arc::clone(collection.erasure_behind_registry()), erasure_time));
     Ok(NodeDomain { opener, collection, jobs })
+}
+
+/// The keepers' time witness the removal job judges its windows and projection by (SHARD-v2 §5.1 K11, X20): a database's
+/// bounded witnessed interval, read through the pool's log, never this node's wall clock.
+pub struct KeeperErasureTime {
+    pool: rtdb_log::PoolLog,
+    witnesses: parking_lot::Mutex<BTreeMap<uuid::Uuid, rtdb_log::KeeperTime>>,
+}
+
+impl KeeperErasureTime {
+    pub fn over(pool: rtdb_log::PoolLog) -> Self { Self { pool, witnesses: parking_lot::Mutex::new(BTreeMap::new()) } }
+}
+
+#[async_trait::async_trait]
+impl rtdb_maintenance::jobs::ErasureTime for KeeperErasureTime {
+    async fn witnessed_lower(&self, db: uuid::Uuid) -> Option<rtdb_value::timestamp::Timestamp> {
+        let witness = self.witnesses.lock().entry(db).or_insert_with(|| rtdb_log::KeeperTime::new(&self.pool.database(db))).clone();
+        match witness.bounded().await {
+            Ok(witnessed) => Some(witnessed.lower()),
+            Err(error) => {
+                tracing::debug!(database = %db, code = %error.code.name, "No keeper witness for the physical removal; it judges nothing this pass");
+                None
+            }
+        }
+    }
 }
 
 /// The erasure policy the deployment states (SHARD-v2 §5.1 K11): its legal erasure bound and the bounds of the removal job inside
@@ -231,7 +257,7 @@ fn open_domain(
     ));
     let settings = DatabaseSettings::placed(
         Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), memory.scope(), lineage_secrets,
-        EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
+        EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?, settings.legal_erasure_bound,
     );
     Ok(OpenedDomain { units, registers, settings })
 }
@@ -551,6 +577,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             },
             parent_roots,
             crate::resources::reclaim_incidents(server.metrics())?,
+            Arc::new(KeeperErasureTime::over(own_log.clone())),
         )?;
         // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
         // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).

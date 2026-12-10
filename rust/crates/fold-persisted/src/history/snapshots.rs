@@ -363,9 +363,10 @@ impl Schema for Erasure {
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::ErasureSnapshot {
-            deadlines: self.deadlines.iter().map(|(at, deadline)| proto::EraseDeadlineEntry {
+            deadlines: self.deadlines.iter().map(|(at, due)| proto::EraseDeadlineEntry {
                 at: Some(*at),
-                deadline: Some(deadline.0),
+                deadline: Some(due.deadline.0),
+                admitted: Some(due.admitted.0),
             }).collect(),
             closed_through: self.closed_through,
             applied_lineage_erases: self.applied_lineage_erases.iter().map(|(ancestor, position)| proto::LineageMaskEntry {
@@ -398,7 +399,13 @@ impl Schema for Erasure {
         let mut deadlines = Map::new();
         for entry in snapshot.deadlines {
             let at = required(entry.at, "an erase's position")?;
-            if deadlines.insert(at, Timestamp(required(entry.deadline, "an erase's deadline")?)).is_some() {
+            let deadline = Timestamp(required(entry.deadline, "an erase's deadline")?);
+            // An entry recorded before admission times were kept was stamped under the default bound, the only one there was.
+            let admitted = entry.admitted.map_or_else(
+                || Timestamp(deadline.0.saturating_sub(i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX))),
+                Timestamp,
+            );
+            if deadlines.insert(at, crate::history::erasure::Due { deadline, admitted }).is_some() {
                 return Err(invalid("An erasure snapshot names an erase twice"));
             }
         }
@@ -1096,7 +1103,7 @@ mod tests {
         assert_eq!((decoded.scoped, decoded.pins, decoded.window_micros), (retention.scoped.clone(), retention.pins.clone(), retention.window_micros));
 
         let mut erasure = Erasure::default();
-        erasure.deadlines.insert(4, Timestamp(400));
+        erasure.deadlines.insert(4, crate::history::erasure::Due { deadline: Timestamp(400), admitted: Timestamp(100) });
         erasure.closed_through = Some(2);
         erasure.record_lineage_masks(&[([5; 16], 7)]);
         let decoded = Erasure::try_decode(&erasure.encode()?)?;

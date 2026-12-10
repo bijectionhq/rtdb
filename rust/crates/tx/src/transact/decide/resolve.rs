@@ -37,7 +37,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     Ok(())
 }
 
-pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, frame: Frame, now: Timestamp) -> Result<Decision> {
+pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, frame: Frame, now: Timestamp, legal_erasure_bound: std::time::Duration) -> Result<Decision> {
     if let Some(receipt) = retry_receipt(view, resolution)? {
         return Ok(Decision::Answer(receipt));
     }
@@ -58,7 +58,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         system_time: cut.system_time,
         outcome: Outcome::Then,
         replayed: false,
-        erasure: Some(rtdb_history::erasure_time::legal_erase_by(cut.system_time)),
+        erasure: Some(rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
         adapter: None,
         cancelled_deadlines: Vec::new(),
         not_after: None,

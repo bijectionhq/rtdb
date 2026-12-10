@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use futures::TryStreamExt;
 use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, ErasureBehindRegistry, ErasureStep, PageCache, Successors, root_name, roots::FollowedSuccessors};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, ErasureBehind, ErasureBehindRegistry, ErasureStep, PageCache, Successors, root_name, roots::FollowedSuccessors};
 use rtdb_fold_persisted::derived::{DerivedKinds, DerivedPublisher};
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;
@@ -83,13 +83,32 @@ pub struct DomainJobs {
     removal: Removal,
 }
 
+/// The time the physical removal is judged on (SHARD-v2 §5.1 K11, X20): the keepers' witness through the effects port, the same
+/// rule as lease lapse and the R1 deadlines. The removal job's window and its projection read no wall clock; a node whose
+/// keepers witness nothing judges nothing this pass.
+#[async_trait::async_trait]
+pub trait ErasureTime: Send + Sync {
+    /// A keeper-witnessed lower bound on now, for the database `db`, or `None` where none could be witnessed.
+    async fn witnessed_lower(&self, db: Uuid) -> Option<rtdb_value::timestamp::Timestamp>;
+}
+
+/// One evaluation of `behind` against the deadlines `hits` owe, judged at `witnessed`, the keeper-witnessed time of the planning
+/// (SHARD-v2 §5.1 K11, X20): the projection starts from it and every window is the one it falls in, and nothing here reads a
+/// clock. With nothing witnessed nothing is judged and the standing holds, so the pass removes every closed unit as due, which
+/// is early and never late.
+fn judge_standing(
+    behind: &ErasureBehind, hits: &UnitHits, witnessed: Option<rtdb_value::timestamp::Timestamp>, policy: &ErasurePolicy,
+) -> Option<ErasureStep> {
+    witnessed.map(|now| behind.evaluate(hits.finish_within(now, policy)))
+}
+
 /// The physical removal of closed units (SHARD-v2 §5.1 K11) as one domain's jobs plan it.
 struct Removal {
     /// The pass that finds the files holding a closed unit; a worker that only builds a job runs it too, to plan the job again.
     purge: UnitPurge,
     /// Where a node that plans jobs for its databases' writers keeps each database's standing against its deadlines, and the
-    /// clock it judges the windows and its projection by; `None` for a node that only builds.
-    standing: Option<(Arc<ErasureBehindRegistry>, Arc<dyn rtdb_effects::WallClock>)>,
+    /// keeper-witnessed time it judges the windows and its projection by; `None` for a node that only builds.
+    standing: Option<(Arc<ErasureBehindRegistry>, Arc<dyn ErasureTime>)>,
 }
 
 /// One job output's publication: its keyring, and the store that seals the output under it, tagged with the writer epoch the
@@ -168,9 +187,10 @@ impl DomainJobs {
     /// settings, never constants), planning the physical removal of closed units for the writers of its databases: once per
     /// window of `policy` it reads each file's Bloom filter, rewrites the files that truly hold a closed unit ahead of every
     /// other job, earliest deadline first, and keeps each database's standing against its deadlines in `behind`, judged on
-    /// `clock`, which that database's writer throttles its writes by.
-    pub fn with_removal(mut self, policy: ErasurePolicy, behind: Arc<ErasureBehindRegistry>, clock: Arc<dyn rtdb_effects::WallClock>) -> Self {
-        self.removal = Removal { purge: UnitPurge::new(policy), standing: Some((behind, clock)) };
+    /// `time`, the keeper-witnessed time its windows and projection are judged on and never a wall clock, which that
+    /// database's writer throttles its writes by.
+    pub fn with_removal(mut self, policy: ErasurePolicy, behind: Arc<ErasureBehindRegistry>, time: Arc<dyn ErasureTime>) -> Self {
+        self.removal = Removal { purge: UnitPurge::new(policy), standing: Some((behind, time)) };
         self
     }
 
@@ -224,12 +244,12 @@ impl DomainJobs {
     async fn removal_standing(
         &self, db_id: Uuid, catalog: &BoundedCatalog, erased: &LineageErasures, evaluate: bool,
     ) -> Result<(UnitHits, bool)> {
-        let Some((registry, clock)) = &self.removal.standing else { return Ok((UnitHits::none(), false)) };
-        let now = rtdb_value::timestamp::Timestamp(clock.now().as_micros());
-        let hits = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, Some(now)).await?;
+        let Some((registry, time)) = &self.removal.standing else { return Ok((UnitHits::none(), false)) };
         let behind = registry.of(db_id);
-        if evaluate {
-            match behind.evaluate(hits.finish_within(now, self.removal.purge.policy())) {
+        let witnessed = time.witnessed_lower(db_id).await;
+        let hits = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;
+        if evaluate && let Some(step) = judge_standing(&behind, &hits, witnessed, self.removal.purge.policy()) {
+            match step {
                 ErasureStep::Alerted => tracing::error!(metric = "rtdb_erasure_behind_total", database = %db_id, files = hits.len(),
                     "erasure-behind: the physical removal is projected past a deadline; its rewrites now run first, earliest deadline first"),
                 ErasureStep::Throttled => tracing::error!(metric = "rtdb_erasure_throttle_total", database = %db_id, files = hits.len(),
@@ -502,5 +522,68 @@ impl JobBuilder for DomainJobs {
         }
         // A job whose root is collected under it fails on the missing file, and the planner offers it again at a newer root.
         self.build_job(db_id, root, &request.ledger, &request.job, cancellation).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use rtdb_fold_core::erasure::EraseInflight;
+    use rtdb_fold_persisted::catalog::ErasureStage;
+    use rtdb_value::timestamp::Timestamp;
+
+    use super::*;
+    use crate::unit_purge::Hit;
+
+    const DAY: i64 = 86_400_000_000;
+
+    /// A fixed answer for the keepers' witness, as the effects port gives it, and a count of the questions asked.
+    struct Witness(Option<Timestamp>, std::sync::atomic::AtomicUsize);
+
+    #[async_trait::async_trait]
+    impl ErasureTime for Witness {
+        async fn witnessed_lower(&self, _db: Uuid) -> Option<Timestamp> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.0
+        }
+    }
+
+    fn policy() -> ErasurePolicy {
+        ErasurePolicy::new(EraseInflight::DEFAULT)
+            .with_bounds(Duration::from_secs(10 * 86_400), Duration::from_secs(5 * 86_400), Duration::from_secs(86_400), 1_000_000).unwrap()
+    }
+
+    /// One file of 1 MB/s times five days that must be rewritten by day ten (GUESSED FIXTURE, unrun: the byte count stands for
+    /// five days of rewriting at the policy's throughput).
+    fn owed() -> UnitHits {
+        UnitHits::of([(1, Hit { rewrite_deadline: Timestamp(5 * DAY), erase_by: Timestamp(10 * DAY), bytes: 1_000_000 * 86_400 * 5 })])
+    }
+
+    /// SHARD-v2 §5.1 K11, X20: the same owed rewrite is on track or behind according to the keeper-witnessed time the port gives,
+    /// and with none witnessed nothing is judged and the standing holds. The throttle follows the witnessed time, never a clock.
+    #[tokio::test]
+    async fn the_deadline_is_judged_on_the_time_the_keepers_witnessed() {
+        let (db, hits, policy) = (Uuid::from_u128(7), owed(), policy());
+        let behind = ErasureBehind::default();
+
+        let early = Witness(Some(Timestamp(0)), Default::default());
+        let witnessed = early.witnessed_lower(db).await;
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Held(ErasureStage::OnTrack)), "five days of work by day ten, from day zero");
+
+        let late = Witness(Some(Timestamp(7 * DAY)), Default::default());
+        let witnessed = late.witnessed_lower(db).await;
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Alerted), "from day seven the same work finishes on day twelve");
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Throttled), "a second evaluation still behind throttles");
+
+        let unwitnessed = Witness(None, Default::default());
+        let witnessed = unwitnessed.witnessed_lower(db).await;
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), None, "with no witness nothing is judged");
+        assert_eq!(behind.stage(), ErasureStage::Throttled, "and the standing holds as it was");
+        assert_eq!(unwitnessed.1.load(std::sync::atomic::Ordering::SeqCst), 1, "the port was asked once, for this database");
+
+        let back = Witness(Some(Timestamp(0)), Default::default());
+        let witnessed = back.witnessed_lower(db).await;
+        assert_eq!(judge_standing(&behind, &hits, witnessed, &policy), Some(ErasureStep::Recovered), "witnessed time inside the deadlines ends the throttle");
     }
 }

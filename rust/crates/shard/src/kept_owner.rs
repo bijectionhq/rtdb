@@ -184,7 +184,7 @@ mod tests {
         let base = DbHead::genesis([1; 16]);
         let meta = base
             .advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 5), system_time: Timestamp(100) }).unwrap()
-            .record_erase().unwrap()
+            .record_erase(rtdb_history::erasure_time::legal_erase_by(Timestamp(100))).unwrap()
             .define(table.clone(), BranchTable::default(), Timestamp::MIN).unwrap();
         let generation = meta.table(&table).unwrap().generation;
         let total = |head: &DbHead, projection: u8| head.kept_erased_total(
@@ -226,7 +226,7 @@ mod tests {
         };
         let base = DbHead::genesis([1; 16])
             .advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 5), system_time: Timestamp(100) }).unwrap()
-            .record_erase().unwrap()
+            .record_erase(rtdb_history::erasure_time::legal_erase_by(Timestamp(100))).unwrap()
             .define(table.clone(), BranchTable::default(), Timestamp::MIN).unwrap()
             .fold_shard_record(&place(1, 1), 10).unwrap()
             .fold_shard_record(&place(2, 2), 10).unwrap()

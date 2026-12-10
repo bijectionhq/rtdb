@@ -170,7 +170,7 @@
       ],
       "require": {
         "each database is evaluated against its own standing (K11)": "let\\ behind\\ =\\ registry\\.of\\(db_id\\);",
-        "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "match\\ behind\\.evaluate\\(hits\\.finish_within\\(now,\\ self\\.removal\\.purge\\.policy\\(\\)\\)\\)\\ \\{",
+        "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "witnessed\\.map\\(\\|now\\|\\ behind\\.evaluate\\(hits\\.finish_within\\(now,\\ policy\\)\\)\\)",
         "only a reprioritized removal withholds the database's other jobs (K11)": "Ok\\(\\(hits,\\ behind\\.reprioritized\\(\\)\\)\\)",
         "a planning round evaluates the removal once, and a pruning round never does (K11)": "self\\.plan_compactions\\(db_id,\\ root,\\ \\|job\\|\\ job\\.certifies_pruning,\\ false\\)\\.await"
       }
@@ -207,6 +207,149 @@
       ],
       "require": {
         "a domain's writers read the standing its removal job writes, by database (K11)": "self\\.reach\\.behind\\(\\)\\.of\\(database\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/jobs/domain.rs"
+      ],
+      "require": {
+        "the removal job's windows and projection are judged on keeper-witnessed time through the effects port (K11, X20)": "let\\ witnessed\\ =\\ time\\.witnessed_lower\\(db_id\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/jobs/domain.rs"
+      ],
+      "require": {
+        "with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)": "\\.scan\\(catalog,\\ erased,\\ \\&self\\.store,\\ \\&self\\.memory,\\ witnessed\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide.rs"
+      ],
+      "require": {
+        "an erase's receipt states the deadline of the bound its decision ran under (K11)": "\\.then\\(\\|\\|\\ rtdb_history::erasure_time::legal_erase_by_bound\\(cut\\.system_time,\\ legal_erasure_bound\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/resolve.rs"
+      ],
+      "require": {
+        "a family resolution's receipt states the deadline of the bound its decision ran under (K11)": "erasure:\\ Some\\(rtdb_history::erasure_time::legal_erase_by_bound\\(cut\\.system_time,\\ legal_erasure_bound\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)": "Some\\(deadline\\)\\ =>\\ has_erase\\ \\&\\&\\ deadline\\ >=\\ receipt\\.system_time,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/decide.rs"
+      ],
+      "require": {
+        "a decision stamps the bound of the state it decides over, which the writer sets from its configuration (K11)": "context\\.write\\.legal_erasure_bound\\ =\\ state\\.legal_erasure_bound\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "require": {
+        "a speculative decision stamps the bound of the durable state it speculates over (K11)": "context\\.write\\.legal_erasure_bound\\ =\\ self\\.durable\\.legal_erasure_bound\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a database's decisions stamp its configured legal erasure bound (K11)": "state\\.transactions\\.clone\\(\\)\\.with_legal_erasure_bound\\(self\\.database\\.options\\.legal_erasure_bound\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/runtime.rs"
+      ],
+      "require": {
+        "every shard writer of a sharded database stamps the configured legal erasure bound at home (K11)": "let\\ durable\\ =\\ self\\.durable_transactions\\(\\)\\.clone\\(\\)\\.with_legal_erasure_bound\\(self\\.options\\.legal_erasure_bound\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/runtime.rs"
+      ],
+      "require": {
+        "every other shard writer stamps the configured legal erasure bound (K11)": "let\\ durable\\ =\\ durable\\.with_legal_erasure_bound\\(self\\.legal_erasure_bound\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/seated.rs"
+      ],
+      "require": {
+        "a shard writer seated away from home stamps the configured legal erasure bound (K11)": "let\\ durable\\ =\\ durable\\.with_legal_erasure_bound\\(self\\.legal_erasure_bound\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
+      "require": {
+        "an erase's ledger entry holds the deadline its receipt stated, with its admission time, whatever bound a later erase runs under (K11)": "let\\ deadline\\ =\\ Due\\ \\{\\ deadline:\\ erase_by,\\ admitted:\\ now\\ \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "a staged erase records the deadline its record's receipt stated (K11)": "Effect::FamilyErase\\ \\{\\ \\.\\.\\ \\}\\ =>\\ meta\\ =\\ meta\\.record_erase\\(erase_by\\(\\)\\?\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "the node's databases decide under the deployment's stated legal erasure bound (K11)": "EraseInflight::new\\(settings\\.erase_inflight,\\ ERASE_REWRITE_BOUND\\)\\?,\\ settings\\.legal_erasure_bound,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "the removal job is judged on the keepers' witness of its pool, never this node's clock (K11, X20)": "Arc::new\\(KeeperErasureTime::over\\(own_log\\.clone\\(\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/jobs/domain.rs",
+        "rust/crates/maintenance/src/unit_purge.rs",
+        "rust/crates/fold-persisted/src/catalog/erasure_behind.rs",
+        "rust/crates/fold-persisted/src/catalog/pressure.rs"
+      ],
+      "forbid": {
+        "erasure deadlines and the throttle read no wall clock (K11, X20)": "WallClock|\\bclock\\.now\\(|SystemTime|Instant::now|Utc::now|Timestamp::now|chrono::|OffsetDateTime"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide.rs",
+        "rust/crates/tx/src/transact/decide/resolve.rs",
+        "rust/crates/tx/src/transact/state.rs",
+        "rust/crates/tx/src/transact/db_writer.rs",
+        "rust/crates/fold-persisted/src/history/erasure.rs"
+      ],
+      "forbid": {
+        "an erase's receipt and ledger entry never carry the default bound where a configured one is in force (K11)": "erasure_time::legal_erase_by\\("
       }
     }
   ]

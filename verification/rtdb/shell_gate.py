@@ -837,8 +837,8 @@ class ShellTests(unittest.TestCase):
              'let behind = registry.of(db_id);',
              ('let behind = registry.of(Uuid::nil());',)),
             ('the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)',
-             'match behind.evaluate(hits.finish_within(now, self.removal.purge.policy())) {',
-             ('match behind.evaluate(true) {', 'match behind.evaluate(false) {')),
+             'witnessed.map(|now| behind.evaluate(hits.finish_within(now, policy)))',
+             ('witnessed.map(|now| behind.evaluate(true))', 'witnessed.map(|now| behind.evaluate(false))')),
             ("only a reprioritized removal withholds the database's other jobs (K11)",
              'Ok((hits, behind.reprioritized()))',
              ('Ok((hits, true))', 'Ok((hits, behind.throttled()))')),
@@ -893,6 +893,73 @@ class ShellTests(unittest.TestCase):
              "|| !rtdb_typed::model::typed_table(&table.schema, &table.table)", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_erasure_deadlines_state_the_configured_bound_and_are_judged_on_witnessed_time(self):
+        shell = "erasure-removal"
+        for law, original, mutants in (
+            ("the removal job's windows and projection are judged on keeper-witnessed time through the effects port (K11, X20)",
+             'let witnessed = time.witnessed_lower(db_id).await;',
+             ('let witnessed = Some(rtdb_value::timestamp::Timestamp::MAX);',)),
+            ("with no keeper witness every closed unit is due, and the window is judged on the same witness (K11, X20)",
+             '.scan(catalog, erased, &self.store, &self.memory, witnessed).await?;',
+             ('.scan(catalog, erased, &self.store, &self.memory, Some(rtdb_value::timestamp::Timestamp::MIN)).await?;',)),
+            ("an erase's receipt states the deadline of the bound its decision ran under (K11)",
+             '.then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),',
+             ('.then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND)),',)),
+            ("a family resolution's receipt states the deadline of the bound its decision ran under (K11)",
+             'erasure: Some(rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),',
+             ('erasure: Some(rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, std::time::Duration::ZERO)),',)),
+            ("a follower holds no configuration: it checks that an erase's stated deadline lies at or after its commit, and never recomputes it (K11)",
+             'Some(deadline) => has_erase && deadline >= receipt.system_time,',
+             ('Some(deadline) => has_erase,', 'Some(deadline) => deadline >= receipt.system_time,')),
+            ('a decision stamps the bound of the state it decides over, which the writer sets from its configuration (K11)',
+             'context.write.legal_erasure_bound = state.legal_erasure_bound();',
+             ('',)),
+            ('a speculative decision stamps the bound of the durable state it speculates over (K11)',
+             'context.write.legal_erasure_bound = self.durable.legal_erasure_bound();',
+             ('',)),
+            ("a database's decisions stamp its configured legal erasure bound (K11)",
+             'state.transactions.clone().with_legal_erasure_bound(self.database.options.legal_erasure_bound);',
+             ('state.transactions.clone();',)),
+            ('every shard writer of a sharded database stamps the configured legal erasure bound at home (K11)',
+             'let durable = self.durable_transactions().clone().with_legal_erasure_bound(self.options.legal_erasure_bound);',
+             ('let durable = self.durable_transactions().clone();',)),
+            ('every other shard writer stamps the configured legal erasure bound (K11)',
+             'let durable = durable.with_legal_erasure_bound(self.legal_erasure_bound);',
+             ('',)),
+            ('a shard writer seated away from home stamps the configured legal erasure bound (K11)',
+             'let durable = durable.with_legal_erasure_bound(self.legal_erasure_bound);',
+             ('',)),
+            ("an erase's ledger entry holds the deadline its receipt stated, with its admission time, whatever bound a later erase runs under (K11)",
+             'let deadline = Due { deadline: erase_by, admitted: now };',
+             ('let deadline = Due { deadline: rtdb_history::erasure_time::legal_erase_by(now), admitted: now };',)),
+            ("a staged erase records the deadline its record's receipt stated (K11)",
+             'Effect::FamilyErase { .. } => meta = meta.record_erase(erase_by()?)?,',
+             ('Effect::FamilyErase { .. } => meta = meta.record_erase(rtdb_history::erasure_time::legal_erase_by(cut.system_time))?,',)),
+            ("the node's databases decide under the deployment's stated legal erasure bound (K11)",
+             'EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?, settings.legal_erasure_bound,',
+             ('EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,',)),
+            ("the removal job is judged on the keepers' witness of its pool, never this node's clock (K11, X20)",
+             'Arc::new(KeeperErasureTime::over(own_log.clone())),',
+             ('Arc::clone(&settings.wall),',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for original, mutant in (
+            ('let witnessed = time.witnessed_lower(db_id).await;',
+             'let wall = rtdb_effects::system::wall(); let clock = wall; let _ = clock.now();\n        let witnessed = time.witnessed_lower(db_id).await;'),
+            ('fn window_of(&self, now: Timestamp) -> i64 {',
+             'fn window_of(&self, now: Timestamp) -> i64 {\n        let _ = std::time::SystemTime::now();'),
+            ('pub fn evaluate(&self, within: bool) -> ErasureStep {',
+             'pub fn evaluate(&self, within: bool) -> ErasureStep {\n        let _ = std::time::Instant::now();'),
+            ('pub fn throttled(&self) -> bool { self.behind.throttled() }',
+             'pub fn throttled(&self) -> bool { let _ = std::time::SystemTime::now(); self.behind.throttled() }'),
+        ):
+            self.check_forbidden_replacements(shell, 'erasure deadlines and the throttle read no wall clock (K11, X20)', original, (mutant,))
+        for path_original, mutant in (
+            ('erasure: Some(rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),',
+             'erasure: Some(rtdb_history::erasure_time::legal_erase_by(cut.system_time)),'),
+        ):
+            self.check_forbidden_replacements(shell, "an erase's receipt and ledger entry never carry the default bound where a configured one is in force (K11)", path_original, (mutant,))
 
     def test_segment_purge_matches_are_shared_by_view_and_keep_section_evidence(self):
         shell = "segment-unit-filter"
@@ -4191,7 +4258,7 @@ class ShellTests(unittest.TestCase):
             ("an erase by unit owes the ledger entry naming the units its markers close, even with no version reached (R5b)",
              "    let owed = OwedNotice::with_units(owed, at, t_e, units);\n", ""),
             ("a record putting a unit's marker records an erase, so its entry has a legal deadline (R5b)",
-             "                if *table == crate::erased_units::marker_table() {\n                    meta = meta.record_erase()?;\n                }\n", ""),
+             "                if *table == crate::erased_units::marker_table() {\n                    meta = meta.record_erase(erase_by()?)?;\n                }\n", ""),
             ("the owed ledger entry carries the units the erase closed (R5b)",
              "units: owed.units(),", "units: &[],"),
             ("a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)",

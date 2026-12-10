@@ -528,6 +528,13 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
     use std::sync::Arc;
     use rtdb_host::providers::{Keys, OpenedObjects, StorageMedia};
 
+    /// Keepers that witness nothing: the refusal under test comes before the removal job would ask for time.
+    struct NoErasureTime;
+    #[async_trait::async_trait]
+    impl rtdb_maintenance::jobs::ErasureTime for NoErasureTime {
+        async fn witnessed_lower(&self, _db: uuid::Uuid) -> Option<rtdb_value::timestamp::Timestamp> { None }
+    }
+
     let configuration = decode("server: null").unwrap();
     let (opened, retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
         .open_with_retirement(&rtdb_blob::StorageRoot::root())
@@ -550,6 +557,7 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
     let refused = rtdb_host::process::node_domain(
         &configuration, media, &memory, None, &rtdb_effects::system::effects(), seat, roots,
         Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
+        Arc::new(NoErasureTime),
     ).err().unwrap();
     assert_eq!(refused.code, rtdb_host::errors::KEY_RETIREMENT_ROLE);
 }

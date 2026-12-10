@@ -1,6 +1,5 @@
 //! The legal deadline of each erase whose deadline has not yet passed.
 
-use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_value::coord::EraseBy};
 use rtdb_index::{projection::Projection, section::SectionKey};
 use rtdb_value::{error::Anomaly, id::TableRef};
@@ -16,11 +15,19 @@ pub type KeptCarries = std::collections::BTreeMap<(SectionKey, Vec<u8>, Timestam
 /// earlier for every erase it then stands for.
 const OPEN_ERASURES: usize = 1024;
 
+/// One open erase's recorded due: the legal deadline its receipt stated, which stamps the bound in force at its commit, and its
+/// admission time. A later change of the deployment's bound never moves either (SHARD-v2 §5.1 K11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Due {
+    pub(crate) deadline: Timestamp,
+    pub(crate) admitted: Timestamp,
+}
+
 /// The legal deadline of each erase the fold has recorded and whose deadline the head has not passed.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Erasure {
     /// By the erase's position.
-    pub(crate) deadlines: Map<u64, Timestamp>,
+    pub(crate) deadlines: Map<u64, Due>,
     /// The newest erase dropped from `deadlines` once the head passed its deadline.
     pub(crate) closed_through: Option<u64>,
     /// Highest ancestor erase ledger position acknowledged on this database's fold, by ancestor database id.
@@ -325,11 +332,12 @@ impl DbHead {
         own.chain(absorbed)
     }
 
-    /// Records an erase committed at the head: its deadline is the head's system time plus [`LEGAL_ERASURE_BOUND`].
-    /// Erases whose deadline the head has passed are dropped first, oldest first.
-    pub fn record_erase(&self) -> Result<Self> {
+    /// Records an erase committed at the head with `erase_by`, the legal deadline its receipt stated: the head's system time
+    /// plus the bound in force at its commit, which this ledger holds from then on. Erases whose deadline the head has passed
+    /// are dropped first, oldest first.
+    pub fn record_erase(&self, erase_by: Timestamp) -> Result<Self> {
         let mut next = self.clone();
-        next.index_mut().erasure.record(self.index.cut);
+        next.index_mut().erasure.record(self.index.cut, erase_by);
         Ok(next)
     }
 
@@ -373,15 +381,15 @@ impl Erasure {
         }
     }
 
-    fn record(&mut self, head: Cut) {
+    fn record(&mut self, head: Cut, erase_by: Timestamp) {
         let (position, now) = (head.basis.position(), head.system_time);
         if self.deadlines.contains_key(&position) { return; }
-        while let Some((oldest, deadline)) = self.deadlines.get_min().map(|(at, deadline)| (*at, *deadline)) {
-            if deadline >= now { break; }
+        while let Some((oldest, due)) = self.deadlines.get_min().map(|(at, due)| (*at, *due)) {
+            if due.deadline >= now { break; }
             self.deadlines.remove(&oldest);
             self.closed_through = Some(self.closed_through.map_or(oldest, |closed| closed.max(oldest)));
         }
-        let deadline = rtdb_history::erasure_time::legal_erase_by(now);
+        let deadline = Due { deadline: erase_by, admitted: now };
         if self.deadlines.len() >= OPEN_ERASURES && let Some(newest) = self.deadlines.get_max().map(|(at, _)| *at) {
             self.deadlines = self.deadlines.clone().update_with(newest, deadline, std::cmp::min);
         } else {
@@ -393,24 +401,22 @@ impl Erasure {
     pub fn erase_by(&self, position: u64) -> EraseBy {
         if self.closed_through.is_some_and(|closed| position <= closed) { return EraseBy::Passed; }
         match self.deadlines.range(..=position).next_back() {
-            Some((_, deadline)) => EraseBy::Due(*deadline),
+            Some((_, due)) => EraseBy::Due(due.deadline),
             None => EraseBy::Unknown,
         }
     }
 
-    /// Each erase this database folded above `position`, by position, with its admission time: its deadline less
-    /// [`LEGAL_ERASURE_BOUND`]. Where one above it has closed, the closed position at the earliest time there is.
+    /// Each erase this database folded above `position`, by position, with its admission time as recorded. Where one above it
+    /// has closed, the closed position at the earliest time there is.
     pub fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)> {
         if let Some(closed) = self.closed_through.filter(|closed| *closed > position) { return vec![(closed, Timestamp::MIN)]; }
-        let bound = i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
-        self.deadlines.range(position..).filter(|(at, _)| **at > position)
-            .map(|(at, deadline)| (*at, Timestamp(deadline.0.saturating_sub(bound)))).collect()
+        self.deadlines.range(position..).filter(|(at, _)| **at > position).map(|(at, due)| (*at, due.admitted)).collect()
     }
 
     /// The earliest legal deadline of the open erases before `position`, which caps the deadline of the rotation cut
     /// there.
     pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> {
-        self.deadlines.range(..position).map(|(_, deadline)| *deadline).min()
+        self.deadlines.range(..position).map(|(_, due)| due.deadline).min()
     }
 
     pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> {
@@ -423,12 +429,16 @@ mod tests {
     use rtdb_value::coord::Cut as Basis;
 
     use super::*;
+    use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
     use rtdb_value::coord::TimedCut as Cut;
 
     const INC: [u8; 16] = [3; 16];
 
-    fn erase(meta: &DbHead, position: u64, micros: i64) -> DbHead {
-        meta.advance(Cut { basis: Basis::new(INC, position), system_time: Timestamp(micros) }).unwrap().record_erase().unwrap()
+    fn erase(meta: &DbHead, position: u64, micros: i64) -> DbHead { erase_bounded(meta, position, micros, LEGAL_ERASURE_BOUND) }
+
+    fn erase_bounded(meta: &DbHead, position: u64, micros: i64, bound: std::time::Duration) -> DbHead {
+        meta.advance(Cut { basis: Basis::new(INC, position), system_time: Timestamp(micros) }).unwrap()
+            .record_erase(rtdb_history::erasure_time::legal_erase_by_bound(Timestamp(micros), bound)).unwrap()
     }
 
     #[test]
@@ -553,6 +563,19 @@ mod tests {
         let second = erase(&first, 9, 100 + bound + 1);
         assert_eq!(second.erasure().erase_by(5), EraseBy::Passed);
         assert_eq!(second.erasure().erase_by(9), EraseBy::Due(Timestamp(100 + 2 * bound + 1)));
+    }
+
+    /// SHARD-v2 §5.1 K11: an erase's deadline is the bound in force at its commit; a later erase under another bound never
+    /// moves it, and its admission time is recorded, not derived from a bound.
+    #[test]
+    fn an_erase_keeps_the_bound_in_force_at_its_commit() {
+        let short = std::time::Duration::from_secs(60);
+        let first = erase_bounded(&DbHead::genesis(INC), 5, 100, short);
+        assert_eq!(first.erasure().erase_by(5), EraseBy::Due(Timestamp(100 + 60_000_000)));
+        let second = erase_bounded(&first, 9, 200, std::time::Duration::from_secs(3_600));
+        assert_eq!(second.erasure().erase_by(5), EraseBy::Due(Timestamp(100 + 60_000_000)), "a later, longer bound leaves the first deadline");
+        assert_eq!(second.erasure().erase_by(9), EraseBy::Due(Timestamp(200 + 3_600_000_000)));
+        assert_eq!(second.erasure().erases_above(4), vec![(5, Timestamp(100)), (9, Timestamp(200))], "admission times are recorded, never derived from the default bound");
     }
 
     #[test]

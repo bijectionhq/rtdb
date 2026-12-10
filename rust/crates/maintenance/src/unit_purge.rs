@@ -40,6 +40,12 @@ impl UnitHits {
     /// No file holds a closed unit.
     pub fn none() -> Self { Self::default() }
 
+    /// The hits `files` name, by the sequence of each file's data object, for a test of the projection.
+    #[cfg(test)]
+    pub(crate) fn of(files: impl IntoIterator<Item = (u64, Hit)>) -> Self {
+        Self(files.into_iter().map(|(seq, hit)| (ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq }, hit)).collect())
+    }
+
     pub fn get(&self, file: &ObjectName) -> Option<&Hit> { self.0.get(file) }
 
     pub fn is_empty(&self) -> bool { self.0.is_empty() }

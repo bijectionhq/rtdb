@@ -44,16 +44,18 @@ pub struct DatabaseSettings {
     /// Each database's `MultiOptions::adapter_receipt_retention`; [`crate::DEFAULT_ADAPTER_RECEIPT_RETENTION`] unless a
     /// deployment names one.
     pub adapter_receipt_retention: Duration,
+    /// Each database's `MultiOptions::legal_erasure_bound`: `domainStorage.legalErasureBound`.
+    pub legal_erasure_bound: Duration,
     /// Each database's `MultiOptions::erase_inflight`.
     pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
 }
 
 impl DatabaseSettings {
-    /// A placed node's settings: its effects, memory, lineage secrets and erase bound, with the engine's sizes.
+    /// A placed node's settings: its effects, memory, lineage secrets, erase bounds, with the engine's sizes.
     pub fn placed(
         monotonic: Arc<dyn rtdb_effects::Monotonic>, wall: Arc<dyn rtdb_effects::WallClock>,
         memory: Arc<rtdb_budget::memory::MemoryBudget>, lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
-        erase_inflight: rtdb_fold_core::erasure::EraseInflight,
+        erase_inflight: rtdb_fold_core::erasure::EraseInflight, legal_erasure_bound: Duration,
     ) -> Self {
         Self {
             monotonic,
@@ -68,6 +70,7 @@ impl DatabaseSettings {
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            legal_erasure_bound,
             erase_inflight,
         }
     }
@@ -278,6 +281,7 @@ impl DatabaseOpener {
             erase_backlog: self.settings.erase_backlog,
             erase_ledger_bytes: self.settings.erase_ledger_bytes,
             adapter_receipt_retention: self.settings.adapter_receipt_retention,
+            legal_erasure_bound: self.settings.legal_erasure_bound,
             erase_inflight: self.settings.erase_inflight,
             shards: std::num::NonZeroU32::MIN,
             plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::multi::plane::NoPlane)),

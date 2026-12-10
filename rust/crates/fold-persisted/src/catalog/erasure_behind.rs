@@ -7,7 +7,10 @@
 //! [`ErasureStage::Throttled`]: the database's writes (never its erases) are refused Busy `erasure-behind` until an evaluation
 //! projects every finish inside its deadline again.
 //!
-//! One [`ErasureBehind`] belongs to one database, so a throttle never reaches a sibling database, its pool or its cell.
+//! One [`ErasureBehind`] belongs to one database, and with one database per shard (SHARD-v2) that is one shard database: the throttle is
+//! per shard database, narrower than per logical database, so only the shard that is behind its deadlines refuses its writes and a throttle
+//! never reaches a sibling shard, its pool or its cell. Every evaluation is judged on keeper-witnessed time through the effects port, never
+//! on a wall clock.
 
 use std::{collections::BTreeMap, sync::Arc};
 

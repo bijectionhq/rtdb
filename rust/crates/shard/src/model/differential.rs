@@ -284,6 +284,7 @@ impl DifferentialCell {
             erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            legal_erasure_bound: crate::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
         let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());

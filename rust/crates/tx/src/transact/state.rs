@@ -74,6 +74,9 @@ pub struct TransactState {
     owed_notice: Option<OwedNotice>,
     /// How long an adapter receipt answers a retry, before the readable history window caps it.
     adapter_receipt_retention: std::time::Duration,
+    /// `domainStorage.legalErasureBound`: the bound this state's decisions stamp an erase's legal deadline with. Replay and a
+    /// follower never consult it: a record carries the deadline it stamped.
+    legal_erasure_bound: std::time::Duration,
     /// The reads the next record applied derives its index entries from, prefetched at this head ahead of its
     /// synchronous apply ([`Self::index_reads`]).
     index_reads: Option<ReadSet>,
@@ -209,6 +212,7 @@ impl TransactState {
         Self {
             head, memory, owed_notice: None,
             adapter_receipt_retention: super::ADAPTER_RECEIPT_RETENTION,
+            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             index_reads: None,
         }
     }
@@ -235,7 +239,7 @@ impl TransactState {
         let record = RecordBody {
             metadata: &share.metadata, effects: &share.effects, text_erase: None,
             text_writes: RecordTextWrites::AuthorOwner(owner), foreign_deadlines: &share.foreign_deadlines, kept_owner: owner,
-            row_addresses: RecordRowAddresses::Author,
+            row_addresses: RecordRowAddresses::Author, erase_by: receipt.erasure,
         };
         let predecessor = self.head.cut();
         let mut held = ReadSet::empty(predecessor);
@@ -456,6 +460,16 @@ impl TransactState {
 
     pub fn adapter_receipt_retention(&self) -> std::time::Duration { self.adapter_receipt_retention }
 
+    /// This state, whose decisions stamp an erase's legal deadline with `bound` (`domainStorage.legalErasureBound`) instead of
+    /// the default [`rtdb_history::erasure_time::LEGAL_ERASURE_BOUND`]. The deadline a decision stamps is the receipt's and the
+    /// ledger entry's from then on, whatever bound a later state holds.
+    pub fn with_legal_erasure_bound(mut self, bound: std::time::Duration) -> Self {
+        self.legal_erasure_bound = bound;
+        self
+    }
+
+    pub fn legal_erasure_bound(&self) -> std::time::Duration { self.legal_erasure_bound }
+
     pub fn head(&self) -> &HeadState { &self.head }
 
     /// Folds what a control frame carries, which no transaction does, into the head's metadata through `fold`: its
@@ -570,7 +584,7 @@ impl TransactState {
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
         let visibility = authority.map(|authority| rtdb_value::labels::ReaderScope::scoped(authority.labels.clone()).for_decision());
-        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None };
+        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None, legal_erasure_bound: self.legal_erasure_bound };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -591,8 +605,14 @@ impl TransactState {
     fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
         let receipt = &tx.receipt;
         let head = self.cut();
-        let expected_erasure = tx.effects.iter().any(Effect::is_erase)
-            .then(|| rtdb_history::erasure_time::legal_erase_by(receipt.system_time));
+        // An erase's receipt states the deadline of the bound in force at its commit, which a follower holds no configuration to
+        // recompute and never needs to: it checks that an erase states one, no other record does, and that it lies at or after
+        // the commit.
+        let has_erase = tx.effects.iter().any(Effect::is_erase);
+        let erasure_stated = match receipt.erasure {
+            Some(deadline) => has_erase && deadline >= receipt.system_time,
+            None => !has_erase,
+        };
         if let Some(updates) = tx.text_writes() {
             use rtdb_fold_persisted::sections::TextWriteUpdates;
             use rtdb_value::schema::Schema;
@@ -613,7 +633,7 @@ impl TransactState {
 
             let tables: BTreeSet<_> = tx.effects.iter().filter(|effect| effect.is_erase())
                 .filter_map(Effect::written_table).collect();
-            if expected_erasure.is_none()
+            if !has_erase
                 || evidence.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })
                 || !self.head.meta.admitted_schemas().schemas()
                     .any(|(family, id)| family == TextEraseCorrections::NAME && (
@@ -643,7 +663,7 @@ impl TransactState {
             || receipt.replayed || validate_key(&receipt.key).is_err()
             || (matches!(&receipt.outcome, Outcome::Refused { .. }) && !sql_stage
                 && (!tx.effects.is_empty() || !tx.metadata.is_empty()))
-            || receipt.erasure != expected_erasure
+            || !erasure_stated
         {
             return Err(invalid_record());
         }
@@ -682,6 +702,7 @@ impl TransactState {
             metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),
             text_writes: RecordTextWrites::Carried(tx.text_writes()), foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
             row_addresses: RecordRowAddresses::Replay(tx.appended.as_ref().and_then(|sections| sections.row_addresses.as_ref())),
+            erase_by: receipt.erasure,
         };
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
@@ -801,6 +822,8 @@ pub(crate) struct Input<'a> {
     pub(crate) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
     /// Locates a typed row's place name under its table (SHARD-v2 R33).
     pub(crate) typed_places: crate::typed::placer::TypedPlaces,
+    /// The bound an erase's receipt stamps its legal deadline with ([`TransactState::legal_erasure_bound`]).
+    pub(crate) legal_erasure_bound: std::time::Duration,
 }
 
 /// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every
@@ -843,7 +866,7 @@ pub(crate) fn prepare(
             let record = RecordBody {
                 metadata: &tx.metadata, effects: &tx.effects, text_erase: None,
                 text_writes: RecordTextWrites::Author, foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
-                row_addresses: RecordRowAddresses::Author,
+                row_addresses: RecordRowAddresses::Author, erase_by: tx.receipt.erasure,
             };
             // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
             // prefetched, and the request decides again.

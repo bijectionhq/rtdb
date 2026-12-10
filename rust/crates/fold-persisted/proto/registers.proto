@@ -111,6 +111,8 @@ message RetentionSnapshot {
 message EraseDeadlineEntry {
   optional uint64 at = 1;
   optional sint64 deadline = 2;
+  // The erase's admission time. Absent in an entry recorded before it was kept, which was stamped under the default bound.
+  optional sint64 admitted = 3;
 }
 
 message ErasureSnapshot {

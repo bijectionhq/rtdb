@@ -31,7 +31,7 @@ use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 mod dispatch;
 mod domain;
 pub use dispatch::{JobDispatcher, JobPacing, JobWorkers};
-pub use domain::{DomainJobs, JobWriter, SuccessorSource, lineage_chain};
+pub use domain::{DomainJobs, ErasureTime, JobWriter, SuccessorSource, lineage_chain};
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;

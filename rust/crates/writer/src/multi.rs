@@ -68,6 +68,9 @@ pub use writer::{PlannedPublisher, WriterHandle, WriterStatus};
 /// (`MultiOptions::adapter_receipt_retention`), as long as the lifecycle's retry keys.
 pub const DEFAULT_ADAPTER_RECEIPT_RETENTION: Duration = rtdb_tx::transact::ADAPTER_RECEIPT_RETENTION;
 
+/// The legal erasure bound a deployment that names none runs with (`MultiOptions::legal_erasure_bound`): 30 days.
+pub const DEFAULT_LEGAL_ERASURE_BOUND: Duration = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
+
 /// The erase backlog a deployment that names none runs with (`MultiOptions::erase_backlog`).
 pub const DEFAULT_ERASE_BACKLOG: usize = 64;
 
@@ -108,6 +111,10 @@ pub struct MultiOptions {
     /// How long an adapter receipt answers a retry, by the keeper-witnessed lower bound on now; the database's readable
     /// history window caps it.
     pub adapter_receipt_retention: Duration,
+    /// `domainStorage.legalErasureBound`: how long after an erase's admission every version of its units may remain in the
+    /// database's data and derived files. The decision of an erase stamps its receipt with the deadline of this bound in force
+    /// at its commit, which its ledger entry then holds; a later change of the setting never moves it (SHARD-v2 §5.1 K11).
+    pub legal_erasure_bound: Duration,
     /// `T_INFLIGHT`: past an erase's admission time plus this, work whose masks miss the erase is refused
     /// `rtdb/erased-since-basis`; the erase's receipt states it.
     pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,

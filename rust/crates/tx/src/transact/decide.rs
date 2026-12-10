@@ -21,7 +21,7 @@ pub(crate) enum Decision {
 }
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, time, commit_ts, now, features, claims, authority, visibility, typed_places, single_shard } = input;
+    let Input { request, position, time, commit_ts, now, features, claims, authority, visibility, typed_places, single_shard, legal_erasure_bound } = input;
     validate_key(&request.key)?;
     let receipt_namespace = request.receipt_namespace(
         authority.map(|authority| authority.receipt_namespace)
@@ -115,7 +115,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::is_erase)
-            .then(|| rtdb_history::erasure_time::legal_erase_by(cut.system_time)),
+            .then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
         adapter: None, cancelled_deadlines: Vec::new(), not_after: request.window.not_after,
     };
     if validation {

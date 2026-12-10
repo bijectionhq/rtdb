@@ -423,6 +423,8 @@ pub struct SeatedFactory {
     publications: Arc<dyn Fn(rtdb_value::coord::WriterEpoch) -> Publications + Send + Sync>,
     /// The lineage chain's erase ledgers, which every flush masks its files under.
     erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
+    /// `domainStorage.legalErasureBound`, which every shard writer's decisions stamp an erase's deadline with.
+    legal_erasure_bound: std::time::Duration,
 }
 
 /// What a writer of a shard that runs on another node is built from.
@@ -453,6 +455,7 @@ impl SeatedCore for WriterCore {
                 ),
             )),
             erasure_reader: Arc::clone(&self.erasure_reader),
+            legal_erasure_bound: self.options.legal_erasure_bound,
         }
     }
 }
@@ -478,6 +481,7 @@ impl SeatedFactory {
         port: Arc<dyn ShardPort>,
     ) -> Result<(ShardWriterParts, Arc<UnpublishedGate>)> {
         let gate = Arc::new(UnpublishedGate::new(port, self.limits.unpublished_bytes));
+        let durable = durable.with_legal_erasure_bound(self.legal_erasure_bound);
         let parts = ShardWriterParts {
             shard, epoch, home_epoch, durable,
             unpublished: UnpublishedBudget::new(self.limits)?,

@@ -35,6 +35,8 @@ pub(crate) struct ShardFactory {
     claims: Arc<dyn ClaimOpener>,
     /// Every shard writer's read of the database's fork family closure.
     family: Arc<FamilyClosure>,
+    /// `domainStorage.legalErasureBound`, which every shard writer's decisions stamp an erase's deadline with.
+    legal_erasure_bound: std::time::Duration,
 }
 
 impl ShardRuntime {
@@ -71,6 +73,7 @@ impl ShardFactory {
                 "Shard {} is not one of the {} shards the database is configured with, other than home", shard.0, self.shards,
             )));
         }
+        let durable = durable.with_legal_erasure_bound(self.legal_erasure_bound);
         Ok(ShardWriterParts {
             shard, epoch, home_epoch: self.home.home_epoch(), durable, unpublished,
             buffers: Arc::clone(&self.buffers),
@@ -116,7 +119,7 @@ impl RuntimeCore for WriterCore {
             Some(last) => last,
             None => stream.version(head)?,
         };
-        let durable = self.durable_transactions().clone();
+        let durable = self.durable_transactions().clone().with_legal_erasure_bound(self.options.legal_erasure_bound);
         let meta = durable.head().meta.as_ref().clone();
         // Home's own state holds the newest time of its stream; a shard opened later reports its own
         // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).
@@ -156,6 +159,7 @@ impl RuntimeCore for WriterCore {
         }
         let factory = ShardFactory {
             home: Arc::clone(&home), shards, buffers: Arc::clone(&self.buffers), clock, claims, family,
+            legal_erasure_bound: self.options.legal_erasure_bound,
         };
         Ok(ShardRuntime { home, log, home_writer, factory })
     }

@@ -40,6 +40,10 @@ pub struct WriteContext<'a> {
     pub authority: Option<ScopedTransact<'a>>,
     pub visibility: Option<&'a DecisionVisibility>,
     pub adapter_receipt_retention: Duration,
+    /// `domainStorage.legalErasureBound`: the bound an erase's receipt stamps its legal deadline with, and its ledger entry holds
+    /// from then on (SHARD-v2 §5.1 K11). The tx never reads ambient configuration: the writer passes it here, from the state it
+    /// decides over ([`crate::transact::TransactState::legal_erasure_bound`]).
+    pub legal_erasure_bound: Duration,
     /// Locates a typed row's place name under its table: the one placer ([`crate::typed::placer::declared_place`]) by
     /// default (SHARD-v2 R33).
     pub typed_places: crate::typed::placer::TypedPlaces,
@@ -60,6 +64,7 @@ impl<'a> WriteContext<'a> {
             authority,
             visibility: None,
             adapter_receipt_retention: ADAPTER_RECEIPT_RETENTION,
+            legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             typed_places: crate::typed::placer::declared_place,
             single_shard: None,
         }
@@ -223,6 +228,7 @@ pub(crate) fn dispatch(
                 visibility: context.write.visibility,
                 typed_places: context.write.typed_places,
                 single_shard: context.write.single_shard,
+                legal_erasure_bound: context.write.legal_erasure_bound,
             };
             decide_request(view, input, context.write.adapter_receipt_retention)
                 .map(DispatchOutcome::Transaction)
@@ -233,7 +239,7 @@ pub(crate) fn dispatch(
                 .map(DispatchOutcome::Transaction)
         }
         Request::Resolve(resolution) => {
-            crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now)
+            crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now, context.write.legal_erasure_bound)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Router(router) => {
@@ -330,6 +336,7 @@ mod tests {
         mut context: DecisionContext<'_>,
     ) -> Result<Dispatched> {
         context.write.adapter_receipt_retention = state.adapter_receipt_retention();
+        context.write.legal_erasure_bound = state.legal_erasure_bound();
         let head = state.head();
         let keys = read_keys(head, request, context.write.authority)?;
         let cut = head.cut();
@@ -577,5 +584,89 @@ mod tests {
             assert_eq!(replica.head().meta.table(table), leader.head().meta.table(table));
             assert!(replica.head().meta.table(table).is_some_and(|definition| definition.erasable));
         }
+    }
+
+    fn erase_doc(key: u8, id: i64) -> GuardedWrite {
+        let mut write = put_doc(key, id);
+        write.then = Effects::rows(vec![RowEffect::Erase {
+            table: TableRef::new("public", "docs"), ids: vec![EntityId::Integer(id)], permit_digest: None,
+        }]);
+        write
+    }
+
+    /// Decides `write` at `position` and `time` over `state`, applies it, and returns its receipt.
+    async fn commit(
+        state: &mut TransactState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, write: GuardedWrite, position: u64, time: i64,
+    ) -> crate::transact::Receipt {
+        let claims = NoClaims;
+        let frame = Frame::at(Version(position)).granted(Ok(Timestamp(time))).with_commit_ts(Timestamp(time));
+        let Dispatched::Decided(prepared, _) = decide_all(
+            state, buffers, memory, &Request::Write(Box::new(write)),
+            DecisionContext::for_write(frame, Timestamp(time), WriteContext::new(&[], &claims, None)),
+        ).await.unwrap() else {
+            panic!("the write appends");
+        };
+        state.apply(position, prepared.into_record()).unwrap().unwrap()
+    }
+
+    /// SHARD-v2 §5.1 K11. An erase's receipt states the legal deadline of the bound its state decided under
+    /// (`domainStorage.legalErasureBound`), never the default, and the ledger entry holds that same deadline: changing the
+    /// bound afterwards moves neither, and the next erase takes the new bound. GUESSED FIXTURE (unrun): the erase of a row of
+    /// a table declared erasable in its first write is admitted with no feature.
+    #[tokio::test]
+    async fn an_erase_states_the_configured_bound_and_a_later_change_never_moves_its_deadline() {
+        use crate::transact::{CatalogEffect, Declaration};
+        use rtdb_value::coord::EraseBy;
+
+        const HOUR: u64 = 3_600;
+        let (_store, buffers, memory, state) = setup();
+        let mut state = state.with_legal_erasure_bound(std::time::Duration::from_secs(HOUR));
+        let mut first = put_doc(31, 42);
+        first.then.catalog.push(CatalogEffect::Declare { table: TableRef::new("public", "docs"), change: Declaration::Erasable });
+        commit(&mut state, &buffers, &memory, first, 1, 10).await;
+        commit(&mut state, &buffers, &memory, put_doc(32, 43), 2, 20).await;
+
+        let hour = i64::try_from(HOUR).unwrap() * 1_000_000;
+        let erased = commit(&mut state, &buffers, &memory, erase_doc(33, 42), 3, 30).await;
+        assert_eq!(erased.erasure, Some(Timestamp(30 + hour)), "the receipt carries the configured bound, not the 30-day default");
+        assert_eq!(state.head().meta.erase_by(3), EraseBy::Due(Timestamp(30 + hour)), "the ledger entry holds the deadline the receipt stated");
+
+        // The deployment's bound changes after the erase: its deadline is a promise already made.
+        let mut state = state.with_legal_erasure_bound(std::time::Duration::from_secs(60));
+        assert_eq!(state.head().meta.erase_by(3), EraseBy::Due(Timestamp(30 + hour)));
+        let later = commit(&mut state, &buffers, &memory, erase_doc(34, 43), 4, 40).await;
+        assert_eq!(later.erasure, Some(Timestamp(40 + 60_000_000)), "the next erase takes the bound now in force");
+        assert_eq!(state.head().meta.erase_by(3), EraseBy::Due(Timestamp(30 + hour)), "an earlier erase keeps the bound in force at its commit");
+        assert_eq!(state.head().meta.erase_by(4), EraseBy::Due(Timestamp(40 + 60_000_000)));
+    }
+
+    /// A follower holds no configuration (its state keeps the default bound): it replays the deadline the leader's record
+    /// stated and holds the same ledger entry.
+    #[tokio::test]
+    async fn a_follower_replays_the_stated_deadline_without_the_leader_s_configuration() {
+        use crate::transact::{CatalogEffect, Declaration, TransactionRecord};
+        use rtdb_value::coord::EraseBy;
+
+        let (_store, buffers, memory, state) = setup();
+        let mut leader = state.clone().with_legal_erasure_bound(std::time::Duration::from_secs(60));
+        let mut follower = state;
+        let mut first = put_doc(31, 42);
+        first.then.catalog.push(CatalogEffect::Declare { table: TableRef::new("public", "docs"), change: Declaration::Erasable });
+        let claims = NoClaims;
+        for (position, time, write) in [(1u64, 10i64, first), (2, 20, erase_doc(33, 42))] {
+            let frame = Frame::at(Version(position)).granted(Ok(Timestamp(time))).with_commit_ts(Timestamp(time));
+            let Dispatched::Decided(prepared, _) = decide_all(
+                &leader, &buffers, &memory, &Request::Write(Box::new(write)),
+                DecisionContext::for_write(frame, Timestamp(time), WriteContext::new(&[], &claims, None)),
+            ).await.unwrap() else {
+                panic!("the write appends");
+            };
+            let entry = prepared.entry().unwrap();
+            let Some(replayed) = TransactionRecord::from_entry(&entry).unwrap() else { panic!("the entry holds a transaction") };
+            leader.apply(position, prepared.into_record()).unwrap();
+            follower.apply(position, replayed).unwrap();
+        }
+        assert_eq!(leader.head().meta.erase_by(2), EraseBy::Due(Timestamp(20 + 60_000_000)));
+        assert_eq!(follower.head().meta.erase_by(2), leader.head().meta.erase_by(2));
     }
 }

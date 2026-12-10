@@ -3307,7 +3307,7 @@ impl WriteView<'_> {
 
     pub(super) fn new_pipeline(&self) -> Result<SpeculativeHead> {
         let state = self.database.state();
-        let durable = state.transactions.clone();
+        let durable = state.transactions.clone().with_legal_erasure_bound(self.database.options.legal_erasure_bound);
         let mut pipeline = SpeculativeHead::new(durable, self.burst_capacity())?;
         pipeline.set_lineage_erasures(self.database.erasure_reader.current());
         if let (Some(seat), Some(objects)) = (self.database.db_log.seat(), &self.database.options.row_deadline_store) {
