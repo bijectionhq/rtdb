@@ -46,7 +46,7 @@ fi
 # serializing shifts every field after it, and the value no longer decodes or digests as it did. In the crates whose
 # types those encodings reach, a field may be skipped only where its type is encoded self-describingly alone, as named
 # below by file and field.
-positional_crates=(tx budget value columnar format history plan sql query spatial lang eval keys unit-store metrics fold-core fold-persisted maintenance)
+positional_crates=(tx budget value index columnar format history plan sql query spatial lang eval keys unit-store metrics fold-core fold-persisted maintenance)
 self_describing_skips=(
   'rust/crates/fold-persisted/src/ledger/erase_ledger.rs:(shards|source_cursor)'
   'rust/crates/value/src/diagnostics.rs:(code|data|message)'

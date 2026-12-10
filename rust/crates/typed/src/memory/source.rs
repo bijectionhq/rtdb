@@ -10,16 +10,8 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::{
-    index::{
-        projection::VersionId,
-        router::CommittedRouter,
-        section::{EraseMask, IndexRead, Section, SectionKey},
-    },
-    model::{Defined, TableName},
-    read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, SectionSource, VectorRouting},
-    seek::{places_key, units_key},
-};
+use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
+use crate::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, SectionSource, VectorRouting}, seek::{places_key, units_key}};
 
 use super::State;
 
@@ -89,10 +81,10 @@ impl SectionSource for MemorySections<'_> {
         self.state.tables.get(&TableName::new(&table.schema, &table.table)?)?.visibility.as_ref().map(|label| label.column.as_str())
     }
 
-    fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<crate::total::KeptTotal> {
+    fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_index::total::KeptTotal> {
         let start = (key.clone(), place.to_vec(), Timestamp::MIN);
         let end = (key.clone(), place.to_vec(), self.cut.system_time);
-        crate::total::kept_total(self.state.kept_counts.range(start..=end).map(|((_, _, at), rows)| (*at, *rows)), valid_until)
+        rtdb_index::total::kept_total(self.state.kept_counts.range(start..=end).map(|((_, _, at), rows)| (*at, *rows)), valid_until)
     }
 
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]> {

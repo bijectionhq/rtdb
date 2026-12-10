@@ -9,7 +9,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_typed::index::kept_total::KeptTotalIdentity;
+use rtdb_index::kept_total::KeptTotalIdentity;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use super::ShardWriter;

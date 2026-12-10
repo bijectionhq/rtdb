@@ -109,7 +109,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowCount))
-            if error.code.name == rtdb_typed::errors::VECTOR_WORK.name => Reason::VectorWork(VectorWork {
+            if error.code.name == rtdb_index::errors::VECTOR_WORK.name => Reason::VectorWork(VectorWork {
                 expected_calibration_bound: error.expected_calibration_bound(),
             }),
         Kind::Incorrect(IncorrectKind::HoldConflict) => Reason::HoldConflict(Empty {}),
@@ -408,7 +408,7 @@ mod tests {
 
     #[test]
     fn vector_calibration_refusal_carries_only_a_diagnosed_bound() {
-        let error = Anomaly::from_code(rtdb_typed::errors::VECTOR_UNCALIBRATED, "calibration required");
+        let error = Anomaly::from_code(rtdb_index::errors::VECTOR_UNCALIBRATED, "calibration required");
         assert_eq!(anomaly_refusal(&error), Some(Reason::VectorUncalibrated(VectorUncalibrated {
             expected_calibration_bound: None,
         })));
@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn vector_work_refusal_carries_a_continuations_diagnosed_bound() {
-        let error = Anomaly::from_code(rtdb_typed::errors::VECTOR_WORK, "continuation exceeds the certified window");
+        let error = Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "continuation exceeds the certified window");
         assert_eq!(anomaly_refusal(&error), Some(Reason::VectorWork(VectorWork { expected_calibration_bound: None })));
         assert_eq!(anomaly_refusal(&error.with_expected_calibration_bound(0.25)),
             Some(Reason::VectorWork(VectorWork { expected_calibration_bound: Some(0.25) })));

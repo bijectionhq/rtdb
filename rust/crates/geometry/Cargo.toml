@@ -13,6 +13,7 @@ doctest = false
 bindings = ["dep:ts-rs"]
 
 [dependencies]
+rtdb-value.workspace = true
 anyhow = "1"
 num-rational.workspace = true
 num-traits.workspace = true

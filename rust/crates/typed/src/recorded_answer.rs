@@ -1,3 +1,4 @@
+use crate::summary_witness::SummaryWitness;
 use std::borrow::Cow;
 
 use bincode::Options;
@@ -8,7 +9,8 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::{DerivedFootprint, WitnessEvidence, WitnessSelection, witness_encoding};
+use rtdb_index::witness::{DerivedFootprint, WitnessEvidence, witness_encoding};
+use crate::filter::WitnessSelection;
 use crate::{
     filter::Keyset,
     model::{Row, TableDef},
@@ -19,7 +21,7 @@ use crate::{
 /// Authenticated recipe and digest of a complete logical answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecordedAnswer {
-    witness: WitnessEvidence,
+    witness: WitnessEvidence<WitnessSelection, SummaryWitness>,
     query: Query,
     digest: Digest,
 }
@@ -49,7 +51,7 @@ impl RecordedAnswer {
         Ok(Some(Self { witness, query: query.clone(), digest }))
     }
 
-    pub fn witness(&self) -> &WitnessEvidence { &self.witness }
+    pub fn witness(&self) -> &WitnessEvidence<WitnessSelection, SummaryWitness> { &self.witness }
 
     pub fn query(&self) -> &Query { &self.query }
 
@@ -71,15 +73,15 @@ impl RecordedAnswer {
     pub fn encode(&self) -> Result<Option<Vec<u8>>> {
         if let Some(bytes) = self.try_encode()? { return Ok(Some(bytes)); }
         let mut covered = self.clone();
-        while covered.witness.footprint.merge_neighbours() {
+        while covered.witness.footprint_mut().merge_neighbours() {
             if let Some(bytes) = covered.try_encode()? { return Ok(Some(bytes)); }
         }
-        if covered.witness.footprint.cover_places()
+        if covered.witness.footprint_mut().cover_places()
             && let Some(bytes) = covered.try_encode()?
         {
             return Ok(Some(bytes));
         }
-        covered.witness.footprint = DerivedFootprint::place_selection();
+        *covered.witness.footprint_mut() = DerivedFootprint::place_selection();
         covered.try_encode()
     }
 

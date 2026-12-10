@@ -41,7 +41,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/text/epochs.rs"
+        "rust/crates/index/src/text/epochs.rs"
       ],
       "require": {
         "a reader whose admitted labels exceed the cap over the read's places reads the exact summary (SHARD-v2 ix-stats, R36)": "if per_place\\.saturating_mul\\(places\\) > remaining \\{ return Err\\(PartitionLimit\\); \\}",

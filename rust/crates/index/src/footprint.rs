@@ -175,7 +175,7 @@ fn contains(ranges: &[KeyRange], key: &[u8]) -> bool {
 mod tests {
     use super::*;
     use rtdb_text::score::stability::TextCandidate;
-    use crate::index::{projection::VersionId, section::Summary};
+    use crate::{projection::VersionId, section::Summary};
     use rtdb_value::index_key::prefix_range;
 
     fn entry(key: &[u8], sign: Sign, length: i64) -> SignedEntry {

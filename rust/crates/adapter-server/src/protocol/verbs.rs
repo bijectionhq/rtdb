@@ -5,6 +5,8 @@
 //! only decodes the request and encodes the reply (Pass N §3.3: decode, then port). A cell verb's port is its bound
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
+use rtdb_typed::summary_witness::SummaryWitness;
+use rtdb_typed::filter::WitnessSelection;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, to_wire};
@@ -297,10 +299,10 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
 
     async fn admit_witness(
         &self, authority: &proto::InterestAuthority, sealed: &[u8],
-    ) -> Outcome<(Admission<Self::Authority>, rtdb_typed::witness::WitnessEvidence)>;
+    ) -> Outcome<(Admission<Self::Authority>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)>;
 
     async fn renew_witness(
-        &self, authority: &proto::InterestAuthority, witness: &rtdb_typed::witness::WitnessEvidence,
+        &self, authority: &proto::InterestAuthority, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
     ) -> Outcome<Admission<Self::Authority>>;
 
     /// One page of `read`, from one snapshot of the head, each interest's events read as its own scope reads them:

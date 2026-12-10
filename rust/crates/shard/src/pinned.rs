@@ -23,7 +23,7 @@ use rtdb_value::{coord::Version, error::Result, id::Place, timestamp::Timestamp}
 
 use rtdb_value::index_key::KeyRange;
 
-use rtdb_typed::index::section::SectionKey;
+use rtdb_index::section::SectionKey;
 use super::index_read::{IndexSections, SectionSource};
 use super::read::{ShardReader, ShardReads, not_running};
 use super::read_lease::ReadLease;

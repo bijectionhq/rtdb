@@ -356,7 +356,7 @@ impl Schema for Erasure {
         }
         let mut kept_counts = Map::new();
         for count in snapshot.kept_counts {
-            let key = rtdb_typed::index::section::SectionKey {
+            let key = rtdb_index::section::SectionKey {
                 table: TableRef::new(&required(count.schema, "a kept count's schema")?, &required(count.table, "a kept count's table")?),
                 generation: required(count.generation, "a kept count's generation")?,
                 identity: id32(count.projection, "a kept count's projection")?,

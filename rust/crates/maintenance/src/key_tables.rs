@@ -9,12 +9,10 @@ use std::{collections::BTreeSet, sync::Arc};
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_typed::index::section::{Section, Sign, SignedEntry};
-use rtdb_typed::index::section::SectionKey;
-use {
-    rtdb_fold_persisted::index::{Beside, open_section, section_object},
-    rtdb_typed::index::section::IndexDelta,
-};
+use rtdb_index::section::{Section, Sign, SignedEntry};
+use rtdb_index::section::SectionKey;
+use rtdb_fold_persisted::index::{Beside, open_section, section_object};
+use rtdb_index::section::IndexDelta;
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_value::id::Iid;
 use rtdb_store::ObjectRead;
@@ -248,7 +246,7 @@ fn held<'a>(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed::index::{projection::VersionId, section::Summary};
+    use rtdb_index::{projection::VersionId, section::Summary};
 
     use super::*;
 

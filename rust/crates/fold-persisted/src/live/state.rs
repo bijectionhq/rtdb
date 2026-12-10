@@ -12,7 +12,7 @@ use rtdb_fold_core::erasure::{LineageErasures, Slot};
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_format::batch::owned_event_batch;
 use rtdb_format::trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
-use rtdb_typed::index::projection::VersionId;
+use rtdb_index::projection::VersionId;
 use {
     rtdb_value::{coord::Version, position::TransactionKey, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
 };
@@ -708,7 +708,7 @@ pub struct StagedWrite {
     /// Side-index declarations added/updated (`Some`) or dropped (`None`) by this batch, keyed `(table, name)`.
     index_changes: BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
     /// The signed index entries this write derives, which applying it adds to the head sections.
-    index: rtdb_typed::index::section::IndexDelta,
+    index: rtdb_index::section::IndexDelta,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -772,12 +772,12 @@ impl StagedWrite {
 
     /// Records the signed index entries this write derives (wave 46 I1): a key for every index of every typed table it
     /// writes, empty where it derives no entry, so the segment its rows go to holds a section of each.
-    pub fn with_index(mut self, index: rtdb_typed::index::section::IndexDelta) -> Self {
+    pub fn with_index(mut self, index: rtdb_index::section::IndexDelta) -> Self {
         self.index = index;
         self
     }
 
-    pub fn index(&self) -> &rtdb_typed::index::section::IndexDelta { &self.index }
+    pub fn index(&self) -> &rtdb_index::section::IndexDelta { &self.index }
 
     /// `catalog` with the oids, placements, and side-index declarations applying this batch updates.
     pub fn register_tables(&self, catalog: &crate::catalog::TableCatalog) -> Result<crate::catalog::TableCatalog> {
@@ -924,7 +924,7 @@ struct LiveSegment {
     rows: u64,
     tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
     last_rows_at: imbl::OrdMap<TableRef, u64>,
-    sections: imbl::OrdMap<rtdb_typed::index::section::SectionKey, LiveSection>,
+    sections: imbl::OrdMap<rtdb_index::section::SectionKey, LiveSection>,
 }
 
 #[derive(Clone, Debug)]
@@ -935,7 +935,7 @@ struct LiveSection {
 }
 
 impl LiveSegment {
-    fn covers(&self, key: &rtdb_typed::index::section::SectionKey) -> bool {
+    fn covers(&self, key: &rtdb_index::section::SectionKey) -> bool {
         self.last_rows_at.get(&key.table).is_none_or(|last| *last < key.generation)
             || self.sections.get(key).is_some_and(|section| section.complete)
     }
@@ -951,13 +951,13 @@ pub struct FrozenLive {
     flushed: Option<TransactionKey>,
     hi: TransactionKey,
     tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
-    sections: imbl::OrdMap<rtdb_typed::index::section::SectionKey, crate::index::HeadSection>,
+    sections: imbl::OrdMap<rtdb_index::section::SectionKey, crate::index::HeadSection>,
     batches: BTreeMap<u64, LiveBatch>,
 }
 
 impl FrozenLive {
     /// The head sections of `table`'s indexes, each written beside the file the flush publishes for the table.
-    pub fn sections<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = (&'a rtdb_typed::index::section::SectionKey, &'a crate::index::HeadSection)> + 'a {
+    pub fn sections<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = (&'a rtdb_index::section::SectionKey, &'a crate::index::HeadSection)> + 'a {
         self.sections.iter().filter(move |(key, _)| key.table == *table)
     }
 
@@ -1029,13 +1029,13 @@ impl LiveIndex {
     }
     /// The head section of `key`'s index in each live segment that holds one, oldest first.
     /// Entries remain available to historical reads after maintenance of their projection stops.
-    pub fn head_sections<'a>(&'a self, key: &'a rtdb_typed::index::section::SectionKey) -> impl Iterator<Item = &'a crate::index::HeadSection> + 'a {
+    pub fn head_sections<'a>(&'a self, key: &'a rtdb_index::section::SectionKey) -> impl Iterator<Item = &'a crate::index::HeadSection> + 'a {
         self.segments().filter_map(move |segment| segment.sections.get(key).map(|section| &section.entries))
     }
 
     /// The evidence a segment can serve for a section read at the requested position.
     pub(crate) fn sections_at<'a>(
-        &'a self, key: &'a rtdb_typed::index::section::SectionKey, cut: u64,
+        &'a self, key: &'a rtdb_index::section::SectionKey, cut: u64,
     ) -> impl Iterator<Item = crate::index::LiveSectionRead<'a>> + 'a {
         self.segments().filter_map(move |segment| {
             let (first, _) = segment.span?;
@@ -1052,7 +1052,7 @@ impl LiveIndex {
     }
 
     /// Whether every unflushed segment holding rows of this table has a complete section for the index.
-    pub(crate) fn covers_sections(&self, key: &rtdb_typed::index::section::SectionKey) -> bool {
+    pub(crate) fn covers_sections(&self, key: &rtdb_index::section::SectionKey) -> bool {
         self.segments().all(|segment| segment.covers(key))
     }
 
@@ -1060,7 +1060,7 @@ impl LiveIndex {
     /// lack it: a segment counts when it holds rows of the index's table, begins at or below `cut` and wrote rows of the table at or above
     /// the index's generation (an older one holds none of its entries). Unflushed rows are evidence only through a
     /// complete head section; a segment's row count is not.
-    pub fn section_coverage(&self, key: &rtdb_typed::index::section::SectionKey, cut: u64) -> (u64, u64) {
+    pub fn section_coverage(&self, key: &rtdb_index::section::SectionKey, cut: u64) -> (u64, u64) {
         let position = |tx: TransactionKey| u64::try_from(tx.tx_id.0).unwrap_or(0);
         let (mut held, mut missing) = (0u64, 0u64);
         for segment in self.segments() {
@@ -1252,7 +1252,7 @@ mod tests {
 
     #[test]
     fn a_frozen_cut_masks_unit_versions_and_their_signed_entries_without_a_resolution() {
-        use rtdb_typed::index::section::{SectionKey, Sign, SignedEntry};
+        use rtdb_index::section::{SectionKey, Sign, SignedEntry};
         use rtdb_value::{position::TxId, unit_digest::UnitDigest};
 
         let memory = MemoryBudget::new(1 << 24);
@@ -1301,7 +1301,7 @@ mod tests {
 
     #[test]
     fn a_staged_index_cannot_publish_or_activate_over_an_uncovered_live_prefix() {
-        use rtdb_typed::index::section::SectionKey;
+        use rtdb_index::section::SectionKey;
         use rtdb_value::position::TxId;
 
         let memory = MemoryBudget::new(32 << 20);

@@ -4,7 +4,8 @@ use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use rtdb_fold_persisted::placed_roots::recovery::Won;
 use rtdb_format::census::COUNTER_FIELD;
-use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Overflow, Refusal};
+use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal};
+use rtdb_index::total::Overflow;
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::error::ADAPTER_FENCED;
@@ -116,7 +117,7 @@ async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
     assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
     let before = writer.head();
     let generation = before.meta.table(&definition.table.table_ref()).unwrap().generation;
-    let key = rtdb_typed::derive::section_key(&definition, "text", generation).unwrap();
+    let key = rtdb_typed::index_projection::section_key(&definition, "text", generation).unwrap();
     let at = before.cut().basis.version();
     let epochs = before.meta.text_epochs(&key, ADAPTER_PLACE).unwrap();
     let pinned = epochs.select(at, 1_000, Some([None]), &[], 1).unwrap().unwrap();
@@ -180,8 +181,8 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     assert!(matches!(submit(&mut writer, epoch, stage).await.adapter, Some(Evidence::Refused(Refusal::IndexBuilding { .. }))));
     let held = writer.head();
     let generation = held.meta.table(&definition.table.table_ref()).unwrap().generation;
-    let old = rtdb_typed::derive::section_key(&definition, "text", generation).unwrap();
-    let staged = rtdb_typed::derive::section_key(&replacement, "text", generation).unwrap();
+    let old = rtdb_typed::index_projection::section_key(&definition, "text", generation).unwrap();
+    let staged = rtdb_typed::index_projection::section_key(&replacement, "text", generation).unwrap();
     assert_ne!(old, staged);
     assert!(held.meta.text_epochs(&old, ADAPTER_PLACE).is_some());
     assert!(held.meta.text_epochs(&staged, ADAPTER_PLACE).is_none());
@@ -198,7 +199,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     let epochs = held.meta.text_epochs(&staged, ADAPTER_PLACE).unwrap();
     let before = epochs.select(held.cut().basis.version(), 4_000, Some(allowed), &terms, 1).unwrap().unwrap();
     assert_eq!(before.statistics.documents, 1);
-    assert_eq!(before.rare, vec![rtdb_typed::text::epochs::RareTerm::Exact; 2]);
+    assert_eq!(before.rare, vec![rtdb_index::text::epochs::RareTerm::Exact; 2]);
     cell.at(5_000);
     let incomplete = submission(&cell, &writer, 5, vec![], vec![adapter::Mutation::Define(replacement.clone())]);
     assert!(matches!(submit(&mut writer, epoch, incomplete).await.adapter, Some(Evidence::Unrecorded(Refusal::IndexBuilding { .. }))));
@@ -1414,8 +1415,8 @@ async fn a_clamped_add_replays_the_committed_delta_and_exact_seal() {
 
 #[tokio::test]
 async fn a_follower_and_a_reopened_reader_derive_the_leaders_head_sections() {
-    use rtdb_typed::index::section::Sign;
-    use rtdb_typed::{derive::section_key, model::{IndexDef, IndexKind}};
+    use rtdb_index::section::Sign;
+    use rtdb_typed::{index_projection::section_key, model::{IndexDef, IndexKind}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

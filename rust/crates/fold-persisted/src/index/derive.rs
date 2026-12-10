@@ -3,10 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_typed::{
-    derive::{Asserted, IndexTarget, ProjectableImage},
-    index::{projection::VersionId, section::{IndexDelta, Section}},
-};
+use rtdb_index::{derive::{Asserted, IndexTarget, ProjectableImage}, projection::VersionId, section::{IndexDelta, Section}};
 use rtdb_value::{error::Result, id::Iid, time::Interval};
 
 pub fn version_of(event: &StoredEvent) -> VersionId {
@@ -17,16 +14,16 @@ fn span(valid: &Interval) -> (i64, i64) { (valid.lower().0, valid.upper().0) }
 
 pub fn derive_event<I: ProjectableImage>(
     held: &mut Vec<Asserted<I>>, event: &StoredEvent, put: Option<I>, stamp: Option<(u64, i64)>,
-    indexes: &[IndexTarget<'_>], delta: &mut IndexDelta,
+    indexes: &[IndexTarget<'_, I::Backfill>], delta: &mut IndexDelta,
 ) {
     let span = if matches!(event.operation, StoredOperation::Erase) { (i64::MIN, i64::MAX) } else { span(&event.valid_time) };
-    rtdb_typed::derive::derive_event(held, span, put, stamp, indexes, delta);
+    rtdb_index::derive::derive_event(held, span, put, stamp, indexes, delta);
 }
 
 /// Derives the signed effects of one file's events, using retained history to resolve their before-images.
 /// Preceding events in other files establish the versions those effects retract.
 pub fn derive_file<'a, I: ProjectableImage>(
-    target: &IndexTarget<'_>,
+    target: &IndexTarget<'_, I::Backfill>,
     file: &[StoredEvent],
     histories: &'a BTreeMap<Iid, Vec<StoredEvent>>,
     image: impl Fn(&'a StoredEvent) -> Result<Option<I>>,
@@ -40,7 +37,7 @@ pub fn derive_file<'a, I: ProjectableImage>(
 
 /// Applies retained events in commit order, emitting only the events selected for the destination section.
 pub fn derive_events<'a, I: ProjectableImage>(
-    indexes: &[IndexTarget<'_>],
+    indexes: &[IndexTarget<'_, I::Backfill>],
     events: impl IntoIterator<Item = &'a StoredEvent>,
     emit: impl Fn(&StoredEvent) -> bool,
     image: impl Fn(&'a StoredEvent) -> Result<Option<I>>,

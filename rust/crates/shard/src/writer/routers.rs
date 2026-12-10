@@ -24,7 +24,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use {
     rtdb_fold_core::erasure::LedgerMark,
-    rtdb_typed::index::generation::{RouterGeneration, RouterGenerationState},
+    rtdb_index::generation::{RouterGeneration, RouterGenerationState},
 };
 use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, ReadSet, prefetch}};
 use rtdb_format::event::StoredOperation;
@@ -119,7 +119,7 @@ impl ShardWriter {
 
     /// The committed routers this shard's head holds, each with the calibration its model row carries, if any: a generation and
     /// its calibration are one row of the shard that owns the place, and follow the place through a split.
-    pub(crate) async fn committed_routers(&mut self) -> Result<Vec<rtdb_typed::index::router::CommittedRouter>> {
+    pub(crate) async fn committed_routers(&mut self) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
         let head = self.pipeline.durable().head().clone();
         let (lifecycle, models) = (router_generations_table(), router_models_table());
         let keys = BTreeSet::from([
@@ -330,7 +330,7 @@ impl ShardWriter {
                 continue;
             }
             if applied <= erased_at {
-                return Err(Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED,
+                return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED,
                     "A shard has not applied the erase whose router retirement it owes"));
             }
             retired.insert(*model, applied);
@@ -343,9 +343,9 @@ impl ShardWriter {
     /// retirement in a stream it does not write, and the witness names this shard's database, which the purge waits on.
     pub async fn router_witnesses(
         &mut self, database: uuid::Uuid, erased_at: Version, models: &BTreeSet<Iid>,
-    ) -> Result<BTreeSet<rtdb_typed::index::generation::RouterRetirement>> {
+    ) -> Result<BTreeSet<rtdb_index::generation::RouterRetirement>> {
         Ok(self.retire_routers(erased_at, models).await?.into_iter().map(|(model, retired_at)| {
-            rtdb_typed::index::generation::RouterRetirement { database: *database.as_bytes(), model, retired_at }
+            rtdb_index::generation::RouterRetirement { database: *database.as_bytes(), model, retired_at }
         }).collect())
     }
 }

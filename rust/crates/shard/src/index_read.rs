@@ -24,7 +24,7 @@ use rtdb_format::derived::IndexDeclaration;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::index::{Maintained, Repair, repaired_sections_at};
 use rtdb_value::coord::{Cut as Basis, TimedCut};
-use rtdb_typed::index::section::SectionKey;
+use rtdb_index::section::SectionKey;
 pub use rtdb_fold_persisted::index::IndexSections;
 use rtdb_value::index_key::KeyRange;
 use rtdb_tx::typed::derive::TypedProjections;

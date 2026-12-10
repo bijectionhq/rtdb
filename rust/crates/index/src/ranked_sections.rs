@@ -1,6 +1,6 @@
 //! The section view both phases of a ranked read use at one selected place.
 
-use crate::index::section::IndexRead;
+use crate::section::IndexRead;
 
 /// The caller keeps the owning cut pinned across statistics, scoring and row hydration.
 /// The view includes the erase mask and any reader-specific admission of row versions.

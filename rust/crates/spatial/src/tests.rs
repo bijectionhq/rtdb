@@ -1,7 +1,7 @@
 use rtdb_geometry::{Coords, Geometry, GeometrySpace, GeometryWork, Kind};
 use rtdb_value::spatial_geometry::SpatialValue;
 
-use rtdb_typed::index::spatial::{Location, Predicate};
+use rtdb_geometry::spatial_read::{Location, Predicate};
 
 fn work_limit() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(rtdb_value::error::Code::new("rtdb.spatial/work-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid)), "Spatial preparation exceeded its work budget")

@@ -1,8 +1,8 @@
 //! Learned place-local routing for a committed vector generation.
 
-use std::{cmp::Ordering, collections::BTreeMap};
+use std::{cmp::Ordering, collections::{BTreeMap, BinaryHeap}};
 
-use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, order::TotalF64};
 
 use super::projection::VectorRouting;
 
@@ -169,8 +169,33 @@ fn decode_trials(bytes: &mut &[u8], leaves: usize) -> Result<Vec<Vec<u16>>> {
     }).collect()
 }
 
+/// Certifies the requested fraction of neighbours against the next unopened cell.
+pub struct FirstPageRecall {
+    required: usize,
+    best: BinaryHeap<TotalF64>,
+}
+
+impl FirstPageRecall {
+    pub fn new(required: usize) -> Self {
+        Self { required, best: BinaryHeap::new() }
+    }
+
+    pub fn observe(&mut self, distance: f64) {
+        let distance = TotalF64::new(distance);
+        if self.best.len() < self.required {
+            self.best.push(distance);
+        } else if let Some(mut worst) = self.best.peek_mut() && distance < *worst {
+            *worst = distance;
+        }
+    }
+
+    pub fn certifies(&self, omitted_bound: f64) -> bool {
+        self.best.len() == self.required && self.best.peek().is_some_and(|score| score.get() < omitted_bound)
+    }
+}
+
 /// Cosine rescoring and calibration use the same arithmetic on the original f32 components.
-pub(crate) fn cosine_distance(
+pub fn cosine_distance(
     stored: impl ExactSizeIterator<Item = f32>, probe: impl ExactSizeIterator<Item = f32>,
 ) -> Option<f64> {
     if stored.len() != probe.len() { return None; }

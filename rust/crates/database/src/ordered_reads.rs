@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 use rtdb_fold_core::erasure::{EraseMark, LineageErasures, Slot};
 use rtdb_fold_persisted::{HeadState, catalog::Admission, index::{Repair, repaired_sections_at}, persisted::KeySeek};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
-use rtdb_typed::index::section::SectionKey;
+use rtdb_index::section::SectionKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::index_key::KeyRange;
 use rtdb_format::event::{StoredEvent, StoredOperation};
@@ -72,7 +72,7 @@ impl<'a> OrderedRanges<'a> {
     }
 
     /// The residue is part of the authenticated head at the same cut as the row sections.
-    pub fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_typed::total::KeptTotal> {
+    pub fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_index::total::KeptTotal> {
         self.head.meta.kept_erased_total(key, place, self.cut.system_time, valid_until)
     }
 
@@ -82,7 +82,7 @@ impl<'a> OrderedRanges<'a> {
 
     pub fn text_statistics(
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, limit: usize,
-    ) -> std::result::Result<Option<rtdb_typed::text::epochs::PublishedStatistics>, rtdb_typed::text::epochs::PartitionLimit> {
+    ) -> std::result::Result<Option<rtdb_index::text::epochs::PublishedStatistics>, rtdb_index::text::epochs::PartitionLimit> {
         text_statistics(&self.head, &self.erasures, self.cut, key, place, terms, access, limit)
     }
 
@@ -100,7 +100,7 @@ impl<'a> OrderedRanges<'a> {
     }
 
     /// Reads the router lifecycle and model rows at this pinned cut under the ranked read's memory admission.
-    pub async fn vector_routers(&self, budget: &mut ReadBudget) -> Result<Vec<rtdb_typed::index::router::CommittedRouter>> {
+    pub async fn vector_routers(&self, budget: &mut ReadBudget) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
         committed_vector_routers(&self.head, self.storage.engine_files(), self.cut, &mut budget.0).await
     }
 
@@ -112,7 +112,7 @@ impl<'a> OrderedRanges<'a> {
 /// Reads committed lifecycle, model and calibration rows for a serving capture.
 pub async fn committed_vector_routers(
     head: &HeadState, storage: &Arc<BufferPool>, cut: Cut, admission: &mut Admission,
-) -> Result<Vec<rtdb_typed::index::router::CommittedRouter>> {
+) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
     use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
     use rtdb_tx::typed::routers::{committed_routers, router_generations_table, router_models_table};
 
@@ -130,7 +130,7 @@ pub async fn committed_vector_routers(
 pub(crate) fn text_statistics(
     head: &HeadState, erasures: &LineageErasures, cut: Cut, key: &SectionKey, place: &[u8], terms: &[&[u8]],
     access: rtdb_value::labels::RowAccess<'_>, limit: usize,
-) -> std::result::Result<Option<rtdb_typed::text::epochs::PublishedStatistics>, rtdb_typed::text::epochs::PartitionLimit> {
+) -> std::result::Result<Option<rtdb_index::text::epochs::PublishedStatistics>, rtdb_index::text::epochs::PartitionLimit> {
     rtdb_fold_persisted::read::published_text_statistics(
         head, erasures, key, place, terms, access, cut.basis.version(), cut.system_time, limit,
     )

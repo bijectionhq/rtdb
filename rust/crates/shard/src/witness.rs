@@ -17,7 +17,8 @@
 use std::sync::Mutex;
 
 use rtdb_tx::transact::{LiveWitness, judge_witness_parts, witness_part};
-use rtdb_typed::witness::WitnessEvidence;
+use rtdb_index::witness::WitnessEvidence;
+use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Place, TableRef}, labels::ReaderScope};
 
 use super::index_read::SectionSource;
@@ -32,7 +33,7 @@ impl ShardReads {
     /// otherwise; a witness this cut cannot judge (minted above it, or no longer retained) is refused as an invalid read
     /// witness, as the unsharded evaluator refuses it.
     pub async fn live_witness(
-        &self, cut: &PinnedCut, source: &SectionSource, witness: &WitnessEvidence, scope: &ReaderScope,
+        &self, cut: &PinnedCut, source: &SectionSource, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, scope: &ReaderScope,
         locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync),
     ) -> Result<LiveWitness> {
         // A cut whose lease at home lapsed is never read: what its parts held may have been trimmed.

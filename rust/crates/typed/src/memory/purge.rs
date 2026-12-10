@@ -13,13 +13,8 @@ use rtdb_value::{
     unit_digest::UnitDigest,
 };
 
-use crate::{
-    changes::{ChangeAction, RowChange},
-    index::section::IndexDelta,
-    index::kept_total::KeptTotalIdentity,
-    purge::{ErasureState, PurgeFacts},
-    submit::{TableChanges, erasure_of},
-};
+use crate::{changes::{ChangeAction, RowChange}, purge::{ErasureState, PurgeFacts}, submit::{TableChanges, erasure_of}};
+use rtdb_index::{section::IndexDelta, kept_total::KeptTotalIdentity};
 
 use super::{MemoryDatabase, Result, StoredChange, row_erased};
 

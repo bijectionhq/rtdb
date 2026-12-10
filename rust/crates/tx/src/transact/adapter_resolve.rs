@@ -6,6 +6,8 @@
 //! typed writes are lowered to ordinary declarations, puts, deletes and erases.
 //! Its record carries its submit frame, which a follower checks the record against instead of resolving it again.
 
+use rtdb_typed::summary_witness::SummaryWitness;
+use rtdb_typed::filter::WitnessSelection;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::index_key::{KeyRange, split_ordered_place};
 use rtdb_value::coord::{LogCut, LogId, Version};
@@ -26,8 +28,8 @@ use {
     rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}},
 };
 use crate::erased_units;
-use rtdb_typed::index::{section::{SectionKey, SignedEntry}, witness::{Effect as Matched, Use}};
-use rtdb_typed::witness::{RecordedAnswer, WitnessEvidence};
+use rtdb_index::{footprint::{Effect as Matched, Use}, section::{SectionKey, SignedEntry}, witness::WitnessEvidence};
+use rtdb_typed::recorded_answer::RecordedAnswer;
 
 /// Writer-internal lowered operation produced by [`lower`] for an adapter submission, in the submission's order.
 /// Keeps `EraseVersions` strictly writer-internal: no [`Effects`] branch can carry it.
@@ -427,7 +429,7 @@ pub type Owns<'a> = &'a (dyn Fn(&[u8]) -> bool + Send + Sync);
 /// whether each wrote a new family member, router and epoch changes, and expiration evidence at the captured cut.
 /// [`judge_witness_parts`] folds the complete version line and the captured expirations from every owner together.
 pub struct WitnessPart {
-    commits: BTreeMap<u64, (rtdb_typed::index::section::IndexDelta, bool)>,
+    commits: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)>,
     router: Option<Version>,
     epoch: Option<Version>,
     expiry: Option<Timestamp>,
@@ -443,8 +445,8 @@ enum WitnessCheck {
 
 /// The first of `commits`, in version order, the footprint's matcher rechecks.
 fn first_recheck(
-    witness: &WitnessEvidence, use_as: Use,
-    commits: impl IntoIterator<Item = (u64, (rtdb_typed::index::section::IndexDelta, bool))>,
+    witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use,
+    commits: impl IntoIterator<Item = (u64, (rtdb_index::section::IndexDelta, bool))>,
 ) -> Option<Version> {
     let mut matcher = witness.footprint().matcher(use_as);
     commits.into_iter().find_map(|(position, (writes, new_member))| {
@@ -453,7 +455,7 @@ fn first_recheck(
 }
 
 fn witnessed_changes(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence,
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_value::labels::ReaderScope, use_as: Use,
 ) -> Result<WitnessCheck> {
     Ok(match witness_part_at(view, definitions, witness, scope, use_as, None)? {
@@ -493,7 +495,7 @@ fn answer_changed(
 /// position may lie below the witness's cut (the owner wrote nothing since), and the cut's exact batch need not be one of
 /// its own, so the cut is judged by the caller's pinned cut ([`judge_witness_parts`]).
 fn witness_part_at(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence,
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: Option<Owns<'_>>,
 ) -> Result<Option<WitnessPart>> {
     let part = owns.is_some();
@@ -540,7 +542,7 @@ fn witness_part_at(
     let Some(defined) = definitions.get(&predicate.table) else { return stale(conflict); };
     let current = meta.table(&table);
     let generation = current.map_or(0, |current| current.generation);
-    let sections: BTreeMap<_, _> = rtdb_typed::derive::section_keys(&defined.def, generation)
+    let sections: BTreeMap<_, _> = rtdb_typed::index_projection::section_keys(&defined.def, generation)
         .map(|(_, projection, key)| (key, projection.kind)).collect();
     if witness.footprint().sections().filter(|key| key.table == table).any(|key| !sections.contains_key(key))
         || meta.defined_at(&table).is_some_and(|basis| basis.database_id() == head.basis.database_id() && basis.position() > since)
@@ -588,8 +590,8 @@ fn witness_part_at(
     };
     if matches!(use_as, Use::Live) {
         for writes in commits.values_mut() {
-            if let std::borrow::Cow::Owned(with_carries) = witness.footprint().with_kept_counts(writes, predicate.valid, |section, place, time| {
-                if !owned(place) || !rtdb_typed::total::admits_carry(access, label, place) { return None; }
+            if let std::borrow::Cow::Owned(with_carries) = witness.footprint().with_kept_counts(writes, predicate.valid.section_window(), |section, place, time| {
+                if !owned(place) || !rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place) { return None; }
                 meta.kept_count_at(section, place, time)
             })? {
                 *writes = with_carries;
@@ -620,7 +622,7 @@ fn witness_part_at(
         (position, (writes, new_member))
     }).collect();
     let learned: BTreeSet<_> = witness.footprint().sections()
-        .filter(|key| matches!(sections.get(*key), Some(rtdb_typed::index::projection::Kind::Vector { .. })))
+        .filter(|key| matches!(sections.get(*key), Some(rtdb_index::projection::Kind::Vector { .. })))
         .collect();
     let lifecycle = crate::typed::routers::router_generations_table();
     let router = if !data_empty && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
@@ -640,13 +642,13 @@ fn witness_part_at(
     let summary = (use_as == Use::Live).then(|| witness.footprint().fixed_summary_section()).flatten();
     let mut summary_expirations = Vec::new();
     let expiry = if let Some(section) = summary {
-        if !data_empty && defined.def.expires && let Some(target) = rtdb_typed::derive::index_targets(defined, generation)
+        if !data_empty && defined.def.expires && let Some(target) = rtdb_typed::index_projection::index_targets(defined, generation)
             .find(|target| target.key == *section)
         {
             let live_at = witness.footprint().total_time().map_or(at.system_time, |time| time.frame.live_at);
             for row in expiring_rows(view, defined, admitted_places, at.system_time, live_at)? {
                 if owned(&row.place) && access.admits(label.and_then(|column| row.visibility_label(column))) {
-                    rtdb_typed::derive::summary_expiry(&target, row, latest, &mut summary_expirations);
+                    rtdb_typed::index_projection::summary_expiry(&target, row, latest, &mut summary_expirations);
                 }
             }
         }
@@ -662,7 +664,7 @@ fn witness_part_at(
             if place_selection { return Some(Timestamp(expiry)); }
             let writes = crate::typed::derive::witness_expiry(defined, generation, row, latest, expiry);
             let matched = witness.footprint().matcher(use_as).commit(&writes, false, |_, _| true, |_| true);
-            (matched == rtdb_typed::index::witness::Effect::Recheck).then_some(Timestamp(expiry))
+            (matched == rtdb_index::footprint::Effect::Recheck).then_some(Timestamp(expiry))
         }).min()
     } else {
         None
@@ -687,9 +689,9 @@ fn history_erased_since<'a>(
 }
 
 fn membership_commits(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence,
-    membership: &rtdb_typed::witness::MembershipRange, scope: &rtdb_value::labels::ReaderScope,
-) -> Result<Option<BTreeMap<u64, rtdb_typed::index::section::IndexDelta>>> {
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
+    membership: &rtdb_index::witness::MembershipRange, scope: &rtdb_value::labels::ReaderScope,
+) -> Result<Option<BTreeMap<u64, rtdb_index::section::IndexDelta>>> {
     let at = witness.cut();
     let table = &membership.section.table;
     let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(None); };
@@ -698,7 +700,7 @@ fn membership_commits(
     let registry = cells::definitions();
     let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&name)))?;
     let erasures = view.head.snapshot().lineage_erasures();
-    if !rtdb_typed::derive::section_keys(&defined.def, generation).any(|(_, _, key)| key == membership.section)
+    if !rtdb_typed::index_projection::section_keys(&defined.def, generation).any(|(_, _, key)| key == membership.section)
         || view.reads.point(&registry, definition_id)?.iter().any(|event| event.system_from > at.system_time)
         || erasures.inherited_t_e(table).is_some_and(|erased| erased > at.system_time)
     {
@@ -724,7 +726,7 @@ fn membership_commits(
 /// and expiry among the places `owns` admits. A witness whose footprint spans several owners is judged by reading each
 /// owner's part under one pinned cut and handing them all to [`judge_witness_parts`].
 pub async fn witness_part(
-    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence,
+    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_value::labels::ReaderScope, _now: Timestamp, owns: Owns<'_>,
 ) -> Result<WitnessPart> {
     let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
@@ -746,7 +748,7 @@ pub async fn witness_part(
 /// row expired by `now`. A part above `through` cannot invalidate it: it reads what the cut reads. A witness minted
 /// above `through` is invalid there.
 pub fn judge_witness_parts(
-    witness: &WitnessEvidence, parts: Vec<WitnessPart>, through: Version, now: Timestamp,
+    witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version, now: Timestamp,
 ) -> Result<super::LiveWitness> {
     if witness.cut().basis.position() > through.0 {
         use rtdb_value::read_token::TokenPayload;
@@ -755,7 +757,7 @@ pub fn judge_witness_parts(
     if parts.iter().any(|part| part.conflict.is_some()) {
         return Ok(super::LiveWitness::Invalidated);
     }
-    let mut merged: BTreeMap<u64, (rtdb_typed::index::section::IndexDelta, bool)> = BTreeMap::new();
+    let mut merged: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)> = BTreeMap::new();
     let (mut router, mut epoch, mut expiry) = (None, None, None);
     let mut summary_expirations = Vec::new();
     for part in parts {
@@ -772,7 +774,7 @@ pub fn judge_witness_parts(
         summary_expirations.extend(part.summary_expirations);
     }
     let start = witness.footprint().total_time().map_or(witness.cut().system_time, |time| time.frame.live_at);
-    if let Some(mut clock) = witness.footprint().summary_clock(start, witness.selection().valid, summary_expirations) {
+    if let Some(mut clock) = witness.footprint().summary_clock(start, witness.selection().valid.section_window(), summary_expirations) {
         let mut matcher = witness.footprint().matcher(Use::Live);
         for (_, (writes, new_member)) in merged {
             if let Some(time) = writes.values().flatten().next().map(|entry| Timestamp(entry.time))
@@ -797,7 +799,7 @@ pub fn judge_witness_parts(
 /// Evaluate an already redeemed live witness at one held head, using the
 /// same authorized, ordered evidence as a searching mutation.
 pub async fn live_witness(
-    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence,
+    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
 ) -> Result<super::LiveWitness> {
     let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
@@ -818,7 +820,7 @@ fn first_router_change<'a>(
     events: impl Iterator<Item = &'a StoredEvent>, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, at: Cut,
     owned: &dyn Fn(&[u8]) -> bool,
 ) -> Result<Option<Version>> {
-    use rtdb_typed::index::generation::RouterGenerationState;
+    use rtdb_index::generation::RouterGenerationState;
     use crate::typed::routers::decode_generation;
 
     let mut first = None;
@@ -911,7 +913,7 @@ fn covered(
         .flat_map(|(table, defined)| {
             let generation = view.meta().definition_at(&table.table_ref(), time).map_or(0, |definition| definition.generation);
             defined.staged.iter().filter_map(move |stage| {
-                let projection = rtdb_typed::derive::projection(&defined.def, &stage.index, &stage.added_columns)?;
+                let projection = rtdb_typed::index_projection::projection(&defined.def, &stage.index, &stage.added_columns)?;
                 Some((table.clone(), projection.identity(), generation))
             }).collect::<Vec<_>>()
         }).collect::<Vec<_>>();
@@ -1748,9 +1750,11 @@ mod tests {
     /// stale part, an expired row or a cut below the witness's own is judged as the unsharded evaluator judges them.
     #[test]
     fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
-        use rtdb_typed::{filter::ValidSelect, index::{projection::VersionId, section::{IndexDelta, Sign, SignedEntry, Summary}, witness::Footprint}};
+        use rtdb_typed::filter::ValidSelect;
+        use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, SignedEntry, Summary}, footprint::Footprint};
         use rtdb_value::index_key::{ordered_place, prefix_range};
-        use rtdb_typed::witness::{DerivedFootprint, WitnessSelection};
+        use rtdb_index::witness::DerivedFootprint;
+        use rtdb_typed::filter::WitnessSelection;
 
         let key = SectionKey { table: table().table_ref(), identity: [4; 32], generation: 1 };
         let (left, right) = (b"left".to_vec(), b"right".to_vec());
@@ -1807,7 +1811,7 @@ mod tests {
 
     #[test]
     fn a_vector_witness_detects_new_router_activation_or_taint_only_at_its_places() {
-        use rtdb_typed::index::generation::{Coverage, RouterGeneration, RouterScope};
+        use rtdb_index::generation::{Coverage, RouterGeneration, RouterScope};
         use {rtdb_typed::filter::ValidSelect, crate::typed::routers::generation_cells};
 
         let predicate = Predicate {

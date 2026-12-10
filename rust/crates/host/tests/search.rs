@@ -41,7 +41,7 @@ async fn placed(options: NodeOptions, services: NodeServices) -> Placed {
 
 fn search_section(
     head: &rtdb_fold_persisted::HeadState, table: &TableRef, name: &str,
-) -> rtdb_typed::index::section::SectionKey {
+) -> rtdb_index::section::SectionKey {
     let definition = head.meta.definition_at(table, head.cut().system_time).unwrap();
     let declaration = definition.side_indexes.get(name).unwrap();
     rtdb_fold_persisted::index::sql::targets(declaration, definition.generation).unwrap()[0].key.clone()

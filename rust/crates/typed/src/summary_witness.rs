@@ -1,0 +1,105 @@
+//! The typed aggregate inputs observed by a signed-section witness.
+
+use std::collections::BTreeMap;
+
+use rtdb_index::{
+    footprint::Effect,
+    section::{SignedEntry, WideSummary},
+    total::Overflow,
+    witness::{SummaryMatch, TotalWitness},
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    filter::Filter,
+    model::Value,
+    query::{AggregateFold, Measure},
+    seek::AggregateFields,
+};
+
+pub(crate) type GroupInputs = BTreeMap<BTreeMap<String, Value>, i64>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoveredInputs {
+    fields: AggregateFields,
+    residual: Option<Filter>,
+}
+
+impl CoveredInputs {
+    pub(crate) fn new(fields: AggregateFields, residual: Option<Filter>) -> Self { Self { fields, residual } }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SummaryWitness {
+    Count { covered: Option<CoveredInputs> },
+    Groups { covered: CoveredInputs, keys: Vec<String>, measures: Vec<Measure>, inputs: GroupInputs },
+    Total(TotalWitness),
+}
+
+impl SummaryWitness {
+    pub(crate) fn total(total: &WideSummary, overflow: Overflow) -> Self {
+        Self::Total(TotalWitness::new(total, overflow))
+    }
+}
+
+impl SummaryMatch for SummaryWitness {
+    fn receives_kept_counts(&self) -> bool { matches!(self, Self::Total(_)) }
+
+    fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>) -> Effect {
+        let changed = match self {
+            Self::Count { covered } => {
+                let mut delta = 0i128;
+                for entry in entries {
+                    if let Some(covered) = covered {
+                        let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
+                        if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
+                    }
+                    delta += i128::from(entry.signed_summary().rows);
+                }
+                delta != 0
+            }
+            Self::Groups { covered, keys, measures, inputs } => {
+                let mut deltas = GroupInputs::new();
+                for entry in entries {
+                    let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
+                    if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
+                    *deltas.entry(prefix.fields).or_default() += entry.signed_summary().rows;
+                }
+                deltas.retain(|_, rows| *rows != 0);
+                if deltas.is_empty() { return Effect::Stable; }
+                let answer = |inputs: &GroupInputs| {
+                    let mut aggregate = AggregateFold::covered(keys, measures);
+                    for (fields, rows) in inputs { aggregate.push_repeated(fields, *rows); }
+                    aggregate.finish()
+                };
+                let before = answer(inputs);
+                for (fields, delta) in deltas {
+                    let rows = inputs.entry(fields).or_default();
+                    *rows += delta;
+                    if *rows < 0 { return Effect::Recheck; }
+                }
+                inputs.retain(|_, rows| *rows > 0);
+                answer(inputs) != before
+            }
+            Self::Total(total) => return total.commit(entries),
+        };
+        if changed { Effect::Recheck } else { Effect::Stable }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bincode::Options;
+    use rtdb_index::witness::witness_encoding;
+
+    #[test]
+    fn total_witness_preserves_the_positional_encoding() {
+        let sums = vec![[0xff; 32]];
+        let overflow = Overflow::Clamp;
+        let sealed_body = witness_encoding().serialize(&(2u32, &sums, overflow)).unwrap();
+        let summary: SummaryWitness = witness_encoding().deserialize(&sealed_body).unwrap();
+        assert!(matches!(summary, SummaryWitness::Total(_)));
+        assert_eq!(witness_encoding().serialize(&summary).unwrap(), sealed_body);
+    }
+}

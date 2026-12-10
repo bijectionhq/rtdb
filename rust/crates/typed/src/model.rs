@@ -6,13 +6,15 @@
 //! Every value has one total order: `Null` first, then by variant, then by contents, with floats ordering signed
 //! zeros apart and NaN last.
 
+use rtdb_index::projection::RouterScheme;
+
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}};
 
 use rtdb_value::index_key::FieldValue;
 use rtdb_value::place::row_key;
 use serde::{Deserialize, Serialize};
 
-use crate::submit::Overflow;
+use rtdb_index::total::Overflow;
 
 /// The longest table, column or index name, in bytes.
 pub const MAX_NAME_BYTES: usize = 63;
@@ -300,12 +302,6 @@ impl From<TextAnalyzer> for String {
     fn from(analyzer: TextAnalyzer) -> Self { analyzer.0.name().to_owned() }
 }
 
-/// The vector routing scheme selected by the index definition.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RouterScheme {
-    #[default]
-    LearnedPerPlace,
-}
 
 /// What happens to a total's contribution when an event expires.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -739,7 +735,7 @@ mod tests {
     #[test]
     fn a_vector_declaration_in_the_existing_registry_defaults_its_new_options() {
         let kind: IndexKind = serde_json::from_str(r#"{"Vector":{"column":"embedding"}}"#).unwrap();
-        assert_eq!(kind, IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None, router: crate::RouterScheme::LearnedPerPlace });
+        assert_eq!(kind, IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPlace });
     }
 
 

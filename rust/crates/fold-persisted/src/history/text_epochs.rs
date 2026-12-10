@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bincode::Options;
 use prost::Message;
-use rtdb_typed::{index::section::SectionKey, text::epochs::{PlaceEpochs, legacy}};
+use rtdb_index::{section::SectionKey, text::epochs::{PlaceEpochs, legacy}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, schema::{Ancestor, Schema, SchemaId}};
 
 use super::DbHead;
@@ -185,7 +185,7 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::text::epochs::{CorpusDelta, CorpusEpochs, PartitionDelta};
+    use rtdb_index::text::epochs::{CorpusDelta, CorpusEpochs, PartitionDelta};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
     #[test]

@@ -6,6 +6,8 @@
 //! time, charges each interest to the feed's memory and holds each interest's own authority; a sealed read builds one
 //! for its request alone, every interest under the request's authority.
 
+use rtdb_typed::summary_witness::SummaryWitness;
+use rtdb_typed::filter::WitnessSelection;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
@@ -61,7 +63,7 @@ struct Registered<A> {
 
 pub enum Target {
     Selection(Selection),
-    Witnessed(rtdb_typed::witness::WitnessEvidence),
+    Witnessed(rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>),
 }
 
 impl Target {
@@ -226,7 +228,7 @@ impl<A> InterestIndex<A> {
         self.interests.get(&id).map(|registered| &registered.target)
     }
 
-    pub fn witnesses(&self) -> impl Iterator<Item = (InterestId, &rtdb_typed::witness::WitnessEvidence, &ReaderScope)> {
+    pub fn witnesses(&self) -> impl Iterator<Item = (InterestId, &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &ReaderScope)> {
         self.interests.iter().filter_map(|(&id, registered)| match &registered.target {
             Target::Selection(_) => None,
             Target::Witnessed(witness) => Some((id, witness, &registered.admission.scope)),

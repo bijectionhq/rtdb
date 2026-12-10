@@ -3,67 +3,32 @@
 use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
-use crate::index::{section::SignedEntry, witness::{Effect, Footprint, Matcher, Use}};
-use crate::index::section::SectionKey;
-use crate::index::section::{IndexDelta, Sign, Summary};
+use crate::{footprint::{Effect, Footprint, Matcher, Use}, section::{IndexDelta, SectionKey, Sign, SignedEntry, Summary, ValidSlice, WideSummary}};
 use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
 use rtdb_value::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope, timestamp::Timestamp};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use super::{filter::{Filter, Predicate, ValidSelect}, model::{TableName, Value}};
-use crate::{index::section::WideSummary, query::{AggregateFold, Measure, TotalFrame}, seek::AggregateFields,
-    submit::Overflow, text::epochs::{EpochSelection, TextEpochs}};
-
-mod answer;
-pub use answer::RecordedAnswer;
-
-/// A witness's read scope. It includes the temporal selector and every place the
-/// query may read, including family members not present at the captured cut.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WitnessSelection {
-    pub table: TableName,
-    pub places: BTreeSet<Vec<u8>>,
-    pub families: BTreeSet<Vec<u8>>,
-    pub valid: ValidSelect,
-}
-
-impl From<&Predicate> for WitnessSelection {
-    fn from(predicate: &Predicate) -> Self {
-        Self {
-            table: predicate.table.clone(), places: predicate.places.clone(),
-            families: predicate.families.clone(), valid: predicate.valid,
-        }
-    }
-}
-
-impl WitnessSelection {
-    pub fn predicate(&self) -> Predicate {
-        Predicate {
-            table: self.table.clone(), places: self.places.clone(), families: self.families.clone(),
-            valid: self.valid, filter: None,
-        }
-    }
-}
+use crate::{total::{Overflow, TotalFrame}, text::epochs::{EpochSelection, TextEpochs}};
 
 /// The payload RTDB seals under the database's read-token key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WitnessEvidence {
+pub struct WitnessEvidence<S, A> {
     cut: TimedCut,
     incarnation: u64,
     scope: [u8; 32],
     // Part of the opaque seal identity. This slot carries no retention policy.
     seal_stamp: Timestamp,
-    selection: WitnessSelection,
-    footprint: DerivedFootprint,
+    selection: S,
+    footprint: DerivedFootprint<A>,
 }
 
-impl WitnessEvidence {
+impl<S: Clone + Serialize + DeserializeOwned, A: Clone + Serialize + DeserializeOwned> WitnessEvidence<S, A> {
     const ENCODING: &'static [u8] = b"rtdb.witness\x04";
 
     pub fn new(
-        cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: WitnessSelection,
-        footprint: DerivedFootprint, seal_stamp: Timestamp,
+        cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: S,
+        footprint: DerivedFootprint<A>, seal_stamp: Timestamp,
     ) -> Self {
         Self {
             cut, incarnation, scope: scope.read_fingerprint(), seal_stamp, selection, footprint,
@@ -72,9 +37,11 @@ impl WitnessEvidence {
 
     pub fn cut(&self) -> TimedCut { self.cut }
 
-    pub fn selection(&self) -> &WitnessSelection { &self.selection }
+    pub fn selection(&self) -> &S { &self.selection }
 
-    pub fn footprint(&self) -> &DerivedFootprint { &self.footprint }
+    pub fn footprint(&self) -> &DerivedFootprint<A> { &self.footprint }
+
+    pub fn footprint_mut(&mut self) -> &mut DerivedFootprint<A> { &mut self.footprint }
 
     /// Validate against the same captured incarnation and effective read authority
     /// the evaluator uses. The evaluator also checks that the cut is retained.
@@ -116,14 +83,14 @@ impl WitnessEvidence {
     }
 }
 
-fn witness_encoding() -> impl Options {
+pub fn witness_encoding() -> impl Options {
     bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
 }
 
 /// The signed-section dependencies of one read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DerivedFootprint {
-    projections: Vec<ProjectionFootprint>,
+pub struct DerivedFootprint<A> {
+    projections: Vec<ProjectionFootprint<A>>,
     total_time: Option<TotalTime>,
 }
 
@@ -135,20 +102,20 @@ pub struct TotalTime {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct ProjectionFootprint {
-    sections: Arc<Sections>,
+struct ProjectionFootprint<A> {
+    sections: Arc<Sections<A>>,
     keys: Arc<Footprint>,
     epochs: Arc<TextEpochs>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-enum Sections {
+enum Sections<A> {
     /// The ranges themselves delimit the selection of places.
     OrderedRanges(SectionKey),
     /// Each partition contributes only its own places to the combined statistics.
     Partitioned(BTreeMap<SectionKey, BTreeSet<Vec<u8>>>),
     /// The ranges and input projection are also the arithmetic domain of a summary answer.
-    Summary(SectionKey, SummaryWitness),
+    Summary(SectionKey, A),
     Membership(MembershipRange),
 }
 
@@ -179,99 +146,59 @@ impl MembershipRange {
     }
 }
 
-pub(crate) type GroupInputs = BTreeMap<BTreeMap<String, Value>, i64>;
+/// The answer semantics a consumer supplies for a signed summary.
+pub trait SummaryMatch: Clone {
+    fn receives_kept_counts(&self) -> bool;
+    fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>) -> Effect;
+}
 
+/// The observed sums of a total before the next commit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct CoveredInputs {
-    fields: AggregateFields,
-    residual: Option<Filter>,
+pub struct TotalWitness {
+    sums: Vec<[u8; 32]>,
+    overflow: Overflow,
 }
 
-impl CoveredInputs {
-    pub(crate) fn new(fields: AggregateFields, residual: Option<Filter>) -> Self { Self { fields, residual } }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum SummaryWitness {
-    Count { covered: Option<CoveredInputs> },
-    Groups { covered: CoveredInputs, keys: Vec<String>, measures: Vec<Measure>, inputs: GroupInputs },
-    Total { sums: Vec<[u8; 32]>, overflow: Overflow },
-}
-
-impl SummaryWitness {
-    pub(crate) fn total(total: &WideSummary, overflow: Overflow) -> Self {
-        Self::Total { sums: total.sums.iter().map(|sum| sum.to_le_bytes()).collect(), overflow }
+impl TotalWitness {
+    pub fn new(total: &WideSummary, overflow: Overflow) -> Self {
+        Self { sums: total.sums.iter().map(|sum| sum.to_le_bytes()).collect(), overflow }
     }
+}
+
+impl SummaryMatch for TotalWitness {
+    fn receives_kept_counts(&self) -> bool { true }
 
     fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>) -> Effect {
-        let changed = match self {
-            Self::Count { covered } => {
-                let mut delta = 0i128;
-                for entry in entries {
-                    if let Some(covered) = covered {
-                        let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
-                        if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
-                    }
-                    delta += i128::from(entry.signed_summary().rows);
-                }
-                delta != 0
-            }
-            Self::Groups { covered, keys, measures, inputs } => {
-                let mut deltas = GroupInputs::new();
-                for entry in entries {
-                    let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
-                    if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
-                    *deltas.entry(prefix.fields).or_default() += entry.signed_summary().rows;
-                }
-                deltas.retain(|_, rows| *rows != 0);
-                if deltas.is_empty() { return Effect::Stable; }
-                let answer = |inputs: &GroupInputs| {
-                    let mut aggregate = AggregateFold::covered(keys, measures);
-                    for (fields, rows) in inputs { aggregate.push_repeated(fields, *rows); }
-                    aggregate.finish()
-                };
-                let before = answer(inputs);
-                for (fields, delta) in deltas {
-                    let rows = inputs.entry(fields).or_default();
-                    *rows += delta;
-                    if *rows < 0 { return Effect::Recheck; }
-                }
-                inputs.retain(|_, rows| *rows > 0);
-                answer(inputs) != before
-            }
-            Self::Total { sums, overflow } => {
-                use arrow_buffer::i256;
-                let delta = entries.fold(WideSummary::zero(sums.len()), |delta, entry| delta.add(&entry.signed_summary()));
-                let mut changed = delta.rows != 0;
-                for (sum, delta) in sums.iter_mut().zip(delta.sums) {
-                    let before = i256::from_le_bytes(*sum);
-                    let after = before + delta;
-                    changed |= crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow);
-                    *sum = after.to_le_bytes();
-                }
-                changed
-            }
-        };
+        let Self { sums, overflow } = self;
+        use arrow_buffer::i256;
+        let delta = entries.fold(WideSummary::zero(sums.len()), |delta, entry| delta.add(&entry.signed_summary()));
+        let mut changed = delta.rows != 0;
+        for (sum, delta) in sums.iter_mut().zip(delta.sums) {
+            let before = i256::from_le_bytes(*sum);
+            let after = before + delta;
+            changed |= crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow);
+            *sum = after.to_le_bytes();
+        }
         if changed { Effect::Recheck } else { Effect::Stable }
     }
 }
 
-impl DerivedFootprint {
+impl<A: Clone> DerivedFootprint<A> {
     /// An answer evaluated from row histories instead of a signed section.
-    pub(crate) fn place_selection() -> Self {
+    pub fn place_selection() -> Self {
         Self { projections: Vec::new(), total_time: None }
     }
 
     pub fn is_place_selection(&self) -> bool { self.projections.is_empty() }
 
-    fn merge_neighbours(&mut self) -> bool {
+    pub fn merge_neighbours(&mut self) -> bool {
         self.projections.iter_mut().fold(false, |changed, projection| {
             if matches!(projection.sections.as_ref(), Sections::Summary(..) | Sections::Membership(_)) { return changed; }
             Arc::make_mut(&mut projection.keys).merge_neighbours() || changed
         })
     }
 
-    fn cover_places(&mut self) -> bool {
+    pub fn cover_places(&mut self) -> bool {
         self.projections.iter_mut().fold(false, |changed, projection| {
             if matches!(projection.sections.as_ref(), Sections::Summary(..) | Sections::Membership(_)) { return changed; }
             Arc::make_mut(&mut projection.keys).cover_places() || changed
@@ -291,14 +218,14 @@ impl DerivedFootprint {
         }], total_time: None }
     }
 
-    pub(crate) fn summary(section: SectionKey, ranges: Vec<KeyRange>, summary: SummaryWitness) -> Self {
+    pub fn summary(section: SectionKey, ranges: Vec<KeyRange>, summary: A) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::Summary(section, summary)), keys: Arc::new(Footprint::keys(ranges)),
             epochs: Arc::default(),
         }], total_time: None }
     }
 
-    pub(crate) fn with_membership(mut self, membership: MembershipRange) -> Self {
+    pub fn with_membership(mut self, membership: MembershipRange) -> Self {
         self.projections.push(ProjectionFootprint {
             keys: Arc::new(Footprint::keys(vec![membership.range.clone()])),
             sections: Arc::new(Sections::Membership(membership)), epochs: Arc::default(),
@@ -313,7 +240,7 @@ impl DerivedFootprint {
         })
     }
 
-    pub(crate) fn with_total_time(mut self, total_time: TotalTime) -> Self {
+    pub fn with_total_time(mut self, total_time: TotalTime) -> Self {
         self.total_time = Some(total_time);
         self
     }
@@ -333,7 +260,7 @@ impl DerivedFootprint {
     }
 
     pub fn summary_clock(
-        &self, start: Timestamp, valid: ValidSelect, expirations: impl IntoIterator<Item = SignedEntry>,
+        &self, start: Timestamp, valid: ValidSlice, expirations: impl IntoIterator<Item = SignedEntry>,
     ) -> Option<SummaryClock> {
         let (section, keys) = self.fixed_summary_projection()?;
         Some(SummaryClock::new(section.clone(), Arc::clone(keys), start, valid, expirations))
@@ -342,13 +269,14 @@ impl DerivedFootprint {
     /// Pair an ordered transfer to a kept count with its signed row retractions.
     /// These count-only entries belong to this judgment and never enter a stored index.
     pub fn with_kept_counts<'a>(
-        &self, writes: &'a IndexDelta, valid: ValidSelect,
+        &self, writes: &'a IndexDelta, valid: ValidSlice,
         mut kept_at: impl FnMut(&SectionKey, &[u8], Timestamp) -> Option<u64>,
-    ) -> Result<Cow<'a, IndexDelta>> {
+    ) -> Result<Cow<'a, IndexDelta>> where A: SummaryMatch {
         let mut combined = Cow::Borrowed(writes);
-        let valid_until = valid.section_window().to;
+        let valid_until = valid.to;
         for projection in &self.projections {
-            let Sections::Summary(section, SummaryWitness::Total { .. }) = projection.sections.as_ref() else { continue; };
+            let Sections::Summary(section, summary) = projection.sections.as_ref() else { continue; };
+            if !summary.receives_kept_counts() { continue; }
             let mut observed = BTreeSet::new();
             for entry in writes.get(section).into_iter().flatten().filter(|entry| entry.sign == Sign::Minus) {
                 let Some((place, _)) = split_ordered_place(&entry.key) else { continue; };
@@ -430,7 +358,7 @@ impl DerivedFootprint {
         })
     }
 
-    pub fn matcher(&self, use_as: Use) -> DerivedMatcher {
+    pub fn matcher(&self, use_as: Use) -> DerivedMatcher<A> where A: SummaryMatch {
         DerivedMatcher { projections: self.projections.iter()
             .map(|part| {
                 let rule = match (part.sections.as_ref(), use_as) {
@@ -442,8 +370,8 @@ impl DerivedFootprint {
     }
 }
 
-pub struct DerivedMatcher {
-    projections: Vec<(Arc<Sections>, MatchRule, Arc<TextEpochs>)>,
+pub struct DerivedMatcher<A> {
+    projections: Vec<(Arc<Sections<A>>, MatchRule<A>, Arc<TextEpochs>)>,
 }
 
 /// Passive clock fold for a live summary with a fixed valid window.
@@ -452,16 +380,15 @@ pub struct SummaryClock {
     section: SectionKey,
     keys: Arc<Footprint>,
     start: Timestamp,
-    valid: crate::index::section::ValidSlice,
+    valid: ValidSlice,
     pending: BTreeMap<Timestamp, Vec<SignedEntry>>,
 }
 
 impl SummaryClock {
     fn new(
-        section: SectionKey, keys: Arc<Footprint>, start: Timestamp, valid: ValidSelect,
+        section: SectionKey, keys: Arc<Footprint>, start: Timestamp, valid: ValidSlice,
         expirations: impl IntoIterator<Item = SignedEntry>,
     ) -> Self {
-        let valid = valid.section_window();
         let mut pending = BTreeMap::<_, Vec<_>>::new();
         for entry in expirations.into_iter().filter(|entry| keys.contains_candidate(&entry.key) && !entry.outside_valid_window(valid)) {
             if let Some(expiry) = entry.expiry().map(Timestamp).filter(|expiry| *expiry > start) {
@@ -473,7 +400,7 @@ impl SummaryClock {
 
     pub fn next(&self) -> Option<Timestamp> { self.pending.first_key_value().map(|(when, _)| *when) }
 
-    pub fn advance(&mut self, through: Timestamp, matcher: &mut DerivedMatcher) -> Effect {
+    pub fn advance<A: SummaryMatch>(&mut self, through: Timestamp, matcher: &mut DerivedMatcher<A>) -> Effect {
         while self.next().is_some_and(|when| when <= through) {
             let (_, entries) = self.pending.pop_first().expect("a clock boundary is present");
             let writes = IndexDelta::from([(self.section.clone(), entries)]);
@@ -484,7 +411,7 @@ impl SummaryClock {
         Effect::Stable
     }
 
-    pub fn commit(&mut self, time: Timestamp, mut writes: IndexDelta, invalidated: bool, matcher: &mut DerivedMatcher) -> Effect {
+    pub fn commit<A: SummaryMatch>(&mut self, time: Timestamp, mut writes: IndexDelta, invalidated: bool, matcher: &mut DerivedMatcher<A>) -> Effect {
         let time = time.max(self.start);
         if time.0.checked_sub(1).is_some_and(|before| self.advance(Timestamp(before), matcher) == Effect::Recheck) {
             return Effect::Recheck;
@@ -504,12 +431,12 @@ impl SummaryClock {
     }
 }
 
-enum MatchRule {
+enum MatchRule<A> {
     Candidates(Matcher),
-    Summary(Arc<Footprint>, SummaryWitness),
+    Summary(Arc<Footprint>, A),
 }
 
-impl MatchRule {
+impl<A: SummaryMatch> MatchRule<A> {
     fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>, residual: &mut impl FnMut(&SignedEntry) -> bool) -> Effect {
         match self {
             Self::Candidates(matcher) => matcher.commit(entries, false, residual),
@@ -518,7 +445,7 @@ impl MatchRule {
     }
 }
 
-impl DerivedMatcher {
+impl<A: SummaryMatch> DerivedMatcher<A> {
     /// The epoch channel of the same matcher is independent of its posting ranges.
     pub fn first_epoch_change(
         &self, mut changed: impl FnMut(&SectionKey, &[u8], &EpochSelection) -> Option<Version>,
@@ -566,16 +493,15 @@ impl DerivedMatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::{projection::VersionId, section::{Sign, Summary}};
+    use crate::projection::VersionId;
     use rtdb_value::id::TableRef;
 
     #[test]
     fn a_clamped_total_folds_quiet_changes_before_it_leaves_the_clamp() {
         use arrow_buffer::i256;
-        use crate::index::section::Summary;
 
         let max = i256::from_i128(i128::MAX);
-        let mut held = SummaryWitness::total(&WideSummary { rows: 1, length: 0, sums: vec![max] }, Overflow::Clamp);
+        let mut held = TotalWitness::new(&WideSummary { rows: 1, length: 0, sums: vec![max] }, Overflow::Clamp);
         let signed = |sum| SignedEntry {
             key: Vec::new(), version: VersionId { iid: [1; 16], system_from: 1, ordinal: 0 },
             at: 2, time: 2, sign: Sign::Plus, payload: vec![], summary: Summary { rows: 0, length: 0, sums: vec![sum] },
@@ -590,7 +516,7 @@ mod tests {
         let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
         let key = ordered_place(b"selected");
         let footprint = DerivedFootprint::summary(section.clone(), vec![prefix_range(key.clone())],
-            SummaryWitness::total(&WideSummary::zero(0), Overflow::Refuse));
+            TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse));
         let minus = |ordinal| SignedEntry {
             key: key.clone(), version: VersionId { iid: [1; 16], system_from: 1, ordinal },
             at: 2, time: 20, sign: Sign::Minus, payload: vec![], summary: Summary { rows: 1, ..Summary::default() },
@@ -600,9 +526,9 @@ mod tests {
             (key == &section && place == b"selected" && time == Timestamp(20)).then_some(2)
         };
         let judge = |writes: &IndexDelta| footprint.matcher(Use::Live).commit(writes, false, |_, _| true, |_| true);
-        assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSelect::All, kept_at).unwrap()), Effect::Stable);
-        assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSelect::At(19), kept_at).unwrap()), Effect::Recheck);
-        assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSelect::All, |_, _, _| None).unwrap()), Effect::Recheck);
+        assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSlice { from: i64::MIN, to: i64::MAX }, kept_at).unwrap()), Effect::Stable);
+        assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSlice { from: 19, to: 20 }, kept_at).unwrap()), Effect::Recheck);
+        assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSlice { from: i64::MIN, to: i64::MAX }, |_, _, _| None).unwrap()), Effect::Recheck);
     }
 
     #[test]
@@ -610,7 +536,7 @@ mod tests {
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
         let replaced = SectionKey { generation: 2, ..key.clone() };
         let keep = b"keep".to_vec();
-        let footprint = DerivedFootprint::new(
+        let footprint = DerivedFootprint::<TotalWitness>::new(
             BTreeMap::from([(key.clone(), BTreeSet::from([keep.clone()]))]),
             Footprint::keys(vec![prefix_range(ordered_place(&keep))]),
         );
@@ -637,7 +563,7 @@ mod tests {
         let term = [ordered_place(&place), b"/posting/fox/".to_vec()].concat();
         let epoch = PlaceEpochs::from_corpora(Version(8), None, BTreeMap::from([(None, CorpusDelta::default())])).unwrap();
         let selected = epoch.select(Version(8), 0, Some([None]), &[], 1).unwrap().unwrap().epochs;
-        let footprint = DerivedFootprint::new(
+        let footprint = DerivedFootprint::<TotalWitness>::new(
             BTreeMap::from([(section.clone(), BTreeSet::from([place.clone()]))]),
             Footprint::keys(vec![prefix_range(term.clone())]),
         ).with_text_epochs(BTreeMap::from([((section.clone(), place.clone()), selected.clone())]));
@@ -668,8 +594,8 @@ mod tests {
         let vector = SectionKey { identity: [2; 32], ..text.clone() };
         let text_range = prefix_range(ordered_place(b"text-place"));
         let vector_range = prefix_range(ordered_place(b"vector-place"));
-        let footprint = DerivedFootprint::ranges(text.clone(), vec![text_range])
-            .combine(DerivedFootprint::ranges(vector.clone(), vec![vector_range]));
+        let footprint = DerivedFootprint::<TotalWitness>::ranges(text.clone(), vec![text_range])
+            .combine(DerivedFootprint::<TotalWitness>::ranges(vector.clone(), vec![vector_range]));
         let entry = |place: &[u8]| SignedEntry {
             key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: 1, ordinal: 0 },
             at: 2, time: 2, sign: Sign::Plus, payload: vec![], summary: Summary::default(),
@@ -689,18 +615,16 @@ mod tests {
         let scope = |read, write| ReaderScope::scoped(LabelScope {
             read: BTreeSet::from([vec![read]]), write: BTreeSet::from([vec![write]]),
         });
-        let table = TableName::new("app", "docs").unwrap();
-        let section = SectionKey { table: table.table_ref(), identity: [3; 32], generation: 7 };
+        let table = TableRef::new("app", "docs");
+        let section = SectionKey { table: table.clone(), identity: [3; 32], generation: 7 };
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
         let make = |place: Vec<u8>| {
             let range = prefix_range(ordered_place(&place));
-            let selection = WitnessSelection {
-                table: table.clone(), places: BTreeSet::from([place]), families: BTreeSet::new(), valid: ValidSelect::All,
-            };
-            WitnessEvidence::new(cut, 41, &scope(9, 8), selection, DerivedFootprint::ranges(section.clone(), vec![range]), Timestamp(50))
+            let selection = place;
+            WitnessEvidence::new(cut, 41, &scope(9, 8), selection, DerivedFootprint::<TotalWitness>::ranges(section.clone(), vec![range]), Timestamp(50))
         };
         let original = make(b"place".to_vec());
-        let decoded = WitnessEvidence::decode(&original.encode().unwrap().unwrap()).unwrap();
+        let decoded = WitnessEvidence::<Vec<u8>, TotalWitness>::decode(&original.encode().unwrap().unwrap()).unwrap();
         assert_eq!(decoded, original);
         assert!(decoded.check_context([1; 16], 41, &scope(9, 2)).is_ok());
         for (database, incarnation, reader) in [
@@ -719,19 +643,17 @@ mod tests {
     fn an_oversized_witness_seals_an_intermediate_cover_with_the_same_scope() {
         use rtdb_value::coord::Cut;
 
-        let selection = WitnessSelection {
-            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::from([b"home".to_vec()]),
-            families: BTreeSet::new(), valid: ValidSelect::All,
-        };
-        let section = SectionKey { table: selection.table.table_ref(), identity: [3; 32], generation: 7 };
+        let selection = BTreeSet::from([b"home".to_vec()]);
+        let section = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 7 };
         let key = |number: u16| [ordered_place(b"home"), vec![b'x'; 84], number.to_be_bytes().to_vec()].concat();
         let ranges: Vec<_> = (0..120).map(|number| prefix_range(key(number * 4))).collect();
         let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
         let witness = WitnessEvidence::new(cut, 41, &ReaderScope::Unrestricted, selection.clone(),
-            DerivedFootprint::ranges(section.clone(), ranges.clone()), Timestamp(50));
+            DerivedFootprint::<TotalWitness>::ranges(section.clone(), ranges.clone()), Timestamp(50));
         assert!(witness.try_encode().unwrap().is_none());
 
-        let decoded = WitnessEvidence::decode(&witness.encode().unwrap().unwrap()).unwrap();
+        let decoded: WitnessEvidence<BTreeSet<Vec<u8>>, TotalWitness> =
+            WitnessEvidence::decode(&witness.encode().unwrap().unwrap()).unwrap();
         assert_eq!(decoded.cut(), cut);
         assert_eq!(decoded.selection(), &selection);
         let mut cover = Vec::new();
@@ -749,7 +671,7 @@ mod tests {
         let left = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
         let right = SectionKey { generation: 2, ..left.clone() };
         let place = |name: &[u8]| BTreeSet::from([name.to_vec()]);
-        let footprint = DerivedFootprint::new(
+        let footprint = DerivedFootprint::<TotalWitness>::new(
             BTreeMap::from([(left.clone(), place(b"left")), (right.clone(), place(b"right"))]),
             Footprint::keys(vec![(Vec::new(), Vec::new())]),
         );

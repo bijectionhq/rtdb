@@ -1,3 +1,5 @@
+use rtdb_typed::summary_witness::SummaryWitness;
+use rtdb_typed::filter::WitnessSelection;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
@@ -37,7 +39,7 @@ impl CapturedHead {
     pub fn incarnation_at(&self, position: u64) -> u64 { self.0.meta.incarnation_at(position) }
 
     pub async fn live_witness(
-        &self, storage: &DatabaseFiles, witness: &rtdb_typed::witness::WitnessEvidence,
+        &self, storage: &DatabaseFiles, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: rtdb_value::timestamp::Timestamp,
     ) -> Result<rtdb_tx::transact::LiveWitness> {
         let mut tables = vec![witness.selection().table.table_ref()];

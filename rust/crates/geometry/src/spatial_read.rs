@@ -1,87 +1,29 @@
-//! Spatial predicate, location decoding, and cover-key helpers over pure `rtdb-geometry`.
+//! Exact spatial read predicates and tagged location admission.
 
-use rtdb_geometry::predicates::{
+use crate::predicates::{
     self, CoverPredicate, TopologyPredicate,
     prepared::{Preparation, PreparedGeometry},
 };
-use rtdb_geometry::spatial_index::{candidate_ranges, empty_key, point_key, shape_keys};
-use rtdb_geometry::{
+use crate::spatial_index::candidate_ranges;
+use crate::{
     Coords, Geometry, GeometryDeclaration, GeometrySpace, GeometryWork, KeyRange, Size,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
-    index_key::ordered_instant,
     spatial_geometry::SpatialValue,
 };
 
 pub const WORK_STEPS: usize = 10_000_000;
 pub const WORK_BYTES: usize = 8 << 20;
 
-pub const COVER_RECIPE: &str = rtdb_geometry::spatial_index::ENCODING;
-pub const COVERING_GEOMETRY: u8 = 0;
-/// This row requires exact evaluation even if a query's cover names no posting for it.
-pub const GEOMETRY_RESIDUAL: u8 = 1;
-
-pub fn covering_key(key: i64) -> [u8; 9] {
-    let mut encoded = [COVERING_GEOMETRY; 9];
-    encoded[1..].copy_from_slice(&ordered_instant(key));
-    encoded
-}
-
-/// One version's spatial input, as supplied by its row representation.
-pub enum SpatialImage<'a> {
-    Null,
-    Point { lon: f64, lat: f64 },
-    Tagged(&'a [u8]),
-    Residual,
-}
-
-impl SpatialImage<'_> {
-    pub(super) fn project(self, mut post: impl FnMut(&[u8], &[u8])) {
-        match self {
-            Self::Null => {}
-            Self::Point { lon, lat } => {
-                if !lon.is_finite() || !lat.is_finite() { return; }
-                let leaf = rtdb_geometry::cells::leaf_of([lon, lat]);
-                let mut payload = [0; 16];
-                payload[..8].copy_from_slice(&lon.to_be_bytes());
-                payload[8..].copy_from_slice(&lat.to_be_bytes());
-                post(&leaf.raw().to_be_bytes(), &payload);
-            }
-            Self::Tagged(bytes) => {
-                let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-                match Location::decode(bytes, &mut work).and_then(|location| location.keys(&mut work)) {
-                    Ok(keys) => {
-                        for &key in keys.as_slice() { post(&covering_key(key), &[]); }
-                    }
-                    Err(_) => post(&[GEOMETRY_RESIDUAL], &[]),
-                }
-            }
-            Self::Residual => post(&[GEOMETRY_RESIDUAL], &[]),
-        }
-    }
-}
-
 pub struct Location {
     pub geometry: Geometry,
     position_accuracy: Option<Option<f64>>,
 }
 
-pub enum PostingKeys {
-    One(i64),
-    Cover(Vec<i64>),
-}
-
-impl PostingKeys {
-    pub fn as_slice(&self) -> &[i64] {
-        match self {
-            Self::One(key) => std::slice::from_ref(key),
-            Self::Cover(keys) => keys,
-        }
-    }
-}
-
 impl Location {
+    pub fn position_accuracy(&self) -> Option<Option<f64>> { self.position_accuracy }
+
     pub fn is_point_geometry(&self) -> bool {
         self.position_accuracy.is_none()
             && self.geometry.heights.is_none()
@@ -97,7 +39,7 @@ impl Location {
             space: GeometrySpace::wgs84_xy(),
             size: Size::Large,
         };
-        let geometry = rtdb_geometry::wkb::decode_with_work(
+        let geometry = crate::wkb::decode_with_work(
             wkb,
             &declaration.space,
             &declaration.limits(),
@@ -113,17 +55,6 @@ impl Location {
         })
     }
 
-    pub fn keys(&self, work: &mut GeometryWork) -> Result<PostingKeys> {
-        match &self.geometry.coords {
-            Coords::Point(coords) => point_key(coords, self.position_accuracy.unwrap_or(Some(0.0)))
-                .map(PostingKeys::One)
-                .map_err(|error| invalid(error.to_string())),
-            _ if self.geometry.is_empty() => Ok(PostingKeys::One(empty_key())),
-            _ => shape_keys(&self.geometry, work)
-                .map(PostingKeys::Cover)
-                .map_err(geometry_error),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -326,11 +257,11 @@ pub fn work_limit() -> Anomaly {
     Anomaly::from_code(crate::errors::SPATIAL_WORK_LIMIT, "Spatial read or build exceeds its bounded work allowance")
 }
 
-pub fn geometry_error(error: rtdb_geometry::GeometryRefusal) -> Anomaly {
+pub fn geometry_error(error: crate::GeometryRefusal) -> Anomaly {
     if error.bound.as_ref().is_some_and(|bound| {
         matches!(
             bound.kind,
-            rtdb_geometry::TierBound::WorkSteps | rtdb_geometry::TierBound::AllocatedBytes
+            crate::TierBound::WorkSteps | crate::TierBound::AllocatedBytes
         )
     }) {
         return Anomaly::from_code(crate::errors::SPATIAL_WORK_LIMIT, error.to_string());

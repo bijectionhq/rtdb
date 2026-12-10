@@ -10,8 +10,8 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+rtdb-index.workspace = true
 rtdb-seal.workspace = true
-rtdb-typed.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
@@ -20,6 +20,7 @@ rtdb-reclaim.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-store.workspace = true
+rtdb-typed.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 ciborium.workspace = true

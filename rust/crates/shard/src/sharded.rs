@@ -683,8 +683,8 @@ impl Sharded {
     /// witnessed at home's version. A shard another node runs is skipped, and so is its database: that node reports for it.
     pub(crate) async fn retire_routers(
         &mut self, erased_at: Version, home: uuid::Uuid, members: &BTreeSet<uuid::Uuid>, models: &BTreeSet<rtdb_value::id::Iid>,
-    ) -> Result<BTreeSet<rtdb_typed::index::generation::RouterRetirement>> {
-        use rtdb_typed::index::generation::RouterRetirement;
+    ) -> Result<BTreeSet<rtdb_index::generation::RouterRetirement>> {
+        use rtdb_index::generation::RouterRetirement;
         self.resume();
         self.rest().await?;
         let placement = self.home.placement();
@@ -726,9 +726,9 @@ impl Sharded {
     /// home applied the erase. A shard another node runs is skipped, and so is its database: that node reports for it.
     pub(crate) async fn confirm_kept_totals(
         &mut self, erased_at: Version, home: uuid::Uuid, members: &BTreeSet<uuid::Uuid>,
-        carried: &BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
-    ) -> Result<BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>> {
-        use rtdb_typed::index::kept_total::KeptTotalIdentity;
+        carried: &BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+    ) -> Result<BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>> {
+        use rtdb_index::kept_total::KeptTotalIdentity;
         self.resume();
         self.rest().await?;
         let placement = self.home.placement();

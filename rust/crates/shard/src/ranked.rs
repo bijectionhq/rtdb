@@ -18,16 +18,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_typed::index::projection::VersionId;
+use rtdb_index::projection::VersionId;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::index_key::KeyRange;
-use rtdb_typed::ranked_sections::RankedSectionsAtPlace;
+use rtdb_index::ranked_sections::RankedSectionsAtPlace;
 use rtdb_value::{coord::Version, error::Result, id::{Place, TableRef}};
 
-use rtdb_typed::index::section::SectionKey;
+use rtdb_index::section::SectionKey;
 use super::index_read::{IndexSections, SectionSource};
 use super::pinned::{PinnedCut, PinnedShard};
-use rtdb_typed::text::epochs::{EpochSelection, PartitionBudget, PartitionLimit, PublishedStatistics, TextEpochs};
+use rtdb_index::text::epochs::{EpochSelection, PartitionBudget, PartitionLimit, PublishedStatistics, TextEpochs};
 use rtdb_value::{labels::RowAccess, timestamp::Timestamp};
 use super::read::ShardReads;
 
@@ -107,7 +107,7 @@ impl RankedCut {
     /// The epoch set of `place`, from the owner the cut routed it to and as that owner's pinned head holds it (SHARD-v2
     /// ix-stats, R27): statistics are read per owner under the one pinned cut, never from the shard that owns the place
     /// now, and the set is handed on whole, so only the reader's per-clearance summing ([`RankedCut::text_statistics`], R36, through finish-rtdb's one function) reads a label.
-    pub fn text_epochs(&self, key: &SectionKey, place: &[u8]) -> Option<(ShardId, &rtdb_typed::text::epochs::PlaceEpochs)> {
+    pub fn text_epochs(&self, key: &SectionKey, place: &[u8]) -> Option<(ShardId, &rtdb_index::text::epochs::PlaceEpochs)> {
         let (shard, _) = self.parts.iter().find(|(_, part)| part.places.contains(place))?;
         let epochs = self.cut.part(*shard)?.head().meta.text_epochs(key, place)?;
         Some((*shard, epochs))

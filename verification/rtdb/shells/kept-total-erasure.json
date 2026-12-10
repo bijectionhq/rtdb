@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/index/kept_total.rs"],
+      "paths": ["rust/crates/index/src/kept_total.rs"],
       "require": {
         "kept totals exclude every field covered by erasable units, including keys": "(?s)let reads = projection\\.partitions\\.iter\\(\\)\\.chain\\(group_by\\)\\.chain\\(&projection\\.filters\\)\\.map\\(String::as_str\\)\\s*\\.chain\\(projection\\.sums\\.iter\\(\\)\\.map\\(SumColumn::name\\)\\);\\s*if reads\\.into_iter\\(\\)\\.any\\(\\|column\\| erased\\.covers\\(column\\)\\) \\{\\s*let kind = Kind::Incorrect\\(IncorrectKind::ErasedAggregateField\\);\\s*return Err",
         "whole-row unit coverage includes every application field": "Self::WholeRow => true,"
@@ -21,12 +21,12 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "definition admission checks the kept projection before staging or declaring it": "(?s)crate::derive::admit_kept_totals\\(def\\)\\.map_err\\(\\|_\\| Refusal::ErasedAggregateField\\)\\?;\\s*def\\.validate\\(\\).*?return stage\\(view, &def\\.table, &needed, mutation, selected_branch\\);"
+        "definition admission checks the kept projection before staging or declaring it": "(?s)crate::index_projection::admit_kept_totals\\(def\\)\\.map_err\\(\\|_\\| Refusal::ErasedAggregateField\\)\\?;\\s*def\\.validate\\(\\).*?return stage\\(view, &def\\.table, &needed, mutation, selected_branch\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/typed/src/derive.rs"
+        "rust/crates/typed/src/index_projection.rs"
       ],
       "require": {
         "typed kept-total admission checks whole-row erasable coverage": "(?s)pub fn admit_kept_totals\\(def: &TableDef\\) -> rtdb_value::error::Result<\\(\\)> \\{.*?if matches!\\(projection\\.kind, Kind::Ordered\\(Ordered::KeptTotal \\{ \\.\\. \\} \\| Ordered::ExpiryFoldedTotal \\{ \\.\\. \\}\\)\\) \\{\\s*KeptTotal::admit\\(&projection, ErasedColumns::WholeRow\\)\\?;"

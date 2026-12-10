@@ -5,7 +5,7 @@
 //! place moves the rows of its generations with it, whichever shard's iid prefix their keys would otherwise lie at. It is
 //! located by the scope's table ([`super::placer`]).
 
-use rtdb_typed::index::generation::RouterGenerationId;
+use rtdb_index::generation::RouterGenerationId;
 use rtdb_value::id::{EntityId, TableRef};
 
 use super::routers::{router_generations_table, router_models_table};
@@ -23,7 +23,7 @@ pub fn router_place(effect: &Effect) -> Option<(TableRef, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed::index::generation::RouterScope;
+    use rtdb_index::generation::RouterScope;
     use rtdb_value::{id::TableRef, ordered::StructFields, value::Value};
 
     use super::*;

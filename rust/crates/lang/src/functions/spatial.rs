@@ -3,7 +3,7 @@
 //! No external geometry dependency or host bridge exists anywhere in this module.
 
 use rtdb_geometry::{GeometryWork, predicates::{self, TopologyPredicate}};
-use rtdb_typed::index::spatial::{Location, Predicate, WORK_BYTES, WORK_STEPS, geometry_error, invalid};
+use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS, geometry_error, invalid};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},

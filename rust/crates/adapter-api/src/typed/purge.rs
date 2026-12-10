@@ -1,10 +1,8 @@
 //! The typed evidence codec used by hosted and embedded purge callers.
 
 use bytes::Bytes;
-use rtdb_typed::{
-    index::kept_total::KeptTotalIdentity,
-    purge::{PurgeEvidence, PurgeOutcome, StoreSurface, SurfaceLine, SurfaceState},
-};
+use rtdb_index::kept_total::KeptTotalIdentity;
+use rtdb_typed::purge::{PurgeEvidence, PurgeOutcome, StoreSurface, SurfaceLine, SurfaceState};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -201,7 +199,7 @@ mod tests {
             databases: vec![root, child],
             held: 0,
             audit: [6; 32],
-            kept_totals: [rtdb_typed::index::kept_total::KeptTotalIdentity {
+            kept_totals: [rtdb_index::kept_total::KeptTotalIdentity {
                 database: child.0, table: rtdb_value::id::TableRef::new("app", "events"),
                 index: "events_by_place".into(), generation: 3, projection: [7; 32],
             }].into(),

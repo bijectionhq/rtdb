@@ -30,7 +30,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-ordered-index` |
 | `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-vector` |
 | `spatial` | [spatial.allium](../../spec/spatial.allium) | `RTDB.Spatial` | [spatial.md](spatial.md) | `rtdb-geometry`, `rtdb-spatial` |
-| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-typed` (`index`), `rtdb-value` (`index_key`) |
+| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-index`, `rtdb-value` (`index_key`) |
 
 Query semantics (`RTDB.Query`, owned by `rtdb-sql-syntax`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-sql`, `rtdb-xtql`) are hand-written Lean over bridge-translated `rtdb-plan` types with no Allium file.
 
@@ -46,7 +46,7 @@ Query semantics (`RTDB.Query`, owned by `rtdb-sql-syntax`, `rtdb-lang`, `rtdb-pl
 
 ## 1. Foundation
 
-**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-record-decode`, `rtdb-seal`, `rtdb-source-state`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
+**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-index`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-record-decode`, `rtdb-seal`, `rtdb-source-state`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
@@ -73,7 +73,8 @@ It also owns the page and chunk descriptors consumed by the unit sealer.
 `rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.shard.v1` and the signed-birth messages in `rtdb.history`.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 
-`rtdb-typed` owns the portable typed table and query models, signed derived sections, and cut-pinned query execution through its section source.
+`rtdb-index` owns projections, signed version-exact entries, exact additive summaries, index generations, text statistics epochs and derived-read witnesses.
+`rtdb-typed` owns the portable typed table and query models, adapts typed declarations and row images to the index model, and executes cut-pinned queries through its section source.
 
 **Forbidden knowledge.** Keep database operation, provider clients and database scheduling outside Foundation.
 Foundation's value and decision code receives time as data or through a port, and `rtdb-effects` supplies the clock and runtime implementations.
@@ -156,7 +157,7 @@ The host assembles certificate identity with the keeper transport.
 
 **Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
 `rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
-It stores the projections, signed version-exact entries, additive summaries and generations used by the shared index model.
+It stores the projections, signed version-exact entries, additive summaries and generations used by the shared `rtdb-index` model.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
 It owns copy-on-write traversal and editing, with separate ports for reading pages and publishing each addressing scheme.
 

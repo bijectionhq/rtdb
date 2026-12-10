@@ -1,3 +1,5 @@
+use rtdb_typed::summary_witness::SummaryWitness;
+use rtdb_typed::filter::WitnessSelection;
 use rtdb_value::labels::ReaderScope;
 use std::sync::{
     Mutex,
@@ -1182,12 +1184,12 @@ impl verbs::ChangeFeedPort for FeedBackend {
 
     async fn admit_witness(
         &self, _: &proto::InterestAuthority, _: &[u8],
-    ) -> Outcome<(Admission<Vec<u8>>, rtdb_typed::witness::WitnessEvidence)> {
+    ) -> Outcome<(Admission<Vec<u8>>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)> {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
 
     async fn renew_witness(
-        &self, _: &proto::InterestAuthority, _: &rtdb_typed::witness::WitnessEvidence,
+        &self, _: &proto::InterestAuthority, _: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
     ) -> Outcome<Admission<Vec<u8>>> {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }

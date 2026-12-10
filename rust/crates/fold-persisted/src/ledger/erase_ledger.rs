@@ -87,7 +87,7 @@ pub struct Entry {
     pub shards: Vec<[u8; 16]>,
     /// Identities of payload-free carries applied with this erase by its owner.
     #[serde(default)]
-    pub kept_totals: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
+    pub kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
 }
 
 impl Entry {
@@ -492,7 +492,7 @@ async fn write_entry(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
     resolves: &[([u8; 16], u64)], scope: &[Uuid], shards: &[Uuid], source_cursor: Option<Cursor>, inflight: EraseInflight,
-    kept_totals: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
+    kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
 ) -> Result<()> {
     type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>);
     let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
@@ -588,7 +588,7 @@ impl EraseLedger {
     /// Seals the applied carry confirmations in the same entry as the erase.
     pub async fn write_with_kept_totals(
         &self, sealing: &UnitStore, owed: OwedEntry<'_>,
-        kept_totals: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
+        kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     ) -> Result<()> {
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,

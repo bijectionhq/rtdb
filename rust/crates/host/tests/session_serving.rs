@@ -1691,7 +1691,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
     definition.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
     definition.indexes.push(IndexDef {
         name: "by_v".into(),
-        kind: IndexKind::Vector { column: "v".into(), filter_fields: vec!["text".into()], recall: Some(F64(0.9)), model: None, router: rtdb_typed::RouterScheme::LearnedPerPlace },
+        kind: IndexKind::Vector { column: "v".into(), filter_fields: vec!["text".into()], recall: Some(F64(0.9)), model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPlace },
     });
     let vector = |id, label, components: [f32; 2]| {
         let mut mutation = note_write(id, Some(label));
@@ -1764,7 +1764,7 @@ async fn fuse_resumes_the_two_section_rankings(sharded: bool) {
         },
         IndexDef {
             name: "by_v".into(),
-            kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_typed::RouterScheme::LearnedPerPlace },
+            kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPlace },
         },
     ]);
     let vector = |id, place: &[u8], components: [f32; 2]| {
@@ -1924,7 +1924,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     assert!(!sections.is_empty());
     for key in &sections {
         let lease = files.engine_files().get(key).await.unwrap();
-        let section = rtdb_typed::index::section::Section::decode(lease.as_slice()).unwrap();
+        let section = rtdb_index::section::Section::decode(lease.as_slice()).unwrap();
         assert!(section.entries().iter().all(|entry| entry.time != middle.system_time.0));
     }
     let lost = sections.into_iter().last().unwrap();
@@ -2551,7 +2551,8 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
 #[tokio::test]
 async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_are_combined() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Shape}, submit::{Evidence, Mutation, Overflow, Term}};
+    use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Shape}, submit::{Evidence, Mutation, Term}};
+    use rtdb_index::total::Overflow;
     use rtdb_value::{error::{IncorrectKind, Kind}, labels::ReaderScope};
 
     let clock = Arc::new(AtomicI64::new(100));

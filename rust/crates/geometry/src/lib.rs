@@ -1900,4 +1900,6 @@ pub fn admit_position_input<'a>(
 
 mod spatial_key;
 pub use spatial_key::KeyRange;
+mod errors;
 pub mod spatial_index;
+pub mod spatial_read;

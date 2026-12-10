@@ -14,18 +14,8 @@ use rtdb_format::{
     vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components},
 };
 use rtdb_text::spec::SearchSpec;
-use rtdb_typed::{
-    derive::{IndexTarget, ProjectableImage},
-    index::{
-        projection::{Kind, Ordered, Projection, RowImage, SQL_VECTOR_RECIPE, SqlVector, VersionId},
-        router::{CommittedRouter, invalid_record},
-        section::{IndexDelta, IndexRead, Section, SectionKey},
-        spatial::{COVER_RECIPE, SpatialImage},
-    },
-    model::{ColumnDef, RouterScheme},
-    query::VectorCandidates,
-    read::OwnerSectionSource,
-};
+use rtdb_index::{derive::{IndexTarget, ProjectableImage}, projection::{Kind, Ordered, Projection, RowImage, SQL_VECTOR_RECIPE, SqlVector, VersionId, RouterScheme}, router::{CommittedRouter, invalid_record}, section::{IndexDelta, IndexRead, Section, SectionKey}, spatial::{COVER_RECIPE, SpatialImage}};
+use rtdb_typed::read::OwnerSectionSource;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::Result,
@@ -61,7 +51,7 @@ pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<In
         }]
     } else if spatial.is_some() {
         let [column] = declaration.columns.as_slice() else {
-            return Err(rtdb_typed::index::spatial::invalid("A spatial index requires one geometry column"));
+            return Err(rtdb_geometry::spatial_read::invalid("A spatial index requires one geometry column"));
         };
         vec![Kind::Spatial { column: column.clone() }]
     } else {
@@ -165,7 +155,9 @@ impl RowImage for &SqlImage<'_> {
 }
 
 impl ProjectableImage for SqlImage<'_> {
-    fn project<'a>(&'a self, _: &'a [ColumnDef]) -> impl RowImage + 'a { self }
+    type Backfill = ();
+
+    fn project<'a>(&'a self, _: &'a [()]) -> impl RowImage + 'a { self }
 
     fn expires(&self) -> Option<i64> { None }
 }
@@ -291,7 +283,7 @@ pub async fn captured_router_sections(
         return Err(section_missing(&declaration.table));
     }
     let target = captured_target(partition, declaration, 0)?.with_router(router)?;
-    let range = VectorCandidates::generation_range(&id.scope.place, id.staged_at.0);
+    let range = rtdb_index::projection::vector_generation_range(&id.scope.place, id.staged_at.0);
     let mut admission = Admission::read(memory)?;
     open_target(partition, storage, target, &range, &mut admission).await
 }
@@ -368,8 +360,8 @@ pub fn write_entries(
 /// The retained-event fold supplies the same slices as apply and file repair.
 pub fn current_text_entries(
     target: &IndexTarget<'_>, class: &PlacementClass, events: &[StoredEvent], at: u64, time: i64,
-) -> Result<Vec<rtdb_typed::index::section::SignedEntry>> {
-    use rtdb_typed::{derive::{Asserted, signed}, index::section::Sign};
+) -> Result<Vec<rtdb_index::section::SignedEntry>> {
+    use rtdb_index::{derive::{Asserted, signed}, section::Sign};
 
     let mut events: Vec<_> = events.iter().collect();
     events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
@@ -389,7 +381,7 @@ pub fn current_text_entries(
 mod tests {
     use super::*;
     use rtdb_format::ordered_index_key::Atom;
-    use rtdb_typed::index::section::{EraseMask, IndexRead, ScanDirection};
+    use rtdb_index::section::{EraseMask, IndexRead, ScanDirection};
     use rtdb_value::{
         index_key::prefix_range,
         ordered::StructFields,
@@ -585,7 +577,7 @@ mod tests {
     #[test]
     fn sql_spatial_sections_retain_rows_without_a_cover_and_retract_old_partitions() {
         use rtdb_format::spatial_index_spec::TAGGED_WKB_V1;
-        use rtdb_typed::index::spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL};
+        use rtdb_index::spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL};
         use rtdb_value::spatial_geometry::SpatialValue;
 
         let mut declaration = IndexDeclaration {
@@ -656,11 +648,7 @@ mod tests {
     #[test]
     fn placed_sql_vector_repair_uses_the_committed_router_at_the_signed_locality() {
         use rtdb_format::vector_index_spec::Method;
-        use rtdb_typed::index::{
-            generation::{RouterGeneration, RouterScope, router_section_identity},
-            projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, VectorRouting, vector_cell_prefix, vector_generation_prefix},
-            router::RouterModel,
-        };
+        use rtdb_index::{generation::{RouterGeneration, RouterScope, router_section_identity}, projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, VectorRouting, vector_cell_prefix, vector_generation_prefix}, router::RouterModel};
         use rtdb_value::coord::Version;
 
         let spec = VectorSpec { dimensions: 2, method: Method::Ivf, recall: 0.95 };
@@ -778,7 +766,7 @@ mod tests {
 
     #[test]
     fn sql_search_sections_keep_one_bitemporal_corpus_per_declared_column() {
-        use rtdb_typed::index::projection::{TEXT_DOCUMENT, TEXT_TERM};
+        use rtdb_index::projection::{TEXT_DOCUMENT, TEXT_TERM};
         use rtdb_value::index_key::ordered_bytes;
 
         let mut declaration = IndexDeclaration {

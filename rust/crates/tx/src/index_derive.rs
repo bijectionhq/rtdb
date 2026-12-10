@@ -10,14 +10,10 @@ use rtdb_fold_persisted::{
     snapshot::Snapshot,
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_typed::{
-    derive::IndexTarget,
-    index::{projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}},
-    text::epochs::{PlaceEpochs, TextLabel},
-};
+use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}, text::epochs::{PlaceEpochs, TextLabel}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
 
-use super::{LabelDeltas, RowHistories, key_terms, labelled_corpus_deltas, statistics_label};
+use crate::typed::derive::{LabelDeltas, RowHistories, key_terms, labelled_corpus_deltas, statistics_label};
 use crate::transact::Effect;
 
 const HOME: &[u8] = b"";
@@ -39,7 +35,7 @@ pub(crate) fn needs_epoch_rows(
 }
 
 /// Derives SQL entries at apply over the same row history used by file repair.
-pub(super) fn derive_write<'a>(
+pub(crate) fn derive_write<'a>(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &mut DbHead, routers: &'a [CommittedRouter],
 ) -> Result<IndexDelta> {
     let mut delta = IndexDelta::new();
@@ -166,7 +162,7 @@ fn rebuild_partitions<'a>(
 }
 
 /// Discards the epoch history of erased SQL rows using the same place as their signed entries.
-pub(super) fn clear_erased_epochs(
+pub(crate) fn clear_erased_epochs(
     table: &TableRef, effect: &Effect, snapshot: &Snapshot, histories: &dyn RowHistories, meta: &mut DbHead,
 ) -> Result<()> {
     let class = snapshot.placement(table);
@@ -207,7 +203,7 @@ pub(super) fn clear_erased_epochs(
 fn sql_partitions(
     at: u64, time: i64, entries: &[SignedEntry], labels: &BTreeMap<VersionId, TextLabel>,
 ) -> Result<LabelDeltas> {
-    let corrupt = || Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, "Invalid SQL text statistics entry");
+    let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL text statistics entry");
     let mut partitions = labelled_corpus_deltas(at, time, entries, labels)?;
     for entry in entries {
         let (key, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt)?;

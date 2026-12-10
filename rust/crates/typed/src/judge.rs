@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
-use crate::submit::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
+use crate::submit::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
+use rtdb_index::total::Overflow;
 use crate::{erase::held_image, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
@@ -566,14 +567,14 @@ fn held_copy(hold: &crate::submit::Hold, source: &crate::submit::UnitVersion) ->
     }
 }
 
-/// The identities of the indexes the typed store maintains for `def` ([`crate::derive::projection`]).
+/// The identities of the indexes the typed store maintains for `def` ([`crate::index_projection::projection`]).
 fn maintained(def: &TableDef) -> BTreeSet<[u8; 32]> {
-    crate::derive::section_keys(def, 0).map(|(_, projection, _)| projection.identity()).collect()
+    crate::index_projection::section_keys(def, 0).map(|(_, projection, _)| projection.identity()).collect()
 }
 
 /// The projection identity of `index`, where the typed store maintains it.
 fn index_identity(def: &TableDef, index: &StagedIndex) -> Option<[u8; 32]> {
-    crate::derive::projection(def, &index.index, &index.added_columns).map(|projection| projection.identity())
+    crate::index_projection::projection(def, &index.index, &index.added_columns).map(|projection| projection.identity())
 }
 
 /// The maintained indexes `next` declares that `current` does not maintain: those it adds, or changes into another
@@ -581,7 +582,7 @@ fn index_identity(def: &TableDef, index: &StagedIndex) -> Option<[u8; 32]> {
 fn unmaintained(next: &TableDef, current: &TableDef) -> Vec<StagedIndex> {
     let held = maintained(current);
     next.indexes.iter().filter(|index| {
-        crate::derive::projection(next, index, &[]).is_some_and(|projection| !held.contains(&projection.identity()))
+        crate::index_projection::projection(next, index, &[]).is_some_and(|projection| !held.contains(&projection.identity()))
     }).map(|index| {
         let fields: BTreeSet<_> = index.fields().collect();
         let added_columns = next.columns.iter().filter(|column| {
@@ -615,7 +616,7 @@ fn stage<V: Predecessor>(
 }
 
 /// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
-/// is staged ([`crate::derive`]), never written.
+/// is staged ([`crate::index_projection`]), never written.
 fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>, write: Write) -> Result<(), Refusal> {
     overlay.record(&write)?;
     writes.push(write);
@@ -721,7 +722,7 @@ fn materialize<'v, V: Predecessor>(
                 }
                 // Guests define `app` tables and the kernel its own `sys` tables; the built-in `sys.held` is never redefined.
                 if def.table == held_table().table { return Err(Refusal::InvalidMutation { mutation }); }
-                crate::derive::admit_kept_totals(def).map_err(|_| Refusal::ErasedAggregateField)?;
+                crate::index_projection::admit_kept_totals(def).map_err(|_| Refusal::ErasedAggregateField)?;
                 def.validate().map_err(|_| Refusal::InvalidMutation { mutation })?;
                 match overlay.lineage(&def.table)? {
                     Some((current, lineage)) => {
@@ -888,7 +889,7 @@ fn materialize<'v, V: Predecessor>(
 
 /// One carry for every original expired event ended in the batch, aggregated by place and projection.
 fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, writes: &[Write]) -> Result<Vec<Write>, Refusal> {
-    use crate::index::projection::{Kind, Ordered};
+    use rtdb_index::projection::{Kind, Ordered};
     let mut ended = BTreeSet::new();
     for write in writes {
         let (table, key) = match write {
@@ -904,7 +905,7 @@ fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V
     for (table, key) in ended {
         let Some(defined) = view.definition(table)? else { continue; };
         if !defined.def.expires { continue; }
-        let targets = crate::derive::maintained_keys(defined, 0).filter_map(|(_, projection, _, section)| {
+        let targets = crate::index_projection::maintained_keys(defined, 0).filter_map(|(_, projection, _, section)| {
             match projection.kind {
                 Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }) => Some(section.identity),
                 _ => None,

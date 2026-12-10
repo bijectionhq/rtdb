@@ -1,4 +1,4 @@
-use rtdb_typed::index::generation::RouterRetirement;
+use rtdb_index::generation::RouterRetirement;
 
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::TimedCut as Cut},
@@ -139,7 +139,7 @@ impl DatabaseHandle {
 /// erase and its own erase job purged that resolution in every region; `None` while one has not.
 async fn family_purged(
     site: &rtdb_writer::EraseSite, family: &[(uuid::Uuid, Option<u64>)], routers: &mut std::collections::BTreeSet<RouterRetirement>,
-    kept_totals: &mut std::collections::BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
+    kept_totals: &mut std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
 ) -> Result<Option<Vec<(uuid::Uuid, bool)>>> {
     let store = site.store.as_ref();
     let mut members = Vec::new();

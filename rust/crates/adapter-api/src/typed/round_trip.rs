@@ -174,7 +174,7 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::Total {
             index: "totals".into(),
             group: vec![Value::Utf8("x".into())],
-            frame: Some(rtdb_typed::query::TotalFrame {
+            frame: Some(rtdb_index::total::TotalFrame {
                 live_at: rtdb_value::timestamp::Timestamp(31), moving_valid_time: false,
             }),
         },

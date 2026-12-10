@@ -8,12 +8,12 @@
       }
     },
     {
-      "paths": ["rust/crates/typed/src/total.rs"],
+      "paths": ["rust/crates/index/src/total.rs"],
       "forbid": {
         "a wide partial applies no overflow policy; only the final boundary does (SHARD-v2 ix-stats, R35)": "(?s)pub fn partial\\((?:(?!\\n\\}\\n).)*?(?:to_i128|Overflow::)"
       },
       "require": {
-        "a single owner's answer is the partial finished once (SHARD-v2 ix-stats, R35)": "finish\\(partial\\(read, ranges, valid, now, sums\\), overflow\\)"
+        "a single owner's answer is the partial finished once (SHARD-v2 ix-stats, R35)": "finish\\(partial\\(read, ranges, window, now, sums\\), overflow\\)"
       }
     },
     {

@@ -93,7 +93,7 @@ struct PartitionAxes {
     terms: BTreeMap<[u8; 32], Version>,
 }
 
-pub type TextEpochs = BTreeMap<(crate::index::section::SectionKey, Vec<u8>), EpochSelection>;
+pub type TextEpochs = BTreeMap<(crate::section::SectionKey, Vec<u8>), EpochSelection>;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct PartitionDelta {

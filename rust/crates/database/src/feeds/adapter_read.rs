@@ -15,11 +15,10 @@ use crate::{
 use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
 use rtdb_fold_persisted::index::derive::version_of;
+use rtdb_index::{projection::VersionId, ranked_sections::RankedSectionsAtPlace, router::CommittedRouter, section::{ScanDirection, SectionKey}};
 use rtdb_typed::{
-    index::{projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey}},
     model::{Defined, TableName, held_table},
     query::{Query, Shape},
-    ranked_sections::RankedSectionsAtPlace,
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, SectionSource, QueryWork, TypedAnswer, unknown_table},
     seek::Index,
 };
@@ -332,7 +331,7 @@ impl SectionSource for DurableSections<'_> {
 
     fn text_statistics(
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, limit: usize,
-    ) -> std::result::Result<Option<rtdb_typed::text::epochs::PublishedStatistics>, rtdb_typed::text::epochs::PartitionLimit> {
+    ) -> std::result::Result<Option<rtdb_index::text::epochs::PublishedStatistics>, rtdb_index::text::epochs::PartitionLimit> {
         if let Some(ranked) = &self.ranked {
             let Some(head) = ranked.owners.get(place).and_then(|owner| ranked.heads.get(owner)) else { return Ok(None) };
             let erasures = rtdb_fold_persisted::read::masks(head.fold());
@@ -345,7 +344,7 @@ impl SectionSource for DurableSections<'_> {
         Ok(self.range.text_statistics_label(label))
     }
 
-    fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_typed::total::KeptTotal> {
+    fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_index::total::KeptTotal> {
         if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&key.table)) {
             // The residue of a place lies in the head of the owner it had at the cut.
             let owner = self.owner_of(&key.table, place)?;
@@ -608,7 +607,7 @@ async fn row_versions(
             StoredOperation::Erase => break,
         };
         let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
-        let shown = rtdb_typed::derive::uncovered(&covered, lo, hi);
+        let shown = rtdb_index::derive::uncovered(&covered, lo, hi);
         if let Some(stored) = stored && !shown.is_empty() && visible(stored) {
             let origin = match written(stored) {
                 Some(basis) => AdapterOrigin::Committed { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
@@ -621,7 +620,7 @@ async fn row_versions(
                 }
             }
         }
-        rtdb_typed::derive::cover(&mut covered, lo, hi);
+        rtdb_index::derive::cover(&mut covered, lo, hi);
     }
     Ok(rows)
 }

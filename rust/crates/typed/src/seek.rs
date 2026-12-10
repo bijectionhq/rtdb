@@ -27,7 +27,7 @@
 //! (`dev/architecture/index.md`, wave 46 I1): its entries are derived from each row version where the write is staged
 //! ([`super::derive`]), held as signed entries in the head section and written beside each flushed file, never logged.
 //! An entry's key leads with the row's place, then its indexed values, then its id ([`ordered_prefix`],
-//! [`super::derive::entry_row`]), so every seek of it stays inside the places it names. A read at a cut sees exactly the
+//! [`rtdb_index::derive::entry_row`]), so every seek of it stays inside the places it names. A read at a cut sees exactly the
 //! entries of the versions visible there, every one of them: an index is always seekable, and an evolving definition
 //! that would add one is refused until a staged generation backfills it.
 
@@ -384,7 +384,7 @@ fn aggregate_prefix<'a>(entry: &'a [u8], columns: &[String], includes_id: bool) 
     let (_, mut rest) = split_ordered_place(entry)?;
     let mut fields = std::collections::BTreeMap::new();
     for column in columns {
-        let (value, end) = super::derive::ordered_value(rest)?;
+        let (value, end) = super::index_projection::ordered_value(rest)?;
         fields.insert(column.clone(), value);
         rest = end;
     }

@@ -735,13 +735,15 @@ class ShellTests(unittest.TestCase):
 
     def test_live_summaries_bind_the_exact_scope_and_net_the_whole_commit(self):
         live = "live summaries use the signed answer matcher on their exact candidate ranges"
-        arithmetic = "counts, groups and totals compare the value after the complete commit"
+        arithmetic = "counts and groups compare the value after the complete commit"
+        totals = "totals compare the value after the complete commit"
         for law, original, mutants in (
             (live, "(Sections::Summary(_, summary), Use::Live)", ("(Sections::Summary(_, summary), Use::Unchanged)",)),
             (live, "keys.contains_candidate(&entry.key) && residual(entry)", ("residual(entry)",)),
             (arithmetic, "delta += i128::from(entry.signed_summary().rows);", ("delta += i128::from(entry.summary.rows);",)),
             (arithmetic, "answer(inputs) != before", ("true",)),
-            (arithmetic, "crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow)", ("before != after",)),
+            (arithmetic, "Self::Total(total) => return total.commit(entries)", ("Self::Total(_) => return Effect::Stable",)),
+            (totals, "crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow)", ("before != after",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
@@ -764,7 +766,7 @@ class ShellTests(unittest.TestCase):
             (selected, "entry.time >= valid_until || !projection.keys.contains_candidate(&key)", ("false",)),
             (selected, "!observed.insert((place.clone(), entry.time))", ("false",)),
             (selected, "kept_at(section, &place, Timestamp(entry.time))", ("kept_at(section, &place, Timestamp::MAX)",)),
-            (ordered, "!owned(place) || !rtdb_typed::total::admits_carry(access, label, place)", ("!owned(place)",)),
+            (ordered, "!owned(place) || !rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)", ("!owned(place)",)),
             (ordered, "meta.kept_count_at(section, place, time)", ("None",)),
             (ordered, "*writes = with_carries;", ("drop(with_carries);",)),
         ):
@@ -1105,8 +1107,8 @@ class ShellTests(unittest.TestCase):
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
         self.check_rejected_replacements(
             "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
-            "crate::derive::admit_kept_totals(def).map_err(|_| Refusal::ErasedAggregateField)?;",
-            ("", "crate::derive::admit_kept_totals(def).ok();"),
+            "crate::index_projection::admit_kept_totals(def).map_err(|_| Refusal::ErasedAggregateField)?;",
+            ("", "crate::index_projection::admit_kept_totals(def).ok();"),
         )
         self.check_rejected_replacements(
             "kept-total-erasure", "typed kept-total admission checks whole-row erasable coverage",
@@ -7811,8 +7813,8 @@ class ShellTests(unittest.TestCase):
             ("a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)",
              "if after.is_some_and(|cursor| cursor.ranking != ranking) {", ("if false {",)),
             ("a single owner's answer is the partial finished once (SHARD-v2 ix-stats, R35)",
-             "finish(partial(read, ranges, valid, now, sums), overflow)",
-             ("finish(partial(read, ranges, valid, now, sums), Overflow::Clamp)",)),
+             "finish(partial(read, ranges, window, now, sums), overflow)",
+             ("finish(partial(read, ranges, window, now, sums), Overflow::Clamp)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
@@ -7824,9 +7826,9 @@ class ShellTests(unittest.TestCase):
              "    pub fn published_statistics(",
              ("    pub fn total_partials(", "    pub fn total<R>(")),
             ("a wide partial applies no overflow policy; only the final boundary does (SHARD-v2 ix-stats, R35)",
-             "    let window = valid.section_window();\n    ranges.iter().fold(WideSummary::zero(sums), |total, range| {",
-             ("    let window = valid.section_window();\n    let _ = i256::ZERO.to_i128();\n    ranges.iter().fold(WideSummary::zero(sums), |total, range| {",
-              "    let window = valid.section_window();\n    let _ = Overflow::Clamp;\n    ranges.iter().fold(WideSummary::zero(sums), |total, range| {")),
+             "    ranges.iter().fold(WideSummary::zero(sums), |total, range| {",
+             ("    let _ = i256::ZERO.to_i128();\n    ranges.iter().fold(WideSummary::zero(sums), |total, range| {",
+              "    let _ = Overflow::Clamp;\n    ranges.iter().fold(WideSummary::zero(sums), |total, range| {")),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
@@ -8116,8 +8118,8 @@ class ShellTests(unittest.TestCase):
              "Ok(Some(place)) => Some(Ok((place, entry.version))),",
              ("Ok(Some(place)) => Some(Ok((Vec::new(), entry.version))),",)),
             ("the activation sample reads the same place as its committed router",
-             "let range = VectorCandidates::flat_range(&id.scope.place);",
-             ('let range = VectorCandidates::flat_range(b"");',)),
+             "let range = rtdb_index::projection::vector_flat_range(&id.scope.place);",
+             ('let range = rtdb_index::projection::vector_flat_range(b"");',)),
         ):
             self.check_rejected_replacements("shard-calibration", law, original, mutants)
 
@@ -8421,9 +8423,9 @@ class ShellTests(unittest.TestCase):
              'let partials: Vec<_> = reads.into_iter().map(|read| {',
              ('let partials: Vec<_> = reads.into_iter().take(1).map(|read| {',)),
             ("a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)",
-             'let total = crate::total::combine(&partials, sums.len());\n    let summary = SummaryWitness::total(&total, *overflow);\n    let mut answer = crate::total::finish(total, *overflow)?;',
-             ('let total = partials[0].clone();\n    let summary = SummaryWitness::total(&total, *overflow);\n    let mut answer = crate::total::finish(total, *overflow)?;',
-              'let total = crate::total::combine(&partials, sums.len());\n    let summary = SummaryWitness::total(&total, *overflow);\n    let mut answer = crate::total::finish(total, Overflow::Clamp)?;')),
+             'let total = rtdb_index::total::combine(&partials, sums.len());\n    let summary = SummaryWitness::total(&total, *overflow);\n    let summed = rtdb_index::total::finish(total, *overflow)?;',
+             ('let total = partials[0].clone();\n    let summary = SummaryWitness::total(&total, *overflow);\n    let summed = rtdb_index::total::finish(total, *overflow)?;',
+              'let total = rtdb_index::total::combine(&partials, sums.len());\n    let summary = SummaryWitness::total(&total, *overflow);\n    let summed = rtdb_index::total::finish(total, Overflow::Clamp)?;')),
             ("the typed feed of a placed table merges its owners' touches by version, each in its own position (SHARD-v2 typed reads)",
              '    touches.sort_by_key(|touch| touch.at);\n    let mut unique',
              ('    let mut unique', '    touches.sort_by_key(|touch| std::cmp::Reverse(touch.at));\n    let mut unique')),
@@ -8452,8 +8454,8 @@ class ShellTests(unittest.TestCase):
              'let tables = BTreeSet::from([key.table.clone()]);\n        let mut parts = Vec::with_capacity(placed.heads.len());',
              ('let tables = BTreeSet::from([key.table.clone()]);\n        Vec::<u8>::new().sort();\n        let mut parts = Vec::with_capacity(placed.heads.len());', 'let tables = BTreeSet::from([key.table.clone()]);\n        let _ = std::collections::BinaryHeap::<u8>::new();\n        let mut parts = Vec::with_capacity(placed.heads.len());')),
             ("a total never finishes an owner's partial itself: only the combination meets the overflow policy (SHARD-v2 typed reads, R35)",
-             'let mut answer = crate::total::finish(total, *overflow)?;',
-             ('let mut answer = crate::total::answer(&reads[0].with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(), *overflow)?;',)),
+             'let summed = rtdb_index::total::finish(total, *overflow)?;',
+             ('let summed = rtdb_index::total::answer(&reads[0].with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(), *overflow)?;',)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
@@ -10717,8 +10719,8 @@ class ShellTests(unittest.TestCase):
             ("the SQL routed read opens only an active generation serving its captured place",
              "!owns_sql_place(partition, &declaration.table, &id.scope.place)", ("false",)),
             ("the SQL routed read opens only an active generation serving its captured place",
-             "VectorCandidates::generation_range(&id.scope.place, id.staged_at.0)",
-             ('VectorCandidates::generation_range(b"", id.staged_at.0)',)),
+             "rtdb_index::projection::vector_generation_range(&id.scope.place, id.staged_at.0)",
+             ('rtdb_index::projection::vector_generation_range(b"", id.staged_at.0)',)),
             ("the pinned owner file supplies the requested SectionKey's object and its fork cap",
              "sections.section(key).map_or(Beside::Missing, Beside::Held)",
              ("sections.section(&other_key).map_or(Beside::Missing, Beside::Held)",)),

@@ -20,11 +20,11 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)": "let\\s+partials:\\s+Vec<_>\\s+=\\s+reads\\.into_iter\\(\\)\\.map\\(\\|read\\|\\s+\\{[^}]*crate::total::partial\\(",
-        "a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)": "let\\s+total\\s+=\\s+crate::total::combine\\(\\&partials,\\s+sums\\.len\\(\\)\\);\\s+let\\s+summary\\s+=\\s+SummaryWitness::total\\(&total,\\s+\\*overflow\\);\\s+let\\s+mut\\s+answer\\s+=\\s+crate::total::finish\\(total,\\s+\\*overflow\\)\\?;"
+        "a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)": "let\\s+partials:\\s+Vec<_>\\s+=\\s+reads\\.into_iter\\(\\)\\.map\\(\\|read\\|\\s+\\{[^}]*rtdb_index::total::partial\\(",
+        "a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)": "let\\s+total\\s+=\\s+rtdb_index::total::combine\\(\\&partials,\\s+sums\\.len\\(\\)\\);\\s+let\\s+summary\\s+=\\s+SummaryWitness::total\\(&total,\\s+\\*overflow\\);\\s+let\\s+summed\\s+=\\s+rtdb_index::total::finish\\(total,\\s+\\*overflow\\)\\?;"
       },
       "forbid": {
-        "a total never finishes an owner's partial itself: only the combination meets the overflow policy (SHARD-v2 typed reads, R35)": "crate::total::answer\\(|partials\\.iter\\(\\)\\.map\\(\\|[a-z_]+\\| crate::total::finish"
+        "a total never finishes an owner's partial itself: only the combination meets the overflow policy (SHARD-v2 typed reads, R35)": "rtdb_index::total::answer\\(|partials\\.iter\\(\\)\\.map\\(\\|[a-z_]+\\| rtdb_index::total::finish"
       }
     },
     {
@@ -53,7 +53,7 @@
         "rust/crates/fold-persisted/src/index.rs"
       ],
       "require": {
-        "owner authority decodes the place from the signed key and propagates errors": "let Some\\(\\(place, _\\)\\) = split_ordered_place\\(&entry\\.key\\) else \\{\\s*failure = Some\\(Anomaly::from_code\\(rtdb_typed::errors::CORRUPT_SECTION,[\\s\\S]*?match owns\\(&place\\) \\{\\s*Ok\\(keep\\) => \\{ last = Some\\(\\(ordered_place\\(&place\\), keep\\)\\); keep \\}\\s*Err\\(error\\) => \\{ failure = Some\\(error\\); false \\}[\\s\\S]*?failure\\.map_or\\(Ok\\(sections\\), Err\\)"
+        "owner authority decodes the place from the signed key and propagates errors": "let Some\\(\\(place, _\\)\\) = split_ordered_place\\(&entry\\.key\\) else \\{\\s*failure = Some\\(Anomaly::from_code\\(rtdb_index::errors::CORRUPT_SECTION,[\\s\\S]*?match owns\\(&place\\) \\{\\s*Ok\\(keep\\) => \\{ last = Some\\(\\(ordered_place\\(&place\\), keep\\)\\); keep \\}\\s*Err\\(error\\) => \\{ failure = Some\\(error\\); false \\}[\\s\\S]*?failure\\.map_or\\(Ok\\(sections\\), Err\\)"
       }
     }
   ]

@@ -13,7 +13,7 @@ impl rtdb_vector::RouterRecords for VectorRouterRecords {
     async fn committed(
         &self, context: &rtdb_query_scan::side_index::PartitionReadContext<'_>,
         admission: &mut rtdb_fold_persisted::catalog::Admission,
-    ) -> Result<Vec<rtdb_typed::index::router::CommittedRouter>> {
+    ) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
         let read = context.partition.read();
         // The routers of the owner's pinned head, read at the cut's version and its one time (SHARD-v2 ix-routers).
         let cut = rtdb_value::coord::TimedCut { basis: read.cut().basis, system_time: context.partition.cut_time() };

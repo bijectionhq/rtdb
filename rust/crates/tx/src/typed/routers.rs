@@ -1,17 +1,17 @@
 //! The committed lifecycle rows for ordered vector sections.
 //! Each owner orders the same transaction behind its own writer and erase-ledger fences.
 
-use rtdb_typed::index::router::invalid_record;
+use rtdb_index::router::invalid_record;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::index::masked_router_sections;
-use rtdb_typed::index::router::CommittedRouter;
+use rtdb_index::router::CommittedRouter;
 
-use rtdb_typed::index::generation::{Coverage, RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope};
-use rtdb_typed::index::router::{RouterCalibration, RouterModel};
-use rtdb_typed::index::generation::router_section_identity;
-use rtdb_typed::index::section::SectionKey;
+use rtdb_index::generation::{Coverage, RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope};
+use rtdb_index::router::{RouterCalibration, RouterModel};
+use rtdb_index::generation::router_section_identity;
+use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::{coord::{Cut, Version}, error::{Anomaly, Result}, id::EntityId, ordered::StructFields, value::Value};
@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 
 use crate::transact::TxKey;
 
-pub use rtdb_typed::index::generation::{router_generations_table, router_models_table};
+pub use rtdb_index::generation::{router_generations_table, router_models_table};
 
 /// The router tree and the units of every training sample.
 #[derive(Clone, Debug)]

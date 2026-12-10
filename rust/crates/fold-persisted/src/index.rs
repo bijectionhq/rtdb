@@ -20,7 +20,7 @@ use rtdb_blob::error::Error as StorageError;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::derived::IndexDeclaration;
-use rtdb_typed::index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
+use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
 use rtdb_value::index_key::{KeyRange, ordered_place, split_ordered_place};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
@@ -33,7 +33,7 @@ use crate::snapshot::Snapshot;
 
 /// Router sections masked by the lineage erase ledger, including entries of surviving versions.
 pub fn masked_router_sections(erasures: &LineageErasures) -> std::collections::BTreeSet<[u8; 32]> {
-    use rtdb_typed::index::generation::{router_models_table, router_section_identity};
+    use rtdb_index::generation::{router_models_table, router_section_identity};
 
     erasures.table(&router_models_table()).into_iter().flat_map(|models| {
         models.exact().map(|(iid, _, _)| iid).chain(models.marks().map(|(iid, _)| iid))
@@ -124,7 +124,7 @@ impl IndexSections {
             if failure.is_some() { return false; }
             if let Some((prefix, keep)) = &last && entry.key.starts_with(prefix) { return *keep; }
             let Some((place, _)) = split_ordered_place(&entry.key) else {
-                failure = Some(Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION,
+                failure = Some(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION,
                     "A signed index entry names no place"));
                 return false;
             };
@@ -155,7 +155,7 @@ impl rtdb_typed::read::ReadSections for IndexSections {
 
 /// The refusal of a section request for a projection its derivation does not maintain.
 pub fn section_missing(table: &TableRef) -> Anomaly {
-    Anomaly::from_code(rtdb_typed::errors::SECTION_MISSING, format!("A file of {table} visible at the cut has no index section"))
+    Anomaly::from_code(rtdb_index::errors::SECTION_MISSING, format!("A file of {table} visible at the cut has no index section"))
 }
 
 /// How an index's entries are derived from rows: what derives a file's section again where its stored one is missing
@@ -292,7 +292,7 @@ fn matches_digest(bytes: &[u8], object: &PublishedObject) -> bool {
 /// ancestor's events above it are.
 pub fn open_section(bytes: &[u8], object: &PublishedObject, table: &TableRef, cap: Option<Timestamp>) -> Result<Section> {
     if !matches_digest(bytes, object) {
-        return Err(Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, format!("An index section of {table} does not match its digest")));
+        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, format!("An index section of {table} does not match its digest")));
     }
     Ok(capped(Section::decode(bytes)?, cap))
 }
@@ -394,7 +394,7 @@ pub async fn derive_section(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed::index::section::Summary;
+    use rtdb_index::section::Summary;
     use rtdb_value::index_key::prefix_range;
 
     use super::*;
@@ -484,7 +484,7 @@ mod tests {
     /// The union read's summary equals the combination (R35). (Unrun.)
     #[test]
     fn owner_totals_combine_exactly_and_overflow_only_in_the_total() {
-        use rtdb_typed::{query::Answer, submit::Overflow, total};
+            use rtdb_index::total::{self, Overflow};
         let summed = |key: Vec<u8>, iid: u8| SignedEntry {
             summary: Summary { rows: 1, length: 0, sums: vec![i128::MAX] }, ..entry(&key, iid, 3, Sign::Plus)
         };
@@ -493,11 +493,11 @@ mod tests {
         let whole = (Vec::new(), Vec::new());
         let partials = [giver.read().summary(&whole, 1), receiver.read().summary(&whole, 1)];
         for partial in &partials {
-            assert_eq!(total::finish::<()>(partial.clone(), Overflow::Refuse).unwrap(), Answer::Total { count: 1, sums: vec![i128::MAX] });
+            assert_eq!(total::finish(partial.clone(), Overflow::Refuse).unwrap(), total::Total { count: 1, sums: vec![i128::MAX] });
         }
         let combined = total::combine(&partials, 1);
-        assert!(total::finish::<()>(combined.clone(), Overflow::Refuse).is_err(), "refused once, in the total");
-        assert_eq!(total::finish::<()>(combined.clone(), Overflow::Clamp).unwrap(), Answer::Total { count: 2, sums: vec![i128::MAX] });
+        assert!(total::finish(combined.clone(), Overflow::Refuse).is_err(), "refused once, in the total");
+        assert_eq!(total::finish(combined.clone(), Overflow::Clamp).unwrap(), total::Total { count: 2, sums: vec![i128::MAX] });
         let union = IndexSections::union([giver, receiver]).unwrap().read().summary(&whole, 1);
         assert_eq!((union.rows, union.sums), (combined.rows, combined.sums));
     }

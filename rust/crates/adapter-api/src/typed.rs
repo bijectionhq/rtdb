@@ -1,8 +1,8 @@
 //! The shared codec between `rtdb.data.v1` and the portable typed data plane.
 
 use rtdb_typed::interest::Selection;
-use rtdb_typed::RouterScheme;
-use rtdb_typed::submit::Overflow;
+use rtdb_index::projection::RouterScheme;
+use rtdb_index::total::Overflow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -459,7 +459,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
         Wire::Total(total) => Shape::Total {
             index: total.index.clone(),
             group: total.group.iter().map(|item| value(Some(item))).collect::<Result<_, _>>()?,
-            frame: total.frame.as_ref().map(|frame| rtdb_typed::query::TotalFrame {
+            frame: total.frame.as_ref().map(|frame| rtdb_index::total::TotalFrame {
                 live_at: rtdb_value::timestamp::Timestamp(frame.live_at_micros),
                 moving_valid_time: frame.moving_valid_time,
             }),

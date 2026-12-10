@@ -454,7 +454,7 @@ pub(crate) fn erasure_derived_tables(
 /// hold's copies included; a put is classified by its origin, so a client's put is never erasure-derived.
 pub(crate) fn effects_commit_beyond_erasure(request: Option<&crate::transact::GuardedWrite>, effects: &[Effect]) -> bool {
     use crate::typed::routers::{decode_generation, router_generations_table, router_models_table};
-    use rtdb_typed::index::generation::RouterGenerationState;
+    use rtdb_index::generation::RouterGenerationState;
     let derived = request.and_then(|request| erasure_derived_tables(request, effects)).unwrap_or_default();
     let models = effects.iter().filter_map(|effect| match effect {
         Effect::EraseVersions { table, id, .. } if *table == router_models_table() => Some(id),
@@ -571,7 +571,7 @@ mod tests {
     #[test]
     fn only_a_router_taint_paired_with_its_models_erase_is_erasure_work() {
         use crate::typed::routers::{generation_cells, router_generations_table, router_models_table, router_row_id};
-        use rtdb_typed::index::generation::{RouterGeneration, RouterScope};
+        use rtdb_index::generation::{RouterGeneration, RouterScope};
         use rtdb_value::{id::{EntityId, Iid, TableRef}, time::Interval};
 
         let staged = RouterGeneration::staged(RouterScope {

@@ -6,10 +6,7 @@ use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
-use rtdb_typed::index::{
-    projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId},
-    section::{IndexRead, ScanDirection, SignedEntry},
-};
+use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, ScanDirection, SignedEntry}};
 use rtdb_text::{Analyzer, query::Query, spec::SearchSpec};
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -284,7 +281,7 @@ fn document_candidates(
 
 fn term_counts(entry: &SignedEntry) -> Result<(u32, u32)> {
     let ([frequency, length, _, _], []) = entry.payload.as_chunks::<4>() else {
-        return Err(Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, "Invalid SQL search section payload"));
+        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL search section payload"));
     };
     Ok((u32::from_be_bytes(*frequency), u32::from_be_bytes(*length)))
 }
@@ -413,7 +410,7 @@ mod tests {
     #[test]
     fn signed_postings_retract_an_old_version_and_zero_scores_keep_a_sound_bound() {
         use rtdb_format::event::{StoredEvent, StoredOperation};
-        use rtdb_typed::index::section::{EraseMask, Section};
+        use rtdb_index::section::{EraseMask, Section};
         use rtdb_value::{position::TxId, time::{EventPosition, Interval}, timestamp::Timestamp};
 
         let declaration = IndexDeclaration {

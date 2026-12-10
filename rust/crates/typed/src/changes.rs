@@ -4,7 +4,8 @@ use std::num::NonZeroU64;
 
 use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
-use crate::{derive::{cover, uncovered}, interest::Selection, model::{Row, TableName, ValidTime}};
+use rtdb_index::derive::{cover, uncovered};
+use crate::{interest::Selection, model::{Row, TableName, ValidTime}};
 
 pub const CHANGE_WINDOW: u64 = 1 << 16;
 const MAX_GROUPS: usize = 1024;

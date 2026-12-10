@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_core::erasure::EraseMark;
-use rtdb_typed::index::kept_total::KeptTotalIdentity;
+use rtdb_index::kept_total::KeptTotalIdentity;
 use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, coord::Version};
 
 use super::CatalogEvent;

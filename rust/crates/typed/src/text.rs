@@ -1,72 +1,24 @@
 //! A typed text read over the signed document and posting ranges of a pinned cut.
 
+use crate::summary_witness::SummaryWitness;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{IndexRead, Sign, SignedEntry, ValidSlice, WideSummary}, witness::Footprint};
-use crate::index::section::SectionKey;
+use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{IndexRead, Sign, SignedEntry, ValidSlice, WideSummary}, footprint::Footprint};
+use rtdb_index::section::SectionKey;
 use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place, successor},
     place::row_key,
 };
 use rtdb_text::{
     query::Query,
-    score::{epoch::CorpusDelta, stability::{TextCandidate, TextStability, TextStatistics}, weights::contribution},
+    score::{stability::{TextCandidate, TextStability, TextStatistics}, weights::contribution},
 };
 use rtdb_value::error::{Anomaly, Result};
 
-pub mod epochs;
+use rtdb_index::text::{corrupt_document, corrupt_posting, epochs};
 
-use super::{
-    derive::{CoveredFilter, sliced_entry_key},
-    filter::{Filter, ValidSelect},
-    model::{F64, Row, TextAnalyzer, Value},
-    query::Staged,
-    ranked_sections::RankedSectionSource,
-    witness::DerivedFootprint,
-};
-
-/// Net an admitted text projection's complete signed commit per logical place.
-/// The caller admits valid time, expiry and row authority before supplying
-/// either sign of a version's entries.
-pub fn signed_corpus_delta<'a>(
-    at: u64, time: i64, entries: impl IntoIterator<Item = &'a SignedEntry>,
-) -> Result<BTreeMap<Vec<u8>, epochs::PartitionDelta>> {
-    let mut places = BTreeMap::<Vec<u8>, epochs::PartitionDelta>::new();
-    for entry in entries {
-        if entry.at != at || entry.summary.rows != 1 || entry.summary.length < 0 || !entry.summary.sums.is_empty() {
-            return Err(corrupt_document());
-        }
-        let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_document)?;
-        if time < slice.from || time >= slice.to { continue; }
-        let key = sliced_entry_key(&entry.key).ok_or_else(corrupt_document)?;
-        let (place, rest) = split_ordered_place(key).ok_or_else(corrupt_document)?;
-        let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
-        let delta = places.entry(place).or_default();
-        match rest.split_first() {
-            Some((&TEXT_DOCUMENT, id)) => {
-                let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_document)?;
-                if !tail.is_empty() { return Err(corrupt_document()); }
-                let expiry = i64::from_be_bytes(*entry.payload.last_chunk::<8>().ok_or_else(corrupt_document)?);
-                if expiry != i64::MAX { *delta.expiries.entry(expiry).or_default() += sign; }
-                delta.corpus.documents += sign;
-                delta.corpus.length += sign * i128::from(entry.summary.length);
-            }
-            Some((&TEXT_TERM, term_and_id)) => {
-                let (term, id) = split_ordered_place(term_and_id).ok_or_else(corrupt_posting)?;
-                let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_posting)?;
-                if term.is_empty() || !tail.is_empty() { return Err(corrupt_posting()); }
-                *delta.corpus.frequencies.entry(term).or_default() += sign;
-            }
-            _ => return Err(corrupt_document()),
-        }
-    }
-    places.retain(|_, delta| {
-        delta.corpus.frequencies.retain(|_, change| *change != 0);
-        delta.expiries.retain(|_, change| *change != 0);
-        delta.corpus != CorpusDelta::default() || !delta.expiries.is_empty()
-    });
-    Ok(places)
-}
+use super::{index_projection::CoveredFilter, filter::{Filter, ValidSelect}, model::{F64, Row, TextAnalyzer, Value}, query::Staged};
+use rtdb_index::{derive::sliced_entry_key, ranked_sections::RankedSectionSource, witness::DerivedFootprint};
 
 /// One text candidate with its score at the read cut.
 pub struct Hit<'r> {
@@ -101,7 +53,7 @@ impl RankedText<'_> {
     pub fn footprint<'a>(
         self, partitions: impl Iterator<Item = (&'a SectionKey, TextRanges<'a>)>, prefix: usize,
         epochs: Option<epochs::TextEpochs>,
-    ) -> DerivedFootprint {
+    ) -> DerivedFootprint<SummaryWitness> {
         let mut candidates = Vec::new();
         let mut documents = Vec::new();
         let mut terms = vec![Vec::new(); self.statistics.frequencies.len()];
@@ -463,7 +415,7 @@ impl TextRead<'_> {
         &self, partitions: &[(&TextRanges<'_>, IndexRead<'_>)], staged: &Staged,
         additions: impl Iterator<Item = &'r Row>, column: &str,
     ) -> Result<RankedText<'r>> {
-        use super::ranked_sections::RankedSectionsAtPlace;
+        use rtdb_index::ranked_sections::RankedSectionsAtPlace;
 
         let sources: Vec<_> = partitions.iter().enumerate().flat_map(|(partition, (ranges, sections))| {
             ranges.places.iter().map(move |place| (partition, RankedSectionsAtPlace { place, sections: *sections }))
@@ -490,10 +442,6 @@ fn ranges(prefixes: &[Vec<u8>], suffix: &[u8]) -> Vec<KeyRange> {
     ranges
 }
 
-fn corrupt_document() -> Anomaly {
-    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A text section has an invalid document entry")
-}
-
 fn document_key(entry: &SignedEntry) -> Result<(Vec<u8>, Vec<u8>)> {
     let decode = || {
         let (place, rest) = split_ordered_place(sliced_entry_key(&entry.key)?)?;
@@ -501,10 +449,6 @@ fn document_key(entry: &SignedEntry) -> Result<(Vec<u8>, Vec<u8>)> {
         rest.is_empty().then_some((place, id))
     };
     decode().ok_or_else(corrupt_document)
-}
-
-fn corrupt_posting() -> Anomaly {
-    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A text section has an invalid posting")
 }
 
 struct Posting<'a> {
@@ -529,44 +473,4 @@ fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
         })
     }
     decode(entry).ok_or_else(corrupt_posting)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn corpus_entry(place: &[u8], term: Option<&[u8]>, sign: Sign, length: i64) -> SignedEntry {
-        let version = VersionId { iid: [1; 16], system_from: 7, ordinal: 1 };
-        let mut key = ordered_place(place);
-        key.push(if term.is_some() { TEXT_TERM } else { TEXT_DOCUMENT });
-        if let Some(term) = term { ordered_bytes(term, &mut key); }
-        ordered_bytes(b"row", &mut key);
-        version.encode(&mut key);
-        ValidSlice { from: 0, to: i64::MAX }.append(&mut key);
-        SignedEntry {
-            key, version, at: 7, time: 7, sign, payload: i64::MAX.to_be_bytes().to_vec(),
-            summary: crate::index::section::Summary { rows: 1, length, sums: Vec::new() },
-        }
-    }
-
-    #[test]
-    fn corpus_delta_nets_both_signs_by_place_and_counts_documents_per_term() {
-        let writes = [
-            corpus_entry(b"home", None, Sign::Minus, 8),
-            corpus_entry(b"home", Some(b"fox"), Sign::Minus, 5),
-            corpus_entry(b"home", None, Sign::Plus, 10),
-            corpus_entry(b"home", Some(b"fox"), Sign::Plus, 7),
-            corpus_entry(b"home", Some(b"apple"), Sign::Plus, 2),
-            corpus_entry(b"away", None, Sign::Plus, 7),
-            corpus_entry(b"away", Some(b"fox"), Sign::Plus, 3),
-        ];
-        let places = signed_corpus_delta(7, 7, &writes).unwrap();
-        assert_eq!(places[b"home".as_slice()].corpus, CorpusDelta {
-            documents: 0, length: 2, frequencies: BTreeMap::from([(b"apple".to_vec(), 1)]),
-        });
-        assert_eq!(places[b"away".as_slice()].corpus, CorpusDelta {
-            documents: 1, length: 7, frequencies: BTreeMap::from([(b"fox".to_vec(), 1)]),
-        });
-        assert!(signed_corpus_delta(6, 7, &writes).is_err());
-    }
 }

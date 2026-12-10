@@ -1,0 +1,106 @@
+//! Signed corpus changes and cut-pinned text statistics.
+
+use std::collections::BTreeMap;
+
+use rtdb_value::{error::{Anomaly, Result}, index_key::split_ordered_place};
+
+use crate::{
+    derive::sliced_entry_key,
+    projection::{TEXT_DOCUMENT, TEXT_TERM},
+    section::{Sign, SignedEntry, ValidSlice},
+};
+
+pub mod epochs;
+
+use epochs::CorpusDelta;
+
+/// Net an admitted text projection's complete signed commit per logical place.
+/// The caller admits valid time, expiry and row authority before supplying
+/// either sign of a version's entries.
+pub fn signed_corpus_delta<'a>(
+    at: u64, time: i64, entries: impl IntoIterator<Item = &'a SignedEntry>,
+) -> Result<BTreeMap<Vec<u8>, epochs::PartitionDelta>> {
+    let mut places = BTreeMap::<Vec<u8>, epochs::PartitionDelta>::new();
+    for entry in entries {
+        if entry.at != at || entry.summary.rows != 1 || entry.summary.length < 0 || !entry.summary.sums.is_empty() {
+            return Err(corrupt_document());
+        }
+        let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_document)?;
+        if time < slice.from || time >= slice.to { continue; }
+        let key = sliced_entry_key(&entry.key).ok_or_else(corrupt_document)?;
+        let (place, rest) = split_ordered_place(key).ok_or_else(corrupt_document)?;
+        let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
+        let delta = places.entry(place).or_default();
+        match rest.split_first() {
+            Some((&TEXT_DOCUMENT, id)) => {
+                let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_document)?;
+                if !tail.is_empty() { return Err(corrupt_document()); }
+                let expiry = i64::from_be_bytes(*entry.payload.last_chunk::<8>().ok_or_else(corrupt_document)?);
+                if expiry != i64::MAX { *delta.expiries.entry(expiry).or_default() += sign; }
+                delta.corpus.documents += sign;
+                delta.corpus.length += sign * i128::from(entry.summary.length);
+            }
+            Some((&TEXT_TERM, term_and_id)) => {
+                let (term, id) = split_ordered_place(term_and_id).ok_or_else(corrupt_posting)?;
+                let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_posting)?;
+                if term.is_empty() || !tail.is_empty() { return Err(corrupt_posting()); }
+                *delta.corpus.frequencies.entry(term).or_default() += sign;
+            }
+            _ => return Err(corrupt_document()),
+        }
+    }
+    places.retain(|_, delta| {
+        delta.corpus.frequencies.retain(|_, change| *change != 0);
+        delta.expiries.retain(|_, change| *change != 0);
+        delta.corpus != CorpusDelta::default() || !delta.expiries.is_empty()
+    });
+    Ok(places)
+}
+
+pub fn corrupt_document() -> Anomaly {
+    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A text section has an invalid document entry")
+}
+
+pub fn corrupt_posting() -> Anomaly {
+    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A text section has an invalid posting")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn corpus_entry(place: &[u8], term: Option<&[u8]>, sign: Sign, length: i64) -> SignedEntry {
+        let version = VersionId { iid: [1; 16], system_from: 7, ordinal: 1 };
+        let mut key = ordered_place(place);
+        key.push(if term.is_some() { TEXT_TERM } else { TEXT_DOCUMENT });
+        if let Some(term) = term { ordered_bytes(term, &mut key); }
+        ordered_bytes(b"row", &mut key);
+        version.encode(&mut key);
+        ValidSlice { from: 0, to: i64::MAX }.append(&mut key);
+        SignedEntry {
+            key, version, at: 7, time: 7, sign, payload: i64::MAX.to_be_bytes().to_vec(),
+            summary: crate::section::Summary { rows: 1, length, sums: Vec::new() },
+        }
+    }
+
+    #[test]
+    fn corpus_delta_nets_both_signs_by_place_and_counts_documents_per_term() {
+        let writes = [
+            corpus_entry(b"home", None, Sign::Minus, 8),
+            corpus_entry(b"home", Some(b"fox"), Sign::Minus, 5),
+            corpus_entry(b"home", None, Sign::Plus, 10),
+            corpus_entry(b"home", Some(b"fox"), Sign::Plus, 7),
+            corpus_entry(b"home", Some(b"apple"), Sign::Plus, 2),
+            corpus_entry(b"away", None, Sign::Plus, 7),
+            corpus_entry(b"away", Some(b"fox"), Sign::Plus, 3),
+        ];
+        let places = signed_corpus_delta(7, 7, &writes).unwrap();
+        assert_eq!(places[b"home".as_slice()].corpus, CorpusDelta {
+            documents: 0, length: 2, frequencies: BTreeMap::from([(b"apple".to_vec(), 1)]),
+        });
+        assert_eq!(places[b"away".as_slice()].corpus, CorpusDelta {
+            documents: 1, length: 7, frequencies: BTreeMap::from([(b"fox".to_vec(), 1)]),
+        });
+        assert!(signed_corpus_delta(6, 7, &writes).is_err());
+    }
+}

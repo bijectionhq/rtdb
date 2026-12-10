@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/witness/answer.rs"],
+      "paths": ["rust/crates/typed/src/recorded_answer.rs"],
       "require": {
         "answer guards seal and open only replayable selections": "(?s)pub fn can_record.*?&& query\\.predicate\\.membership\\(\\)\\.is_none\\(\\).*?pub fn decode.*?if !Self::can_record\\(&answer\\.query\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}"
       }
@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/tx/src/transact.rs"],
       "require": {
-        "the recorder authenticates the answer-purpose seal before decoding evidence": "tokens::open_read_token::<rtdb_value::read_token::AnswerReadToken>\\(database, keys, sealed\\)\\.await\\s*\\.and_then\\(\\|evidence\\| rtdb_typed::witness::RecordedAnswer::decode\\(&evidence\\)\\)"
+        "the recorder authenticates the answer-purpose seal before decoding evidence": "tokens::open_read_token::<rtdb_value::read_token::AnswerReadToken>\\(database, keys, sealed\\)\\.await\\s*\\.and_then\\(\\|evidence\\| rtdb_typed::recorded_answer::RecordedAnswer::decode\\(&evidence\\)\\)"
       }
     },
     {
@@ -22,7 +22,7 @@
       }
     },
     {
-      "paths": ["rust/crates/typed/src/witness/answer.rs"],
+      "paths": ["rust/crates/typed/src/recorded_answer.rs"],
       "require": {
         "the recorded answer applies the same staged overlay at ordering": "(?s)let additions = admitted_staged_rows\\(&self\\.query, time, access, visibility\\);\\s*let answer = row_answer_with_staged\\(&self\\.query, def, rows\\.map\\(\\|row\\| \\(row, &\\(\\)\\)\\), additions, &\\(\\)\\);",
         "only staged additions observed at the cut can expire out of the answer": "(?s)admitted_staged_rows\\(&self\\.query, self\\.witness\\.cut\\(\\)\\.system_time, access, visibility\\)\\s*\\.any\\(\\|row\\| self\\.query\\.predicate\\.matches\\(row\\) && !row\\.live_at\\(time\\.0\\)\\)"

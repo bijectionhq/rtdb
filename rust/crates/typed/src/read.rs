@@ -34,19 +34,9 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use crate::{
-    derive::{ordered_keys, ordered_slices, section_key},
-    filter::{IndexedMembership, Keyset, ValidSelect},
-    index::{projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}},
-    model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue},
-    query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint,
-        SectionCursor, SectionPosition, Shape, SpatialProbe, TotalFrame, VectorCandidate, VectorCandidates, VectorRanking,
-        VectorStatistics, effective_limit},
-    ranked_sections::RankedSectionsAtPlace,
-    seek::{self as index, Index, ReadSeek},
-    text::{Document, Hit, TextRead, epochs::{self, PartitionLimit, PublishedStatistics}},
-    witness::{CoveredInputs, DerivedFootprint, GroupInputs, MembershipRange, SummaryWitness, TotalTime},
-};
+use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace, text::epochs::{self, PartitionLimit, PublishedStatistics}, witness::{DerivedFootprint, MembershipRange, TotalTime}};
+use crate::summary_witness::{CoveredInputs, GroupInputs, SummaryWitness};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{IndexedMembership, Keyset, ValidSelect}, model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
 
 mod work;
 
@@ -130,10 +120,10 @@ pub trait SectionSource: OwnerSectionSource {
 
     /// The same private label identity used by the captured published axes.
     fn text_statistics_label(&self, _label: &[u8]) -> Result<[u8; 32]> {
-        Err(Anomaly::from_code(crate::errors::CORRUPT_SECTION, "The captured corpus has no statistics label identity"))
+        Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "The captured corpus has no statistics label identity"))
     }
 
-    fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<crate::total::KeptTotal>;
+    fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_index::total::KeptTotal>;
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]>;
 
     fn prepare_units(&mut self, tables: &BTreeSet<TableRef>) -> impl Future<Output = Result<()>> + Send;
@@ -208,7 +198,7 @@ async fn index_entries<S: SectionSource>(
         else { ranges.iter().map(|(_, hi)| hi.clone()).max().unwrap_or_default() };
     let sections = source.sections(key, &(lo, hi), &[], budget).await?;
     let read = sections.read();
-    ranges.iter().flat_map(|range| ordered_keys(&read, range, ScanDirection::Forward, temporal))
+    ranges.iter().flat_map(|range| ordered_keys(&read, range, ScanDirection::Forward, temporal.map(|(valid, now)| (valid.section_window(), now))))
         .map(|entry| {
             budget.charge((entry.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
             Ok(entry.to_vec())
@@ -504,7 +494,7 @@ pub async fn answer<S: SectionSource>(
             };
             for entry in entries {
                 let row = match &key {
-                    EntryKey::Ordered { arity, .. } => crate::derive::entry_row(&entry, *arity),
+                    EntryKey::Ordered { arity, .. } => rtdb_index::derive::entry_row(&entry, *arity),
                     // A unit's entries span every place: only the rows at a place some unit query selects are read.
                     EntryKey::Units { .. } => index::unit_row(&entry).filter(|row| split_key(row)
                         .is_some_and(|(place, _)| unit_places.iter().any(|predicate| predicate.admits_place(place)))),
@@ -868,7 +858,7 @@ async fn ordered_answer<S: SectionSource>(
     let read = held.read();
     let direction = if plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
     let temporal = ordered_slices(&defined.def).then_some((query.predicate.valid, cut.system_time.0));
-    let mut runs: Vec<_> = bounds.iter().map(|bound| ordered_keys(&read, &bound.range, direction, temporal)).collect();
+    let mut runs: Vec<_> = bounds.iter().map(|bound| ordered_keys(&read, &bound.range, direction, temporal.map(|(valid, now)| (valid.section_window(), now)))).collect();
     let mut heap = BinaryHeap::new();
     for (range, run) in runs.iter_mut().enumerate() {
         if let Some(next) = run.next() { heap.push(OrderedEntry::new(next, range, &bounds[range], plan.reverse)); }
@@ -907,7 +897,7 @@ async fn ordered_answer<S: SectionSource>(
         }
         let wanted = (limit + 1 - rows.len()).min(32).min(SECTION_PAGE_WORK - examined);
         let batch = candidates.by_ref().take(wanted).map(|(entry, keys)| {
-            let key = crate::derive::entry_row(entry.key, plan.arity())
+            let key = rtdb_index::derive::entry_row(entry.key, plan.arity())
                 .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
             Ok((entry, key, keys))
         }).collect::<Result<Vec<_>>>()?;
@@ -952,7 +942,7 @@ async fn vector_answer<S: SectionSource>(
     let previous_entries = work.as_ref().map(|work| work.index_entries);
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No vector projection"))?;
-    let mut ranges: Vec<_> = places.iter().map(|place| VectorCandidates::flat_range(place)).collect();
+    let mut ranges: Vec<_> = places.iter().map(|place| rtdb_index::projection::vector_flat_range(place)).collect();
     ranges.sort_unstable();
     if access == RowAccess::All && !places.is_empty() && !matches!(near, Some(Nearness::Exact)) {
         let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
@@ -1056,7 +1046,7 @@ async fn vector_ann_answer<S: SectionSource>(
     let mut awaiting_activation_calibration = false;
     for (place, router) in routers.iter().enumerate() {
         let id = router.generation.id();
-        let range = VectorCandidates::generation_range(&id.scope.place, id.staged_at.0);
+        let range = rtdb_index::projection::vector_generation_range(&id.scope.place, id.staged_at.0);
         let places = BTreeSet::from([id.scope.place.clone()]);
         let sections = captured.ranked_sections(&router.key, &range, &places, &routers, budget).await?;
         let calibrated = match &router.calibration {
@@ -1079,7 +1069,7 @@ async fn vector_ann_answer<S: SectionSource>(
     cells.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)).then(left.2.cmp(&right.2)));
     let mut inspected = VectorStatistics::default();
     for place in flat {
-        let range = VectorCandidates::flat_range(place);
+        let range = rtdb_index::projection::vector_flat_range(place);
         let places = BTreeSet::from([place.to_vec()]);
         let sections = captured.ranked_sections(key, &range, &places, &[], budget).await?;
         for source in sections.sources(&places) {
@@ -1102,7 +1092,7 @@ async fn vector_ann_answer<S: SectionSource>(
         }
     }
     if awaiting_activation_calibration && ranking.passed_small_population_bound() {
-        return Err(Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "The router's activation cut is awaiting its first calibration"));
+        return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_UNCALIBRATED, "The router's activation cut is awaiting its first calibration"));
     }
     let answer = ranking.finish_calibrated(omitted_bound)?;
     if let Some((work, previous_entries)) = work.zip(previous_entries) {
@@ -1223,7 +1213,7 @@ async fn text_answer<S: SectionSource>(
                 let mut labels = BTreeMap::new();
                 if !keys.is_empty() {
                     let column = captured.visibility_column(&table).ok_or_else(|| {
-                        Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A mixed text corpus has no visibility declaration")
+                        Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A mixed text corpus has no visibility declaration")
                     })?;
                     let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), None, budget).await?;
                     for (version, row) in found.into_iter().flatten() {
@@ -1357,7 +1347,7 @@ async fn total_answer<S: SectionSource>(
     let window = predicate.valid.section_window();
     let mut kept = 0u64;
     let mut recheck_at = None;
-    let admits_carry = |place: &[u8]| crate::total::admits_carry(access, label_column, place);
+    let admits_carry = |place: &[u8]| rtdb_index::total::admits_carry(access, label_column == Some(crate::model::PLACE), place);
     let folds_expiry = *on_expire == crate::model::OnExpire::Fold;
     if *keeps_erased || folds_expiry {
         for place in captured.kept_erased_places(&key).filter(|place| predicate.admits_place(place) && admits_carry(place)) {
@@ -1369,9 +1359,9 @@ async fn total_answer<S: SectionSource>(
         }
         for place in places.iter().filter(|place| admits_carry(place)) {
             let carry = captured.kept_erased_total(&key, place, Timestamp(window.to))?;
-            kept = crate::total::add_kept(kept, carry.count)?;
+            kept = rtdb_index::total::add_kept(kept, carry.count)?;
             if frame.moving_valid_time && let Some(next) = carry.next_admission {
-                let boundary = index::section::clock_at_valid_boundary(frame.live_at.0, window.from, next.0).map(Timestamp);
+                let boundary = rtdb_index::section::clock_at_valid_boundary(frame.live_at.0, window.from, next.0).map(Timestamp);
                 recheck_at = recheck_at.into_iter().chain(boundary).min();
             }
         }
@@ -1390,7 +1380,7 @@ async fn total_answer<S: SectionSource>(
         ..predicate.into()
     };
     let Some((first, last)) = ranges.first().zip(ranges.last()) else {
-        let total = crate::index::section::WideSummary::zero(sums.len());
+        let total = rtdb_index::section::WideSummary::zero(sums.len());
         let summary = SummaryWitness::total(&total, *overflow);
         return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, footprint(key, ranges, None, summary)));
     };
@@ -1400,7 +1390,7 @@ async fn total_answer<S: SectionSource>(
         let mut rows = BTreeSet::new();
         for read in &reads {
             let valid = if frame.moving_valid_time { ValidSelect::All } else { predicate.valid };
-            rows.extend(crate::total::group_rows(read, &ranges, valid, frame.live_at.0, group.len())?);
+            rows.extend(rtdb_index::total::group_rows(read, &ranges, valid.section_window(), frame.live_at.0, group.len())?);
         }
         Some(admitted_versions(captured, defined, rows, Some(frame.live_at), budget).await?)
     } else {
@@ -1412,17 +1402,16 @@ async fn total_answer<S: SectionSource>(
         let next = ranges.iter().filter_map(|range| read.total_boundary(range, window, frame.live_at.0, frame.moving_valid_time))
             .min().map(Timestamp);
         recheck_at = recheck_at.into_iter().chain(next).min();
-        let partial = crate::total::partial(&read, &ranges, predicate.valid, frame.live_at.0, sums.len());
+        let partial = rtdb_index::total::partial(&read, &ranges, window, frame.live_at.0, sums.len());
         if let Some(work) = &mut work { work.section(partial.rows > 0); }
         partial
     }).collect();
-    let total = crate::total::combine(&partials, sums.len());
+    let total = rtdb_index::total::combine(&partials, sums.len());
     let summary = SummaryWitness::total(&total, *overflow);
-    let mut answer = crate::total::finish(total, *overflow)?;
-    let Answer::Total { count, .. } = &mut answer else { unreachable!("the signed total answers a total") };
-    if let Some(work) = work { work.examined(*count, true); }
-    *count = crate::total::add_kept(*count, kept)?;
-    Ok((answer, footprint(key, ranges, recheck_at, summary)))
+    let summed = rtdb_index::total::finish(total, *overflow)?;
+    if let Some(work) = work { work.examined(summed.count, true); }
+    let count = rtdb_index::total::add_kept(summed.count, kept)?;
+    Ok((Answer::Total { count, sums: summed.sums }, footprint(key, ranges, recheck_at, summary)))
 }
 
 /// Resolves only the rows named by the selected index ranges, using the same visibility as a typed row read.

@@ -6,7 +6,7 @@ use std::{
 };
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_typed::index::{generation::{Coverage, RouterGenerationState, RouterScope}, projection::VersionId};
+use rtdb_index::{generation::{Coverage, RouterGenerationState, RouterScope}, projection::VersionId};
 use rtdb_fold_persisted::{
     HeadState,
     catalog::Admission,
@@ -19,13 +19,12 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::{Iid, TableRef}, value::Value as StoredValue};
 use sha2::{Digest, Sha256};
 
-use {
-    super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, router_generations_table, router_models_table}},
-    rtdb_typed::{index::router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::{section_keys, sliced_entry_key}, filter::ValidSelect, model::{Defined, UNITS, Value}, query::VectorCandidates},
-};
+use super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, router_generations_table, router_models_table}};
+use rtdb_index::{router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::sliced_entry_key};
+use rtdb_typed::{index_projection::section_keys, filter::ValidSelect, model::{Defined, UNITS, Value}};
 use {rtdb_value::unit_digest::UnitDigest, crate::transact::db_writer::whole_table};
 
-use rtdb_typed::index::{projection::{Kind, SQL_VECTOR_EXCEPTIONS}, router::FLAT_POPULATION, section::SectionKey};
+use rtdb_index::{projection::{Kind, SQL_VECTOR_EXCEPTIONS}, router::FLAT_POPULATION, section::SectionKey};
 const SAMPLE_LIMIT: usize = 4096;
 
 #[derive(Default)]
@@ -129,12 +128,12 @@ impl CalibrationTarget {
             basis: Cut::new(head.cut().basis.database_id(), active.0),
             system_time: self.router.lifecycle_time,
         };
-        let key = rtdb_typed::index::section::SectionKey {
+        let key = rtdb_index::section::SectionKey {
             table: id.scope.table.clone(), identity: id.scope.projection, generation: id.scope.table_generation,
         };
         let missing = head.unresident([&key.table]);
         let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
-        let range = VectorCandidates::flat_range(&id.scope.place);
+        let range = rtdb_index::projection::vector_flat_range(&id.scope.place);
         let (derivation, image) = self.source.parts();
         let held = repaired_sections_at(
             resident.snapshot(), buffers, &key, &range, active.0, Repair { memory, derivation },
@@ -505,7 +504,7 @@ mod tests {
 
     #[test]
     fn sql_router_training_reads_the_signed_locality_and_skips_non_numeric_rows() {
-        use rtdb_typed::index::{projection::vector_generation_prefix, section::ValidSlice};
+        use rtdb_index::{projection::vector_generation_prefix, section::ValidSlice};
         use rtdb_value::id::EntityId;
 
         let east = EntityId::String("east".into()).handle_bytes();

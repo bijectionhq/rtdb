@@ -6,6 +6,8 @@
 //! (feed holds, erase status) and its erasures.
 
 
+use rtdb_typed::summary_witness::SummaryWitness;
+use rtdb_typed::filter::WitnessSelection;
 use rtdb_adapter_api::typed as typed_wire;
 use futures::StreamExt;
 use std::fmt::Debug;
@@ -33,7 +35,8 @@ use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_database::feeds::AdapterReadDelivery;
 use rtdb_database::serving::{AdapterLifecyclePort, PlacedDatabase, ServingAttachment};
-use {rtdb_tx::transact::LiveWitness, rtdb_typed::witness::WitnessEvidence};
+use rtdb_tx::transact::LiveWitness;
+use rtdb_index::witness::WitnessEvidence;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind};
 use tokio_util::sync::CancellationToken;
@@ -313,7 +316,7 @@ impl ReadCall {
     /// [`ReadCall::checked_read`].
     async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {
         use rtdb_database::feeds::AdapterReadEvidence;
-        use rtdb_typed::{filter::ValidSelect, witness::{RecordedAnswer, WitnessEvidence, WitnessSelection}};
+        use rtdb_typed::{filter::ValidSelect, recorded_answer::RecordedAnswer};
 
         let database = self.database_id();
         let queries = typed_wire::queries(&request.queries)
@@ -679,7 +682,7 @@ impl ChangeFeedPort for FeedPort {
 
     async fn admit_witness(
         &self, authority: &proto::InterestAuthority, sealed: &[u8],
-    ) -> Outcome<(Admission<ReadCall>, WitnessEvidence)> {
+    ) -> Outcome<(Admission<ReadCall>, WitnessEvidence<WitnessSelection, SummaryWitness>)> {
         let admission = self.admit_authority(authority).await?;
         let attachment = self.opened.attachment();
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
@@ -694,7 +697,7 @@ impl ChangeFeedPort for FeedPort {
     }
 
     async fn renew_witness(
-        &self, authority: &proto::InterestAuthority, witness: &WitnessEvidence,
+        &self, authority: &proto::InterestAuthority, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     ) -> Outcome<Admission<ReadCall>> {
         let admission = self.admit_authority(authority).await?;
         let attachment = self.opened.attachment();

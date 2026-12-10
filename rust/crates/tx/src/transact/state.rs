@@ -298,7 +298,7 @@ impl TransactState {
         let snapshot = self.head.snapshot();
         let time = tx.receipt.system_time.0;
         let needs = |table: &TableRef, definition: &BranchTable, place: &[u8]| {
-            crate::typed::derive::sql::needs_epoch_rows(&self.head.meta, definition, table, place, time)
+            crate::index_derive::needs_epoch_rows(&self.head.meta, definition, table, place, time)
         };
         let text = |table: &TableRef| self.index_definition(tx, table).filter(|definition| {
             snapshot.contains_table(table) && definition.maintained_sql_indexes().any(|declaration| declaration.kind == SEARCH_KIND)
@@ -336,7 +336,8 @@ impl TransactState {
 
     fn epoch_bootstrap_reads(&self, tx: &ResolvedTransact, reads: &ReadSet) -> Result<BTreeSet<ReadKey>> {
         use crate::typed::{cells, derive};
-        use rtdb_typed::{derive::index_targets, index::projection::Kind, model::TableName};
+        use rtdb_typed::{index_projection::index_targets, model::TableName};
+        use rtdb_index::projection::Kind;
         use rtdb_value::place::split_key;
 
         let registry = cells::definitions();
@@ -655,7 +656,7 @@ fn taints(
         };
         table.into_iter().zip(counts).flat_map(|(table, counts)| {
             let generation = after.table(table).map_or(0, |definition| definition.generation);
-            counts.iter().map(move |count| rtdb_typed::index::kept_total::KeptTotalIdentity {
+            counts.iter().map(move |count| rtdb_index::kept_total::KeptTotalIdentity {
                 database: after.head().basis.database_id(), table: table.clone(),
                 index: count.index.clone(), generation, projection: count.projection,
             })

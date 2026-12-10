@@ -2,14 +2,21 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::index_key::{FieldValue, ordered_bytes, ordered_field, ordered_place};
+use rtdb_value::index_key::{FieldValue, KeyRange, ordered_bytes, ordered_field, ordered_place, prefix_range};
 use rtdb_text::Analyzer;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest as _, Sha256};
 
 use super::section::{Sign, SignedEntry, Summary};
 use super::spatial::SpatialImage;
-use crate::model::RouterScheme;
+use serde::{Deserialize, Serialize};
+
+/// The vector routing scheme selected by the index definition.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RouterScheme {
+    #[default]
+    LearnedPerPlace,
+}
 
 /// One row version: the entity it belongs to and the event that wrote it, its system time and its ordinal there.
 /// An erase names the versions it erases this way, so every entry and retraction carrying one is hidden by it.
@@ -127,6 +134,14 @@ impl Ordered {
 }
 
 /// The key before a vector cell path, row id, version and valid slice.
+pub fn vector_flat_range(place: &[u8]) -> KeyRange {
+    vector_generation_range(place, FlatRouting.generation())
+}
+
+pub fn vector_generation_range(place: &[u8], generation: u64) -> KeyRange {
+    prefix_range(vector_generation_prefix(place, generation))
+}
+
 pub fn vector_generation_prefix(place: &[u8], generation: u64) -> Vec<u8> {
     let mut prefix = ordered_place(place);
     prefix.extend_from_slice(&generation.to_be_bytes());
@@ -254,7 +269,8 @@ impl Projection {
                 digest.update([4]);
                 text(&mut digest, column);
                 digest.update(dimensions.to_be_bytes());
-                digest.update(match router { RouterScheme::LearnedPerPlace => VECTOR_RECIPE });
+                let RouterScheme::LearnedPerPlace = router;
+                digest.update(VECTOR_RECIPE);
             }
         }
         for fields in [&self.filters, &self.partitions] {
@@ -447,7 +463,7 @@ mod tests {
     use std::borrow::Cow;
 
     use super::*;
-    use crate::index::section::WideSummary;
+    use crate::section::WideSummary;
 
     struct Version {
         place: Vec<u8>,
@@ -530,7 +546,7 @@ mod tests {
         let spatial = projection(Kind::Spatial { column: "at".to_owned() });
         assert_eq!(spatial.derive(&version(1, [("at", Owned::Point(2.35, 48.85))]), &FlatRouting).entries.len(), 1);
         assert!(spatial.derive(&version(1, [("at", Owned::Point(f64::NAN, 0.0))]), &FlatRouting).entries.is_empty());
-        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2, model: None, router: crate::RouterScheme::LearnedPerPlace });
+        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2, model: None, router: crate::projection::RouterScheme::LearnedPerPlace });
         assert_eq!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5, -0.5]))]), &FlatRouting).entries.len(), 1);
         assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5]))]), &FlatRouting).entries.is_empty());
         assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.0, -0.0]))]), &FlatRouting).entries.is_empty());

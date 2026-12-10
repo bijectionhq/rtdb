@@ -80,7 +80,7 @@ pub struct PurgeEvidence {
     /// The digest of the objects the audit read clean.
     pub audit: [u8; 32],
     /// Totals whose owners confirmed a payload-free carry through this erase.
-    pub kept_totals: std::collections::BTreeSet<crate::index::kept_total::KeptTotalIdentity>,
+    pub kept_totals: std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
 }
 
 /// The unsigned typed content of an adapter purge receipt.
@@ -98,7 +98,7 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 
-use crate::index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
+use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
 
 /// Facts of a purge that used a durable log and object store.
 pub struct DurablePurge<'a> {

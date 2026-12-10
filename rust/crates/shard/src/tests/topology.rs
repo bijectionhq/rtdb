@@ -614,7 +614,7 @@ async fn a_receiver_whose_database_holds_no_deadline_store_refuses_the_slots_it_
 // activates one, behind its own epoch and seat, and the generations of a place follow it through a split. Typed places lie
 // at home today, so these tests locate the router place `alpha` at `ONE`.
 
-use rtdb_typed::index::generation::{Coverage, RouterGenerationId, RouterScope};
+use rtdb_index::generation::{Coverage, RouterGenerationId, RouterScope};
 use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterTraining};
 
 fn router_places(_: &HeadState, _: &TableRef, name: &[u8]) -> Place {
@@ -720,7 +720,7 @@ async fn a_generation_follows_its_place_through_a_split_and_only_the_receiver_ma
 // unrun): the model is trained over 512 two-dimensional vectors as the unsharded writer's test does.
 
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterSample};
-use rtdb_typed::index::router::{RouterCalibration, RouterModel};
+use rtdb_index::router::{RouterCalibration, RouterModel};
 
 fn trained_model() -> (RouterTraining, RouterModel, Vec<[f32; 2]>) {
     let vectors: Vec<[f32; 2]> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
@@ -827,13 +827,13 @@ async fn a_shard_reports_retirement_only_of_what_its_stream_ordered_and_a_shard_
 
     // The model's stored row still stands: the shard cannot report a retirement the purge has not made true.
     let refused = one.retire_routers(erased_at, &std::collections::BTreeSet::from([model])).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_typed::errors::STAGED_INDEX_UNCOVERED);
+    assert_eq!(refused.code, rtdb_index::errors::STAGED_INDEX_UNCOVERED);
 
     // A shard that holds no copy reports once it applied the erase, and not before.
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
     let mut two = database.writer(ShardId(2), 1).await;
     let pending = two.retire_routers(erased_at, &std::collections::BTreeSet::from([model])).await.unwrap_err();
-    assert_eq!(pending.code, rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
+    assert_eq!(pending.code, rtdb_index::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
 }
 
 fn two_places(_: &HeadState, _: &TableRef, _: &[u8]) -> Place { Place::At([0x80, 0, 0, 0]) }
@@ -847,13 +847,13 @@ async fn a_shard_reports_its_own_witness_naming_the_database_its_stream_lives_in
     let models = std::collections::BTreeSet::from([model]);
     let erased_at = two.applied_through();
     let pending = two.router_witnesses(stream, erased_at, &models).await.unwrap_err();
-    assert_eq!(pending.code, rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
+    assert_eq!(pending.code, rtdb_index::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
 
     stage_router(&mut two, b"alpha").await.unwrap();
     let applied = two.applied_through();
     let witnesses = two.router_witnesses(stream, erased_at, &models).await.unwrap();
     assert_eq!(witnesses, std::collections::BTreeSet::from([
-        rtdb_typed::index::generation::RouterRetirement { database: *stream.as_bytes(), model, retired_at: applied },
+        rtdb_index::generation::RouterRetirement { database: *stream.as_bytes(), model, retired_at: applied },
     ]), "a shard holding no copy of the model witnesses its own database at the version it applied above the erase");
 }
 
@@ -861,7 +861,7 @@ async fn a_shard_reports_its_own_witness_naming_the_database_its_stream_lives_in
 /// erase, and a shard that has not owes its confirmation retryably. An erase that kept none owes nothing.
 #[tokio::test]
 async fn a_shard_confirms_the_kept_totals_of_an_erase_under_the_database_its_stream_lives_in() {
-    use rtdb_typed::index::kept_total::KeptTotalIdentity;
+    use rtdb_index::kept_total::KeptTotalIdentity;
     let database = Database::new();
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
     let mut two = database.writer(ShardId(2), 1).await.with_typed_places(two_places);
@@ -894,7 +894,7 @@ async fn a_split_carries_the_kept_totals_of_the_moved_places_though_the_givers_l
     let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
     let giver_log = own_log_of(&database, ShardId(1)).await;
     // The erase that counted these lies below the giver's root: no frame of its log holds it, so a replay of the tail finds none.
-    let key = rtdb_typed::index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
+    let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
     let at = |place: &[u8]| (key.clone(), place.to_vec(), Timestamp(100));
     let giver_holds: KeptCarries = KeptCarries::from([(at(b"moved"), 3), (at(b"kept"), 1)]);
     let head = one.head().clone();
@@ -973,7 +973,7 @@ impl crate::ShardDatabases for JournalDatabases<'_> {
 
 /// The carries a giver holds below its root, as its head holds them: the places `moved` and `kept` of `slot_places`.
 fn giver_carries() -> rtdb_fold_persisted::history::KeptCarries {
-    let key = rtdb_typed::index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
+    let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
     rtdb_fold_persisted::history::KeptCarries::from([
         ((key.clone(), b"moved".to_vec(), Timestamp(100)), 3), ((key, b"kept".to_vec(), Timestamp(100)), 1),
     ])
@@ -1042,13 +1042,13 @@ async fn a_merged_giver_is_not_disposed_of_before_home_publishes_the_carries() {
     assert_eq!(home.head().meta.moved_carries(|_, _| true), giver_carries(), "home's carries for the merged places are the giver's");
 }
 
-pub(super) fn epoch_key() -> rtdb_typed::index::section::SectionKey {
-    rtdb_typed::index::section::SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 }
+pub(super) fn epoch_key() -> rtdb_index::section::SectionKey {
+    rtdb_index::section::SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 }
 }
 
 /// One place's epoch set over a corpus of `documents`, opaque to the shard layer.
-fn epoch_set(documents: u32) -> rtdb_typed::text::epochs::PlaceEpochs {
-    use rtdb_typed::text::epochs::{CorpusDelta, PlaceEpochs};
+fn epoch_set(documents: u32) -> rtdb_index::text::epochs::PlaceEpochs {
+    use rtdb_index::text::epochs::{CorpusDelta, PlaceEpochs};
     PlaceEpochs::from_corpus(Version(1), CorpusDelta {
         documents: documents.into(), length: (documents * 10).into(), frequencies: Default::default(),
     }).unwrap()

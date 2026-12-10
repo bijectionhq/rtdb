@@ -4115,6 +4115,7 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-crypto",
  "rtdb-history",
+ "rtdb-index",
  "rtdb-trust",
  "rtdb-typed",
  "rtdb-value",
@@ -4158,6 +4159,7 @@ dependencies = [
  "rtdb-grpc",
  "rtdb-history",
  "rtdb-identity",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",
@@ -4290,6 +4292,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-history",
  "rtdb-identity",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",
@@ -4410,6 +4413,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-history",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-observe",
@@ -4517,6 +4521,7 @@ dependencies = [
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",
@@ -4658,7 +4663,9 @@ dependencies = [
  "rtdb-effects",
  "rtdb-fold-core",
  "rtdb-format",
+ "rtdb-geometry",
  "rtdb-history",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-observe",
@@ -4738,6 +4745,7 @@ dependencies = [
  "libm",
  "num-rational",
  "num-traits",
+ "rtdb-value",
  "serde",
  "serde_json",
  "ts-rs",
@@ -4842,6 +4850,7 @@ dependencies = [
  "rtdb-grpc",
  "rtdb-history",
  "rtdb-identity",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-lang",
  "rtdb-log",
@@ -4969,6 +4978,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-index"
+version = "0.1.0"
+dependencies = [
+ "arrow-buffer",
+ "bincode",
+ "imbl",
+ "rtdb-geometry",
+ "rtdb-text",
+ "rtdb-value",
+ "serde",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "rtdb-keys"
 version = "0.1.0"
 dependencies = [
@@ -5007,7 +5030,6 @@ dependencies = [
  "rtdb-effects",
  "rtdb-geometry",
  "rtdb-sql-syntax",
- "rtdb-typed",
  "rtdb-value",
  "serde",
  "uuid",
@@ -5058,12 +5080,12 @@ dependencies = [
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-read-tiers",
  "rtdb-scratch",
  "rtdb-seal",
  "rtdb-store",
- "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
@@ -5166,9 +5188,9 @@ dependencies = [
  "futures",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-index",
  "rtdb-plan",
  "rtdb-query-scan",
- "rtdb-typed",
  "rtdb-value",
 ]
 
@@ -5314,6 +5336,7 @@ dependencies = [
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-lang",
  "rtdb-observe",
@@ -5325,7 +5348,6 @@ dependencies = [
  "rtdb-seal",
  "rtdb-store",
  "rtdb-text",
- "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
@@ -5536,11 +5558,11 @@ dependencies = [
  "rtdb-budget",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-index",
  "rtdb-lang",
  "rtdb-plan",
  "rtdb-query-scan",
  "rtdb-text",
- "rtdb-typed",
  "rtdb-value",
  "sha2 0.10.9",
  "tokio",
@@ -5612,6 +5634,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-history",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",
@@ -5772,10 +5795,10 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-geometry",
+ "rtdb-index",
  "rtdb-lang",
  "rtdb-plan",
  "rtdb-query-scan",
- "rtdb-typed",
  "rtdb-value",
 ]
 
@@ -5912,6 +5935,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-history",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-source-state",
@@ -5930,13 +5954,12 @@ dependencies = [
 name = "rtdb-typed"
 version = "0.1.0"
 dependencies = [
- "arrow-buffer",
  "bincode",
  "bytes",
- "imbl",
  "rtdb-budget",
  "rtdb-geometry",
  "rtdb-history",
+ "rtdb-index",
  "rtdb-text",
  "rtdb-value",
  "serde",
@@ -6017,10 +6040,10 @@ dependencies = [
  "futures",
  "rtdb-fold-persisted",
  "rtdb-format",
+ "rtdb-index",
  "rtdb-lang",
  "rtdb-plan",
  "rtdb-query-scan",
- "rtdb-typed",
  "rtdb-value",
 ]
 
@@ -6059,6 +6082,7 @@ dependencies = [
  "rtdb-fold-persisted",
  "rtdb-format",
  "rtdb-history",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",

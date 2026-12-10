@@ -8,14 +8,8 @@ use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, mode
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::hash::Digest;
-use rtdb_typed::{
-    model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, held_table, hold_unit},
-    submit::{
-        BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key,
-        Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress,
-        RowDeadlineEdit, Submit, Term, Write, SWEEP_PRINCIPAL,
-    },
-};
+use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, held_table, hold_unit}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, Write, SWEEP_PRINCIPAL}};
+use rtdb_index::total::Overflow;
 use rtdb_value::{coord::Version, labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
 use super::SubmitFrame;
 
@@ -677,7 +671,7 @@ fn staged_owner(columns: &[&str]) -> StagedIndex {
 }
 
 fn identity(index: &rtdb_typed::model::IndexDef) -> [u8; 32] {
-    rtdb_typed::derive::projection(&def(), index, &[]).unwrap().identity()
+    rtdb_typed::index_projection::projection(&def(), index, &[]).unwrap().identity()
 }
 
 #[test]
@@ -772,7 +766,7 @@ fn a_staged_index_is_maintained_beside_the_declared_ones_once_per_projection() {
     let mut indexed = def();
     indexed.indexes = vec![by_owner(&["owner"])];
     let defined = Defined { def: indexed, added: BTreeMap::new(), staged: vec![staged_owner(&["owner"]), staged_owner(&["owner", "balance"])] };
-    let maintained: Vec<[u8; 32]> = rtdb_typed::derive::maintained_keys(&defined, 3).map(|(.., key)| key.identity).collect();
+    let maintained: Vec<[u8; 32]> = rtdb_typed::index_projection::maintained_keys(&defined, 3).map(|(.., key)| key.identity).collect();
     assert_eq!(maintained, vec![identity(&by_owner(&["owner"])), identity(&by_owner(&["owner", "balance"]))]);
 }
 

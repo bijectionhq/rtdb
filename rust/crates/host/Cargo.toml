@@ -19,6 +19,7 @@ cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["source-kafka", "source-postgres", "cloudwatch"]
 
 [dependencies]
+rtdb-index.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }
 rtdb-database.workspace = true

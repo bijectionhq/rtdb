@@ -84,7 +84,7 @@ pub struct KeptTotalIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::projection::VersionId;
+    use crate::projection::VersionId;
     use rtdb_value::index_key::FieldValue;
 
     struct Row;

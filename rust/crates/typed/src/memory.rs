@@ -1,5 +1,6 @@
 //! An in-memory log and section source for the typed data plane.
 
+use crate::summary_witness::SummaryWitness;
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU64,
@@ -22,10 +23,9 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{
     changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, ReceiptedChange, RowChange, feed_window, group_limit, prior_images},
-    derive::{Asserted, Image, derive_event, index_targets, maintained_keys},
+    index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
-    filter::Predicate,
-    index::{kept_total::KeptTotalIdentity, projection::VersionId, section::{IndexDelta, Section, SectionKey}, witness::{Effect, Use}},
+    filter::{Predicate, WitnessSelection},
     interest::Selection,
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, TableName, ValidTime, Value, held_table},
@@ -36,7 +36,16 @@ use crate::{
         ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
     },
-    witness::{RecordedAnswer, SummaryClock, WitnessEvidence, WitnessSelection},
+    recorded_answer::RecordedAnswer,
+};
+
+use rtdb_index::{
+    derive::{Asserted, derive_event},
+    footprint::{Effect, Use},
+    kept_total::KeptTotalIdentity,
+    projection::VersionId,
+    section::{IndexDelta, Section, SectionKey},
+    witness::{SummaryClock, WitnessEvidence},
 };
 
 mod deadlines;
@@ -58,7 +67,7 @@ pub struct MemoryRead {
     pub recorded_answers: Vec<Option<Vec<u8>>>,
 }
 
-pub struct RegisteredWitness(WitnessEvidence);
+pub struct RegisteredWitness(WitnessEvidence<WitnessSelection, SummaryWitness>);
 
 /// One attempt seen by the embedded ordering port.
 #[derive(Debug)]
@@ -100,10 +109,10 @@ struct State {
     time: Option<Timestamp>,
     incarnation: u64,
     tables: BTreeMap<TableName, Table>,
-    sections: BTreeMap<crate::index::section::SectionKey, Section>,
+    sections: BTreeMap<rtdb_index::section::SectionKey, Section>,
     deadlines: BTreeMap<RowAddress, Slots>,
     expiries: BTreeSet<(i64, TableName, Vec<u8>)>,
-    kept_counts: BTreeMap<(crate::index::section::SectionKey, Vec<u8>, Timestamp), u64>,
+    kept_counts: BTreeMap<(rtdb_index::section::SectionKey, Vec<u8>, Timestamp), u64>,
 }
 
 #[derive(Clone)]
@@ -532,12 +541,12 @@ impl MemoryDatabase {
         self.match_witness(&registration.0, Use::Live, scope, now)
     }
 
-    fn open_witness(&self, sealed: &[u8]) -> Result<WitnessEvidence> {
+    fn open_witness(&self, sealed: &[u8]) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
         let payload = TokenSealer::new(self.id).open::<DerivedReadToken>(0, &self.key, sealed)?;
         WitnessEvidence::decode(&payload)
     }
 
-    fn match_witness(&self, witness: &WitnessEvidence, use_as: Use, scope: &ReaderScope, now: Timestamp) -> Result<Option<Version>> {
+    fn match_witness(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, use_as: Use, scope: &ReaderScope, now: Timestamp) -> Result<Option<Version>> {
         let since = witness.cut().basis.position();
         let basis = self.retained(since).map_err(|_| DerivedReadToken::invalid())?;
         let mut matcher = witness.footprint().matcher(use_as);
@@ -563,7 +572,7 @@ impl MemoryDatabase {
             let membership_replaced = membership_table.as_ref().and_then(|table| entry.changes.get(table))
                 .is_some_and(|change| change.wholesale.is_some());
             let invalidated = place_changed || new_place || membership_replaced || changed.is_some_and(|change| change.wholesale.is_some());
-            let admitted = |section: &SectionKey, signed: &crate::index::section::SignedEntry| {
+            let admitted = |section: &SectionKey, signed: &rtdb_index::section::SignedEntry| {
                 let (table, valid, live_at) = if membership.is_some_and(|membership| &membership.section == section) {
                     (membership_table.as_ref().and_then(|table| entry.state.tables.get(table)), ValidSelect::All, None)
                 } else {
@@ -578,8 +587,8 @@ impl MemoryDatabase {
                         && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
             };
             let writes = if use_as == Use::Live {
-                witness.footprint().with_kept_counts(&entry.delta, selection.valid, |section, place, time| {
-                    if !crate::total::admits_carry(access, label.map(|label| label.column.as_str()), place) { return None; }
+                witness.footprint().with_kept_counts(&entry.delta, selection.valid.section_window(), |section, place, time| {
+                    if !rtdb_index::total::admits_carry(access, label.is_some_and(|label| label.column == crate::model::PLACE), place) { return None; }
                     entry.state.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
                 })?
             } else {
@@ -602,7 +611,7 @@ impl MemoryDatabase {
         Ok(time.and_then(|time| time.recheck_at).filter(|&boundary| boundary <= now).map(|_| Version(self.head)))
     }
 
-    fn summary_clock(&self, witness: &WitnessEvidence, basis: &State, scope: &ReaderScope) -> Option<SummaryClock> {
+    fn summary_clock(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, scope: &ReaderScope) -> Option<SummaryClock> {
         let section = witness.footprint().fixed_summary_section()?;
         let selection = witness.selection();
         let table = basis.tables.get(&selection.table)?;
@@ -623,11 +632,11 @@ impl MemoryDatabase {
                 if predicate.admits_place(&row.place) && row.live_at(start.0)
                     && access.admits(table.visibility.as_ref().and_then(|label| row.visibility_label(&label.column)))
                 {
-                    crate::derive::summary_expiry(&target, row, cut.basis.position(), &mut expirations);
+                    crate::index_projection::summary_expiry(&target, row, cut.basis.position(), &mut expirations);
                 }
             }
         }
-        witness.footprint().summary_clock(start, selection.valid, expirations)
+        witness.footprint().summary_clock(start, selection.valid.section_window(), expirations)
     }
 }
 
@@ -837,8 +846,8 @@ impl State {
                         let before_live = table_state.visible(events, |event| event.erased(erased)).into_iter()
                             .any(|(row, _)| row.valid.contains(time) && row.live_at(time));
                         if *ends_visible && before_live && let Some((place, _)) = rtdb_value::place::split_key(key) {
-                            for (index, projection, section) in crate::derive::section_keys(&table_state.def.def, table_state.generation) {
-                                use crate::index::projection::{Kind, Ordered};
+                            for (index, projection, section) in crate::index_projection::section_keys(&table_state.def.def, table_state.generation) {
+                                use rtdb_index::projection::{Kind, Ordered};
                                 if matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. }
                                     | Ordered::ExpiryFoldedTotal { keeps_erased: true, .. })) {
                                     kept_totals.insert(KeptTotalIdentity {
@@ -858,7 +867,7 @@ impl State {
                     }
                 }
                 Write::FoldExpired { table, place, projection, count } => {
-                    use crate::index::section::SectionKey;
+                    use rtdb_index::section::SectionKey;
                     let generation = self.tables.get(table).ok_or(Refusal::UnknownTable)?.generation;
                     let key = SectionKey { table: table.table_ref(), identity: *projection, generation };
                     let held = self.kept_counts.entry((key, place.clone(), Timestamp(time))).or_default();
@@ -1891,7 +1900,7 @@ mod tests {
 
     #[test]
     fn total_witness_rechecks_when_only_frame_time_changes() {
-        use crate::query::TotalFrame;
+        use rtdb_index::total::TotalFrame;
 
         let scope = ReaderScope::Unrestricted;
         for moving in [false, true] {

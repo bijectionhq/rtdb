@@ -459,7 +459,7 @@ pub async fn report_owed_shard_routers(
 /// recording the same confirmations again writes the same records.
 pub async fn report_shard_kept_totals(
     opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_shard::ShardWriter, database: Uuid, issuer: Db, position: u64,
-    carried: &std::collections::BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
+    carried: &std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
 ) -> Result<()> {
     use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
     use rtdb_unit_store::{crypt::lineage_secrets, keyrings::PublicationKeys, publication::UploadTag};
@@ -513,7 +513,7 @@ fn family_resolution_pending() -> Anomaly {
 }
 
 fn router_retirement_pending() -> Anomaly {
-    Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its router retirements committed")
+    Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its router retirements committed")
 }
 
 #[async_trait]

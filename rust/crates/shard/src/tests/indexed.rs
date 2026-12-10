@@ -7,7 +7,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::CopyKind;
-use rtdb_typed::{submit as adapter, derive::{entry_row, section_key}, seek::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
+use rtdb_index::derive::entry_row;
+use rtdb_typed::{submit as adapter, index_projection::section_key, seek::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
 
 use super::*;
 use crate::{SectionSource, fold_exact, port::CommittedFrame};
@@ -206,7 +207,7 @@ async fn a_pinned_shard_derives_a_section_again_through_the_head_s_definitions_a
 
     let unknown = section_key(&parts_definition(), "by_part", generation_of(head) + 7).unwrap();
     let refused = maintained.derivation.derive(&unknown, &[], &Default::default()).unwrap_err();
-    assert_eq!(refused.code.name, rtdb_typed::errors::SECTION_MISSING.name, "an index no definition maintains is not repaired as empty");
+    assert_eq!(refused.code.name, rtdb_index::errors::SECTION_MISSING.name, "an index no definition maintains is not repaired as empty");
 }
 
 fn ranked_places(_: &TableRef, name: &[u8]) -> Place {
@@ -280,7 +281,7 @@ async fn a_definition_changed_after_the_cut_does_not_reach_section_repair_at_the
     let at_cut = source.maintained_at(home.head(), before).await.unwrap();
     assert!(!at_cut.keys.contains(&key), "the head's definition does not leak into the cut before it");
     let refused = at_cut.derivation.derive(&key, &[], &Default::default()).unwrap_err();
-    assert_eq!(refused.code.name, rtdb_typed::errors::SECTION_MISSING.name, "repair at the cut has no definition to derive from");
+    assert_eq!(refused.code.name, rtdb_index::errors::SECTION_MISSING.name, "repair at the cut has no definition to derive from");
 }
 
 /// At N = 1 the same handle is a single-database cut: one part, home's, whose index reads through the same source.
@@ -315,7 +316,8 @@ fn all_on_one(_: &TableRef, _: &[u8]) -> Place { ONE }
 #[tokio::test]
 async fn a_witness_over_places_on_two_shards_is_judged_under_one_cut_and_each_owner_reports_its_own_places() {
     use rtdb_tx::transact::LiveWitness;
-    use rtdb_typed::{filter::ValidSelect, index::witness::Footprint, witness::{DerivedFootprint, WitnessEvidence, WitnessSelection}};
+    use rtdb_index::{footprint::Footprint, witness::{DerivedFootprint, WitnessEvidence}};
+    use rtdb_typed::filter::{ValidSelect, WitnessSelection};
     use rtdb_value::{index_key::{ordered_place, prefix_range}, labels::ReaderScope};
 
     let database = Database::new();
@@ -439,15 +441,15 @@ struct Owners {
     home: ShardWriter,
     one: ShardWriter,
     at: Version,
-    key: rtdb_typed::index::section::SectionKey,
+    key: rtdb_index::section::SectionKey,
 }
 
 fn label_of(head: &HeadState, label: u8) -> [u8; 32] { head.snapshot().lineage_keys().text_statistics_label(&[label]) }
 
 /// A place's epoch set at version 1 holding `held` (label, documents), then, where `changed` names a version and a label, the
 /// next epoch that label publishes at that version, outside its drift box.
-fn epochs_of(head: &HeadState, held: &[(u8, i128)], changed: Option<(Version, u8)>) -> rtdb_typed::text::epochs::PlaceEpochs {
-    use rtdb_typed::text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs};
+fn epochs_of(head: &HeadState, held: &[(u8, i128)], changed: Option<(Version, u8)>) -> rtdb_index::text::epochs::PlaceEpochs {
+    use rtdb_index::text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs};
 
     let corpora = held.iter().map(|(label, documents)| (
         Some(label_of(head, *label)), CorpusDelta { documents: *documents, length: documents * 10, frequencies: Default::default() },
@@ -460,7 +462,7 @@ fn epochs_of(head: &HeadState, held: &[(u8, i128)], changed: Option<(Version, u8
     epochs.apply(at, 0, std::collections::BTreeMap::from([(Some(label_of(head, label)), delta)]), Version(0)).unwrap()
 }
 
-fn install(writer: &mut ShardWriter, key: &rtdb_typed::index::section::SectionKey, place: &[u8], epochs: rtdb_typed::text::epochs::PlaceEpochs) {
+fn install(writer: &mut ShardWriter, key: &rtdb_index::section::SectionKey, place: &[u8], epochs: rtdb_index::text::epochs::PlaceEpochs) {
     let head = writer.head().clone();
     let mut meta = head.meta.as_ref().clone();
     meta.install_text_epochs(key.clone(), place.to_vec(), epochs);
@@ -535,7 +537,8 @@ async fn a_read_across_two_owners_sums_the_admitted_label_epochs_under_one_cut_a
 #[tokio::test]
 async fn a_witness_is_invalidated_by_an_admitted_label_epoch_change_on_either_owner() {
     use rtdb_tx::transact::LiveWitness;
-    use rtdb_typed::{filter::ValidSelect, index::witness::Footprint, witness::{DerivedFootprint, WitnessEvidence, WitnessSelection}};
+    use rtdb_index::{footprint::Footprint, witness::{DerivedFootprint, WitnessEvidence}};
+    use rtdb_typed::filter::{ValidSelect, WitnessSelection};
     use rtdb_value::labels::{ReaderScope, RowAccess};
 
     async fn judged(changes: &[(&str, u8)]) -> LiveWitness {
@@ -592,7 +595,7 @@ async fn a_witness_is_invalidated_by_an_admitted_label_epoch_change_on_either_ow
 /// and every owner answers the same whichever is read first.
 #[tokio::test]
 async fn a_pinned_read_judges_expiry_at_the_cut_whatever_time_an_owner_head_has_reached() {
-    use rtdb_typed::text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs};
+    use rtdb_index::text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs};
     use rtdb_value::labels::RowAccess;
 
     let mut owners = Owners::open().await;

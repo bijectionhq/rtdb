@@ -670,7 +670,7 @@ impl<'a> IndexRead<'a> {
 fn valid_key(key: &[u8]) -> &[u8] { ValidSlice::split(key).map_or(key, |(key, _)| key) }
 
 /// Project a future valid instant into the evaluation clock, retaining the current offset.
-pub(crate) fn clock_at_valid_boundary(live_at: i64, valid_at: i64, boundary: i64) -> Option<i64> {
+pub fn clock_at_valid_boundary(live_at: i64, valid_at: i64, boundary: i64) -> Option<i64> {
     (boundary > valid_at && boundary < i64::MAX).then(|| {
         i64::try_from(i128::from(live_at) + i128::from(boundary) - i128::from(valid_at)).ok()
     }).flatten()

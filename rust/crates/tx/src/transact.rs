@@ -1,3 +1,5 @@
+use rtdb_typed::summary_witness::SummaryWitness;
+use rtdb_typed::filter::WitnessSelection;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
@@ -69,8 +71,8 @@ pub struct AdapterSubmission {
     pub(crate) visibility: rtdb_value::labels::DecisionVisibility,
     /// Opened by the writer's token key port. Canonical request bytes contain
     /// the received seals and exclude this request-local evidence.
-    pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<rtdb_typed::witness::WitnessEvidence>>,
-    pub(crate) answers: std::collections::BTreeMap<Vec<u8>, Result<rtdb_typed::witness::RecordedAnswer>>,
+    pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>>>,
+    pub(crate) answers: std::collections::BTreeMap<Vec<u8>, Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
     pub(crate) closed_ancestors: bool,
 }
@@ -155,12 +157,12 @@ impl GuardedWrite {
                 match guard {
                     Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
                         let opened = tokens::open_derived_read(database, keys, sealed).await
-                            .and_then(|evidence| rtdb_typed::witness::WitnessEvidence::decode(&evidence));
+                            .and_then(|evidence| rtdb_index::witness::WitnessEvidence::decode(&evidence));
                         adapter.witnesses.insert(sealed.clone(), opened);
                     }
                     Guard::Answer { sealed } if !adapter.answers.contains_key(sealed) => {
                         let opened = tokens::open_read_token::<rtdb_value::read_token::AnswerReadToken>(database, keys, sealed).await
-                            .and_then(|evidence| rtdb_typed::witness::RecordedAnswer::decode(&evidence));
+                            .and_then(|evidence| rtdb_typed::recorded_answer::RecordedAnswer::decode(&evidence));
                         adapter.answers.insert(sealed.clone(), opened);
                     }
                     _ => {}

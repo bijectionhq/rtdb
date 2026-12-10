@@ -3,6 +3,10 @@
 //! Text reads score matching postings using the corpus at the selected places, then test the row filter.
 //! Vector and spatial reads use cosine distance and great-circle distance.
 
+use crate::summary_witness::SummaryWitness;
+
+use rtdb_index::total::TotalFrame;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::{coord::TimedCut, timestamp::Timestamp};
@@ -21,7 +25,7 @@ pub use section::{SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FusedHit, TextProbe, VectorProbe};
 pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, SpatialProbe, haversine_m};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
-pub use vector::{FirstPageRecall, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
+pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
 
 use ranked::RankOrder;
 
@@ -58,13 +62,6 @@ pub enum Measure {
     Sum(String),
     Min(String),
     Max(String),
-}
-
-/// A total's evaluation clock. A moving valid instant advances by the same elapsed time as this clock.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TotalFrame {
-    pub live_at: Timestamp,
-    pub moving_valid_time: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,7 +125,7 @@ pub enum AggregateFragment {
 /// One query's answer, parameterised by row, section continuation and derived dependency.
 /// The transport can carry sealed values in the same shapes the engine uses for its open values.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Answer<R, C = SectionCursor, D = crate::witness::DerivedFootprint> {
+pub enum Answer<R, C = SectionCursor, D = rtdb_index::witness::DerivedFootprint<SummaryWitness>> {
     /// `resume` is the last row's position when more rows follow.
     Rows { rows: Vec<R>, resume: Option<Keyset> },
     SectionRows { rows: Vec<R>, resume: C },
@@ -501,7 +498,7 @@ mod tests {
     fn vector_def() -> TableDef {
         let mut def = def();
         def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
-        def.indexes.push(IndexDef { name: "by_v".into(), kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None, router: crate::RouterScheme::LearnedPerPlace } });
+        def.indexes.push(IndexDef { name: "by_v".into(), kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_index::projection::RouterScheme::LearnedPerPlace } });
         def
     }
 
@@ -619,7 +616,7 @@ mod tests {
         assert_eq!(served, VectorServed { mode, exact: true, bound: F64(2.0), examined: 3 });
 
         let large: Vec<_> = (0u16..257).map(|id| vector_row(&id.to_be_bytes(), b"p", [1.0, 0.0])).collect();
-        assert_eq!(vector_page(&read, &large, &[]).unwrap_err().code.name, crate::errors::VECTOR_WORK.name);
+        assert_eq!(vector_page(&read, &large, &[]).unwrap_err().code.name, rtdb_index::errors::VECTOR_WORK.name);
         let mut filtered = read;
         filtered.predicate.filter = Some(Filter::Compare {
             column: Column::Id, op: crate::filter::Compare::Eq, value: Value::Id(vec![0, 0]),

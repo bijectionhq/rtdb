@@ -152,7 +152,7 @@ impl Forks<'_> {
             if let Some(defined) = rtdb_typed::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
                 let generation = head.meta.table(table).map_or(0, |definition| definition.generation);
                 let sections = rtdb_tx::typed::derive::derive_rows(defined, generation, rtdb_tx::typed::derive::live_events(&rows)?)?;
-                let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_typed::index::section::Section::new(entries))).collect::<Vec<_>>();
+                let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_index::section::Section::new(entries))).collect::<Vec<_>>();
                 file.sections = crate::flush_cut::write_sections(sections, &output, &mut names).await?;
             }
             keys.publish().await?;

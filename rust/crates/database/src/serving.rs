@@ -3,6 +3,7 @@
 mod work_gate;
 pub use work_gate::WriterWorkGate;
 
+use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use std::future::Future;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
@@ -617,7 +618,7 @@ impl PlacedDatabase {
     }
 
     pub async fn adapter_live_witness(
-        &self, head: &CapturedHead, witness: &rtdb_typed::witness::WitnessEvidence,
+        &self, head: &CapturedHead, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
     ) -> Result<rtdb_tx::transact::LiveWitness> {
         self.serve(head.live_witness(&self.storage, witness, scope, now)).await

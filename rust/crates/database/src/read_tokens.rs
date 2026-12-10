@@ -1,10 +1,13 @@
+use rtdb_typed::summary_witness::SummaryWitness;
+use rtdb_typed::filter::WitnessSelection;
 use std::sync::Arc;
 
 use {
     rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::TokenKeyRing},
     rtdb_value::read_token::{AnswerReadToken, DerivedReadToken, SectionCursorToken, TokenPayload},
 };
-use rtdb_typed::{query::SectionCursor, witness::{RecordedAnswer, WitnessEvidence}};
+use rtdb_index::witness::WitnessEvidence;
+use rtdb_typed::{query::SectionCursor, recorded_answer::RecordedAnswer};
 use rtdb_unit_store::crypt::tokens::{self, TokenIssuer};
 use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -30,7 +33,7 @@ impl ReadTokens {
     }
 
     /// Seal the finest cover that fits. The entire place scope is the last fallback.
-    pub async fn seal_witness(&self, evidence: &WitnessEvidence) -> Result<Option<Vec<u8>>> {
+    pub async fn seal_witness(&self, evidence: &WitnessEvidence<WitnessSelection, SummaryWitness>) -> Result<Option<Vec<u8>>> {
         if evidence.cut().basis.database_id() != *self.database_id.as_bytes() {
             return Err(DerivedReadToken::invalid());
         }
@@ -43,7 +46,7 @@ impl ReadTokens {
 
     pub async fn open_witness(
         &self, token: &[u8], incarnation: u64, scope: &ReaderScope,
-    ) -> Result<WitnessEvidence> {
+    ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
         let payload = tokens::open_derived_read(self.database_id, self.keys.as_ref(), token).await?;
         let witness = WitnessEvidence::decode(&payload)?;
         witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;

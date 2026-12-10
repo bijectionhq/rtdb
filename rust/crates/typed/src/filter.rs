@@ -310,8 +310,8 @@ pub enum ValidSelect {
 }
 
 impl ValidSelect {
-    pub fn section_window(self) -> crate::index::section::ValidSlice {
-        use crate::index::section::ValidSlice;
+    pub fn section_window(self) -> rtdb_index::section::ValidSlice {
+        use rtdb_index::section::ValidSlice;
         match self {
             Self::All => ValidSlice { from: i64::MIN, to: i64::MAX },
             Self::At(from) => ValidSlice { from, to: from.saturating_add(1) },
@@ -599,5 +599,67 @@ mod vectors {
                 .collect();
             assert_eq!(selected, expected, "{}", case["name"]);
         }
+    }
+}
+
+/// A witness's read scope. It includes the temporal selector and every place the
+/// query may read, including family members not present at the captured cut.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WitnessSelection {
+    pub table: TableName,
+    pub places: BTreeSet<Vec<u8>>,
+    pub families: BTreeSet<Vec<u8>>,
+    pub valid: ValidSelect,
+}
+
+impl From<&Predicate> for WitnessSelection {
+    fn from(predicate: &Predicate) -> Self {
+        Self {
+            table: predicate.table.clone(), places: predicate.places.clone(),
+            families: predicate.families.clone(), valid: predicate.valid,
+        }
+    }
+}
+
+impl WitnessSelection {
+    pub fn predicate(&self) -> Predicate {
+        Predicate {
+            table: self.table.clone(), places: self.places.clone(), families: self.families.clone(),
+            valid: self.valid, filter: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod witness_tests {
+    use super::*;
+    use rtdb_index::{section::SectionKey, witness::{DerivedFootprint, WitnessEvidence}};
+    use crate::summary_witness::SummaryWitness;
+    use rtdb_value::{coord::{Cut, TimedCut}, labels::ReaderScope, timestamp::Timestamp};
+
+    #[test]
+    fn typed_witness_retains_the_qualified_name_and_valid_selector_encoding() {
+        let table = TableName::new("app", "docs").unwrap();
+        let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
+        let scope = ReaderScope::Unrestricted;
+        let selection = WitnessSelection {
+            table: table.clone(),
+            places: BTreeSet::from([b"here".to_vec()]),
+            families: BTreeSet::new(),
+            valid: ValidSelect::At(44),
+        };
+        let section = SectionKey { table: table.table_ref(), identity: [2; 32], generation: 3 };
+        let footprint = DerivedFootprint::<SummaryWitness>::ranges(section, Vec::new());
+        let sealed_at = Timestamp(50);
+        let witness = WitnessEvidence::new(cut, 7, &scope, selection.clone(), footprint.clone(), sealed_at);
+        let legacy_payload = bincode::serialize(&(
+            cut, 7u64, scope.read_fingerprint(), sealed_at,
+            ("app.docs", &selection.places, &selection.families, selection.valid),
+            footprint,
+        )).unwrap();
+        let encoded = witness.encode().unwrap().unwrap();
+        assert_eq!(&encoded[..13], b"rtdb.witness\x04");
+        assert_eq!(&encoded[13..], legacy_payload);
+        assert_eq!(WitnessEvidence::<WitnessSelection, SummaryWitness>::decode(&encoded).unwrap(), witness);
     }
 }

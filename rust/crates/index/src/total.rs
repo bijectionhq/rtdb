@@ -3,11 +3,36 @@
 use std::collections::BTreeSet;
 
 use arrow_buffer::i256;
-use crate::index::section::{IndexRead, WideSummary};
+use crate::section::{IndexRead, ValidSlice, WideSummary};
 use rtdb_value::index_key::KeyRange;
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, labels::RowAccess, timestamp::Timestamp};
 
-use super::{derive::{entry_row, sliced_entry_key}, filter::ValidSelect, query::Answer, submit::Overflow};
+use crate::derive::{entry_row, sliced_entry_key};
+use serde::{Deserialize, Serialize};
+
+/// A total's evaluation clock. A moving valid instant advances by the same elapsed time as this clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotalFrame {
+    pub live_at: Timestamp,
+    pub moving_valid_time: bool,
+}
+
+/// The policy for a bounded add or total whose sum is outside its result domain.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Overflow {
+    /// Refuse the operation.
+    #[default]
+    Refuse,
+    /// Return or apply the nearest allowed value.
+    Clamp,
+}
+
+/// The result after combining every partial and applying the overflow policy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Total {
+    pub count: u64,
+    pub sums: Vec<i128>,
+}
 
 /// The residue admitted by the valid window and the next residue it could admit as the window advances.
 #[derive(Default)]
@@ -16,8 +41,8 @@ pub struct KeptTotal {
     pub next_admission: Option<Timestamp>,
 }
 
-pub fn admits_carry(access: RowAccess<'_>, label_column: Option<&str>, place: &[u8]) -> bool {
-    access == RowAccess::All || label_column == Some(crate::model::PLACE) && access.admits(Some(place))
+pub fn admits_carry(access: RowAccess<'_>, place_is_label: bool, place: &[u8]) -> bool {
+    access == RowAccess::All || place_is_label && access.admits(Some(place))
 }
 
 pub fn kept_total(carries: impl Iterator<Item = (Timestamp, u64)>, valid_until: Timestamp) -> Result<KeptTotal> {
@@ -32,7 +57,7 @@ pub fn kept_total(carries: impl Iterator<Item = (Timestamp, u64)>, valid_until: 
     Ok(total)
 }
 
-pub(crate) fn add_kept(count: u64, kept: u64) -> Result<u64> {
+pub fn add_kept(count: u64, kept: u64) -> Result<u64> {
     count.checked_add(kept).ok_or_else(|| Anomaly::from_code(
         Kind::Incorrect(IncorrectKind::NumericValueOutOfRange).code(), "A kept total exceeds the count domain",
     ))
@@ -40,9 +65,8 @@ pub(crate) fn add_kept(count: u64, kept: u64) -> Result<u64> {
 
 /// The rows with live entries in the selected groups.
 pub fn group_rows(
-    read: &IndexRead<'_>, ranges: &[KeyRange], valid: ValidSelect, now: i64, arity: usize,
+    read: &IndexRead<'_>, ranges: &[KeyRange], window: ValidSlice, now: i64, arity: usize,
 ) -> Result<BTreeSet<Vec<u8>>> {
-    let window = valid.section_window();
     ranges.iter().flat_map(|range| read.scan_valid(range, window, now)).map(|entry| {
         sliced_entry_key(&entry.key).and_then(|key| entry_row(key, arity)).ok_or_else(|| Anomaly::from_code(
             crate::errors::CORRUPT_SECTION,
@@ -53,8 +77,7 @@ pub fn group_rows(
 
 /// One owner's wide contribution to a total over `ranges`: counts and signed sums before any overflow policy. Nothing
 /// here refuses or clamps, so a partial that passes the i128 boundary is still exact (SHARD-v2 R35).
-pub fn partial(read: &IndexRead<'_>, ranges: &[KeyRange], valid: ValidSelect, now: i64, sums: usize) -> WideSummary {
-    let window = valid.section_window();
+pub fn partial(read: &IndexRead<'_>, ranges: &[KeyRange], window: ValidSlice, now: i64, sums: usize) -> WideSummary {
     ranges.iter().fold(WideSummary::zero(sums), |total, range| {
         total.add(&read.summary_slices(range, window, now, sums))
     })
@@ -66,15 +89,15 @@ pub fn combine<'a>(parts: impl IntoIterator<Item = &'a WideSummary>, sums: usize
     parts.into_iter().fold(WideSummary::zero(sums), |total, part| total.add(part))
 }
 
-pub fn answer<R>(
-    read: &IndexRead<'_>, ranges: &[KeyRange], valid: ValidSelect, now: i64, sums: usize, overflow: Overflow,
-) -> Result<Answer<R>> {
-    finish(partial(read, ranges, valid, now, sums), overflow)
+pub fn answer(
+    read: &IndexRead<'_>, ranges: &[KeyRange], window: ValidSlice, now: i64, sums: usize, overflow: Overflow,
+) -> Result<Total> {
+    finish(partial(read, ranges, window, now, sums), overflow)
 }
 
 /// The answer a combined total gives: the overflow policy is applied here, once, at the signed i128 boundary, and
 /// nowhere before it.
-pub fn finish<R>(total: WideSummary, overflow: Overflow) -> Result<Answer<R>> {
+pub fn finish(total: WideSummary, overflow: Overflow) -> Result<Total> {
     let count = u64::try_from(total.rows).map_err(|_| Anomaly::from_code(
         crate::errors::CORRUPT_SECTION,
         "A summarized projection has a negative count",
@@ -85,7 +108,7 @@ pub fn finish<R>(total: WideSummary, overflow: Overflow) -> Result<Answer<R>> {
                 "A total sum exceeds the signed 128-bit coefficient domain",
         ))
     }).collect::<Result<_>>()?;
-    Ok(Answer::Total { count, sums })
+    Ok(Total { count, sums })
 }
 
 pub(crate) fn observed_sum(sum: i256, overflow: Overflow) -> Option<i128> {
@@ -101,7 +124,7 @@ mod tests {
 
     fn part(rows: i64, sum: i256) -> WideSummary { WideSummary { rows, length: 0, sums: vec![sum] } }
 
-    fn total(parts: &[WideSummary], overflow: Overflow) -> Result<Answer<()>> { finish(combine(parts, 1), overflow) }
+    fn total(parts: &[WideSummary], overflow: Overflow) -> Result<Total> { finish(combine(parts, 1), overflow) }
 
     fn max() -> i256 { i256::from_i128(i128::MAX) }
 
@@ -115,9 +138,9 @@ mod tests {
     #[test]
     fn a_sum_that_overflows_only_in_total_is_clamped_once() {
         let high = [part(1, max()), part(1, max())];
-        assert_eq!(total(&high, Overflow::Clamp).unwrap(), Answer::Total { count: 2, sums: vec![i128::MAX] });
+        assert_eq!(total(&high, Overflow::Clamp).unwrap(), Total { count: 2, sums: vec![i128::MAX] });
         let low = [part(1, i256::from_i128(i128::MIN)), part(1, i256::from_i128(-1))];
-        assert_eq!(total(&low, Overflow::Clamp).unwrap(), Answer::Total { count: 2, sums: vec![i128::MIN] });
+        assert_eq!(total(&low, Overflow::Clamp).unwrap(), Total { count: 2, sums: vec![i128::MIN] });
     }
 
     /// One owner's partial passes the boundary and another cancels it: the total is in range, so neither policy acts.
@@ -127,9 +150,9 @@ mod tests {
         let cancel = -(max() + i256::from_i128(5));
         let parts = [part(2, beyond), part(1, cancel)];
         for overflow in [Overflow::Refuse, Overflow::Clamp] {
-            assert_eq!(total(&parts, overflow).unwrap(), Answer::Total { count: 3, sums: vec![i128::MAX - 5] });
+            assert_eq!(total(&parts, overflow).unwrap(), Total { count: 3, sums: vec![i128::MAX - 5] });
         }
-        assert_eq!(total(&[part(2, beyond)], Overflow::Clamp).unwrap(), Answer::Total { count: 2, sums: vec![i128::MAX] }, "alone it clamps");
+        assert_eq!(total(&[part(2, beyond)], Overflow::Clamp).unwrap(), Total { count: 2, sums: vec![i128::MAX] }, "alone it clamps");
     }
 
     #[test]

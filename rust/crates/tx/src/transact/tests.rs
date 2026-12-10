@@ -444,7 +444,7 @@ fn retaining_places_keeps_a_version_erase_of_a_placed_table_where_its_iid_lies()
 /// never where plain `retaining_places` would put it (SHARD-v2 ix-routers).
 #[test]
 fn a_router_row_is_retained_where_its_generation_s_place_lies() -> Result<()> {
-    use rtdb_typed::index::generation::{RouterGenerationId, RouterScope};
+    use rtdb_index::generation::{RouterGenerationId, RouterScope};
     use crate::typed::routers::{router_generations_table, router_row_id};
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);

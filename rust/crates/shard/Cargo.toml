@@ -17,6 +17,7 @@ rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true
+rtdb-index.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-maintenance.workspace = true

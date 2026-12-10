@@ -70,7 +70,7 @@ impl TransactionRecord {
 impl ResolvedTransact {
     pub(crate) fn is_router_retirement(&self) -> bool {
         use crate::typed::routers::{decode_generation, router_generations_table, router_namespace};
-        use rtdb_typed::index::generation::RouterGenerationState;
+        use rtdb_index::generation::RouterGenerationState;
 
         self.receipt_namespace == Some(router_namespace()) && self.validate_admission().is_ok()
             && matches!(self.effects.as_slice(), [Effect::Put { table, cells, .. }]

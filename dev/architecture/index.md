@@ -1,10 +1,13 @@
 # Index subsystem
 
-Spec: [index.allium](../../spec/index.allium) · Lean namespace: `RTDB.Index` · Crates: `rtdb-typed` (`index`), `rtdb-value` (`index_key`).
+Spec: [index.allium](../../spec/index.allium) · Lean namespace: `RTDB.Index` · Crates: `rtdb-index`, `rtdb-value` (`index_key`).
 
 ## Scope and invariants
 
-One index model serves ordered, text, spatial and vector indexes, for the typed store and SQL alike (wave 46 I1; round 27 converged 1, 3 and tie-break E1).
+`rtdb-index` owns the passive model for ordered, text, spatial and vector indexes (wave 46 I1 and round 27 converged 1, 3 and tie-break E1).
+Typed tables supply declarations and rows through `rtdb-typed::index_projection` and SQL supplies them through `rtdb-fold-persisted::index::sql`.
+The typed write and replay adapter is `rtdb-tx::typed::derive`.
+`rtdb-tx::index_derive` adapts SQL writes.
 Each index is a place-partitioned derived ordered structure whose entries are a deterministic function of one row version.
 The four kinds differ only in key, payload, group bound and residual check.
 

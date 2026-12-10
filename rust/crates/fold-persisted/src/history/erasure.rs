@@ -2,7 +2,7 @@
 
 use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_value::coord::EraseBy};
-use rtdb_typed::index::{projection::Projection, section::SectionKey};
+use rtdb_index::{projection::Projection, section::SectionKey};
 use rtdb_value::{error::Anomaly, id::TableRef};
 
 use rtdb_value::coord::TimedCut as Cut;
@@ -64,10 +64,10 @@ impl DbHead {
 
     pub fn kept_erased_total(
         &self, section: &SectionKey, place: &[u8], through: Timestamp, valid_until: Timestamp,
-    ) -> Result<rtdb_typed::total::KeptTotal> {
+    ) -> Result<rtdb_index::total::KeptTotal> {
         let lo = (section.clone(), place.to_vec(), Timestamp::MIN);
         let hi = (section.clone(), place.to_vec(), through);
-        rtdb_typed::total::kept_total(self.index.erasure.kept_counts.range(lo..=hi).map(|((_, _, at), count)| (*at, *count)), valid_until)
+        rtdb_index::total::kept_total(self.index.erasure.kept_counts.range(lo..=hi).map(|((_, _, at), count)| (*at, *count)), valid_until)
     }
 
     /// The count that transferred to the carry at this commit's exact system time.
@@ -249,7 +249,7 @@ mod tests {
                     group_by: Vec::new(), sums: Vec::new(), overflow: Default::default(), keeps_erased, on_expire,
                 } }],
             };
-            rtdb_typed::derive::section_key(&def, "events", 1).unwrap()
+            rtdb_typed::index_projection::section_key(&def, "events", 1).unwrap()
         };
         let folded = section(OnExpire::Fold, false);
         let folded_kept = section(OnExpire::Fold, true);

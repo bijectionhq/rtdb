@@ -7,6 +7,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
+use rtdb_index::total::Overflow;
 use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{Version, LogCut, LogId}, hash::Digest};
 
 use crate::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue}};
@@ -179,16 +180,6 @@ pub struct PutRow {
     pub valid_to: Option<Instant>,
     pub expires: Option<Instant>,
     pub columns: BTreeMap<String, Term>,
-}
-
-/// The policy for a bounded add or total whose sum is outside its result domain.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-pub enum Overflow {
-    /// Refuse the operation.
-    #[default]
-    Refuse,
-    /// Return or apply the nearest allowed value.
-    Clamp,
 }
 
 /// A store-applied add to an `Int64` column of one row; a null column reads as zero, and an absent row is created at

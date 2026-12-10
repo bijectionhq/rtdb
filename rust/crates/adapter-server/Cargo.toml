@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-index.workspace = true
 rtdb-net.workspace = true
 rtdb-database.workspace = true
 rtdb-typed.workspace = true

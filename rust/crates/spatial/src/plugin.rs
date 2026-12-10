@@ -8,13 +8,8 @@ use rtdb_format::{
     spatial_index_spec::{SPATIAL_KIND, SpatialSpec, TAGGED_WKB_V1},
 };
 use rtdb_geometry::GeometryWork;
-use rtdb_typed::{
-    derive::sliced_entry_key,
-    index::{
-        section::{ScanDirection, SignedEntry},
-        spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL, Location, Predicate, WORK_BYTES, WORK_STEPS},
-    },
-};
+use rtdb_index::{derive::sliced_entry_key, section::{ScanDirection, SignedEntry}, spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL}};
+use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS};
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex, ScalarId};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
@@ -286,7 +281,7 @@ fn cover(
 }
 
 fn meets_cover(entry: &SignedEntry, partitions: usize, cover: Option<&[rtdb_geometry::KeyRange]>) -> Result<bool> {
-    let corrupt = || Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, "Invalid SQL spatial section key");
+    let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL spatial section key");
     let (_, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
     for _ in 0..partitions { KeyCodec::decode_atom(&mut rest)?; }
     match rest.split_first().ok_or_else(corrupt)? {
@@ -377,11 +372,7 @@ mod tests {
     #[test]
     fn signed_spatial_candidates_match_inclusive_cover_and_keep_residual_rows() {
         use rtdb_format::ordered_index_key::AtomRef;
-        use rtdb_typed::index::{
-            projection::VersionId,
-            section::{Sign, Summary, ValidSlice},
-            spatial::covering_key,
-        };
+        use rtdb_index::{projection::VersionId, section::{Sign, Summary, ValidSlice}, spatial::covering_key};
         use rtdb_value::index_key::ordered_bytes;
 
         let version = VersionId { iid: [7; 16], system_from: 10, ordinal: 1 };

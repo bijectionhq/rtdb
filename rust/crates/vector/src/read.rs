@@ -8,15 +8,8 @@ use rtdb_fold_persisted::{
 use rtdb_format::{derived::{IndexDeclaration, KindId}, vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components}};
 use rtdb_plan::{AccessClaim, ClaimShape, Expr, ParameterIndex};
 use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext};
-use rtdb_typed::{
-    index::{
-        projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, vector_cell_prefix, vector_generation_prefix},
-        router::{CommittedRouter, FLAT_POPULATION, invalid_record},
-        section::{ScanDirection, SignedEntry},
-    },
-    model::F64,
-    query::{FirstPageRecall, VectorCandidates},
-};
+use rtdb_index::{projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, vector_cell_prefix, vector_generation_prefix}, router::{CommittedRouter, FLAT_POPULATION, invalid_record}, section::{ScanDirection, SignedEntry}};
+use rtdb_index::{projection::vector_flat_range, router::FirstPageRecall};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::Iid,
@@ -100,7 +93,7 @@ impl IndexReader for VectorReader {
             };
             let exact_view = exact.as_ref().map(|sections| sections.read());
             let view = exact_view.as_ref().unwrap_or(&view);
-            let flat = VectorCandidates::flat_range(place);
+            let flat = vector_flat_range(place);
             for entry in entries(view, &flat, partition) {
                 let key = match &components {
                     Some((exact, _)) => distance_key(score(entry, exact)?),
@@ -127,7 +120,7 @@ impl IndexReader for VectorReader {
 }
 
 fn entries<'read, 'section: 'read>(
-    view: &'read rtdb_typed::index::section::IndexRead<'section>, range: &KeyRange, partition: &PartitionReadContext<'_>,
+    view: &'read rtdb_index::section::IndexRead<'section>, range: &KeyRange, partition: &PartitionReadContext<'_>,
 ) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
     view.entries_bitemporal(range, ScanDirection::Forward, partition.bounds, partition.partition.cut_time().0)
 }
@@ -209,7 +202,7 @@ impl CalibratedProbe<'_> {
         let required = (self.limit as f64 * self.recall).ceil() as usize;
         let budget = self.router.calibration.as_ref().ok_or_else(invalid_record)?
             .cells(self.limit, self.recall, self.router.model.leaves());
-        candidates.admission.charge((required * size_of::<F64>()) as u64)?;
+        candidates.admission.charge((required * size_of::<TotalF64>()) as u64)?;
         let mut first_page = FirstPageRecall::new(required);
         let prior_candidates = candidates.keys.len();
         for (index, cell) in self.router.model.probe(self.routing)?.into_iter().enumerate() {
@@ -223,7 +216,7 @@ impl CalibratedProbe<'_> {
             for entry in entries(&view, &range, partition) {
                 let distance = score(entry, self.exact)?;
                 if !candidates.keys.contains_key(&Iid(entry.version.iid)) {
-                    first_page.observe(F64(distance));
+                    first_page.observe(distance);
                 }
                 candidates.add(entry, distance_key(distance), partition)?;
             }
@@ -245,10 +238,7 @@ fn cancelled() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::index::{
-        projection::{VersionId, binary_code},
-        section::{Sign, Summary},
-    };
+    use rtdb_index::{projection::{VersionId, binary_code}, section::{Sign, Summary}};
 
     #[test]
     fn signed_sql_vector_ranking_keeps_float64_precision_and_certifies_only_strict_bounds() {
@@ -267,12 +257,12 @@ mod tests {
         assert_eq!(rounded, [1.0, 1.0]);
 
         let mut first_page = FirstPageRecall::new(2);
-        first_page.observe(F64(0.1));
+        first_page.observe(0.1);
         assert!(!first_page.certifies(2.0));
-        first_page.observe(F64(distance));
+        first_page.observe(distance);
         assert!(!first_page.certifies(distance));
         assert!(!first_page.certifies(sql_lower_bound(distance + 1e-8)));
-        first_page.observe(F64(0.2));
+        first_page.observe(0.2);
         assert!(first_page.certifies(sql_lower_bound(distance)));
     }
 }

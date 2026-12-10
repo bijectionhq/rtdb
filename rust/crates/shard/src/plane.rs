@@ -16,7 +16,7 @@ use rtdb_tx::{
     transact::{GuardedWrite, Receipt, TransactState, read_until},
     typed::routers::RouterCommit,
 };
-use rtdb_typed::index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
+use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio::sync::{Notify, mpsc, oneshot};
 use uuid::Uuid;

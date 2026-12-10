@@ -43,7 +43,7 @@ use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
 
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, Request, RequestKind, SourceRetry, SourceStep};
-use rtdb_typed::index::generation::{RouterGenerationState, RouterRetirement};
+use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
 
@@ -88,8 +88,8 @@ enum Submission {
         erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>>,
     },
     ConfirmKeptTotals {
-        erased_at: Version, members: BTreeSet<Uuid>, carried: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
-        reply: Reply<BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>>,
+        erased_at: Version, members: BTreeSet<Uuid>, carried: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+        reply: Reply<BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>>,
     },
     /// One pass of each shard writer's exact-cosine calibration (SHARD-v2 ix-routers): how many calibrations it published.
     CalibrateRouters { reply: Reply<usize> },
@@ -772,8 +772,8 @@ impl WriterHandle {
     /// shard database of `members` that holds the carries of the places it owns, which the purge receipt lists and waits
     /// for (SHARD-v2 ix-guard, R28). A database of one shard has no shard to confirm and answers nothing.
     pub async fn confirm_kept_totals(
-        &self, erased_at: Version, members: BTreeSet<Uuid>, carried: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
-    ) -> Result<BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>> {
+        &self, erased_at: Version, members: BTreeSet<Uuid>, carried: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+    ) -> Result<BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>> {
         self.request(|reply| Submission::ConfirmKeptTotals { erased_at, members, carried, reply }).await
     }
 
@@ -2188,7 +2188,7 @@ impl Writes<'_> {
         }
         drop((stored, admission));
         if relevant.len() != models.len() {
-            return Err(Anomaly::from_code(rtdb_typed::errors::SECTION_MISSING, "The erase names a model with no lifecycle row"));
+            return Err(Anomaly::from_code(rtdb_index::errors::SECTION_MISSING, "The erase names a model with no lifecycle row"));
         }
         let mut retired = BTreeSet::new();
         for (model, generation) in relevant {
@@ -2215,8 +2215,8 @@ impl Writes<'_> {
     /// ix-guard, R28); none at N = 1, where the issuer's own entry holds them.
     async fn confirm_kept_totals(
         &mut self, erased_at: Version, members: BTreeSet<Uuid>,
-        carried: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
-    ) -> Result<BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>> {
+        carried: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+    ) -> Result<BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>> {
         if !self.database.is_sharded() { return Ok(BTreeSet::new()); }
         self.database.refresh_for_write().await?;
         let Role::Writer(_) = self.database.role() else { return Err(no_writer()); };
@@ -2244,7 +2244,7 @@ impl Writes<'_> {
                 self.database.store.as_ref(), &self.database.options.domain, issuer, *member,
             ).await?;
             if unlogged.contains(&erased_at.0) {
-                return Err(Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED,
+                return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED,
                     "The erase has not settled a shard database's stored router model"));
             }
         }
@@ -2275,7 +2275,7 @@ impl Writes<'_> {
         if !subjects.versions_of(&router_models_table()).is_some_and(|models| models.contains_key(&model))
             || unlogged.contains(&erased_at.0)
         {
-            return Err(Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "The erase has not settled the router's stored model"));
+            return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The erase has not settled the router's stored model"));
         }
         Ok(())
     }
@@ -3367,7 +3367,8 @@ pub(crate) fn granted_kind(request: &GuardedWrite, erases: bool) -> RequestKind 
 
 #[cfg(test)]
 mod transact_kind_tests {
-    use rtdb_typed::submit::{self as adapter, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, Overflow};
+    use rtdb_typed::submit::{self as adapter, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits};
+    use rtdb_index::total::Overflow;
     use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName};
 
     use super::*;

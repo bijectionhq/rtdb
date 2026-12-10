@@ -18,7 +18,7 @@ use {
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_typed::index::section::SectionKey;
+use rtdb_index::section::SectionKey;
 use tokio_util::sync::CancellationToken;
 
 /// One read a resolve may make, fetched before it runs.
@@ -753,9 +753,9 @@ pub async fn prefetch(
 pub async fn label_index_versions(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     table: &TableRef, label_column: &str,
-    mut versions: BTreeSet<rtdb_typed::index::projection::VersionId>,
+    mut versions: BTreeSet<rtdb_index::projection::VersionId>,
     visibility: &rtdb_value::labels::ReadVisibility, cancellation: &CancellationToken,
-) -> Result<BTreeMap<rtdb_typed::index::projection::VersionId, rtdb_typed::text::epochs::TextLabel>> {
+) -> Result<BTreeMap<rtdb_index::projection::VersionId, rtdb_index::text::epochs::TextLabel>> {
     if versions.is_empty() { return Ok(BTreeMap::new()); }
     let _reservation = memory.reserve(versions.len().saturating_mul(96))?;
     let iids: Vec<_> = versions.iter().map(|version| Iid(version.iid)).collect::<BTreeSet<_>>().into_iter().collect();

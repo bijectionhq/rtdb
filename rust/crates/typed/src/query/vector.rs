@@ -1,15 +1,14 @@
 //! Candidate selection from the same signed sections as text and ordered reads.
 
-use std::collections::BinaryHeap;
-
-use crate::index::{projection::{FlatRouting, VectorRouting, vector_cell_prefix, vector_generation_prefix}, section::{SignedEntry, ValidSlice}};
+use rtdb_index::{projection::{vector_cell_prefix, vector_flat_range}, section::{SignedEntry, ValidSlice}};
 use rtdb_value::{index_key::{KeyRange, prefix_range, split_ordered_place}, place::row_key};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{derive::{CoveredFilter, sliced_entry_key}, index::projection::VersionId, filter::Predicate, model::{F32, F64, Row, Value}, ranked_sections::RankedSectionSource};
+use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64, Row, Value}};
+use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_sections::RankedSectionSource};
 
 use super::{Answer, Nearness, RankedWindow, Staged, VectorServed};
-use crate::index::router::cosine_distance;
+use rtdb_index::router::{FirstPageRecall, cosine_distance};
 
 /// Small filtered populations use exact cosine scoring in either requested mode.
 const FLAT_CANDIDATES: u64 = 256;
@@ -33,7 +32,7 @@ impl VectorStatistics {
     pub fn combine(self, local: Self) -> Result<Self> {
         let inspected = self.inspected.saturating_add(local.inspected);
         if inspected > MAX_SECTION_CANDIDATES {
-            return Err(Anomaly::from_code(crate::errors::VECTOR_WORK, "The vector read exceeds its section candidate limit"));
+            return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The vector read exceeds its section candidate limit"));
         }
         Ok(Self { inspected, covered_candidates: self.covered_candidates + local.covered_candidates })
     }
@@ -56,14 +55,6 @@ impl<'q> VectorCandidates<'q> {
             code_bytes: dimensions.div_ceil(8),
             staged,
         }
-    }
-
-    pub fn flat_range(place: &[u8]) -> KeyRange {
-        prefix_range(vector_generation_prefix(place, FlatRouting.generation()))
-    }
-
-    pub fn generation_range(place: &[u8], generation: u64) -> KeyRange {
-        prefix_range(vector_generation_prefix(place, generation))
     }
 
     pub fn score_cell<'read>(
@@ -99,12 +90,12 @@ impl<'q> VectorCandidates<'q> {
     fn inspect<'read>(
         &'read self, source: &'read impl RankedSectionSource,
     ) -> impl Iterator<Item = Result<Option<VectorCandidate>>> + 'read {
-        let range = Self::flat_range(source.place());
+        let range = vector_flat_range(source.place());
         source.sections().scan_valid(&range, self.window, self.now).into_iter().map(|entry| self.candidate(entry))
     }
 
     fn candidate(&self, entry: &SignedEntry) -> Result<Option<VectorCandidate>> {
-        let corrupt = || Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A vector section has an invalid entry");
+        let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A vector section has an invalid entry");
         let (place, rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
         let depth = usize::from(*rest.get(8).ok_or_else(corrupt)?);
         let (id, rest) = rest.get(9 + depth * 4..).and_then(split_ordered_place).ok_or_else(corrupt)?;
@@ -131,30 +122,6 @@ pub(super) enum VectorBudget {
     Flat,
     Exact,
     Calibrated(FirstPageRecall),
-}
-
-/// Certifies the requested fraction of neighbours against the next unopened cell.
-pub struct FirstPageRecall {
-    required: usize,
-    best: BinaryHeap<F64>,
-}
-
-impl FirstPageRecall {
-    pub fn new(required: usize) -> Self {
-        Self { required, best: BinaryHeap::new() }
-    }
-
-    pub fn observe(&mut self, distance: F64) {
-        if self.best.len() < self.required {
-            self.best.push(distance);
-        } else if let Some(mut worst) = self.best.peek_mut() && distance < *worst {
-            *worst = distance;
-        }
-    }
-
-    pub fn certifies(&self, omitted_bound: f64) -> bool {
-        self.best.len() == self.required && self.best.peek().is_some_and(|score| score.0 < omitted_bound)
-    }
 }
 
 impl<R: Clone> VectorRanking<'_, R> {
@@ -184,7 +151,7 @@ impl<R: Clone> VectorRanking<'_, R> {
 
     pub fn require_flat_place_limit(&self, limit: u64) -> Result<()> {
         if self.examined > limit {
-            return Err(Anomaly::from_code(crate::errors::VECTOR_WORK, "A selected place without a learned router exceeds the flat ranking bound"));
+            return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "A selected place without a learned router exceeds the flat ranking bound"));
         }
         Ok(())
     }
@@ -192,13 +159,14 @@ impl<R: Clone> VectorRanking<'_, R> {
     pub fn add(&mut self, row: &Row, extra: &R, version: Option<VersionId>) -> Result<()> {
         if !self.predicate.matches(row) { return Ok(()); }
         let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(()) };
-        let Some(distance) = cosine_distance(stored, self.components) else { return Ok(()) };
+        let Some(distance) = cosine_distance(stored.iter().map(|value| value.0), self.components.iter().map(|value| value.0)) else { return Ok(()) };
+        let distance = F64(distance);
         if matches!(self.mode, Nearness::Approximate { .. }) && matches!(self.budget, VectorBudget::Flat) && self.examined == FLAT_CANDIDATES {
-            return Err(Anomaly::from_code(crate::errors::VECTOR_WORK, "The vector population without a learned router exceeds the flat ranking bound"));
+            return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The vector population without a learned router exceeds the flat ranking bound"));
         }
         self.examined += 1;
         if let VectorBudget::Calibrated(first_page) = &mut self.budget {
-            first_page.observe(distance);
+            first_page.observe(distance.0);
         }
         match version {
             Some(version) => self.window.add_version(row, extra, distance, version),
@@ -216,7 +184,7 @@ impl<R: Clone> VectorRanking<'_, R> {
 
     pub fn finish_calibrated(self, omitted_bound: Option<f64>) -> Result<Answer<(Row, R)>> {
         let Some(bound) = omitted_bound else { return Ok(self.finish()); };
-        let uncertified = || Anomaly::from_code(crate::errors::VECTOR_WORK, "The open vector cells do not certify the requested continuation");
+        let uncertified = || Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The open vector cells do not certify the requested continuation");
         let Nearness::Approximate { recall } = self.mode else { return Err(uncertified()); };
         if !self.window.certifies_recall(bound, recall.0) {
             let error = uncertified();

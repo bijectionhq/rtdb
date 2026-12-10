@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/text.rs"
+        "rust/crates/index/src/text.rs"
       ],
       "require": {
         "the corpus delta counts each posting once under its sign and place": "(?s)pub fn signed_corpus_delta.*?let sign = match entry\\.sign \\{ Sign::Plus => 1, Sign::Minus => -1 \\};\\s*let delta = places\\.entry\\(place\\)\\.or_default\\(\\);.*?\\*delta\\.corpus\\.frequencies\\.entry\\(term\\)\\.or_default\\(\\) \\+= sign;",
@@ -68,7 +68,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/typed/derive/sql.rs"
+        "rust/crates/tx/src/index_derive.rs"
       ],
       "require": {
         "SQL epochs use the signed locality for deadline deltas, term identities and checkpoint publication": "let \\(place, rest\\) = split_ordered_place\\(key\\)\\.ok_or_else\\(corrupt\\)\\?;[\\s\\S]*?let labels = partitions\\.entry\\(place\\)\\.or_default\\(\\);",
@@ -87,7 +87,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/text/epochs.rs"
+        "rust/crates/index/src/text/epochs.rs"
       ],
       "require": {
         "whole-corpus admission spends the same budget at every place": "(?s)pub fn admit<'a>\\(.*?let mut budget = PartitionBudget::new\\(access, places\\.len\\(\\)\\)\\?;.*?for place in places \\{\\s*let Some\\(local\\) = select\\(place, access, budget\\.remaining\\(\\)\\)\\? else \\{ return Ok\\(None\\); \\};\\s*budget\\.spend\\(&local\\.epochs\\);\\s*published\\.push\\(\\(place, local\\)\\);",
@@ -108,7 +108,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/text/epochs.rs"
+        "rust/crates/index/src/text/epochs.rs"
       ],
       "require": {
         "each scoring denominator independently checks its own drift and zero boundary": "(?s)fn advance_count.*?if \\(published == 0\\) != \\(live == 0\\) \\|\\| !inside_band\\(published, live\\) \\{\\s*axis\\.publish\\(cut, live\\);.*?advance_count\\(&mut next\\.documents, cut, counts\\.documents\\);\\s*advance_count\\(&mut next\\.length, cut, counts\\.length\\);",
@@ -135,7 +135,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/text/epochs.rs"
+        "rust/crates/index/src/text/epochs.rs"
       ],
       "require": {
         "a SQL validity transition applies the signed difference under ordinary drift": "(?s)pub fn reconcile_partitions\\(.*?observed\\.corpus\\.documents -= live\\.documents;\\s*observed\\.corpus\\.length -= live\\.length;\\s*for \\(term, &count\\) in &live\\.terms \\{\\s*\\*observed\\.corpus\\.frequencies\\.entry\\(term\\.clone\\(\\)\\)\\.or_default\\(\\) -= count;\\s*\\}\\s*previous\\.apply\\(cut, observed\\.corpus, floor\\)\\?"
@@ -143,7 +143,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/text/epochs.rs"
+        "rust/crates/index/src/text/epochs.rs"
       ],
       "require": {
         "signed changes keep the owner clock with the live sample and each publication": "(?s)fn publish\\(&mut self, cut: SampleCut, value: T\\) \\{\\s*self\\.values\\.insert\\(cut\\.at, Sampled \\{ clock: cut\\.clock, value \\}\\);.*?live\\.clock = cut\\.clock;",

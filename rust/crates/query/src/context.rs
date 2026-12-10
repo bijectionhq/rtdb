@@ -439,12 +439,12 @@ impl Catalog for CatalogSnapshot {
 }
 
 fn permits_stored_relation(table: &TableRef) -> bool {
-    !TableRef::retired_owned_schema(&table.schema) && !rtdb_typed::index::generation::is_router_table(table)
+    !TableRef::retired_owned_schema(&table.schema) && !rtdb_index::generation::is_router_table(table)
 }
 
 #[test]
 fn router_internal_rows_are_outside_the_sql_relation_catalog() {
-    use rtdb_typed::index::generation::{router_generations_table, router_models_table};
+    use rtdb_index::generation::{router_generations_table, router_models_table};
 
     assert!(!permits_stored_relation(&router_generations_table()));
     assert!(!permits_stored_relation(&router_models_table()));

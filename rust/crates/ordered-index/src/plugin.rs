@@ -15,7 +15,7 @@ use rtdb_query_scan::side_index::{
     IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, SideIndexPlugin,
 };
 use rtdb_query_scan::CandidateIids;
-use rtdb_typed::{derive::sliced_entry_key, index::section::{ScanDirection, SignedEntry}};
+use rtdb_index::{derive::sliced_entry_key, section::{ScanDirection, SignedEntry}};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
@@ -291,7 +291,7 @@ fn section_range(place: &[u8], predicate: Option<&(ClaimOp, Atom)>) -> KeyRange 
 
 fn section_lead(entry: &SignedEntry) -> Result<Atom> {
     let (_, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place)
-        .ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, "Invalid SQL ordered section key"))?;
+        .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid SQL ordered section key"))?;
     KeyCodec::decode_atom(&mut rest)
 }
 
@@ -402,7 +402,7 @@ mod tests {
     #[test]
     fn signed_ordered_ranges_bound_the_leading_atom_and_keep_all_matching_iids() {
         use rtdb_format::event::{StoredEvent, StoredOperation};
-        use rtdb_typed::index::section::{EraseMask, IndexRead, Section};
+        use rtdb_index::section::{EraseMask, IndexRead, Section};
         use rtdb_value::{
             ordered::StructFields,
             position::TxId,

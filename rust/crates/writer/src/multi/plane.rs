@@ -18,7 +18,7 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_tx::{floor::FloorRaise, request::FamilyResolution, transact::{GuardedWrite, Receipt}, typed::routers::RouterCommit};
-use rtdb_typed::index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
+use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio::sync::{Notify, mpsc};
 use uuid::Uuid;

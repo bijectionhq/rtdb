@@ -298,8 +298,8 @@ impl<'a> Candidate<'a> {
 
     fn kept_counts(&self, table: &TableRef, row_id: &EntityId) -> Result<BTreeSet<super::db_writer::KeptCount>> {
         use crate::typed::cells;
-        use rtdb_typed::{derive, model::TableName};
-        use rtdb_typed::index::{kept_total::{ErasedColumns, KeptTotal}, projection::{Kind, Ordered}};
+        use rtdb_typed::{index_projection, model::TableName};
+        use rtdb_index::{kept_total::{ErasedColumns, KeptTotal}, projection::{Kind, Ordered}};
 
         let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(BTreeSet::new()); };
         let id = EntityId::Binary(cells::definition_id(&name));
@@ -313,7 +313,7 @@ impl<'a> Candidate<'a> {
                 return Ok(BTreeSet::new());
             }
         }
-        derive::section_keys(&defined.def, 0).filter_map(|(name, projection, key)| {
+        index_projection::section_keys(&defined.def, 0).filter_map(|(name, projection, key)| {
             matches!(projection.kind, Kind::Ordered(Ordered::KeptTotal { .. }
                 | Ordered::ExpiryFoldedTotal { keeps_erased: true, .. })).then(|| {
                 KeptTotal::admit(&projection, ErasedColumns::WholeRow)?;

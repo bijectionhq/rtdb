@@ -1,5 +1,5 @@
 -- allium: 3
--- Index subsystem: the one index model (wave 46 I1, I5, I8; round-27 converged 1, 3, 13 and tie-breaks E1, E4).
+-- rtdb-index implements the index model for typed tables and SQL (wave 46 I1, I5, I8 and round-27 converged 1, 3, 13 and tie-breaks E1 and E4).
 -- Ordered, text, spatial and vector indexes are place-partitioned derived ordered structures whose entries are a
 -- deterministic function of one row version; the kinds differ only in key, payload, group bound and residual check.
 

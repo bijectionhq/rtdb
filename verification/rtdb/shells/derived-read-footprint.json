@@ -2,16 +2,22 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/witness.rs"
+        "rust/crates/index/src/witness.rs"
       ],
       "require": {
         "live summaries use the signed answer matcher on their exact candidate ranges": "(?s)\\(Sections::Summary\\(_, summary\\), Use::Live\\) => MatchRule::Summary.*?Self::Summary\\(keys, summary\\) => summary\\.commit\\(entries\\.filter\\(\\|entry\\| keys\\.contains_candidate\\(&entry\\.key\\) && residual\\(entry\\)\\)\\)",
-        "counts, groups and totals compare the value after the complete commit": "(?s)delta \\+= i128::from\\(entry\\.signed_summary\\(\\)\\.rows\\);\\s*\\}\\s*delta != 0.*?answer\\(inputs\\) != before.*?let delta = entries\\.fold\\(WideSummary::zero\\(sums\\.len\\(\\)\\), \\|delta, entry\\| delta\\.add\\(&entry\\.signed_summary\\(\\)\\)\\);.*?observed_sum\\(before, \\*overflow\\) != crate::total::observed_sum\\(after, \\*overflow\\)"
+        "totals compare the value after the complete commit": "(?s)let delta = entries\\.fold\\(WideSummary::zero\\(sums\\.len\\(\\)\\), \\|delta, entry\\| delta\\.add\\(&entry\\.signed_summary\\(\\)\\)\\);.*?observed_sum\\(before, \\*overflow\\) != crate::total::observed_sum\\(after, \\*overflow\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/summary_witness.rs"],
+      "require": {
+        "counts and groups compare the value after the complete commit": "(?s)delta \\+= i128::from\\(entry\\.signed_summary\\(\\)\\.rows\\);\\s*\\}\\s*delta != 0.*?answer\\(inputs\\) != before.*?Self::Total\\(total\\) => return total\\.commit\\(entries\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/typed/src/witness.rs"
+        "rust/crates/index/src/witness.rs"
       ],
       "require": {
         "a selected kept count joins its own commit once inside the valid window": "(?s)if entry\\.time >= valid_until \\|\\| !projection\\.keys\\.contains_candidate\\(&key\\)\\s*\\|\\| !observed\\.insert\\(\\(place\\.clone\\(\\), entry\\.time\\)\\).*?kept_at\\(section, &place, Timestamp\\(entry\\.time\\)\\).*?at: entry\\.at, time: entry\\.time, sign: Sign::Plus,"
@@ -22,12 +28,12 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "the live ordered judge combines retained kept counts under the same place authority": "(?s)if matches!\\(use_as, Use::Live\\) \\{\\s*for writes in commits\\.values_mut\\(\\) \\{.*?with_kept_counts\\(writes, predicate\\.valid, \\|section, place, time\\| \\{\\s*if !owned\\(place\\) \\|\\| !rtdb_typed::total::admits_carry\\(access, label, place\\) \\{ return None; \\}\\s*meta\\.kept_count_at\\(section, place, time\\).*?\\*writes = with_carries;"
+        "the live ordered judge combines retained kept counts under the same place authority": "(?s)if matches!\\(use_as, Use::Live\\) \\{\\s*for writes in commits\\.values_mut\\(\\) \\{.*?with_kept_counts\\(writes, predicate\\.valid\\.section_window\\(\\), \\|section, place, time\\| \\{\\s*if !owned\\(place\\) \\|\\| !rtdb_index::total::admits_carry\\(access, label == Some\\(rtdb_typed::model::PLACE\\), place\\) \\{ return None; \\}\\s*meta\\.kept_count_at\\(section, place, time\\).*?\\*writes = with_carries;"
       }
     },
     {
       "paths": [
-        "rust/crates/typed/src/witness.rs"
+        "rust/crates/index/src/witness.rs"
       ],
       "require": {
         "an oversized witness tries intermediate covers before covering places": "(?s)pub fn encode\\(&self\\).*?if let Some\\(bytes\\) = self\\.try_encode\\(\\)\\? \\{ return Ok\\(Some\\(bytes\\)\\); \\}.*?while covered\\.footprint\\.merge_neighbours\\(\\) \\{\\s*if let Some\\(bytes\\) = covered\\.try_encode\\(\\)\\? \\{ return Ok\\(Some\\(bytes\\)\\); \\}\\s*\\}\\s*if covered\\.footprint\\.cover_places\\(\\) \\{ return covered\\.try_encode\\(\\); \\}\\s*Ok\\(None\\)"
@@ -74,15 +80,15 @@
       ],
       "require": {
         "the live evaluator consumes the same ordered evidence with the live matcher": "(?s)witness_part_at\\(view, &definitions\\(view\\)\\?, witness, scope, Use::Live, None\\).*?judge_witness_parts\\(witness, vec!\\[part\\], head\\.cut\\(\\)\\.basis\\.version\\(\\), now\\)",
-        "all owners' summary expirations and commits reach the same live clock fold": "(?s)summary_expirations\\.extend\\(part\\.summary_expirations\\);\\s*\\}.*?\\.summary_clock\\(start, witness\\.selection\\(\\)\\.valid, summary_expirations\\).*?clock\\.commit\\(time, writes, new_member, &mut matcher\\) == Matched::Recheck.*?clock\\.advance\\(now, &mut matcher\\) == Matched::Recheck"
+        "all owners' summary expirations and commits reach the same live clock fold": "(?s)summary_expirations\\.extend\\(part\\.summary_expirations\\);\\s*\\}.*?\\.summary_clock\\(start, witness\\.selection\\(\\)\\.valid\\.section_window\\(\\), summary_expirations\\).*?clock\\.commit\\(time, writes, new_member, &mut matcher\\) == Matched::Recheck.*?clock\\.advance\\(now, &mut matcher\\) == Matched::Recheck"
       }
     },
     {
       "paths": [
-        "rust/crates/typed/src/witness.rs"
+        "rust/crates/index/src/witness.rs"
       ],
       "require": {
-        "a fixed-window clock nets expirations at a commit with the signed writes before comparing": "(?s)pub fn commit\\(&mut self, time: Timestamp, mut writes: IndexDelta, invalidated: bool, matcher: &mut DerivedMatcher\\).*?self\\.advance\\(Timestamp\\(before\\), matcher\\) == Effect::Recheck.*?!entry\\.outside_valid_window\\(self\\.valid\\) && entry\\.expiry\\(\\)\\.is_none_or\\(\\|expires\\| time\\.0 < expires\\).*?inverse\\.sign = match entry\\.sign \\{ Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus \\};.*?entries\\.extend\\(self\\.pending\\.remove\\(&time\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\);\\s*matcher\\.commit\\(&writes, invalidated,"
+        "a fixed-window clock nets expirations at a commit with the signed writes before comparing": "(?s)pub fn commit<A: SummaryMatch>\\(&mut self, time: Timestamp, mut writes: IndexDelta, invalidated: bool, matcher: &mut DerivedMatcher<A>\\).*?self\\.advance\\(Timestamp\\(before\\), matcher\\) == Effect::Recheck.*?!entry\\.outside_valid_window\\(self\\.valid\\) && entry\\.expiry\\(\\)\\.is_none_or\\(\\|expires\\| time\\.0 < expires\\).*?inverse\\.sign = match entry\\.sign \\{ Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus \\};.*?entries\\.extend\\(self\\.pending\\.remove\\(&time\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\);\\s*matcher\\.commit\\(&writes, invalidated,"
       }
     },
     {

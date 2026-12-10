@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+rtdb-index.workspace = true
 rtdb-typed.workspace = true
 rtdb-history.workspace = true
 rtdb-budget.workspace = true

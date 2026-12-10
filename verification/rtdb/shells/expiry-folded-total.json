@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/derive.rs"],
+      "paths": ["rust/crates/index/src/derive.rs"],
       "require": {
         "a folded total keeps its live signed count across elapsed expiry": "let expiry = if folded \\{ i64::MAX \\} else \\{ image\\.expires\\(\\)\\.unwrap_or\\(i64::MAX\\) \\};"
       }
