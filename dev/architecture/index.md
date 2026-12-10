@@ -134,6 +134,10 @@ The model and the typed store's ordered indexes are cut over: the logged `table$
 Typed text declarations carry a named `rtdb-text` analyzer and stop-word policy (`IndexDef.text_analyzer`, default `simple`).
 They can declare ordered scalar filter fields (`IndexDef.text_filter_fields`), which enter the projection identity and the posting payload.
 The scorer tests covered predicate terms from those fields after computing corpus statistics.
+The text epoch replay checkpoint retains the live counters beside the immutable published counters.
+Resuming a checkpoint validates the commit order and the full published drift box, including terms that disappeared from the live corpus.
+The per-place delta decoder nets both signs of a complete admitted commit before the publisher evaluates drift.
+Document length comes from document entries, and a posting contributes one document to its term regardless of its token frequency.
 The analyzer name and version are part of the projection identity, so changing the declaration stages a generation with the ordinary section backfill.
 Vector projection identity includes the declared column width, the optional named embedding model and the cell and one-bit code recipe.
 Spatial identity includes the cell recipe.

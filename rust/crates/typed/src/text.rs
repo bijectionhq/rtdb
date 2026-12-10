@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{IndexRead, SignedEntry, Summary, ValidSlice}, witness::Footprint};
+use crate::index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{IndexRead, Sign, SignedEntry, Summary, ValidSlice}, witness::Footprint};
 use crate::index::section::SectionKey;
 use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place, successor},
@@ -10,7 +10,7 @@ use rtdb_value::{
 };
 use rtdb_text::{
     query::Query,
-    score::{stability::{TextCandidate, TextStability, TextStatistics}, weights::contribution},
+    score::{epoch::CorpusDelta, stability::{TextCandidate, TextStability, TextStatistics}, weights::contribution},
 };
 use rtdb_value::error::{Anomaly, Result};
 
@@ -22,6 +22,44 @@ use super::{
     ranked_sections::RankedSectionSource,
     witness::DerivedFootprint,
 };
+
+/// Net an admitted text projection's complete signed commit per logical place.
+/// The caller admits valid time, expiry and row authority before supplying
+/// either sign of a version's entries.
+pub fn signed_corpus_delta<'a>(
+    at: u64, entries: impl IntoIterator<Item = &'a SignedEntry>,
+) -> Result<BTreeMap<Vec<u8>, CorpusDelta>> {
+    let mut places = BTreeMap::<Vec<u8>, CorpusDelta>::new();
+    for entry in entries {
+        if entry.at != at || entry.summary.rows != 1 || entry.summary.length < 0 || !entry.summary.sums.is_empty() {
+            return Err(corrupt_document());
+        }
+        let key = sliced_entry_key(&entry.key).ok_or_else(corrupt_document)?;
+        let (place, rest) = split_ordered_place(key).ok_or_else(corrupt_document)?;
+        let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
+        let delta = places.entry(place).or_default();
+        match rest.split_first() {
+            Some((&TEXT_DOCUMENT, id)) => {
+                let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_document)?;
+                if !tail.is_empty() { return Err(corrupt_document()); }
+                delta.documents += sign;
+                delta.length += sign * i128::from(entry.summary.length);
+            }
+            Some((&TEXT_TERM, term_and_id)) => {
+                let (term, id) = split_ordered_place(term_and_id).ok_or_else(corrupt_posting)?;
+                let (_, tail) = split_ordered_place(id).ok_or_else(corrupt_posting)?;
+                if term.is_empty() || !tail.is_empty() { return Err(corrupt_posting()); }
+                *delta.frequencies.entry(term).or_default() += sign;
+            }
+            _ => return Err(corrupt_document()),
+        }
+    }
+    places.retain(|_, delta| {
+        delta.frequencies.retain(|_, change| *change != 0);
+        delta.documents != 0 || delta.length != 0 || !delta.frequencies.is_empty()
+    });
+    Ok(places)
+}
 
 /// One text candidate with its score at the read cut.
 pub struct Hit<'r> {
@@ -424,4 +462,43 @@ fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
         })
     }
     decode(entry).ok_or_else(corrupt_posting)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn corpus_entry(place: &[u8], term: Option<&[u8]>, sign: Sign, length: i64) -> SignedEntry {
+        let version = VersionId { iid: [1; 16], system_from: 7, ordinal: 1 };
+        let mut key = ordered_place(place);
+        key.push(if term.is_some() { TEXT_TERM } else { TEXT_DOCUMENT });
+        if let Some(term) = term { ordered_bytes(term, &mut key); }
+        ordered_bytes(b"row", &mut key);
+        version.encode(&mut key);
+        ValidSlice { from: 0, to: i64::MAX }.append(&mut key);
+        SignedEntry {
+            key, version, at: 7, time: 7, sign, payload: Vec::new(), summary: Summary { rows: 1, length, sums: Vec::new() },
+        }
+    }
+
+    #[test]
+    fn corpus_delta_nets_both_signs_by_place_and_counts_documents_per_term() {
+        let writes = [
+            corpus_entry(b"home", None, Sign::Minus, 8),
+            corpus_entry(b"home", Some(b"fox"), Sign::Minus, 5),
+            corpus_entry(b"home", None, Sign::Plus, 10),
+            corpus_entry(b"home", Some(b"fox"), Sign::Plus, 7),
+            corpus_entry(b"home", Some(b"apple"), Sign::Plus, 2),
+            corpus_entry(b"away", None, Sign::Plus, 7),
+            corpus_entry(b"away", Some(b"fox"), Sign::Plus, 3),
+        ];
+        let places = signed_corpus_delta(7, &writes).unwrap();
+        assert_eq!(places[b"home".as_slice()], CorpusDelta {
+            documents: 0, length: 2, frequencies: BTreeMap::from([(b"apple".to_vec(), 1)]),
+        });
+        assert_eq!(places[b"away".as_slice()], CorpusDelta {
+            documents: 1, length: 7, frequencies: BTreeMap::from([(b"fox".to_vec(), 1)]),
+        });
+        assert!(signed_corpus_delta(6, &writes).is_err());
+    }
 }

@@ -507,6 +507,17 @@ class ShellTests(unittest.TestCase):
             "changed.iter().all(|(term, _, next)| within(self.published.frequency(term), *next))",
             ("true", "changed.iter().any(|(term, _, next)| within(self.published.frequency(term), *next))"),
         )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "epoch replay checks both the published and live term axes before restoring them",
+            "published.frequencies.keys().chain(live.frequencies.keys())",
+            ("live.frequencies.keys()",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "the corpus delta counts each posting once under its sign and place",
+            "*delta.frequencies.entry(term).or_default() += sign;",
+            ("*delta.frequencies.entry(term).or_default() += sign * i128::from(entry.summary.length);",
+             "*delta.frequencies.entry(term).or_default() += 1;"),
+        )
 
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
         self.check_rejected_replacements(

@@ -140,6 +140,9 @@ rule ReadTotal {
 -- Each live axis stays within max(1, floor(epoch_axis / 64)) of the published axis.
 -- Leaving the box, losing or gaining a scoring denominator, or withdrawing erased contributions publishes the whole new corpus at that commit.
 -- A pinned epoch keeps the statistics it published for every term.
+-- A replay checkpoint keeps both the published epoch and the live corpus through its cut.
+-- Restoring that checkpoint preserves accumulated drift and refuses a live image outside the published box.
+-- A commit counts each admitted text posting once for document frequency regardless of its within-document term frequency.
 
 -- A kept total may retain a count and measures over fields outside every erasable unit's coverage.
 -- A total opts in with keeps_erased; the option is part of the projection identity.

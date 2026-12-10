@@ -6,6 +6,22 @@
         "the epoch publishes the complete live corpus on erase or drift outside the bound": "if erased \\|\\| !within_box \\{\\s*self\\.published = Arc::new\\(self\\.live\\.clone\\(\\)\\);",
         "the drift test includes every changed posting axis": "changed\\.iter\\(\\)\\.all\\(\\|\\(term, _, next\\)\\| within\\(self\\.published\\.frequency\\(term\\), \\*next\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/text/src/score/epoch.rs"
+      ],
+      "require": {
+        "epoch replay checks both the published and live term axes before restoring them": "(?s)pub fn resume\\(checkpoint: StatisticsCheckpoint\\).*?published\\.validate\\(\\)\\?;\\s*live\\.validate\\(\\)\\?;.*?published\\.frequencies\\.keys\\(\\)\\.chain\\(live\\.frequencies\\.keys\\(\\)\\)\\s*\\.all\\(\\|term\\| within\\(published\\.frequency\\(term\\), live\\.frequency\\(term\\)\\)\\).*?Ok\\(Self::from_images\\(published, live\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/text.rs"
+      ],
+      "require": {
+        "the corpus delta counts each posting once under its sign and place": "(?s)pub fn signed_corpus_delta.*?let sign = match entry\\.sign \\{ Sign::Plus => 1, Sign::Minus => -1 \\};\\s*let delta = places\\.entry\\(place\\)\\.or_default\\(\\);.*?\\*delta\\.frequencies\\.entry\\(term\\)\\.or_default\\(\\) \\+= sign;"
+      }
     }
   ]
 }
