@@ -36,7 +36,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the opener's writers open and close the node's shard front": "ports\\.plane\\s*=\\s*Some\\(Arc::new\\(rtdb_writer::shard::ShardPlane\\s*\\{[^}]*?serving:\\s*Some\\(Arc::clone\\(front\\)",
+        "the opener's writers open and close the node's shard front": "ports\\.plane\\s*=\\s*Some\\(Arc::new\\(rtdb_shard::ShardPlane\\s*\\{[^}]*?serving:\\s*Some\\(Arc::clone\\(front\\)",
         "the front's wake path is the node's agent": "front\\.attach_wake\\(Arc::new\\(crate::shard_front::AgentWake\\(Arc::downgrade\\(&agent\\)\\)\\)\\)"
       }
     },

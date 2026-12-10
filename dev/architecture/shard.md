@@ -23,7 +23,7 @@ A database of one shard is the single writer's database: it records no placement
 ## Why a layer above the single-log writer
 
 The shard runtime used to be `writer/src/multi/shard*`, about half of `rtdb-writer`'s lines.
-It was a second subsystem inside the writer (RTDB-REVIEW-2, N3): references ran both ways between the writer core and `shard`, it owned reads (the database layer re-exported `rtdb_writer::shard::*`), it owned a placement policy, and it made protocol and cell crates depend on the whole write pipeline.
+It was a second subsystem inside the writer (RTDB-REVIEW-2, N3): references ran both ways between the writer core and `shard`, it owned reads (the database layer re-exported `rtdb_shard::*`), it owned a placement policy, and it made protocol and cell crates depend on the whole write pipeline.
 Slice 6 of that review moves it up.
 The single-log writer now sees the shard runtime only through its `Plane` port, so the dependency points one way, `rtdb-shard -> rtdb-writer`.
 The writer's spec ([writer.allium](../../spec/writer.allium)) names no shard; every shard rule lives in [shard.allium](../../spec/shard.allium).

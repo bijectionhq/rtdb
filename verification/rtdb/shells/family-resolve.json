@@ -99,7 +99,7 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "a read's admission refuses a family erase unresolved in the shard's folded map through the one shared test (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_at\\(&self,\\s*placement:\\s*&rtdb_fold_persisted::history::ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*rtdb_writer::shard::require_resolved_in\\(&self\\.masks,\\s*placement\\)\\s*\\}"
+        "a read's admission refuses a family erase unresolved in the shard's folded map through the one shared test (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_at\\(&self,\\s*placement:\\s*&rtdb_fold_persisted::history::ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*rtdb_shard::require_resolved_in\\(&self\\.masks,\\s*placement\\)\\s*\\}"
       }
     },
     {
