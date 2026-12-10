@@ -28,7 +28,7 @@
     }
   },
   "replica_admission": {
-    "rust/crates/fold-core/src/kafka.rs": {
+    "rust/crates/fold-core/src/kafka/fence.rs": {
       "confirm_barrier": "RTDB.Read.Fresh.confirmBarrier"
     },
     "verification/verus/replica_admission/kernel_laws.rs": {

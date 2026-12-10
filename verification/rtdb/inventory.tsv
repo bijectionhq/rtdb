@@ -74,7 +74,7 @@ rust/crates/fold-core/src/codec.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Imag
 rust/crates/fold-core/src/cover.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/cursor_decision.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/intake.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-rust/crates/fold-core/src/kafka.rs	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
+rust/crates/fold-core/src/kafka/fence.rs	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/publish_step.rs	catalog_publish	verus	keep	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/fold-core/src/ready.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/select.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
