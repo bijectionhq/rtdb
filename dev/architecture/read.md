@@ -105,6 +105,9 @@ An indexed place-set filter selects one named family through an ordered membersh
 A `PlaceSetUnion` carries a nonempty list of exact destinations and indexed selectors under one outer filter with an optional residual.
 An exact destination carries the logical place bytes, including an empty place, and contributes the data dependency of that place.
 Each indexed selector accepts a complete indexed tuple, a tuple prefix or an ordered range with inclusive lower and exclusive upper tuple bounds.
+An indexed union selector can also share its registry and valid window across a nonempty set of ordered half-open intervals.
+Each interval names its family, and a grant can span families without granting access to destinations in the gaps.
+Intervals must be sorted and disjoint, and the typed codec refuses an empty, reversed, overlapping or unsorted set.
 Unbounded range ends use the edge of the registry place.
 The host updates its membership rows in the same commit as the authority change.
 The operand declares an ordered Binary or Id column whose value names the destination in the family.
@@ -121,7 +124,7 @@ On a placed database the request uses the SHARD membership pin with the frame po
 Each registry selector is resolved at the line time of that frame.
 The registry and nominated data owners stay held through answer projection, including each registry for an empty selection.
 Live redemption holds the combined owner cut across the placement trail from observation to judgment.
-The adapter advertises the union as `typed.place-set-union` and the exact-destination arm as `typed.place-set-exact-destination`.
+The adapter advertises the union as `typed.place-set-union` and advertises `typed.place-set-exact-destination` and `typed.place-set-interval-set` for the additional selector arms.
 Each owner's signed entries and hydrated rows are admitted by cell before their runs are merged.
 A committed placed answer can seal its membership dependency for a live interest.
 Live redemption certifies the current version line, pins the witness's owner routes, and matches their signed commits together.

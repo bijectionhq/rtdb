@@ -1435,7 +1435,7 @@ mod tests {
             use rtdb_format::log_record::shard::{PlaceRange, ShardId};
             use rtdb_shard::WriterShards as _;
             use rtdb_typed::{
-                filter::{Filter, IndexedMembership, MembershipSelector, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect},
+                filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect},
                 model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, Value},
                 query::{Query, Shape},
                 submit as typed,
@@ -1483,9 +1483,11 @@ mod tests {
                 head.meta.shard_placement().owner(cell).shard == owner
             }).unwrap();
             let membership = |owner, member: &[u8]| IndexedMembership {
-                table: registry.clone(), index: "by_member".into(), place: registry_place(owner),
+                registry: MembershipRegistry {
+                    table: registry.clone(), index: "by_member".into(), place: registry_place(owner),
+                    valid: None, member_column: "member".into(),
+                },
                 selector: MembershipSelector::Group(vec![Value::Binary(member.to_vec())]),
-                valid: None, member_column: "member".into(),
             };
             let home = membership(ShardId::HOME, b"other\0empty");
             let remote = membership(ShardId(1), b"team\0empty");
@@ -1497,7 +1499,7 @@ mod tests {
                 shape: Shape::Total { frame: None, index: "by_category".into(), group: vec![Value::Utf8("chosen".into())] },
                 staged: Default::default(), section_after: None,
             };
-            let placed = remote.place.clone();
+            let placed = remote.registry.place.clone();
             let union = Query {
                 predicate: Predicate {
                     families: Default::default(),

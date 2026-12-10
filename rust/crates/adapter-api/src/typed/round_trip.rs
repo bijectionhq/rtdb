@@ -134,15 +134,17 @@ fn section() -> SealedSectionCursor {
 
 #[test]
 fn codec_round_trips_an_indexed_place_set_and_its_residual() {
-    use rtdb_typed::filter::{IndexedMembership, MembershipSelector};
+    use rtdb_typed::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
 
     let mut selected = selection_predicate();
     selected.places.clear();
     selected.filter = Some(Filter::PlaceSet {
         membership: IndexedMembership {
-            table: TableName::new("app", "grants").unwrap(),
-            index: "by_clearance".into(), place: b"grant-index".to_vec(), member_column: "destination".into(),
-            selector: MembershipSelector::Group(vec![Value::Binary(b"principal".to_vec())]), valid: None,
+            registry: MembershipRegistry {
+                table: TableName::new("app", "grants").unwrap(), index: "by_clearance".into(), place: b"grant-index".to_vec(),
+                valid: None, member_column: "destination".into(),
+            },
+            selector: MembershipSelector::Group(vec![Value::Binary(b"principal".to_vec())]),
         },
         residual: Some(Box::new(Filter::IsNull(Column::Expires))),
     });
@@ -160,7 +162,7 @@ fn codec_round_trips_an_indexed_place_set_and_its_residual() {
     ] {
         let Some(Filter::PlaceSet { membership, .. }) = &mut selected.filter else { unreachable!() };
         membership.selector = selector;
-        membership.valid = Some(ValidSelect::At(194));
+        membership.registry.valid = Some(ValidSelect::At(194));
         let mut wire = protobuf(predicate_to_wire(&selected));
         assert_eq!(predicate(Some(&wire)).unwrap(), selected);
         let Some(proto::filter::Filter::PlaceSet(set)) = wire.filter.as_mut().unwrap().filter.as_mut() else { unreachable!() };
@@ -174,9 +176,11 @@ fn codec_round_trips_a_place_set_union_and_refuses_malformed_selectors() {
     let registry = |family: &[u8], rank| PlaceSetSelector::Indexed {
         family: family.to_vec(),
         membership: IndexedMembership {
-            table: TableName::new("app", "grants").unwrap(), index: "by_rank".into(),
-            place: b"registry".to_vec(), member_column: "member".into(),
-            selector: MembershipSelector::Prefix(vec![Value::Int64(rank)]), valid: Some(ValidSelect::At(rank)),
+            registry: MembershipRegistry {
+                table: TableName::new("app", "grants").unwrap(), index: "by_rank".into(), place: b"registry".to_vec(),
+                valid: Some(ValidSelect::At(rank)), member_column: "member".into(),
+            },
+            selector: MembershipSelector::Prefix(vec![Value::Int64(rank)]),
         },
     };
     let selected = Predicate {
@@ -205,6 +209,46 @@ fn codec_round_trips_a_place_set_union_and_refuses_malformed_selectors() {
         }
         assert!(predicate(Some(&malformed)).is_err(), "{bad}");
     }
+}
+
+#[test]
+fn codec_round_trips_membership_interval_sets_and_refuses_unordered_or_overlapping_ranges() {
+    let interval = |family: &[u8], lower, upper| MembershipInterval {
+        family: family.to_vec(),
+        lower: Some(vec![Value::Int64(lower)]),
+        upper: Some(vec![Value::Int64(upper)]),
+    };
+    let selected = Predicate {
+        places: BTreeSet::new(), families: BTreeSet::new(),
+        filter: Some(Filter::PlaceSetUnion {
+            union: PlaceSetUnion::new([PlaceSetSelector::IndexedIntervals {
+                registry: MembershipRegistry {
+                    table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(),
+                    place: b"registry".to_vec(), member_column: "member".into(), valid: None,
+                },
+                intervals: MembershipIntervalSet::new(vec![interval(b"first", 1, 3), interval(b"second", 4, 6)]).unwrap(),
+            }]).unwrap(),
+            residual: None,
+        }),
+        ..selection_predicate()
+    };
+    let wire = protobuf(predicate_to_wire(&selected));
+    assert_eq!(predicate(Some(&wire)).unwrap(), selected);
+    let invalid = |edit: fn(&mut Vec<proto::filter::place_set_union::Interval>)| {
+        let mut malformed = wire.clone();
+        let Some(proto::filter::Filter::PlaceSetUnion(union)) = malformed.filter.as_mut().unwrap().filter.as_mut()
+            else { unreachable!() };
+        edit(&mut union.selectors[0].interval_set.as_mut().unwrap().intervals);
+        let status = predicate(Some(&malformed)).unwrap_err();
+        let refusal = proto::Refusal::decode(status.details()).unwrap();
+        assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidPredicate(_))));
+    };
+    invalid(|ranges| ranges.reverse());
+    invalid(|ranges| {
+        let lower = ranges[0].range.as_ref().unwrap().lower.clone();
+        ranges[1].range.as_mut().unwrap().lower = lower;
+    });
+    invalid(|ranges| ranges.clear());
 }
 
 #[test]

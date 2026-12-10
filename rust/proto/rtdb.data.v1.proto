@@ -388,12 +388,19 @@ message Filter {
   }
   // An outer read filter with one selector per grant and one residual over the union of resolved places.
   message PlaceSetUnion {
+    message Interval {
+      bytes family = 1;
+      PlaceSet.OrderedRange range = 2;
+    }
+    message IntervalSet { repeated Interval intervals = 1; }
     message Selector {
       bytes family = 1;
       // The registry selector. Its residual must be omitted.
       PlaceSet membership = 2;
       // Literal data place, exclusive of family and membership. Presence permits the empty place.
       optional bytes exact_destination = 3;
+      // Registry only in membership, with one family per sorted, disjoint ordered interval.
+      IntervalSet interval_set = 4;
     }
     repeated Selector selectors = 1;
     Filter residual = 2;

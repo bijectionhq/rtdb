@@ -13,7 +13,7 @@ use rtdb_database::{DatabaseHandle, feeds::{AdapterChange, AdapterChanges, Adapt
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard::WriterShards as _;
 use rtdb_typed::{
-    filter::{Column, Compare, Filter, IndexedMembership, MembershipSelector, OrderKey, Predicate, ValidSelect},
+    filter::{Column, Compare, Filter, IndexedMembership, MembershipRegistry, MembershipSelector, OrderKey, Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, Value},
     query::{Answer, Projection, Query, Shape},
     submit::{self as adapter, Mutation, PutRow, Term},
@@ -185,9 +185,11 @@ async fn placed_membership_uses_the_registry_at_the_frame_cut_and_counts_empty_r
     selected.predicate.families.insert(b"team".to_vec());
     selected.predicate.filter = Some(Filter::PlaceSet {
         membership: IndexedMembership {
-            table: registry, index: "by_grant".into(), place: registry_place,
+            registry: MembershipRegistry {
+                table: registry, index: "by_grant".into(), place: registry_place,
+                valid: Some(ValidSelect::At(50)), member_column: "member".into(),
+            },
             selector: MembershipSelector::Prefix(vec![Value::Utf8("use".into())]),
-            valid: Some(ValidSelect::At(50)), member_column: "member".into(),
         },
         residual: None,
     });

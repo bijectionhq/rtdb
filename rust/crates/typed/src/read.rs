@@ -36,7 +36,7 @@ use sha2::{Digest, Sha256};
 
 use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace, text::epochs::{self, PartitionLimit, PublishedStatistics}, witness::{DerivedFootprint, MembershipRange, TotalTime, ordered_member}};
 use crate::summary_witness::{CoveredInputs, GroupInputs, SummaryWitness};
-use crate::{index_projection::{ordered_slices, section_key}, filter::{IndexedMembership, Keyset, MembershipSelector, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
 
 mod work;
 
@@ -253,7 +253,7 @@ async fn index_entries<S: SectionSource>(
 }
 
 async fn indexed_members<S: SectionSource>(
-    captured: &S, defined: &Defined, membership: &IndexedMembership, family: &[u8], scope: &ReaderScope,
+    captured: &S, defined: &Defined, membership: MembershipOperand<'_>, family: &[u8], scope: &ReaderScope,
     cut: Cut, budget: &mut S::Budget,
 ) -> Result<(BTreeSet<Vec<u8>>, MembershipRange)> {
     let table = defined.def.table.table_ref();
@@ -283,24 +283,24 @@ async fn indexed_members<S: SectionSource>(
 
 /// Resolves the registry selector for both owner pinning and the signed typed read.
 pub fn membership_dependency(
-    def: &TableDef, membership: &IndexedMembership, family: &[u8], generation: u64, time: Timestamp,
+    def: &TableDef, membership: MembershipOperand<'_>, family: &[u8], generation: u64, time: Timestamp,
 ) -> Result<MembershipRange> {
     let (columns, member_column) = membership_columns(def, membership)?;
-    let section = section_key(def, &membership.index, generation)
+    let section = section_key(def, &membership.registry.index, generation)
         .ok_or_else(|| invalid_predicate("No membership section"))?;
-    let range = membership_range(membership)?;
-    let valid = def.valid_time.then(|| membership_valid(membership, time).section_window());
+    let range = membership.selector.key_range(&membership.registry.place)?;
+    let valid = def.valid_time.then(|| membership_valid(membership.registry, time).section_window());
     Ok(MembershipRange {
-        section, range, place: membership.place.clone(), family: family.to_vec(), arity: columns.len(), member_column, valid,
+        section, range, place: membership.registry.place.clone(), family: family.to_vec(), arity: columns.len(), member_column, valid,
     })
 }
 
-fn membership_columns<'a>(def: &'a TableDef, membership: &IndexedMembership) -> Result<(&'a [String], usize)> {
-    let Some(IndexKind::Ordered { columns }) = def.index(&membership.index).map(|index| &index.kind) else {
+fn membership_columns<'a>(def: &'a TableDef, membership: MembershipOperand<'_>) -> Result<(&'a [String], usize)> {
+    let Some(IndexKind::Ordered { columns }) = def.index(&membership.registry.index).map(|index| &index.kind) else {
         return Err(invalid_predicate("The place set names no ordered membership index"));
     };
-    let member_column = columns.iter().position(|name| name == &membership.member_column)
-        .filter(|_| def.column(&membership.member_column).is_some_and(|column| {
+    let member_column = columns.iter().position(|name| name == &membership.registry.member_column)
+        .filter(|_| def.column(&membership.registry.member_column).is_some_and(|column| {
             matches!(column.ty, ColumnType::Binary | ColumnType::Id)
         }))
         .ok_or_else(|| invalid_predicate("The member column must be a declared Binary or Id column in the membership index"))?;
@@ -308,10 +308,10 @@ fn membership_columns<'a>(def: &'a TableDef, membership: &IndexedMembership) -> 
         && values.iter().zip(columns).all(|(value, name)| def.column(name).is_some_and(|column| {
             if value.is_null() { column.nullable } else { column.ty.admits(value) }
         }));
-    let matches_columns = match &membership.selector {
-        MembershipSelector::Group(group) => group.len() == columns.len() && tuple(group),
-        MembershipSelector::Prefix(prefix) => tuple(prefix),
-        MembershipSelector::Range { lower, upper } => lower.as_deref().is_none_or(tuple) && upper.as_deref().is_none_or(tuple),
+    let matches_columns = match membership.selector {
+        MembershipSelectorRef::Group(group) => group.len() == columns.len() && tuple(group),
+        MembershipSelectorRef::Prefix(prefix) => tuple(prefix),
+        MembershipSelectorRef::Range { lower, upper } => lower.is_none_or(tuple) && upper.is_none_or(tuple),
     };
     if !matches_columns {
         return Err(invalid_predicate("The membership selector values must fit the leading ordered index columns"));
@@ -319,43 +319,28 @@ fn membership_columns<'a>(def: &'a TableDef, membership: &IndexedMembership) -> 
     if def.expires {
         return Err(invalid_predicate("A place set needs a membership index without row expiry"));
     }
-    if !def.valid_time && membership.valid.is_some_and(|valid| valid != ValidSelect::All) {
+    if !def.valid_time && membership.registry.valid.is_some_and(|valid| valid != ValidSelect::All) {
         return Err(invalid_predicate("The membership table has no valid time"));
     }
-    if membership.valid.is_some_and(|valid| valid.section_window().width() == 0) {
+    if membership.registry.valid.is_some_and(|valid| valid.section_window().width() == 0) {
         return Err(invalid_predicate("The membership valid-time window is empty"));
     }
     Ok((columns, member_column))
 }
 
-pub(crate) fn membership_range(membership: &IndexedMembership) -> Result<KeyRange> {
-    let prefix = |tuple: &[TypedValue]| index::ordered_prefix(&membership.place, tuple)
-        .ok_or_else(|| invalid_predicate("A membership bound value is not orderable"));
-    match &membership.selector {
-        MembershipSelector::Group(values) | MembershipSelector::Prefix(values) => prefix(values),
-        MembershipSelector::Range { lower, upper } => {
-            let (place_start, place_end) = prefix(&[])?;
-            let lo = lower.as_deref().map(|values| prefix(values).map(|bound| bound.0)).transpose()?.unwrap_or(place_start);
-            let hi = upper.as_deref().map(|values| prefix(values).map(|bound| bound.0)).transpose()?.unwrap_or(place_end);
-            if lo >= hi { return Err(invalid_predicate("The ordered membership range is empty or reversed")); }
-            Ok((lo, hi))
-        }
-    }
-}
-
-pub(crate) fn membership_valid(membership: &IndexedMembership, captured: Timestamp) -> ValidSelect {
-    membership.valid.unwrap_or(ValidSelect::At(captured.0))
+pub(crate) fn membership_valid(registry: &MembershipRegistry, captured: Timestamp) -> ValidSelect {
+    registry.valid.unwrap_or(ValidSelect::At(captured.0))
 }
 
 /// Rechecks the ordered membership selector at the observation's fixed valid-time window.
 pub fn replay_members<'a>(
-    def: &TableDef, membership: &IndexedMembership, family: &[u8], rows: impl Iterator<Item = &'a Row>,
+    def: &TableDef, membership: MembershipOperand<'_>, family: &[u8], rows: impl Iterator<Item = &'a Row>,
     access: RowAccess<'_>, visibility: Option<&str>, captured: Timestamp,
 ) -> Result<BTreeSet<Vec<u8>>> {
     let (columns, member_column) = membership_columns(def, membership)?;
-    let (lo, hi) = membership_range(membership)?;
-    let valid = if def.valid_time { membership_valid(membership, captured) } else { ValidSelect::All };
-    Ok(rows.filter(|row| row.place == membership.place
+    let (lo, hi) = membership.selector.key_range(&membership.registry.place)?;
+    let valid = if def.valid_time { membership_valid(membership.registry, captured) } else { ValidSelect::All };
+    Ok(rows.filter(|row| row.place == membership.registry.place
         && valid.admits(&row.valid)
         && access.admits(visibility.and_then(|column| row.visibility_label(column))))
         .filter_map(|row| index::ordered_row_key(columns, row))
@@ -411,7 +396,7 @@ pub async fn answer<S: SectionSource>(
             let mut members: BTreeSet<_> = query.predicate.exact_destinations().cloned().collect();
             let mut dependencies = Vec::new();
             for (family, membership) in query.predicate.memberships() {
-                let defined = definitions.get(&membership.table).ok_or_else(|| unknown_table(&membership.table))?;
+                let defined = definitions.get(&membership.registry.table).ok_or_else(|| unknown_table(&membership.registry.table))?;
                 let (places, dependency) = indexed_members(captured, defined, membership, family, scope, cut, admission).await?;
                 members.extend(places);
                 dependencies.push(dependency);

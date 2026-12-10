@@ -17,7 +17,7 @@ use rtdb_typed::bound::RuntimeBound;
 use rtdb_typed::submit::{ExpiredEvent, UniqueCondition};
 use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
-use rtdb_typed::filter::{IndexedMembership, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
+use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
 pub(crate) fn table(table: &TableName) -> proto::TypedTable {
@@ -379,10 +379,21 @@ fn filter(node: &Filter) -> proto::Filter {
                 PlaceSetSelector::Indexed { family, membership } => proto::filter::place_set_union::Selector {
                     family: Some(family.clone()),
                     membership: Some(place_set(membership, None).into()),
+                    exact_destination: None, interval_set: None,
+                },
+                PlaceSetSelector::IndexedIntervals { registry, intervals } => proto::filter::place_set_union::Selector {
+                    family: None,
+                    membership: Some(membership_registry(registry).into()),
                     exact_destination: None,
+                    interval_set: Some(proto::filter::place_set_union::IntervalSet {
+                        intervals: intervals.iter().map(|interval| proto::filter::place_set_union::Interval {
+                            family: Some(interval.family.clone()),
+                            range: Some(membership_bounds(interval.lower.as_deref(), interval.upper.as_deref())),
+                        }).collect(),
+                    }),
                 },
                 PlaceSetSelector::ExactDestination(place) => proto::filter::place_set_union::Selector {
-                    family: None, membership: None, exact_destination: Some(place.clone()),
+                    family: None, membership: None, exact_destination: Some(place.clone()), interval_set: None,
                 },
             }).collect(),
             residual: residual.as_deref().map(|operand| filter(operand).into()),
@@ -392,48 +403,69 @@ fn filter(node: &Filter) -> proto::Filter {
 }
 
 fn place_set(membership: &IndexedMembership, residual: Option<&Filter>) -> proto::filter::PlaceSet {
-    use proto::filter::place_set::{OrderedRange, OrderedSelector, Tuple};
+    use proto::filter::place_set::OrderedSelector;
 
-    let tuple = |values: &Vec<Value>| Tuple { values: values.iter().map(value).collect() };
-    let (group, ordered_selector) = match &membership.selector {
-        MembershipSelector::Group(group) => (tuple(group).values, None),
-        MembershipSelector::Prefix(prefix) => (Vec::new(), Some(OrderedSelector::Prefix(tuple(prefix)))),
-        MembershipSelector::Range { lower, upper } => (Vec::new(), Some(OrderedSelector::Range(OrderedRange {
-            lower: lower.as_ref().map(tuple),
-            upper: upper.as_ref().map(tuple),
-        }))),
-    };
+    let mut set = membership_registry(&membership.registry);
+    set.residual = residual.map(|operand| filter(operand).into());
+    match &membership.selector {
+        MembershipSelector::Group(group) => set.group = membership_tuple(group).values,
+        MembershipSelector::Prefix(prefix) => set.ordered_selector = Some(OrderedSelector::Prefix(membership_tuple(prefix))),
+        MembershipSelector::Range { lower, upper } => {
+            set.ordered_selector = Some(OrderedSelector::Range(membership_bounds(lower.as_deref(), upper.as_deref())));
+        }
+    }
+    set
+}
+
+fn membership_tuple(values: &[Value]) -> proto::filter::place_set::Tuple {
+    proto::filter::place_set::Tuple { values: values.iter().map(value).collect() }
+}
+
+fn membership_bounds(lower: Option<&[Value]>, upper: Option<&[Value]>) -> proto::filter::place_set::OrderedRange {
+    proto::filter::place_set::OrderedRange { lower: lower.map(membership_tuple), upper: upper.map(membership_tuple) }
+}
+
+fn membership_registry(registry: &MembershipRegistry) -> proto::filter::PlaceSet {
     proto::filter::PlaceSet {
-        table: Some(table(&membership.table)),
-        index: Some(membership.index.clone()),
-        place: Some(membership.place.clone()),
-        group,
-        residual: residual.map(|operand| filter(operand).into()),
-        valid: membership.valid.map(valid_select),
-        ordered_selector,
-        member_column: Some(membership.member_column.clone()),
+        table: Some(table(&registry.table)),
+        index: Some(registry.index.clone()),
+        place: Some(registry.place.clone()),
+        group: Vec::new(),
+        residual: None,
+        valid: registry.valid.map(valid_select),
+        ordered_selector: None,
+        member_column: Some(registry.member_column.clone()),
     }
 }
 
-fn indexed_membership_of(set: proto::filter::PlaceSet) -> Result<IndexedMembership> {
+fn indexed_membership_of(mut set: proto::filter::PlaceSet) -> Result<IndexedMembership> {
     use proto::filter::place_set::OrderedSelector;
 
     if set.ordered_selector.is_some() && !set.group.is_empty() {
         return Err(invalid("A membership group cannot accompany a prefix or range"));
     }
-    let selector = match set.ordered_selector {
-        None => MembershipSelector::Group(values_of(set.group)?),
+    let selector = match set.ordered_selector.take() {
+        None => MembershipSelector::Group(values_of(std::mem::take(&mut set.group))?),
         Some(OrderedSelector::Prefix(prefix)) => MembershipSelector::Prefix(values_of(prefix.values)?),
-        Some(OrderedSelector::Range(range)) => MembershipSelector::Range {
-            lower: range.lower.map(|bound| values_of(bound.values)).transpose()?,
-            upper: range.upper.map(|bound| values_of(bound.values)).transpose()?,
-        },
+        Some(OrderedSelector::Range(range)) => {
+            let (lower, upper) = membership_bounds_of(range)?;
+            MembershipSelector::Range { lower, upper }
+        }
     };
-    Ok(IndexedMembership {
+    Ok(IndexedMembership { registry: membership_registry_of(set)?, selector })
+}
+
+fn membership_bounds_of(range: proto::filter::place_set::OrderedRange) -> Result<(Option<Vec<Value>>, Option<Vec<Value>>)> {
+    let lower = range.lower.map(|bound| values_of(bound.values)).transpose()?;
+    let upper = range.upper.map(|bound| values_of(bound.values)).transpose()?;
+    Ok((lower, upper))
+}
+
+fn membership_registry_of(set: proto::filter::PlaceSet) -> Result<MembershipRegistry> {
+    Ok(MembershipRegistry {
         table: table_name_of(set.table)?,
         index: required(set.index, "a membership index")?,
         place: required(set.place, "a membership index place")?,
-        selector,
         valid: set.valid.map(valid_select_of).transpose()?,
         member_column: required(set.member_column.filter(|name| !name.is_empty()), "a membership member column")?,
     })
@@ -476,12 +508,28 @@ fn filter_of(filter: proto::Filter) -> Result<Filter> {
         Kind::PlaceSetUnion(set) => {
             let set = unboxed::<proto::filter::PlaceSetUnion>(set);
             let selectors = set.selectors.into_iter().map(|selector| {
-                match (selector.exact_destination, selector.family, selector.membership) {
-                    (Some(place), None, None) => Ok(PlaceSetSelector::ExactDestination(place)),
-                    (None, Some(family), Some(membership)) if !family.is_empty() => {
+                match (selector.exact_destination, selector.family, selector.membership, selector.interval_set) {
+                    (Some(place), None, None, None) => Ok(PlaceSetSelector::ExactDestination(place)),
+                    (None, Some(family), Some(membership), None) if !family.is_empty() => {
                         let membership = unboxed::<proto::filter::PlaceSet>(membership);
                         if membership.residual.is_some() { return Err(invalid("A union selector has no residual")); }
                         Ok(PlaceSetSelector::Indexed { family, membership: indexed_membership_of(membership)? })
+                    }
+                    (None, None, Some(membership), Some(set)) => {
+                        let membership = unboxed::<proto::filter::PlaceSet>(membership);
+                        if membership.residual.is_some() || membership.ordered_selector.is_some() || !membership.group.is_empty() {
+                            return Err(invalid("A membership interval set must supply only registry fields in membership"));
+                        }
+                        let intervals = set.intervals.into_iter().map(|interval| {
+                            let family = required(interval.family, "an interval family")?;
+                            let (lower, upper) = membership_bounds_of(required(interval.range, "an interval range")?)?;
+                            Ok(MembershipInterval { family, lower, upper })
+                        }).collect::<Result<Vec<_>>>()?;
+                        Ok(PlaceSetSelector::IndexedIntervals {
+                            registry: membership_registry_of(membership)?,
+                            intervals: MembershipIntervalSet::new(intervals)
+                                .ok_or_else(|| invalid("Membership intervals must be nonempty, ordered and disjoint"))?,
+                        })
                     }
                     _ => Err(invalid("A union selector needs an exact destination or a family and registry interval")),
                 }
@@ -1337,15 +1385,14 @@ mod tests {
     fn a_place_set_range_preserves_its_tuple_bounds_and_valid_selector_in_the_outcome() {
         let selected = Filter::PlaceSet {
             membership: IndexedMembership {
-                table: TableName::new("app", "registry").unwrap(),
-                index: "by_rank".into(),
-                member_column: "destination".into(),
-                place: b"registry".to_vec(),
+                registry: MembershipRegistry {
+                    table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(), place: b"registry".to_vec(),
+                    valid: Some(ValidSelect::Overlaps(ValidTime::new(4, Some(15)).unwrap())), member_column: "destination".into(),
+                },
                 selector: MembershipSelector::Range {
                     lower: Some(vec![Value::Int64(2)]),
                     upper: Some(vec![Value::Int64(7), Value::Utf8("member".into())]),
                 },
-                valid: Some(ValidSelect::Overlaps(ValidTime::new(4, Some(15)).unwrap())),
             },
             residual: None,
         };
@@ -1359,15 +1406,26 @@ mod tests {
         let selector = |family: &[u8], rank| PlaceSetSelector::Indexed {
             family: family.to_vec(),
             membership: IndexedMembership {
-                table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(),
-                place: b"registry".to_vec(), member_column: "member".into(),
+                registry: MembershipRegistry {
+                    table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(), place: b"registry".to_vec(),
+                    valid: Some(ValidSelect::At(rank)), member_column: "member".into(),
+                },
                 selector: MembershipSelector::Range { lower: Some(vec![Value::Int64(rank)]), upper: None },
-                valid: Some(ValidSelect::At(rank)),
             },
+        };
+        let intervals = PlaceSetSelector::IndexedIntervals {
+            registry: MembershipRegistry {
+                table: TableName::new("app", "grants").unwrap(), index: "by_rank".into(),
+                place: b"registry".to_vec(), member_column: "member".into(), valid: None,
+            },
+            intervals: MembershipIntervalSet::new(vec![
+                MembershipInterval { family: b"first".to_vec(), lower: None, upper: Some(vec![Value::Int64(3)]) },
+                MembershipInterval { family: b"second".to_vec(), lower: Some(vec![Value::Int64(4)]), upper: None },
+            ]).unwrap(),
         };
         let selected = Filter::PlaceSetUnion {
             union: PlaceSetUnion::new([
-                selector(b"first", 2), selector(b"second", 6), PlaceSetSelector::ExactDestination(Vec::new()),
+                selector(b"first", 2), selector(b"second", 6), PlaceSetSelector::ExactDestination(Vec::new()), intervals,
             ]).unwrap(),
             residual: Some(Box::new(Filter::IsNull(Column::Expires))),
         };

@@ -114,7 +114,7 @@ pub(crate) async fn read_typed_at(
     };
     let registry = cells::definitions();
     let names: BTreeSet<TableName> = queries.iter().flat_map(|query| {
-        std::iter::once(query.predicate.table.clone()).chain(query.predicate.memberships().map(|(_, index)| index.table.clone()))
+        std::iter::once(query.predicate.table.clone()).chain(query.predicate.memberships().map(|(_, index)| index.registry.table.clone()))
     }).collect();
     let visible_table = |name: &TableName| {
         scope.for_table(visibility_at(head, &name.table_ref(), cut.system_time).is_some()) != RowAccess::Hidden
@@ -267,9 +267,9 @@ impl DurableSections<'_> {
                 selected_tables.insert(data.clone());
             }
             for (family, membership) in predicate.memberships() {
-                let registry = definitions.get(&membership.table).ok_or_else(|| unknown_table(&membership.table))?;
+                let registry = definitions.get(&membership.registry.table).ok_or_else(|| unknown_table(&membership.registry.table))?;
                 let dependency = read::membership_dependency(
-                    &registry.def, membership, family, self.generation(&membership.table.table_ref()), self.cut.system_time,
+                    &registry.def, membership, family, self.generation(&membership.registry.table.table_ref()), self.cut.system_time,
                 )?;
                 let pin = reads.pin_cut_for_membership(&source, &data, &predicate.places, Some(&dependency), &locate, at.0, at).await?;
                 if pin.time(&source).await? != self.cut.system_time { return Err(membership_time_mismatch()); }

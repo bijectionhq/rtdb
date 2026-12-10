@@ -2915,7 +2915,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
 async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_typed::{
-        filter::{Filter, IndexedMembership, MembershipSelector},
+        filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector},
         model::{IndexDef, IndexKind, TableName, Value},
         query::{Answer, Shape},
         recorded_answer::RecordedAnswer,
@@ -2972,13 +2972,14 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     query.predicate.families.insert(b"tenant".to_vec());
     query.predicate.filter = Some(Filter::PlaceSet {
         membership: IndexedMembership {
-            table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(),
+            registry: MembershipRegistry {
+                table: registry.clone(), index: "by_text".into(), place: b"grants".to_vec(),
+                valid: Some(rtdb_typed::filter::ValidSelect::At(25)), member_column: "member".into(),
+            },
             selector: MembershipSelector::Range {
                 lower: Some(vec![Value::Utf8("cleared".into())]),
                 upper: Some(vec![Value::Utf8("other".into())]),
             },
-            valid: Some(rtdb_typed::filter::ValidSelect::At(25)),
-            member_column: "member".into(),
         },
         residual: None,
     });

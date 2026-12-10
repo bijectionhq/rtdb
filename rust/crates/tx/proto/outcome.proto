@@ -818,11 +818,18 @@ message Filter {
     optional string member_column = 9;
   }
   message PlaceSetUnion {
+    message Interval {
+      optional bytes family = 1;
+      optional PlaceSet.OrderedRange range = 2;
+    }
+    message IntervalSet { repeated Interval intervals = 1; }
     message Selector {
       optional bytes family = 1;
       optional PlaceSet membership = 2;
       // Literal data place, exclusive of family and membership. Presence permits the empty place.
       optional bytes exact_destination = 3;
+      // Registry only in membership, with one family per sorted, disjoint ordered interval.
+      optional IntervalSet interval_set = 4;
     }
     repeated Selector selectors = 1;
     optional Filter residual = 2;

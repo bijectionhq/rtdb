@@ -1,7 +1,7 @@
 //! The shared codec between `rtdb.data.v1` and the portable typed data plane.
 
 use rtdb_typed::interest::Selection;
-use rtdb_typed::filter::{IndexedMembership, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
+use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
 use rtdb_typed::model::{SectionCoverage, StageLease};
@@ -502,13 +502,26 @@ pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
         },
         Wire::PlaceSetUnion(set) => {
             let selectors = set.selectors.iter().map(|selector| {
-                match (&selector.exact_destination, &selector.membership) {
-                    (Some(place), None) if selector.family.is_empty() => {
+                match (&selector.exact_destination, &selector.membership, &selector.interval_set) {
+                    (Some(place), None, None) if selector.family.is_empty() => {
                         Ok(PlaceSetSelector::ExactDestination(place.to_vec()))
                     }
-                    (None, Some(membership)) if !selector.family.is_empty() && membership.residual.is_none() => {
+                    (None, Some(membership), None) if !selector.family.is_empty() && membership.residual.is_none() => {
                         Ok(PlaceSetSelector::Indexed {
                             family: selector.family.to_vec(), membership: indexed_membership(membership)?,
+                        })
+                    }
+                    (None, Some(membership), Some(set)) if selector.family.is_empty() && membership.residual.is_none()
+                        && membership.ordered_selector.is_none() && membership.group.is_empty() =>
+                    {
+                        let intervals = set.intervals.iter().map(|interval| {
+                            let range = interval.range.as_ref().ok_or_else(invalid_membership_intervals)?;
+                            let (lower, upper) = membership_bounds(range)?;
+                            Ok(MembershipInterval { family: interval.family.to_vec(), lower, upper })
+                        }).collect::<Result<Vec<_>, Status>>()?;
+                        Ok(PlaceSetSelector::IndexedIntervals {
+                            registry: membership_registry(membership)?,
+                            intervals: MembershipIntervalSet::new(intervals).ok_or_else(invalid_membership_intervals)?,
                         })
                     }
                     _ => Err(invalid("a union selector needs an exact destination or a family and registry interval")),
@@ -525,29 +538,48 @@ pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
 fn indexed_membership(set: &proto::filter::PlaceSet) -> Result<IndexedMembership, Status> {
     use proto::filter::place_set::OrderedSelector;
 
-    if set.member_column.is_empty() {
-        return Err(invalid("missing membership member column"));
-    }
-    let values = |values: &[proto::TypedValue]| values.iter().map(|item| value(Some(item))).collect::<Result<Vec<_>, _>>();
     if set.ordered_selector.is_some() && !set.group.is_empty() {
         return Err(invalid("a membership group cannot accompany a prefix or range"));
     }
     let selector = match &set.ordered_selector {
-        None => MembershipSelector::Group(values(&set.group)?),
-        Some(OrderedSelector::Prefix(prefix)) => MembershipSelector::Prefix(values(&prefix.values)?),
-        Some(OrderedSelector::Range(range)) => MembershipSelector::Range {
-            lower: range.lower.as_ref().map(|bound| values(&bound.values)).transpose()?,
-            upper: range.upper.as_ref().map(|bound| values(&bound.values)).transpose()?,
-        },
+        None => MembershipSelector::Group(membership_tuple(&set.group)?),
+        Some(OrderedSelector::Prefix(prefix)) => MembershipSelector::Prefix(membership_tuple(&prefix.values)?),
+        Some(OrderedSelector::Range(range)) => {
+            let (lower, upper) = membership_bounds(range)?;
+            MembershipSelector::Range { lower, upper }
+        }
     };
+    Ok(IndexedMembership { registry: membership_registry(set)?, selector })
+}
+
+fn membership_tuple(values: &[proto::TypedValue]) -> Result<Vec<Value>, Status> {
+    values.iter().map(|item| value(Some(item))).collect()
+}
+
+fn membership_bounds(range: &proto::filter::place_set::OrderedRange) -> Result<(Option<Vec<Value>>, Option<Vec<Value>>), Status> {
+    let lower = range.lower.as_ref().map(|bound| membership_tuple(&bound.values)).transpose()?;
+    let upper = range.upper.as_ref().map(|bound| membership_tuple(&bound.values)).transpose()?;
+    Ok((lower, upper))
+}
+
+fn invalid_membership_intervals() -> Status {
+    use crate::data::v1::{Empty, Refusal, RefusalEffect, refusal::Reason};
+    use prost::Message;
+    let refusal = Refusal::new(Reason::InvalidPredicate(Empty {}), RefusalEffect::NotApplied);
+    Status::with_details(tonic::Code::InvalidArgument, "Membership intervals must be nonempty, ordered and disjoint", refusal.encode_to_vec().into())
+}
+
+fn membership_registry(set: &proto::filter::PlaceSet) -> Result<MembershipRegistry, Status> {
+    if set.member_column.is_empty() {
+        return Err(invalid("missing membership member column"));
+    }
     if set.valid.as_ref().is_some_and(|valid| valid.select.is_none()) {
         return Err(invalid("missing membership valid-time selection"));
     }
-    Ok(IndexedMembership {
+    Ok(MembershipRegistry {
         table: table(set.table.as_ref())?,
         index: set.index.clone(),
         place: set.place.to_vec(),
-        selector,
         valid: set.valid.as_ref().map(|valid| valid_select(Some(valid))).transpose()?,
         member_column: set.member_column.clone(),
     })

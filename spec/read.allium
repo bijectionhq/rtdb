@@ -189,6 +189,9 @@ entity TypedRead {
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
     -- An indexed place-set operand resolves one or more family selectors through admitted rows of ordered membership indexes on other tables at the same system cut as the data read.
     -- An indexed selector names its family and a complete tuple, a leading tuple prefix or a half-open tuple range at its registry place.
+    -- An indexed union selector may share one registry and valid-time selection across a nonempty set of sorted, disjoint half-open ordered intervals.
+    -- Each interval names its own family, and a gap in the set admits no registry rows.
+    -- Empty, reversed, overlapping and unsorted interval sets are refused as invalid predicates.
     -- A union may also carry literal exact destinations, including the empty place where it names a data destination.
     -- The exact destination contributes its normal data dependency and is pinned under the data table's route.
     -- A bitemporal membership index uses its selector's valid selection, or the admitted cut's valid instant when omitted.

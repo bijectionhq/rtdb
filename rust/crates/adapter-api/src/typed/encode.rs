@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use rtdb_typed::{
-    filter::{Column, Compare, Filter, IndexedMembership, KeysetSide, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
+    filter::{Column, Compare, Filter, IndexedMembership, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
     interest::Selection,
     query::{Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged},
     submit::Guard,
@@ -90,10 +90,21 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
                 PlaceSetSelector::Indexed { family, membership } => proto::filter::place_set_union::Selector {
                     family: Bytes::copy_from_slice(family),
                     membership: Some(place_set_to_wire(membership, None).into()),
+                    exact_destination: None, interval_set: None,
+                },
+                PlaceSetSelector::IndexedIntervals { registry, intervals } => proto::filter::place_set_union::Selector {
+                    family: Bytes::new(),
+                    membership: Some(registry_to_wire(registry).into()),
                     exact_destination: None,
+                    interval_set: Some(proto::filter::place_set_union::IntervalSet {
+                        intervals: intervals.iter().map(|interval| proto::filter::place_set_union::Interval {
+                            family: Bytes::copy_from_slice(&interval.family),
+                            range: Some(membership_range_to_wire(interval.lower.as_deref(), interval.upper.as_deref())),
+                        }).collect(),
+                    }),
                 },
                 PlaceSetSelector::ExactDestination(place) => proto::filter::place_set_union::Selector {
-                    family: Bytes::new(), membership: None, exact_destination: Some(Bytes::copy_from_slice(place)),
+                    family: Bytes::new(), membership: None, exact_destination: Some(Bytes::copy_from_slice(place)), interval_set: None,
                 },
             }).collect(),
             residual: residual.as_deref().map(|operand| filter_to_wire(operand).into()),
@@ -105,26 +116,41 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
 }
 
 fn place_set_to_wire(membership: &IndexedMembership, residual: Option<&Filter>) -> proto::filter::PlaceSet {
-    use proto::filter::place_set::{OrderedRange, OrderedSelector, Tuple};
+    use proto::filter::place_set::OrderedSelector;
 
-    let tuple = |values: &Vec<Value>| Tuple { values: values.iter().map(value_to_wire).collect() };
-    let (group, ordered_selector) = match &membership.selector {
-        MembershipSelector::Group(group) => (tuple(group).values, None),
-        MembershipSelector::Prefix(prefix) => (Vec::new(), Some(OrderedSelector::Prefix(tuple(prefix)))),
-        MembershipSelector::Range { lower, upper } => (Vec::new(), Some(OrderedSelector::Range(OrderedRange {
-            lower: lower.as_ref().map(tuple),
-            upper: upper.as_ref().map(tuple),
-        }))),
-    };
+    let mut set = registry_to_wire(&membership.registry);
+    set.residual = residual.map(|operand| filter_to_wire(operand).into());
+    match &membership.selector {
+        MembershipSelector::Group(group) => set.group = membership_tuple_to_wire(group).values,
+        MembershipSelector::Prefix(prefix) => set.ordered_selector = Some(OrderedSelector::Prefix(membership_tuple_to_wire(prefix))),
+        MembershipSelector::Range { lower, upper } => {
+            set.ordered_selector = Some(OrderedSelector::Range(membership_range_to_wire(lower.as_deref(), upper.as_deref())));
+        }
+    }
+    set
+}
+
+fn membership_tuple_to_wire(values: &[Value]) -> proto::filter::place_set::Tuple {
+    proto::filter::place_set::Tuple { values: values.iter().map(value_to_wire).collect() }
+}
+
+fn membership_range_to_wire(lower: Option<&[Value]>, upper: Option<&[Value]>) -> proto::filter::place_set::OrderedRange {
+    proto::filter::place_set::OrderedRange {
+        lower: lower.map(membership_tuple_to_wire),
+        upper: upper.map(membership_tuple_to_wire),
+    }
+}
+
+fn registry_to_wire(registry: &MembershipRegistry) -> proto::filter::PlaceSet {
     proto::filter::PlaceSet {
-        table: Some(table_to_wire(&membership.table)),
-        index: membership.index.clone(),
-        place: Bytes::copy_from_slice(&membership.place),
-        group,
-        residual: residual.map(|operand| filter_to_wire(operand).into()),
-        valid: membership.valid.map(valid_select_to_wire),
-        ordered_selector,
-        member_column: membership.member_column.clone(),
+        table: Some(table_to_wire(&registry.table)),
+        index: registry.index.clone(),
+        place: Bytes::copy_from_slice(&registry.place),
+        group: Vec::new(),
+        residual: None,
+        valid: registry.valid.map(valid_select_to_wire),
+        ordered_selector: None,
+        member_column: registry.member_column.clone(),
     }
 }
 

@@ -48,7 +48,7 @@ enum AnswerValue<'a> {
 
 impl RecordedAnswer {
     const ENCODING: &'static [u8] = b"rtdb.answer\x01";
-    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.answer.membership\x03";
+    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.answer.membership\x04";
 
     pub fn can_record(query: &Query) -> bool {
         !query.predicate.every_place()
@@ -71,11 +71,11 @@ impl RecordedAnswer {
         }
         let mut dependencies = footprint.memberships();
         Self::can_record(query) && selectors.all(|(family, membership)| {
-            dependencies.next().is_some_and(|dependency| dependency.section.table == membership.table.table_ref()
-                && dependency.place == membership.place
+            dependencies.next().is_some_and(|dependency| dependency.section.table == membership.registry.table.table_ref()
+                && dependency.place == membership.registry.place
                 && family == dependency.family.as_slice()
-                && crate::read::membership_range(membership).as_ref().is_ok_and(|range| range == &dependency.range)
-                && dependency.valid.is_none_or(|window| crate::read::membership_valid(membership, captured).section_window() == window))
+                && membership.selector.key_range(&membership.registry.place).as_ref().is_ok_and(|range| range == &dependency.range)
+                && dependency.valid.is_none_or(|window| crate::read::membership_valid(membership.registry, captured).section_window() == window))
         }) && dependencies.next().is_none()
     }
 

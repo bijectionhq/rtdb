@@ -1100,8 +1100,8 @@ impl Predecessor for PredecessorView<'_> {
         let is_total = matches!(query.shape, Shape::Total { .. });
         let ordered = answer.reads_ordered_candidates(&table.def.def, access);
         let membership_erased = !self.erased.is_empty() && query.predicate.memberships().any(|(_, membership)| {
-            before.tables.get(&membership.table).is_some_and(|registry| registry.rows.values().flatten().any(|event| {
-                event.erased(self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.place)
+            before.tables.get(&membership.registry.table).is_some_and(|registry| registry.rows.values().flatten().any(|event| {
+                event.erased(self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.registry.place)
             }))
         });
         let possible = answer.staged_expired_at(time, access, label)
@@ -1126,9 +1126,9 @@ impl Predecessor for PredecessorView<'_> {
         let members = if query.predicate.has_membership() {
             let mut members: BTreeSet<_> = query.predicate.exact_destinations().cloned().collect();
             for (family, membership) in query.predicate.memberships() {
-                let Some(registry) = self.db.state.tables.get(&membership.table) else { return Ok(conflict()); };
+                let Some(registry) = self.db.state.tables.get(&membership.registry.table) else { return Ok(conflict()); };
                 let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
-                let rows = self.rows.iter().filter(|((name, _), _)| name == &membership.table).flat_map(|(_, rows)| rows);
+                let rows = self.rows.iter().filter(|((name, _), _)| name == &membership.registry.table).flat_map(|(_, rows)| rows);
                 let Ok(places) = read::replay_members(&registry.def.def, membership, family, rows, self.scope.for_table(label.is_some()), label, at.system_time)
                     else { return Ok(conflict()); };
                 members.extend(places);
@@ -1376,7 +1376,7 @@ mod tests {
 
     #[test]
     fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() {
-        use crate::filter::{Filter, IndexedMembership, MembershipSelector};
+        use crate::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
         use crate::submit::Instant;
         use rtdb_value::labels::{LabelScope, Visibility};
 
@@ -1422,9 +1422,11 @@ mod tests {
                 table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]),
                 valid: ValidSelect::All,
                 filter: Some(Filter::PlaceSet { membership: IndexedMembership {
-                    table: registry, index: "ordered".into(), place: b"registry".to_vec(),
+                    registry: MembershipRegistry {
+                        table: registry, index: "ordered".into(), place: b"registry".to_vec(),
+                        valid: Some(ValidSelect::All), member_column: "destination".into(),
+                    },
                     selector: MembershipSelector::Range { lower: None, upper: None },
-                    valid: Some(ValidSelect::All), member_column: "destination".into(),
                 }, residual: None }),
             },
             shape: Shape::Count, staged: Default::default(), section_after: None,
@@ -1687,7 +1689,7 @@ mod tests {
 
     #[test]
     fn answer_guards_require_a_signed_membership_dependency() {
-        use crate::filter::{Filter, IndexedMembership, MembershipSelector};
+        use crate::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
 
         let mut query = Query { shape: Shape::Count, ..text() };
         assert!(RecordedAnswer::can_record(&query));
@@ -1695,7 +1697,11 @@ mod tests {
         query.predicate.families.insert(b"one".to_vec());
         query.predicate.filter = Some(Filter::PlaceSet {
             membership: IndexedMembership {
-                table: table(), index: "membership".into(), place: b"registry".to_vec(), selector: MembershipSelector::Group(Vec::new()), valid: None, member_column: "member".into(),
+                registry: MembershipRegistry {
+                    table: table(), index: "membership".into(), place: b"registry".to_vec(),
+                    valid: None, member_column: "member".into(),
+                },
+                selector: MembershipSelector::Group(Vec::new()),
             },
             residual: None,
         });
@@ -2516,7 +2522,7 @@ mod tests {
 
     #[test]
     fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
-        use crate::filter::{Filter, IndexedMembership, MembershipSelector};
+        use crate::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let scope = ReaderScope::Unrestricted;
@@ -2552,8 +2558,11 @@ mod tests {
             predicate: Predicate {
                 table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::All,
                 filter: Some(Filter::PlaceSet { membership: IndexedMembership {
-                    table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
-                    selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]), valid: None, member_column: "member".into(),
+                    registry: MembershipRegistry {
+                        table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
+                        valid: None, member_column: "member".into(),
+                    },
+                    selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]),
                 }, residual: None }),
             },
             shape: Shape::Count, staged: Default::default(), section_after: None,
@@ -2596,7 +2605,7 @@ mod tests {
 
     #[test]
     fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
-        use crate::filter::{Filter, IndexedMembership, MembershipSelector};
+        use crate::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
         use crate::submit::Instant;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2638,9 +2647,11 @@ mod tests {
             predicate: Predicate {
                 table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::All,
                 filter: Some(Filter::PlaceSet { membership: IndexedMembership {
-                    table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(),
+                    registry: MembershipRegistry {
+                        table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(),
+                        valid: Some(ValidSelect::At(25)), member_column: "member".into(),
+                    },
                     selector: MembershipSelector::Range { lower: Some(vec![Value::Int64(10)]), upper: Some(vec![Value::Int64(20)]) },
-                    valid: Some(ValidSelect::At(25)), member_column: "member".into(),
                 }, residual: None }),
             },
             shape: Shape::Count, staged: Default::default(), section_after: None,
@@ -2667,7 +2678,7 @@ mod tests {
         let mut prefix = query.clone();
         let Some(Filter::PlaceSet { membership, .. }) = &mut prefix.predicate.filter else { unreachable!() };
         membership.selector = MembershipSelector::Prefix(vec![Value::Int64(10)]);
-        membership.valid = None;
+        membership.registry.valid = None;
         assert_eq!(read(&db, None, &prefix).result.answers[0].answer, Answer::Count(1));
         let mut group = prefix;
         let Some(Filter::PlaceSet { membership, .. }) = &mut group.predicate.filter else { unreachable!() };
@@ -2675,7 +2686,7 @@ mod tests {
         assert_eq!(read(&db, None, &group).result.answers[0].answer, Answer::Count(1));
         for invalid_column in ["missing", "rank"] {
             let Some(Filter::PlaceSet { membership, .. }) = &mut group.predicate.filter else { unreachable!() };
-            membership.member_column = invalid_column.into();
+            membership.registry.member_column = invalid_column.into();
             let refused = complete(db.read(&[group.clone()], None, &scope, 1 << 20, db.cut().system_time, None));
             assert_eq!(refused.err().unwrap().code, crate::errors::INVALID_PREDICATE);
         }
@@ -2683,7 +2694,7 @@ mod tests {
 
     #[test]
     fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
-        use crate::filter::{Filter, IndexedMembership, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
+        use crate::filter::{Filter, MembershipInterval, MembershipIntervalSet, MembershipRegistry, PlaceSetSelector, PlaceSetUnion};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let scope = ReaderScope::Unrestricted;
@@ -2718,24 +2729,28 @@ mod tests {
         let exact = b"direct\0compound\0destination";
         apply(&mut db, 2, vec![
             member(1, a), member(2, b), member(3, c), member(4, exact),
-            grant(1, a, 10, 0), grant(2, a, 15, 0), grant(3, b, 40, 20),
+            grant(1, a, 10, 20), grant(2, a, 15, 20), grant(3, b, 40, 20),
         ]);
-        let selector = |family: &[u8], lower, upper, at| PlaceSetSelector::Indexed {
+        let interval = |family: &[u8], lower, upper| MembershipInterval {
             family: family.to_vec(),
-            membership: IndexedMembership {
-                table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(), member_column: "member".into(),
-                selector: MembershipSelector::Range {
-                    lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
-                },
-                valid: Some(ValidSelect::At(at)),
+            lower: Some(vec![Value::Int64(lower)]),
+            upper: Some(vec![Value::Int64(upper)]),
+        };
+        let selector = PlaceSetSelector::IndexedIntervals {
+            registry: MembershipRegistry {
+                table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(),
+                valid: Some(ValidSelect::At(25)), member_column: "member".into(),
             },
+            intervals: MembershipIntervalSet::new(vec![
+                interval(b"team", 10, 12), interval(b"team", 15, 17), interval(b"other", 40, 45),
+            ]).unwrap(),
         };
         let query = Query {
             predicate: Predicate {
                 table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
                 filter: Some(Filter::PlaceSetUnion {
                     union: PlaceSetUnion::new([
-                        selector(b"team", 10, 12, 5), selector(b"team", 15, 17, 5), selector(b"other", 40, 45, 25),
+                        selector,
                         PlaceSetSelector::ExactDestination(exact.to_vec()),
                         PlaceSetSelector::ExactDestination(a.to_vec()),
                         PlaceSetSelector::ExactDestination(exact.to_vec()),
@@ -2773,7 +2788,7 @@ mod tests {
 
     #[test]
     fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
-        use crate::{filter::{Filter, IndexedMembership, MembershipSelector}, model::OnExpire};
+        use crate::{filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector}, model::OnExpire};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut data) = definition() else { unreachable!() };
@@ -2816,8 +2831,11 @@ mod tests {
             predicate: Predicate {
                 table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::All,
                 filter: Some(Filter::PlaceSet { membership: IndexedMembership {
-                    table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
-                    selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]), valid: None, member_column: "member".into(),
+                    registry: MembershipRegistry {
+                        table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
+                        valid: None, member_column: "member".into(),
+                    },
+                    selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]),
                 }, residual: None }),
             },
             shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None },

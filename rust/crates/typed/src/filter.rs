@@ -163,6 +163,7 @@ pub enum Filter {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum PlaceSetSelector {
     Indexed { family: Vec<u8>, membership: IndexedMembership },
+    IndexedIntervals { registry: MembershipRegistry, intervals: MembershipIntervalSet },
     ExactDestination(Vec<u8>),
 }
 
@@ -185,10 +186,21 @@ impl PlaceSetUnion {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct IndexedMembership {
+    pub registry: MembershipRegistry,
+    pub selector: MembershipSelector,
+}
+
+impl IndexedMembership {
+    fn operand(&self) -> MembershipOperand<'_> {
+        MembershipOperand { registry: &self.registry, selector: (&self.selector).into() }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct MembershipRegistry {
     pub table: TableName,
     pub index: String,
     pub place: Vec<u8>,
-    pub selector: MembershipSelector,
     /// An omitted selection on a bitemporal index uses the admitted cut's valid instant.
     pub valid: Option<ValidSelect>,
     /// Ordered index column whose Binary or Id value names the destination place.
@@ -202,6 +214,95 @@ pub enum MembershipSelector {
     /// Inclusive lower and exclusive upper tuple bounds. An absent bound is the edge of the registry place.
     Range { lower: Option<Vec<Value>>, upper: Option<Vec<Value>> },
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct MembershipInterval {
+    pub family: Vec<u8>,
+    pub lower: Option<Vec<Value>>,
+    pub upper: Option<Vec<Value>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "Vec<MembershipInterval>")]
+pub struct MembershipIntervalSet(Vec<MembershipInterval>);
+
+impl TryFrom<Vec<MembershipInterval>> for MembershipIntervalSet {
+    type Error = &'static str;
+
+    fn try_from(intervals: Vec<MembershipInterval>) -> Result<Self, Self::Error> {
+        Self::new(intervals).ok_or("Membership intervals must be nonempty, ordered and disjoint")
+    }
+}
+
+impl MembershipIntervalSet {
+    pub fn new(intervals: Vec<MembershipInterval>) -> Option<Self> {
+        let mut previous_upper = None;
+        for interval in &intervals {
+            if interval.family.is_empty() || interval.lower.as_ref().is_some_and(Vec::is_empty)
+                || interval.upper.as_ref().is_some_and(Vec::is_empty)
+            {
+                return None;
+            }
+            let (lower, upper) = interval.selector().key_range(&[]).ok()?;
+            if previous_upper.is_some_and(|previous| previous > lower) { return None; }
+            previous_upper = Some(upper);
+        }
+        (!intervals.is_empty()).then_some(Self(intervals))
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &MembershipInterval> {
+        self.0.iter()
+    }
+}
+
+impl MembershipInterval {
+    fn selector(&self) -> MembershipSelectorRef<'_> {
+        MembershipSelectorRef::Range { lower: self.lower.as_deref(), upper: self.upper.as_deref() }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct MembershipOperand<'a> {
+    pub registry: &'a MembershipRegistry,
+    pub selector: MembershipSelectorRef<'a>,
+}
+
+#[derive(Clone, Copy)]
+pub enum MembershipSelectorRef<'a> {
+    Group(&'a [Value]),
+    Prefix(&'a [Value]),
+    Range { lower: Option<&'a [Value]>, upper: Option<&'a [Value]> },
+}
+
+impl<'a> From<&'a MembershipSelector> for MembershipSelectorRef<'a> {
+    fn from(selector: &'a MembershipSelector) -> Self {
+        match selector {
+            MembershipSelector::Group(group) => Self::Group(group),
+            MembershipSelector::Prefix(prefix) => Self::Prefix(prefix),
+            MembershipSelector::Range { lower, upper } => Self::Range { lower: lower.as_deref(), upper: upper.as_deref() },
+        }
+    }
+}
+
+impl MembershipSelectorRef<'_> {
+    pub(crate) fn key_range(self, place: &[u8]) -> rtdb_value::error::Result<rtdb_value::index_key::KeyRange> {
+        use rtdb_value::error::Anomaly;
+        let invalid = |detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail);
+        let prefix = |tuple: &[Value]| crate::seek::ordered_prefix(place, tuple)
+            .ok_or_else(|| invalid("A membership bound value is not orderable"));
+        match self {
+            Self::Group(values) | Self::Prefix(values) => prefix(values),
+            Self::Range { lower, upper } => {
+                let (place_start, place_end) = prefix(&[])?;
+                let lo = lower.map(|values| prefix(values).map(|bound| bound.0)).transpose()?.unwrap_or(place_start);
+                let hi = upper.map(|values| prefix(values).map(|bound| bound.0)).transpose()?.unwrap_or(place_end);
+                if lo >= hi { return Err(invalid("The ordered membership range is empty or reversed")); }
+                Ok((lo, hi))
+            }
+        }
+    }
+}
+
 
 impl Filter {
     /// Whether every column the filter observes can be supplied by a projection.
@@ -388,17 +489,25 @@ impl Predicate {
         matches!(&self.filter, Some(Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. }))
     }
 
-    pub fn memberships(&self) -> impl Iterator<Item = (&[u8], &IndexedMembership)> {
+    pub fn memberships(&self) -> impl Iterator<Item = (&[u8], MembershipOperand<'_>)> {
         let (single, union) = match &self.filter {
-            Some(Filter::PlaceSet { membership, .. }) => (self.families.first().map(|family| (family.as_slice(), membership)), None),
+            Some(Filter::PlaceSet { membership, .. }) => (
+                self.families.first().map(|family| (family.as_slice(), membership.operand())), None,
+            ),
             Some(Filter::PlaceSetUnion { union, .. }) => (None, Some(union)),
             _ => (None, None),
         };
-        single.into_iter().chain(union.into_iter().flat_map(|union| {
-            union.selectors().filter_map(|selector| match selector {
-                PlaceSetSelector::Indexed { family, membership } => Some((family.as_slice(), membership)),
-                PlaceSetSelector::ExactDestination(_) => None,
-            })
+        single.into_iter().chain(union.into_iter().flat_map(|union| union.selectors()).flat_map(|selector| {
+            let (single, cover) = match selector {
+                PlaceSetSelector::Indexed { family, membership } => (Some((family.as_slice(), membership.operand())), None),
+                PlaceSetSelector::IndexedIntervals { registry, intervals } => (None, Some((registry, intervals))),
+                PlaceSetSelector::ExactDestination(_) => (None, None),
+            };
+            single.into_iter().chain(cover.into_iter().flat_map(|(registry, intervals)| {
+                intervals.iter().map(move |interval| (interval.family.as_slice(), MembershipOperand {
+                    registry, selector: interval.selector(),
+                }))
+            }))
         }))
     }
 
@@ -408,7 +517,7 @@ impl Predicate {
             _ => None,
         };
         union.into_iter().flat_map(|union| union.selectors()).filter_map(|selector| match selector {
-            PlaceSetSelector::Indexed { .. } => None,
+            PlaceSetSelector::Indexed { .. } | PlaceSetSelector::IndexedIntervals { .. } => None,
             PlaceSetSelector::ExactDestination(place) => Some(place),
         })
     }
@@ -469,7 +578,7 @@ impl Predicate {
             }
             _ => {}
         }
-        if self.memberships().any(|(family, membership)| family.is_empty() || self.table == membership.table) {
+        if self.memberships().any(|(family, membership)| family.is_empty() || self.table == membership.registry.table) {
             return Err("An indexed selector resolves a named family through a different typed table".to_owned());
         }
         self.check_filter(def, self.row_filter())

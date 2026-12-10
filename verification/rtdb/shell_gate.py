@@ -1502,6 +1502,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
+    def test_membership_interval_sets_enforce_order_and_bind_each_family(self):
+        law = "membership interval sets reject reversed and overlapping key ranges and keep each family"
+        for original, mutants in (
+            ("previous > lower", ("previous < lower", "false")),
+            ("if lo >= hi { return Err(invalid(", ("if lo > hi { return Err(invalid(",)),
+            ("(!intervals.is_empty()).then_some(Self(intervals))", ("Some(Self(intervals))",)),
+            ("intervals.iter().map(move |interval| (interval.family.as_slice(), MembershipOperand",
+             ("intervals.iter().take(1).map(move |interval| (interval.family.as_slice(), MembershipOperand",
+              "intervals.iter().map(move |interval| (b\"other\".as_slice(), MembershipOperand")),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
     def test_kept_counts_join_their_own_admitted_commit(self):
         selected = "a selected kept count joins its own commit once inside the valid window"
         ordered = "the live ordered judge combines retained kept counts under the same place authority"

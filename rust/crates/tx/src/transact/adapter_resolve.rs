@@ -663,13 +663,13 @@ fn answer_changed(
     let members = if query.predicate.has_membership() {
         let mut members: BTreeSet<_> = query.predicate.exact_destinations().cloned().collect();
         for (family, membership) in query.predicate.memberships() {
-            let Some(registry) = definitions.get(&membership.table) else { return Ok(conflict(true)); };
+            let Some(registry) = definitions.get(&membership.registry.table) else { return Ok(conflict(true)); };
             let registry_predicate = Predicate {
-                table: membership.table.clone(), places: BTreeSet::from([membership.place.clone()]),
+                table: membership.registry.table.clone(), places: BTreeSet::from([membership.registry.place.clone()]),
                 families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter: None,
             };
             let registry_rows = sought_rows(view, registry, &registry_predicate)?;
-            let label = view.meta().visibility(&membership.table.table_ref()).map(|visibility| visibility.column.as_str());
+            let label = view.meta().visibility(&membership.registry.table.table_ref()).map(|visibility| visibility.column.as_str());
             let Ok(places) = rtdb_typed::read::replay_members(
                 &registry.def, membership, family, registry_rows.iter(), scope.for_table(label.is_some()), label, answer.witness().cut().system_time,
             ) else { return Ok(conflict(true)); };

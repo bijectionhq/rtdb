@@ -166,6 +166,12 @@
       }
     },
     {
+      "paths": ["rust/crates/typed/src/filter.rs"],
+      "require": {
+        "membership interval sets reject reversed and overlapping key ranges and keep each family": "(?s)for interval in &intervals .*?let \\(lower, upper\\) = interval\\.selector\\(\\)\\.key_range\\(&\\[\\]\\)\\.ok\\(\\)\\?;\\s*if previous_upper\\.is_some_and\\(\\|previous\\| previous > lower\\) \\{ return None; \\}\\s*previous_upper = Some\\(upper\\);.*?!intervals\\.is_empty\\(\\).*?if lo >= hi \\{ return Err\\(invalid\\(.*?intervals\\.iter\\(\\)\\.map\\(move \\|interval\\| \\(interval\\.family\\.as_slice\\(\\), MembershipOperand \\{\\s*registry, selector: interval\\.selector\\(\\),"
+      }
+    },
+    {
       "paths": [
         "rust/crates/index/src/witness.rs"
       ],
