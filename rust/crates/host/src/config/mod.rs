@@ -12,7 +12,7 @@ mod egress;
 use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
 use rtdb_auth::{AuthConfig, Secret};
 use yaml::{Yaml, YamlFields, parse_yaml, resolve_env_vars, scalar_string};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_value::position::SourcePosition};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_value::position::TxId};
 
 pub use remotes::RemoteConfig;
 pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument};
@@ -50,7 +50,7 @@ pub struct DiskCacheSettings { pub path: PathBuf, pub maximum_bytes: Option<u64>
 pub struct PeerCacheSettings { pub enabled: bool, pub timeout: Duration }
 impl Default for PeerCacheSettings { fn default() -> Self { Self { enabled: true, timeout: Duration::from_millis(50) } } }
 #[derive(Clone, Debug)]
-pub struct IndexerSettings { pub log_limit: usize, pub page_limit: usize, pub flush_duration: Duration, pub skip_transactions: BTreeSet<SourcePosition>, pub enabled: bool }
+pub struct IndexerSettings { pub log_limit: usize, pub page_limit: usize, pub flush_duration: Duration, pub skip_transactions: BTreeSet<TxId>, pub enabled: bool }
 #[derive(Clone, Debug)]
 pub struct CompactorSettings {
     pub threads: usize,
@@ -401,8 +401,8 @@ fn indexer(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -
     let page_limit = positive(integer(&mut fields, "pageLimit", 1024)?, "pageLimit")?;
     let flush_duration = duration(&mut fields, "flushDuration", DEFAULT_FLUSH_SECONDS)?;
     let skip_transactions = match fields.sequence("skipTxs")? {
-        Some(values) => values.iter().map(|value| scalar_string(value, "skipTxs")?.parse::<i64>().map(SourcePosition).map_err(|_| invalid("skipTxs must contain message IDs"))).collect::<Result<_>>()?,
-        None => environment("RTDB_SKIP_TXS").into_iter().flat_map(|value| value.split(',').map(str::trim).map(str::to_owned).collect::<Vec<_>>()).map(|value| value.parse::<i64>().map(SourcePosition).map_err(|_| invalid("RTDB_SKIP_TXS must contain message IDs"))).collect::<Result<_>>()?,
+        Some(values) => values.iter().map(|value| scalar_string(value, "skipTxs")?.parse::<i64>().map(TxId).map_err(|_| invalid("skipTxs must contain message IDs"))).collect::<Result<_>>()?,
+        None => environment("RTDB_SKIP_TXS").into_iter().flat_map(|value| value.split(',').map(str::trim).map(str::to_owned).collect::<Vec<_>>()).map(|value| value.parse::<i64>().map(TxId).map_err(|_| invalid("RTDB_SKIP_TXS must contain message IDs"))).collect::<Result<_>>()?,
     };
     let enabled = fields.boolean("enabled")?.unwrap_or(true);
     fields.finish()?;
