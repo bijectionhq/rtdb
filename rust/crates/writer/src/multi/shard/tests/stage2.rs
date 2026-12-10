@@ -276,6 +276,36 @@ async fn a_prepared_database_no_stream_names_is_disposed_of() {
     assert!(databases.live(database_of(1)), "a database a stream names stays");
 }
 
+/// A split that crashed after `Prepare` and before `Place` leaves the receiver empty (SHARD-v2 §2: nothing is written into a
+/// receiver before the `Place` that names it is durable), and home's collection selects it by its `Prepare` alone, to drive
+/// it to disposal; the shard writer refuses every write it owes the receiver before the `Place` names it.
+#[tokio::test]
+async fn a_receiver_prepared_and_never_placed_holds_nothing_and_is_selected_for_disposal() {
+    let (database, databases, ports) = staged(2).await;
+    let orphan = database_of(9);
+    database.home.begin_global(Record::Shard(ShardRecord::Prepare { shard: ShardId(2), database: orphan })).unwrap().commit().await.unwrap();
+    databases.create(orphan).await.unwrap();
+    assert!(databases.frames(orphan).unwrap().is_empty(), "a prepared receiver holds nothing but its empty genesis");
+    let placement = database.home.placement();
+    assert!(placement.epoch(ShardId(2)).is_none(), "no Place names it");
+    assert_eq!(placement.unplaced().map(|(shard, own)| (shard, own.database())).collect::<Vec<_>>(), vec![(ShardId(2), orphan)]);
+    assert!(placement.unplaced().all(|(_, own)| own.database() != database_of(1)), "a placed shard's database is never selected");
+
+    // Streamed, and still unplaced: the receiver's writer refuses to carry slots, append `Adopted` or re-admit files.
+    let port = Arc::new(super::super::own_log::stream_to_own(
+        &database.home, ShardId(3), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(3),
+    ).await.unwrap());
+    let mut three = database.writer_on(ShardId(3), 1, Arc::clone(&port) as Arc<dyn ShardPort>).await;
+    let giver = ports[&ShardId(1)].log();
+    assert!(three.carry_slots(giver.as_ref(), &[]).await.is_err(), "no slot is carried before the Place");
+    let tail = rtdb_format::log_record::shard::AdoptedTail::Copied(Vec::new());
+    assert!(three.append_adopted(Version(1), ShardId::HOME, None, tail).await.is_err(), "no Adopted is appended before the Place");
+    assert!(databases.frames(database_of(3)).unwrap().is_empty(), "the receiver's database is still empty");
+
+    assert_eq!(dispose_prepared(&database.home, databases.as_ref()).await.unwrap(), vec![orphan]);
+    assert!(!databases.live(orphan));
+}
+
 fn frame(version: u64, record: Record) -> CommittedFrame { CommittedFrame::record(Version(version), logkeeper_contract::Lsn(version), record) }
 
 /// A follower merges the streams of N = 2 and N = 4 by version, up to the highest version through which home's Marks prove

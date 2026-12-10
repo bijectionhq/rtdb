@@ -1,0 +1,41 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+      ],
+      "require": {
+        "a receiver's deadline slots are carried only once the Place that names its shard is durable and folded (SHARD-v2 §2)": "async\\s+fn\\s+carry_slots\\(&self,\\s*giver:\\s*&dyn\\s+HomeLog,\\s*places:\\s*&\\[PlaceRange\\]\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.require_placed\\(\\)\\?;",
+        "a receiver's Adopted is appended only once the Place that names its shard is durable and folded (SHARD-v2 §2)": "if\\s+self\\.adopted\\(place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;",
+        "a merge re-admits a giver's files only once the Place is durable and folded (SHARD-v2 §2)": "if\\s+self\\.readmitted\\(place\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;",
+        "the guard names a shard a Place gave places under its own epoch, home excepted (SHARD-v2 §2)": "fn\\s+require_placed\\(&self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+self\\.shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*\\(self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.epoch\\(self\\.shard\\)\\s*==\\s*Some\\(self\\.epoch\\)\\s*&&\\s*!self\\.places\\(\\)\\.is_empty\\(\\)\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a split's receiver is built and adopts only after the Place is appended (SHARD-v2 §2)": "let\\s+handoff\\s*=\\s*split_seated\\([^;]*\\)\\.await\\?;[\\s\\S]*?adopt_own\\(",
+        "a database home prepared for a shard no Place names is driven to its disposal receipt by home's collection, from the Prepare record (SHARD-v2 §2)": "for\\s+\\(shard,\\s*prepared\\)\\s+in\\s+self\\.home\\.placement\\(\\)\\.unplaced\\(\\)\\s*\\{\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.own\\.drive_disposal\\(prepared\\.database\\(\\),\\s*reclaim\\)\\.await",
+        "a split that crashed after its Stream and before its Place gives the empty receiver's stream back before starting over (SHARD-v2 §2)": "if\\s+self\\.home\\.placement\\(\\)\\.epoch\\(receiver\\)\\.is_none\\(\\)\\s*&&\\s*self\\.home\\.placement\\(\\)\\.stream_of\\(receiver\\)\\.is_some\\(\\)\\s*\\{[\\s\\S]*?database:\\s*uuid::Uuid::nil\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_log.rs"
+      ],
+      "require": {
+        "a split's receiver database is created empty after its Prepare and holds nothing till its Place (SHARD-v2 §2)": "ShardRecord::Prepare\\s*\\{\\s*shard,\\s*database\\s*\\}\\)\\)\\?\\.commit\\(\\)\\.await\\?;\\s*let\\s+log\\s*=\\s*databases\\.create\\(database\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a Prepare that orphans an earlier prepared database retires it, so its disposal is driven and never forgotten (SHARD-v2 §2)": "if\\s+let\\s+Some\\(orphan\\)\\s*=\\s*orphan\\s*\\{\\s*self\\.retired\\.entry\\(shard\\.0\\)\\.or_default\\(\\)\\.insert\\(orphan\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
+      }
+    }
+  ]
+}

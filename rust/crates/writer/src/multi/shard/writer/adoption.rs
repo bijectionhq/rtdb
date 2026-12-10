@@ -162,6 +162,7 @@ impl ShardWriter {
         if self.adopted(place) {
             return Ok(None);
         }
+        self.require_placed()?;
         let floor = (self.clock)();
         let ask = GrantAsk {
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
@@ -195,9 +196,23 @@ impl ShardWriter {
     /// enforced there. Run before [`Self::append_adopted`], once per `Place` (the handoff skips it once adopted), and
     /// idempotent: a handoff repeated after a crash between the two finds the same slots and changes nothing.
     pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {
+        self.require_placed()?;
         let moved = MovedPlaces::new(places, self.typed_places);
         let slots = giver.moved_slots(&moved).await?;
         self.port.adopt_slots(&moved, slots).await
+    }
+
+    /// Refuses [`TOPOLOGY_INVALID`](crate::multi::shard::errors::TOPOLOGY_INVALID) unless the `Place` that names this shard
+    /// is durable in home's stream and folded into the placement map this shard applied (SHARD-v2 §2, SHARD-v1 §9): the
+    /// shard's epoch there is its own and it owns a place. Nothing is written into the shard's database before that, so a
+    /// receiver whose split crashed before its `Place` holds nothing but its empty genesis and its disposal loses no
+    /// history. Home's own database is its stream and is never a receiver of a `Place`.
+    fn require_placed(&self) -> Result<()> {
+        if self.shard == ShardId::HOME || (self.head().meta.shard_placement().epoch(self.shard) == Some(self.epoch) && !self.places().is_empty()) {
+            return Ok(());
+        }
+        Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID,
+            "Nothing is written into a shard's database before the Place that names it is durable"))
     }
 
     /// Zeroes this shard's census moments after adopting a split tail that the giver already folded into its moments.
@@ -227,6 +242,7 @@ impl ShardWriter {
         if self.readmitted(place) {
             return Ok(());
         }
+        self.require_placed()?;
         let census = match self.census_before_merge.get(&place.0) {
             Some(before) => {
                 let mut merged = before.clone();

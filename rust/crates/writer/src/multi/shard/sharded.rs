@@ -299,6 +299,14 @@ impl Sharded {
                 tracing::warn!(code = %error.code.name, shard = shard.0, %database, "Could not drive a retired shard database's disposal");
             }
         }
+        // A database home prepared for a split whose `Place` never came (a crash or an abort between the two) holds nothing
+        // but its empty genesis (SHARD-v2 §2: no write precedes the `Place`), and no `Stream` names it: it is driven to
+        // its receipt from the `Prepare` record alone. A split is `&mut self`, so none runs while this pass does.
+        for (shard, prepared) in self.home.placement().unplaced() {
+            if let Err(error) = self.own.drive_disposal(prepared.database(), reclaim).await {
+                tracing::warn!(code = %error.code.name, shard = shard.0, database = %prepared.database(), "Could not drive an unplaced prepared database's disposal");
+            }
+        }
         for (shard, stream) in self.home.placement().own_streams() {
             let Some(log) = self.own.database_log(stream.database()) else { continue };
             let collected = async {
@@ -479,6 +487,13 @@ impl Sharded {
         }
         let frontier = if giver == ShardId::HOME { self.publish().await?.frontier } else { self.flush_shard(giver).await?.frontier };
         let database = uuid::Uuid::new_v4();
+        // A split that crashed after its `Stream` and before its `Place` left the receiver's empty database named: home
+        // gives the stream back, which retires the database for its disposal to be driven (SHARD-v2 §2), and this split
+        // starts over with a database of its own.
+        if self.home.placement().epoch(receiver).is_none() && self.home.placement().stream_of(receiver).is_some() {
+            use rtdb_format::log_record::{Record, shard::ShardRecord};
+            self.home.begin_global(Record::Shard(ShardRecord::Stream { shard: receiver, database: uuid::Uuid::nil() }))?.commit().await?;
+        }
         let port = Arc::new(super::own_log::stream_to_own(&self.home, receiver, databases, database).await?);
         let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let base = giving.head().clone();

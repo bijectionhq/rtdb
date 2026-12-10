@@ -247,6 +247,13 @@ impl ShardPlacement {
         self.prepared.iter().map(|(&shard, &stream)| (ShardId(shard), stream))
     }
 
+    /// The databases home prepared for a shard no `Place` has named (SHARD-v2 §2), by shard: a split that crashed or aborted
+    /// between its `Prepare` and its `Place`. Such a database holds nothing but its empty genesis, since nothing is written
+    /// into a receiver before the `Place` that names it is durable, so it is disposed of with no history lost.
+    pub fn unplaced(&self) -> impl Iterator<Item = (ShardId, OwnStream)> + '_ {
+        self.prepared().filter(|(shard, _)| self.epoch(*shard).is_none())
+    }
+
     /// The newest durable version lease (V7), `None` before the first.
     pub fn lease(&self) -> Option<VersionLease> { self.lease }
 
@@ -272,7 +279,12 @@ impl ShardPlacement {
         if shard == ShardId::HOME {
             return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "Home's stream is its own database's log"));
         }
-        self.prepared.insert(shard.0, OwnStream { database, since: at });
+        // A database an earlier `Prepare` named that no `Stream` took up is orphaned by this one: it is retired, so its
+        // disposal is driven to a receipt from the record as a merged shard's is, and it is never forgotten (SHARD-v2 §2).
+        let orphan = self.prepared.insert(shard.0, OwnStream { database, since: at }).map(|own| own.database).filter(|old| *old != database);
+        if let Some(orphan) = orphan {
+            self.retired.entry(shard.0).or_default().insert(orphan);
+        }
         Ok(())
     }
 
@@ -285,7 +297,10 @@ impl ShardPlacement {
         if self.streams.get(&shard.0).is_some_and(|current| at <= current.since) {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "A Stream folds above the shard's last one"));
         }
-        self.prepared.remove(&shard.0);
+        // A `Stream` that names another database than the one prepared leaves the prepared one orphaned: retired likewise.
+        if let Some(orphan) = self.prepared.remove(&shard.0).map(|own| own.database).filter(|old| *old != database) {
+            self.retired.entry(shard.0).or_default().insert(orphan);
+        }
         if let Some(gave) = self.streams.get(&shard.0).map(|current| current.database).filter(|gave| *gave != database) {
             self.retired.entry(shard.0).or_default().insert(gave);
         }
@@ -785,8 +800,15 @@ mod tests {
         let decoded = ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
         assert_eq!(decoded.retired_of(ShardId(1)).collect::<Vec<_>>(), placement.retired_of(ShardId(1)).collect::<Vec<_>>());
         placement.prepare(ShardId(1), [7; 16], 10).unwrap();
+        assert_eq!(placement.unplaced().count(), 1, "a prepared database no Place names is unplaced");
         placement.stream(ShardId(1), [7; 16], 11).unwrap();
         assert_eq!(placement.retired_of(ShardId(1)).count(), 1, "a database that never held the stream back is not retired");
+        // A second Prepare, or a Stream of another database, orphans the first: it is retired, never forgotten.
+        placement.prepare(ShardId(2), [5; 16], 12).unwrap();
+        placement.prepare(ShardId(2), [6; 16], 13).unwrap();
+        assert_eq!(placement.retired_of(ShardId(2)).collect::<Vec<_>>(), vec![uuid::Uuid::from_bytes([5; 16])]);
+        placement.stream(ShardId(2), [4; 16], 14).unwrap();
+        assert_eq!(placement.retired_of(ShardId(2)).count(), 2, "a Stream of another database orphans the prepared one");
         assert_eq!(placement.prepare(ShardId::HOME, [1; 16], 10).unwrap_err().code.name, PLACEMENT_INVALID);
         assert_eq!(placement.stream(ShardId::HOME, [1; 16], 10).unwrap_err().code.name, PLACEMENT_INVALID);
     }

@@ -3762,6 +3762,48 @@ class ShellTests(unittest.TestCase):
             "DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Pending,",
             ("DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Gone,",))
 
+    def test_a_receiver_database_holds_nothing_until_its_place_is_durable_and_an_unplaced_one_is_disposed_of(self):
+        shell = "receiver-placed"
+        carry = "a receiver's deadline slots are carried only once the Place that names its shard is durable and folded (SHARD-v2 §2)"
+        adopted = "a receiver's Adopted is appended only once the Place that names its shard is durable and folded (SHARD-v2 §2)"
+        readmit = "a merge re-admits a giver's files only once the Place is durable and folded (SHARD-v2 §2)"
+        guard = "the guard names a shard a Place gave places under its own epoch, home excepted (SHARD-v2 §2)"
+        body = "if self.shard == ShardId::HOME || (self.head().meta.shard_placement().epoch(self.shard) == Some(self.epoch) && !self.places().is_empty()) {"
+        for law, original, replacement in (
+            (carry, "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {\n        self.require_placed()?;\n",
+             "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {\n"),
+            (adopted, "            return Ok(None);\n        }\n        self.require_placed()?;\n        let floor = (self.clock)();",
+             "            return Ok(None);\n        }\n        let floor = (self.clock)();"),
+            (readmit, "            return Ok(());\n        }\n        self.require_placed()?;\n        let census",
+             "            return Ok(());\n        }\n        let census"),
+            (guard, body, "if true {"),
+            (guard, body, "if self.shard == ShardId::HOME || self.head().meta.shard_placement().epoch(self.shard) == Some(self.epoch) {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_rejected_replacements(
+            shell, "a split's receiver is built and adopts only after the Place is appended (SHARD-v2 §2)",
+            "        let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;\n",
+            ("",))
+        self.check_rejected_replacements(
+            shell, "a split's receiver database is created empty after its Prepare and holds nothing till its Place (SHARD-v2 §2)",
+            "    home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database }))?.commit().await?;\n    let log = databases.create(database).await?;",
+            ("    let log = databases.create(database).await?;\n    home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database }))?.commit().await?;",))
+        unplaced = "a database home prepared for a shard no Place names is driven to its disposal receipt by home's collection, from the Prepare record (SHARD-v2 §2)"
+        self.check_rejected_replacements(
+            shell, unplaced, "for (shard, prepared) in self.home.placement().unplaced() {",
+            ("for (shard, prepared) in std::iter::empty::<(ShardId, rtdb_fold_persisted::history::OwnStream)>() {",))
+        self.check_rejected_replacements(
+            shell, unplaced, "if let Err(error) = self.own.drive_disposal(prepared.database(), reclaim).await {",
+            ("if let Err(error) = self.own.dispose(prepared.database()).await {",))
+        self.check_rejected_replacements(
+            shell, "a Prepare that orphans an earlier prepared database retires it, so its disposal is driven and never forgotten (SHARD-v2 §2)",
+            "            self.retired.entry(shard.0).or_default().insert(orphan);\n        }\n        Ok(())",
+            ("        }\n        Ok(())",))
+        self.check_rejected_replacements(
+            shell, "a split that crashed after its Stream and before its Place gives the empty receiver's stream back before starting over (SHARD-v2 §2)",
+            "if self.home.placement().epoch(receiver).is_none() && self.home.placement().stream_of(receiver).is_some() {",
+            ("if false {",))
+
     def test_a_shard_root_records_the_restorable_floor_of_its_own_database(self):
         shell = "restorable-floor"
         home = "writer_history_floor: history_floor,"
@@ -5206,7 +5248,7 @@ class ShellTests(unittest.TestCase):
             ("a tail holding a transaction at or below the head is refused before anything is applied",
              "frame.version <= applied && holds_transaction(&frame.sections)", "false"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let floor",
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        self.require_placed()?;\n        let floor",
              "        let floor"),
             ("a shard ends only once it owns no place", " || !giver.places().is_empty()", ""),
         ):

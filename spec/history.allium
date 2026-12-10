@@ -425,6 +425,7 @@ rule GlobalMetadataFoldsAtHomesCut {
 
 rule ShardRecordFoldsPlacement {
     -- SHARD-v1 stays whole: a frame's Place, Prepare, Stream or Mark record (SHARD-v2 §3: the lease and the last grant of each shard) folds into the host placement register at the frame's version, and a refused record leaves the head standing.
+    -- A database a Prepare names that no Stream takes up, or that a later Prepare or Stream of another database for the shard orphans, is retired in the placement register; a receiver's database holds nothing but its empty genesis until the Place that names its shard is durable (SHARD-v2 §2).
     -- The record folds straight into the placement register, at home, on every shard and in every replay alike; every other shard record folds nothing there.
     when: PlacementRecordFolded(fold, frame)
     requires: frame.version.value > fold.placement_version.value

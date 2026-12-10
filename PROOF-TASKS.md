@@ -2616,3 +2616,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: a floor receipt at N > 1 implies every retired shard database's disposal receipt is published, whose settled segment extents tile its whole log; every segment of a shard database that leaves the log leaves through a recorded drop intent.
 - maps-to: SHARD-v2 R1, A13, A21; `verification/rtdb/shells/shard-disposal.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_every_shard_segment_drop_is_journalled_and_a_retired_database_is_driven_to_its_receipt` (trim without the journal, a drop before its record, a settle before the drop, a retired database never driven, Pending read as Gone).
+
+## SHARD-v2 §2: a receiver database holds nothing before its Place (v2-prepared)
+
+- status: todo
+- files: `rust/crates/writer/src/multi/shard/writer/adoption.rs` (`require_placed`), `rust/crates/writer/src/multi/shard/sharded.rs` (`collect_own_databases`, `split`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`prepare`, `stream`, `unplaced`)
+- obligation: no write into a receiver database (deadline slots, Adopted, re-admitted files) precedes the Place that names its shard; a database prepared for a shard no Place names is retired or unplaced and holds no frame.
+- maps-to: SHARD-v2 §2, R1; `verification/rtdb/shells/receiver-placed.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_receiver_database_holds_nothing_until_its_place_is_durable_and_an_unplaced_one_is_disposed_of`.
