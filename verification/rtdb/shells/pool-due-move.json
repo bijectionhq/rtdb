@@ -6,7 +6,31 @@
       ],
       "require": {
         "a move adopts only after staging every source database's dues": "let members = self\\.move_due_members\\(&from_log, &old\\.head\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?for member in &members \\{(?:(?!log\\.adopt_moved)[\\s\\S])*?timers\\.stage_database_move\\(from, &self\\.pool, \\*member\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?match log\\.adopt_moved\\(moved, &old, cut, origin\\)\\.await",
-        "the sealed cut supplies the physical shard database subjects": "let placement = folded\\.meta\\.shard_placement\\(\\);\\s*Ok\\(std::iter::once\\(Db\\(log\\.database\\(\\)\\)\\)\\.chain\\(\\s*placement\\.own_streams\\(\\)\\.chain\\(placement\\.prepared\\(\\)\\)\\.map\\(\\|\\(_, stream\\)\\| Db\\(stream\\.database\\(\\)\\)\\)"
+        "the sealed cut supplies the physical shard database subjects": "let placement = folded\\.meta\\.shard_placement\\(\\);\\s*let members = std::iter::once\\(Db\\(log\\.database\\(\\)\\)\\)\\.chain\\(\\s*placement\\.independent_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| Db\\(stream\\.database\\(\\)\\)\\),\\s*\\)\\.collect\\(\\);\\s*Ok\\(\\(members, placement\\.ended_owners\\(\\)\\.collect\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "the sealed move fences every independent stream and ends every owner database before End Moved": "let \\(members, owners\\) = self\\.move_membership\\(&log, &head\\)\\.await\\?;\\s*for member in members \\{\\s*if member != db \\{\\s*Self::moved_shard_head\\(&log, member, &self\\.pool, to\\)\\.await\\?;\\s*\\}\\s*\\}[\\s\\S]*?for owner in owners \\{\\s*decide::owner_ended\\(owner, log\\.sibling\\(owner\\)\\.head\\(\\)\\.await\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/decide.rs"
+      ],
+      "require": {
+        "an owner database is ended or gone and anything else waits": "Ok\\(Versioned \\{ value: Head::End \\{ \\.\\. \\}, \\.\\. \\}\\) \\| Err\\(Refusal::NotFound\\) => Ok\\(\\(\\)\\),\\s*Ok\\(_\\) => Err\\(Anomaly::from_code\\(\\s*crate::errors::MOVE_OWNER_UNENDED"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/park.rs"
+      ],
+      "require": {
+        "a park leaves no independent stream for a move to carry": "if placement\\.independent_streams\\(\\)\\.next\\(\\)\\.is_some\\(\\)"
       }
     },
     {

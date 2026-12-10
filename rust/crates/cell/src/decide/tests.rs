@@ -243,3 +243,13 @@ fn quiet_window_requires_non_zero_keeper_limits() {
     let valid = rtdb_log::CellLimits::from_quiet_ms(5_000, 1, 1);
     assert_eq!(QuietWindow::from_limits(valid).unwrap().duration(), Duration::from_millis(5_000));
 }
+
+#[test]
+fn a_pool_move_waits_for_every_owner_database_to_end() {
+    let owner = uuid::Uuid::from_u128(7);
+    let terminal = EndCause::Terminal { last: None, memo: Bytes::new() };
+    assert!(owner_ended(owner, Ok(ended_by(terminal))).is_ok(), "a disposed owner holds nothing");
+    assert!(owner_ended(owner, Err(Refusal::NotFound)).is_ok(), "a collected owner is gone");
+    assert_eq!(owner_ended(owner, Ok(cold(2))).unwrap_err().code, crate::errors::MOVE_OWNER_UNENDED, "a Cold owner is disposed of first");
+    assert!(owner_ended(owner, Err(Refusal::Unreachable)).is_err(), "an unreadable owner proves nothing");
+}

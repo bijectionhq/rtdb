@@ -872,8 +872,10 @@ impl Seats {
         self.committed(db).await
     }
 
-    /// Reads the closed membership of the move from the same head that fences new source writes.
-    async fn move_due_members(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<BTreeSet<Db>> {
+    /// Reads the closed membership of the move from the same head that fences new source writes: home, and the
+    /// independent shard streams a `Place` named (SHARD-v2 §2). A parked database merged them all, so a sealed head lists
+    /// none. The second answer is the owner databases that hold nothing, which are ended and never move.
+    async fn move_membership(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<(BTreeSet<Db>, Vec<uuid::Uuid>)> {
         let opener = self.databases.opener();
         let reader = match &head.value {
             Head::End { .. } => opener.sealed_reader_at_head(log.clone(), head.clone()).await?,
@@ -881,9 +883,15 @@ impl Seats {
         };
         let folded = reader.applied_head().await?;
         let placement = folded.meta.shard_placement();
-        Ok(std::iter::once(Db(log.database())).chain(
-            placement.own_streams().chain(placement.prepared()).map(|(_, stream)| Db(stream.database())),
-        ).collect())
+        let members = std::iter::once(Db(log.database())).chain(
+            placement.independent_streams().map(|(_, stream)| Db(stream.database())),
+        ).collect();
+        Ok((members, placement.ended_owners().collect()))
+    }
+
+    /// The databases whose dues and fired evidence the move carries.
+    async fn move_due_members(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<BTreeSet<Db>> {
+        Ok(self.move_membership(log, head).await?.0)
     }
 
     /// The shard mover must fence every independent source stream before the home can move.
@@ -893,10 +901,16 @@ impl Seats {
         if head.version.0 != version {
             return Err(head_moved(db, "the move's parked cut changed"));
         }
-        for member in self.move_due_members(&log, &head).await? {
+        let (members, owners) = self.move_membership(&log, &head).await?;
+        for member in members {
             if member != db {
                 Self::moved_shard_head(&log, member, &self.pool, to).await?;
             }
+        }
+        // An owner database that holds nothing is ended before the route leaves its pool (R46): the destination
+        // never sees it, so a Hot or Cold one left here would be disposed of by nobody.
+        for owner in owners {
+            decide::owner_ended(owner, log.sibling(owner).head().await)?;
         }
         Ok(())
     }

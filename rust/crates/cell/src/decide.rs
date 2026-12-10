@@ -373,6 +373,19 @@ pub fn moved_in(head: Head, db: Db, from: &Pool, to: &Pool) -> Result<logkeeper_
     Ok(logkeeper_contract::ColdImage { root, cut: logkeeper_contract::Cut { through: end, chain, last_masking }, basis })
 }
 
+/// An owner database of a moving database that holds nothing (an unplaced prepared database, or a retired one): its head is
+/// `End` (a disposal sealed it, or a move did), or its log is gone. A head still `Hot` or `Cold` answers `MOVE_OWNER_UNENDED` (busy), which the
+/// shard's own disposal pass finishes (SHARD-v2 R46); an unreadable one answers its own refusal.
+pub fn owner_ended(owner: uuid::Uuid, head: std::result::Result<Versioned<Head>, Refusal>) -> Result<()> {
+    match head {
+        Ok(Versioned { value: Head::End { .. }, .. }) | Err(Refusal::NotFound) => Ok(()),
+        Ok(_) => Err(Anomaly::from_code(
+            crate::errors::MOVE_OWNER_UNENDED, format!("The moving database's owner {owner} is not ended; its disposal has not run"),
+        )),
+        Err(refusal) => Err(rtdb_log::log_error(refusal)),
+    }
+}
+
 // -------------------------------------------------------------------------------------------------
 // Declared loss
 

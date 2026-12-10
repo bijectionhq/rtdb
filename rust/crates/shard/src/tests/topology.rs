@@ -243,10 +243,13 @@ async fn a_database_of_two_shards_merges_into_home_to_park_and_wakes_at_one_shar
     let catalog = home.head().catalog().with_shard_roots(vec![listed.clone()]).unwrap();
     home.rebase_catalog(catalog).unwrap();
     assert_eq!(parks_as_one(&database.home, &home).unwrap_err().code, crate::errors::TOPOLOGY_INVALID, "a shard that still owns a place parks nothing");
+    // Guessed fixture: `own_port` names the shard's database in a `Stream`. A park leaves none (SHARD-v2 R46).
+    assert!(database.home.placement().independent_streams().next().is_some(), "the shard's stream lives in its own database until it merges");
 
     let merged = merge_own_into_home(&database.home, &port, database.databases.as_ref(), one, &mut home, Some(listed), u64::MAX, None).await.unwrap();
     assert!(database.home.placement().ranges_of(ShardId(1)).is_empty());
     assert!(home.head().catalog().shard_roots().is_empty(), "the root of roots drops the merged shard");
+    assert!(database.home.placement().independent_streams().next().is_none(), "a merge leaves no independent stream for a pool move to carry");
     parks_as_one(&database.home, &home).unwrap();
 
     let frames = database.log.frames();

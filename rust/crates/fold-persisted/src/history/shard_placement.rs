@@ -376,6 +376,22 @@ impl ShardPlacement {
         self.prepared().filter(|(shard, _)| self.epoch(*shard).is_none())
     }
 
+    /// The databases a pool move of this database must fence at `End{Moved}` and adopt at the destination (SHARD-v2 §2, §8):
+    /// every stream in its own database, and every database a `Place` named whose `Stream` is not yet durable. A parked
+    /// database merged every shard into home first (`parks_as_one` checks none is left), so a sealed head lists none; a
+    /// listed one is a merge that did not finish, which the move refuses rather than carry.
+    pub fn independent_streams(&self) -> impl Iterator<Item = (ShardId, OwnStream)> + '_ {
+        self.own_streams().chain(self.prepared().filter(|(shard, _)| self.epoch(*shard).is_some()))
+    }
+
+    /// The databases that hold nothing a move could carry and are ended, not moved: every unplaced prepared database and
+    /// every retired one. A move answers `Busy` until each one's head is ended (or its log is gone), so no source database
+    /// is left Hot or Cold behind the route that leaves its pool.
+    pub fn ended_owners(&self) -> impl Iterator<Item = uuid::Uuid> + '_ {
+        self.unplaced().map(|(_, own)| own.database())
+            .chain(self.retired().map(|(_, database)| database))
+    }
+
     /// The newest durable version lease (V7), `None` before the first.
     pub fn lease(&self) -> Option<VersionLease> { self.lease }
 
@@ -1341,6 +1357,9 @@ mod tests {
         assert_eq!(decoded.retired_of(ShardId(1)).collect::<Vec<_>>(), placement.retired_of(ShardId(1)).collect::<Vec<_>>());
         placement.prepare(ShardId(1), [7; 16], 10).unwrap();
         assert_eq!(placement.unplaced().count(), 1, "a prepared database no Place names is unplaced");
+        assert_eq!(placement.independent_streams().count(), 0, "an unplaced database holds nothing a move could carry");
+        assert_eq!(placement.ended_owners().collect::<std::collections::BTreeSet<_>>(),
+            [uuid::Uuid::from_bytes([9; 16]), uuid::Uuid::from_bytes([7; 16])].into(), "unplaced and retired databases are ended, not moved");
         placement.stream(ShardId(1), [7; 16], 11).unwrap();
         assert_eq!(placement.retired_of(ShardId(1)).count(), 1, "a database that never held the stream back is not retired");
         // A second Prepare, or a Stream of another database, orphans the first: it is retired, never forgotten.

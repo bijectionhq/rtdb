@@ -1035,6 +1035,7 @@
    "rtdb.multi/move-conflict",
    "rtdb.multi/move-domain",
    "rtdb.multi/move-in-flight",
+   "rtdb.multi/move-owner-unended",
    "rtdb.multi/move-segment",
    "rtdb.multi/move-to",
    "rtdb.multi/move-unbound",

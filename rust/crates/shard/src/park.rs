@@ -11,10 +11,12 @@ use super::{Home, ShardWriter, TOPOLOGY_INVALID};
 
 /// Checks that the database parks as one shard once every shard was merged into home, whose writer is `home_writer`:
 /// refuses [`TOPOLOGY_INVALID`] when a shard other than home still owns a place, or home's root of roots still lists a
-/// shard, since a parked database is one head and one root.
+/// shard, or an own stream is left in the placement (the merge's `Stream{shard -> nil}` is not durable), since a parked
+/// database is one head and one root and a pool move carries no independent shard database (SHARD-v2 §2, R46).
 pub fn parks_as_one(home: &Home, home_writer: &ShardWriter) -> Result<()> {
     let placement = home.placement();
-    if placement.shards().any(|shard| !placement.ranges_of(shard).is_empty()) || !home_writer.head().catalog().shard_roots().is_empty() {
+    if placement.independent_streams().next().is_some()
+        || placement.shards().any(|shard| !placement.ranges_of(shard).is_empty()) || !home_writer.head().catalog().shard_roots().is_empty() {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A database parks as one shard: every other shard merges into home first"));
     }
     Ok(())
