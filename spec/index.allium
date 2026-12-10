@@ -447,7 +447,7 @@ rule RefuseDefineWhileBuilding {
 -- A non-null location without a derivable cover is retained for exact residual evaluation, with the same signed visibility as its row version.
 
 -- A pinned SQL table definition holds the staged declarations that apply and backfill maintain alongside the active declarations.
--- Claim providers resolve active declarations as they stood at the read cut.
+-- Claim providers and xt.indexes resolve active declarations as they stood at the read cut.
 -- A SQL release checks every new projection's signed-section coverage at the same decision basis as its guards.
 -- An uncovered home projection is staged for backfill without applying the release's other changes.
 -- The release remains retryable until coverage is complete, at which point its declaration and ordinary changes commit together.

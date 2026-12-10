@@ -135,6 +135,12 @@ impl DatabaseSnapshot {
     /// Each admitted read with the share of rows it serves.
     pub fn partitions(&self) -> &[Partition] { &self.partitions }
 
+    pub(crate) fn index_declarations(&self) -> impl Iterator<Item = &rtdb_format::derived::IndexDeclaration> {
+        self.partitions().iter().flat_map(|partition| {
+            partition.read().definitions().flat_map(|(_, definition)| definition.side_indexes.values())
+        })
+    }
+
     pub(crate) fn snapshots(&self) -> impl ExactSizeIterator<Item = &Snapshot> + Clone {
         self.partitions.iter().map(Partition::snapshot)
     }

@@ -92,7 +92,7 @@ It nets that read's transaction-local events with the retained sections and appl
   A non-null value for which the cover cannot be derived contributes a candidate for exact residual evaluation under the same validity and erasure rules.
 - The pinned SQL catalog keeps staged declarations alongside active declarations.
   Apply and backfill maintain both sets under the table incarnation at their cut.
-  SQL binding resolves active declarations from that cut.
+  SQL binding and `xt.indexes` resolve active declarations from that cut.
   A SQL release that adds a projection checks a signed-section coverage read at its decision basis.
   When backfill is needed, the first home-table attempt commits only hidden stages and reports `rtdb.sql/index-building`.
   The stage receipt has a separate namespace, so the same retry key can activate the index and commit the rest of the selected branch after coverage completes.
@@ -257,8 +257,8 @@ The answer reports the requested mode, whether scoring was exact, the bound on o
 Flat vector entries use the same section and head purge surfaces as text.
 A learned generation requires a place-owner log write, coverage and activation at one cut, and a retraining and retirement obligation on erasure.
 
-The cutover of the SQL side-index plug-ins follows stage 8 of the lane plan (`status/ix-model.md`).
-Until those land, the SQL side indexes keep their per-owner records, and an erased version's entries stay in section objects, masked at every read, until the page patch rewrites them.
+Home SQL index claims read the same signed section model and mask erased versions until the erasure rewrite replaces their section objects.
+Placed SQL claims require the pinned owner section capture.
 
 The `VectorUncalibrated` refusal window is one logical cut, the generation's activation cut while it is still the reader's applied head, for approximate reads above the small-population bound.
 Later and historical reads without an applicable curve can use the generation's learned cells under the independent distance certificate and the same work bound.

@@ -988,12 +988,9 @@ fn collect_index_declarations(
 ) -> Vec<rtdb_format::derived::IndexDeclaration> {
     let mut seen = std::collections::BTreeMap::new();
     for (db, database) in catalog.database_snapshots() {
-        for partition in database.partitions() {
-            let sections = partition.read().definitions().flat_map(|(_, definition)| definition.side_indexes.values());
-            for decl in sections {
-                seen.entry((db.as_str(), decl.table.clone(), decl.name.clone()))
-                    .or_insert_with(|| decl.clone());
-            }
+        for declaration in database.index_declarations() {
+            seen.entry((db.as_str(), declaration.table.clone(), declaration.name.clone()))
+                .or_insert_with(|| declaration.clone());
         }
     }
     seen.into_values().collect()

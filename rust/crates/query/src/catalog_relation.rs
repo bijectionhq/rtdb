@@ -727,19 +727,14 @@ fn catalog_pages(
                 }
             }
             VirtualRelationId::Indexes => {
-                let snapshots = context.catalog.database(database)?.listed_partitions();
                 let mut declarations = BTreeMap::new();
-                for snapshot in snapshots {
-                    for declaration in snapshot.index_declarations() {
-                        declarations
-                            .entry((declaration.table.clone(), declaration.name.clone()))
-                            .and_modify(|existing: &mut rtdb_format::derived::IndexDeclaration| {
-                                if declaration.generation > existing.generation {
-                                    *existing = declaration.clone();
-                                }
-                            })
-                            .or_insert_with(|| declaration.clone());
-                    }
+                for declaration in context.catalog.database(database)?.index_declarations() {
+                    declarations
+                        .entry((&declaration.table, declaration.name.as_str()))
+                        .and_modify(|existing: &mut &rtdb_format::derived::IndexDeclaration| {
+                            if declaration.generation > existing.generation { *existing = declaration; }
+                        })
+                        .or_insert(declaration);
                 }
                 for (index, declaration) in declarations.values().enumerate() {
                     context.check_cancelled_at(index)?;
@@ -1320,15 +1315,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn xt_indexes_projects_captured_declarations_and_renders_options_through_spec_codec() {
+    async fn xt_indexes_lists_only_activated_declarations_from_the_admitted_cut() {
         use rtdb_fold_persisted::{
-            catalog::TrieCatalog,
-            live::LiveIndex,
-            read::Read,
-            catalog::TableCatalog,
+            HeadState, catalog::PageCache, history::DbHead, meta::BranchTable, read::read,
         };
         use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
         use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider};
+        use rtdb_value::{coord::{Cut, SpaceId, TimedCut}, timestamp::Timestamp};
 
         struct SpecCodec;
         impl IndexSpec for SpecCodec {
@@ -1360,14 +1353,23 @@ mod tests {
             generation: 11,
             spec: b"simple".to_vec(),
         };
-        let snapshot = Snapshot::new(
-            Arc::new(TrieCatalog::default()),
-            Arc::new(TableCatalog::default().with_index_declaration(declaration).unwrap()),
-            Arc::new(LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())),
-            rtdb_keys::memory::lineage_keys(),
+        let staged = IndexDeclaration { name: "docs_pending".into(), ..declaration.clone() };
+        let memory = MemoryBudget::new(1 << 20);
+        let units: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
+        let cut = TimedCut { basis: Cut::new([1; 16], 11), system_time: Timestamp(11) };
+        let head = HeadState::empty(
+            SpaceId([1; 32]), DbHead::genesis([1; 16]), &units, PageCache::new(memory),
+            Default::default(), rtdb_keys::memory::lineage_keys(),
         );
+        let definition = BranchTable {
+            side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]),
+            staged_side_indexes: BTreeMap::from([(staged.name.clone(), staged)]),
+            ..BranchTable::default()
+        };
+        let meta = head.meta.advance(cut).unwrap().define(declaration.table, definition, Timestamp::MIN).unwrap();
+        let head = head.with_meta(Arc::new(meta));
         let pool = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
-        let database = DatabaseSnapshot::from_read(rtdb_fold_persisted::read::over_bare_snapshot(snapshot), pool, crate::open_source);
+        let database = DatabaseSnapshot::from_read(read(&head, None, cut).unwrap(), pool, crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let registry = Arc::new(
             crate::SideIndexes::new([rtdb_query_scan::side_index::SideIndexPlugin {
@@ -1393,5 +1395,6 @@ mod tests {
         assert_eq!(array.as_any().downcast_ref::<arrow_array::StringArray>().unwrap().value(0), "search");
         let Column::Arrow { array, .. } = &page.columns[3] else { panic!("expected Arrow column") };
         assert_eq!(array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap().value(0), 11);
+        assert!(pages.next().await.is_none());
     }
 }
