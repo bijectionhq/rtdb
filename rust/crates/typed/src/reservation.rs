@@ -31,6 +31,41 @@ pub struct AfterConflict {
     pub(crate) footprint: Result<Vec<Footprint>, Refusal>,
 }
 
+/// A hosted decision's authenticated input for the next attempt's reservation.
+/// The adapter seals these bytes under a database-bound purpose before returning them to the caller.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DecidingConflict {
+    pub database: [u8; 16],
+    pub principal: Digest,
+    pub scope: Digest,
+    pub incarnation: u64,
+    pub position: u64,
+    pub attempt: Digest,
+    pub guard: usize,
+}
+
+impl DecidingConflict {
+    pub const HEADER_BYTES: usize = 16 + 32 + 32 + 8 + 8 + 32 + 4;
+
+    /// Bounds encoding work and keeps the raw footprint out of the public reply.
+    pub fn encode(&self, footprint: &[u8]) -> Result<Vec<u8>, Refusal> {
+        if footprint.is_empty() || footprint.len() as u64 > MAX_FOOTPRINT_BYTES {
+            return Err(Refusal::InvalidFootprint);
+        }
+        let guard = u32::try_from(self.guard).map_err(|_| Refusal::InvalidFootprint)?;
+        let mut bytes = Vec::with_capacity(Self::HEADER_BYTES + footprint.len());
+        bytes.extend(self.database);
+        bytes.extend(self.principal);
+        bytes.extend(self.scope);
+        bytes.extend(self.incarnation.to_be_bytes());
+        bytes.extend(self.position.to_be_bytes());
+        bytes.extend(self.attempt);
+        bytes.extend(guard.to_be_bytes());
+        bytes.extend_from_slice(footprint);
+        Ok(bytes)
+    }
+}
+
 impl AfterConflict {
     /// The evidence of `principal`'s conflicting attempt on `database` at `incarnation`, with the guard footprint of the attempt
     /// (or why it has none). The decider that answered the conflict builds it; the ordering owner reserves the next attempt from it.

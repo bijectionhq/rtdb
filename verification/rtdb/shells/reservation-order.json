@@ -5,6 +5,22 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
+        "hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard": "(?s)SubmitResult::Refused \\{ reason: Reason::AssertFailed\\(failed\\), \\.\\. \\}.*?seal_failed_guard\\(principal, &retry_key, &guards, &receipt\\)\\.await.*?failed\\.reservation_conflict = conflict\\.into\\(\\).*?Some\\(Evidence::Unrecorded\\(Refusal::AssertFailed \\{ guard \\}\\)\\) = &receipt\\.adapter.*?guards\\.get\\(\\*guard\\)\\?.*?reservation_incarnation\\(receipt\\.basis\\)\\?.*?seal_reservation_conflict\\(evidence, failed, &scope\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_tokens.rs"
+      ],
+      "require": {
+        "a hosted conflict seal binds the authenticated answer dependency and effective authority": "(?s)evidence\\.database != \\*self\\.database_id\\.as_bytes\\(\\) \\|\\| evidence\\.scope != scope\\.read_fingerprint\\(\\).*?Guard::Answer \\{ sealed \\}.*?open_read_token::<AnswerReadToken>.*?witness\\.check_context\\(evidence\\.database, evidence\\.incarnation, scope\\)\\?;.*?dependency: witness\\.footprint\\(\\)\\.clone\\(\\).*?seal_read_token::<ReservationConflictToken>"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
         "the hosted submit orders under exactly its decoded ticket and opaque yield set": "(?s)async fn submit_bound.*?let turn = order\\.turn\\?;.*?\\.adapter_submit_ordered\\(\\s*self\\.writer_epoch\\.unwrap_or\\(writer\\.epoch\\.0\\), principal, submit, seal, submit_grant\\(&self\\.principal\\),\\s*self\\.principal\\.reader_scope\\(self\\.database\\.name\\(\\)\\)\\.for_decision\\(\\), turn, speculation, &self\\.cancellation,"
       }
     },

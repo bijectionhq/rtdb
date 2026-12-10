@@ -15812,6 +15812,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_hosted_reservation_evidence_comes_from_the_deciding_conflict(self):
+        shell = "reservation-order"
+        for law, original, replacement in (
+            ("hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard",
+             "guards.get(*guard)?", "guards.first()?"),
+            ("hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard",
+             "head.reservation_incarnation(receipt.basis)?", "head.incarnation()"),
+            ("a hosted conflict seal binds the authenticated answer dependency and effective authority",
+             "witness.check_context(evidence.database, evidence.incarnation, scope)?;", ""),
+            ("a hosted conflict seal binds the authenticated answer dependency and effective authority",
+             "issuer.seal_read_token::<ReservationConflictToken>(&payload)?", "payload"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_unique_conditions_are_decided_from_signed_holders_and_the_selected_overlay(self):
         shell = "bound-judge"
         for law, original, replacement in (

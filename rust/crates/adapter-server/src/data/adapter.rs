@@ -901,6 +901,8 @@ impl WriteCall {
         let turn = order.turn?;
         self.admit_every_place(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
         let principal = self.receipt_principal();
+        let retry_key = submit.retry_key.clone();
+        let guards = submit.guards.clone();
         let kind = order.seal;
         let seal = match kind {
             proto::SealKind::Covering => rtdb_typed::submit::SubmitSeal::ReceiptOnly,
@@ -912,7 +914,33 @@ impl WriteCall {
                 self.principal.reader_scope(self.database.name()).for_decision(), turn, speculation, &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
-        self.submit_receipt(writer.database, &receipt, exact, kind).await
+        let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
+        if let SubmitResult::Refused { reason: Reason::AssertFailed(failed), .. } = &mut reply
+            && let Some(conflict) = self.seal_failed_guard(principal, &retry_key, &guards, &receipt).await
+        {
+            failed.reservation_conflict = conflict.into();
+        }
+        Ok(reply)
+    }
+
+    async fn seal_failed_guard(
+        &self, principal: [u8; 32], retry_key: &[u8], guards: &[rtdb_typed::submit::Guard], receipt: &rtdb_typed::submit::AdapterReceipt,
+    ) -> Option<Vec<u8>> {
+        use rtdb_typed::{reservation::DecidingConflict, submit::{Evidence, Refusal}};
+        use sha2::{Digest, Sha256};
+
+        let Some(Evidence::Unrecorded(Refusal::AssertFailed { guard })) = &receipt.adapter else { return None; };
+        let failed = guards.get(*guard)?;
+        let attachment = self.attachment();
+        let head = attachment.adapter_witness_head().await.ok()?;
+        let incarnation = head.reservation_incarnation(receipt.basis)?;
+        let scope = self.principal.reader_scope(self.database.name());
+        let attempt = Sha256::new_with_prefix(b"rtdb.reservation/conflicting-attempt/v1\0").chain_update(principal).chain_update(retry_key).finalize().into();
+        let evidence = DecidingConflict {
+            database: receipt.basis.database_id(), principal, scope: scope.read_fingerprint(), incarnation,
+            position: receipt.basis.position(), attempt, guard: *guard,
+        };
+        attachment.read_tokens().seal_reservation_conflict(evidence, failed, &scope).await.ok()
     }
 
     fn receipt_principal(&self) -> [u8; 32] {

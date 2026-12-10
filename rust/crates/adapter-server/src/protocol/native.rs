@@ -176,7 +176,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         }
         tx::Refusal::AssertFailed { guard } => index(guard)
             .map_or(Reason::IncompleteHistory(Empty {}), |guard_index| {
-                Reason::AssertFailed(refusal::AssertFailed { guard_index })
+                Reason::AssertFailed(refusal::AssertFailed { guard_index, reservation_conflict: Bytes::new() })
             }),
         tx::Refusal::CounterBound { mutation } => index(mutation)
             .map_or(Reason::IncompleteHistory(Empty {}), |mutation_index| {

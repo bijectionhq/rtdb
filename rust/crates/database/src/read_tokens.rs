@@ -8,6 +8,7 @@ use {
 };
 use rtdb_index::witness::WitnessEvidence;
 use rtdb_typed::{query::SectionCursor, recorded_answer::RecordedAnswer};
+use rtdb_typed::{reservation::{DecidingConflict, Footprint, MAX_FOOTPRINT_BYTES}, submit::Guard};
 use rtdb_unit_store::crypt::tokens::{self, TokenIssuer};
 use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -17,6 +18,17 @@ use uuid::Uuid;
 pub struct ReadTokens {
     database_id: Uuid,
     keys: Arc<dyn TokenKeyRing>,
+}
+
+struct ReservationConflictToken;
+
+impl TokenPayload for ReservationConflictToken {
+    const PURPOSE: &'static str = "rtdb.reservation/conflict/v1";
+    const MAX_BYTES: usize = MAX_FOOTPRINT_BYTES as usize + DecidingConflict::HEADER_BYTES;
+
+    fn invalid() -> rtdb_value::error::Anomaly {
+        rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::InvalidFootprint)
+    }
 }
 
 impl ReadTokens {
@@ -61,6 +73,36 @@ impl ReadTokens {
         let token = issuer.seal_read_token::<AnswerReadToken>(&payload)?;
         issuer.check_readable().await?;
         Ok(Some(token))
+    }
+
+    /// Seals the footprint of a failed guard under the same reader authority that submitted it.
+    pub async fn seal_reservation_conflict(&self, evidence: DecidingConflict, guard: &Guard, scope: &ReaderScope) -> Result<Vec<u8>> {
+        if evidence.database != *self.database_id.as_bytes() || evidence.scope != scope.read_fingerprint() {
+            return Err(ReservationConflictToken::invalid());
+        }
+        let footprint = match guard {
+            Guard::Absent { predicate } | Guard::Unchanged { predicate, .. } => {
+                if predicate.membership().is_some() { return Err(ReservationConflictToken::invalid()); }
+                Footprint::Predicate(predicate.clone())
+            }
+            Guard::Witnessed { sealed } => {
+                let witness = self.open_witness(sealed, evidence.incarnation, scope).await?;
+                Footprint::Signed { predicate: witness.selection().predicate(), dependency: witness.footprint().clone() }
+            }
+            Guard::Answer { sealed } => {
+                let payload = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), sealed).await?;
+                let answer = RecordedAnswer::decode(&payload)?;
+                let witness = answer.witness();
+                witness.check_context(evidence.database, evidence.incarnation, scope)?;
+                Footprint::Signed { predicate: answer.query().predicate.clone(), dependency: witness.footprint().clone() }
+            }
+        };
+        let footprint = Footprint::encode_all(&[footprint]).map_err(rtdb_tx::transact::reservation_refused)?;
+        let payload = evidence.encode(&footprint).map_err(rtdb_tx::transact::reservation_refused)?;
+        let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
+        let token = issuer.seal_read_token::<ReservationConflictToken>(&payload)?;
+        issuer.check_readable().await?;
+        Ok(token)
     }
 
     pub async fn seal_section_cursor(&self, cursor: &SectionCursor) -> Result<Vec<u8>> {
@@ -111,5 +153,49 @@ impl ReadTokenIssuer {
 
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
         self.0.seal_claim(evidence).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_keys::tokens::TokenKeyMaterial;
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName};
+
+    struct Key;
+
+    #[async_trait::async_trait]
+    impl TokenKeyRing for Key {
+        async fn current(&self) -> Result<TokenKeyMaterial> {
+            Ok(TokenKeyMaterial { generation: 1, key: [7; 32].into() })
+        }
+
+        async fn get(&self, generation: u64) -> Result<Option<TokenKeyMaterial>> {
+            Ok((generation == 1).then_some(self.current().await?))
+        }
+
+        async fn check_readable(&self, _: u64) -> Result<()> { Ok(()) }
+    }
+
+    #[tokio::test]
+    async fn a_reservation_conflict_seals_the_deciding_footprint_and_binds_its_authority() {
+        let id = Uuid::from_bytes([1; 16]);
+        let tokens = ReadTokens::new(id, Arc::new(Key));
+        let scope = ReaderScope::Unrestricted;
+        let evidence = DecidingConflict { database: [1; 16], principal: [2; 32], scope: scope.read_fingerprint(),
+            incarnation: 3, position: 4, attempt: [5; 32], guard: 0 };
+        let predicate = Predicate { table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
+            families: Default::default(), valid: ValidSelect::All, filter: None };
+        let guard = Guard::Absent { predicate: predicate.clone() };
+        let sealed = tokens.seal_reservation_conflict(evidence.clone(), &guard, &scope).await.unwrap();
+        let payload = super::tokens::open_read_token::<ReservationConflictToken>(id, &Key, &sealed).await.unwrap();
+        let footprints = Footprint::decode_all(&payload[DecidingConflict::HEADER_BYTES..]).unwrap();
+        assert_eq!(footprints.len(), 1);
+        assert_eq!(footprints[0].predicate(), &predicate);
+        let expected = [evidence.database.as_slice(), evidence.principal.as_slice(), evidence.scope.as_slice()].concat();
+        assert!(payload.starts_with(&expected));
+        assert!(super::tokens::open_read_token::<ReservationConflictToken>(Uuid::nil(), &Key, &sealed).await.is_err());
+        assert!(super::tokens::open_read_token::<AnswerReadToken>(id, &Key, &sealed).await.is_err());
+        assert!(tokens.seal_reservation_conflict(evidence, &guard, &ReaderScope::PublicOnly).await.is_err());
     }
 }

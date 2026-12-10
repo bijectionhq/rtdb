@@ -124,6 +124,15 @@ impl AdapterWitnessHead {
     pub fn cut(&self) -> Cut { self.cut }
 
     pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
+
+    /// The deciding predecessor must be visible and in this incarnation before it can authorize a reservation.
+    pub fn reservation_incarnation(&self, basis: Basis) -> Option<u64> {
+        if basis.database_id() != self.cut.basis.database_id() || basis.position() > self.cut.basis.position() {
+            return None;
+        }
+        let incarnation = self.head.incarnation_at(basis.position());
+        (incarnation == self.incarnation()).then_some(incarnation)
+    }
 }
 
 /// Explicit attachment access policy: never an `Option` meaning admit-all.

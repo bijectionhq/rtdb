@@ -79,7 +79,7 @@ fn all_reasons() -> Vec<Reason> {
             predecessor_micros: Some(10),
         }),
         Reason::LeadsTooFar(Empty {}),
-        Reason::AssertFailed(refusal::AssertFailed { guard_index: 0 }),
+        Reason::AssertFailed(refusal::AssertFailed { guard_index: 0, ..Default::default() }),
         Reason::KeyConflict(Empty {}),
         Reason::KeyExpired(Empty {}),
         Reason::Unavailable(Empty {}),
@@ -267,7 +267,7 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
             position: 7,
             time_micros: Some(51),
         },
-        Reason::AssertFailed(refusal::AssertFailed { guard_index: 2 }),
+        Reason::AssertFailed(refusal::AssertFailed { guard_index: 2, ..Default::default() }),
     );
     assert_eq!(recorded.effect(), Effect::NotApplied);
     assert!(recorded.recorded_cut.is_some());
