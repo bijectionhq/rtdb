@@ -258,6 +258,9 @@ impl OwnStream {
 pub struct VersionLease {
     pub through_version: u64,
     pub through_micros: i64,
+    /// SHARD-v2 R40: no reservation sequence above it is issued until a later lease is durable; 0 is none.
+    #[serde(default)]
+    pub through_reservation: u64,
 }
 
 impl ShardPlacement {
@@ -425,6 +428,7 @@ impl ShardPlacement {
             Some(current) => VersionLease {
                 through_version: current.through_version.max(lease.through_version),
                 through_micros: current.through_micros.max(lease.through_micros),
+                through_reservation: current.through_reservation.max(lease.through_reservation),
             },
             None => lease,
         });
@@ -761,8 +765,8 @@ impl ShardPlacement {
             }
             ShardRecord::Prepare { shard, database } => next.prepare(*shard, database.into_bytes(), at)?,
             ShardRecord::Stream { shard, database } => next.stream(*shard, database.into_bytes(), at)?,
-            ShardRecord::Mark { w, lease_v, lease_t, last_grant } => {
-                next.marked(*w, VersionLease { through_version: *lease_v, through_micros: *lease_t }, last_grant);
+            ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant } => {
+                next.marked(*w, VersionLease { through_version: *lease_v, through_micros: *lease_t, through_reservation: *lease_r }, last_grant);
             }
             ShardRecord::Adoption { place, shard } => next.adoption(*shard, *place, at)?,
             ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => {}
@@ -814,6 +818,7 @@ impl Schema for ShardPlacement {
             prepared: self.prepared.iter().map(stream).collect(),
             lease: self.lease.map(|lease| proto::VersionLeaseEntry {
                 through_version: Some(lease.through_version), through_micros: Some(lease.through_micros),
+                through_reservation: (lease.through_reservation > 0).then_some(lease.through_reservation),
             }),
             mark_w: self.mark_w,
             last_grants: self.last_grants.iter().map(|(&shard, &version)| proto::LastGrantEntry { shard: Some(shard), version: Some(version) }).collect(),
@@ -938,6 +943,7 @@ impl ShardPlacement {
             lease: snapshot.lease.map(|lease| Ok::<_, Anomaly>(VersionLease {
                 through_version: lease.through_version.ok_or_else(|| field("a lease's version"))?,
                 through_micros: lease.through_micros.ok_or_else(|| field("a lease's time"))?,
+                through_reservation: lease.through_reservation.unwrap_or(0),
             })).transpose()?,
             mark_w: snapshot.mark_w,
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
@@ -1265,7 +1271,7 @@ mod tests {
     }
 
     fn mark(w: u64, lease_v: u64, last_grant: LastGrant) -> ShardRecord {
-        ShardRecord::Mark { w, lease_v, lease_t: 50, last_grant }
+        ShardRecord::Mark { w, lease_v, lease_t: 50, lease_r: 0, last_grant }
     }
 
     fn grant(shard: u32, version: u64) -> rtdb_format::log_record::shard::MarkGrant {
@@ -1278,8 +1284,8 @@ mod tests {
             .fold_record(&mark(5, 0, LastGrant::Delta(vec![])), 5).unwrap();
         assert_eq!(placement.lease(), None, "a Mark written before any lease carries none");
         let placement = placement.fold_record(&mark(9, 100, LastGrant::Delta(vec![])), 9).unwrap()
-            .fold_record(&ShardRecord::Mark { w: 12, lease_v: 90, lease_t: 70, last_grant: LastGrant::Delta(vec![]) }, 12).unwrap();
-        assert_eq!(placement.lease(), Some(VersionLease { through_version: 100, through_micros: 70 }));
+            .fold_record(&ShardRecord::Mark { w: 12, lease_v: 90, lease_t: 70, lease_r: 0, last_grant: LastGrant::Delta(vec![]) }, 12).unwrap();
+        assert_eq!(placement.lease(), Some(VersionLease { through_version: 100, through_micros: 70, through_reservation: 0 }));
     }
 
     #[test]
@@ -1335,11 +1341,12 @@ mod tests {
         let wire = proto::ShardPlacementSnapshot::decode(placed.shard_placement().encode().unwrap().as_slice()).unwrap();
         assert!(wire.streams.is_empty() && wire.prepared.is_empty() && wire.lease.is_none() && wire.last_grants.is_empty(), "stage 1 writes no stage-2 entry");
         let moved = placed.fold_shard_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(5) }, 6).unwrap()
-            .fold_shard_record(&ShardRecord::Mark { w: 7, lease_v: 1_000, lease_t: 2_000, last_grant: LastGrant::Full(vec![grant(1, 6)]) }, 7).unwrap();
+            .fold_shard_record(&ShardRecord::Mark { w: 7, lease_v: 1_000, lease_t: 2_000, lease_r: 30, last_grant: LastGrant::Full(vec![grant(1, 6)]) }, 7).unwrap();
         let decoded = DbHead::restore(&moved.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
         assert_eq!(decoded.shard_placement(), moved.shard_placement());
         assert_eq!(decoded.shard_placement().stream_of(ShardId(1)).unwrap().since, 6);
-        assert_eq!(decoded.shard_placement().lease(), Some(VersionLease { through_version: 1_000, through_micros: 2_000 }));
+        assert_eq!(decoded.shard_placement().lease(), Some(VersionLease { through_version: 1_000, through_micros: 2_000, through_reservation: 30 }),
+            "the reservation bound survives the snapshot (SHARD-v2 R40)");
         assert_eq!(decoded.shard_placement().last_grant(ShardId(1)), Some(6));
     }
 
@@ -1353,7 +1360,7 @@ mod tests {
         assert_eq!(owner(&placed, at(0x4000_0000)), Owner { shard: ShardId(1), epoch: Some(2) });
         let staged = placed.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 6).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 7).unwrap()
-            .fold_record(&ShardRecord::Mark { w: 8, lease_v: 9, lease_t: 10, last_grant: LastGrant::Delta(vec![]) }, 8).unwrap()
+            .fold_record(&ShardRecord::Mark { w: 8, lease_v: 9, lease_t: 10, lease_r: 0, last_grant: LastGrant::Delta(vec![]) }, 8).unwrap()
             .fold_record(&ShardRecord::Copy { v: 3, kind: rtdb_format::log_record::shard::CopyKind::Void }, 9).unwrap();
         assert_eq!(staged.stream_of(ShardId(1)).map(|stream| stream.since), Some(7));
         assert_eq!(ShardPlacement::try_decode(&staged.encode().unwrap()).unwrap(), staged);

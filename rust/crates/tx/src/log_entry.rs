@@ -809,7 +809,7 @@ mod tests {
         for retention in [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
             entry_of(Record::Beacon),
-            entry_of(Record::Shard(ShardRecord::Mark { w: 9, lease_v: 9, lease_t: 1, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) })),
+            entry_of(Record::Shard(ShardRecord::Mark { w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) })),
             entry_of(Record::Shard(ShardRecord::Copy { v: 2, kind: rtdb_format::log_record::shard::CopyKind::Void })),
         ] {
             assert!(!gates_shard_grants(&retention).unwrap());
@@ -846,7 +846,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         for record in [
             ShardRecord::Prepare { shard: ShardId(1), database }, ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::Mark { w: 9, lease_v: 9, lease_t: 1, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) },
+            ShardRecord::Mark { w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) },
         ] {
             let entry = entry_of(Record::Shard(record));
             assert!(!masking(&entry.record).unwrap());

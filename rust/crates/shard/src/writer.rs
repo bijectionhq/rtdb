@@ -64,9 +64,10 @@ pub use expiry::{row_cell, row_cell_by};
 mod resolve;
 mod routers;
 mod system;
+mod turns;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
-pub use cross::{PeerReads, SLOT_WINDOW_MAX};
+pub use cross::{PeerReads, SLOT_WINDOW_MAX, assemble_unique_claims};
 #[cfg(test)]
 pub(in crate) use cross::{OwnerPartials, PeerContext};
 pub use entry::ShardRequest;
@@ -385,6 +386,8 @@ impl ShardWriter {
         if !batch.is_empty() {
             replies.extend(self.transact_batch(&batch).await);
         }
+        // SHARD-v2 R40: an attempt answered with a receipt settled, and its reservation's turn ends.
+        self.finish_turns(requests, &replies).await;
         replies
     }
 
@@ -745,16 +748,35 @@ impl ShardWriter {
                 }
             };
             let request: &GuardedWrite = judged.as_ref().unwrap_or(request);
+            // SHARD-v2 R40: a decision that carries a reservation turn keeps its candidate, which home's book orders it by.
+            let ordered = request.turn().is_some();
+            let mut candidate = None;
             let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission,
                 |pipeline, reads: &ReadSet| {
+                    let base = if ordered { Some(pipeline.read_head(request)?) } else { None };
                     let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
                     let context = rtdb_tx::decide::DecisionContext::for_write(
                         grant.frame(),
                         window_now,
                         rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places).with_single_shard(self.shard),
                     );
-                    rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)
+                    let decided = rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)?;
+                    if let (Some(base), Decision::Append { position, .. }) = (&base, &decided) {
+                        candidate = Some(turns::candidate(pipeline, reads, base, *position)?);
+                    }
+                    Ok(decided)
                 }).await;
+            // Ordered before anything of it is submitted: a deferred or lapsed attempt's decision is withdrawn, holding no effect.
+            let decided = match (decided, candidate.as_ref()) {
+                (Ok(Decision::Append { position, entry }), Some(candidate)) => match self.order_turn(request, candidate, window_now).await {
+                    Ok(()) => Ok(Decision::Append { position, entry }),
+                    Err(error) => {
+                        self.pipeline.withdraw_from(position);
+                        Err(error)
+                    }
+                },
+                (decided, _) => decided,
+            };
             planned[index] = Some(match decided {
                 Ok(Decision::Append { position, entry }) => {
                     if position != grant.version.0 {

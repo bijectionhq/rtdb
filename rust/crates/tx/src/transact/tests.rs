@@ -1051,3 +1051,36 @@ fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before
         assert_eq!(refused.code, crate::errors::KEPT_EVENT_FORGED, "{forged:?}");
     }
 }
+
+/// SHARD-v2 R45: a writer that does not clear the whole constraint domain of a table every branch of its request writes is
+/// refused `ConstraintAboveWriter` from the definitions alone, before any hold; an unrestricted writer, and a grouped bound fixed
+/// on the governed label (a narrower domain the decision proves), are not. The R40 turn and the R45 claims ride outside the
+/// canonical bytes. (Unrun; fixture guessed from `request_value`, whose both branches write `public.docs`.)
+#[test]
+fn an_uncleared_constraint_domain_is_refused_from_the_definitions_alone() {
+    use rtdb_fold_persisted::meta::{BranchTable, GroupedCount};
+    use rtdb_value::labels::{DecisionVisibility, LabelScope, ReaderScope, Visibility};
+    let docs = TableRef::new("public", "docs");
+    let meta_with = |equals: std::collections::BTreeMap<String, Vec<u8>>| {
+        let rule = GroupedCount { column: "g".into(), prefix_bytes: None, equals, valid_at: None, n: 1 };
+        let definition = BranchTable {
+            grouped_constraints: [("one".to_owned(), rule)].into(), visibility: Some(Visibility { column: "label".into() }),
+            ..BranchTable::default()
+        };
+        let cut = rtdb_value::coord::TimedCut { basis: Basis::new([7; 16], 1), system_time: Timestamp(1) };
+        DbHead::genesis([7; 16]).advance(cut).unwrap().define(docs.clone(), definition, Timestamp::MIN).unwrap()
+    };
+    let low = ReaderScope::scoped(LabelScope { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
+    let request = request_value(vec![7; 16]);
+    let whole = meta_with(Default::default());
+    let refused = request.require_constraint_domains(&whole, Some(&low)).unwrap_err();
+    assert_eq!(refused.code, crate::errors::CONSTRAINT_ABOVE_WRITER);
+    assert!(request.require_constraint_domains(&whole, Some(&DecisionVisibility::unrestricted())).is_ok());
+    let fixed = meta_with([("label".to_owned(), b"low".to_vec())].into());
+    assert!(request.require_constraint_domains(&fixed, Some(&low)).is_ok(), "a narrower domain is the decision's to prove");
+    let turned = request.clone()
+        .with_turn(rtdb_typed::reservation::Turn { attempt: None, yields_to: [rtdb_typed::reservation::ClassToken([1; 32])].into() })
+        .with_unique_claims(UniqueClaims::new(rtdb_value::coord::Version(3)));
+    assert_eq!(turned.canonical_request().unwrap(), request.canonical_request().unwrap(), "the turn and the claims are request-local");
+    assert!(turned.turn().is_some() && turned.unique_claims().is_some());
+}

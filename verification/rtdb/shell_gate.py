@@ -5852,6 +5852,36 @@ class ShellTests(unittest.TestCase):
             shell, "the decision takes the owners' judgment of a witnessed guard in place of its own head's",
             "Some(Ok(_)) if request.owner_judgments.contains_key(sealed) =>", ("Some(Ok(_)) if false =>",))
 
+    def test_reservations_are_ordered_by_homes_one_sequence_and_an_uncleared_domain_is_refused_before_a_hold(self):
+        shell = "reservation-order"
+        for law, original, mutants in (
+            ("every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)",
+             "let defer = state.reservations.book.next_turn(own, &turn.yields_to, changes, delta);",
+             ("let defer = None;", "let defer = state.reservations.book.next_turn(None, &turn.yields_to, changes, delta);")),
+            ("a reservation sequence is issued only below the durable lease bound (SHARD-v2 R40, V9′)",
+             "if state.reservations.sequence() < leased {", ("if true {",)),
+            ("a lapsed turn ends and wakes its waiters before any ticket is admitted",
+             "        state.reservations.lapse(now);\n        let own", ("        let own",)),
+            ("a resumed home issues no reservation sequence at or below the newest durable bound (SHARD-v2 R40, V9′)",
+             "reservations: reservations::Reservations::resumed(lease.map_or(0, |lease| lease.through_reservation)),",
+             ("reservations: reservations::Reservations::default(),",)),
+            ("only an earlier live turn of the one sequence defers a decision (SHARD-v2 R40, K1 point 3)",
+             "own_turn.is_none_or(|own| sequence < own) && yields_to.contains(&other.class)",
+             ("own_turn.is_none_or(|own| sequence != own) && yields_to.contains(&other.class)",)),
+            ("an owner's deferred or lapsed attempt is withdrawn before anything of it is submitted (SHARD-v2 R40)",
+             "self.pipeline.withdraw_from(position);\n                        Err(error)", ("Err(error)",)),
+            ("a coordinator orders a turn before any participant's share exists (SHARD-v2 R40)",
+             "            return Ok(Decided::Answered(Err(error)));\n        }\n        // SHARD-v2 R59: a reclaim",
+             ("            drop(error);\n        }\n        // SHARD-v2 R59: a reclaim",)),
+            ("an uncleared constraint domain is refused before the Xact's grant holds any participant (SHARD-v2 R45)",
+             "ready.transact.require_constraint_domains(&self.head().meta, ready.visibility)?;",
+             ("ready.transact.require_constraint_domains(&self.head().meta, ready.visibility).ok();", ";")),
+            ("a range or an unfiltered grouped bound's domain is the whole table, which the writer must clear (SHARD-v2 R45)",
+             "let whole = !definition.constraints.is_empty() || definition.grouped_constraints.values().any(|rule| rule.equals.is_empty());",
+             ("let whole = !definition.constraints.is_empty();",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_an_answer_guard_is_judged_over_every_owner_and_sums_every_owners_signed_partial(self):
         shell = "answer-owners"
         for law, original, mutants in (
@@ -7657,7 +7687,7 @@ class ShellTests(unittest.TestCase):
             ("a grant to a shard writing its own log is checked against the lease before it is taken",
              "self.check_lease(state, &grants)?;", "let _ = &grants;"),
             ("home takes a lease only once its record committed in home's log",
-             "self.own.leased(Version(*lease_v), Timestamp(*lease_t));", "let _ = (lease_v, lease_t);"),
+             "self.own.leased(Version(*lease_v), Timestamp(*lease_t), *lease_r);", "let _ = (lease_v, lease_t, lease_r);"),
             ("a home over a lease takes every own-log shard as unknown through it",
              "(shard, Version(lease.through_version))", "(shard, Version(0))"),
             ("a batch is admitted only above the last version of its stream", "frame.version <= previous", "frame.version < previous"),

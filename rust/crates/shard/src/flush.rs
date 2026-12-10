@@ -133,6 +133,10 @@ impl ShardPort for UnpublishedGate {
 
     async fn escrow(&self, ask: super::port::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.port.escrow(ask).await }
 
+    async fn order_turn(&self, ask: super::port::TurnAsk<'_>) -> Result<super::TurnOrder> { self.port.order_turn(ask).await }
+
+    async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { self.port.finish_turn(ticket).await }
+
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.port.release_read_lease(id).await }
 
     async fn cut_time(&self, cut: Version) -> Result<Option<rtdb_value::timestamp::Timestamp>> { self.port.cut_time(cut).await }

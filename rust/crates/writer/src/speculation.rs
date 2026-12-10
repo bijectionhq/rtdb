@@ -337,6 +337,11 @@ impl SpeculativeHead {
         self.staged.back().map_or(0, |(_, write)| write.retained_batch_bytes())
     }
 
+    /// The newest decision's staged write and its position: the candidate a reservation's turn is judged against (SHARD-v2 R40).
+    pub(crate) fn newest_staged(&self) -> Option<(u64, &StagedWrite)> {
+        self.staged.back().map(|(position, write)| (*position, write.as_ref()))
+    }
+
     /// The head a decision of `request` reads at.
     pub(crate) fn read_head(&self, request: &GuardedWrite) -> Result<HeadState> {
         if request.validates_only() { self.durable_read() } else { self.speculative() }

@@ -9,6 +9,11 @@ pub const ARGUMENT_SCHEMA: Code = Code::new("rtdb.tx/argument-schema", Kind::Inc
 /// A spend of an escrowed bound (SHARD-v2 R59) needs a parent or a block row another shard holds: a borrow, a refill or a reclaim.
 /// The deciding writer re-plans the submission as an `Xact` with that shard; nothing is appended.
 pub const BOUND_ELSEWHERE: Code = Code::new("rtdb.shard/bound-elsewhere", Kind::Busy(BusyKind::Busy));
+/// A writer whose decision visibility does not clear the constraint domain of a table every branch of its request writes
+/// (SHARD-v2 R45, Bijection K1 point 6): refused before any hold is taken or any effect held, disclosing no count. The text is
+/// the kind's own, as the decision refuses it.
+pub const CONSTRAINT_ABOVE_WRITER: Code =
+    Code::new("rtdb.error/forbidden-constraint-above-writer", Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter));
 pub const CLOCK_REFUSED: Code = Code::new("rtdb.adapter/clock-refused", Kind::Conflict(ConflictKind::ClockRefused));
 pub const INDEX_BUILDING: Code = Code::new("rtdb.adapter/index-building", Kind::Busy(BusyKind::Busy));
 pub const SQL_INDEX_BUILDING: Code = Code::new("rtdb.sql/index-building", Kind::Busy(BusyKind::Busy));

@@ -1,0 +1,55 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/home/reservations.rs"
+      ],
+      "require": {
+        "every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)": "let defer = state\\.reservations\\.book\\.next_turn\\(own, &turn\\.yields_to, changes, delta\\);",
+        "a reservation sequence is issued only below the durable lease bound (SHARD-v2 R40, V9′)": "if state\\.reservations\\.sequence\\(\\) < leased \\{",
+        "a lapsed turn ends and wakes its waiters before any ticket is admitted": "let mut state = self\\.lock\\(\\);\\s*state\\.reservations\\.lapse\\(now\\);\\s*let own = state\\.reservations\\.book\\.admit\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home.rs"
+      ],
+      "require": {
+        "a resumed home issues no reservation sequence at or below the newest durable bound (SHARD-v2 R40, V9′)": "reservations: reservations::Reservations::resumed\\(lease\\.map_or\\(0, \\|lease\\| lease\\.through_reservation\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/reservation.rs"
+      ],
+      "require": {
+        "only an earlier live turn of the one sequence defers a decision (SHARD-v2 R40, K1 point 3)": "own_turn\\.is_none_or\\(\\|own\\| sequence < own\\) && yields_to\\.contains\\(&other\\.class\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "an owner's deferred or lapsed attempt is withdrawn before anything of it is submitted (SHARD-v2 R40)": "Ok\\(\\(\\)\\) => Ok\\(Decision::Append \\{ position, entry \\}\\),\\s*Err\\(error\\) => \\{\\s*self\\.pipeline\\.withdraw_from\\(position\\);\\s*Err\\(error\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "a coordinator orders a turn before any participant's share exists (SHARD-v2 R40)": "&& let Err\\(error\\) = self\\.order_turn\\(request, candidate, floor\\)\\.await\\s*\\{\\s*return Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\);",
+        "an uncleared constraint domain is refused before the Xact's grant holds any participant (SHARD-v2 R45)": "ready\\.transact\\.require_constraint_domains\\(&self\\.head\\(\\)\\.meta, ready\\.visibility\\)\\?;[\\s\\S]*?self\\.port\\.grant_xact\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "a range or an unfiltered grouped bound's domain is the whole table, which the writer must clear (SHARD-v2 R45)": "let whole = !definition\\.constraints\\.is_empty\\(\\) \\|\\| definition\\.grouped_constraints\\.values\\(\\)\\.any\\(\\|rule\\| rule\\.equals\\.is_empty\\(\\)\\);"
+      }
+    }
+  ]
+}

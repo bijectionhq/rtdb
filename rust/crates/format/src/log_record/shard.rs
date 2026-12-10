@@ -185,8 +185,10 @@ pub enum ShardRecord {
     /// SHARD-v2 §3: home's completeness record. `w` is the highest version granted when it was written: every grant at
     /// or below `w` is accounted for in `last_grant`. No version above `lease_v` and no system time above `lease_t`, in
     /// UTC microseconds, is granted to a shard writing its own database until a later Mark makes a later lease durable
-    /// (V7). It replaces SHARD-v1's `VersionLease`.
-    Mark { w: u64, lease_v: u64, lease_t: i64, last_grant: LastGrant },
+    /// (V7). It replaces SHARD-v1's `VersionLease`. No reservation sequence above `lease_r` is issued until a later Mark makes
+    /// a later bound durable (SHARD-v2 R40), so a home that takes over resumes the database's reservation sequence above it
+    /// and no ticket ever names two reservations; 0 is none (a Mark of a home that issued no reservation, and every older one).
+    Mark { w: u64, lease_v: u64, lease_t: i64, lease_r: u64, last_grant: LastGrant },
     /// SHARD-v2 R63: home's record that `shard`'s durable stream holds the `Adopted` of the `Place` at version `place`.
     /// Home appends it once the receiver's `Adopted` is durable (it learns that as the receiver's batch lands), and the
     /// placement map folds it as the durable adoption evidence a deadline holder is judged by, which no shard's own stream

@@ -34,6 +34,8 @@ message OwnStreamEntry {
 message VersionLeaseEntry {
   optional uint64 through_version = 1;
   optional sint64 through_micros = 2;
+  // SHARD-v2 R40: the reservation sequence bound; absent is none (additive).
+  optional uint64 through_reservation = 3;
 }
 
 // The last version granted to `shard` that it owes a record at, as home's Mark lists it (SHARD-v2 §3).

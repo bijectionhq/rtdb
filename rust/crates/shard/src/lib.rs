@@ -81,7 +81,7 @@ mod writer_tests;
 
 use std::sync::Arc;
 
-pub use home::{ATTACH_TTL, Attached, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SHARD_LEASE_DUE, Standing};
+pub use home::{ATTACH_TTL, Attached, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SHARD_LEASE_DUE, Standing, TurnOrder};
 pub use own_log::{
     MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
@@ -99,7 +99,7 @@ pub use serving::ShardServing;
 pub use slots::{DeadlineSlots, MovedPlaces};
 pub use home_log::{DeadlineSink, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
-    AppendTerms, Ask, Bound, CommittedFrame, EscrowAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
+    AppendTerms, Ask, Bound, CommittedFrame, EscrowAsk, TurnAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
     SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, XactAsk, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
 };
 pub(crate) use port::late;
@@ -137,7 +137,7 @@ pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, appended_split, give_back, merged_at, retire, split, split_seated,
     stream_shard, successor_node,
 };
-pub use writer::{PeerReads, SHARD_TAIL_BELOW_HEAD, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter, ShardWriterParts};
+pub use writer::{PeerReads, SHARD_TAIL_BELOW_HEAD, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter, ShardWriterParts};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::history::DbHead;

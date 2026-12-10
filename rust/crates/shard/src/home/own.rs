@@ -48,11 +48,16 @@ pub const LEASE_VERSIONS: u64 = 1 << 16;
 /// How far one lease renewal leases system time ahead, in microseconds.
 pub const LEASE_MICROS: i64 = 2_000_000;
 
+/// How many reservation sequences one lease renewal leases ahead (SHARD-v2 R40).
+pub const LEASE_RESERVATIONS: u64 = 1 << 12;
+
 /// The lease home holds: no version above `through` and no time above `time` goes to a shard writing its own log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Lease {
     pub(super) through: Version,
     pub(super) time: Timestamp,
+    /// No reservation sequence above it is issued (SHARD-v2 R40).
+    pub(super) reservation: u64,
 }
 
 /// Home's state for the shards that write their own logs, under home's lock.
@@ -97,10 +102,10 @@ impl OwnStreams {
     }
 
     /// Raises the lease to the one a `Mark` durable in home's log names.
-    pub(super) fn leased(&mut self, through: Version, time: Timestamp) {
+    pub(super) fn leased(&mut self, through: Version, time: Timestamp, reservation: u64) {
         self.lease = Some(match self.lease {
-            Some(lease) => Lease { through: lease.through.max(through), time: lease.time.max(time) },
-            None => Lease { through, time },
+            Some(lease) => Lease { through: lease.through.max(through), time: lease.time.max(time), reservation: lease.reservation.max(reservation) },
+            None => Lease { through, time, reservation },
         });
         if self.wanted.is_some_and(|(version, at)| version <= through && at <= time) {
             self.wanted = None;
@@ -120,10 +125,12 @@ fn lease_due() -> Anomaly {
 /// with it before any grant above it.
 pub(super) fn next_lease(state: &HomeState) -> Lease {
     let (lease_through, lease_time) = state.own.lease.map_or((Version(0), Timestamp::MIN), |lease| (lease.through, lease.time));
+    // SHARD-v2 R40: the reservation sequence is leased with the versions, above every sequence issued.
+    let reservation = state.own.lease.map_or(0, |lease| lease.reservation).max(state.reservations.sequence()).saturating_add(LEASE_RESERVATIONS);
     let (wanted_version, wanted_time) = state.own.wanted.unwrap_or((Version(0), Timestamp::MIN));
     let through = lease_through.max(wanted_version).max(state.sequencer.last()).0.saturating_add(LEASE_VERSIONS);
     let from = lease_time.max(wanted_time).max(state.previous.unwrap_or(Timestamp::MIN)).0.max(0);
-    Lease { through: Version(through), time: Timestamp(from.saturating_add(LEASE_MICROS)) }
+    Lease { through: Version(through), time: Timestamp(from.saturating_add(LEASE_MICROS)), reservation }
 }
 
 impl Home {
@@ -211,7 +218,7 @@ impl Home {
 
     /// Starts a lease renewal unless one is in flight. Outside a runtime none starts, and the grant waits for one that
     /// a later grant starts.
-    fn start_renewal(&self, state: &mut HomeState) {
+    pub(super) fn start_renewal(&self, state: &mut HomeState) {
         if state.own.renewing {
             return;
         }

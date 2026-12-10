@@ -389,6 +389,29 @@ impl rtdb_tx::transact::OwnerKept for OwnerPartials {
     }
 }
 
+/// Every owner's exact unique-key claims of `keys` (each a table and the place its key lies at) at the pinned predecessor `before`
+/// (SHARD-v2 R45), from the heads the decision collected beside its own at the pin: each owner of a key's place
+/// at the pin is asked once, by `read`, which answers the claims its head holds. An owner whose head was not collected refuses
+/// the whole set, so no owner's claim is left out; a giver that no longer owns the place at the pin is never asked. The set
+/// travels to the `Xact`'s decision on the request ([`GuardedWrite::with_unique_claims`]); what the claims mean for a unique
+/// condition over the ordered overlay is the typed decision's.
+pub fn assemble_unique_claims(
+    heads: &[(ShardId, HeadState)], placement: &rtdb_fold_persisted::history::ShardPlacement, locator: &rtdb_tx::typed::placer::Locator,
+    before: Version, keys: &[(rtdb_value::id::TableRef, Vec<u8>)],
+    mut read: impl FnMut(ShardId, &HeadState) -> Result<Vec<rtdb_tx::transact::UniqueClaim>>,
+) -> Result<rtdb_tx::transact::UniqueClaims> {
+    let mut owners = BTreeSet::new();
+    for (table, place) in keys {
+        owners.extend(placement.owner_shards_at(locator.place(table, place), before.0)?);
+    }
+    let mut claims = rtdb_tx::transact::UniqueClaims::new(before);
+    for owner in owners {
+        let head = heads.iter().find(|(shard, _)| *shard == owner).map(|(_, head)| head).ok_or_else(|| not_running(owner))?;
+        claims.insert_owner(owner.0, read(owner, head)?)?;
+    }
+    Ok(claims)
+}
+
 /// Today's read rounds (`resolve_rounds`), each round's keys read where they lie (§6.3 step 3): this shard's own at its
 /// head, every other shard's exactly at the version below the decision's ([`PeerContext`]). Without peers, and at
 /// N = 1, it is `resolve_rounds` itself.
@@ -774,6 +797,11 @@ impl ShardWriter {
     async fn cross_attempt(&mut self, work: CrossWork<'_, '_>, participants: &BTreeSet<ShardId>, joined: &mut Joined<'_, '_>) -> Result<Attempted> {
         self.settle().await?;
         let mut admission = self.admit_work(work).await?;
+        // SHARD-v2 R45: a constraint domain the writer does not clear is refused before any participant is held (X1) and
+        // before any owner's partial or claim is read.
+        if let CrossWork::Write(ready) = work {
+            ready.transact.require_constraint_domains(&self.head().meta, ready.visibility)?;
+        }
         let floor = (self.clock)();
         if let CrossWork::Write(ready) = work {
             ready.kind.check_grant(floor)?;
@@ -1040,8 +1068,25 @@ impl ShardWriter {
             floor,
             rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places),
         );
+        // SHARD-v2 R40: the candidate of a decision that carries a reservation turn, over every owner's rows at `v - 1`.
+        let ordered = request.turn().is_some();
+        let mut candidate = None;
         let decided = resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, admission,
-            |pipeline, reads: &ReadSet| rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)).await;
+            |pipeline, reads: &ReadSet| {
+                let base = if ordered { Some(pipeline.read_head(request)?) } else { None };
+                let decided = rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)?;
+                if let (Some(base), Decision::Append { position, .. }) = (&base, &decided) {
+                    candidate = Some(super::turns::candidate(pipeline, reads, base, *position)?);
+                }
+                Ok(decided)
+            }).await;
+        // The one FIFO order of home's book binds every owner of the turn's footprint (SHARD-v2 R40): a deferred or lapsed
+        // attempt is answered before any share exists, so its `Xact` is a `Refuse` and no participant holds an effect.
+        if let (Ok(Decision::Append { .. }), Some(candidate)) = (&decided, candidate.as_ref())
+            && let Err(error) = self.order_turn(request, candidate, floor).await
+        {
+            return Ok(Decided::Answered(Err(error)));
+        }
         // SHARD-v2 R59: a reclaim reads every owner's block of a bound at one cut, each at its own shard, so an owner that is no
         // participant is a miss, as a write on a shard the grant did not name is, and the retry names every shard.
         if let Err(error) = &decided && error.code == rtdb_tx::errors::BOUND_ELSEWHERE {

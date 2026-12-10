@@ -33,6 +33,7 @@ mod needs_reads;
 mod placed;
 mod quota;
 mod reads;
+mod reservations;
 mod rowlife;
 mod remote;
 mod remote_peers;

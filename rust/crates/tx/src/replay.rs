@@ -1336,7 +1336,7 @@ mod stage_2_tests {
         let records = [
             ShardRecord::Prepare { shard: ShardId(1), database },
             ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::Mark { w: 90, lease_v: 90, lease_t: 7, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) },
+            ShardRecord::Mark { w: 90, lease_v: 90, lease_t: 7, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()) },
         ];
         let mut meta = DbHead::genesis([1; 16]);
         for (offset, record) in records.iter().enumerate() {
@@ -1346,7 +1346,7 @@ mod stage_2_tests {
         let placement = meta.shard_placement();
         assert_eq!(placement.stream_of(ShardId(1)), Some(OwnStream { database: database.into_bytes(), since: 5 }));
         assert_eq!(placement.prepared().count(), 0);
-        assert_eq!(placement.lease(), Some(VersionLease { through_version: 90, through_micros: 7 }));
+        assert_eq!(placement.lease(), Some(VersionLease { through_version: 90, through_micros: 7, through_reservation: 0 }));
         let void = ShardRecord::Copy { v: 1, kind: rtdb_format::log_record::shard::CopyKind::Void };
         assert!(!stage_2(&void));
         assert_eq!(meta.fold_shard_record(&void, 8).unwrap().shard_placement(), placement,

@@ -306,6 +306,51 @@ impl GuardedWrite {
         self.adapter.as_ref().map(|adapter| &adapter.turn).filter(|turn| !turn.is_inert())
     }
 
+    /// The tables every branch the request may take writes or declares (SHARD-v2 R45): the constraint domains its decision is
+    /// judged over whichever branch it takes.
+    fn written_by_every_branch(&self) -> BTreeSet<TableRef> {
+        fn rows(ops: &[rtdb_typed::submit::Mutation]) -> BTreeSet<TableRef> {
+            use rtdb_typed::submit::Mutation;
+            ops.iter().filter_map(|op| match op {
+                Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => Some(table.table_ref()),
+                _ => None,
+            }).collect()
+        }
+        let mut tables: BTreeSet<TableRef> = self.then.tables().cloned().collect();
+        if !self.otherwise.is_empty() {
+            let otherwise: BTreeSet<TableRef> = self.otherwise.tables().cloned().collect();
+            tables.retain(|table| otherwise.contains(table));
+        }
+        if let Some((_, submit)) = self.adapter_submit() {
+            let mut typed = rows(&submit.ops);
+            if let Some(alternative) = &submit.alternative {
+                let other = rows(&alternative.on_false);
+                typed.retain(|table| other.contains(table));
+            }
+            tables.extend(typed);
+        }
+        tables
+    }
+
+    /// Refuses [`CONSTRAINT_ABOVE_WRITER`](crate::errors::CONSTRAINT_ABOVE_WRITER) where `visibility` (the admitted caller's, else
+    /// the adapter submission's) does not clear the whole constraint domain of a table every branch of the request writes, read
+    /// off the definitions `meta` holds (SHARD-v2 R45): a table with an ordered range constraint, or a grouped one that counts
+    /// every row. Those domains are the whole table whichever rows the decision writes, so the refusal is the decision's own,
+    /// decided before any hold is taken or any partial read; a narrower domain (a grouped bound fixed on the governed label) is
+    /// left to the decision, which proves it exactly. An unrestricted caller clears everything.
+    pub fn require_constraint_domains(&self, meta: &DbHead, visibility: Option<&DecisionVisibility>) -> Result<()> {
+        let visibility = visibility.or_else(|| self.adapter.as_ref().map(|adapter| &adapter.visibility));
+        let Some(visibility) = visibility.filter(|visibility| !visibility.is_unrestricted()) else { return Ok(()) };
+        for table in self.written_by_every_branch() {
+            let Some(definition) = meta.table(&table).filter(|definition| !definition.dropped) else { continue };
+            let whole = !definition.constraints.is_empty() || definition.grouped_constraints.values().any(|rule| rule.equals.is_empty());
+            if whole && visibility.require(meta.visibility(&table).is_some(), None).is_err() {
+                return Err(Anomaly::from_code(crate::errors::CONSTRAINT_ABOVE_WRITER, "The constraint is above the writer"));
+            }
+        }
+        Ok(())
+    }
+
     /// Records every owner's exact unique-key claims at the decision's predecessor (SHARD-v2 R45).
     pub fn with_unique_claims(mut self, claims: UniqueClaims) -> Self {
         if let Some(adapter) = &mut self.adapter {

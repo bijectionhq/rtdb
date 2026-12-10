@@ -367,6 +367,59 @@ pub(crate) fn derive_write(
     Ok(delta)
 }
 
+/// The candidate changes of `write`, decided at `at` over the read set `histories` at its basis `base` (SHARD-v2 R40): for every
+/// typed table it writes, the image of each version of a written row that was asserted at the basis and the image each put
+/// writes, all at `at`; and every table it defines or drops, changed as a whole. With the write's index delta, they are what a
+/// reservation's footprint is judged against ([`rtdb_typed::reservation::Book::next_turn`]), as the embedded owner judges the
+/// effects of its own decision. A version an erase hid at the basis is no image, as every read takes it.
+pub fn candidate_changes(
+    write: &StagedWrite, at: u64, histories: &dyn RowHistories, base: &HeadState,
+) -> Result<BTreeMap<TableName, rtdb_typed::submit::TableChanges>> {
+    let at_version = rtdb_value::coord::Version(at);
+    let mut changes: BTreeMap<TableName, rtdb_typed::submit::TableChanges> = BTreeMap::new();
+    let registry = cells::definitions();
+    if let Some(batch) = write.tables().get(&registry).and_then(|written| written.batch()) {
+        for row in 0..batch.len() {
+            let event = batch.view().read_event(row)?;
+            let stored = match &event.operation {
+                StoredOperation::Put(stored) => Some(stored.clone()),
+                _ => histories.history(&registry, event.iid)?.into_iter().find_map(|prior| match prior.operation {
+                    StoredOperation::Put(stored) => Some(stored),
+                    _ => None,
+                }),
+            };
+            if let Some(stored) = stored {
+                let defined = cells::decode_definition(&stored)?;
+                changes.entry(defined.def.table.clone()).or_default().wholesale = Some(at_version);
+            }
+        }
+    }
+    let definitions = definitions(write, histories)?;
+    let snapshot = base.snapshot();
+    let erasures = snapshot.lineage_erasures();
+    for (table, written) in write.tables() {
+        let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
+        let Some(defined) = definitions.get(&name) else { continue };
+        let Some(batch) = written.batch() else { continue };
+        let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
+        let change = changes.entry(name).or_default();
+        let mut seen = BTreeSet::new();
+        for row in 0..batch.len() {
+            let event = batch.view().read_event(row)?;
+            if seen.insert(event.iid) {
+                let history = histories.history(table, event.iid)?;
+                for prior in asserted(defined, table, generation, &history, erasures)? {
+                    change.images.push((at_version, prior.image.row));
+                }
+            }
+            if let StoredOperation::Put(stored) = &event.operation {
+                change.images.push((at_version, image(defined, &event, stored)?.row));
+            }
+        }
+    }
+    Ok(changes)
+}
+
 fn publish_text_edit(
     meta: &mut rtdb_fold_persisted::history::DbHead, key: &SectionKey,
     place: &[u8], visibility: Option<&str>, edit: TextWriteEdit,

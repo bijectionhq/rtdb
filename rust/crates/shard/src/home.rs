@@ -68,12 +68,14 @@ mod mark;
 mod own;
 mod quota;
 mod read_leases;
+mod reservations;
 mod times;
 
 pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
 pub use own::{LEASE_MICROS, LEASE_VERSIONS, SHARD_LEASE_DUE};
 pub use cursor_holds::Standing;
 pub use read_leases::{READ_LEASE_MAX, READ_LEASE_TTL};
+pub use reservations::TurnOrder;
 
 /// Home's runtime for one database: shard 0, the owner of `HOME` and of every global record.
 pub struct Home {
@@ -147,6 +149,8 @@ struct HomeState {
     quota: quota::Quota,
     /// The system time of each timed grant on the one version line: the time of a pinned cut (SHARD-v2 ix-interface 2, R36).
     times: times::VersionTimes,
+    /// The database's reservation book, the one FIFO order of its turns across every owner (SHARD-v2 R40).
+    reservations: reservations::Reservations,
     /// The shards that have not registered this home's epoch (SHARD-v2 §7): home grants nothing while one has not.
     registry: failover::Registry,
     /// What a resumed home knows of the old home's grants, which decides the frames it granted before the failover
@@ -219,10 +223,10 @@ impl HomeState {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),
             }
-            if let ShardRecord::Mark { w, lease_v, lease_t, .. } = stage_2 {
+            if let ShardRecord::Mark { w, lease_v, lease_t, lease_r, .. } = stage_2 {
                 // A lease of version 0 is none: a Mark written before any lease carries it.
                 if *lease_v > 0 {
-                    self.own.leased(Version(*lease_v), Timestamp(*lease_t));
+                    self.own.leased(Version(*lease_v), Timestamp(*lease_t), *lease_r);
                 }
                 self.marks.landed(Version(*w));
             }
@@ -652,6 +656,8 @@ impl Home {
                 quota: quota::Quota::new(resumed.then(std::time::Instant::now)),
                 times: times::VersionTimes::default(),
                 registry: failover::Registry::seeded(awaiting),
+                // V9′: the sequence resumes above the newest durable bound, so no ticket names two reservations.
+                reservations: reservations::Reservations::resumed(lease.map_or(0, |lease| lease.through_reservation)),
                 takeover,
             }),
             globals_committed: watch::channel(0).0,
@@ -2212,6 +2218,15 @@ impl ShardPort for Home {
     }
 
     async fn escrow(&self, ask: EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.escrow_at(ask, std::time::Instant::now()) }
+
+    async fn order_turn(&self, ask: super::port::TurnAsk<'_>) -> Result<TurnOrder> {
+        Home::order_turn(self, ask.database, ask.principal, ask.turn, ask.now, ask.changes, ask.delta)
+    }
+
+    async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> {
+        Home::finish_turn(self, ticket);
+        Ok(())
+    }
 
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { Ok(Home::cut_time(self, cut)) }
 

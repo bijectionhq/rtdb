@@ -145,10 +145,10 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         ShardRecord::Adopted { place: 11, from: ShardId(2), root: Some([7; 32]), tail: AdoptedTail::Reference { first: 5, last: 10 } },
         ShardRecord::Prepare { shard: ShardId(3), database: Uuid::from_u128(12) },
         ShardRecord::Stream { shard: ShardId(3), database: Uuid::from_u128(12) },
-        ShardRecord::Mark { w: 40, lease_v: u64::MAX, lease_t: 150, last_grant: LastGrant::Delta(vec![
+        ShardRecord::Mark { w: 40, lease_v: u64::MAX, lease_t: 150, lease_r: 0, last_grant: LastGrant::Delta(vec![
             MarkGrant { shard: ShardId(1), version: 31, owed: None }, MarkGrant { shard: ShardId(2), version: 38, owed: Some(ShardId(3)) },
         ]) },
-        ShardRecord::Mark { w: 41, lease_v: 100, lease_t: 150, last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(0), version: 9, owed: None }]) },
+        ShardRecord::Mark { w: 41, lease_v: 100, lease_t: 150, lease_r: 12, last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(0), version: 9, owed: None }]) },
         ShardRecord::Adoption { place: 11, shard: ShardId(2) },
     ]
 }
@@ -201,7 +201,7 @@ fn malformed_shard_records_are_refused() {
         places: vec![PlaceRange::Prefixes { start: [2, 0, 0, 0], end: Some([1, 0, 0, 0]) }], shard: ShardId(1), epoch: 1, seat: None,
     }), code);
     assert_eq!(refused(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, tail: AdoptedTail::Reference { first: 2, last: 1 } }), code);
-    assert_eq!(refused(ShardRecord::Mark { w: 5, lease_v: 9, lease_t: 0, last_grant: LastGrant::Delta(vec![
+    assert_eq!(refused(ShardRecord::Mark { w: 5, lease_v: 9, lease_t: 0, lease_r: 0, last_grant: LastGrant::Delta(vec![
         MarkGrant { shard: ShardId(1), version: 6, owed: None },
     ]) }), code, "a Mark lists no grant above its w");
 

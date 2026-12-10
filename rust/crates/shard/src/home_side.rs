@@ -47,7 +47,7 @@ use super::home::Home;
 use super::home_log::HomeLog;
 use super::own_log::ShardDatabases;
 use super::port::{
-    CommittedFrame, EscrowAsk, Forwarded, FrameBatch, GrantAsk, Granted, ReadLeaseGrant, Registration, ShardPort, StreamRound, XactAsk,
+    CommittedFrame, EscrowAsk, Forwarded, FrameBatch, GrantAsk, Granted, ReadLeaseGrant, Registration, ShardPort, StreamRound, TurnAsk, XactAsk,
 };
 use super::xacts::XactEnd;
 
@@ -238,6 +238,17 @@ pub trait HomeSide: Send + Sync {
         let _ = ask;
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home holds no quota parent"))
     }
+    /// Orders one decision that carries a reservation turn by home's book ([`ShardPort::order_turn`], SHARD-v2 R40). A transport
+    /// that carries no book refuses `SHARD_UNSUPPORTED`.
+    async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> {
+        let _ = ask;
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home's transport carries no reservation book"))
+    }
+    /// Ends a settled attempt's turn ([`ShardPort::finish_turn`]).
+    async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> {
+        let _ = ticket;
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home's transport carries no reservation book"))
+    }
     /// The system time of the version line at `cut` ([`ShardPort::cut_time`]).
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>>;
     /// A cut home certifies under its current tenure ([`ShardPort::certify_cut`]).
@@ -310,6 +321,8 @@ impl HomeSide for LocalHome {
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { ShardPort::renew_read_lease(&*self.0, id).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { ShardPort::release_read_lease(&*self.0, id).await }
     async fn escrow(&self, ask: EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { ShardPort::escrow(&*self.0, ask).await }
+    async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> { ShardPort::order_turn(&*self.0, ask).await }
+    async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { ShardPort::finish_turn(&*self.0, ticket).await }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { Ok(self.0.cut_time(cut)) }
     async fn certify_cut(&self) -> Result<Version> { self.0.certified_cut().await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
@@ -489,6 +502,8 @@ impl HomeSide for HomeEndpoint {
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { self.local.renew_read_lease(id).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.local.release_read_lease(id).await }
     async fn escrow(&self, ask: EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.local.escrow(ask).await }
+    async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> { self.local.order_turn(ask).await }
+    async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { self.local.finish_turn(ticket).await }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.local.cut_time(cut).await }
     async fn certify_cut(&self) -> Result<Version> { self.local.certify_cut().await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
@@ -645,6 +660,10 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { resending(self.attempts, || self.inner.renew_read_lease(id)).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { resending(self.attempts, || self.inner.release_read_lease(id)).await }
     async fn escrow(&self, ask: EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { resending(self.attempts, || self.inner.escrow(ask)).await }
+    async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> { resending(self.attempts, || self.inner.order_turn(ask)).await }
+    async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> {
+        resending(self.attempts, || self.inner.finish_turn(ticket)).await
+    }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { resending(self.attempts, || self.inner.cut_time(cut)).await }
     async fn certify_cut(&self) -> Result<Version> { resending(self.attempts, || self.inner.certify_cut()).await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> { resending(self.attempts, || self.inner.owed(shard)).await }
@@ -826,6 +845,8 @@ impl HomeSide for LossyHome {
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { lossy!(self, "renew_read_lease", self.inner.renew_read_lease(id)) }
     async fn release_read_lease(&self, id: u64) -> Result<()> { lossy!(self, "release_read_lease", self.inner.release_read_lease(id)) }
     async fn escrow(&self, ask: EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { lossy!(self, "escrow", self.inner.escrow(ask)) }
+    async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> { lossy!(self, "order_turn", self.inner.order_turn(ask)) }
+    async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { lossy!(self, "finish_turn", self.inner.finish_turn(ticket)) }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { lossy!(self, "cut_time", self.inner.cut_time(cut)) }
     async fn certify_cut(&self) -> Result<Version> { lossy!(self, "certify_cut", self.inner.certify_cut()) }
     async fn owed(&self, shard: ShardId) -> Result<Owing> { lossy!(self, "owed", self.inner.owed(shard)) }

@@ -254,10 +254,10 @@ impl Home {
         let version = self.take(state, seat, GlobalGate::Owner, &ask, false)?[0].version;
         state.begun.insert(version);
         let w = state.sequencer.last();
-        let (lease_v, lease_t) = lease.or(state.own.lease).map_or((0, 0), |lease| (lease.through.0, lease.time.0));
+        let (lease_v, lease_t, lease_r) = lease.or(state.own.lease).map_or((0, 0, 0), |lease| (lease.through.0, lease.time.0, lease.reservation));
         let vector = last_grants(state);
         let last_grant = state.marks.compose(w, vector, &state.xacts);
-        let record = Record::Shard(ShardRecord::Mark { w: w.0, lease_v, lease_t, last_grant });
+        let record = Record::Shard(ShardRecord::Mark { w: w.0, lease_v, lease_t, lease_r, last_grant });
         drop(guard);
         Ok(PendingGlobal::of(Arc::clone(self), version, record))
     }

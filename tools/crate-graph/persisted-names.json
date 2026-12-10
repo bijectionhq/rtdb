@@ -195,7 +195,7 @@
   "rtdb.fold.ShardPlacementSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "ShardPlacement",
-   "schema_id": "proto:e261ad62bf28a3bf50f46fc6ec266e37f594f024fb507067899f0da9850869cd",
+   "schema_id": "proto:c6a64c69dcfc06e9265dfb4256bd556769ad29b283cacc04896ecadfa4623ea0",
    "ancestors": [
     "expr:PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID"
    ],
@@ -2251,6 +2251,7 @@
    "Mark#3=int64",
    "Mark#4=bool",
    "Mark#5=message,repeated",
+   "Mark#6=uint64",
    "OptionError#1=int32",
    "OptionValue#1=string",
    "OptionValue#2=bool",
@@ -4297,6 +4298,7 @@
    "rtdb.fold.TxBatch.record=3",
    "rtdb.fold.UnionType.legs=1",
    "rtdb.fold.VersionLeaseEntry.through_micros=2",
+   "rtdb.fold.VersionLeaseEntry.through_reservation=3",
    "rtdb.fold.VersionLeaseEntry.through_version=1",
    "rtdb.fold.catalog.Publication.Derivation.artefacts=2",
    "rtdb.fold.catalog.Publication.Derivation.trie=1",

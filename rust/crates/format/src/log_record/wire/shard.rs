@@ -176,6 +176,9 @@ pub(super) struct Mark {
     full: bool,
     #[prost(message, repeated, tag = "5")]
     last_grant: Vec<WireMarkGrant>,
+    /// SHARD-v2 R40: the reservation sequence bound. Additive: an older Mark reads as 0, no bound.
+    #[prost(uint64, tag = "6")]
+    lease_r: u64,
 }
 
 #[derive(Message)]
@@ -225,8 +228,8 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         ShardRecord::Adoption { place, shard } => Kind::Adoption(Adoption { place: *place, shard: shard.0 }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
-        ShardRecord::Mark { w, lease_v, lease_t, last_grant } => Kind::Mark(Mark {
-            w: *w, lease_v: *lease_v, lease_t: *lease_t, full: last_grant.is_full(),
+        ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant } => Kind::Mark(Mark {
+            w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, full: last_grant.is_full(),
             last_grant: last_grant.grants().iter().map(|grant| WireMarkGrant {
                 shard: grant.shard.0, version: grant.version, owed: grant.owed.map(|coordinator| coordinator.0),
             }).collect(),
@@ -331,7 +334,7 @@ pub(super) fn mark(mark: Mark) -> Result<ShardRecord> {
         return Err(invalid("A Mark lists no grant above the version it was written at"));
     }
     Ok(ShardRecord::Mark {
-        w: mark.w, lease_v: mark.lease_v, lease_t: mark.lease_t,
+        w: mark.w, lease_v: mark.lease_v, lease_t: mark.lease_t, lease_r: mark.lease_r,
         last_grant: if mark.full { LastGrant::Full(grants) } else { LastGrant::Delta(grants) },
     })
 }
