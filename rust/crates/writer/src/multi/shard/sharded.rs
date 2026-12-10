@@ -292,6 +292,13 @@ impl Sharded {
     /// what it collected on its own head ([`ShardDatabases::storage`]). A pass that fails changes nothing and is tried again
     /// by the next collection of home.
     pub(crate) async fn collect_own_databases(&self, reclaim: &dyn crate::reclaim::WriterReclaim) {
+        // A merge retired these databases: each is driven to its disposal receipt, resuming whatever step a crash left
+        // (SHARD-v2 R1). Until it settles the shard's floor evidence omits it, and the history floor receipt stays pending.
+        for (shard, database) in self.home.placement().retired() {
+            if let Err(error) = self.own.drive_disposal(database, reclaim).await {
+                tracing::warn!(code = %error.code.name, shard = shard.0, %database, "Could not drive a retired shard database's disposal");
+            }
+        }
         for (shard, stream) in self.home.placement().own_streams() {
             let Some(log) = self.own.database_log(stream.database()) else { continue };
             let collected = async {

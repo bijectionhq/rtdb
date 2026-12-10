@@ -165,6 +165,14 @@ impl DomainReclaim for DomainCollection {
     async fn run_erasures(&self, opener: &DatabaseOpener, time: &KeeperTime, issuer: Uuid) -> Result<()> {
         self.reach.run_erasures(&self.erasure(opener), time, issuer).await
     }
+
+    async fn dispose_ended(&self, opener: &DatabaseOpener, pool: &PoolLog, ended: LogEnded) -> Result<rtdb_writer::reclaim::DisposalProgress> {
+        use rtdb_writer::reclaim::DisposalProgress;
+        Ok(match self.dispose(opener, pool, ended).await? {
+            DisposalStep::Gone => DisposalProgress::Gone,
+            DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Pending,
+        })
+    }
 }
 
 impl SuccessorSource for DomainCollection {

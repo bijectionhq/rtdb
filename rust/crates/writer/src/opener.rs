@@ -389,6 +389,12 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
     async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
         self.reclaim.run_erasures(self, time, issuer).await
     }
+
+    async fn dispose_ended(
+        &self, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded,
+    ) -> Result<crate::reclaim::DisposalProgress> {
+        self.reclaim.dispose_ended(self, pool, ended).await
+    }
 }
 
 fn attach_root_objects(roots: &rtdb_fold_persisted::placed_roots::ParentRoots, store: Arc<UnitStore>) {

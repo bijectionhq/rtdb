@@ -13,23 +13,24 @@
 //! - **Read:** a follower's read-only seat on the head's segment, which appends nothing.
 //! - **Trim** (§8 "Trim, stage 2"): the shard's root, once home's root of roots lists it, is written as a root object of
 //!   the shard's database on the checkpoint its writer's seat takes at the root's `through`, and every fenced segment
-//!   that checkpoint covers is dropped (`SegmentLog::drop_covered`), as a database drops the segments below its root.
+//!   that checkpoint covers is dropped (`SegmentLog::drop_covered_with`) through the drop-intent journal, as a database drops
+//!   the segments below its root.
 //!
 //! Every frame is sealed under home's record protection: a keyring unit is named by the database, the stream, the
 //! version and the ordinal (§3 step 4, §11 F3), and the database is the logical one, home's. A shard's frame therefore
 //! opens wherever it lies, in its own log or copied into another's `Adopted`.
 
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{collection::CollectionRecords, unit_store::UnitStore};
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use logkeeper_contract::{
-    EndCause, FetchedRoot, Head, Lsn, Next, Refusal, RootBasis, RootFetch, Sealed, WriteError, root_digest,
+    EndCause, FetchedRoot, Head, Lsn, Next, Refusal, RootBasis, RootFetch, Sealed, SegmentId, WriteError, root_digest,
 };
 use rtdb_budget::kernel::RootPublish;
 use rtdb_fold_persisted::catalog::ShardRoot;
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, publication, put_birth_root, recovery::{Won, walk}};
 use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
-use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
+use rtdb_log::segment_log::{DropCoveredError, DropDisposition, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::WriterEpoch};
 use uuid::Uuid;
 
@@ -211,6 +212,28 @@ impl ShardDatabases for LogShardDatabases {
 
     fn database_log(&self, database: Uuid) -> Option<DatabaseLog> { Some(self.log_of(database)) }
 
+    /// Ends `database` if its merge left it open ([`Self::dispose`], idempotent), then runs the disposal every ended database
+    /// takes (`WriterReclaim::dispose_ended`): the checked end drives each segment through the drop-intent journal, cleanup
+    /// and the receipt. A database whose log is already erased is settled by RTDB's own records ([`Self::disposal_settled`]).
+    /// Nothing here is held in memory, so a crash between any two steps is finished by the next call.
+    async fn drive_disposal(&self, database: Uuid, reclaim: &dyn crate::reclaim::WriterReclaim) -> Result<bool> {
+        let log = self.log_of(database);
+        match self.dispose(database).await {
+            Ok(()) => {}
+            Err(error) if super::is_database_gone(&error) => return self.disposal_settled(&log, database).await,
+            Err(error) => return Err(error),
+        }
+        let head = match log.head().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return self.disposal_settled(&log, database).await,
+            Err(error) => return Err(log_anomaly(error)),
+        };
+        let ended = rtdb_store::directory::log_ended::LogEnded::checked(
+            database, rtdb_store::directory::log_ended::EndWitness::Drop(&head.value),
+        )?;
+        Ok(reclaim.dispose_ended(&log.pool(), ended).await? == crate::reclaim::DisposalProgress::Gone)
+    }
+
     /// A read-only seat on the segment the head names, above the fenced segments down to its newest root object: it
     /// reads the stream back and appends nothing (`Seat::reading`).
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
@@ -233,7 +256,7 @@ impl ShardDatabases for LogShardDatabases {
     }
 
     /// Writes `root` as a root object of `database` on the checkpoint the newest writer's seat takes at its `through`,
-    /// and drops every fenced segment of `database` that checkpoint covers (`SegmentLog::drop_covered`), oldest first.
+    /// and drops every fenced segment of `database` that checkpoint covers (`SegmentLog::drop_covered_with`) through the drop-intent journal, oldest first.
     /// The object's bytes name the shard's catalog root, its frontier and its `through`; nothing opens the shard from
     /// it, since the shard opens from the root home's root of roots lists. A `through` the seat cannot checkpoint, a
     /// position that is no committed batch end of its segment or of a segment it sealed, is refused and drops nothing.
@@ -264,7 +287,17 @@ impl ShardDatabases for LogShardDatabases {
         let fetch = Covering(FetchedRoot {
             bytes: image.root.clone(), db: checkpoint.db.clone(), through: image.through, chain: image.chain(), basis: image.basis.clone(),
         });
-        db_log.drop_covered(&checkpoint, &fetch, through, |_, _| async { Ok::<(), Anomaly>(()) }).await.map_err(|error| match error {
+        // Every drop goes through the drop-intent journal, as home's does (c3058b2cd9): the admitted extent is recorded
+        // before the segment goes and its keys settle after, so the settled extents tile the log a disposal receipt needs
+        // (SHARD-v2 R1). A drop a crash left pending resumes first.
+        let dropped = CollectionRecords::new(self.store.as_ref()).resume_segment_drops(&seat.log).await?;
+        let dropped: Vec<_> = dropped.into_iter().map(|id| SegmentId(id.as_u128())).collect();
+        seat.writer.forget(&dropped);
+        let (store, log, covering) = (self.store.as_ref(), &seat.log, &checkpoint);
+        db_log.drop_covered_with(&checkpoint, &fetch, through, |segment, end| async move {
+            super::super::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await?;
+            Ok(DropDisposition::Dropped)
+        }).await.map_err(|error| match error {
             DropCoveredError::Evidence(error) => error,
             DropCoveredError::Log(error) => segment_log_error(error),
         })

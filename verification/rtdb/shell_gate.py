@@ -3704,6 +3704,47 @@ class ShellTests(unittest.TestCase):
             ".collect_confirmed_with_shard_evidence(log, head, evidence).await.map(drop)",
             (".collect_confirmed_with_shard_evidence(log, head, &[]).await.map(drop)",))
 
+    def test_every_shard_segment_drop_is_journalled_and_a_retired_database_is_driven_to_its_receipt(self):
+        shell = "shard-disposal"
+        trim = "every segment a shard's trim drops is journalled through the drop-intent path, after a pending drop resumes (SHARD-v2 R1)"
+        self.check_rejected_replacements(
+            shell, trim, "super::super::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await?;",
+            ("",))
+        self.check_rejected_replacements(
+            shell, trim, "let dropped = CollectionRecords::new(self.store.as_ref()).resume_segment_drops(&seat.log).await?;",
+            ("let dropped = Vec::<uuid::Uuid>::new(); let _ = &seat.log;",))
+        self.check_forbidden_replacements(
+            shell, "a shard's trim never drops a segment without its journal entry (SHARD-v2 R1)",
+            "db_log.drop_covered_with(&checkpoint, &fetch, through, |segment, end| async move {",
+            ("db_log.drop_covered(&checkpoint, &fetch, through, |segment, end| async move {",))
+        journal = "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)"
+        self.check_rejected_replacements(
+            shell, journal, "records.record_segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)?;",
+            ("let retirement = SegmentRetirement::default();",))
+        self.check_rejected_replacements(
+            shell, journal, "records.acknowledge_segment_drop(log, segment_id).await.map_err(DropCoveredError::Evidence)",
+            ("Ok(())",))
+        self.check_rejected_replacements(
+            shell, "home's drop takes the same journalled path as every shard database's (SHARD-v2 R1)",
+            "drop_journalled_segment(self.database.store.as_ref(), log, segment, end, coverage).await",
+            ("log.maintenance.drop_segment(segment, coverage).await.map_err(|error| DropCoveredError::Log(rtdb_log::segment_log::write_error(error)))",))
+        driven = "a retired shard database is ended, then disposed of through the one path every ended database takes, and settled only on its Gone (SHARD-v2 R1)"
+        self.check_rejected_replacements(
+            shell, driven, "Ok(reclaim.dispose_ended(&log.pool(), ended).await? == crate::reclaim::DisposalProgress::Gone)",
+            ("Ok(reclaim.dispose_ended(&log.pool(), ended).await? != crate::reclaim::DisposalProgress::Gone)",
+             "Ok(true)",))
+        self.check_rejected_replacements(
+            shell, driven, "match self.dispose(database).await {\n            Ok(()) => {}\n            Err(error) if super::is_database_gone(&error) => return self.disposal_settled(&log, database).await,",
+            ("match Ok::<(), Anomaly>(()) {\n            Ok(()) => {}\n            Err(error) if super::is_database_gone(&error) => return self.disposal_settled(&log, database).await,",))
+        self.check_rejected_replacements(
+            shell, "every database a merge retired is driven to its disposal receipt by home's collection, resuming after a crash (SHARD-v2 R1)",
+            "for (shard, database) in self.home.placement().retired() {",
+            ("for (shard, database) in std::iter::empty::<(ShardId, uuid::Uuid)>() {",))
+        self.check_rejected_replacements(
+            shell, "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)",
+            "DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Pending,",
+            ("DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Gone,",))
+
     def test_a_shard_root_records_the_restorable_floor_of_its_own_database(self):
         shell = "restorable-floor"
         home = "writer_history_floor: history_floor,"

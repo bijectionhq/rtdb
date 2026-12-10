@@ -233,29 +233,28 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
     assert_eq!(read().await.collected_before, raised.floor.position);
 }
 
-/// SHARD-v2 R1 at N > 1, end to end at the erasure level (unrun): a floor raised across a merge certifies
-/// `collected_before` only once home and every shard, the retired giver's database included, has settled. A retired
-/// database that is unreadable (a `NotFound` head) without a settled disposal in RTDB's records keeps the receipt pending.
-#[tokio::test]
-async fn a_sharded_floor_receipt_settles_only_after_every_shard_and_every_retired_database_settled() {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-    use rtdb_log::restorable_floor::RetainedHistory;
+fn two_places() -> Vec<rtdb_format::log_record::shard::PlaceRange> {
+    vec![rtdb_format::log_record::shard::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]
+}
+
+/// A sharded database whose shard 1 ran in `giver`'s own database, merged away and split again onto a new database, with a
+/// floor raised across both. Returns the writer, the retired database and the position the floor was raised to.
+async fn raised_across_a_merge(cell: &Cell) -> (WriterCore, uuid::Uuid, u64) {
+    use rtdb_format::log_record::shard::ShardId;
     use rtdb_value::id::Place;
 
-    let places = || vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
     let write = |key: u8, place: Place| rtdb_tx::transact::GuardedWrite { anchor: place, ..put(key, i64::from(key), "raised over") };
-    let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let giver = uuid::Uuid::new_v4();
-    writer.split_shard(ShardId::HOME, ShardId(1), places(), giver, None).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), giver, None).await.unwrap();
     cell.at(1_000_000);
     writer.shard_transact(&write(1, Place::At([0x50, 0, 0, 0]))).await.unwrap();
     // The merge retires the giver's database; a second split gives the shard another one.
     writer.merge_shard(ShardId(1)).await.unwrap();
     let successor = uuid::Uuid::new_v4();
-    writer.split_shard(ShardId::HOME, ShardId(1), places(), successor, None).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), successor, None).await.unwrap();
     for key in 2..=4u8 {
         cell.at(i64::from(key) * 1_000_000);
         writer.shard_transact(&write(key, if key % 2 == 0 { Place::At([0x50, 0, 0, 0]) } else { Place::Home })).await.unwrap();
@@ -263,35 +262,112 @@ async fn a_sharded_floor_receipt_settles_only_after_every_shard_and_every_retire
     writer.shard_flush().await.unwrap();
     let head = writer.shard_transact(&write(5, Place::Home)).await.unwrap();
     let raised = writer.raise_floor(head.basis.position()).await.unwrap();
+    (writer, giver, raised.floor.position)
+}
+
+/// SHARD-v2 R1 at N > 1, end to end at the erasure level (unrun): a floor raised across a merge certifies
+/// `collected_before` only once home and every shard, the retired giver's database included, has settled. Home's own
+/// collection drives the retired database to its disposal receipt (every segment dropped through the drop-intent journal,
+/// cleanup finished, the receipt published): nothing but the pass home runs after a raise disposes of it. A retired database
+/// whose key leases are not yet past keeps the receipt pending.
+#[tokio::test]
+async fn a_sharded_floor_receipt_settles_only_after_every_shard_and_every_retired_database_settled() {
+    use rtdb_log::restorable_floor::RetainedHistory;
+
+    let cell = Cell::new();
+    let (writer, giver, raised) = raised_across_a_merge(&cell).await;
 
     let log = cell.logs.observer(DATABASE);
     let read = || async { RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap() };
     let evidence = writer.sharded().unwrap().collection_evidence().await;
     assert!(evidence.is_empty(), "the retired giver's disposal has not settled: its shard shows nothing, even once its database reads NotFound");
 
-    // Every pass runs well past the key leases. The receipt stays pending while one retired database is unsettled.
-    for at in [120_000_000, 180_000_000] {
-        cell.at(at);
-        writer.flush_read().collect().await.unwrap();
-    }
-    assert_eq!(read().await.collected_before, 0, "an unsettled retired database keeps the floor receipt pending");
+    // The first collection of home disposes of the retired database; its key leases are not past, so the receipt waits.
+    writer.flush_read().collect().await.unwrap();
+    assert_eq!(read().await.collected_before, 0, "a retired database whose disposal has not settled keeps the floor receipt pending");
+    assert!(cell.logs.observer(giver).head().await.is_ok_and(|head| matches!(head.value, logkeeper_contract::Head::End { .. })),
+        "home's collection ended and swept the retired database: no other pass was run for it");
 
-    let retired_log = cell.logs.observer(giver);
-    let retired_head = retired_log.head().await.unwrap();
-    let ended = rtdb_store::directory::log_ended::LogEnded::checked(
-        giver, rtdb_store::directory::log_ended::EndWitness::Drop(&retired_head.value),
-    ).unwrap();
-    Collector::over(&cell.passes, cell.keeper_time(giver)).dispose(&retired_log, ended).await.unwrap();
-    cell.at(240_000_000);
-    assert!(matches!(
-        Reclamation::over(&cell.passes, cell.keeper_time(giver)).collect_disposed(&retired_log).await.unwrap(),
-        rtdb_erasure::DisposalProgress::Gone(_),
-    ));
-    for at in [300_000_000, 360_000_000, 420_000_000] {
+    // Every pass runs well past the key leases: the disposal publishes its receipt and the floor receipt follows.
+    for at in [120_000_000, 180_000_000, 240_000_000, 300_000_000, 360_000_000, 420_000_000] {
         cell.at(at);
         writer.flush_read().collect().await.unwrap();
     }
-    assert_eq!(read().await.collected_before, raised.floor.position, "home and every shard settled: the receipt certifies the raise");
+    assert_eq!(read().await.collected_before, raised, "home and every shard settled: the receipt certifies the raise");
+}
+
+/// A merge retires a shard database and a crash leaves its disposal half done (unrun): a segment drop admitted and
+/// recorded, its keys not settled. The next collection of home resumes it from the durable records alone and publishes the
+/// receipt.
+#[tokio::test]
+async fn a_retired_shard_database_resumes_its_disposal_after_a_crash_and_publishes_its_receipt() {
+    use logkeeper_contract::{EndCause, Head};
+    use rtdb_unit_store::collection::{CollectionRecords, SegmentExtent, SegmentRetirementState};
+
+    let cell = Cell::new();
+    let (writer, giver, _) = raised_across_a_merge(&cell).await;
+    let Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } = cell.logs.observer(giver).head().await.unwrap().value
+        else { panic!("a merge disposes of the giver's database by a drop") };
+    // The crash: the terminal segment's drop was admitted and journalled, and nothing after it ran.
+    let last = logkeeper_contract::SegmentRef::new(*last);
+    let segment = uuid::Uuid::from_u128(last.id.0);
+    let records = CollectionRecords::new(cell.store.as_ref());
+    records.record_segment_drop(giver, segment, SegmentExtent::fenced(&last.genesis, end)).await.unwrap();
+    assert!(records.disposal_settled(giver).await.unwrap().is_none(), "the disposal has not settled");
+
+    for at in [120_000_000, 180_000_000, 240_000_000, 300_000_000] {
+        cell.at(at);
+        writer.flush_read().collect().await.unwrap();
+    }
+    let retirements = records.segment_retirements(giver).await.unwrap();
+    assert!(retirements.iter().all(|(_, retirement)| matches!(retirement.state, SegmentRetirementState::Settled(_))),
+        "the journalled drop resumed and settled");
+    assert!(records.disposal_settled(giver).await.unwrap().is_some(), "the permanent receipt is published");
+}
+
+/// A shard's own database trims several times, then its shard merges away and its database is disposed of (unrun): every
+/// segment its trims dropped is journalled, so the settled extents tile its log from its beginning to its end.
+#[tokio::test]
+async fn a_shard_that_trimmed_several_times_leaves_settled_extents_that_tile_its_log() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_unit_store::collection::{CollectionRecords, SegmentRetirementState};
+    use rtdb_value::id::Place;
+
+    let write = |key: u8| rtdb_tx::transact::GuardedWrite { anchor: Place::At([0x50, 0, 0, 0]), ..put(key, i64::from(key), "trimmed") };
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let database = uuid::Uuid::new_v4();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), database, None).await.unwrap();
+    // Each failover fences the shard's segment and seats a new one; the flush after it roots the shard and trims the
+    // fenced segments the root covers.
+    for round in 1..=3u8 {
+        cell.at(i64::from(round) * 1_000_000);
+        writer.shard_transact(&write(round)).await.unwrap();
+        writer.shard_flush().await.unwrap();
+        writer.fail_over_shard(ShardId(1), &[], "the failed node").await.unwrap();
+        writer.shard_transact(&write(round + 10)).await.unwrap();
+        writer.shard_flush().await.unwrap();
+    }
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let trimmed = records.segment_retirements(database).await.unwrap();
+    assert!(!trimmed.is_empty(), "the trims journalled the segments they dropped");
+
+    writer.merge_shard(ShardId(1)).await.unwrap();
+    for at in [120_000_000, 180_000_000, 240_000_000, 300_000_000, 360_000_000] {
+        cell.at(at);
+        writer.flush_read().collect().await.unwrap();
+    }
+    let mut extents: Vec<_> = records.segment_retirements(database).await.unwrap().into_iter().map(|(_, retirement)| {
+        assert!(matches!(retirement.state, SegmentRetirementState::Settled(_)), "every drop settled");
+        retirement.extent
+    }).collect();
+    extents.sort_by_key(|extent| extent.base);
+    assert!(extents.len() > trimmed.len(), "the disposal journalled the segments still standing besides");
+    assert!(extents.first().is_some_and(|first| first.begins_log), "the tile begins the log");
+    assert!(extents.windows(2).all(|pair| pair[0].end + 1 == pair[1].base), "no gap and no overlap: {extents:?}");
+    assert!(records.disposal_settled(database).await.unwrap().is_some(), "the tile completes the disposal receipt");
 }
 
 #[tokio::test]

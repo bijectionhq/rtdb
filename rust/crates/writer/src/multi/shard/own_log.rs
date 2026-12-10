@@ -66,6 +66,16 @@ pub trait ShardDatabases: Send + Sync {
         Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "These shard databases certify no collection"))
     }
 
+    /// Drives the disposal of `database`, a retired shard database a merge gave back (SHARD-v2 R1): its log is ended if it
+    /// is not yet, then disposed of through `reclaim` as every ended database is, each segment dropped through the
+    /// drop-intent journal, cleanup finished and the permanent receipt published. Every step is idempotent and durable, so a
+    /// repeat after a crash at any step resumes it. Answers whether the disposal settled; a database that drives nothing
+    /// answers `false`.
+    async fn drive_disposal(&self, database: Uuid, reclaim: &dyn crate::reclaim::WriterReclaim) -> Result<bool> {
+        let _ = (database, reclaim);
+        Ok(false)
+    }
+
     /// `database`'s Logkeeper log, which a collection pass runs over; `None` where the database has no log of its own to
     /// collect.
     fn database_log(&self, database: Uuid) -> Option<rtdb_log::DatabaseLog> {

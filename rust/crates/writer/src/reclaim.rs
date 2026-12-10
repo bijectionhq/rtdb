@@ -15,6 +15,15 @@ pub struct ShardEvidence {
     pub collected_before: Lsn,
 }
 
+/// What one pass of disposing an ended database reported (SHARD-v2 R1): [`Self::Gone`] once every segment drop settled,
+/// cleanup finished and its permanent disposal receipt is published with its key leases past; otherwise [`Self::Pending`],
+/// which a later pass finishes (a deferred step, a lease or retention not yet past).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisposalProgress {
+    Gone,
+    Pending,
+}
+
 /// The collection and erase passes a writer asks for: after it raises its restorable floor, and once an erase it
 /// admitted needs its pass.
 #[async_trait::async_trait]
@@ -33,6 +42,11 @@ pub trait WriterReclaim: Send + Sync {
 
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
     async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
+
+    /// Drives the disposal of `ended`, a database of `pool` whose log ended by a drop, through the one path every ended
+    /// database takes: each segment dropped through the drop-intent journal, cleanup finished and the receipt published.
+    /// Every step resumes after a crash, so the call is repeated until it answers [`DisposalProgress::Gone`].
+    async fn dispose_ended(&self, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalProgress>;
 }
 
 /// The domain's collection and erase passes, as a [`crate::DatabaseOpener`]'s databases ask for them through
@@ -58,4 +72,13 @@ pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
 
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
     async fn run_erasures(&self, opener: &crate::DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
+
+    /// [`WriterReclaim::dispose_ended`] over `opener`. A domain that disposes of no database leaves it pending, so the
+    /// receipt of a sharded database's history floor stays pending too.
+    async fn dispose_ended(
+        &self, opener: &crate::DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded,
+    ) -> Result<DisposalProgress> {
+        let _ = (opener, pool, ended);
+        Ok(DisposalProgress::Pending)
+    }
 }

@@ -471,6 +471,20 @@ impl DomainReclaim for DomainCollection {
     async fn run_erasures(&self, opener: &DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
         self.reach.run_erasures(&erasure_storage(opener, self.registers.clone(), self.objects.clone()), time, issuer).await
     }
+
+    async fn dispose_ended(
+        &self, opener: &DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded,
+    ) -> Result<crate::reclaim::DisposalProgress> {
+        let storage = erasure_storage(opener, self.registers.clone(), self.objects.clone());
+        Ok(disposal_progress(self.reach.dispose(&storage, pool, ended).await?))
+    }
+}
+
+fn disposal_progress(step: rtdb_erasure::DisposalStep) -> crate::reclaim::DisposalProgress {
+    match step {
+        rtdb_erasure::DisposalStep::Gone => crate::reclaim::DisposalProgress::Gone,
+        rtdb_erasure::DisposalStep::Deferred | rtdb_erasure::DisposalStep::Remaining { .. } => crate::reclaim::DisposalProgress::Pending,
+    }
 }
 
 impl rtdb_maintenance::jobs::SuccessorSource for DomainCollection {
@@ -505,6 +519,12 @@ impl DomainReclaim for FixtureCollection {
 
     async fn run_erasures(&self, _: &DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
         ByReachability::without_retirement().run_erasures(&self.0, time, issuer).await
+    }
+
+    async fn dispose_ended(
+        &self, _: &DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded,
+    ) -> Result<crate::reclaim::DisposalProgress> {
+        Ok(disposal_progress(ByReachability::without_retirement().dispose(&self.0, pool, ended).await?))
     }
 }
 

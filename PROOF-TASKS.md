@@ -2607,3 +2607,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: a floor receipt (`collected_before` reaching the raise) implies every shard's every storage incarnation through the placement epoch has collected below the raise: the minimum over the current database's mapped position and the retired databases, each gone, is at or above the raise.
 - maps-to: SHARD-v2 R1, A13, A21; `verification/rtdb/shells/floor-evidence.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_shards_collected_prefix_is_evidence_on_homes_line_for_every_storage_incarnation` (a retired incarnation not required gone, a silent shard assumed collected, the root's through taken inclusively, no evidence passed, the epoch dropped).
+
+## SHARD-v2 R1: a retired shard database is driven to its disposal receipt, and every shard segment drop is journalled (v2-disposal)
+
+- status: todo
+- cause: a merge left a retired shard database undisposed beyond the log's end, and a shard's trim dropped segments without a drop intent, so the settled extents never tiled the log and the floor receipt stayed pending.
+- files: `rust/crates/writer/src/multi/cut_evidence.rs` (`drop_journalled_segment`), `rust/crates/writer/src/multi/shard/own_db.rs` (`trim`, `drive_disposal`), `rust/crates/writer/src/multi/shard/sharded.rs` (`collect_own_databases`), `rust/crates/writer/src/reclaim.rs` (`dispose_ended`).
+- obligation: a floor receipt at N > 1 implies every retired shard database's disposal receipt is published, whose settled segment extents tile its whole log; every segment of a shard database that leaves the log leaves through a recorded drop intent.
+- maps-to: SHARD-v2 R1, A13, A21; `verification/rtdb/shells/shard-disposal.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_every_shard_segment_drop_is_journalled_and_a_retired_database_is_driven_to_its_receipt` (trim without the journal, a drop before its record, a settle before the drop, a retired database never driven, Pending read as Gone).

@@ -279,24 +279,7 @@ impl WriteView<'_> {
     pub(super) async fn drop_admitted_history(
         &self, log: &DatabaseLog, segment: &SegmentRef, end: Lsn, coverage: &logkeeper_contract::Checkpoint,
     ) -> std::result::Result<(), rtdb_log::segment_log::DropCoveredError> {
-        use rtdb_log::segment_log::{DropCoveredError, write_error};
-        use rtdb_unit_store::collection::{CollectionRecords, SegmentExtent, SegmentRetirementState};
-
-        let segment_id = Uuid::from_u128(segment.id.0);
-        let records = CollectionRecords::new(self.database.store.as_ref());
-        let extent = SegmentExtent::fenced(&segment.genesis, end);
-        let retirement = records.record_segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)?;
-        if matches!(retirement.state, SegmentRetirementState::Settled(_)) {
-            return Ok(());
-        }
-        match log.maintenance.drop_segment(segment, coverage).await {
-            Ok(()) => {}
-            Err(logkeeper_contract::WriteError::Definite(Refusal::NotFound)) => {
-                log.settle_admitted_segment_drop(segment_id).await.map_err(DropCoveredError::Evidence)?;
-            }
-            Err(error) => return Err(DropCoveredError::Log(write_error(error))),
-        }
-        records.acknowledge_segment_drop(log, segment_id).await.map_err(DropCoveredError::Evidence)
+        drop_journalled_segment(self.database.store.as_ref(), log, segment, end, coverage).await
     }
 
     pub(super) async fn puncture_segment_records(
@@ -347,6 +330,34 @@ impl WriteView<'_> {
         Ok(())
     }
 
+}
+
+/// Drops one admitted segment of `log` through the drop-intent journal (c3058b2cd9): the admission and its extent are
+/// recorded before Logkeeper deletes the segment, and the key tombstones settle in both regions after it, so a crash at
+/// any step resumes ([`rtdb_unit_store::collection::CollectionRecords::resume_segment_drops`]) and the settled extents
+/// tile the log a disposal receipt needs (SHARD-v2 R1). Home's drops and every shard database's drops take this one path.
+pub(super) async fn drop_journalled_segment(
+    store: &rtdb_unit_store::unit_store::UnitStore, log: &DatabaseLog, segment: &SegmentRef, end: Lsn,
+    coverage: &logkeeper_contract::Checkpoint,
+) -> std::result::Result<(), rtdb_log::segment_log::DropCoveredError> {
+    use rtdb_log::segment_log::{DropCoveredError, write_error};
+    use rtdb_unit_store::collection::{CollectionRecords, SegmentExtent, SegmentRetirementState};
+
+    let segment_id = Uuid::from_u128(segment.id.0);
+    let records = CollectionRecords::new(store);
+    let extent = SegmentExtent::fenced(&segment.genesis, end);
+    let retirement = records.record_segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)?;
+    if matches!(retirement.state, SegmentRetirementState::Settled(_)) {
+        return Ok(());
+    }
+    match log.maintenance.drop_segment(segment, coverage).await {
+        Ok(()) => {}
+        Err(logkeeper_contract::WriteError::Definite(Refusal::NotFound)) => {
+            log.settle_admitted_segment_drop(segment_id).await.map_err(DropCoveredError::Evidence)?;
+        }
+        Err(error) => return Err(DropCoveredError::Log(write_error(error))),
+    }
+    records.acknowledge_segment_drop(log, segment_id).await.map_err(DropCoveredError::Evidence)
 }
 
 async fn pack_seals(log: &DatabaseLog, segment: &SegmentRef, mut after: Lsn, target: Lsn, through: Lsn) -> Result<Vec<BatchSeal>> {

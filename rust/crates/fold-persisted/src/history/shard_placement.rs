@@ -196,6 +196,14 @@ impl ShardPlacement {
     }
 
     /// The databases that held `shard`'s stream before its current one, in database order (SHARD-v2 R1).
+    /// Every retired database with the shard whose stream it held: what a merge disposed of, which a disposal drives to its
+    /// receipt until each is erased (SHARD-v2 R1).
+    pub fn retired(&self) -> impl Iterator<Item = (ShardId, uuid::Uuid)> + '_ {
+        self.retired.iter().flat_map(|(&shard, databases)| {
+            databases.iter().map(move |database| (ShardId(shard), uuid::Uuid::from_bytes(*database)))
+        })
+    }
+
     pub fn retired_of(&self, shard: ShardId) -> impl Iterator<Item = uuid::Uuid> + '_ {
         self.retired.get(&shard.0).into_iter().flatten().map(|database| uuid::Uuid::from_bytes(*database))
     }

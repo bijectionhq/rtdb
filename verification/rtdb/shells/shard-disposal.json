@@ -1,0 +1,41 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_db.rs"
+      ],
+      "require": {
+        "every segment a shard's trim drops is journalled through the drop-intent path, after a pending drop resumes (SHARD-v2 R1)": "resume_segment_drops\\(&seat\\.log\\)\\.await\\?;[\\s\\S]*?db_log\\.drop_covered_with\\(&checkpoint,\\s+&fetch,\\s+through,\\s+\\|segment,\\s+end\\|\\s+async\\s+move\\s+\\{\\s+super::super::cut_evidence::drop_journalled_segment\\(store,\\s+log,\\s+&segment,\\s+end,\\s+covering\\)\\.await\\?;\\s+Ok\\(DropDisposition::Dropped\\)",
+        "a retired shard database is ended, then disposed of through the one path every ended database takes, and settled only on its Gone (SHARD-v2 R1)": "async fn drive_disposal\\([\\s\\S]*?self\\.dispose\\(database\\)\\.await[\\s\\S]*?LogEnded::checked\\([\\s\\S]*?Ok\\(reclaim\\.dispose_ended\\(&log\\.pool\\(\\),\\s+ended\\)\\.await\\?\\s+==\\s+crate::reclaim::DisposalProgress::Gone\\)"
+      },
+      "forbid": {
+        "a shard's trim never drops a segment without its journal entry (SHARD-v2 R1)": "\\.drop_covered\\(|\\.drop_segment\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/cut_evidence.rs"
+      ],
+      "require": {
+        "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)": "async\\s+fn\\s+drop_journalled_segment\\([\\s\\S]*?records\\.record_segment_drop\\(log\\.database\\(\\),\\s+segment_id,\\s+extent\\)[\\s\\S]*?log\\.maintenance\\.drop_segment\\(segment,\\s+coverage\\)\\.await[\\s\\S]*?records\\.acknowledge_segment_drop\\(log,\\s+segment_id\\)",
+        "home's drop takes the same journalled path as every shard database's (SHARD-v2 R1)": "drop_journalled_segment\\(self\\.database\\.store\\.as_ref\\(\\),\\s+log,\\s+segment,\\s+end,\\s+coverage\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "every database a merge retired is driven to its disposal receipt by home's collection, resuming after a crash (SHARD-v2 R1)": "for\\s+\\(shard,\\s+database\\)\\s+in\\s+self\\.home\\.placement\\(\\)\\.retired\\(\\)\\s+\\{\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.own\\.drive_disposal\\(database,\\s+reclaim\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/erasure_bridge.rs"
+      ],
+      "require": {
+        "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)": "async\\s+fn\\s+dispose_ended\\([\\s\\S]*?match\\s+self\\.dispose\\(opener,\\s+pool,\\s+ended\\)\\.await\\?\\s+\\{\\s+DisposalStep::Gone\\s+=>\\s+DisposalProgress::Gone,\\s+DisposalStep::Deferred\\s+\\|\\s+DisposalStep::Remaining\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+DisposalProgress::Pending,"
+      }
+    }
+  ]
+}
