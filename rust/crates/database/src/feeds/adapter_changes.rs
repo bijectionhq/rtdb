@@ -260,7 +260,7 @@ async fn change_window(
 }
 
 /// The ordinary feed cursor, restore and floor rules, with no row data.
-pub async fn read_adapter_progress(head: &CapturedHead, storage: &DatabaseFiles, after: u64) -> Result<AdapterChanges> {
+pub(crate) async fn read_adapter_progress(head: &CapturedHead, storage: &DatabaseFiles, after: u64) -> Result<AdapterChanges> {
     match change_window(head, storage, after, None, 0).await? {
         ChangeWindow::Stopped(stopped) => Ok(stopped),
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {

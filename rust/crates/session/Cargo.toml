@@ -8,11 +8,8 @@ publish.workspace = true
 
 [dependencies]
 rtdb-database.workspace = true
-rtdb-typed.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
-rtdb-history.workspace = true
-rtdb-log.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-seal.workspace = true
 rtdb-wire.workspace = true

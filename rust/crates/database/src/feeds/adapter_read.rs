@@ -80,7 +80,7 @@ async fn seek_ranges(
     captured.seek(table, &seeks, admission).await
 }
 
-pub async fn read_typed_at(
+pub(crate) async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
 ) -> Result<AdapterRows> {
