@@ -76,6 +76,30 @@
       }
     },
     {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/staging/objects.rs"
+      ],
+      "require": {
+        "staging reachability follows the authenticated directory's part references": "(?s)let directory_pages = cow_tree::reachable_with_rows\\(pages, directory, \\|row\\| \\{\\s*parts\\.push\\(StagingPartRef::decode\\(&row\\.value\\)\\?\\.root\\);.*?for body in parts \\{\\s*append\\(&mut objects, cow_tree::reachable\\(pages, &body\\)\\.await\\?\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "current roots protect staging while historical birth roots exclude it": "if !historical \\{\\s*let staging = BoundedCatalog::reachable_staging_objects\\([^\\n]*\\)\\.await\\?;\\s*reachable\\.extend\\(staging\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "checkpoint retirement compares the old and new staging graphs": "retired\\.extend\\(old_staging\\.difference\\(&new_staging\\)\\.cloned\\(\\)\\);\\s*added\\.extend\\(new_staging\\.difference\\(&old_staging\\)\\.cloned\\(\\)\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/writer/src/publication/directory.rs"],
       "require": {
         "a directory only opens a publication's exact nonempty manifest": "if parts\\.is_empty\\(\\) \\|\\| manifest\\(&parts\\) != expected \\{ return Err\\(moved\\(\\)\\); \\}",

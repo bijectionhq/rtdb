@@ -1,0 +1,56 @@
+use std::collections::BTreeSet;
+
+use bytes::Bytes;
+use rtdb_blob::key::ObjectKey;
+use rtdb_format::cow_page::RootRef;
+use rtdb_store::ObjectRead;
+use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_value::error::Result;
+
+use crate::cow_tree::{self, PageReader};
+
+use super::{StagingPartRef, StagingRoot};
+
+pub struct StagingPageReader<'a> {
+    store: &'a UnitStore,
+}
+
+impl<'a> StagingPageReader<'a> {
+    pub fn new(store: &'a UnitStore) -> Self { Self { store } }
+}
+
+#[async_trait::async_trait]
+impl PageReader for StagingPageReader<'_> {
+    async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
+        page.validate()?;
+        let key = ObjectKey::new(page.object_key())?;
+        Ok(self.store.read_object(&key, ObjectRead::Range(0..page.length)).await?)
+    }
+}
+
+impl StagingRoot {
+    /// Includes every directory page, authenticated part body page and abandonment receipt page.
+    pub async fn reachable_objects(&self, pages: &dyn PageReader) -> Result<BTreeSet<ObjectKey>> {
+        let mut objects = BTreeSet::new();
+        if let Some(directory) = self.directory() {
+            let mut parts = Vec::new();
+            let directory_pages = cow_tree::reachable_with_rows(pages, directory, |row| {
+                parts.push(StagingPartRef::decode(&row.value)?.root);
+                Ok(())
+            }).await?;
+            append(&mut objects, directory_pages)?;
+            for body in parts {
+                append(&mut objects, cow_tree::reachable(pages, &body).await?)?;
+            }
+        }
+        if let Some(abandoned) = self.abandoned() {
+            append(&mut objects, cow_tree::reachable(pages, abandoned).await?)?;
+        }
+        Ok(objects)
+    }
+}
+
+fn append(objects: &mut BTreeSet<ObjectKey>, pages: Vec<RootRef>) -> Result<()> {
+    for page in pages { objects.insert(ObjectKey::new(page.object_key())?); }
+    Ok(())
+}

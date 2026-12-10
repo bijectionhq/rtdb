@@ -7997,10 +7997,24 @@ class ShellTests(unittest.TestCase):
              "        Ancestor { id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },\n", ""),
             ("transaction replay keeps the recent publication batch descriptor IDs",
              "        Ancestor { id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode },\n", ""),
+            ("staging reachability follows the authenticated directory's part references",
+             "parts.push(StagingPartRef::decode(&row.value)?.root);", ""),
+            ("current roots protect staging while historical birth roots exclude it",
+             "if !historical {\n            let staging = BoundedCatalog::reachable_staging_objects",
+             "if historical {\n            let staging = BoundedCatalog::reachable_staging_objects"),
+            ("checkpoint retirement compares the old and new staging graphs",
+             "retired.extend(old_staging.difference(&new_staging).cloned());", ""),
             ("the staging stock admits growth before writing a part's body",
              "> limit.saturating_sub(root.charged_bytes())", "> limit"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_catalog_membership_keeps_root_pages_files_and_successors_with_staging(self):
+        self.check_rejected_replacements(
+            "reverse-birth", "catalog membership includes the pages files and successors of the named root",
+            "reachable.insert(ObjectKey::new(rtdb_value::object::published_object_key(name)?)?);",
+            ("",),
+        )
 
     def test_saturating_adds_read_the_right_state_and_record_every_result(self):
         shell = "saturating-adds"

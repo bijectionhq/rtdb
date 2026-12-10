@@ -341,6 +341,10 @@ async fn reach_catalogs_in(
         while let Some(key) = pages.next().await {
             reachable.insert(key?);
         }
+        if !historical {
+            let staging = BoundedCatalog::reachable_staging_objects(*root, storage.store().clone(), names.clone(), &cache).await?;
+            reachable.extend(staging);
+        }
         let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, &cache).await?;
         for descriptor in files {
             for name in descriptor.object_names() {

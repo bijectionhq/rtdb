@@ -949,6 +949,17 @@ impl FlushRead<'_> {
         }
         let mut added = changes.added_pages;
         added.extend(published(changes.added_objects)?);
+        let pages = rtdb_fold_persisted::history::StagingPageReader::new(self.database.store.as_ref());
+        let old_staging = match since.head_image()? {
+            Some(head) => head.staging_root().reachable_objects(&pages).await?,
+            None => BTreeSet::new(),
+        };
+        let new_staging = match catalog.head_image()? {
+            Some(head) => head.staging_root().reachable_objects(&pages).await?,
+            None => BTreeSet::new(),
+        };
+        retired.extend(old_staging.difference(&new_staging).cloned());
+        added.extend(new_staging.difference(&old_staging).cloned());
         added.insert(root_key(&root, names)?);
         added.insert(rtdb_fold_persisted::placed_roots::root_key(self.database.options.database, Lsn(root_publish.through.0))?);
         let retires = !retired.is_empty();

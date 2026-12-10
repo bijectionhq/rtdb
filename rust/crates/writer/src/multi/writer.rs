@@ -3674,7 +3674,7 @@ mod waiting_tests {
         let before = writer.head().cut();
         let next = StagingRoot::new(
             Some(RootRef {
-                address: PhysicalObjectName { database_id: DATABASE, sequence: 10 },
+                address: PhysicalObjectName { database_id: Uuid::from_u128(0x00000000000040008000000000000002), sequence: 10 },
                 digest: PageDigest([1; 32]), length: 1024, height: 0, summary: vec![],
             }),
             2048,

@@ -484,6 +484,19 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
 }
 
 pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<RootRef>> {
+    walk_reachable(store, root, None).await
+}
+
+/// Walks the authenticated tree and visits its leaf values while their pages are open.
+pub async fn reachable_with_rows(
+    store: &dyn PageReader, root: &RootRef, mut row: impl FnMut(Row) -> Result<()> + Send,
+) -> Result<Vec<RootRef>> {
+    walk_reachable(store, root, Some(&mut row)).await
+}
+
+async fn walk_reachable(
+    store: &dyn PageReader, root: &RootRef, mut row: Option<&mut (dyn FnMut(Row) -> Result<()> + Send)>,
+) -> Result<Vec<RootRef>> {
     let mut visited = BTreeMap::new();
     let mut pending = vec![(root.clone(), None)];
     while let Some((reference, edge)) = pending.pop() {
@@ -493,13 +506,18 @@ pub async fn reachable(store: &dyn PageReader, root: &RootRef) -> Result<Vec<Roo
             continue;
         };
         let (page, _) = load(store, &reference, edge.as_ref(), None).await?;
-        if let DecodedPage::Branch(children) = page {
-            pending.extend(
+        match page {
+            DecodedPage::Branch(children) => pending.extend(
                 children
                     .into_edges(None)
                     .into_iter()
                     .map(|edge| (edge.root.clone(), Some(edge))),
-            );
+            ),
+            DecodedPage::Leaf(rows) => {
+                if let Some(visit) = row.as_mut() {
+                    for row in rows.into_rows(None) { visit(row)?; }
+                }
+            }
         }
         entry.insert(reference);
     }

@@ -8,6 +8,9 @@ use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Ancestor, Sche
 
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
 
+mod objects;
+pub use objects::StagingPageReader;
+
 mod part_proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.tx.rs"));
 }
@@ -197,7 +200,7 @@ mod tests {
     #[test]
     fn a_staging_part_reference_preserves_the_original_transaction_wire() {
         let root = RootRef {
-            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(2), sequence: 3 },
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
         };
         let address = root.encode();
@@ -218,7 +221,7 @@ mod tests {
 
         let initial = DbHead::genesis([1; 16]);
         let directory = RootRef {
-            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(2), sequence: 3 },
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
         };
         let held = StagingRoot::new(Some(directory.clone()), 2048, None).unwrap();
@@ -240,7 +243,7 @@ mod tests {
     #[test]
     fn staging_reads_edits_and_snapshots_from_before_abandon_receipts() {
         let directory = RootRef {
-            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(2), sequence: 3 },
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
         };
         let previous = StagingRoot::new(Some(directory.clone()), 2048, None).unwrap();

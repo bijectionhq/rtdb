@@ -1,7 +1,8 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
+use rtdb_blob::key::ObjectKey;
 use rtdb_fold_core::digest::{CatalogMetadata, sigma_cat};
 use crate::catalog::proto::publication;
 use rtdb_format::catalog::entry::TableEntry;
@@ -345,6 +346,17 @@ impl BoundedCatalog {
             files.extend(body.cat.live_files().map(|file| Arc::clone(file.descriptor())));
         }
         Ok(files)
+    }
+
+    /// The local staging graph protected by this checkpoint while it is a current root.
+    pub async fn reachable_staging_objects(
+        root: ObjectRef, store: Arc<UnitStore>, names: ObjectNameKey, cache: &PageCache,
+    ) -> Result<BTreeSet<ObjectKey>> {
+        let store = PageStore { objects: store, names };
+        let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
+        let Some(head) = image.root.head()? else { return Ok(BTreeSet::new()); };
+        let pages = crate::history::StagingPageReader::new(&store.objects);
+        head.staging_root().reachable_objects(&pages).await
     }
 
     /// The image a fork child writes under `child`: pages it names from here on are `child`'s, and every page it leaves

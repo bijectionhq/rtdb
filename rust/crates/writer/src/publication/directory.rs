@@ -270,6 +270,7 @@ fn invalid(message: &'static str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_blob::key::ObjectKey;
     use rtdb_fold_persisted::cow_tree::PackedPageStore;
     use rtdb_value::coord::LogId;
 
@@ -291,11 +292,23 @@ mod tests {
         drop(directory);
         let pages = PackedPageStore::from_bytes(pages.into_bytes());
         let recovered = Directory::new(&pages, &memory);
+        let body_keys = |parts: BTreeMap<PartKey, StagingPartRef>| parts.into_values()
+            .map(|part| ObjectKey::new(part.root.object_key()).unwrap()).collect::<std::collections::BTreeSet<_>>();
+        let abandoned_bodies = body_keys(recovered.entries(&root, &id).await.unwrap());
+        let retained_bodies = body_keys(recovered.entries(&root, &other).await.unwrap());
+        let reachable = root.reachable_objects(&pages).await.unwrap();
+        assert!(abandoned_bodies.is_subset(&reachable));
+        assert!(retained_bodies.is_subset(&reachable));
         assert!(recovered.abandon(&root, &id, first.manifest, Timestamp(1), Timestamp(5)).await.is_err());
         let write = recovered.prepare_publish(&root, &id, second.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
         assert_eq!(write.key, publication::receipt_key(&id.principal, &id.key));
         let (released, abandon) = recovered.abandon(&root, &id, second.manifest, Timestamp(1), Timestamp(5)).await.unwrap();
         let abandon = abandon.unwrap();
+        let reachable = abandon.next.reachable_objects(&pages).await.unwrap();
+        let receipt_root = ObjectKey::new(abandon.next.abandoned().unwrap().object_key()).unwrap();
+        assert!(reachable.contains(&receipt_root));
+        assert!(abandoned_bodies.is_disjoint(&reachable));
+        assert!(retained_bodies.is_subset(&reachable));
         assert_eq!(released, 2);
         assert_eq!(abandon.next.charged_bytes(), 1);
         assert!(recovered.prepare_publish(&abandon.next, &other, unrelated.manifest, None, None, DecisionVisibility::unrestricted()).await.is_ok());
