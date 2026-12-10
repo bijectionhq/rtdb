@@ -466,3 +466,15 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     ensures:
         erase.closed_units_removed_by_legal_deadline = true
 }
+
+rule RetainedAnchorsAreCompactedToTombstonesThroughTheRemovalRewrite {
+    -- SHARD-v2 §5.1 §2, K11 (R56). A root snapshot is bound to its digest and is never rewritten in place, so the anchor rows a retained version holds are compacted by the same removal path that removes a closed unit from a data file, never by editing the root.
+    -- Anchor-table files. The rows of a shard's anchor table, `a(U)` by `UnitDigest`, persist as anchor-table files (`rtdb.anchor-table.v1`). Each carries, like a data file, a Bloom filter and the exact set of 64-bit fingerprints of the units it holds, keyed by each anchored unit's digest: a row is held for the unit it anchors, never for its children or parent.
+    -- The rewrite. Once a unit's purge receipt landed, the removal pass reads each anchor-table file's Bloom filter against the purged units, reads the exact set only on a hit, and drops a hit the set does not confirm; a file whose set cannot be read is a candidate. A true hit is rewritten into a NEW file in which each purged unit's row, whatever it held (open, frozen, closed or compacted), is its tombstone `{digest, closed, plan history}`, and every older place list, parent link, child list and freeze of that unit is dropped. Every other row is kept as it was.
+    -- The catalog moves to the new file through the derived-publication path, as it moves to a rewritten data file, so every retained root that reaches the anchor table through the catalog reaches the compacted file; the superseded file is collected as a rewritten data file is, held at most by a pin until it releases.
+    -- Exemptions kept. No `EraseMask` applies to the anchor table: a rewrite maps a purged unit's row to its tombstone and never removes the row. A tombstone is never purged: a rewrite over a tombstone writes the same tombstone, so a file that holds only tombstones of the purged units is no hit and is not rewritten again.
+    -- Rust: fold-persisted catalog::anchor_table (AnchorTable::{units, compactable, compacted, encode, decode}, put_anchor_table, read_anchor_table, rewrite_anchor_table); the shell is anchor-table-compaction.
+    when: AnchorPurgeReached(unit)
+    ensures:
+        unit.retained_anchor_rows_are_tombstones = true
+}

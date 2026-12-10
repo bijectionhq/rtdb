@@ -446,6 +446,7 @@
    "rtdb.budget/invalid-log-epoch",
    "rtdb.budget/invalid-log-offset",
    "rtdb.catalog/absorbed-sketches",
+   "rtdb.catalog/anchor-table",
    "rtdb.catalog/corrupt-page",
    "rtdb.catalog/delta",
    "rtdb.catalog/delta-base",

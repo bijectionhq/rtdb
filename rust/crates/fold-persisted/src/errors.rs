@@ -4,6 +4,8 @@ use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, 
 
 pub const ABSORBED_SKETCHES: Code = Code::new("rtdb.catalog/absorbed-sketches", Kind::Fault(FaultKind::Internal));
 pub const ADMISSION: Code = Code::new("rtdb.index/admission", Kind::Fault(FaultKind::Internal));
+/// An anchor-table file (SHARD-v2 §5.1 §2, K11) does not decode to a canonical table.
+pub const ANCHOR_TABLE: Code = Code::new("rtdb.catalog/anchor-table", Kind::Fault(FaultKind::CorruptObject));
 pub const BASIS_AHEAD: Code = Code::new("rtdb/basis-ahead", Kind::Busy(BusyKind::BasisAhead));
 pub const BASIS_RETIRED: Code = Code::new("rtdb/basis-retired", Kind::NotFound(NotFoundKind::NotFound));
 pub const BASIS_UNRETAINED: Code = Code::new("rtdb/basis-unretained", Kind::NotFound(NotFoundKind::NotFound));

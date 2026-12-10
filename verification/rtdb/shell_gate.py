@@ -7335,6 +7335,30 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_retained_anchors_are_compacted_to_tombstones_through_the_removal_rewrite(self):
+        # SHARD-v2 §5.1 §2, K11 (R56): root snapshots are digest-bound, so a retained version's anchor rows are compacted by K11's
+        # rewrite of the anchor-table file that holds them: Bloom, then the exact set keyed by the anchored digests, then a new file
+        # in which each purged unit's row is its tombstone. No EraseMask applies and a tombstone is never purged.
+        shell = "anchor-table-compaction"
+        for law, original, mutants in (
+            ("a K11 rewrite maps each purged unit's row, whatever it held, to its tombstone, so no older place list of it remains (SHARD-v2 §5.1 §2, K11, R56)",
+             "                *row = tombstone.clone();", ("                *row = row.clone();", "                *row = UnitAnchor::default();")),
+            ("a tombstone is never purged: a row that is already its tombstone is no hit, and the rewrite keeps the row rather than removing it (SHARD-v2 §5.1 §2)",
+             "self.0.get(*unit).is_some_and(|row| row != *tombstone)", ("self.0.get(*unit).is_some_and(|_row| true)", "self.0.contains_key(*unit)")),
+            ("an anchor-table file's exact set is keyed by each anchored unit's digest (SHARD-v2 §5.1 §2, K11)",
+             "UnitSet::of_units(self.0.keys().map(|unit| UnitDigest(*unit)))",
+             ("UnitSet::of_units(self.0.values().flat_map(|row| row.children.iter()).map(|unit| UnitDigest(*unit)))",)),
+            ("the rewrite reads the Bloom filter first and the exact set only on a hit, and a set that does not confirm the hit rewrites nothing (SHARD-v2 §5.1 K11)",
+             "&& !set.holds_any(tombstones.keys().map(super::unit_fingerprint))", ("&& set.holds_any(tombstones.keys().map(super::unit_fingerprint))",)),
+            ("the rewrite reads the Bloom filter first and the exact set only on a hit, and a set that does not confirm the hit rewrites nothing (SHARD-v2 §5.1 K11)",
+             "if tombstones.is_empty() || !file.may_hold(", ("if tombstones.is_empty() || file.may_hold(",)),
+            ("a compacted row decodes only as the tombstone of a closed unit (SHARD-v2 §5.1 §2)",
+             "if rows.values().any(|row| row.compacted && !is_tombstone(row)) {", ("if false {",)),
+            ("a tombstone holds no place, parent, child or freeze (SHARD-v2 §5.1 §2)",
+             "row.closed.is_some() && row.compacted && row.places.is_empty()", ("row.closed.is_some() && row.compacted",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_remote_owner_stages_through_its_seat_and_home_never_calls_a_seat(self):
         # SHARD-v2 R37, R57 §7 (remote-staging): rtdb.shard.v1 is seat-to-home only, so home builds each Stage and Abandon edit of an
         # owner seated on another node, posts it to the seat's staging mail, and the seat pulls it, appends it to its own stream and
