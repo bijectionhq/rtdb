@@ -191,6 +191,9 @@ entity TypedRead {
     -- The operand selects a complete tuple, a leading tuple prefix or a half-open tuple range at the registry place.
     -- A bitemporal membership index uses the operand's valid selection, or the admitted cut's valid instant when omitted.
     -- The membership table's reader scope applies independently of the data table's scope.
+    -- For a placed read, the registry and its nominated data owners are held at the admitted frame position and line time.
+    -- An empty result still holds the registry owners until answer projection.
+    -- Each owner contributes signed sections and row versions only for the cells it owns at the frame.
     -- The operand names a Binary or Id column in the ordered index whose value names a logical place in the family.
     -- A null, empty, oversized or out-of-family destination admits no member.
     -- The explicit place limit does not bound the number of admitted members.

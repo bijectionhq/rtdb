@@ -256,16 +256,8 @@ async fn indexed_members<S: SectionSource>(
     captured: &S, defined: &Defined, membership: &IndexedMembership, family: &[u8], scope: &ReaderScope,
     cut: Cut, budget: &mut S::Budget,
 ) -> Result<(BTreeSet<Vec<u8>>, MembershipRange)> {
-    let def = &defined.def;
-    let (columns, member_column) = membership_columns(def, membership)?;
-    let table = def.table.table_ref();
-    let section = section_key(def, &membership.index, captured.generation(&table))
-        .ok_or_else(|| invalid_predicate("No membership section"))?;
-    let range = membership_range(membership)?;
-    let valid = def.valid_time.then(|| membership_valid(membership, cut.system_time).section_window());
-    let dependency = MembershipRange {
-        section, range, place: membership.place.clone(), family: family.to_vec(), arity: columns.len(), member_column, valid,
-    };
+    let table = defined.def.table.table_ref();
+    let dependency = membership_dependency(&defined.def, membership, family, captured.generation(&table), cut.system_time)?;
     let access = scope.for_table(captured.visibility_column(&table).is_some());
     if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
     let sections = captured.sections(&dependency.section, &dependency.range, &[], budget).await?;
@@ -287,6 +279,20 @@ async fn indexed_members<S: SectionSource>(
         places.insert(place);
     }
     Ok((places, dependency))
+}
+
+/// Resolves the registry selector for both owner pinning and the signed typed read.
+pub fn membership_dependency(
+    def: &TableDef, membership: &IndexedMembership, family: &[u8], generation: u64, time: Timestamp,
+) -> Result<MembershipRange> {
+    let (columns, member_column) = membership_columns(def, membership)?;
+    let section = section_key(def, &membership.index, generation)
+        .ok_or_else(|| invalid_predicate("No membership section"))?;
+    let range = membership_range(membership)?;
+    let valid = def.valid_time.then(|| membership_valid(membership, time).section_window());
+    Ok(MembershipRange {
+        section, range, place: membership.place.clone(), family: family.to_vec(), arity: columns.len(), member_column, valid,
+    })
 }
 
 fn membership_columns<'a>(def: &'a TableDef, membership: &IndexedMembership) -> Result<(&'a [String], usize)> {

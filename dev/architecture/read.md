@@ -114,7 +114,10 @@ The membership table can express validity with its valid timeline and requires a
 An index-served answer binds the membership section, generation, ordered interval, destination column and fixed valid window alongside its data dependency.
 The live matcher and `Guard.witnessed` invalidate when the net membership of any member changes, including when a member joins an otherwise empty data range.
 On an indexed place-set read, writes at other family members stay outside the data footprint until a membership change.
-The current evaluator serves this operand on a single owner and refuses when the membership and data evidence would need independent shard routes.
+On a placed database the request uses the SHARD membership pin with the frame position as both placement bounds.
+The registry selector is resolved at the line time of that frame.
+The registry and nominated data owners stay held through answer projection, including the registry when the selected set is empty.
+Each owner's signed entries and hydrated rows are admitted by cell before their runs are merged.
 The transaction collector takes the ownership predicate of one pinned part under each section's table.
 Each part reads a changed registry row's history only where it owns that row's cell at the judging cut.
 It filters the data line before joining any membership commits, so a membership owner can report a grant even if it owns none of the selected data places.

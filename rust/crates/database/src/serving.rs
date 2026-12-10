@@ -512,6 +512,9 @@ impl PlacedDatabase {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 if self.handle.follows() { return Err(rtdb_writer::adapter_submit::not_seat()); }
+                if queries.iter().any(|query| query.predicate.membership().is_some()) {
+                    return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"));
+                }
                 let (head, generation, position) = self.handle.writes.speculative_head()?;
                 let admission = self.handle.admit_speculative_read(generation, position, epoch, pool).await?;
                 let release = SpeculativeReadRelease {
@@ -537,13 +540,6 @@ impl PlacedDatabase {
         use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(async {
-                let ranked = queries.iter().any(rtdb_typed::read::is_ranked_query);
-                // A table placed across shards has its rows at its owners (SHARD-v2): a read of one reads every owner at
-                // one admitted cut, as a ranked read does. A database of one shard places nothing and reads as before.
-                let placed = self.handle.shard_reads().await?.is_some() && {
-                    let head = self.current_head().await?;
-                    queries.iter().any(|query| !head.row_iids(&query.predicate.table.table_ref()).class().is_home())
-                };
                 let admission = match at {
                     TypedCut::Head => {
                         self.handle.confirm_head_read().await?;
@@ -585,7 +581,11 @@ impl PlacedDatabase {
                                 .map_or((None, None), |cut| (Some(cut.digest()), Some(cut.witness))),
                         }
                     };
-                    let shard_reads = if (ranked || placed) && !head.shard_placement().is_absent() {
+                    let needs_shards = !head.shard_placement().is_absent() && queries.iter().any(|query| {
+                        query.predicate.membership().is_some() || rtdb_typed::read::is_ranked_query(query)
+                            || !head.row_iids(&query.predicate.table.table_ref()).class().is_home()
+                    });
+                    let shard_reads = if needs_shards {
                         self.handle.shard_reads().await?
                     } else { None };
                     let rows = read_typed_at(

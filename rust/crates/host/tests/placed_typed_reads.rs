@@ -11,8 +11,9 @@ use std::{collections::BTreeSet, sync::{Arc, atomic::{AtomicI64, Ordering}}};
 
 use rtdb_database::{DatabaseHandle, feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterReadEvidence::None as NoEvidence}, serving::PlacedDatabase};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_shard::WriterShards as _;
 use rtdb_typed::{
-    filter::{Column, Compare, Filter, OrderKey, Predicate, ValidSelect},
+    filter::{Column, Compare, Filter, IndexedMembership, MembershipSelector, OrderKey, Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, Value},
     query::{Answer, Projection, Query, Shape},
     submit::{self as adapter, Mutation, PutRow, Term},
@@ -107,6 +108,97 @@ async fn a_total_over_two_owners_counts_the_rows_of_both() {
     let total = query(Shape::Total { frame: None, index: "by_tag".into(), group: vec![Value::Utf8("fox".into())] });
     let (read, _) = driver.adapter_read(vec![total], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
     assert_eq!(read.answers[0].answer, Answer::Total { count: u64::from(ROWS), sums: Vec::new() });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn placed_membership_uses_the_registry_at_the_frame_cut_and_counts_empty_roots() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(0x504c_4143_4544_0003);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let send = |retry: u8, ops| writer.adapter_submit(
+        epoch, [4; 32],
+        adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    );
+    let registry = TableName::new("app", "placed_grants").unwrap();
+    let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: false, backfill: None };
+    send(1, vec![definition(), Mutation::Define(TableDef {
+        table: registry.clone(),
+        columns: vec![column("kind", ColumnType::Utf8), column("member", ColumnType::Binary)],
+        indexes: vec![IndexDef {
+            name: "by_grant".into(),
+            kind: IndexKind::Ordered { columns: vec!["kind".into(), "member".into()] },
+        }],
+        valid_time: true, expires: false, place_by: Some(PlaceBy::place()),
+    })]).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![
+        PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
+    ]).await.unwrap();
+    let head = writer.confirmed_head().await.unwrap();
+    let reads = writer.shard_reads().await.unwrap().unwrap();
+    let names = |table: &TableName, prefix: &str, owner: ShardId, count: usize| {
+        let table = table.table_ref();
+        (0..256).map(|i| format!("{prefix}{i}").into_bytes())
+            .filter(|name| {
+                let place = rtdb_tx::typed::placer::declared_place(&head, &table, name);
+                reads.placement.owner_shards_at(place, reads.placement.version()).unwrap() == BTreeSet::from([owner])
+            }).take(count).collect::<Vec<_>>()
+    };
+    let registry_place = names(&registry, "registry-", ShardId(1), 1).pop().unwrap();
+    let roots = names(&placed(), "team\0", ShardId::HOME, 4);
+    let grant = |id: u8, root: &[u8], from: i64| Mutation::Put {
+        table: registry.clone(),
+        row: PutRow {
+            id: vec![id], place: registry_place.clone(), units: BTreeSet::new(),
+            valid_from: Some(adapter::Instant::At(from)), valid_to: None, expires: None,
+            columns: [
+                ("kind".into(), Term::Value(Value::Utf8("use".into()))),
+                ("member".into(), Term::Value(Value::Binary(root.to_vec()))),
+            ].into(),
+        },
+    };
+    let data = |index: u8, root: &[u8]| {
+        let Mutation::Put { table, mut row } = put(index) else { unreachable!() };
+        row.place = root.to_vec();
+        Mutation::Put { table, row }
+    };
+    clock.fetch_add(10, Ordering::SeqCst);
+    send(2, vec![grant(1, &roots[0], 10), grant(2, &roots[1], 10), grant(3, &roots[0], 10), grant(4, &roots[3], 70)]).await.unwrap();
+    clock.fetch_add(10, Ordering::SeqCst);
+    let frame = send(3, vec![data(1, &roots[0]), data(2, &roots[2])]).await.unwrap().0.basis.position();
+    clock.fetch_add(10, Ordering::SeqCst);
+    send(4, vec![grant(5, &roots[2], 10)]).await.unwrap();
+    clock.fetch_add(10, Ordering::SeqCst);
+    let later = send(5, vec![data(3, &roots[3])]).await.unwrap().0.basis.position();
+    writer.flush().await.unwrap();
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let mut selected = query(Shape::Total { frame: None, index: "by_tag".into(), group: vec![Value::Utf8("fox".into())] });
+    selected.predicate.places.clear();
+    selected.predicate.families.insert(b"team".to_vec());
+    selected.predicate.filter = Some(Filter::PlaceSet {
+        membership: IndexedMembership {
+            table: registry, index: "by_grant".into(), place: registry_place,
+            selector: MembershipSelector::Prefix(vec![Value::Utf8("use".into())]),
+            valid: Some(ValidSelect::At(50)), member_column: "member".into(),
+        },
+        residual: None,
+    });
+    for (position, count, roots) in [(frame, 1, 2), (later, 2, 3)] {
+        let (read, _) = driver.adapter_read(
+            vec![selected.clone()], Some(position), NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), true,
+        ).await.unwrap();
+        assert_eq!(read.cut.basis.position(), position);
+        assert_eq!(read.answers[0].answer, Answer::Total { count, sums: Vec::new() });
+        assert_eq!(read.work[0].member_roots, roots);
+    }
 }
 
 /// An ordered read pages across both owners by the index's own order, each page a cursor away from the next.

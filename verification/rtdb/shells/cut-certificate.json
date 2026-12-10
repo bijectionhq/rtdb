@@ -9,7 +9,7 @@
         "a certificate holds exactly one seal for each owner the read touched (SHARD-v2 R58)": "if\\s+sealed\\.len\\(\\)\\s+!=\\s+self\\.seals\\.len\\(\\)\\s+\\|\\|\\s+sealed\\s+!=\\s+\\*owners\\s+\\{",
         "an owner's seal reaches what the Mark says the owner owes at the cut, min(last grant, version) (SHARD-v2 R58, V5')": "let\\s+owed\\s+=\\s+self\\.mark\\.last_grant\\.get\\(\\&seal\\.shard\\)\\.map_or\\(Version\\(0\\),\\s+\\|last\\|\\s+\\(\\*last\\)\\.min\\(self\\.version\\)\\);\\s+if\\s+seal\\.frontier\\s+<\\s+owed\\s+\\{",
         "an owner's seal authenticates under its own segment's genesis at the log position it names (SHARD-v2 R58)": "WriterSeal::authenticates_exact\\(\\&seal\\.head\\.seal,\\s+seal\\.head\\.database,\\s+seal\\.head\\.lsn\\)[\\s\\S]*?if\\s+!authentic\\(seal\\)\\s+\\{",
-        "the Mark a certificate carries is a durable Mark at or above the cut, never one below it (SHARD-v2 R58, §3)": "if\\s+mark\\.w\\s+<\\s+version\\s+\\{\\s+return\\s+Err\\(incomplete\\(\\)\\);\\s+\\}",
+        "the Mark a certificate carries is a durable Mark at or above the cut, never one below it (SHARD-v2 R58, \u00a73)": "if\\s+mark\\.w\\s+<\\s+version\\s+\\{\\s+return\\s+Err\\(incomplete\\(\\)\\);\\s+\\}",
         "an owner's frontier is read before its head is sealed, so the seal covers at least it (SHARD-v2 R58)": "let\\s+scanned_through\\s+=\\s+reader\\.applied\\(\\);\\s+let\\s+epoch\\s+=\\s+reader\\.epoch\\(\\);\\s+let\\s+head\\s+=\\s+match\\s+\\&self\\.sealer",
         "a cut's certificate seals every owner it holds, and refuses Busy where one cannot be sealed (SHARD-v2 R58)": "for\\s+shard\\s+in\\s+cut\\.shards\\(\\)\\s+\\{\\s+let\\s+evidence\\s+=\\s+self\\.owner_evidence\\(shard\\)\\.await\\?;\\s+let\\s+head\\s+=\\s+evidence\\.head\\.ok_or_else"
       }
@@ -27,7 +27,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "a read across owners certifies the pinned cut it read at, never another (SHARD-v2 R58)": "\\(Some\\(placed\\),\\s+Some\\(\\(reads,\\s+_\\)\\)\\)\\s+=>\\s+reads\\.certificate\\(\\&placed\\._cut\\)\\.await\\.ok\\(\\)\\.flatten\\(\\)"
+        "a read across owners certifies the pinned cut it read at, never another (SHARD-v2 R58)": "\\(Some\\(placed\\),\\s+Some\\(\\(reads,\\s+_\\)\\)\\)\\s+=>\\s+reads\\.certificate\\(\\&placed\\.pin\\)\\.await\\.ok\\(\\)\\.flatten\\(\\)"
       }
     },
     {
