@@ -26,23 +26,6 @@ pub(crate) fn sealed_changes(request: &proto::SealedChangesRequest) -> Result<()
     interests(&request.interests)
 }
 
-/// A sealed read names its database and 1 to 64 queries.
-pub(crate) fn sealed_read(request: &proto::SealedReadRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    require(!request.queries.is_empty(), "a sealed read names at least one query")?;
-    require_limit(
-        request.queries.len() <= rtdb_typed::model::MAX_QUERIES,
-        proto::refusal::LimitKind::BatchSize,
-        rtdb_typed::model::MAX_QUERIES as u64,
-        "a read names at most 64 queries",
-    )?;
-    for query in &request.queries {
-        table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?;
-        require(query.shape.is_some(), "a query names its shape")?;
-    }
-    Ok(())
-}
-
 /// A sealed read's page is a read page at exactly the named cut, whose evidence anchors its frame: the frame digest and
 /// Exact seal at a positive cut, the genesis alone at position zero.
 pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u64, queries: usize, report_work: bool) -> Result<(), Status> {

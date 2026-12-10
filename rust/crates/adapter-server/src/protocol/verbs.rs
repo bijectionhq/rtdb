@@ -25,7 +25,9 @@ use crate::cell::decode::{
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
-use crate::data::decode::{DecodedCensusRequest, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues};
+use crate::data::decode::{
+    DecodedCensusRequest, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedSealedRead, SealedReadDecodeError,
+};
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest};
 use rtdb_value::{coord::{DatabaseId, WriterEpoch}};
@@ -1214,17 +1216,23 @@ pub async fn sealed_read(
     backend: &BoundHeads, request: proto::SealedReadRequest,
 ) -> Result<proto::SealedReadReply, Status> {
     use proto::sealed_read_reply::Outcome;
-    directory::sealed_read(&request)?;
-    let database_id = request.database_id.clone();
-    let (at, queries, report_work) = (request.at, request.queries.len(), request.report_work);
-    let outcome = match backend.sealed_read(request).await {
-        Ok(page) => {
-            directory::sealed_read_page(&page, &database_id, at, queries, report_work)?;
-            Outcome::Page(page)
+    let (database, result) = match DecodedSealedRead::try_from(request) {
+        Ok(decoded) => {
+            let (database, at, queries, report_work) = (decoded.database, decoded.at, decoded.queries.len(), decoded.report_work);
+            let result = backend.sealed_read(decoded).await;
+            if let Ok(page) = &result {
+                directory::sealed_read_page(page, &database.0, at, queries, report_work)?;
+            }
+            (database, result)
         }
+        Err(SealedReadDecodeError::Malformed(status)) => return Err(status),
+        Err(SealedReadDecodeError::InvalidPredicate(database)) => (database, Err(proto::refusal::Reason::InvalidPredicate(proto::Empty {}))),
+    };
+    let outcome = match result {
+        Ok(page) => Outcome::Page(page),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealedRead, reason, true)),
     };
-    Ok(proto::SealedReadReply { database_id, outcome: Some(outcome) })
+    Ok(proto::SealedReadReply { database_id: Bytes::copy_from_slice(&database.0), outcome: Some(outcome) })
 }
 
 pub async fn fork_filter_opening(

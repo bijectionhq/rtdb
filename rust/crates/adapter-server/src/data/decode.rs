@@ -4,6 +4,7 @@ use std::{collections::BTreeSet, num::NonZeroU64};
 
 use bytes::Bytes;
 use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
 use tonic::Status;
 
@@ -86,6 +87,38 @@ impl TryFrom<proto::RetainedFloorRequest> for DecodedFloorRequest {
 
     fn try_from(request: proto::RetainedFloorRequest) -> std::result::Result<Self, Status> {
         database(&request.database_id).map(Self)
+    }
+}
+
+pub(crate) struct DecodedSealedRead {
+    pub(crate) database: DatabaseId,
+    pub(crate) at: u64,
+    pub(crate) queries: Vec<DecodedQuery>,
+    pub(crate) report_work: bool,
+}
+
+#[derive(Debug)]
+pub(crate) enum SealedReadDecodeError {
+    Malformed(Status),
+    InvalidPredicate(DatabaseId),
+}
+
+impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
+    type Error = SealedReadDecodeError;
+
+    fn try_from(request: proto::SealedReadRequest) -> std::result::Result<Self, Self::Error> {
+        use SealedReadDecodeError::{InvalidPredicate, Malformed};
+        let database = database(&request.database_id).map_err(Malformed)?;
+        require(!request.queries.is_empty(), "a sealed read names at least one query").map_err(Malformed)?;
+        require_limit(request.queries.len() <= rtdb_typed::model::MAX_QUERIES,
+            proto::refusal::LimitKind::BatchSize, rtdb_typed::model::MAX_QUERIES as u64,
+            "a read names at most 64 queries").map_err(Malformed)?;
+        for query in &request.queries {
+            table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref())).map_err(Malformed)?;
+            require(query.shape.is_some(), "a query names its shape").map_err(Malformed)?;
+        }
+        let queries = typed_wire::queries(&request.queries).map_err(|_| InvalidPredicate(database))?;
+        Ok(Self { database, at: request.at, queries, report_work: request.report_work })
     }
 }
 
@@ -236,5 +269,36 @@ mod tests {
         assert_eq!(range.end.as_deref(), Some(b"c".as_slice()));
         request.range.as_mut().unwrap().end = Some(Bytes::from_static(b"a"));
         assert_eq!(DecodedPendingRowDues::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn sealed_read_decodes_queries_and_distinguishes_invalid_predicates() {
+        let database = DatabaseId([6; 16]);
+        let count = proto::Query {
+            predicate: Some(proto::Predicate {
+                table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+                places: vec![Bytes::from_static(b"owners")],
+                valid: Some(proto::ValidSelect { select: Some(proto::valid_select::Select::All(proto::Empty {})) }),
+                ..Default::default()
+            }),
+            shape: Some(proto::query::Shape::Count(proto::Empty {})),
+            ..Default::default()
+        };
+        let mut request = proto::SealedReadRequest {
+            database_id: Bytes::copy_from_slice(&database.0), at: 15, queries: vec![count], report_work: true,
+        };
+        let read = DecodedSealedRead::try_from(request.clone()).unwrap();
+        assert_eq!(read.database, database);
+        assert_eq!(read.at, 15);
+        assert_eq!(read.queries.len(), 1);
+        assert!(!read.queries[0].query.predicate.every_place());
+        assert!(read.report_work);
+
+        request.queries[0].predicate.as_mut().unwrap().places = (0..=rtdb_typed::model::MAX_PLACES)
+            .map(|index| Bytes::copy_from_slice(&index.to_be_bytes())).collect();
+        assert!(matches!(DecodedSealedRead::try_from(request.clone()), Err(SealedReadDecodeError::InvalidPredicate(id)) if id == database));
+        request.queries[0].shape = None;
+        assert!(matches!(DecodedSealedRead::try_from(request), Err(SealedReadDecodeError::Malformed(status))
+            if status.code() == tonic::Code::InvalidArgument));
     }
 }

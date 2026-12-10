@@ -7,16 +7,14 @@ use rtdb_database::feeds::read_typed;
 use rtdb_value::error::{Kind, NotFoundKind};
 
 use crate::protocol::pages::{cut_evidence, sealed_exactly, typed_read_page};
-use rtdb_adapter_api::typed as typed_wire;
 
 use super::sealed_changes::sealed_error;
 use super::*;
 
 impl BoundHeads {
-    pub(super) async fn sealed_snapshot_read(&self, request: proto::SealedReadRequest) -> Reply<proto::ReadPage> {
-        let id = uuid::Uuid::from_slice(&request.database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let queries = typed_wire::queries(&request.queries)
-            .map_err(|_| Reason::InvalidPredicate(Empty {}))?;
+    pub(super) async fn sealed_snapshot_read(&self, request: DecodedSealedRead) -> Reply<proto::ReadPage> {
+        let id = uuid::Uuid::from_bytes(request.database.0);
+        let queries = request.queries;
         // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
         if queries.iter().any(|query| query.query.predicate.every_place()) {
             return Err(Reason::Unauthorized(Default::default()));
@@ -27,7 +25,7 @@ impl BoundHeads {
         let tokens = sealed.read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let at = request.at;
-        let named = proto::Cut { database_id: request.database_id.clone(), position: at, time_micros: None };
+        let named = proto::Cut { database_id: Bytes::copy_from_slice(&request.database.0), position: at, time_micros: None };
         if at > sealed.terminal() {
             return Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(named) }));
         }
@@ -42,7 +40,7 @@ impl BoundHeads {
                 refusal(&error)
             }
         })?;
-        let cut = crate::protocol::pages::read_cut(rtdb_value::coord::DatabaseId(*id.as_bytes()), &read);
+        let cut = crate::protocol::pages::read_cut(request.database, &read);
         let evidence = if cut.position == 0 {
             cut_evidence(None, None)
         } else {

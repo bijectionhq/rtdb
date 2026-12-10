@@ -14,7 +14,7 @@ use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
 use crate::cell::decode::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter};
-use crate::data::decode::{CensusQuery, DecodedPendingRowDues, FootprintQuery};
+use crate::data::decode::{CensusQuery, DecodedPendingRowDues, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -198,7 +198,7 @@ impl BoundHeads {
         self.sealed_changes_read(request).await
     }
 
-    pub async fn sealed_read(&self, request: proto::SealedReadRequest) -> Reply<proto::ReadPage> {
+    pub(crate) async fn sealed_read(&self, request: DecodedSealedRead) -> Reply<proto::ReadPage> {
         self.sealed_snapshot_read(request).await
     }
 
