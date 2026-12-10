@@ -21,7 +21,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "definition admission checks the kept projection before staging or declaring it": "(?s)crate::derive::admit_kept_totals\\(def\\)\\.map_err\\(\\|_\\| Refusal::ErasedAggregateField\\)\\?;\\s*def\\.validate\\(\\).*?return stage\\(view, &def\\.table, &needed, mutation\\);"
+        "definition admission checks the kept projection before staging or declaring it": "(?s)crate::derive::admit_kept_totals\\(def\\)\\.map_err\\(\\|_\\| Refusal::ErasedAggregateField\\)\\?;\\s*def\\.validate\\(\\).*?return stage\\(view, &def\\.table, &needed, mutation, selected_branch\\);"
       }
     },
     {

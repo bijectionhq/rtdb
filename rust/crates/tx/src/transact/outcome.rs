@@ -9,7 +9,7 @@ use prost::Message;
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version as LogVersion}, id::Iid};
 
 use {
-    rtdb_typed::submit::{Evidence, Head, Refusal, WindowSide},
+    rtdb_typed::submit::{Evidence, Head, Refusal, SubmitSite, WindowSide},
     crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of, placement, placement_of, proto, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
@@ -215,7 +215,8 @@ fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence>
 fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
     use proto::adapter_refusal::{GuardVersion, Kind};
     let guard_version = |guard: usize, version: LogVersion| GuardVersion { guard: Some(guard as u64), version: Some(version.0) };
-    let kind = match *refusal {
+    let (site, cause) = refusal.site_and_cause();
+    let kind = match *cause {
         Refusal::OutsideWindow(side) => Kind::OutsideWindow((match side {
             WindowSide::Early => proto::WindowSide::Early,
             WindowSide::Late => proto::WindowSide::Late,
@@ -244,8 +245,14 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
         }
+        Refusal::At { .. } => return Err(family::invalid("A refusal has more than one submission site")),
     };
-    Ok(proto::AdapterRefusal { kind: Some(kind) })
+    let site = site.map(|site| match site {
+        SubmitSite::Condition => proto::SubmitSite::Condition as i32,
+        SubmitSite::Primary => proto::SubmitSite::Primary as i32,
+        SubmitSite::Alternative => proto::SubmitSite::Alternative as i32,
+    });
+    Ok(proto::AdapterRefusal { kind: Some(kind), site })
 }
 
 fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
@@ -253,7 +260,7 @@ fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
     let guard = |version: proto::adapter_refusal::GuardVersion| -> Result<(usize, LogVersion)> {
         Ok((index(required(version.guard, "a refused guard")?, "refused guard")?, LogVersion(required(version.version, "a refused guard's version")?)))
     };
-    Ok(match required(refusal.kind, "a refusal's kind")? {
+    let cause = match required(refusal.kind, "a refusal's kind")? {
         Kind::OutsideWindow(side) => Refusal::OutsideWindow(match proto::WindowSide::try_from(side) {
             Ok(proto::WindowSide::Early) => WindowSide::Early,
             Ok(proto::WindowSide::Late) => WindowSide::Late,
@@ -286,6 +293,13 @@ fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
             mutation: index(required(erased.mutation, "an erased unit's mutation")?, "refused mutation")?,
             unit: required(erased.unit, "an erased unit")?,
         },
+    };
+    Ok(match refusal.site.map(proto::SubmitSite::try_from) {
+        None => cause,
+        Some(Ok(proto::SubmitSite::Condition)) => cause.at(SubmitSite::Condition),
+        Some(Ok(proto::SubmitSite::Primary)) => cause.at(SubmitSite::Primary),
+        Some(Ok(proto::SubmitSite::Alternative)) => cause.at(SubmitSite::Alternative),
+        Some(Ok(proto::SubmitSite::Unspecified) | Err(_)) => return Err(family::invalid("A refusal names an invalid submission site")),
     })
 }
 
@@ -531,7 +545,7 @@ mod tests {
             Evidence::Refused(Refusal::Erased { mutation: 2, unit: b"subject".to_vec() }),
             Evidence::Refused(Refusal::Expired { mutation: 2 }),
             Evidence::Refused(Refusal::RowAbsent { mutation: 3 }),
-            Evidence::Refused(Refusal::IndexBuilding { mutation: 1 }),
+            Evidence::Refused(Refusal::IndexBuilding { mutation: 1 }.at(SubmitSite::Alternative)),
         ] {
             let stored = Receipt { adapter: Some(adapter), ..record(Vec::new(), Metadata::default()).receipt };
             assert_eq!(receipt_of(Some(receipt(&stored).unwrap())).unwrap(), stored);

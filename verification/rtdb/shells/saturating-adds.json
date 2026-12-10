@@ -60,6 +60,30 @@
       "require": {
         "recorded condition deltas agree with every member of the authenticated condition": "let condition = submit\\.selected_adds\\(\\*branch\\);\\s*if !condition_adds\\.is_empty\\(\\) && \\(condition_adds\\.len\\(\\) != condition\\.len\\(\\)\\s*\\|\\| condition_adds\\.iter\\(\\)\\.zip\\(condition\\)\\.any\\(\\|\\(result, spec\\)\\| result\\.effective_delta != spec\\.delta\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "a condition refusal addresses the group and keeps that site when the selected arm is attached": "Condition::Adds\\(group\\) => conditional_adds\\(view, group\\.adds\\(\\)\\)\\.map_err\\(\\|cause\\| cause\\.at\\(SubmitSite::Condition\\)\\)\\?,[\\s\\S]*?unerased\\(view, &closing, &write, mutation\\)\\.map_err\\(\\|cause\\| \\{\\s*if condition_adds\\.is_empty\\(\\) \\{ cause \\} else \\{ cause\\.at\\(SubmitSite::Condition\\) \\}\\s*\\}\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/submit.rs"
+      ],
+      "require": {
+        "an already located or protected-row refusal keeps its original disclosure": "match self \\{\\s*Self::At \\{ \\.\\. \\} \\| Self::ProtectedRowUnreadable => self,\\s*cause => Self::At \\{ site, cause: Box::new\\(cause\\) \\},"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "the public submission reply carries the refusal site alongside the existing reason": "Ok\\(SubmitResult::Refused \\{ recorded_at, reason, site \\}\\) => \\{\\s*refusal_site = site\\.map\\(\\|site\\| site as i32\\);[\\s\\S]*?reply: proto::SubmitReply \\{ database_id: database, outcome: Some\\(outcome\\), refusal_site \\},"
+      }
     }
   ]
 }

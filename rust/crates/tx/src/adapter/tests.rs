@@ -320,7 +320,7 @@ fn counter_creation_carries_its_units_and_respects_unit_closure() {
         on_false: Vec::new(),
     };
     assert_eq!(decide(&view, &Submit { alternative: Some(alternative), ..submit(Vec::new()) }).unwrap_err(),
-        Refusal::Erased { mutation: 0, unit: subject });
+        Refusal::Erased { mutation: 0, unit: subject }.at(rtdb_typed::submit::SubmitSite::Condition));
 }
 
 #[test]
@@ -345,7 +345,8 @@ fn a_counter_group_keeps_every_delta_on_the_same_row() {
     assert_eq!(row.columns["balance"], Value::Int64(2));
     assert_eq!(row.columns["other"], Value::Int64(3));
     let wrong = BoundedAdd { units_on_create: [b"another".to_vec()].into(), ..second };
-    assert_eq!(decide(&view, &guarded(vec![add, wrong])).unwrap_err(), Refusal::InvalidMutation { mutation: 1 });
+    assert_eq!(decide(&view, &guarded(vec![add, wrong])).unwrap_err(),
+        Refusal::InvalidMutation { mutation: 1 }.at(rtdb_typed::submit::SubmitSite::Condition));
 }
 
 #[test]
@@ -387,6 +388,27 @@ fn conditional_add_receipts_keep_the_group_and_selected_arm_separate() {
     assert_eq!(branch, Branch::Alternative);
     assert!(condition_adds.is_empty());
     assert_eq!(adds, [AddResult { mutation_ordinal: 0, effective_delta: 3 }]);
+}
+
+#[test]
+fn conditional_add_refusals_name_the_condition_or_the_mutation_arm() {
+    use rtdb_typed::submit::SubmitSite;
+
+    let fails = || Mutation::Add(counter(11, None));
+    let request = |condition| Submit {
+        alternative: Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![condition]).unwrap()),
+            on_false: vec![fails()],
+        }),
+        ..submit(vec![fails()])
+    };
+    let reason = Refusal::CounterBound { mutation: 0 };
+    let view = defined();
+    assert_eq!(decide(&view, &request(counter(1, None))).unwrap_err(), reason.clone().at(SubmitSite::Primary));
+    assert_eq!(decide(&view, &request(counter(11, None))).unwrap_err(), reason.at(SubmitSite::Alternative));
+    let malformed = BoundedAdd { column: "owner".into(), ..counter(1, None) };
+    assert_eq!(decide(&view, &request(malformed)).unwrap_err(),
+        Refusal::CounterType { mutation: 0 }.at(SubmitSite::Condition));
 }
 
 #[test]
@@ -710,6 +732,7 @@ fn a_define_adding_an_index_commits_only_its_stage_and_is_refused_index_building
             visibility: None,
         }],
         mutation: 0,
+        branch: None,
     }, "the stage keeps the committed definition and none of the batch's own writes");
 }
 
@@ -720,7 +743,7 @@ fn a_define_changing_an_index_into_another_projection_is_staged_like_an_added_on
     let view = View { definitions: [(table(), Defined::fresh(indexed.clone()))].into(), ..View::default() };
     let mut changed = indexed.clone();
     changed.indexes = vec![by_owner(&["owner", "balance"])];
-    let BatchOutcome::Staged { writes, mutation: 0 } = outcome(&view, &submit(vec![Mutation::Define(changed)])) else { panic!("staged") };
+    let BatchOutcome::Staged { writes, mutation: 0, branch: None } = outcome(&view, &submit(vec![Mutation::Define(changed)])) else { panic!("staged") };
     assert_eq!(writes, vec![Write::Define {
         def: indexed, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: vec![staged_owner(&["owner", "balance"])] },
         visibility: None,

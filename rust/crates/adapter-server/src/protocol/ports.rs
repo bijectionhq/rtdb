@@ -44,9 +44,10 @@ pub enum PendingRowDuesResponse {
 pub enum SubmitResult {
     Applied(proto::Applied),
     Validated(proto::Validated),
-    RecordedRefusal {
-        cut: proto::Cut,
+    Refused {
+        recorded_at: Option<proto::Cut>,
         reason: proto::refusal::Reason,
+        site: Option<proto::SubmitSite>,
     },
 }
 

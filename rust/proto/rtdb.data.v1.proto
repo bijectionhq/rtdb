@@ -925,6 +925,13 @@ message Validated {
   bool took_alternative = 2;
 }
 
+enum SubmitSite {
+  SUBMIT_SITE_UNSPECIFIED = 0;
+  SUBMIT_SITE_CONDITION = 1;
+  SUBMIT_SITE_PRIMARY = 2;
+  SUBMIT_SITE_ALTERNATIVE = 3;
+}
+
 message SubmitReply {
   bytes database_id = 100;
   oneof outcome {
@@ -932,6 +939,9 @@ message SubmitReply {
     Validated validated = 2;
     Refusal refusal = 3;
   }
+  // On a conditional refusal, the list addressed by mutation_index:
+  // BoundedAddGroup.adds, SubmitRequest.mutations, or Alternative.on_false.
+  optional SubmitSite refusal_site = 4;
 }
 
 

@@ -1253,7 +1253,8 @@ fn unerased_puts(events: Vec<StoredEvent>) -> impl Iterator<Item = StoredEvent> 
 /// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
 fn answer(request: &GuardedWrite, cut: Cut, evidence: Evidence) -> Receipt {
     let outcome = match &evidence {
-        Evidence::Unrecorded(Refusal::IndexBuilding { .. }) => Outcome::Refused { error: index_building() },
+        Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) =>
+            Outcome::Refused { error: index_building() },
         _ => Outcome::Then,
     };
     Receipt {
@@ -1705,8 +1706,18 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             }
         }
         // A stage writes its table's registry row alone: its definition, evolved with its staged set.
-        BatchOutcome::Staged { writes, .. } => {
+        BatchOutcome::Staged { writes, mutation, branch } => {
             let registry = cells::definitions();
+            if let Some(branch) = branch {
+                let stage_matches_branch = submit.alternative.is_some() && submit.selected_ops(*branch)
+                    .and_then(|ops| ops.get(*mutation))
+                    .is_some_and(|op| match (op, writes.as_slice()) {
+                        (adapter::Mutation::Define(request) | adapter::Mutation::DefineGoverned { def: request, .. },
+                            [adapter::Write::Define { def, .. }]) => request.table == def.table,
+                        _ => false,
+                    });
+                if !stage_matches_branch { return Err(invalid_record()); }
+            }
             let staged = writes.iter().filter_map(|write| match write {
                 adapter::Write::Define { def, .. } => Some(entity_id(&cells::definition_id(&def.table))),
                 _ => None,

@@ -551,6 +551,9 @@ rule ApplyBoundedAdd {
     -- A successful condition records each effective delta by group index, including zero.
     -- The selected arm records its own effective deltas by mutation index.
     -- A false condition contributes no add result, and replay returns the original results.
+    -- A conditional submission identifies whether the add condition, primary mutations or alternative mutations refused.
+    -- Refusals to read protected rows disclose no branch information.
+    -- A recorded index stage reports the same branch on retry.
     when: TypedSubmitJudged(submit)
     requires: submit.add_out_of_bounds and submit.overflow == refuse
     ensures:

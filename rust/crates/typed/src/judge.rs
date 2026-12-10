@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
-use crate::submit::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
+use crate::submit::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
 use crate::{erase::held_image, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
@@ -27,7 +27,7 @@ pub enum BatchOutcome {
     Refused(Refusal),
     /// The batch commits only `writes`, the stage of the indexes operation `mutation`'s define adds or changes, and is
     /// answered `IndexBuilding` (wave 46 I5): none of its own writes is applied.
-    Staged { writes: Vec<Write>, mutation: usize },
+    Staged { writes: Vec<Write>, mutation: usize, branch: Option<Branch> },
 }
 
 #[must_use]
@@ -340,7 +340,7 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
     };
     let conditional_writes = match &alternative.condition {
         Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len())?,
-        Condition::Adds(group) => conditional_adds(view, group.adds())?,
+        Condition::Adds(group) => conditional_adds(view, group.adds()).map_err(|cause| cause.at(SubmitSite::Condition))?,
     };
     Ok(match conditional_writes {
         Some(writes) => (Branch::Primary, writes, &submit.ops),
@@ -602,7 +602,7 @@ fn staged_index(def: &TableDef, staged: &[StagedIndex], index: &StagedIndex) -> 
 /// and answers `IndexBuilding`. The writer maintains their sections from this commit on and maintenance backfills the
 /// files written before it; the define, resubmitted, commits once every live file carries them.
 fn stage<V: Predecessor>(
-    view: &V, table: &TableName, needed: &[StagedIndex], mutation: usize,
+    view: &V, table: &TableName, needed: &[StagedIndex], mutation: usize, branch: Option<Branch>,
 ) -> Result<BatchOutcome, Refusal> {
     let committed = view.definition(table)?.ok_or(Refusal::UnknownTable)?;
     let mut staged = committed.staged.clone();
@@ -611,7 +611,7 @@ fn stage<V: Predecessor>(
         staged.push(index.clone());
     }
     let lineage = Lineage::Evolves { added: committed.added.clone(), adds: BTreeSet::new(), staged };
-    Ok(BatchOutcome::Staged { writes: vec![Write::Define { def: committed.def.clone(), lineage, visibility: None }], mutation })
+    Ok(BatchOutcome::Staged { writes: vec![Write::Define { def: committed.def.clone(), lineage, visibility: None }], mutation, branch })
 }
 
 /// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
@@ -680,7 +680,7 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
 
 fn materialize<'v, V: Predecessor>(
     judged: &'v AtCommit<'v, V>, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
-    condition_adds: Vec<AddResult>, identity: BatchIdentity<'_>,
+    condition_adds: Vec<AddResult>, selected_branch: Option<Branch>, identity: BatchIdentity<'_>,
 ) -> Result<BatchOutcome, Refusal> {
     let view = judged.view;
     let mut overlay = Overlay { view: judged, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
@@ -691,7 +691,9 @@ fn materialize<'v, V: Predecessor>(
     let mut cancellations = Cancellations { commit_time: identity.time.0, ..Cancellations::default() };
     let mut writes = Vec::with_capacity(initial.len());
     for (mutation, write) in initial.into_iter().enumerate() {
-        unerased(view, &closing, &write, mutation)?;
+        unerased(view, &closing, &write, mutation).map_err(|cause| {
+            if condition_adds.is_empty() { cause } else { cause.at(SubmitSite::Condition) }
+        })?;
         // A sweep page is one operation. Conditional adds contribute only puts.
         cancellations.removes(view, 0, &write)?;
         append(&mut overlay, &mut writes, write)?;
@@ -732,7 +734,7 @@ fn materialize<'v, V: Predecessor>(
                             Lineage::Fresh => (Vec::new(), Vec::new()),
                         };
                         if needed.iter().any(|index| !staged_index(&current, &staged, index)) {
-                            return stage(view, &def.table, &needed, mutation);
+                            return stage(view, &def.table, &needed, mutation, selected_branch);
                         }
                         for index in &needed {
                             let identity = index_identity(&current, index).ok_or(Refusal::InvalidMutation { mutation })?;
@@ -1033,18 +1035,23 @@ impl SubmitJudge {
             let mutation_ordinal = u32::try_from(index).map_err(|_| Refusal::InvalidMutation { mutation: index })?;
             Ok(AddResult { mutation_ordinal, effective_delta: add.delta })
         }).collect::<Result<Vec<_>, Refusal>>()?;
+        let selected_branch = submit.alternative.as_ref().map(|_| branch);
         let outcome = materialize(
             &judged,
             branch,
             writes,
             ops,
             condition_adds,
+            selected_branch,
             BatchIdentity {
                 fingerprint: &fingerprint,
                 time,
                 position,
             },
-        )?;
+        ).map_err(|cause| match selected_branch {
+            Some(branch) => cause.at(branch.into()),
+            None => cause,
+        })?;
         if let BatchOutcome::Writes { writes, adds, row_deadlines, cancelled, erasures, .. } = &outcome
             && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty()
         {

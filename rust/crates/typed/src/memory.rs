@@ -774,7 +774,10 @@ impl State {
                     cancelled: cancelled.clone(), erasures: erasures.clone(),
                 })
             }
-            BatchOutcome::Staged { writes, mutation } => (writes, Evidence::Refused(Refusal::IndexBuilding { mutation: *mutation })),
+            BatchOutcome::Staged { writes, mutation, branch } => {
+                let cause = Refusal::IndexBuilding { mutation: *mutation };
+                (writes, Evidence::Refused(match branch { Some(branch) => cause.at((*branch).into()), None => cause }))
+            }
             BatchOutcome::Refused(cause) => return Ok(Evidence::Refused(cause.clone())),
         };
         for (ordinal, write) in writes.iter().enumerate() {

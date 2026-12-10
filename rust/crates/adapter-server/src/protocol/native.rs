@@ -81,10 +81,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
                 }),
             }).collect(),
         }),
-        tx::Recorded::Refused { head, cause } => SubmitResult::RecordedRefusal {
-            cut: cut(database, head),
-            reason: submit_refusal(database, cause),
-        },
+        tx::Recorded::Refused { head, cause } => refused_submit(database, Some(cut(database, head)), &cause),
     }
 }
 
@@ -115,7 +112,7 @@ pub fn receipt_submit(
                 took_alternative: *branch == tx::Branch::Alternative,
             }))
         }
-        Some(tx::Evidence::Unrecorded(refusal)) => Err(submit_refusal(database, refusal.clone())),
+        Some(tx::Evidence::Unrecorded(refusal)) => Ok(refused_submit(database, None, refusal)),
         Some(evidence) => evidence
             .recorded(applied)
             .map(|recorded| complete_submit(database, recorded))
@@ -132,14 +129,24 @@ fn cut(database: DatabaseId, head: tx::Head) -> proto::Cut {
     }
 }
 
-fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal::Reason {
+fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal: &tx::Refusal) -> SubmitResult {
+    let (site, cause) = refusal.site_and_cause();
+    let site = site.map(|site| match site {
+        tx::SubmitSite::Condition => proto::SubmitSite::Condition,
+        tx::SubmitSite::Primary => proto::SubmitSite::Primary,
+        tx::SubmitSite::Alternative => proto::SubmitSite::Alternative,
+    });
+    SubmitResult::Refused { recorded_at, reason: submit_refusal(database, cause), site }
+}
+
+fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal::Reason {
     use proto::{
         Empty,
         refusal::{self, Reason},
     };
 
     let index = |index: usize| u32::try_from(index).ok();
-    match refusal {
+    match *refusal {
         tx::Refusal::OutsideWindow(side) => Reason::OutsideWindow(refusal::OutsideWindow {
             side: match side {
                 tx::WindowSide::Early => refusal::outside_window::Side::Early.into(),
@@ -204,7 +211,7 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
         }
         tx::Refusal::KeyConflict => Reason::KeyConflict(Empty {}),
         tx::Refusal::KeyExpired => Reason::KeyExpired(Empty {}),
-        tx::Refusal::Erased { mutation, unit } => Reason::Erased(refusal::Erased { mutation_index: index(mutation), unit: unit.into() }),
+        tx::Refusal::Erased { mutation, ref unit } => Reason::Erased(refusal::Erased { mutation_index: index(mutation), unit: Bytes::copy_from_slice(unit) }),
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable => {
             Reason::IncompleteHistory(Empty {})
         }
@@ -213,6 +220,7 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
                 head: Some(cut(database, head)),
             })
         }
+        tx::Refusal::At { ref cause, .. } => submit_refusal(database, cause),
     }
 }
 

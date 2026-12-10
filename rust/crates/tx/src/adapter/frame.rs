@@ -53,9 +53,10 @@ impl SubmitFrame {
             BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)) => refused(proto::TimeRefusal::OutsideLate),
             BatchOutcome::Refused(Refusal::ClockExhausted) => refused(proto::TimeRefusal::ClockExhausted),
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
-            BatchOutcome::Staged { writes, mutation } => Outcome::Staged(Staged {
+            BatchOutcome::Staged { writes, mutation, branch } => Outcome::Staged(Staged {
                 writes: writes.iter().map(typed::write).collect(),
                 mutation: Some(*mutation as u64),
+                branch: branch.map(typed::branch),
             }),
         };
         Ok(proto::SubmitFrame {
@@ -148,7 +149,8 @@ impl SubmitFrame {
                 if !matches!(writes.as_slice(), [rtdb_typed::submit::Write::Define { lineage: rtdb_typed::submit::Lineage::Evolves { .. }, visibility: None, .. }]) {
                     return Err(invalid_frame());
                 }
-                BatchOutcome::Staged { writes, mutation }
+                let branch = staged.branch.map(|branch| typed::branch_of(Some(branch))).transpose().map_err(|_| invalid_frame())?;
+                BatchOutcome::Staged { writes, mutation, branch }
             }
         };
         Ok(Self {
@@ -199,7 +201,10 @@ impl SubmitFrame {
                 head: self.head(),
             },
             BatchOutcome::Refused(cause) => Evidence::Refused(cause.clone()),
-            BatchOutcome::Staged { mutation, .. } => Evidence::Refused(Refusal::IndexBuilding { mutation: *mutation }),
+            BatchOutcome::Staged { mutation, branch, .. } => {
+                let cause = Refusal::IndexBuilding { mutation: *mutation };
+                Evidence::Refused(match branch { Some(branch) => cause.at((*branch).into()), None => cause })
+            }
         }
     }
 
@@ -342,15 +347,17 @@ mod tests {
         let stage = |writes: &[Write]| proto::SubmitFrame {
             outcome: Some(proto::submit_frame::Outcome::Staged(proto::submit_frame::Staged {
                 writes: writes.iter().map(typed::write).collect(), mutation: Some(2),
+                branch: Some(typed::branch(Branch::Alternative)),
             })),
             ..valid()
         };
         let writes = vec![Write::Define { def: def.clone(), lineage: Lineage::Evolves { added: Default::default(), adds: Default::default(), staged }, visibility: None }];
         let bytes = stage(&writes).encode_to_vec();
         let frame = SubmitFrame::decode(&bytes).unwrap();
-        assert_eq!(frame.outcome(), &BatchOutcome::Staged { writes, mutation: 2 });
+        assert_eq!(frame.outcome(), &BatchOutcome::Staged { writes, mutation: 2, branch: Some(Branch::Alternative) });
         assert_eq!(frame.encode().unwrap(), bytes);
-        assert_eq!(frame.evidence(rtdb_typed::submit::batch_digest(&bytes)), Evidence::Refused(Refusal::IndexBuilding { mutation: 2 }));
+        assert_eq!(frame.evidence(rtdb_typed::submit::batch_digest(&bytes)),
+            Evidence::Refused(Refusal::IndexBuilding { mutation: 2 }.at(Branch::Alternative.into())));
         for invalid in [
             stage(&[]),
             stage(&[Write::Define { def, lineage: Lineage::Fresh, visibility: None }]),

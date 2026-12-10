@@ -169,9 +169,10 @@ impl TestBackend {
             }
         }
         if let Some((cut, reason)) = &self.recorded_refusal {
-            return Ok(SubmitResult::RecordedRefusal {
-                cut: cut.clone(),
+            return Ok(SubmitResult::Refused {
+                recorded_at: Some(cut.clone()),
                 reason: reason.clone(),
+                site: None,
             });
         }
         Ok(SubmitResult::Validated(proto::Validated {
@@ -1047,6 +1048,36 @@ async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
         ))
     );
     assert!(output.next().await.is_none());
+}
+
+#[tokio::test]
+async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason() {
+    use rtdb_typed::submit::{AdapterReceipt, Evidence, Refusal, SubmitSite};
+    use rtdb_value::{coord::Cut, timestamp::Timestamp};
+
+    let writer = WriterBinding {
+        database: BOUND, db_log: LogId::of(BOUND), epoch: WriterEpoch(1),
+    };
+    let mut session = SubmitSession::new(Ok(writer));
+    for (site, wire) in [
+        (SubmitSite::Condition, proto::SubmitSite::Condition),
+        (SubmitSite::Primary, proto::SubmitSite::Primary),
+        (SubmitSite::Alternative, proto::SubmitSite::Alternative),
+    ] {
+        let receipt = AdapterReceipt {
+            basis: Cut::new(BOUND.0, 7),
+            system_time: Timestamp(10),
+            adapter: Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }.at(site))),
+        };
+        let request = submit(52);
+        let submitted = session.submit(request, 128, |_, _, _|
+            std::future::ready(crate::protocol::native::receipt_submit(BOUND, &receipt))).await.unwrap();
+        assert_eq!(submitted.reply.refusal_site, Some(wire as i32));
+        assert_eq!(refusal_of(match submitted.reply.outcome {
+            Some(proto::submit_reply::Outcome::Refusal(refusal)) => Some(refusal),
+            _ => panic!("a refusal"),
+        }), proto::refusal::Reason::CounterBound(proto::refusal::CounterBound { mutation_index: 0 }));
+    }
 }
 
 #[test]

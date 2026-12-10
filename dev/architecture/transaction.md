@@ -53,6 +53,9 @@ The receipt attributes the condition's committed deltas to `Applied.condition_ad
 A false condition contributes no deltas to that receipt.
 Retained receipts replay the recorded results at the original cut.
 Receipts recorded before the condition-result field was introduced retain their original contents.
+A refusal from the add condition or selected mutation arm identifies its list in `SubmitReply.refusal_site`, with the existing typed reason and index.
+A refusal to read a protected row discloses no condition or branch.
+An index stage selected by a condition records its arm with the stage and returns that attribution on retry.
 The writer removes expired rows with an ordered sweep page (`rtdb_typed::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
 An event total can declare `on_expire: Fold` to preserve its contribution through expiry.
 Whole-row unit membership covers every application column, so the admitted fold is an ungrouped count over explicitly selected places or families.

@@ -591,6 +591,23 @@ pub enum Branch {
     Alternative,
 }
 
+/// Which list a refusal's mutation index addresses in a conditional submission.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum SubmitSite {
+    Condition,
+    Primary,
+    Alternative,
+}
+
+impl From<Branch> for SubmitSite {
+    fn from(branch: Branch) -> Self {
+        match branch {
+            Branch::Primary => Self::Primary,
+            Branch::Alternative => Self::Alternative,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Refusal {
     OutsideWindow(WindowSide),
@@ -635,6 +652,23 @@ pub enum Refusal {
     InvalidReadWitness,
     #[serde(skip)]
     ErasedAggregateField,
+    At { site: SubmitSite, cause: Box<Self> },
+}
+
+impl Refusal {
+    pub fn at(self, site: SubmitSite) -> Self {
+        match self {
+            Self::At { .. } | Self::ProtectedRowUnreadable => self,
+            cause => Self::At { site, cause: Box::new(cause) },
+        }
+    }
+
+    pub fn site_and_cause(&self) -> (Option<SubmitSite>, &Self) {
+        match self {
+            Self::At { site, cause } => (Some(*site), cause),
+            cause => (None, cause),
+        }
+    }
 }
 
 /// The effect of one bounded add of the selected arm or of a successful condition.

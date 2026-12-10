@@ -3181,7 +3181,7 @@ class ShellTests(unittest.TestCase):
              "    for unit in submit.put_units() {\n        keys.insert(",
              "    for unit in Vec::<Vec<u8>>::new() {\n        keys.insert("),
             ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, initial writes included",
-             "    for (mutation, write) in initial.into_iter().enumerate() {\n        unerased(view, &closing, &write, mutation)?;\n",
+             "    for (mutation, write) in initial.into_iter().enumerate() {\n        unerased(view, &closing, &write, mutation).map_err(|cause| {\n            if condition_adds.is_empty() { cause } else { cause.at(SubmitSite::Condition) }\n        })?;\n",
              "    for (mutation, write) in initial.into_iter().enumerate() {\n"),
             ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included",
              "            unerased(view, &closing, &write, mutation)?;\n            cancellations.removes(view, ordinal, &write)?;\n            append(&mut overlay, &mut writes, write)?;",
@@ -5020,8 +5020,8 @@ class ShellTests(unittest.TestCase):
             ("if self.cut == at {\n            self.coverages.clear();", "if self.cut != at {\n            let _ = &self.coverages;"))
         self.check_rejected_replacements(
             shell, "unrecorded index building has a retryable decision kind",
-            "Evidence::Unrecorded(Refusal::IndexBuilding { .. }) => Outcome::Refused { error: index_building() }",
-            ("Evidence::Unrecorded(Refusal::IndexBuilding { .. }) => Outcome::Then",))
+            "Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) =>\n            Outcome::Refused { error: index_building() }",
+            ("Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) => Outcome::Then",))
         self.check_rejected_replacements(
             shell, "local coverage includes speculative rows",
             "&& snapshot.covers_overlay_sections(key)",
@@ -7408,6 +7408,16 @@ class ShellTests(unittest.TestCase):
              "condition_adds.len() != condition.len()", "condition_adds.len() > condition.len()"),
             ("recorded condition deltas agree with every member of the authenticated condition",
              "result.effective_delta != spec.delta", "result.effective_delta > spec.delta"),
+            ("a condition refusal addresses the group and keeps that site when the selected arm is attached",
+             "conditional_adds(view, group.adds()).map_err(|cause| cause.at(SubmitSite::Condition))?",
+             "conditional_adds(view, group.adds())?"),
+            ("a condition refusal addresses the group and keeps that site when the selected arm is attached",
+             "if condition_adds.is_empty() { cause } else { cause.at(SubmitSite::Condition) }",
+             "cause"),
+            ("an already located or protected-row refusal keeps its original disclosure",
+             "Self::At { .. } | Self::ProtectedRowUnreadable => self,", "Self::At { .. } => self,"),
+            ("the public submission reply carries the refusal site alongside the existing reason",
+             "refusal_site = site.map(|site| site as i32);", "refusal_site = None;"),
             ("a counter created from zero starts with its supplied erasure units",
              "units: add.units_on_create.clone(),", "units: Default::default(),"),
             ("counter creation units are included in unit closure prefetch for either arm and the condition",
@@ -11695,6 +11705,8 @@ class ShellTests(unittest.TestCase):
              "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            observed.0,\n        ) {"),
             (appended, "            return Ok(Resolution::Append(PreparedBatch {",
              "            return Err(Refusal::OutsideWindow(side.into()));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
+            (appended, "Some(branch) => cause.at(branch.into()),",
+             "Some(_) => cause,"),
             (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
             (recorded, "BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Decided::default()),",
              "BatchOutcome::Refused(_) => return Err(clock_refused()),"),

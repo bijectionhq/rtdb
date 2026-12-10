@@ -349,6 +349,13 @@ message CancelledDeadline {
   optional ArmedDeadline armed = 2;
 }
 
+enum SubmitSite {
+  SUBMIT_SITE_UNSPECIFIED = 0;
+  SUBMIT_SITE_CONDITION = 1;
+  SUBMIT_SITE_PRIMARY = 2;
+  SUBMIT_SITE_ALTERNATIVE = 3;
+}
+
 // Why an adapter submission was refused.
 message AdapterRefusal {
   message GuardVersion {
@@ -385,6 +392,7 @@ message AdapterRefusal {
     // The define of operation `index_building` names an index its table stages whose backfill is incomplete.
     uint64 index_building = 22;
   }
+  optional SubmitSite site = 23;
 }
 
 // What a receipt says of an adapter submission beyond its cut: only a recorded outcome is stored.
@@ -1232,6 +1240,7 @@ message SubmitFrame {
   message Staged {
     repeated Write writes = 1;
     optional uint64 mutation = 2;
+    optional Branch branch = 3;
   }
   optional bytes database_id = 1;
   optional uint64 predecessor_position = 2;
