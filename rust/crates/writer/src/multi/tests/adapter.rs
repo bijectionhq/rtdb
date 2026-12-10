@@ -2920,3 +2920,22 @@ async fn the_roots_erase_is_masked_across_the_family_only_once_every_member_reso
     second.erasure_work().hold_family_closure().await.unwrap();
     assert!(family().await.unwrap().iter().all(|(_, resolved)| resolved.is_some()));
 }
+
+/// R59: a fork's child inherits the escrow rows of owners that exist only in its parent, and folds them into home's in its open, before
+/// it admits a write. Fixtures are guesses (unrun): owner 3's block of `U` is borrowed by a system `Xact` at the parent.
+#[tokio::test]
+async fn a_fork_child_folds_the_blocks_it_inherited_before_it_admits_its_first_write() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_typed::{bound::RuntimeBound, submit::{SYSTEM_PRINCIPAL, Submit, SystemOrigin}};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, root_epoch) = writer_with_history(&cell).await;
+    let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(root.database_id())).bytes();
+    let borrow = SystemOrigin::EscrowBorrow { bound: RuntimeBound::UnpublishedBytes, max: 1 << 20, owner: 3, held: 0, need: 1 };
+    let lent = root.writes().adapter_submit(root_epoch, SYSTEM_PRINCIPAL, Submit::system(database, vec![1; 32], borrow)).await.unwrap();
+    assert!(matches!(lent.adapter, Some(Evidence::Applied { .. })), "{lent:?}");
+    assert!(root.seat_lifecycle().inherited_absent_owners().await.unwrap().contains_key(&3), "the parent lists owner 3's block");
+    let (mut child, _) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(child.seat_lifecycle().inherited_absent_owners().await.unwrap().is_empty(),
+        "the child folded the owner it does not have in its open, before its first write");
+}

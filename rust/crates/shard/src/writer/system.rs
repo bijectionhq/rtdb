@@ -241,20 +241,10 @@ impl ShardWriter {
         }
         let placement = self.head().meta.shard_placement().clone();
         let rows = self.stored_bound_rows(&bound::bounds_table()).await?;
-        let mut absent: std::collections::BTreeMap<u64, Vec<[u8; 32]>> = Default::default();
-        for row in &rows {
-            let (Some(key), Some(parent)) = (bound::read_parent_key(row), bound::read_parent(row)) else { continue };
-            for owner in parent.owners().chain(parent.asked.iter().copied()) {
-                let live = owner == u64::from(ShardId::HOME.0)
-                    || u32::try_from(owner).is_ok_and(|shard| placement.epoch(ShardId(shard)).is_some());
-                if !live {
-                    absent.entry(owner).or_default().push(key.id());
-                }
-            }
-        }
-        for (owner, mut bounds) in absent {
-            bounds.sort();
-            bounds.dedup();
+        let absent = rtdb_tx::typed::bound_places::absent_owners(&rows, |owner| {
+            owner == u64::from(ShardId::HOME.0) || u32::try_from(owner).is_ok_and(|shard| placement.epoch(ShardId(shard)).is_some())
+        });
+        for (owner, bounds) in absent {
             let fold = SystemOrigin::Fold { from: owner, to: u64::from(ShardId::HOME.0), bounds };
             self.moved(self.system_xact(fold).await?)?;
         }

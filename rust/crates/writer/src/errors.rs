@@ -38,6 +38,8 @@ pub const FLUSH_UNSETTLED: Code = Code::new("rtdb/flush-unsettled", Kind::Busy(B
 pub const FOLLOWER_UNAVAILABLE: Code =
     Code::new("rtdb/follower-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FORK_BASIS: Code = Code::new("rtdb/fork-basis", Kind::Fault(FaultKind::Internal));
+/// A system `Xact` folding the escrow blocks a fork's child inherited (SHARD-v2 R59) answered neither applied nor validated.
+pub const INHERITED_FOLD_ANSWER: Code = Code::new("rtdb.writer/inherited-fold-answer", Kind::Fault(FaultKind::Internal));
 pub const FORK_CAP_UNCUT: Code = Code::new("rtdb.writer/fork-cap-uncut", Kind::Fault(FaultKind::Internal));
 pub const FORK_CATALOG: Code = Code::new("rtdb/fork-catalog", Kind::Fault(FaultKind::Internal));
 pub const FORK_CHILD_DISPOSED: Code = Code::new("rtdb/fork-child-disposed", Kind::Incorrect(IncorrectKind::Invalid));

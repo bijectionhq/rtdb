@@ -367,6 +367,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- At N = 1 every row it moves lies at Home, and it is a local commit there.
 -- A volatile bound (a runtime bound such as U, whose spends are admissions and whose refunds are publishes) is held in the same rows: each movement restates its owner's block at what the owner holds, a reclaim at one cut folds back only lapsed headroom, an owner holding live headroom is asked and gives it back at its next movement, and a refusal comes only once no other owner holds headroom, exact over what every owner stated.
 -- Implemented in rtdb-budget escrow::bound (borrow, restate, reclaim_lapsed, give_back), the typed judge (judge::bounds::system) and the shard writer (writer::system); the shell is system-xact.
+-- SHARD-v2 R59, a refusal means the database reached its bound: a split's giver folds its headroom back to the parent in the handoff (by a system Xact it issues itself, since only an owner gives a spent-in-memory headroom back), so the receiver finds it free; an unplaced fork child folds the blocks of the owners it inherited into home's in its open, before any write is admitted.
 invariant ASystemXactMovesOnlyTheEscrow {
     for xact in SystemXactAtCut:
         xact.writes_outside_escrow = 0

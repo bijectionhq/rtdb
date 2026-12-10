@@ -1724,6 +1724,7 @@
    "rtdb.writer/expiry-sweep",
    "rtdb.writer/fork-cap-uncut",
    "rtdb.writer/ingestion-interrupted",
+   "rtdb.writer/inherited-fold-answer",
    "rtdb.writer/parked-root-unapplied",
    "rtdb.writer/staging-exhausted",
    "rtdb.writer/staging-root-moved",

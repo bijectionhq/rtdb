@@ -39,6 +39,21 @@
       "require": {
         "QUOTA_BELOW_UNPUBLISHED is declared rtdb.log/quota-below-unpublished with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+QUOTA_BELOW_UNPUBLISHED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.log/quota-below-unpublished\",\\s+Kind::Incorrect\\(IncorrectKind::Invalid\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/**/*.rs",
+        "rust/crates/deploy/src/**/*.rs",
+        "rust/crates/writer/src/**/*.rs",
+        "rust/crates/shard/src/**/*.rs",
+        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/log/src/**/*.rs",
+        "rust/crates/adapter-server/src/**/*.rs",
+        "rust/crates/tx/src/**/*.rs"
+      ],
+      "forbid": {
+        "no path sets the cell's quota or a database's U in place, or names a setter for either: both are node configuration, constructed once and backstopped at the node's start and at every open, so a path that lowers the quota or raises U has no place to skip the check (SHARD-v2 R59)": "\\.quota_bytes\\s*=[^=]|\\.unpublished_bytes\\s*=[^=]|fn\\s+(?:set|with)_(?:cell_)?(?:quota|unpublished)\\w*"
+      }
     }
   ]
 }

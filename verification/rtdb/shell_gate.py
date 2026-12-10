@@ -6485,7 +6485,7 @@ class ShellTests(unittest.TestCase):
             ("the seating Place carries the node",
              "Some(node.to_owned()), true)", "None, true)"),
             ("production starts the shards through the one constructor, from the count placement names",
-             "self.database.start_shards_with(shards).await?;", "self.database.start_shards().await?;"),
+             "Some(shards) => self.database.start_shards_with(shards).await?,", "Some(shards) => self.database.start_shards().await?,"),
             ("N = 1 starts nothing: no count above one, no runtime",
              ".filter(|count| count.get() > 1)", ".filter(|count| count.get() > 0)"),
             ("start_shards_with asks the writer's plane to start",
@@ -10471,6 +10471,7 @@ class ShellTests(unittest.TestCase):
         restore = "a restore folds every owner's headroom and every absent owner's block, each by a system Xact (SHARD-v2 R59, fork and restore)"
         fork = "a fork's child and a declared loss fold the inherited blocks of absent owners into home's before serving (SHARD-v2 R59)"
         delete = "a fold deletes the ended owner's block row, so no block stays listed for a shard that no longer exists (SHARD-v2 R59)"
+        split = "a split folds the giver's headroom back to the parent in the handoff, before the receiver serves, so a refusal at the receiver means the database reached its bound (SHARD-v2 R59, topology)"
         for law, original, mutants in (
             (bound, "Share::Block { granted, .. } => self.limits.unpublished_bytes.min(granted),", ("Share::Block { .. } => self.limits.unpublished_bytes,",)),
             (used, "&Limits { unpublished_bytes: self.bound(), ..self.limits }", ("&self.limits",)),
@@ -10482,6 +10483,7 @@ class ShellTests(unittest.TestCase):
             (refuse, "Some(Evidence::Unrecorded(Refusal::CapacityExceeded)) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),", ("Some(Evidence::Unrecorded(Refusal::CapacityExceeded)) => {}",)),
             (refuse, "tokio::time::sleep(pause).await;", ("",)),
             (merge, "receiver.fold_blocks_of(giver.shard(), bounds).await?;", ("let _ = bounds;",)),
+            (split, "giver.fold_own_headroom().await?;\n    Ok(Handoff", ("let _ = &giver;\n    Ok(Handoff", "Ok(Handoff")),
             (remote, "home_writer.fold_blocks_of(giver, bounds).await?;\n            let log", ("let _ = bounds;\n            let log",)),
             (restore, "writer.fold_own_headroom().await?;\n        writer.fold_absent_owners().await?;", ("writer.fold_own_headroom().await?;",)),
             (fork, "home_writer.fold_absent_owners().await?;", ("let _ = home_writer;",)),
@@ -10525,6 +10527,39 @@ class ShellTests(unittest.TestCase):
              ("", "let _ = rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes);")),
             (code, 'Code::new("rtdb.log/quota-below-unpublished", Kind::Incorrect(IncorrectKind::Invalid));',
              ('Code::new("rtdb.log/quota-below-unpublished", Kind::Fault(FaultKind::Internal));', 'Code::new("rtdb.log/renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_no_setter_of_the_cell_quota_or_of_u_skips_the_backstop(self):
+        shell = "quota-backstop"
+        law = ("no path sets the cell's quota or a database's U in place, or names a setter for either: both are node configuration, constructed once and "
+               "backstopped at the node's start and at every open, so a path that lowers the quota or raises U has no place to skip the check (SHARD-v2 R59)")
+        for original, mutants in (
+            ("    let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());",
+             ("    limits.quota_bytes = 1;\n    let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());",)),
+            ("impl DatabaseSettings {\n",
+             ("impl DatabaseSettings {\n    pub fn with_unpublished_bytes(mut self, bytes: u64) -> Self { self.limits.unpublished_bytes = bytes; self }\n",
+              "impl DatabaseSettings {\n    pub fn set_quota(&mut self, quota: u64) {}\n")),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
+
+    def test_an_unplaced_fork_child_folds_its_inherited_blocks_before_it_admits_a_write(self):
+        shell = "inherited-fold"
+        opens = "an unplaced writer folds the blocks its fork inherited right after it installs its writer, before its open returns and so before any write is admitted (SHARD-v2 R59)"
+        moves = "the inherited fold moves every owner but home's into home's by a system Xact through the writer's own serial order (SHARD-v2 R59)"
+        names = "the owners the inherited fold names are every listed owner but home (SHARD-v2 R59)"
+        absent = "an owner is absent when the opening does not name it, whether it holds a block or was asked for its headroom (SHARD-v2 R59)"
+        code = "INHERITED_FOLD_ANSWER is declared rtdb.writer/inherited-fold-answer with kind Kind::Fault(FaultKind::Internal)"
+        for law, original, mutants in (
+            (opens, "None => self.fold_inherited_blocks().await?,", ("None => {}", "None => { let _ = self.fold_inherited_blocks(); }")),
+            (opens, "match self.database.placed_shards() {", ("if let Some(shards) = self.database.placed_shards() { self.database.start_shards_with(shards).await?; }\n        match None::<()> {",)),
+            (moves, "SystemOrigin::Fold { from: owner, to: home, bounds }", ("SystemOrigin::Fold { from: owner, to: owner, bounds }",)),
+            (moves, "self.database.apply_serial_transaction(&write, TransactionOrder::Local)",
+             ("self.database.apply_serial_transaction(&write, TransactionOrder::Bound { epoch: 0 })",)),
+            (names, "absent_owners(&rows, |owner| owner == 0)", ("absent_owners(&rows, |_| true)", "absent_owners(&rows, |owner| owner != 0)")),
+            (absent, "if !live(owner) {", ("if live(owner) {", "if false {")),
+            (code, 'Code::new("rtdb.writer/inherited-fold-answer", Kind::Fault(FaultKind::Internal));',
+             ('Code::new("rtdb.writer/inherited-fold-answer", Kind::Conflict(ConflictKind::Conflict));', 'Code::new("rtdb.writer/renamed", Kind::Fault(FaultKind::Internal));')),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

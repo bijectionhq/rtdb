@@ -141,6 +141,11 @@ pub async fn split_seated(
         None => home.place(places.clone(), receiver, epoch).await?,
     };
     giver.catch_up().await?;
+    // In the same handoff (SHARD-v2 R59): the giver keeps the places it did not give, and so its blocks, but the headroom it holds goes
+    // back to the parent, so the receiver finds it free to borrow and a refusal at the receiver means the database as a whole reached
+    // its bound. The giver alone may give its headroom back (U is spent in memory), so it states what it holds and folds it by a
+    // system `Xact` before the handoff returns and the receiver serves; its next admission borrows again.
+    giver.fold_own_headroom().await?;
     Ok(Handoff { giver: giver.shard(), receiver, places, epoch, place: through })
 }
 

@@ -55,7 +55,7 @@
         "rust/crates/writer/src/multi/seat.rs"
       ],
       "require": {
-        "production starts the shards through the one constructor, from the count placement names": "if\\s+let\\s+Some\\(shards\\)\\s*=\\s*self\\.database\\.placed_shards\\(\\)\\s*\\{\\s*self\\.database\\.start_shards_with\\(shards\\)\\.await\\?;\\s*\\}"
+        "production starts the shards through the one constructor, from the count placement names": "match\\s+self\\.database\\.placed_shards\\(\\)\\s*\\{\\s*Some\\(shards\\)\\s*=>\\s*self\\.database\\.start_shards_with\\(shards\\)\\.await\\?,"
       },
       "forbid": {
         "the seated writer starts no shard runtime but through start_shards_with": "database\\.start_shards\\(\\)"

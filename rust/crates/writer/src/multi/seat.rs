@@ -443,11 +443,60 @@ impl SeatLifecycle<'_> {
         // Home takes the log over, and every shard home's root of roots lists opens from its root (SHARD-v1 §0). The count
         // is the configured one or, in production, what home's folded placement names (SHARD-v2 R4): the one constructor
         // starts them, each node running the shards placement seats on it. At N = 1 the placement is absent and nothing starts.
-        if let Some(shards) = self.database.placed_shards() {
-            self.database.start_shards_with(shards).await?;
+        // An unplaced database folds the blocks it inherited before it serves, as the shard runtime's home does over a placement
+        // (SHARD-v2 R59): no write is admitted before the inherited fold.
+        match self.database.placed_shards() {
+            Some(shards) => self.database.start_shards_with(shards).await?,
+            None => self.fold_inherited_blocks().await?,
         }
         let state = self.database.state();
         state.stream.version(state.head)
+    }
+
+    /// Folds into home's every escrow block the rows of an unplaced database list for an owner it does not have (SHARD-v2 R59): a
+    /// fork's child or a declared loss inherits its ancestor's rows, whose other owners exist nowhere here. Home's own step when the
+    /// writer opens, by one system `Xact` per owner through the writer's own serial order, so what those owners spent is home's, their
+    /// headroom goes back to the parent, and no block stays listed for a shard that does not exist. A database that inherited none
+    /// writes nothing (N = 1 unchanged); a repeat finds none listed.
+    async fn fold_inherited_blocks(&mut self) -> Result<()> {
+        use rtdb_typed::submit::{Evidence, SYSTEM_PRINCIPAL, Submit, SystemOrigin};
+        use sha2::{Digest as _, Sha256};
+
+        use super::writer::TransactionOrder;
+
+        let home = 0u64;
+        let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(self.database.database_id())).bytes();
+        let epoch = self.database.seat.epoch.map_or(0, |authority| authority.epoch.0);
+        for (owner, bounds) in self.inherited_absent_owners().await? {
+            let mut digest = Sha256::new();
+            digest.update(b"rtdb.writer/inherited-fold\0");
+            digest.update(epoch.to_be_bytes());
+            digest.update(owner.to_be_bytes());
+            let submit = Submit::system(database, digest.finalize().to_vec(), SystemOrigin::Fold { from: owner, to: home, bounds });
+            let write = rtdb_tx::transact::GuardedWrite::adapter(SYSTEM_PRINCIPAL, submit);
+            let receipt = self.database.apply_serial_transaction(&write, TransactionOrder::Local).await?;
+            if !matches!(receipt.adapter, Some(Evidence::Applied { .. } | Evidence::Validated { .. })) {
+                return Err(Anomaly::from_code(crate::errors::INHERITED_FOLD_ANSWER,
+                    format!("A fold of the blocks of owner {owner} answered {:?}", receipt.adapter)));
+            }
+        }
+        Ok(())
+    }
+
+    /// The owners other than home that the escrow's parent rows of an unplaced database list, each with the bounds listing it
+    /// ([`rtdb_tx::typed::bound_places::absent_owners`]): empty once the inherited blocks are folded.
+    pub(super) async fn inherited_absent_owners(&mut self) -> Result<std::collections::BTreeMap<u64, Vec<[u8; 32]>>> {
+        use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, prefetch}};
+
+        let head = self.database.state().transactions.head().clone();
+        let table = rtdb_typed::bound::bounds_table();
+        let reference = table.table.table_ref();
+        let keys = std::collections::BTreeSet::from([ReadKey::Range { table: reference.clone(), lo: Vec::new(), hi: Vec::new() }]);
+        let mut admission = Admission::read(&self.database.options.memory)?;
+        let stored = prefetch(&head, &self.database.buffers(), &keys, head.cut(), &mut admission).await?;
+        let rows: Vec<_> = stored.range(&reference, &[], &[])?.iter().map(|(_, events)| events.clone()).collect();
+        let rows = rtdb_tx::typed::bound_places::stored_bound_rows(&table, &rows)?;
+        Ok(rtdb_tx::typed::bound_places::absent_owners(&rows, |owner| owner == 0))
     }
 
     /// What Logkeeper's check of `basis`, the basis `cold` was installed on, cannot see, with `cold`'s fold installed:

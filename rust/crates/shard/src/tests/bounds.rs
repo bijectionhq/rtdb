@@ -11,7 +11,7 @@ use rtdb_typed::{
 use super::{executor::{Registry, cross_frames}, expiring::{applied, judged, typed}, placed::{anchored, definition, name_in, placed, put}, *};
 
 /// The placed table with one bound over its row count: at most `max` rows in all.
-fn bounded(max: u64) -> TableDef {
+pub(super) fn bounded(max: u64) -> TableDef {
     TableDef {
         indexes: vec![IndexDef {
             name: "rows".to_owned(),
@@ -44,7 +44,7 @@ pub(super) fn xacts(database: &Database) -> usize {
 }
 
 /// A put of row `id` at `place` by `writer`, anchored at its owner, under retry key `retry`.
-async fn spend(writer: &mut ShardWriter, retry: u8, place: &[u8], id: &[u8]) -> Evidence {
+pub(super) async fn spend(writer: &mut ShardWriter, retry: u8, place: &[u8], id: &[u8]) -> Evidence {
     let request = anchored(writer, typed(writer, retry, Vec::new(), vec![put(place, id)]));
     judged(writer, request).await
 }

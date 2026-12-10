@@ -960,7 +960,7 @@ async fn a_shard_over_u_flushes_in_its_own_log_and_every_write_completes() {
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
-    writer.options.limits.unpublished_bytes = FLUSH_BUDGET;
+    writer.options.limits = rtdb_fold_persisted::catalog::Limits { unpublished_bytes: FLUSH_BUDGET, ..writer.options.limits };
     writer.start_shards().await.unwrap();
     writer.split_shard(ShardId::HOME, shard, shard_one_places(), None).await.unwrap();
     let database = writer.sharded().unwrap().own_port(shard).expect("the receiver has a database of its own").database();

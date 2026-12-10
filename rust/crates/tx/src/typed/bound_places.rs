@@ -5,12 +5,12 @@
 //! writes the parent, a reclaim writes every other owner's block. A spend within its owner's headroom writes only its own block,
 //! so it stays the owner's single-shard write. At N = 1 every row lies at `Home` and none of this reaches another shard.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_typed::{bound::{block_owner_of_key, bound_blocks_table, bounds_table}, model::{Defined, ID, Row, TableDef}};
+use rtdb_typed::{bound::{block_owner_of_key, bound_blocks_table, bounds_table, read_parent, read_parent_key}, model::{Defined, ID, Row, TableDef}};
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::EntityId, value::Value as Stored};
 
 use crate::transact::Effect;
@@ -67,6 +67,27 @@ pub fn stored_bound_rows(table: &TableDef, rows: &[Vec<StoredEvent>]) -> Result<
     }).collect()
 }
 
+/// The owners the parent rows `parents` list (a block or an ask) that `live` does not name, each with the ids of the bounds that list
+/// it, ascending (SHARD-v2 R59): a fork's child or a declared loss inherits the rows of owners that do not exist there, and whoever
+/// opens over them folds each into its own, by one system `Xact` per owner, before it admits a write. `live` is the owners the
+/// opening still has: home alone while the database is unplaced, home and the shards its placement names above.
+pub fn absent_owners(parents: &[Row], live: impl Fn(u64) -> bool) -> BTreeMap<u64, Vec<[u8; 32]>> {
+    let mut absent: BTreeMap<u64, Vec<[u8; 32]>> = BTreeMap::new();
+    for row in parents {
+        let (Some(key), Some(parent)) = (read_parent_key(row), read_parent(row)) else { continue };
+        for owner in parent.owners().chain(parent.asked.iter().copied()) {
+            if !live(owner) {
+                absent.entry(owner).or_default().push(key.id());
+            }
+        }
+    }
+    for bounds in absent.values_mut() {
+        bounds.sort();
+        bounds.dedup();
+    }
+    absent
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_typed::{bound::BoundKey, model::TableName};
@@ -120,5 +141,19 @@ mod tests {
         assert!(bound_shards(&[inherited, put(&bounds_table(), key().parent_key())], &unplaced, ShardId::HOME).is_empty(),
             "home folds an absent owner's block by its own write");
         assert_eq!(block_holder(&placed(), ShardId(5)), ShardId(5));
+    }
+
+    /// Fixtures are guesses (unrun): `parent_row` builds the `sys.bounds` row a parent holds.
+    #[test]
+    fn the_owners_an_opening_does_not_have_are_listed_with_the_bounds_that_list_them() {
+        use rtdb_budget::escrow::bound::BoundRow;
+        let mut parent = BoundRow::new(8);
+        parent.blocks.extend([(0, 2), (3, 2), (7, 1)]);
+        parent.asked.insert(9);
+        let rows = [rtdb_typed::bound::parent_row(&key(), &parent)];
+        let absent = absent_owners(&rows, |owner| owner == 0);
+        assert_eq!(absent.keys().copied().collect::<Vec<_>>(), [3, 7, 9], "home is live; a block and an ask of another owner are absent");
+        assert!(absent.values().all(|bounds| bounds == &vec![key().id()]));
+        assert!(absent_owners(&rows, |_| true).is_empty(), "an opening that has every owner folds nothing");
     }
 }

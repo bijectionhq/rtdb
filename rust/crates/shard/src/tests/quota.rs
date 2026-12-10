@@ -5,9 +5,9 @@
 //!
 //! Fixtures are guesses (unrun): `Database::writer` holds a `U` of 16 MiB, and a placed shard's epoch is the `1` its `Place` names.
 
-use rtdb_typed::{bound::RuntimeBound, submit::{Evidence, Refusal, SystemOrigin}};
+use rtdb_typed::{bound::RuntimeBound, submit::{self as adapter, Evidence, Refusal, SystemOrigin}};
 
-use super::{bounds::{defined, xacts}, expiring::{applied, judged, typed}, placed::{anchored, name_in, put}, *};
+use super::{bounds::{bounded, defined, spend, xacts}, executor::Registry, expiring::{applied, judged, typed}, placed::{anchored, name_in, put}, *};
 
 const U: u64 = 16 << 20;
 
@@ -95,4 +95,40 @@ async fn a_merge_folds_the_givers_block_rows_into_the_receivers_in_the_handoff()
     let spent: u64 = home.held_blocks().await.unwrap().into_iter()
         .filter(|held| held.owner == 0 && held.bound != quota).map(|held| held.block.spent).sum();
     assert!(spent >= 1, "what shard 2 spent is home's");
+}
+
+/// A split keeps the giver's blocks, but not its headroom: the giver folds it back to the parent in the handoff (SHARD-v2 R59), so a
+/// refusal at the receiver means the database as a whole reached its bound, never that the giver held headroom it was not using.
+///
+/// Fixtures are guesses (unrun): `bounded(8)` is the declared bound of at most 8 rows in all, home lends itself half of it (4) at its first
+/// spend, and the receiver is the shard `split` names, over an empty head, catching up on the globals.
+#[tokio::test]
+async fn a_split_gives_the_givers_headroom_back_so_the_receiver_refuses_only_at_the_total() {
+    let database = Database::new();
+    let registry = std::sync::Arc::new(Registry::default());
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    registry.join(&mut home);
+    home.catch_up().await.unwrap();
+    assert!(applied(&judged(&mut home, typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(bounded(8))])).await));
+    let near = name_in(home.head().snapshot().lineage_keys(), 0x00);
+    assert!(applied(&spend(&mut home, 2, &near, b"h1").await), "home borrows a block of the bound and spends 1 of it");
+    let quota = RuntimeBound::UnpublishedBytes.key().id();
+    let before = home.held_blocks().await.unwrap();
+    assert!(before.iter().any(|held| held.owner == 0 && held.bound != quota && held.block.headroom > 0), "home holds headroom before the split");
+
+    let handoff = crate::split(&database.home, &mut home, ShardId(1), vec![quarter(0x40)]).await.unwrap();
+    let after = home.held_blocks().await.unwrap();
+    let own = || after.iter().filter(|held| held.owner == 0 && held.bound != quota);
+    assert!(own().all(|held| held.block.headroom == 0), "the giver's headroom went back to the parent in the handoff");
+    assert_eq!(own().map(|held| held.block.spent).sum::<u64>(), 1, "what the giver spent stays its own");
+
+    let mut one = database.writer(ShardId(1), handoff.epoch).await;
+    registry.join(&mut one);
+    one.catch_up().await.unwrap();
+    let far = name_in(one.head().snapshot().lineage_keys(), 0x40);
+    for (n, retry) in (3u8..10).enumerate() {
+        let id = format!("r{n}");
+        assert!(applied(&spend(&mut one, retry, &far, id.as_bytes()).await), "the receiver's spend {n} succeeds: 1 + {} of 8 is under the bound", n + 1);
+    }
+    assert_eq!(spend(&mut one, 10, &far, b"over").await, Evidence::Unrecorded(Refusal::CapacityExceeded), "the eighth row past the one at home holds the bound: refused");
 }
