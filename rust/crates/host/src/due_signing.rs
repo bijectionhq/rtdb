@@ -4,12 +4,13 @@ use rtdb_trust::capability::{PoolSigner, SignerCustody};
 use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 use rtdb_value::error::{Anomaly, Result};
 
+/// The signer custody carried by a hosted pool's key-home providers.
 pub struct DueSigningCustody {
     keys: DueSigningKeys,
 }
 
 impl DueSigningCustody {
-    pub fn new(keys: DueSigningKeys) -> Self {
+    pub(crate) fn new(keys: DueSigningKeys) -> Self {
         Self { keys }
     }
 }

@@ -184,6 +184,8 @@ rtdb-host	rust/crates/host/src/host_effects.rs	struct ObservabilityConfig	Suppli
 rtdb-host	rust/crates/host/src/lib.rs	mod assemble	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod config	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod errors	Declares the codes a launcher compares against a refused assembly or attach.
+rtdb-host	rust/crates/host/src/due_signing.rs	struct DueSigningCustody	Carries the due signer custody supplied through hosted pool providers.
+rtdb-host	rust/crates/host/src/lib.rs	mod due_signing	Names the due signer custody returned by hosted key-home assembly.
 rtdb-host	rust/crates/host/src/lib.rs	mod driver	Exposes hosted process supervision and handles.
 rtdb-host	rust/crates/host/src/lib.rs	mod handle	Exposes hosted process supervision and handles.
 rtdb-host	rust/crates/host/src/lib.rs	mod health	Exposes the shared host assembly and lifecycle API to launchers.
