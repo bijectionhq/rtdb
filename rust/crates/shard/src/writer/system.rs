@@ -187,8 +187,7 @@ impl ShardWriter {
         let (id, owner) = (RuntimeBound::UnpublishedBytes.key().id(), u64::from(self.shard.0));
         let block = self.held_blocks().await?.into_iter().find(|held| held.bound == id && held.owner == owner).map(|held| held.block);
         let block = block.unwrap_or_default();
-        let spend_until = block.lease_until.saturating_sub(LEASE_MICROS).saturating_add(SPEND_MICROS);
-        self.unpublished.lent(block.granted(), spend_until);
+        self.unpublished.lent(block.granted(), spend_until(&block));
         Ok(())
     }
 
@@ -260,9 +259,31 @@ impl ShardWriter {
     }
 }
 
+/// The history time an owner stops spending a block's headroom: two thirds into its lease (`SPEND_MICROS` past the lend), before the
+/// parent may take a lapsed headroom back at the full `LEASE_MICROS`. A block never lent has none left.
+fn spend_until(block: &BlockRow) -> i64 {
+    block.lease_until.saturating_sub(LEASE_MICROS).saturating_add(SPEND_MICROS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_budget::escrow::bound::BoundRow;
+
+    #[test]
+    fn an_owner_stops_at_two_thirds_of_the_lease_and_the_parent_re_lends_only_after_the_full_ttl() {
+        // GUESSED fixture: the lend time and the bound's size; the law is the offsets.
+        const LENT_AT: i64 = 1_000_000;
+        let (mut parent, mut block) = (BoundRow::new(100), BlockRow::default());
+        parent.lend(1, &mut block, 10, LENT_AT).expect("room");
+        let until = spend_until(&block);
+        assert_eq!(until, LENT_AT + SPEND_MICROS, "the owner spends until two thirds of the lease");
+        assert!(until < block.lease_until, "the owner stops before the parent may take the headroom back");
+        assert_eq!(block.lease_until, LENT_AT + LEASE_MICROS, "the parent holds the full ttl");
+        assert_eq!(block.live_headroom(100, block.lease_until - 1), block.headroom, "the row's own lease is the parent's, the full ttl");
+        assert_eq!(block.live_headroom(100, block.lease_until), 0);
+        assert!(spend_until(&BlockRow::default()) <= 0, "a block never lent is past its window: the owner renews before it admits");
+    }
 
     #[test]
     fn a_system_xact_writes_only_the_escrow_s_rows_by_construction() {
