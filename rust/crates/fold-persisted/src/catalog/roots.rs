@@ -99,6 +99,7 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::sections::Punctured>().expect("unique schema family");
     inventory.add::<crate::sections::LineageMask>().expect("unique schema family");
     inventory.add_lazy::<crate::sections::TextEraseCorrections>().expect("unique schema family");
+    inventory.add::<crate::sections::TextWriteUpdates>().expect("unique schema family");
     inventory.add::<crate::sections::CensusRegisterEdit>().expect("unique schema family");
     inventory.add::<crate::sections::CensusSnapshot>().expect("unique schema family");
     inventory.add::<crate::census::CensusHostRegister>().expect("unique schema family");

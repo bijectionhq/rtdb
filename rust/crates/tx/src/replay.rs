@@ -1206,6 +1206,7 @@ impl Committed {
                 // A transaction's definitions and scoped hold, which fold with its batch.
                 <rtdb_fold_persisted::history::TableDefinitions as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME
+                | <rtdb_fold_persisted::sections::TextWriteUpdates as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::TextEraseCorrections as rtdb_value::schema::Schema>::NAME => {
                     if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() {
                         return Err(invalid("A transaction owner section requires its batch"));

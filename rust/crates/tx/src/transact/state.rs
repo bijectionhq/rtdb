@@ -7,7 +7,7 @@ use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
 use super::db_writer::{
-    Effect, DbHead, HeadState, ReceiptRow, Reads, RecordBody, Staged,
+    Effect, DbHead, HeadState, ReceiptRow, Reads, RecordBody, RecordTextWrites, Staged,
     Version, head_cut, point, stage, visible, whole_table,
 };
 use rtdb_source_state::register::SourceSection;
@@ -376,7 +376,8 @@ impl TransactState {
                 matches!(target.projection.kind, Kind::Text { .. })
                     && !text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place))
                     && ((effect.is_erase() && text_erase.is_none())
-                        || self.head.meta.current_text_checkpoint(&target.key, &place, visibility).is_none())
+                        || (!tx.text_writes().is_some_and(|updates| updates.covers(&target.key, &place))
+                            && self.head.meta.current_text_checkpoint(&target.key, &place, visibility).is_none()))
             }) {
                 let (lo, hi) = derive::epoch_place_range(&place);
                 keys.insert(ReadKey::Range { table: table.clone(), lo, hi });
@@ -546,6 +547,17 @@ impl TransactState {
         let head = self.cut();
         let expected_erasure = tx.effects.iter().any(Effect::is_erase)
             .then(|| rtdb_history::erasure_time::legal_erase_by(receipt.system_time));
+        if let Some(updates) = tx.text_writes() {
+            use rtdb_fold_persisted::sections::TextWriteUpdates;
+            use rtdb_value::schema::Schema;
+
+            if updates.cut() != (Cut { basis: receipt.basis, system_time: receipt.system_time })
+                || !self.head.meta.admitted_schemas().schemas()
+                    .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID)
+            {
+                return Err(invalid_record());
+            }
+        }
         if let Some(evidence) = tx.text_erase() {
             use rtdb_fold_persisted::sections::TextEraseCorrections;
             use rtdb_value::schema::Schema;
@@ -610,12 +622,15 @@ impl TransactState {
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
         // the metadata sections that entry carries: the same definitions, hold address and source step.
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
-        let record = RecordBody { metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(), foreign_deadlines: &tx.foreign_deadlines };
+        let record = RecordBody {
+            metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),
+            text_writes: RecordTextWrites::Carried(tx.text_writes()), foreign_deadlines: &tx.foreign_deadlines,
+        };
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
         let Staged { write, meta, sections } =
             stage(&self.head, cut, tx.commit_ts, record, row, floor, &self.memory, tx.adapter_frame.as_deref(), &reads)?;
-        if tx.appended.as_ref().is_some_and(|appended| *appended != sections) {
+        if tx.appended.as_ref().is_some_and(|appended| !appended.routed && *appended != sections) {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
         let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
@@ -766,7 +781,10 @@ pub(crate) fn prepare(
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx)?;
             let row = stored.row(tx.receipt_namespace)?;
             let floor = head.catalog().fold().read_floor();
-            let record = RecordBody { metadata: &tx.metadata, effects: &tx.effects, text_erase: None, foreign_deadlines: &tx.foreign_deadlines };
+            let record = RecordBody {
+                metadata: &tx.metadata, effects: &tx.effects, text_erase: None,
+                text_writes: RecordTextWrites::Author, foreign_deadlines: &tx.foreign_deadlines,
+            };
             // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
             // prefetched, and the request decides again.
             let staged = stage(head, cut, tx.commit_ts, record, Some(row), floor, memory, tx.adapter_frame.as_deref(), &reads);
@@ -775,6 +793,9 @@ pub(crate) fn prepare(
                 return Ok(Resolved::NeedReads(misses));
             }
             let Staged { write, meta, sections } = staged?;
+            if sections.text_writes.is_some() {
+                tx.appended = Some(sections.clone());
+            }
             let record = TransactionRecord::Tx(tx);
             Ok(Resolved::Decided(PreparedAppend { position, record, meta, sections, cut }, write))
         }

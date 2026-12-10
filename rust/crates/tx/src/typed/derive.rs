@@ -12,7 +12,7 @@
 //! A version written before its table's generation belongs to an earlier table, whose entries a reader never reads.
 
 use rtdb_typed::summary_witness::SummaryWitness;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::derive::{Asserted, IndexTarget, signed, whole_slices};
 use rtdb_typed::index_projection::{Image, index_targets, maintained_keys, projection, router_target, section_keys};
@@ -22,6 +22,7 @@ use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, S
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_event, derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
+use rtdb_fold_persisted::sections::{TextWriteEdit, TextWriteProjections, TextWriteUpdates};
 use rtdb_index::section::IndexDelta;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_index::read_token::TokenPayload;
@@ -146,6 +147,15 @@ fn place_corpus(
     histories: impl IntoIterator<Item = Vec<StoredEvent>>, erasures: &LineageErasures, snapshot: &Snapshot,
     visibility: Option<&Visibility>,
 ) -> Result<PlaceEpochs> {
+    let sources = place_sources(defined, target, place, at, histories, erasures, snapshot, visibility)?;
+    PlaceEpochs::from_sources(at, visibility.map(|held| held.column.as_str()), sources)
+}
+
+fn place_sources(
+    defined: &Defined, target: &IndexTarget<'_, ColumnDef>, place: &[u8], at: TimedCut,
+    histories: impl IntoIterator<Item = Vec<StoredEvent>>, erasures: &LineageErasures, snapshot: &Snapshot,
+    visibility: Option<&Visibility>,
+) -> Result<SourceDeltas> {
     let position = at.basis.position();
     let mut sources = SourceDeltas::new();
     let mut entries = Vec::new();
@@ -160,7 +170,7 @@ fn place_corpus(
             sources.extend(rows);
         }
     }
-    PlaceEpochs::from_sources(at, visibility.map(|held| held.column.as_str()), sources)
+    Ok(sources)
 }
 
 pub(crate) fn statistics_label(event: &StoredEvent, visibility: Option<&Visibility>, snapshot: &Snapshot) -> Option<(VersionId, TextLabel)> {
@@ -216,13 +226,20 @@ pub(crate) fn key_terms(corpus: &mut rtdb_index::text::epochs::CorpusDelta, snap
     }).collect();
 }
 
+pub(crate) enum TextPublication<'a> {
+    Author(&'a mut TextWriteProjections),
+    Replay(&'a TextWriteUpdates),
+    Derived,
+}
+
 /// The signed entries `write`, committed at position `at`, derives for every index of every typed table it writes,
 /// keyed by section under each table's generation (`generation`). Each table's events apply in their order over the
 /// versions `histories` holds at the write's basis.
-pub fn derive_write(
+pub(crate) fn derive_write(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
     text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+    mut text_publication: TextPublication<'_>,
 ) -> Result<IndexDelta> {
     let snapshot = base.snapshot();
     let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
@@ -236,10 +253,18 @@ pub fn derive_write(
         committed_routers(&histories.catalog_rows(&router_tables[0])?, &histories.catalog_rows(&router_tables[1])?, snapshot)?
     } else { Vec::new() };
     let mut delta = index_derive::derive_write(write, at, histories, snapshot, meta, &routers, text_erase)?;
-    if typed.is_empty() { return Ok(delta); }
+    let replay = match text_publication {
+        TextPublication::Replay(updates) => Some(updates.projections()),
+        _ => None,
+    };
+    if typed.is_empty() {
+        if replay.is_some() { return Err(crate::transact::invalid_record()); }
+        return Ok(delta);
+    }
     let definitions = definitions(write, histories)?;
     let erasures = snapshot.lineage_erasures();
     let time = write.tx_key().system_time.0;
+    let mut consumed = BTreeSet::new();
     for table in typed {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
@@ -277,35 +302,71 @@ pub fn derive_write(
             derive_event(held, &event, put, Some((at, time)), &indexes, &mut delta);
         }
         if epoch_eligible {
-            use rtdb_value::coord::Version;
-
             let visibility_column = visibility.as_ref().map(|held| held.column.as_str());
-            let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
-            let cut = meta.head();
             for target in indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })) {
+                if let Some(recorded) = replay {
+                    if let Some(places) = recorded.get(&target.key) {
+                        consumed.insert(target.key.clone());
+                        for (place, edit) in places {
+                            if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)) {
+                                return Err(crate::transact::invalid_record());
+                            }
+                            let next = publish_text_edit(meta, &target.key, place, visibility_column, edit.clone())?;
+                            meta.install_text_epochs(target.key.clone(), place.clone(), next);
+                        }
+                    }
+                    continue;
+                }
                 for (place, changes) in text_source_deltas(at, time, &delta[&target.key], &labels, snapshot, &target.key)? {
                     if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
-                    let next = if let Some(previous) = meta.current_text_checkpoint(&target.key, &place, visibility_column) {
-                        previous.apply_sources(cut, changes, floor)?
+                    let edit = if meta.current_text_checkpoint(&target.key, &place, visibility_column).is_some() {
+                        TextWriteEdit::Advance(changes)
                     } else {
                         let previous = if snapshot.contains_table(table) {
                             histories.place_rows(table, &place)?
                         } else {
                             Vec::new()
                         };
-                        let baseline = place_corpus(defined, target, &place, base.cut(), previous, erasures, snapshot, visibility.as_ref())?;
-                        let baseline = match meta.text_epochs(&target.key, &place).filter(|epochs| epochs.matches_visibility(visibility_column)) {
-                            Some(previous) => previous.with_restored_successor(baseline),
-                            None => baseline,
-                        };
-                        baseline.apply_sources(cut, changes, floor)?
+                        let baseline = base.cut();
+                        let sources = place_sources(defined, target, &place, baseline, previous, erasures, snapshot, visibility.as_ref())?;
+                        TextWriteEdit::Seed { baseline, sources, changes }
                     };
+                    if let TextPublication::Author(held) = &mut text_publication {
+                        held.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
+                    }
+                    let next = publish_text_edit(meta, &target.key, &place, visibility_column, edit)?;
                     meta.install_text_epochs(target.key.clone(), place, next);
                 }
             }
         }
     }
+    if replay.is_some_and(|recorded| recorded.len() != consumed.len()) {
+        return Err(crate::transact::invalid_record());
+    }
     Ok(delta)
+}
+
+fn publish_text_edit(
+    meta: &rtdb_fold_persisted::history::DbHead, key: &SectionKey,
+    place: &[u8], visibility: Option<&str>, edit: TextWriteEdit,
+) -> Result<PlaceEpochs> {
+    use rtdb_value::coord::Version;
+
+    let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
+    let current = meta.current_text_checkpoint(key, place, visibility);
+    let (baseline, changes) = match edit {
+        TextWriteEdit::Advance(changes) => (current.ok_or_else(crate::transact::invalid_record)?.clone(), changes),
+        TextWriteEdit::Seed { baseline, sources, changes } => {
+            if current.is_some() { return Err(crate::transact::invalid_record()); }
+            let baseline = PlaceEpochs::from_sources(baseline, visibility, sources)?;
+            let baseline = match meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) {
+                Some(previous) => previous.with_restored_successor(baseline),
+                None => baseline,
+            };
+            (baseline, changes)
+        }
+    };
+    baseline.apply_sources(meta.head(), changes, floor)
 }
 
 /// The typed storage key an erase addresses, when its effect names a logical place.
@@ -801,6 +862,89 @@ mod tests {
         assert_eq!(total(2, ValidSelect::At(15), 20, &mask), total::Total { count: 1, sums: vec![11] });
         assert_eq!(total(2, ValidSelect::All, 25, &mask), total::Total { count: 2, sums: vec![14] });
         assert_eq!(total(2, ValidSelect::All, 20, &erased), total::Total { count: 1, sums: vec![11] });
+    }
+
+    #[test]
+    fn typed_text_replays_the_ordered_source_transition_under_an_ahead_erase_mask() -> Result<()> {
+        use rtdb_fold_core::erasure::EraseMark;
+        use rtdb_fold_persisted::live::TransactionBuffer;
+        use rtdb_value::{coord::{Cut, Version}, schema::Framed};
+
+        struct Histories { definition: StoredEvent, previous: Option<StoredEvent> }
+
+        impl RowHistories for Histories {
+            fn history(&self, _: &TableRef, _: Iid) -> Result<Vec<StoredEvent>> {
+                Ok(self.previous.iter().cloned().collect())
+            }
+
+            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<Vec<StoredEvent>>> {
+                panic!("an already seeded place has no bootstrap read")
+            }
+
+            fn catalog_rows(&self, _: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
+                Ok(vec![vec![self.definition.clone()]])
+            }
+        }
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let before = cut(2, 20);
+        let now = cut(3, 30);
+        let mut defined = parts();
+        defined.def.columns[0].ty = ColumnType::Utf8;
+        defined.def.indexes[0].kind = IndexKind::Text {
+            column: "part".into(), analyzer: Default::default(), filter_fields: Vec::new(),
+        };
+        let target = index_targets(&defined, 0, now.system_time.0).next().unwrap();
+        let key = target.key.clone();
+        let table = key.table.clone();
+        let store = rtdb_unit_store::memory::writer();
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let base = HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]).advance(before)?, &store,
+            rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
+            rtdb_keys::memory::lineage_keys(),
+        );
+        let image = |text| {
+            let mut row = row(b"a", b"");
+            row.columns.insert("part".into(), Value::Utf8(text));
+            row
+        };
+        let mut buf = TransactionBuffer::new(base.snapshot().clone(), crate::transact::db_writer::tx_key(now)?, memory)?;
+        let StoredOperation::Put(stored) = put(1, 3, &image("one two three four".into())).operation else { unreachable!() };
+        buf.put_byte_key(table.clone(), stored, Interval::ALL)?;
+        let write = buf.stage()?;
+        let event_now = write.tables()[&table].batch().unwrap().view().read_event(0)?;
+        let mut previous = put(1, 1, &image("zero".into()));
+        previous.iid = event_now.iid;
+        let checkpoint = place_corpus(
+            &defined, &target, b"home", before, [vec![previous.clone()]], base.snapshot().lineage_erasures(), base.snapshot(), None,
+        )?;
+        let mut base_meta = (*base.meta).clone();
+        base_meta.install_text_epochs(key.clone(), b"home".to_vec(), checkpoint);
+        let base = base.with_meta(Arc::new(base_meta));
+        let definition = event(2, 1, StoredOperation::Put(rtdb_value::ordered::StructFields::from([
+            (cells::DEFINITION_CELL.into(), cells::encode_definition(&defined)?),
+        ])));
+        let histories = Histories { definition: definition.clone(), previous: Some(previous.clone()) };
+        let mut captured = TextWriteProjections::new();
+        let mut decided = base.meta.advance(now)?;
+        derive_write(&write, 3, &histories, &base, &mut decided, None, TextPublication::Author(&mut captured))?;
+        let encoded = Framed::encode(&TextWriteUpdates::new(now, captured)?)?.into_untyped();
+        let evidence = encoded.decode()?;
+
+        let mut masks = LineageErasures::default();
+        masks.erase_version(&table, previous.iid, EraseMark { time: previous.system_from, ordinal: previous.header().ordinal() }, Timestamp(40));
+        let masked = base.with_lineage_erasures(Arc::new(masks));
+        let mut replayed = masked.meta.advance(now)?;
+        let missing = Histories { definition, previous: None };
+        derive_write(&write, 3, &missing, &masked, &mut replayed, None, TextPublication::Replay(&evidence))?;
+        let stats = |head: &rtdb_fold_persisted::history::DbHead| {
+            head.text_epochs(&key, b"home").unwrap().statistics(Version(3), &[]).unwrap()
+        };
+        assert_eq!(stats(&decided), stats(&replayed));
+        let (_, updated) = stats(&replayed);
+        assert_eq!((updated.documents, updated.length), (1, 4));
+        Ok(())
     }
 
     #[test]

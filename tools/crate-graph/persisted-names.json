@@ -213,6 +213,13 @@
    ],
    "proto_scope": "rtdb.fold.TextEraseCorrections"
   },
+  "rtdb.fold.TextWriteUpdates": {
+   "crate": "rtdb-fold-persisted",
+   "type": "TextWriteUpdates",
+   "schema_id": "proto:47c655acba146ab8760fd49b1ad7d29eb96d82039a322907b020966f6a1298aa",
+   "ancestors": [],
+   "proto_scope": "rtdb.fold.TextWriteUpdates"
+  },
   "rtdb.fold.TxBatch": {
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
@@ -4176,6 +4183,10 @@
    "rtdb.fold.TextEraseCorrections.partitions=4",
    "rtdb.fold.TextEraseCorrections.source_transitions=5",
    "rtdb.fold.TextEraseCorrections.version=2",
+   "rtdb.fold.TextWriteUpdates.clock=3",
+   "rtdb.fold.TextWriteUpdates.database=1",
+   "rtdb.fold.TextWriteUpdates.projections=4",
+   "rtdb.fold.TextWriteUpdates.version=2",
    "rtdb.fold.TimeType.bit_width=2",
    "rtdb.fold.TimeType.unit=1",
    "rtdb.fold.TimestampType.timezone=2",
@@ -6004,6 +6015,7 @@
    "rtdb.fold.TableSchemaEntry",
    "rtdb.fold.TextEpochsSnapshot",
    "rtdb.fold.TextEraseCorrections",
+   "rtdb.fold.TextWriteUpdates",
    "rtdb.fold.TimeType",
    "rtdb.fold.TimestampType",
    "rtdb.fold.TxBatch",
@@ -8722,6 +8734,8 @@
    "TerminalReplay::NoDecision",
    "TerminalReplay::Sealed",
    "TerminalReplay::Split",
+   "TextWriteEdit::Advance",
+   "TextWriteEdit::Seed",
    "TicketBody::Inspect",
    "TicketBody::Run",
    "Tier::Snapshot",

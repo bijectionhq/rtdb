@@ -307,6 +307,10 @@ A checkpoint holds the live corpus and the epoch selected at each retained cut.
 Each retained axis value and live image keeps its owner clock as sampled, independently of other axes.
 New typed place checkpoints also retain numeric source histories keyed by the exact row version, with the same private label and term identities as the aggregate.
 The source history and label statistics fold the same signed entries at each ordered cut.
+An ordered single-owner typed write carries the cut-bound numeric transition in the authenticated transaction section `rtdb.fold.TextWriteUpdates`.
+When publication needs a new baseline, the section includes its numeric predecessor image and the signed successor changes.
+Replay consumes those changes at their maintained projection while deriving the signed posting entries normally under the current mask.
+A whole-place replay copy retains an update only where the recipient owns that whole place.
 Retractions end the live contribution while preserving numeric before-images for retained samples.
 The encoded checkpoint carries those histories across reopen and place transfer.
 On restore the checkpoint clips the histories at the restore cap and incorporates the re-seeded source image.

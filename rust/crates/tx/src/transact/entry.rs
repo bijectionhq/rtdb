@@ -14,7 +14,7 @@ use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
     history::{Addresses, DbHead, ScopedHoldEdit, StagingRootEdit, TableDefinitions},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
-    sections::{TextEraseCorrections, TxBatch},
+    sections::{TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section};
 use rtdb_source_state::register::SourceSection;
@@ -129,6 +129,8 @@ impl Metadata {
             source: self.source.clone(),
             staging: self.staging.clone(),
             text_erase: None,
+            text_writes: None,
+            routed: false,
         })
     }
 }
@@ -243,6 +245,8 @@ pub struct MetadataSections {
     source: Option<SourceSection>,
     staging: Option<StagingRootEdit>,
     pub(super) text_erase: Option<TextEraseCorrections>,
+    pub(super) text_writes: Option<TextWriteUpdates>,
+    pub(super) routed: bool,
 }
 
 impl MetadataSections {
@@ -270,6 +274,7 @@ impl MetadataSections {
         if let Some(source) = &self.source { sections.push(Framed::encode(source)?.into_untyped()); }
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
         if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?.into_untyped()); }
+        if let Some(writes) = &self.text_writes { sections.push(Framed::encode(writes)?.into_untyped()); }
         Ok(sections)
     }
 
@@ -280,6 +285,8 @@ impl MetadataSections {
             source: entry.decode_section()?,
             staging: entry.decode_section()?,
             text_erase: entry.decode_section()?,
+            text_writes: entry.decode_section()?,
+            routed: false,
         })
     }
 }

@@ -22,6 +22,8 @@ use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_fold_persisted::row_deadlines::{RowRemovals};
+use rtdb_fold_persisted::sections::{TextWriteProjections, TextWriteUpdates};
+use rtdb_value::schema::Schema;
 use rtdb_history::row_deadline::RowAddress;
 use crate::typed::derive::RowHistories;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
@@ -485,9 +487,16 @@ pub(crate) struct RecordBody<'a> {
     pub(crate) metadata: &'a super::Metadata,
     pub(crate) effects: &'a [Effect],
     pub(crate) text_erase: Option<&'a rtdb_fold_persisted::sections::TextEraseCorrections>,
+    pub(crate) text_writes: RecordTextWrites<'a>,
     /// The rows whose armed deadlines its submit frame carries, which this staging does not arm: the rows of a cross-shard
     /// share that another shard owns (SHARD-v2 R12).
     pub(crate) foreign_deadlines: &'a BTreeSet<RowAddress>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RecordTextWrites<'a> {
+    Author,
+    Carried(Option<&'a TextWriteUpdates>),
 }
 
 /// Stages `record` and the receipt row at `cut` over `base`. Both the leader's resolve and a
@@ -530,7 +539,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, text_erase, foreign_deadlines } = record;
+    let RecordBody { metadata, effects, text_erase, text_writes, foreign_deadlines } = record;
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
@@ -670,7 +679,22 @@ fn stage_over(
             }
         }
     }
-    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase)?;
+    use crate::typed::derive::TextPublication;
+    let mut authored = TextWriteProjections::new();
+    let publication = match text_writes {
+        RecordTextWrites::Author if before.shard_placement().is_absent() && before.admitted_schemas().schemas()
+            .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID) => {
+            TextPublication::Author(&mut authored)
+        }
+        RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),
+        RecordTextWrites::Author | RecordTextWrites::Carried(None) => TextPublication::Derived,
+    };
+    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication)?;
+    sections.text_writes = match text_writes {
+        RecordTextWrites::Carried(updates) => updates.cloned(),
+        RecordTextWrites::Author if !authored.is_empty() => Some(TextWriteUpdates::new(cut, authored)?),
+        RecordTextWrites::Author => None,
+    };
     if let Some(evidence) = text_erase {
         meta = meta.with_text_erase_corrections(evidence.clone())?;
     } else {

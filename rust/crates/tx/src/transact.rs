@@ -639,6 +639,10 @@ impl ResolvedTransact {
         self.appended.as_ref()?.text_erase.as_ref()
     }
 
+    pub(crate) fn text_writes(&self) -> Option<&rtdb_fold_persisted::sections::TextWriteUpdates> {
+        self.appended.as_ref()?.text_writes.as_ref()
+    }
+
     /// What it changes beyond its rows: its definitions, scoped hold and source step.
     pub fn metadata(&self) -> &Metadata { &self.metadata }
 
@@ -706,11 +710,16 @@ impl ResolvedTransact {
                 declared.insert(table.clone(), placement.clone());
             }
         }
+        let text_writes = self.text_writes().map(|updates| updates.retaining_places(|key, place| {
+            owns.place(crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place))
+        })).transpose()?.flatten();
+        // The text section retains only complete places. Other sections are rebuilt over the receiving stream's catalog.
+        let appended = text_writes.map(|updates| MetadataSections {
+            text_writes: Some(updates), routed: true, ..MetadataSections::default()
+        });
         // The receipt row lies at its anchor's cell: the first cell of its anchor place (SHARD-v2 R57 §3).
         let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());
-        // Another stream stages what it retains over its own catalog, so the sections of the entry it was read from,
-        // keyed over the deciding stream's, do not bind it.
-        Ok(Self { effects, receipt_elsewhere, appended: None, ..self.clone() })
+        Ok(Self { effects, receipt_elsewhere, appended, ..self.clone() })
     }
 
     /// [`Self::retaining_places`], with each router lifecycle row (SHARD-v2 ix-routers) kept where `owns` holds the typed
@@ -801,7 +810,7 @@ impl ResolvedTransact {
     pub fn receipt_namespace(&self) -> Option<[u8; 32]> { self.receipt_namespace }
 }
 
-fn invalid_record() -> Anomaly {
+pub(crate) fn invalid_record() -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_RESOLVED_TRANSACTION, "The record cannot be applied at the committed position")
 }
 
