@@ -318,7 +318,7 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
 async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasure() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root, recovery::Won}};
     use crate::test_support::placed_cell::PlacedCell;
-    use {rtdb_history::lineage::ForkFilter, rtdb_value::{coord::TimedCut as Cut, timestamp::Timestamp}};
+    use {rtdb_value::fork_filter::ForkFilter, rtdb_value::{coord::TimedCut as Cut, timestamp::Timestamp}};
 
     let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
     let storage = cell.storage();
@@ -369,10 +369,10 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let parent_reader = storage.reader_database(parent).await.unwrap();
     let origin = parent_reader.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![
-        rtdb_history::lineage::ForkFilterEntry::new(rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Family(b"private account".to_vec()), None).unwrap(),
-        rtdb_history::lineage::ForkFilterEntry::new(
+        rtdb_value::fork_filter::ForkFilterEntry::new(rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Family(b"private account".to_vec()), None).unwrap(),
+        rtdb_value::fork_filter::ForkFilterEntry::new(
             rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Places([b"public".to_vec()].into()),
-            Some(rtdb_history::lineage::ForkIdRange::new(b"/".to_vec(), None).unwrap()),
+            Some(rtdb_value::fork_filter::ForkIdRange::new(b"/".to_vec(), None).unwrap()),
         ).unwrap(),
     ]).unwrap();
     let root = parent_reader.filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
@@ -405,7 +405,8 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
 fn a_split_feed_head_carries_only_the_ordered_child_digests() {
     use prost::Message;
     use rtdb_cell::pool_feed::HeadObservation;
-    use rtdb_history::lineage::{ForkFilter, fork_filter_digest};
+    use rtdb_history::lineage::{fork_filter_digest};
+    use rtdb_value::fork_filter::ForkFilter;
     use super::pool_watch::wire_head;
 
     let parent = address(Db(Uuid::from_u128(1)));

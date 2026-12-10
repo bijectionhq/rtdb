@@ -35,7 +35,7 @@ use crate::records::{
     HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord, TerminalSealEvidenceRecord,
 };
 use rtdb_format::census::CensusRegister;
-use rtdb_history::lineage::ForkFilter;
+use rtdb_value::fork_filter::ForkFilter;
 use rtdb_source_state::Cursor;
 use crate::decide::{LossEvidence, check_loss_evidence};
 use crate::standing::{ExpectedHead, SuspensionId};
@@ -805,7 +805,7 @@ impl LifecycleDesk {
             }
             LifecycleRequest::Fork { parent_db, cut_position, filter, child, history_window, planned, .. } => {
                 if let Some(filter) = filter {
-                    super::admit_fork_filter(filter)?;
+                    rtdb_value::fork_filter::admit_fork_filter(filter)?;
                 }
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Fork {
@@ -824,7 +824,7 @@ impl LifecycleDesk {
                     return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
                 }
                 if let Some(filter) = filter {
-                    super::admit_fork_filter(filter)?;
+                    rtdb_value::fork_filter::admit_fork_filter(filter)?;
                     if cut.time_micros.is_none() {
                         return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
                     }
@@ -852,7 +852,7 @@ impl LifecycleDesk {
                     return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
                 }
                 if let Some(filter) = &target.filter {
-                    super::admit_fork_filter(filter)?;
+                    rtdb_value::fork_filter::admit_fork_filter(filter)?;
                     if target.cut.time_micros.is_none() {
                         return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
                     }

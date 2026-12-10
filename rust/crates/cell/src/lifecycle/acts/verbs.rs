@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use rtdb_history::lineage::ForkFilter;
+use rtdb_value::fork_filter::ForkFilter;
 use rtdb_store::register::{Db, Pool};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, Result};
@@ -21,7 +21,7 @@ use super::{
 use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::decide::LossEvidence;
 use crate::due::{Disposition, DueSet, EndDisposition};
-use crate::lifecycle::admit_fork_filter;
+use rtdb_value::fork_filter::admit_fork_filter;
 use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim, LifecycleAct};
 use crate::name::DatabaseName;
 use crate::records::{

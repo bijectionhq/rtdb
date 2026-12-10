@@ -16,7 +16,7 @@ use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, BusyKind, Kind, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
-use rtdb_history::lineage::ForkFilter;
+use rtdb_value::fork_filter::ForkFilter;
 use tokio_util::sync::CancellationToken;
 
 /// One read a resolve may make, fetched before it runs.

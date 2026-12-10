@@ -527,7 +527,7 @@ pub struct ForkDiscardTarget {
     pub parent: Db,
     pub cut: rtdb_value::coord::TerminalCut,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub filter: Option<rtdb_history::lineage::ForkFilter>,
+    pub filter: Option<rtdb_value::fork_filter::ForkFilter>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub feed_key: Vec<u8>,
 }

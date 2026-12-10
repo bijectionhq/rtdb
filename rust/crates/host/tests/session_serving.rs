@@ -3043,7 +3043,7 @@ async fn adapter_read_tracks_census_register_identity_across_edits_and_historica
 #[tokio::test]
 async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_forks() {
     use rtdb_format::census::{CensusGroup, CensusRegister};
-    use rtdb_history::lineage::ForkFilter;
+    use rtdb_value::fork_filter::ForkFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({

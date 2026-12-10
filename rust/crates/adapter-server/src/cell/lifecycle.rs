@@ -55,11 +55,11 @@ pub(crate) fn census_register(declaration: Option<&proto::CensusRegister>) -> Re
 }
 
 /// The fork filter wire entries carry, in canonical sorted order: each a table, a selector and an optional id range.
-pub(crate) fn fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_history::lineage::ForkFilter> {
-    use rtdb_history::lineage::{ForkFilter, ForkFilterEntry, ForkIdRange};
+pub(crate) fn fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_value::fork_filter::ForkFilter> {
+    use rtdb_value::fork_filter::{ForkFilter, ForkFilterEntry, ForkIdRange};
     use rtdb_value::id::TableRef;
 
-    let invalid = |message: &str| Anomaly::from_code(rtdb_history::errors::FORK_RANGE, message.to_owned());
+    let invalid = |message: &str| Anomaly::from_code(rtdb_value::errors::FORK_RANGE, message.to_owned());
     let entries = entries
         .iter()
         .map(|entry| {

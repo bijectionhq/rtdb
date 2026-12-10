@@ -989,7 +989,7 @@ impl Node {
         parent: Db,
         child_name: &str,
         cut_position: Option<u64>,
-        filter: Option<rtdb_history::lineage::ForkFilter>,
+        filter: Option<rtdb_value::fork_filter::ForkFilter>,
     ) -> Result<(Db, Vec<u8>)> {
         let cut = match cut_position {
             Some(pos) => pos,

@@ -2025,7 +2025,7 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
     use rtdb_value::coord::TerminalCut;
-    use {rtdb_history::lineage::restore::RestoreCutProof, rtdb_history::lineage::ForkFilter, rtdb_log::sealed_frame::SealedBirth};
+    use {rtdb_history::lineage::restore::RestoreCutProof, rtdb_value::fork_filter::ForkFilter, rtdb_log::sealed_frame::SealedBirth};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -2043,10 +2043,10 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     // storage key of that place and id.
     let start = b"id-start";
     let end = b"id-stop";
-    let filter = ForkFilter::new(vec![rtdb_history::lineage::ForkFilterEntry::new(
+    let filter = ForkFilter::new(vec![rtdb_value::fork_filter::ForkFilterEntry::new(
         rtdb_value::id::TableRef::new("public", "docs"),
         rtdb_value::place::Selector::Places([b"patient".to_vec()].into()),
-        Some(rtdb_history::lineage::ForkIdRange::new(start.to_vec(), Some(end.to_vec())).unwrap()),
+        Some(rtdb_value::fork_filter::ForkIdRange::new(start.to_vec(), Some(end.to_vec())).unwrap()),
     ).unwrap()]).unwrap();
     let outcome = node.acts().prepare_fork(child, PreparedFork {
         parent,
@@ -2219,7 +2219,7 @@ async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_its_exact_seal() 
 async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires() {
     use rtdb_log::{restorable_floor::RestorableFloor, sealed_frame::SealedBirth};
     use rtdb_value::coord::TerminalCut;
-    use {rtdb_history::lineage::ForkFilter, rtdb_value::error::{CUT_RETIRED, CUT_UNSEALABLE}};
+    use {rtdb_value::fork_filter::ForkFilter, rtdb_value::error::{CUT_RETIRED, CUT_UNSEALABLE}};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();

@@ -15,7 +15,7 @@ use rtdb_value::{coord::TerminalCut, history_pin::HeldPin};
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
 use {
-    rtdb_history::lineage::ForkFilter,
+    rtdb_value::fork_filter::ForkFilter,
     rtdb_typed::submit::{AdapterHandoff, AdapterWriter},
     rtdb_value::{coord::{TimedCut as Cut, DatabaseId}, timestamp::Timestamp},
 };

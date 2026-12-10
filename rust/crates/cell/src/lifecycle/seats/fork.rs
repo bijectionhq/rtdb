@@ -10,7 +10,7 @@ use bytes::Bytes;
 use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Refusal, RootBasis, WriteError};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::placed_roots::{ColdImage as RootImage, ColdRoot};
-use rtdb_history::lineage::ForkFilter;
+use rtdb_value::fork_filter::ForkFilter;
 use rtdb_log::frame_header::FrameCoordinates;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::writer_seal::WriterSeal;
@@ -54,7 +54,7 @@ impl Seats {
             .filter
             .as_ref()
             .map(|filter| {
-                crate::lifecycle::admit_fork_filter(filter)?;
+                rtdb_value::fork_filter::admit_fork_filter(filter)?;
                 let time_micros = fork.cut.time_micros.ok_or_else(|| {
                     Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time")
                 })?;

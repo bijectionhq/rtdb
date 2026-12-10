@@ -785,15 +785,15 @@ pub(super) fn database_class(class: i32) -> Result<DatabaseClass> {
     }
 }
 
-fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_history::lineage::ForkFilter>> {
+fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_value::fork_filter::ForkFilter>> {
     if request.filter.is_empty() {
         return Ok(None);
     }
-    if request.filter.len() > rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES {
-        return Err(Anomaly::from_code(rtdb_history::errors::FORK_RANGE, format!("A fork filter admits at most {} entries", rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES)));
+    if request.filter.len() > rtdb_value::fork_filter::MAX_FORK_FILTER_ENTRIES {
+        return Err(Anomaly::from_code(rtdb_value::errors::FORK_RANGE, format!("A fork filter admits at most {} entries", rtdb_value::fork_filter::MAX_FORK_FILTER_ENTRIES)));
     }
     let filter = super::fork_filter(&request.filter)?;
-    rtdb_cell::lifecycle::admit_fork_filter(&filter)?;
+    rtdb_value::fork_filter::admit_fork_filter(&filter)?;
     Ok(Some(filter))
 }
 
@@ -1046,7 +1046,7 @@ mod tests {
     #[test]
     fn hosted_fork_filter_decode_rejects_more_than_max_entries_before_construction() {
         let mut request = proto::ForkRequest::default();
-        request.filter = (0..=rtdb_cell::lifecycle::MAX_FORK_FILTER_ENTRIES)
+        request.filter = (0..=rtdb_value::fork_filter::MAX_FORK_FILTER_ENTRIES)
             .map(|i| proto::ForkFilterEntry {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 selector: Some(proto::Selector {

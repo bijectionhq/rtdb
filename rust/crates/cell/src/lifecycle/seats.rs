@@ -26,7 +26,7 @@ use logkeeper_contract::{
 };
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::placed_roots::{ColdImage as RootImage, ColdRoot, recovery::{ResealRefused, Won}};
-use rtdb_history::lineage::ForkFilter;
+use rtdb_value::fork_filter::ForkFilter;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::scoped_head::HeadObservation;
@@ -1026,7 +1026,7 @@ impl Seats {
     ) -> Result<(Bytes, RootBasis)> {
         let selection = match filter {
             Some(filter) => {
-                super::admit_fork_filter(filter)?;
+                rtdb_value::fork_filter::admit_fork_filter(filter)?;
                 let time_micros = self.cut_time(parent, cut_position).await?
                     .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))?;
                 let cut = rtdb_value::coord::TimedCut {

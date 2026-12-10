@@ -3,7 +3,7 @@
 use sha2::{Digest as _, Sha256};
 use logkeeper_contract::Lsn;
 use rtdb_history::lineage::Birth;
-use rtdb_history::lineage::ForkFilter;
+use rtdb_value::fork_filter::ForkFilter;
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timestamp::Timestamp};
 
 /// Public facts supplied by the appender before committing to the opaque record payload.

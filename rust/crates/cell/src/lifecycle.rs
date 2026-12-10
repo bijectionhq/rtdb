@@ -5,9 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_history::lineage::ForkFilter;
 use rtdb_store::register::Millis;
-use rtdb_value::error::{Anomaly, Result};
 
 use super::PoolLogs;
 
@@ -22,16 +20,6 @@ pub mod shard_topology;
 pub mod source_declaration;
 
 pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};
-
-/// Maximum number of (table, selector, optional id range) entries accepted when admitting a filtered fork.
-pub const MAX_FORK_FILTER_ENTRIES: usize = 64;
-
-pub fn admit_fork_filter(filter: &ForkFilter) -> Result<()> {
-    if filter.entries().len() > MAX_FORK_FILTER_ENTRIES {
-        return Err(Anomaly::from_code(rtdb_history::errors::FORK_RANGE, format!("A fork filter admits at most {MAX_FORK_FILTER_ENTRIES} entries")));
-    }
-    Ok(())
-}
 
 /// How long a create or fork may take before its timer ends what it left, and how far ahead an awake cover fires.
 #[derive(Clone, Copy, Debug)]

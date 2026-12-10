@@ -40,7 +40,7 @@ impl DomainRecordKeys {
 
     /// Stages `filter` for the fork child `database` of `parent`, born at `at`, under the parent's fork family.
     pub(crate) async fn stage_fork_filter(
-        &self, database: uuid::Uuid, parent: uuid::Uuid, at: Lsn, filter: &rtdb_history::lineage::ForkFilter,
+        &self, database: uuid::Uuid, parent: uuid::Uuid, at: Lsn, filter: &rtdb_value::fork_filter::ForkFilter,
     ) -> Result<([u8; 32], Bytes)> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), parent).await?;
         self.log_record_keys(database, founder).stage_fork_filter(rtdb_log::frame_header::FrameAddress::birth(at), filter).await

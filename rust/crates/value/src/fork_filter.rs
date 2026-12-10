@@ -1,6 +1,18 @@
-use rtdb_value::place::{Selector, split_key};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+//! Canonical fork inheritance selection shared by hosted and embedded databases.
+
+use crate::place::{Selector, split_key};
+use crate::{error::{Anomaly, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
+
+/// Maximum number of (table, selector, optional id range) entries accepted when admitting a filtered fork.
+pub const MAX_FORK_FILTER_ENTRIES: usize = 64;
+
+pub fn admit_fork_filter(filter: &ForkFilter) -> Result<()> {
+    if filter.entries().len() > MAX_FORK_FILTER_ENTRIES {
+        return Err(Anomaly::from_code(crate::errors::FORK_RANGE, format!("A fork filter admits at most {MAX_FORK_FILTER_ENTRIES} entries")));
+    }
+    Ok(())
+}
 
 /// One half-open range `[start, end)` of row ids in unsigned lexicographic order (`end: None` is unbounded above).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -152,7 +164,7 @@ impl ForkFilter {
         Ok(filter)
     }
 
-    /// Whether the row of `table` at storage key `key` ([`rtdb_value::place::row_key`]) is selected. A key that names
+    /// Whether the row of `table` at storage key `key` ([`crate::place::row_key`]) is selected. A key that names
     /// no place is never selected.
     pub fn contains(&self, table: &TableRef, key: &[u8]) -> bool {
         let Some((place, id)) = split_key(key) else { return false };
@@ -162,7 +174,7 @@ impl ForkFilter {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::place::row_key;
+    use crate::place::row_key;
 
     use super::*;
 

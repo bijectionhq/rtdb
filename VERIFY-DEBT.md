@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(history): share the canonical fork selection` (r-memory). Built: no. Run `cargo test --locked -p rtdb-value --lib fork_filter`.
+
 - `feat(typed): enumerate retained expiry entries by page` (r-memory). Built: no. Run `cargo test --locked -p rtdb-typed --lib memory_expired_keys`.
 
 - `fix(typed): preserve the applied head on replay` (r-memory). Built: no. Run `cargo test --locked -p rtdb-typed --lib memory_replayed_applied_receipt` and `cargo test --locked -p rtdb-tx --lib a_receipt_round_trips_its_recorded_adapter_evidence`.
