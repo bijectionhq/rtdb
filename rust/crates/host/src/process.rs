@@ -535,7 +535,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         settings.heads.attach_seal_history(rtdb_cell::seal_history::SealHistory::new(opener.buffers().object_store().clone(), opener.domain_name().into()));
         settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(opener.clone()));
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone()));
-        let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, &pool, Arc::clone(&membership));
+        let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
         let seated = shard_front.as_ref().map(|_| rtdb_cell::shard_node::SeatedFollowers::new(
             pool.clone(), own_log, databases.opener().clone(), settings.registers.control_records().seat_routes(), settings.heads.access().seat_view(),
         ));

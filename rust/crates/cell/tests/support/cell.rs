@@ -18,7 +18,7 @@ pub(crate) use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 pub(crate) use parking_lot::Mutex;
 pub(crate) use rtdb_budget::memory::MemoryBudget;
 pub(crate) use rtdb_cell::PoolLogs;
-pub(crate) use rtdb_cell::databases::{MemberWorkers, WriterDatabases};
+pub(crate) use rtdb_cell::databases::WriterDatabases;
 pub(crate) use rtdb_cell::decide::{LossEvidence, Outcome};
 pub(crate) use rtdb_cell::due_runner::{
     CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, NoSourceDuePort, NodeDueExecutor, NodeDueParts,
@@ -250,7 +250,7 @@ impl WriterDatabases for TestDatabases {
         &self.jobs
     }
 
-    fn workers(&self) -> Option<Arc<MemberWorkers>> {
+    fn membership(&self) -> Option<Arc<rtdb_cell::membership::Membership>> {
         None
     }
 }

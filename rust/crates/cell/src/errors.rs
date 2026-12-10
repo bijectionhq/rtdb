@@ -187,3 +187,6 @@ pub const NOT_CONTROL: Code = Code::new("rtdb.edge/not-control", Kind::Unsupport
 /// A shard peer asked a node that holds no home of a database of more than one shard.
 pub const SHARD_PORT: Code = Code::new("rtdb.edge/shard-port", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+
+pub const WORKER_UNREACHABLE: Code =
+    Code::new("rtdb.jobs/worker-unreachable", Kind::Unavailable(UnavailableKind::Unavailable));

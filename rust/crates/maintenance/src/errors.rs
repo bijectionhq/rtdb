@@ -14,5 +14,3 @@ pub const PUBLICATION_TABLE: Code = Code::new("rtdb.maintenance/publication-tabl
 pub const REWRITE_STAGING: Code = Code::new("rtdb.maintenance/rewrite-staging", Kind::Fault(FaultKind::Internal));
 pub const ROOT: Code = Code::new("rtdb.jobs/root", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ROOT_META: Code = Code::new("rtdb.jobs/root-meta", Kind::Fault(FaultKind::Internal));
-pub const WORKER_UNREACHABLE: Code =
-    Code::new("rtdb.jobs/worker-unreachable", Kind::Unavailable(UnavailableKind::Unavailable));

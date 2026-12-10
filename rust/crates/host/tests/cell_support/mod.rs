@@ -81,7 +81,7 @@ use rtdb_cell::standing::SuspensionId;
 use rtdb_format::census::CensusRegister;
 use rtdb_cell::peer::{Verdict, catalog_name};
 use rtdb_value::coord::DatabaseId;
-use rtdb_cell::databases::{MemberWorkers, WriterDatabases};
+use rtdb_cell::databases::WriterDatabases;
 use rtdb_host::config::NodeConfiguration;
 use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_unit_store::keyrings::UnitKeyrings;
@@ -327,10 +327,10 @@ impl Cell {
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, session_state, effects.clone())).await?;
         let node_id = rtdb_store::register::NodeId::new(identity.node().to_string());
         let pool = Pool::new(options.pool.as_str());
-        let workers = MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(effects.wall()));
+        let membership = Arc::default();
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let (opener, collection, jobs, keyrings) = self.domain(&memory, &pool, &node_id, Arc::clone(&parent_roots), incidents.clone()).await?;
-        let databases = Arc::new(DomainDatabases { opener, collection, jobs, workers });
+        let databases = Arc::new(DomainDatabases { opener, collection, jobs, membership });
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let agent = Agent::new(AgentParts {
@@ -702,7 +702,7 @@ struct DomainDatabases {
     opener: DatabaseOpener,
     collection: Arc<rtdb_cell::erasure_bridge::DomainCollection>,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
-    workers: Arc<MemberWorkers>,
+    membership: Arc<rtdb_cell::membership::Membership>,
 }
 
 #[async_trait::async_trait]
@@ -713,7 +713,7 @@ impl WriterDatabases for DomainDatabases {
     fn opener(&self) -> &DatabaseOpener { &self.opener }
     fn collection(&self) -> &rtdb_cell::erasure_bridge::DomainCollection { &self.collection }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
-    fn workers(&self) -> Option<Arc<MemberWorkers>> { Some(Arc::clone(&self.workers)) }
+    fn membership(&self) -> Option<Arc<rtdb_cell::membership::Membership>> { Some(self.membership.clone()) }
 }
 
 /// One running node. Active: its agent and serving engine run on their own tasks until [`Node::kill`].

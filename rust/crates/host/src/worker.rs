@@ -17,8 +17,7 @@ use rtdb_cell::zone_peers;
 use rtdb_identity::PeerPolicy;
 use rtdb_read_tiers::DiskCache;
 use rtdb_store::register::NodeId;
-use rtdb_value::error::{Anomaly, Result};
-use tokio::net::TcpListener;
+use rtdb_value::error::Result;
 
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
@@ -56,7 +55,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             return Err(error);
         }
     };
-    let listener = match TcpListener::bind(listen).await.map_err(io) {
+    let listener = match network.bind(listen.into()).await {
         Ok(listener) => listener,
         Err(error) => {
             if let Some(disk) = disk {
@@ -65,8 +64,8 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             return Err(error);
         }
     };
-    let listening = listener.local_addr().map_err(io)?;
-    let addr = rtdb_cell::peer::advertised(&listening.into(), advertise_host.as_deref())?;
+    let listening = listener.local_addr();
+    let addr = rtdb_cell::peer::advertised(&listening, advertise_host.as_deref())?;
     let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
     let cancellation = driver.cancellation();
     let (mut cache, mut peer_cache) = (None, None);
@@ -116,7 +115,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     }
     // Only `node` certificates of the worker's own pool may send jobs (OD-SP14).
     let tls = identity.server_config(PeerPolicy::Pool(identity.scope()))?;
-    driver.spawn(async move { crate::jobs::serve(listener, tls, jobs.as_ref(), cancellation).await });
+    driver.spawn(crate::jobs::serve(listener, tls, jobs, effects.monotonic().clone(), cancellation));
     if let Some(disk) = disk {
         driver.after_stop_with(Box::pin(async move {
             disk.close_and_wait().await;
@@ -124,11 +123,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     }
     driver.hold(certification);
     driver.ready_with(Box::pin(async move {
-        Ok(Addresses { listen: vec![listening.into()], node: Some(node_id), ..Addresses::default() })
+        Ok(Addresses { listen: vec![listening], node: Some(node_id), ..Addresses::default() })
     }));
     Ok((HostHandle::new(commands, lifecycle, None), driver))
-}
-
-fn io(error: std::io::Error) -> Anomaly {
-    Anomaly::from_code(crate::errors::MULTI_LISTENER, error.to_string())
 }

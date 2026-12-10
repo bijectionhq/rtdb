@@ -4,10 +4,11 @@
 //! assembles with `rtdb_host::process::node_domain`. A writer's seat comes from its own CAS on the head register
 //! (`SeatLifecycle::open_writer(Won)`), never from a keeper grant.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::placed_roots::{ColdImage};
-use rtdb_maintenance::jobs::DomainJobs;
+use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, request_job};
+use rtdb_net::{Network, dial_name, timeout};
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
 use rtdb_unit_store::{crypt::StorageDomain, keyrings::LeaseClock};
@@ -15,7 +16,7 @@ use crate::erasure_bridge::DomainCollection;
 use crate::registers::Registers;
 use crate::membership::Membership;
 use rtdb_identity::{NodeIdentity, PeerPolicy};
-use rtdb_value::error::Result;
+use rtdb_value::{error::{Anomaly, Result}, names::NodeId};
 
 use rtdb_value::coord::DatabaseId;
 
@@ -34,17 +35,16 @@ pub trait WriterDatabases: Send + Sync {
     fn collection(&self) -> &DomainCollection;
     /// The domain's job planning, which the node dispatches its writers' jobs over.
     fn jobs(&self) -> &Arc<DomainJobs>;
-    /// The pool's worker list, shared with the format gate; `None` reads one of the agent's own.
-    fn workers(&self) -> Option<Arc<MemberWorkers>> { None }
+    /// The pool membership shared with the format gate.
+    fn membership(&self) -> Option<Arc<Membership>> { None }
 }
 
 /// A node's databases over the opener, collection and jobs the process assembled for its pool's storage domain.
 pub fn writer_databases(
-    opener: DatabaseOpener, collection: Arc<DomainCollection>, jobs: Arc<DomainJobs>, pool: &Pool,
+    opener: DatabaseOpener, collection: Arc<DomainCollection>, jobs: Arc<DomainJobs>,
     membership: Arc<Membership>,
 ) -> Arc<dyn WriterDatabases> {
-    let workers = MemberWorkers::new(membership, pool.clone(), Arc::clone(&opener.settings().wall));
-    Arc::new(DomainDatabases { opener, collection, jobs, workers })
+    Arc::new(DomainDatabases { opener, collection, jobs, membership })
 }
 
 /// The pool's ports a node's writers are opened with:
@@ -91,7 +91,7 @@ struct DomainDatabases {
     opener: DatabaseOpener,
     collection: Arc<DomainCollection>,
     jobs: Arc<DomainJobs>,
-    workers: Arc<MemberWorkers>,
+    membership: Arc<Membership>,
 }
 
 #[async_trait::async_trait]
@@ -120,44 +120,142 @@ impl WriterDatabases for DomainDatabases {
         &self.jobs
     }
 
-    fn workers(&self) -> Option<Arc<MemberWorkers>> { Some(Arc::clone(&self.workers)) }
+    fn membership(&self) -> Option<Arc<Membership>> { Some(self.membership.clone()) }
 }
 
-/// How long a node reuses its pool's worker list before listing `member/` again.
-/// The pool's workers in its published membership version.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Jobs reach live workers of the writer's pool under mutual TLS.
 pub struct MemberWorkers {
-    pub(crate) wall: Arc<dyn rtdb_effects::WallClock>,
+    network: Arc<dyn Network>,
     membership: Arc<Membership>,
     pool: Pool,
+    wall: Arc<dyn rtdb_effects::WallClock>,
+    tls: Arc<rustls::ClientConfig>,
 }
 
 impl MemberWorkers {
-    pub fn new(membership: Arc<Membership>, pool: Pool, wall: Arc<dyn rtdb_effects::WallClock>) -> Arc<Self> {
-        Arc::new(Self { membership, pool, wall })
+    pub fn new(
+        network: Arc<dyn Network>,
+        membership: Arc<Membership>,
+        identity: &NodeIdentity,
+        wall: Arc<dyn rtdb_effects::WallClock>,
+    ) -> Result<Self> {
+        let pool = crate::peer::own_pool(&identity.scope())?;
+        let tls = identity.client_config(PeerPolicy::Pool(identity.scope()))?;
+        Ok(Self { network, membership, pool, wall, tls })
     }
 
-    pub fn membership(&self) -> &Arc<Membership> { &self.membership }
+    fn worker_routes(&self) -> Vec<(NodeId, String)> {
+        let now = self.wall.now().as_millis().max(0);
+        let Some(snapshot) = self.membership.pool(&self.pool) else { return Vec::new() };
+        snapshot.workers.iter()
+            .filter(|record| record.is_worker(now))
+            .filter_map(|record| {
+                let node = uuid::Uuid::parse_str(record.node.as_str()).ok().and_then(|id| NodeId::new(id).ok())?;
+                Some((node, record.addr().to_owned()))
+            })
+            .collect()
+    }
+
+    async fn request_at(&self, address: &str, request: &JobRequest) -> Result<JobReply> {
+        let mut stream = timeout(self.network.monotonic().as_ref(), CONNECT_TIMEOUT, async {
+            let stream = dial_name(self.network.as_ref(), address, CONNECT_TIMEOUT).await?;
+            let name = rustls::pki_types::ServerName::try_from("rtdb-peer").expect("valid peer name");
+            stream.secure_client(name, self.tls.clone(), CONNECT_TIMEOUT).await
+        }).await.ok_or_else(|| worker_unreachable(format!("Connecting to {address} timed out")))?
+            .map_err(worker_unreachable)?;
+        request_job(&mut stream, request).await
+    }
 }
 
 #[async_trait::async_trait]
-impl rtdb_maintenance::jobs::WorkerDirectory for MemberWorkers {
-    async fn workers(&self, _domain: &StorageDomain) -> Result<Vec<(rtdb_value::names::NodeId, std::net::SocketAddr)>> {
-        let now = self.wall.now().as_millis().max(0);
-        let Some(snapshot) = self.membership.pool(&self.pool) else { return Ok(Vec::new()); };
-        Ok(snapshot.workers.iter()
-            .filter(|record| record.is_worker(now))
-            .filter_map(|record| {
-                let node = uuid::Uuid::parse_str(record.node.as_str()).ok().and_then(|id| rtdb_value::names::NodeId::new(id).ok())?;
-                let addr = record.addr().parse().ok()?;
-                Some((node, addr))
-            })
-            .collect())
+impl JobWorkers for MemberWorkers {
+    async fn workers(&self, _domain: &StorageDomain) -> Result<Vec<NodeId>> {
+        Ok(self.worker_routes().into_iter().map(|(node, _)| node).collect())
+    }
+
+    async fn request(&self, worker: NodeId, request: &JobRequest) -> Result<JobReply> {
+        let (_, address) = self.worker_routes().into_iter().find(|(node, _)| node == &worker)
+            .ok_or_else(|| worker_unreachable(format!("Worker {worker} is absent from the live pool membership")))?;
+        self.request_at(&address, request).await
     }
 }
 
-/// The writer's TLS client for job dispatch: presents the node certificate and
-/// admits only certificates of the node's own pool, as the worker admits the writer.
-/// Which members of the pool are workers is the registers' to say (`MemberWorkers`).
-pub fn worker_client_tls(identity: &NodeIdentity) -> Result<Arc<rustls::ClientConfig>> {
-    identity.client_config(PeerPolicy::Pool(identity.scope()))
+fn worker_unreachable(message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(crate::errors::WORKER_UNREACHABLE, message.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_identity::{NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobRoot, serve_connection};
+    use rtdb_net::{Acceptance, MemoryNetwork, NetAddress};
+    use rtdb_value::{id::TableRef, timestamp::Timestamp};
+    use tokio_util::sync::CancellationToken;
+
+    struct Unoffered;
+
+    #[async_trait::async_trait]
+    impl JobBuilder for Unoffered {
+        async fn build(&self, _: &JobRequest, _: &CancellationToken) -> Result<Option<rtdb_fold_persisted::catalog::PublishRecord>> {
+            Ok(None)
+        }
+    }
+
+    #[tokio::test]
+    async fn dispatches_to_a_live_worker_advertised_by_dns_name() {
+        use crate::records::{MemberRecord, MemberRole};
+        let wall = rtdb_effects::system::wall();
+        let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+        let scope = PoolAddress::new("cell", "pool").unwrap();
+        let issue = |node| authority.caller(NodeSubject::member(node, scope.clone()));
+        let writer_id = NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let worker_id = NodeId::new(uuid::Uuid::from_u128(2)).unwrap();
+        let now = wall.now().to_system_time().unwrap();
+        let writer = NodeIdentity::obtain(&issue(writer_id), authority.trust(), now).await.unwrap();
+        let worker = NodeIdentity::obtain(&issue(worker_id), authority.trust(), now).await.unwrap();
+        let net = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
+        let address = "worker.test:7000";
+        let mut listener = net.bind(NetAddress::memory(address)).await.unwrap();
+        let tls = Acceptance::Tls(worker.server_config(PeerPolicy::Pool(scope)).unwrap());
+        let serving = tokio::spawn(async move {
+            let mut stream = listener.accept().await.unwrap().secure_server(&tls, CONNECT_TIMEOUT).await.unwrap();
+            serve_connection(&mut stream, &Unoffered, &CancellationToken::new()).await.unwrap();
+        });
+
+        let pool = Pool::new("pool");
+        let registers = Registers::in_memory();
+        let records = registers.control_records();
+        let writer_record_id = rtdb_store::register::NodeId::new(writer.node().to_string());
+        for (node, role) in [
+            (writer_record_id.clone(), MemberRole::Node {
+                writer_key: writer.key_digest(), addr: "mem://writer".into(),
+                peer_cache: None, cache: None, schemas: Default::default(), draining: false,
+            }),
+            (rtdb_store::register::NodeId::new(worker.node().to_string()), MemberRole::Worker {
+                addr: address.into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,
+            }),
+        ] {
+            let key = records.member_key(&pool, &node).unwrap();
+            let record = MemberRecord {
+                node, role, instance: Default::default(), zone: "zone".into(),
+                expires_at_millis: wall.now().as_millis() + 60_000, utilization: 0.0, writer_append_capacity: None,
+            };
+            records.members().create(&key, &record).await.unwrap();
+        }
+        let membership = Arc::new(Membership::default());
+        let gossip = crate::membership::MembershipClient::new(net.clone(), "cell", authority.trust()).unwrap();
+        membership.refresh_node(&registers, &gossip, &pool, &writer_record_id, wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
+        let workers = MemberWorkers::new(net, membership, &writer, wall).unwrap();
+        let request = JobRequest {
+            database_id: [1; 16],
+            root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
+            ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
+            job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
+        };
+        assert!(matches!(workers.request(worker_id, &request).await.unwrap(), JobReply::NotOffered));
+        serving.await.unwrap();
+    }
 }

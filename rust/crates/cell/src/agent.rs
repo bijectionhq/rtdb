@@ -25,7 +25,7 @@ use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    databases::{MemberWorkers, WriterDatabases, worker_client_tls},
+    databases::{MemberWorkers, WriterDatabases},
     due_runner::{ControlRegisterDisposal, DueRunner, DueRunnerConfig, DueRunnerParts, NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork},
     lifecycle::{
         Timing,
@@ -387,14 +387,10 @@ impl Agent {
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(identity.node().to_string());
-        let workers = databases.workers().unwrap_or_else(|| MemberWorkers::new(Arc::default(), pool.clone(), Arc::clone(&databases.opener().settings().wall)));
-        let membership = Arc::clone(workers.membership());
+        let membership = databases.membership().unwrap_or_default();
         let ownership = crate::due_runner::MemberShardOwnership::new(Arc::clone(&membership), pool.clone(), member.clone());
-        let jobs = Arc::new(JobDispatcher::new(
-            Arc::clone(databases.jobs()),
-            workers,
-            worker_client_tls(&identity)?,
-        ));
+        let workers = MemberWorkers::new(network.clone(), membership.clone(), &identity, Arc::clone(&wall))?;
+        let jobs = Arc::new(JobDispatcher::new(Arc::clone(databases.jobs()), Arc::new(workers)));
         let cell_id = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
         // A node's role cannot delete a disposed database's cell-scope registers; the control process disposes them.
         let register_disposal = Arc::new(ControlRegisterDisposal::new(

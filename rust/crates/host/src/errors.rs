@@ -23,7 +23,6 @@ pub(crate) const SHARD_FRONT_NO_HOME: Code = Code::new("rtdb.host/shard-front-no
 /// A read follower was asked for a write or a change feed, which stay on the database's writer.
 pub(crate) const FOLLOWER_READS_ONLY: Code = Code::new("rtdb.host/follower-reads-only", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub(crate) const FORMAT: Code = Code::new("rtdb.logging/format", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const HANDSHAKE: Code = Code::new("rtdb.jobs/handshake", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HEALTH_INVALID_CONFIG: Code = Code::new("rtdb.health/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HOST: Code = Code::new("rtdb.server/host", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const HOST_INVALID_CONFIG: Code = Code::new("rtdb.host/invalid-config", Kind::Incorrect(IncorrectKind::Invalid));
@@ -45,7 +44,6 @@ pub(crate) const LOG_TIER_INPUT: Code = Code::new("rtdb.multi/log-tier-input", K
 pub(crate) const MEMORY_MEDIA: Code = Code::new("rtdb.host/memory-media", Kind::Fault(FaultKind::Internal));
 pub(crate) const MEMORY_POOL_NAME: Code = Code::new("rtdb.host/memory-pool-name", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const METRICS_EXPORT: Code = Code::new("rtdb.metrics/export", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const MULTI_LISTENER: Code = Code::new("rtdb.multi/listener", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The cell lets another node write the database.
 pub const NOT_SERVED: Code = Code::new("rtdb.multi/embedded-not-served", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const NOT_SERVING: Code = Code::new("rtdb.host/not-serving", Kind::Unavailable(UnavailableKind::Unavailable));

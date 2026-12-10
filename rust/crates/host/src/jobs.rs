@@ -4,55 +4,50 @@
 
 use std::sync::Arc;
 
+use rtdb_effects::Monotonic;
 use rtdb_maintenance::jobs::{JobBuilder, serve_connection};
-use rtdb_value::error::{Anomaly, Result};
-use tokio::net::TcpListener;
-use tokio_rustls::rustls::ServerConfig;
+use rtdb_net::{Acceptance, BoundListener, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
+use rtdb_value::error::Result;
+use rustls::ServerConfig;
 use tokio_util::sync::CancellationToken;
 
-/// Serves `builder`'s jobs on `listener` until `cancel`, one connection at a time per peer, all at once across peers.
-/// `tls` requires and verifies each peer's certificate: only a peer it admits sends a job.
+/// Serves jobs over the worker's mutually authenticated listener.
 pub(crate) async fn serve(
-    listener: TcpListener, tls: Arc<ServerConfig>, builder: &dyn JobBuilder, cancel: CancellationToken,
+    listener: Box<dyn BoundListener>,
+    tls: Arc<ServerConfig>,
+    builder: Arc<dyn JobBuilder>,
+    monotonic: Arc<dyn Monotonic>,
+    cancel: CancellationToken,
 ) -> Result<()> {
-    let acceptor = tokio_rustls::TlsAcceptor::from(tls);
-    let mut connections = futures::stream::FuturesUnordered::new();
-    loop {
-        tokio::select! {
-            () = cancel.cancelled() => return Ok(()),
-            Some(()) = futures::StreamExt::next(&mut connections), if !connections.is_empty() => {}
-            accepted = listener.accept() => match accepted {
-                Ok((stream, peer)) => {
-                    let (acceptor, cancel) = (acceptor.clone(), &cancel);
-                    connections.push(async move {
-                        let served = match acceptor.accept(stream).await {
-                            Ok(mut stream) => serve_connection(&mut stream, builder, cancel).await,
-                            Err(error) => Err(Anomaly::from_code(crate::errors::HANDSHAKE, error.to_string())),
-                        };
-                        if let Err(error) = served {
-                            tracing::warn!(%peer, code = %error.code.name, "A job connection ended in error");
-                        }
-                    });
-                }
-                Err(error) => tracing::warn!(%error, "A job connection could not be accepted"),
-            },
+    let listening = Listening::new(
+        listener,
+        ListenerMode::Tls { acceptance: Acceptance::Tls(tls), alpn_protocols: Vec::new() },
+        AcceptConfig::default(),
+        Arc::new(AcceptMetrics::default()),
+        monotonic,
+        cancel.clone(),
+    );
+    listening.run(move |mut stream| {
+        let (builder, cancel) = (builder.clone(), cancel.clone());
+        async move {
+            if let Err(error) = serve_connection(&mut stream, builder.as_ref(), &cancel).await {
+                tracing::warn!(peer = %stream.peer_addr(), code = %error.code.name, "A job connection ended in error");
+            }
         }
-    }
+    }, |_| async {}).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
+    use rtdb_net::{NetAddress, MemoryNetwork, Network};
 
     use rtdb_fold_persisted::catalog::PublishRecord;
     use rtdb_identity::{NodeIdentity, NodeSubject, PeerPolicy, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_maintenance::jobs::{JobKind, JobReply, JobRequest, JobRoot, request_job};
     use rtdb_value::{id::TableRef, names::NodeId, timestamp::Timestamp};
     use uuid::Uuid;
-    const CONNECT: rtdb_value::error::Code = rtdb_value::error::Code::new("test/connect", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
-    const HANDSHAKE: rtdb_value::error::Code = rtdb_value::error::Code::new("test/handshake", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
-
     struct Unoffered;
 
     #[async_trait::async_trait]
@@ -65,11 +60,10 @@ mod tests {
         NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
     }
 
-    async fn ask(address: std::net::SocketAddr, tls: Arc<tokio_rustls::rustls::ClientConfig>, request: &JobRequest) -> Result<JobReply> {
-        let stream = tokio::net::TcpStream::connect(address).await.map_err(|error| Anomaly::from_code(CONNECT, error.to_string()))?;
-        let mut stream = tokio_rustls::TlsConnector::from(tls)
-            .connect(tokio_rustls::rustls::pki_types::ServerName::from(address.ip()), stream).await
-            .map_err(|error| Anomaly::from_code(HANDSHAKE, error.to_string()))?;
+    async fn ask(network: &dyn Network, address: &NetAddress, tls: Arc<rustls::ClientConfig>, request: &JobRequest) -> Result<JobReply> {
+        let within = Duration::from_secs(5);
+        let mut stream = network.dial(address, within).await?
+            .secure_client(rustls::pki_types::ServerName::try_from("rtdb-peer").unwrap(), tls, within).await?;
         request_job(&mut stream, request).await
     }
 
@@ -78,13 +72,15 @@ mod tests {
         let authority = LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::rtdb()).unwrap();
         let (worker, writer, stranger) =
             (identity(&authority, "cell").await, identity(&authority, "cell").await, identity(&authority, "other").await);
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
+        let clock = rtdb_effects::system::monotonic();
+        let network = MemoryNetwork::new(clock.clone());
+        let listener = network.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let address = listener.local_addr();
         let cancellation = CancellationToken::new();
         let served = tokio::spawn({
             let cancellation = cancellation.clone();
             let tls = worker.server_config(PeerPolicy::Pool(PoolAddress::new("cell", "pool").unwrap())).unwrap();
-            async move { serve(listener, tls, &Unoffered, cancellation).await }
+            async move { serve(listener, tls, Arc::new(Unoffered), clock, cancellation).await }
         });
         let request = JobRequest {
             database_id: *Uuid::from_u128(1).as_bytes(), root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
@@ -92,10 +88,10 @@ mod tests {
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
         let admitted = writer.client_config(PeerPolicy::Pool(PoolAddress::new("cell", "pool").unwrap())).unwrap();
-        assert!(matches!(ask(address, admitted, &request).await.unwrap(), JobReply::NotOffered),
+        assert!(matches!(ask(&network, &address, admitted, &request).await.unwrap(), JobReply::NotOffered),
             "the worker answers a writer of its cell");
         let refused = stranger.client_config(PeerPolicy::Any).unwrap();
-        assert!(ask(address, refused, &request).await.is_err(), "the worker refuses a peer of another cell");
+        assert!(ask(&network, &address, refused, &request).await.is_err(), "the worker refuses a peer of another cell");
         cancellation.cancel();
         served.await.unwrap().unwrap();
     }

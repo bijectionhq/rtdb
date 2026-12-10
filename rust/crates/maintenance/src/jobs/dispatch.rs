@@ -4,71 +4,46 @@
 //! so one table's jobs keep landing on one worker while it lives, and to the next one when it does not answer.
 //! A domain with no workers builds in the writer's own process, under the same lease, so a single node still compacts.
 
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_unit_store::crypt::StorageDomain;
-use rtdb_value::error::{Anomaly, AnomalyCategory, ConflictKind, Kind, Result};
+use rtdb_value::error::{AnomalyCategory, ConflictKind, Kind, Result};
 use rtdb_value::names::NodeId;
 use sha2::{Digest, Sha256};
-use tokio::net::TcpStream;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{DomainJobs, JobBuilder, JobReply, JobRequest, JobWriter, request_job};
+use super::{DomainJobs, JobBuilder, JobReply, JobRequest, JobWriter};
 
-/// How long a writer waits to reach a worker before it tries the next.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// The workers serving a domain's jobs, and where each listens.
+/// Workers available to a writer, and the ability to ask one to build a job.
 #[async_trait::async_trait]
-pub trait WorkerDirectory: Send + Sync {
-    async fn workers(&self, domain: &StorageDomain) -> Result<Vec<(NodeId, SocketAddr)>>;
+pub trait JobWorkers: Send + Sync {
+    async fn workers(&self, domain: &StorageDomain) -> Result<Vec<NodeId>>;
+    async fn request(&self, worker: NodeId, request: &JobRequest) -> Result<JobReply>;
 }
 
 /// Passive: sends a writer's jobs to the domain's workers.
 pub struct JobDispatcher {
     jobs: Arc<DomainJobs>,
-    directory: Arc<dyn WorkerDirectory>,
-    tls: Arc<rustls::ClientConfig>,
+    workers: Arc<dyn JobWorkers>,
 }
 
 impl JobDispatcher {
-    /// `jobs` plans each pass and builds in this process when the domain has no workers; `tls` presents the writer's
-    /// identity and admits the domain's workers.
-    pub fn new(jobs: Arc<DomainJobs>, directory: Arc<dyn WorkerDirectory>, tls: Arc<rustls::ClientConfig>) -> Self {
-        Self { jobs, directory, tls }
+    pub fn new(jobs: Arc<DomainJobs>, workers: Arc<dyn JobWorkers>) -> Self {
+        Self { jobs, workers }
     }
 
     /// Builds `request` on the first worker in its rendezvous order that answers, or in this process when the domain
     /// has no workers. `None` when no worker could be reached: the job is planned again on the next pass.
     pub async fn dispatch(&self, request: JobRequest) -> Result<Option<JobReply>> {
-        let workers = self.directory.workers(self.jobs.domain()).await?;
+        let workers = self.workers.workers(self.jobs.domain()).await?;
         if workers.is_empty() {
             let built = self.jobs.build(&request, &CancellationToken::new()).await?;
             return Ok(Some(built.map_or(JobReply::NotOffered, JobReply::Built)));
         }
-        for (node, address) in ranked(&request.affinity(), workers) {
-            match self.request_from(address, &request).await {
-                Ok(reply) => return Ok(Some(reply)),
-                Err(error) if error.category() == AnomalyCategory::Unavailable => {
-                    tracing::warn!(%node, %address, code = %error.code.name, "A worker did not take a job; trying the next");
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(None)
-    }
-
-    async fn request_from(&self, address: SocketAddr, request: &JobRequest) -> Result<JobReply> {
-        let stream = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(address)).await
-            .map_err(|_| unreachable(format!("Connecting to {address} timed out")))?
-            .map_err(unreachable)?;
-        let mut stream = tokio_rustls::TlsConnector::from(Arc::clone(&self.tls))
-            .connect(rustls::pki_types::ServerName::from(address.ip()), stream).await
-            .map_err(unreachable)?;
-        request_job(&mut stream, request).await
+        dispatch_remote(self.workers.as_ref(), workers, &request).await
     }
 
     /// One pass over `db_id`'s jobs at its writer's newest root: its retirements, then each compaction and artefact job
@@ -155,14 +130,23 @@ pub struct JobPacing {
     pub backstop: Duration,
 }
 
-/// `workers` in descending rendezvous score for `affinity`.
-fn ranked(affinity: &[u8], mut workers: Vec<(NodeId, SocketAddr)>) -> Vec<(NodeId, SocketAddr)> {
-    workers.sort_by_cached_key(|(node, _)| std::cmp::Reverse(<[u8; 32]>::from(Sha256::new().chain_update(affinity).chain_update(node.as_uuid().as_bytes()).finalize())));
-    workers
+async fn dispatch_remote(workers: &dyn JobWorkers, candidates: Vec<NodeId>, request: &JobRequest) -> Result<Option<JobReply>> {
+    for node in ranked(&request.affinity(), candidates) {
+        match workers.request(node.clone(), request).await {
+            Ok(reply) => return Ok(Some(reply)),
+            Err(error) if error.category() == AnomalyCategory::Unavailable => {
+                tracing::warn!(%node, code = %error.code.name, "A worker did not take a job; trying the next");
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(None)
 }
 
-fn unreachable(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::WORKER_UNREACHABLE, message.to_string())
+/// `workers` in descending rendezvous score for `affinity`.
+fn ranked(affinity: &[u8], mut workers: Vec<NodeId>) -> Vec<NodeId> {
+    workers.sort_by_cached_key(|node| std::cmp::Reverse(<[u8; 32]>::from(Sha256::new().chain_update(affinity).chain_update(node.as_uuid().as_bytes()).finalize())));
+    workers
 }
 
 #[cfg(test)]
@@ -207,12 +191,54 @@ mod tests {
 
     #[test]
     fn rendezvous_order_is_stable_and_losing_a_worker_keeps_the_others_in_order() {
-        let workers = (1..=5u128).map(|id| (NodeId::new(Uuid::from_u128(id)).unwrap(), SocketAddr::from(([127, 0, 0, 1], id as u16)))).collect::<Vec<_>>();
+        let workers = (1..=5u128).map(|id| NodeId::new(Uuid::from_u128(id)).unwrap()).collect::<Vec<_>>();
         let order = ranked(b"db_id/docs", workers.clone());
         let mut shuffled = workers.clone();
         shuffled.reverse();
         assert_eq!(ranked(b"db_id/docs", shuffled), order);
-        let without_first = ranked(b"db_id/docs", workers.into_iter().filter(|worker| *worker != order[0]).collect());
+        let without_first = ranked(b"db_id/docs", workers.into_iter().filter(|worker| worker != &order[0]).collect());
         assert_eq!(without_first, order[1..]);
     }
+    struct Script {
+        seen: std::sync::Mutex<Vec<NodeId>>,
+        first_error: rtdb_value::error::Kind,
+    }
+
+    #[async_trait::async_trait]
+    impl JobWorkers for Script {
+        async fn workers(&self, _: &StorageDomain) -> Result<Vec<NodeId>> {
+            panic!("The caller supplies the candidates")
+        }
+
+        async fn request(&self, worker: NodeId, _: &JobRequest) -> Result<JobReply> {
+            let mut seen = self.seen.lock().unwrap();
+            seen.push(worker);
+            if seen.len() == 1 {
+                Err(rtdb_value::error::Anomaly::from_code(self.first_error.code(), "Scripted refusal"))
+            } else {
+                Ok(JobReply::NotOffered)
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_job_advances_to_the_next_worker_only_on_unavailable() {
+        use crate::jobs::{JobKind, JobRoot};
+        use rtdb_value::{error::{IncorrectKind, UnavailableKind}, id::TableRef, timestamp::Timestamp};
+        let candidates = (1..=3).map(|id| NodeId::new(Uuid::from_u128(id)).unwrap()).collect::<Vec<_>>();
+        let request = JobRequest {
+            database_id: [1; 16],
+            root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
+            ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
+            job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
+        };
+        let order = ranked(&request.affinity(), candidates.clone());
+        let unavailable = Script { seen: Default::default(), first_error: Kind::Unavailable(UnavailableKind::Unavailable) };
+        assert!(matches!(dispatch_remote(&unavailable, candidates.clone(), &request).await.unwrap(), Some(JobReply::NotOffered)));
+        assert_eq!(&*unavailable.seen.lock().unwrap(), &order[..2]);
+        let invalid = Script { seen: Default::default(), first_error: Kind::Incorrect(IncorrectKind::Invalid) };
+        assert!(dispatch_remote(&invalid, candidates, &request).await.is_err());
+        assert_eq!(&*invalid.seen.lock().unwrap(), &order[..1]);
+    }
+
 }

@@ -1,4 +1,8 @@
 -- allium: 3
+
+-- The writer gets worker identities through the job port and tries them in affinity order.
+-- A remote worker must be live in the writer's pool and verified over mutual TLS after resolving its advertised address.
+-- Unavailable workers are skipped, other errors are returned, and a domain with no workers builds locally.
 -- Compaction subsystem: job selection over Rust available_jobs and answer-preserving bitemporal merge.
 
 use "./history.allium" as history

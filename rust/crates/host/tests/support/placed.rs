@@ -5,13 +5,12 @@
 use rtdb_cell::seat::Seat;
 use std::{
     collections::BTreeMap,
-    net::SocketAddr,
     sync::{Arc, Mutex, atomic::{AtomicBool, AtomicI64, Ordering}},
     time::Duration,
 };
 
 use async_trait::async_trait;
-use rtdb_maintenance::jobs::{JobDispatcher, WorkerDirectory};
+use rtdb_maintenance::jobs::{JobDispatcher, JobWorkers};
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_value::names::NodeId;
 use rtdb_fold_persisted::HeadState;
@@ -86,10 +85,14 @@ impl WallClock for TestClock {
 struct InProcess;
 
 #[async_trait]
-impl WorkerDirectory for InProcess {
-    async fn workers(&self, _: &StorageDomain) -> Result<Vec<(NodeId, SocketAddr)>> {
+impl JobWorkers for InProcess {
+    async fn workers(&self, _: &StorageDomain) -> Result<Vec<NodeId>> {
         Ok(Vec::new())
     }
+    async fn request(&self, _: NodeId, _: &rtdb_maintenance::jobs::JobRequest) -> Result<rtdb_maintenance::jobs::JobReply> {
+        panic!("No remote job workers")
+    }
+
 }
 
 struct Attached {
@@ -156,11 +159,7 @@ impl Placed {
             }),
             builders,
         );
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-            .with_safe_default_protocol_versions().unwrap()
-            .with_root_certificates(rustls::RootCertStore::empty())
-            .with_no_client_auth();
-        let jobs = JobDispatcher::new(Arc::clone(cell.jobs()), Arc::new(InProcess), Arc::new(tls));
+        let jobs = JobDispatcher::new(Arc::clone(cell.jobs()), Arc::new(InProcess));
         Self {
             node, cell, clock, jobs, driver: tokio::spawn(driver.run()),
             attached: Mutex::default(), epochs: AtomicI64::new(1), keys: AtomicI64::new(1),
