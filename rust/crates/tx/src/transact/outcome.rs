@@ -12,7 +12,8 @@ use crate::{
     adapter_request::{Evidence, Refusal, WindowSide},
     family::{self, array, cut, cut_of, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of,
         placement, placement_of, proto, required, table_of, table_ref, timestamp_of,
-        typed::{add_result, add_result_of, branch, branch_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
+        typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of,
+            row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
 use super::*;
@@ -106,6 +107,7 @@ pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
         erasure: receipt.erasure.map(|time| time.0),
         not_after: receipt.not_after.map(|time| time.0),
         adapter: receipt.adapter.as_ref().map(evidence).transpose()?,
+        cancelled_deadlines: receipt.cancelled_deadlines.iter().map(cancelled_deadline).collect(),
     })
 }
 
@@ -120,6 +122,7 @@ pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
         replayed: required(receipt.replayed, "whether a receipt was replayed")?,
         erasure: receipt.erasure.map(Timestamp),
         adapter: receipt.adapter.map(evidence_of).transpose()?,
+        cancelled_deadlines: receipt.cancelled_deadlines.into_iter().map(cancelled_deadline_of).collect::<Result<_>>()?,
         not_after: receipt.not_after.map(Timestamp),
     })
 }
@@ -283,7 +286,9 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             }),
             count: count.steps().iter().map(|(time, step)| proto::CountStep { time: Some(time.0), step: Some(*step) }).collect(),
         }),
-        Effect::EraseIid { table, iid: erased } => Kind::EraseIid(message::EraseIid { table: Some(table_ref(table)), iid: iid(erased) }),
+        Effect::EraseIid { table, id, iid: erased } => Kind::EraseIid(message::EraseIid {
+            table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(erased),
+        }),
         Effect::EraseVersions { table, id, iid: erased, versions, ends_visible } => Kind::EraseVersions(message::EraseVersions {
             table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(erased),
             versions: versions.iter().map(|mark| proto::EraseMark { time: Some(mark.time.0), ordinal: Some(mark.ordinal) }).collect(),
@@ -329,7 +334,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
                     .map_err(|error| family::invalid(error.message.unwrap_or_default()))?,
             }
         }
-        Kind::EraseIid(erase) => Effect::EraseIid { table: table_of(erase.table)?, iid: iid_of(erase.iid)? },
+        Kind::EraseIid(erase) => Effect::EraseIid { table: table_of(erase.table)?, id: entity_id_of(erase.id)?, iid: iid_of(erase.iid)? },
         Kind::EraseVersions(erase) => Effect::EraseVersions {
             table: table_of(erase.table)?, id: entity_id_of(erase.id)?, iid: iid_of(erase.iid)?,
             versions: erase.versions.into_iter().map(|mark| Ok(rtdb_fold_core::erasure::EraseMark {
@@ -376,7 +381,7 @@ mod tests {
             receipt: Receipt {
                 key: b"key".to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30),
                 outcome: Outcome::Otherwise { failed: vec![0, 2] }, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                not_after: Some(Timestamp(50)),
+                cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
             },
             metadata, effects, receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), commit_ts: Timestamp(30),
             request: Some(request), adapter_frame: None, receipt_elsewhere: false, appended: None,
@@ -394,7 +399,7 @@ mod tests {
                 group: rtdb_fold_persisted::history::CountedGroup { table: table.clone(), constraint: "c".into(), epoch: 2, group: [5; 32] },
                 count: rtdb_fold_persisted::history::GroupCount::from_steps(vec![(Timestamp::MIN, 2), (Timestamp(7), -1)]).unwrap(),
             },
-            Effect::EraseIid { table: table.clone(), iid: Iid([6; 16]) },
+            Effect::EraseIid { table: table.clone(), id: EntityId::Integer(3), iid: Iid([6; 16]) },
             Effect::EraseVersions {
                 table: table.clone(), id: EntityId::Integer(-3), iid: Iid([7; 16]),
                 versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(4), ordinal: 1 }],
@@ -451,6 +456,16 @@ mod tests {
         let evidence = Evidence::Refused(Refusal::KeyConflict);
         message.receipt.as_mut().unwrap().adapter = Some(super::evidence(&evidence).unwrap());
         assert_eq!(TransactionRecord::decode(&message.encode_to_vec()).unwrap_err().code.name, "rtdb/invalid-resolved-transaction");
+    }
+
+    #[test]
+    fn an_ordinary_receipt_round_trips_the_deadline_its_delete_cancelled() {
+        let mut stored = record(Vec::new(), Metadata::default()).receipt;
+        stored.cancelled_deadlines.push(crate::adapter_request::CancelledDeadline {
+            address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"gone") }, role: "owner".into() },
+            armed: rtdb_log::deadline::row::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
+        });
+        assert_eq!(receipt_of(Some(receipt(&stored).unwrap())).unwrap(), stored);
     }
 
     #[test]

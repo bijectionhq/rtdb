@@ -398,7 +398,7 @@ rule RecordDeadlinesCancelledByRowRemoval {
     -- A selected typed mutation that deletes a row, erases its visible version or drops its table cancels every prior slot of each affected row, including fired, unclaimed slots.
     -- A remove followed by a recreation ends the prior row's slots before the batch's own deadline edits arm any new ones.
     -- The applied receipt records the cancelled slots at the first mutation removing each row, and retries return the same list.
-    -- Ordinary and internal writes use the same removal fold over committed row effects and table declarations.
+    -- Ordinary and internal writes use the same removal fold over committed row effects and table declarations and store its cancellations in their receipts.
     when: TypedSubmitJudged(submit)
     requires: submit.applied
     ensures:

@@ -428,6 +428,14 @@ pub fn receipt(receipt: NativeReceipt) -> proto::Receipt {
         }),
         replayed: receipt.replayed,
         erasure: receipt.unreadable_by.map(|time| proto::Erasure { unreadable_by_micros: time.0 }),
+        cancelled_deadlines: receipt.cancelled_deadlines.into_iter().map(|deadline| proto::CancelledDeadline {
+            schema: deadline.address.key.table.schema,
+            table: deadline.address.key.table.table,
+            row_key: deadline.address.key.bytes.to_vec(),
+            purpose: deadline.address.role,
+            event_id: deadline.armed.event_id.as_bytes().to_vec(),
+            at_micros: deadline.armed.at_micros,
+        }).collect(),
     }
 }
 

@@ -317,6 +317,7 @@ mod tests {
             replayed: false,
             erasure: None,
             adapter: None,
+            cancelled_deadlines: Vec::new(),
             not_after: None,
         };
         let committed = Ingested::committed(receipt, cur.clone());

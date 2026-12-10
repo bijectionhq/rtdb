@@ -4977,7 +4977,7 @@ class ShellTests(unittest.TestCase):
         shell = "placed-row-keys"
         for law, original, replacement in (
             ("a column-placed row is erased at the iid the decision keyed it at, every other row by its _id",
-             'Some(column) if column != "_id" => Effect::EraseIid { table: table.clone(), iid: self.view.reads.entity_iid(table, id)? },',
+             'Some(column) if column != "_id" => Effect::EraseIid { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, id)? },',
              ""),
             ("key_placed_erase keys a home or id-placed row as key_placed does, a column-placed row at its named locality value, else only where the decision keyed it",
              "Some(iid) => self.view.reads.note_placed(table, id, iid),",
@@ -5015,8 +5015,8 @@ class ShellTests(unittest.TestCase):
              "Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,",
              "Effect::Place { .. } | Effect::CensusIndex { .. } => true,\n            Effect::DeletePlaced { .. } => false,"),
             ("a share keeps a placed delete where its iid's prefix lies, a home table's at Home",
-             "Effect::EraseIid { table, iid } | Effect::DeletePlaced { table, iid, .. } => owns(",
-             "Effect::DeletePlaced { .. } => owns(Place::Home),\n                Effect::EraseIid { table, iid } => owns("),
+             "Effect::EraseIid { table, iid, .. } | Effect::DeletePlaced { table, iid, .. } => owns(",
+             "Effect::DeletePlaced { .. } => owns(Place::Home),\n                Effect::EraseIid { table, iid, .. } => owns("),
             ("a placed delete's row is a row the transaction writes",
              "Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok(",
              "Effect::DeletePlaced { .. } => None,\n            Effect::Delete { table, id, .. } => Some(Ok("),

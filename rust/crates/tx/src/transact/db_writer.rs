@@ -344,7 +344,7 @@ pub enum Effect {
     Erase { table: TableRef, id: EntityId },
     /// A grouped constraint's group count after the record's writes, written as its row of `store.group_counts`.
     CountGroup { group: CountedGroup, count: GroupCount },
-    EraseIid { table: TableRef, iid: Iid },
+    EraseIid { table: TableRef, id: EntityId, iid: Iid },
     /// An erase by unit of exactly `versions` of `id`'s row, keyed at `iid`, each by its system time and event ordinal.
     /// It stages no event: the ledger entry it owes masks each version as a tombstone over its own valid-time slice.
     /// `ends_visible` when one of them is the row's visible version, so the erase removes the row ([`row_removals`]).
@@ -398,8 +398,8 @@ impl Effect {
 /// (control-plane `NoDeadlineOutlivesItsRow`): the folded deadline table records the removal ([`stage`]) and the writer
 /// stages it into the deadline index before the record's own deadline edits.
 ///
-/// A row is removed by a delete that ends it from the commit on (its valid time runs from at or before the commit to the
-/// end of time), by an erase of the whole row, and by an erase by unit of its visible version; a table, and every row of
+/// A row is removed by a delete covering the commit's valid time, by an erase of the whole row, and by an erase by
+/// unit of its visible version; a table, and every row of
 /// it, by its drop (a drop the same record redefines it after included: its generation starts at the record). Only a
 /// typed table's rows carry deadlines, so only typed tables count.
 pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) -> RowRemovals {
@@ -408,10 +408,9 @@ pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) ->
     for effect in effects {
         let removed = match effect {
             Effect::Delete { table, id, valid } | Effect::DeletePlaced { table, id, valid, .. } =>
-                (valid.lower() <= cut.system_time && valid.upper() == Timestamp::MAX).then_some((table, id)),
-            Effect::Erase { table, id } | Effect::EraseVersions { table, id, ends_visible: true, .. } => Some((table, id)),
-            // An erase by iid names no row id, and a delete or erase of some versions leaves the row standing.
-            Effect::EraseVersions { ends_visible: false, .. } | Effect::EraseIid { .. } | Effect::FamilyErase { .. } | Effect::Put { .. }
+                valid.contains(cut.system_time).then_some((table, id)),
+            Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, ends_visible: true, .. } => Some((table, id)),
+            Effect::EraseVersions { ends_visible: false, .. } | Effect::FamilyErase { .. } | Effect::Put { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } => None,
         };
         if let Some((table, EntityId::Binary(key))) = removed && typed(table) {
@@ -519,7 +518,7 @@ fn stage_over(
                 buffer.erase(table.clone(), id)?;
                 meta = meta.record_erase()?;
             }
-            Effect::EraseIid { table, iid } => {
+            Effect::EraseIid { table, iid, .. } => {
                 buffer.erase_iid(table, *iid)?;
                 meta = meta.record_erase()?;
             }

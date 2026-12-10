@@ -64,6 +64,7 @@ pub(crate) fn decide_source(
         replayed: false,
         erasure: None,
         adapter: None,
+        cancelled_deadlines: Vec::new(),
         not_after: None,
     };
     let encoded = proto::SourceAdmission {

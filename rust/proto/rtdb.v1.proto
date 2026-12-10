@@ -305,6 +305,14 @@ message Op {
 }
 message Otherwise { repeated uint32 failed = 1; }
 message Erasure { sint64 unreadable_by_micros = 1; }
+message CancelledDeadline {
+  string schema = 1;
+  string table = 2;
+  bytes row_key = 3;
+  string purpose = 4;
+  bytes event_id = 5;
+  sint64 at_micros = 6;
+}
 message Receipt {
   bytes key = 1;
   Basis basis = 2;
@@ -318,6 +326,7 @@ message Receipt {
   Erasure erasure = 8;
   reserved 9, 10;
   reserved "decision_clock", "funded_appointment";
+  repeated CancelledDeadline cancelled_deadlines = 11;
 }
 enum Order { ORDER_ASCENDING = 0; ORDER_DESCENDING = 1; }
 enum Images {

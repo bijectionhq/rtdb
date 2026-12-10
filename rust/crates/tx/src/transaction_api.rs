@@ -19,6 +19,7 @@ pub struct NativeReceipt {
     pub outcome: NativeOutcome,
     pub replayed: bool,
     pub unreadable_by: Option<Timestamp>,
+    pub cancelled_deadlines: Vec<crate::adapter_request::CancelledDeadline>,
 }
 
 pub enum NativeOutcome {

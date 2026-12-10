@@ -9,7 +9,8 @@ use super::*;
 fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: key.to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
-        replayed: false, erasure: Some(rtdb_fold_core::erasure::legal_erase_by(Timestamp(30))), adapter: None, not_after: None,
+        replayed: false, erasure: Some(rtdb_fold_core::erasure::legal_erase_by(Timestamp(30))),
+        adapter: None, cancelled_deadlines: Vec::new(), not_after: None,
     }
 }
 
@@ -480,6 +481,7 @@ fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() ->
         Effect::Delete { table: typed.clone(), id: id(b"sql"), valid: open },
         Effect::DeletePlaced { table: typed.clone(), id: id(b"placed"), iid: rtdb_value::id::Iid::default(), valid: Interval::new(Timestamp(50), Timestamp::MAX)? },
         Effect::Erase { table: typed.clone(), id: id(b"erased") },
+        Effect::EraseIid { table: typed.clone(), id: id(b"erased-placed"), iid: rtdb_value::id::Iid::default() },
         Effect::EraseVersions { table: typed.clone(), id: id(b"visible"), iid: rtdb_value::id::Iid::default(), versions: Vec::<EraseMark>::new(), ends_visible: true },
         Effect::EraseVersions { table: typed.clone(), id: id(b"history"), iid: rtdb_value::id::Iid::default(), versions: Vec::new(), ends_visible: false },
         Effect::Delete { table: typed.clone(), id: id(b"bounded"), valid: Interval::new(now, Timestamp(200))? },
@@ -488,7 +490,7 @@ fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() ->
     ];
     let removals = super::db_writer::row_removals(cut, &Metadata::default(), &effects);
     let row = |key: &[u8]| RowAddress { table: typed.clone(), row_key: key.to_vec() };
-    assert_eq!(removals.rows, [row(b"sql"), row(b"placed"), row(b"erased"), row(b"visible")].into());
+    assert_eq!(removals.rows, [row(b"sql"), row(b"placed"), row(b"erased"), row(b"erased-placed"), row(b"visible"), row(b"bounded")].into());
     assert!(removals.tables.is_empty());
 
     let mut metadata = Metadata::default();

@@ -709,6 +709,29 @@ pub(crate) fn row_deadline_cancelled_of(cancelled: proto::RowDeadlineCancelled) 
     })
 }
 
+pub(crate) fn cancelled_deadline(cancelled: &crate::adapter_request::CancelledDeadline) -> proto::CancelledDeadline {
+    proto::CancelledDeadline {
+        address: Some(row_deadline_address(&cancelled.address)),
+        armed: Some(proto::ArmedDeadline {
+            at_micros: Some(cancelled.armed.at_micros),
+            event_id: Some(cancelled.armed.event_id.as_bytes().to_vec()),
+        }),
+    }
+}
+
+pub(crate) fn cancelled_deadline_of(cancelled: proto::CancelledDeadline) -> Result<crate::adapter_request::CancelledDeadline> {
+    let armed = required(cancelled.armed, "a cancelled deadline's schedule")?;
+    let at_micros = required(armed.at_micros, "a cancelled deadline's instant")?;
+    let event_id = uuid::Uuid::from_bytes(array(required(armed.event_id, "a cancelled deadline's event id")?, "event id")?);
+    if event_id.is_nil() || !rtdb_log::deadline::row::valid_time(at_micros) {
+        return Err(invalid("A cancelled deadline's schedule is invalid"));
+    }
+    Ok(crate::adapter_request::CancelledDeadline {
+        address: row_deadline_address_of(cancelled.address)?,
+        armed: rtdb_log::deadline::row::Armed { at_micros, event_id },
+    })
+}
+
 fn columns(columns: &BTreeMap<String, Value>) -> Vec<proto::typed_value::Field> {
     columns.iter().map(|(name, cell)| proto::typed_value::Field { name: Some(name.clone()), value: Some(value(cell)) }).collect()
 }

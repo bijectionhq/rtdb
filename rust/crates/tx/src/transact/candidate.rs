@@ -478,7 +478,7 @@ impl<'a> Candidate<'a> {
         own.erased = true;
         own.versions.clear();
         let effect = match self.placement(table).column() {
-            Some(column) if column != "_id" => Effect::EraseIid { table: table.clone(), iid: self.view.reads.entity_iid(table, id)? },
+            Some(column) if column != "_id" => Effect::EraseIid { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, id)? },
             _ => Effect::Erase { table: table.clone(), id: id.clone() },
         };
         self.effects.push(effect);

@@ -237,6 +237,7 @@ message Effect {
   message EraseIid {
     optional TableRef table = 1;
     optional bytes iid = 2;
+    optional EntityId id = 3;
   }
   message EraseVersions {
     optional TableRef table = 1;
@@ -337,6 +338,11 @@ message RowDeadlineCancelled {
   optional ArmedDeadline armed = 3;
 }
 
+message CancelledDeadline {
+  optional RowDeadlineAddress address = 1;
+  optional ArmedDeadline armed = 2;
+}
+
 // Why an adapter submission was refused.
 message AdapterRefusal {
   message GuardVersion {
@@ -401,6 +407,7 @@ message Receipt {
   optional sint64 erasure = 6;
   optional sint64 not_after = 7;
   optional AdapterEvidence adapter = 8;
+  repeated CancelledDeadline cancelled_deadlines = 9;
 }
 
 // A receipt as its row of the receipts table stores it: its fingerprint absent once the body is redacted.

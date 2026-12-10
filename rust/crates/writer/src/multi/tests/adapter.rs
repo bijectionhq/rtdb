@@ -1644,7 +1644,8 @@ async fn a_fork_family_resolution_and_an_ordinary_multi_row_delete_end_the_remov
         put_value(b"a", b"value"), arm(b"a"), put_value(b"b", b"value"), arm(b"b"),
         put_value(b"kept", b"value"), arm(b"kept"),
     ]);
-    assert!(matches!(submit(&mut fork, epoch, applied).await.adapter, Some(Evidence::Applied { .. })));
+    let armed = submit(&mut fork, epoch, applied).await;
+    let Some(Evidence::Applied { row_deadlines, .. }) = &armed.adapter else { panic!("applied arm: {armed:?}"); };
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 
@@ -1663,7 +1664,15 @@ async fn a_fork_family_resolution_and_an_ordinary_multi_row_delete_end_the_remov
         ids: [b"a", b"b"].into_iter().map(|id| EntityId::Binary(adapter_key(id))).collect(),
         valid: None,
     });
-    fork.apply_transaction(&delete).await.unwrap();
+    let deleted = fork.apply_transaction(&delete).await.unwrap();
+    let expected: Vec<_> = row_deadlines[1..3].iter().map(|deadline| adapter::CancelledDeadline {
+        address: deadline.address.clone(),
+        armed: deadline.armed.unwrap(),
+    }).collect();
+    assert_eq!(deleted.cancelled_deadlines, expected);
+    let replayed = fork.apply_transaction(&delete).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!(replayed.cancelled_deadlines, expected);
     let after = roots(log.head().await.unwrap());
     for id in [b"erased".as_slice(), b"a", b"b"] {
         assert!(index.slots(after, &address(id)).await.unwrap().is_empty());

@@ -9,7 +9,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
-    rtdb_tx::{adapter_request::Evidence, transaction_api::{NativeOutcome, NativeReceipt}},
+    rtdb_tx::{adapter_request::{CancelledDeadline, Evidence}, transaction_api::{NativeOutcome, NativeReceipt}},
     rtdb_keys::claims::Claim,
 };
 
@@ -23,20 +23,21 @@ pub struct OrderedReceipt {
     pub replayed: bool,
     pub erasure: Option<Timestamp>,
     pub adapter: Option<Evidence>,
+    pub cancelled_deadlines: Vec<CancelledDeadline>,
     pub not_after: Option<Timestamp>,
 }
 
 impl From<Receipt> for OrderedReceipt {
     fn from(receipt: Receipt) -> Self {
-        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, not_after } = receipt;
-        Self { key, basis, system_time, outcome, replayed, erasure, adapter, not_after }
+        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after } = receipt;
+        Self { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after }
     }
 }
 
 impl OrderedReceipt {
     pub fn into_kernel_receipt(self) -> Receipt {
-        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, not_after } = self;
-        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, not_after }
+        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after } = self;
+        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, cancelled_deadlines, not_after }
     }
 }
 
@@ -53,6 +54,7 @@ pub fn native_receipt(receipt: OrderedReceipt) -> NativeReceipt {
         outcome,
         replayed: receipt.replayed,
         unreadable_by: receipt.erasure,
+        cancelled_deadlines: receipt.cancelled_deadlines,
     }
 }
 
@@ -143,9 +145,16 @@ impl ResolvedEffects {
 
 #[cfg(test)]
 #[test]
-fn native_receipt_keeps_an_armed_erase_deadline_and_the_applied_basis() {
+fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations() {
     let basis = rtdb_value::coord::Cut::new([2; 16], 9);
     let time = rtdb_value::timestamp::Timestamp(50);
+    let cancelled = CancelledDeadline {
+        address: rtdb_tx::adapter_request::RowDeadlineAddress {
+            key: rtdb_tx::adapter_request::Key { table: rtdb_value::id::TableRef::new("app", "orders"), bytes: vec![1].into() },
+            role: "expiry".into(),
+        },
+        armed: rtdb_log::deadline::row::Armed { at_micros: 55, event_id: uuid::Uuid::from_u128(1) },
+    };
     let receipt = native_receipt(Receipt {
         key: vec![3; 16],
         basis,
@@ -154,11 +163,13 @@ fn native_receipt_keeps_an_armed_erase_deadline_and_the_applied_basis() {
         replayed: true,
         erasure: Some(rtdb_value::timestamp::Timestamp(60)),
         adapter: None,
+        cancelled_deadlines: vec![cancelled.clone()],
         not_after: None,
     }.into());
     assert_eq!(receipt.basis, basis);
     assert_eq!(receipt.system_time, time);
     assert_eq!(receipt.unreadable_by, Some(rtdb_value::timestamp::Timestamp(60)));
+    assert_eq!(receipt.cancelled_deadlines, [cancelled]);
     assert!(matches!(receipt.outcome, NativeOutcome::Then));
     assert!(receipt.replayed);
 }

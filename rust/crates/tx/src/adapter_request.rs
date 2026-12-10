@@ -95,6 +95,13 @@ pub struct RowDeadlineCancelled {
     pub armed: rtdb_log::deadline::row::Armed,
 }
 
+/// A deadline ended by the removal effects of an ordinary or internal transaction.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CancelledDeadline {
+    pub address: RowDeadlineAddress,
+    pub armed: rtdb_log::deadline::row::Armed,
+}
+
 /// One armed row deadline as the predecessor holds it: its row's storage key, its purpose and its schedule.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HeldDeadline {

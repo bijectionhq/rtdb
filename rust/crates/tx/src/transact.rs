@@ -404,6 +404,9 @@ pub struct Receipt {
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adapter: Option<crate::adapter_request::Evidence>,
+    /// The deadlines ended by this ordinary or internal transaction's removal effects.
+    #[serde(default)]
+    pub cancelled_deadlines: Vec<crate::adapter_request::CancelledDeadline>,
     /// The retry-ledger retention horizon (`not_after`) under which this receipt is retained.
     pub not_after: Option<Timestamp>,
 }
@@ -524,7 +527,7 @@ impl ResolvedTransact {
                 Effect::Delete { table, id, .. } | Effect::Erase { table, id } | Effect::EraseVersions { table, id, .. } => {
                     owns(row_place(keys, table, &class(table), id, None)?)
                 }
-                Effect::EraseIid { table, iid } | Effect::DeletePlaced { table, iid, .. } => owns(if class(table).is_home() {
+                Effect::EraseIid { table, iid, .. } | Effect::DeletePlaced { table, iid, .. } => owns(if class(table).is_home() {
                     Place::Home
                 } else {
                     let mut place = [0; 4];

@@ -583,7 +583,15 @@ pub(crate) fn prepare(
     match result? {
         super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
         super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
-        super::decide::Decision::Append { position, tx, cut } => {
+        super::decide::Decision::Append { position, mut tx, cut } => {
+            if tx.adapter_frame.is_none() {
+                let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals());
+                let misses = reads.misses();
+                if !misses.is_empty() {
+                    return Ok(Resolved::NeedReads(misses));
+                }
+                tx.receipt.cancelled_deadlines = cancelled?;
+            }
             let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
             let row = stored.row(tx.receipt_namespace)?;
             let floor = head.catalog().fold().read_floor();

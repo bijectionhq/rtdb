@@ -58,6 +58,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         replayed: false,
         erasure: Some(rtdb_fold_core::erasure::legal_erase_by(cut.system_time)),
         adapter: None,
+        cancelled_deadlines: Vec::new(),
         not_after: None,
     };
     let request = CanonicalRequest([ADMISSION_DOMAIN, &resolution.admission()].concat());
