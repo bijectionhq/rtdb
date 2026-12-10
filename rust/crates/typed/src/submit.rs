@@ -332,6 +332,8 @@ impl AssertionGroup {
 pub enum Condition {
     Guards(AssertionGroup),
     Adds(BoundedAddGroup),
+    /// Selects the alternative if the proposed primary overlay has more than one live holder.
+    RequireUnique(UniqueCondition),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -484,6 +486,13 @@ impl Submit {
         }
     }
 
+    pub fn unique_condition(&self) -> Option<&UniqueCondition> {
+        match &self.alternative.as_ref()?.condition {
+            Condition::RequireUnique(condition) => Some(condition),
+            Condition::Guards(_) | Condition::Adds(_) => None,
+        }
+    }
+
     /// Every guard of either branch, the common guards first.
     pub fn all_guards(&self) -> impl Iterator<Item = &Guard> { self.guards.iter().chain(self.conditional_guards()) }
 
@@ -525,6 +534,7 @@ impl Submit {
         let mut tables = BTreeSet::new();
         tables.extend(self.all_guards().filter_map(|guard| Some(guard.predicate()?.table.clone())));
         tables.extend(self.all_adds().map(|add| add.table.clone()));
+        tables.extend(self.unique_condition().map(|condition| condition.table.clone()));
         for op in self.all_ops() {
             match op {
                 Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => { tables.insert(def.table.clone()); }

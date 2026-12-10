@@ -113,7 +113,11 @@ The count and the coverage proof share that predecessor, including the owner's c
 A split place's unique condition reaches every owner of its cells even when all mutations target one cell.
 After a writer takeover the current map and replayed owner sections establish the same prerequisite at the new ordered predecessor.
 It subtracts the old holders changed by the batch and adds the live matching rows of the final overlay, including puts and removals after the condition in that arm.
-A duplicate returns `Refusal.duplicate` with the submitted table and index and no tuple values, holder identities or row effects.
+As a mutation, a duplicate returns `Refusal.duplicate` with the submitted table and index and no tuple values, holder identities or row effects.
+`Alternative.require_unique` instead selects its arm using the proposed primary overlay and the same cleared signed-holder count.
+A duplicate discards the proposed primary overlay and commits the alternative's effects, including a registration receipt if the caller supplied one.
+A condition refusal uses the condition site, and effects, bounds and receipt attribution use the selected arm.
+Publish admits one uniqueness condition across its manifest and tail.
 An index stage selected by a condition records its arm with the stage and returns that attribution on retry.
 The writer removes expired rows with an ordered sweep page (`rtdb_typed::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
 An event total can declare `on_expire: Fold` to preserve its contribution through expiry.

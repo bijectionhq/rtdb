@@ -3,7 +3,8 @@
     {
       "paths": ["rust/crates/tx/src/typed/spread.rs"],
       "require": {
-        "a unique condition reaches the owners of the whole place even if its writes reach one cell": "(?s)let other = \\|place: &Place\\| placement\\.owner_shards\\(\\*place\\)\\.iter\\(\\)\\.any\\(\\|shard\\| \\*shard != own\\);.*?self\\.reads\\.iter\\(\\)\\.any\\(other\\).*?Mutation::RequireUnique\\(condition\\) => place_of\\(&mut reach\\.reads, &condition\\.table, &condition\\.place\\)"
+        "a unique condition reaches the owners of the whole place even if its writes reach one cell": "(?s)let other = \\|place: &Place\\| placement\\.owner_shards\\(\\*place\\)\\.iter\\(\\)\\.any\\(\\|shard\\| \\*shard != own\\);.*?self\\.reads\\.iter\\(\\)\\.any\\(other\\).*?Mutation::RequireUnique\\(condition\\) => place_of\\(&mut reach\\.reads, &condition\\.table, &condition\\.place\\)",
+        "a selectable unique condition reaches the whole place before the arm is chosen": "if let Some\\(condition\\) = submit\\.unique_condition\\(\\) \\{\\s*place_of\\(&mut reach\\.reads, &condition\\.table, &condition\\.place\\);"
       }
     },
     {
@@ -19,7 +20,8 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "unique conditions run on the selected arm after materializing its overlay": "(?s)append\\(&mut overlay, &mut writes, write\\)\\?;\\s*\\}\\s*\\}\\s*let mut unread_unique.*?Mutation::RequireUnique\\(condition\\).*?check_unique\\(&overlay, condition, mutation\\)",
+        "unique conditions run on the selected arm after materializing its overlay": "(?s)for write in emitted \\{.*?append\\(&mut overlay, &mut writes, write\\)\\?;\\s*\\}\\s*\\}\\s*if branch == Branch::Primary[\\s\\S]*?let mut unread_unique.*?Mutation::RequireUnique\\(condition\\).*?check_unique\\(&overlay, condition, mutation\\)",
+        "only a duplicate of the primary overlay selects the alternative before either arm spends": "(?s)if branch == Branch::Primary\\s*&& let Some\\(Alternative \\{ condition: Condition::RequireUnique\\(unique\\), on_false \\}\\) = &submit.alternative\\s*\\{\\s*match check_unique\\(&overlay, unique, 0\\) \\{\\s*Ok\\(\\(\\)\\) => \\{\\}\\s*Err\\(Refusal::Duplicate \\{ \\.\\. \\}\\) => \\{\\s*return judge_arm\\(judged, submit, Branch::Alternative, Vec::new\\(\\), on_false, identity\\);\\s*\\}\\s*Err\\(cause\\) => return Err\\(cause.at\\(SubmitSite::Condition\\)\\),.*?bounds::spend\\(judged, &overlay, &bound_changes\\)",
         "unique conditions clear the whole tuple domain before reading its signed count": "(?s)overlay\\.view\\.visibility\\.require\\(label_column\\.is_some\\(\\), label\\)\\.map_err\\(\\|_\\| Refusal::ConstraintAboveWriter\\)\\?;.*?overlay\\.view\\.view\\.unique_holders",
         "a unique verdict subtracts ended holders and adds matching rows of the final overlay": "(?s)if !fresh_table && matches\\(overlay\\.view\\.view\\.versions\\(table, key\\)\\?\\) \\{\\s*count = count\\.checked_sub\\(1\\).*?if matches\\(after\\) \\{\\s*count = count\\.checked_add\\(1\\).*?if count > 1 \\{ return Err\\(Refusal::Duplicate \\{ table: table\\.clone\\(\\), index: index\\.name\\.clone\\(\\) \\}\\);"
       }

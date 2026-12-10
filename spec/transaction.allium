@@ -176,11 +176,16 @@ rule CommitTransaction {
 -- A writer takeover still judges against the signed predecessor of the current placement.
 -- More than one final holder produces Duplicate with the table and index supplied by the submission and no holder details.
 -- An uncleared tuple domain produces ConstraintAboveWriter before reading holders.
+-- Alternative.require_unique tests the same signed count adjusted by the proposed primary overlay at the assigned instant.
+-- A duplicate selects the false arm and discards the entire proposed primary overlay.
+-- A clear unique verdict selects the primary arm.
+-- Unavailable evidence or an invalid condition provides no verdict and refuses the submission.
+-- The resulting receipt identifies the arm that commits, and a refusal of the condition identifies the condition site.
 -- A declared total's bound (SHARD-v2 R59, R45) is judged at the commit over the batch's net change of the bounded quantity, by scope group and by the owner of each changed row.
 -- The judge spends each owner's escrowed block in the same batch: within its live headroom a local add, past it a borrow from the bound's parent, past what is free a reclaim of every other owner's headroom at the same cut.
 -- The batch is refused CapacityExceeded only after that reclaim, so the refusal holds exactly when the bounded quantity plus the change exceeds the maximum; refunds and credits are never refused.
 -- A capacity refusal names its bound as the refused write supplied it (the table, the bounded total's index, the scope columns' values) and carries the one fit/full bit: whether the bound has room for any positive spend.
--- Only the arm a Condition selects is materialized, so only that arm and the successful condition's adds spend against a bound.
+-- Only the arm a Condition selects and the successful condition's adds spend against a bound.
 -- A cleared total-bound denial records the selected arm in the receipt and ledger at the ordered cut, without applying the denied batch's writes.
 -- Its attribution lists sorted, distinct zero-based indices for the net debit, separately for the selected arm's mutations and the successful condition's adds.
 -- Overwritten effects, unrelated rows, zero-net row changes and net refunds do not attribute a refused debit.

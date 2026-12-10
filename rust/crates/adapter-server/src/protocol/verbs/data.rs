@@ -51,12 +51,7 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
                 table(stage.def.as_ref().and_then(|def| def.table.as_ref()))?;
                 require(stage.expires_at_micros.is_some(), "missing stage lease expiry")?;
             }
-            Some(Op::RequireUnique(condition)) => {
-                table(condition.table.as_ref())?;
-                require(!condition.index.is_empty() && !condition.values.is_empty(), "a unique condition must name an index tuple")?;
-                require(!condition.place.is_empty() && condition.place.len() <= rtdb_typed::model::MAX_KEY_BYTES,
-                    "a unique condition must name a bounded logical place")?;
-            }
+            Some(Op::RequireUnique(condition)) => unique(condition)?,
             Some(Op::DropTable(drop)) => {
                 table(drop.table.as_ref())?;
                 permit(&drop.permit_digest)?;
@@ -159,6 +154,13 @@ pub(crate) fn publication_part_envelope(request: &proto::SubmitRequest, wire_byt
     transaction_envelope(request, wire_bytes, ConditionSource::Manifest)
 }
 
+fn unique(condition: &proto::UniqueCondition) -> Result<(), Status> {
+    table(condition.table.as_ref())?;
+    require(!condition.index.is_empty() && !condition.values.is_empty(), "a unique condition must name an index tuple")?;
+    require(!condition.place.is_empty() && condition.place.len() <= rtdb_typed::model::MAX_KEY_BYTES,
+        "a unique condition must name a bounded logical place")
+}
+
 #[derive(Clone, Copy)]
 enum ConditionSource {
     Submission,
@@ -172,6 +174,7 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
     let (condition_guards, condition_mutations) = match alternative.and_then(|alt| alt.condition.as_ref()) {
         Some(Condition::Guards(group)) => (group.guards.len(), 0),
         Some(Condition::Adds(group)) => (0, group.adds.len()),
+        Some(Condition::RequireUnique(_)) => (0, 1),
         None => (0, 0),
     };
     let guard_count = request.guards.len().saturating_add(condition_guards);
@@ -211,6 +214,10 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
                     require(cells.insert((named, &add.place, &add.id, &add.column)), "adapter counter group contains a duplicate cell")?;
                     budget.operation(add)?;
                 }
+            }
+            Some(Condition::RequireUnique(condition)) => {
+                unique(condition)?;
+                budget.operation(condition)?;
             }
             None if matches!(source, ConditionSource::Manifest) && !alternative.on_false.is_empty() => {}
             None => return Err(invalid_request_status("missing adapter alternative condition").into()),

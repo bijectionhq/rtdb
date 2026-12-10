@@ -151,7 +151,7 @@ impl Part {
     pub fn guards(&self) -> impl Iterator<Item = &Guard> {
         let condition = match self.condition.as_ref() {
             Some(Condition::Guards(group)) => group.guards(),
-            Some(Condition::Adds(_)) | None => &[],
+            Some(Condition::Adds(_) | Condition::RequireUnique(_)) | None => &[],
         };
         self.guards.iter().chain(condition)
     }
@@ -192,7 +192,7 @@ impl Part {
     fn condition_adds(&self) -> &[BoundedAdd] {
         match self.condition.as_ref() {
             Some(Condition::Adds(group)) => group.adds(),
-            Some(Condition::Guards(_)) | None => &[],
+            Some(Condition::Guards(_) | Condition::RequireUnique(_)) | None => &[],
         }
     }
 
@@ -338,6 +338,7 @@ enum ConditionParts {
     None,
     Guards(Vec<Guard>),
     Adds(Vec<BoundedAdd>),
+    RequireUnique(rtdb_typed::submit::UniqueCondition),
 }
 
 impl ConditionParts {
@@ -345,10 +346,12 @@ impl ConditionParts {
         match (self, condition) {
             (slot @ Self::None, Condition::Guards(group)) => *slot = Self::Guards(group.guards().to_vec()),
             (slot @ Self::None, Condition::Adds(group)) => *slot = Self::Adds(group.adds().to_vec()),
+            (slot @ Self::None, Condition::RequireUnique(condition)) => *slot = Self::RequireUnique(condition.clone()),
             (Self::Guards(guards), Condition::Guards(group)) => guards.extend_from_slice(group.guards()),
             (Self::Adds(adds), Condition::Adds(group)) => adds.extend_from_slice(group.adds()),
-            (Self::Guards(_), Condition::Adds(_)) | (Self::Adds(_), Condition::Guards(_)) =>
-                return Err(PartError::MixedConditions),
+            (Self::Guards(_), Condition::Adds(_) | Condition::RequireUnique(_))
+            | (Self::Adds(_), Condition::Guards(_) | Condition::RequireUnique(_))
+            | (Self::RequireUnique(_), _) => return Err(PartError::MixedConditions),
         }
         Ok(())
     }
@@ -359,6 +362,7 @@ impl ConditionParts {
             Self::None => return Err(PartError::MissingCondition),
             Self::Guards(guards) => Condition::Guards(AssertionGroup::new(guards).ok_or(PartError::InvalidEncoding)?),
             Self::Adds(adds) => Condition::Adds(BoundedAddGroup::new(adds).ok_or(PartError::DuplicateAddCell)?),
+            Self::RequireUnique(condition) => Condition::RequireUnique(condition),
         };
         Ok(Some(Alternative { condition, on_false }))
     }
@@ -436,6 +440,24 @@ mod tests {
             (UnitDigest::of(&common), left), (UnitDigest::of(&common), right), (UnitDigest::of(&other), right),
         ]));
         assert_eq!(units.into_units(), part.new_units());
+    }
+
+    #[test]
+    fn a_staged_unique_condition_is_joined_with_both_arms() {
+        let table = TableName::new("app", "registry").unwrap();
+        let condition = Condition::RequireUnique(rtdb_typed::submit::UniqueCondition {
+            table: table.clone(), index: "by_name".into(), place: b"registry".to_vec(),
+            values: vec![rtdb_typed::model::Value::Utf8("name".into())],
+        });
+        let declaration = Part::fragment(vec![], vec![], Some(condition.clone()), vec![]).unwrap();
+        let declaration = Part::decode(&declaration.encode()).unwrap();
+        let row = |id: &[u8]| Mutation::Delete { table: table.clone(), place: b"registry".to_vec(), id: id.to_vec() };
+        let mutations = Part::fragment(vec![], vec![row(b"primary")], None, vec![row(b"alternative")]).unwrap();
+        let database = LogId::of(rtdb_value::coord::DatabaseId([1; 16]));
+        let joined = join(database, vec![3; 16], None, [&declaration, &mutations]).unwrap();
+        assert_eq!(joined.ops, vec![row(b"primary")]);
+        assert_eq!(joined.alternative, Some(Alternative { condition, on_false: vec![row(b"alternative")] }));
+        assert_eq!(join(database, vec![3; 16], None, [&declaration, &declaration]), Err(PartError::MixedConditions));
     }
 
     #[test]

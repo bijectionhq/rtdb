@@ -755,10 +755,7 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             }).collect(),
         }),
         Mutation::MoveBounds(origin) => Kind::MoveBounds(move_bounds(origin)),
-        Mutation::RequireUnique(condition) => Kind::RequireUnique(proto::UniqueCondition {
-            table: Some(table(&condition.table)), index: Some(condition.index.clone()), place: Some(condition.place.clone()),
-            values: condition.values.iter().map(value).collect(),
-        }),
+        Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
     };
     proto::Mutation { kind: Some(kind) }
 }
@@ -817,10 +814,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         }),
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
         Kind::MoveBounds(moved) => Mutation::MoveBounds(move_bounds_of(moved)?),
-        Kind::RequireUnique(condition) => Mutation::RequireUnique(UniqueCondition {
-            table: table_name_of(condition.table)?, index: required(condition.index, "a unique index")?,
-            place: required(condition.place, "a unique key's place")?, values: values_of(condition.values)?,
-        }),
+        Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
         Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
             Ok(rtdb_typed::submit::ExpiryEntry {
                 table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,
@@ -905,6 +899,24 @@ fn history_window_of(window: proto::HistoryWindow) -> Result<HistoryWindow> {
 }
 
 /// `submit` as a canonical request carries it and the adapter fingerprint digests it.
+fn unique(condition: &UniqueCondition) -> proto::UniqueCondition {
+    proto::UniqueCondition {
+        table: Some(table(&condition.table)),
+        index: Some(condition.index.clone()),
+        place: Some(condition.place.clone()),
+        values: condition.values.iter().map(value).collect(),
+    }
+}
+
+fn unique_of(condition: proto::UniqueCondition) -> Result<UniqueCondition> {
+    Ok(UniqueCondition {
+        table: table_name_of(condition.table)?,
+        index: required(condition.index, "a unique index")?,
+        place: required(condition.place, "a unique key's place")?,
+        values: values_of(condition.values)?,
+    })
+}
+
 fn alternative(alternative: &Alternative) -> proto::Alternative {
     proto::Alternative {
         condition: Some(condition(&alternative.condition)),
@@ -917,6 +929,7 @@ fn condition(condition: &Condition) -> proto::alternative::Condition {
     match condition {
         Condition::Guards(group) => ProtoCondition::Guards(Guards { guards: group.guards().iter().map(guard).collect() }),
         Condition::Adds(group) => ProtoCondition::Adds(Adds { adds: group.adds().iter().map(bounded_add).collect() }),
+        Condition::RequireUnique(condition) => ProtoCondition::RequireUnique(unique(condition)),
     }
 }
 
@@ -927,6 +940,7 @@ fn condition_of(condition: proto::alternative::Condition) -> Result<Condition> {
             AssertionGroup::new(group.guards.into_iter().map(guard_of).collect::<Result<_>>()?)
                 .ok_or_else(|| invalid("An adapter assertion group is non-empty"))?,
         ),
+        ProtoCondition::RequireUnique(condition) => Condition::RequireUnique(unique_of(condition)?),
         ProtoCondition::Adds(group) => Condition::Adds(
             BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
                 .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?,

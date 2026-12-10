@@ -5,7 +5,7 @@ use rtdb_history::row_deadline::Edit;
 use rtdb_index::total::Overflow;
 use rtdb_typed::{
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{BoundedAdd, Condition, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term},
+    submit::{BoundedAdd, Condition, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
 use rtdb_value::coord::{DatabaseId, LogId};
 use tonic::Status;
@@ -47,6 +47,7 @@ pub fn submit_to_wire(
             Condition::Guards(group) => Wire::Guards(proto::AssertionGroup {
                 guards: group.guards().iter().map(guard_to_wire).collect(),
             }),
+            Condition::RequireUnique(condition) => Wire::RequireUnique(unique_to_wire(condition)),
             Condition::Adds(group) => Wire::Adds(proto::BoundedAddGroup {
                 adds: group.adds().iter().map(add_to_wire).collect(),
             }),
@@ -134,13 +135,19 @@ fn mutations_to_wire<'a>(
             }
             Mutation::SweepExpired(_) => return Err(invalid("an expiry sweep requires the writer's maintenance port")),
             Mutation::MoveBounds(_) => return Err(invalid("a movement of escrowed bounds is the shard runtime's system transaction")),
-            Mutation::RequireUnique(condition) => Op::RequireUnique(proto::UniqueCondition {
-                table: Some(table_to_wire(&condition.table)), index: condition.index.clone(), place: Bytes::copy_from_slice(&condition.place),
-                values: condition.values.iter().map(super::value_to_wire).collect(),
-            }),
+            Mutation::RequireUnique(condition) => Op::RequireUnique(unique_to_wire(condition)),
         };
         Ok(proto::Mutation { op: Some(op) })
     }).collect()
+}
+
+fn unique_to_wire(condition: &UniqueCondition) -> proto::UniqueCondition {
+    proto::UniqueCondition {
+        table: Some(table_to_wire(&condition.table)),
+        index: condition.index.clone(),
+        place: Bytes::copy_from_slice(&condition.place),
+        values: condition.values.iter().map(super::value_to_wire).collect(),
+    }
 }
 
 fn row_id(table: &TableName, place: &[u8], id: &[u8]) -> proto::RowId {

@@ -753,6 +753,9 @@ message Alternative {
   oneof condition {
     AssertionGroup guards = 1;
     BoundedAddGroup adds = 2;
+    // Tests the proposed primary overlay for multiple holders of the complete index tuple.
+    // A duplicate selects on_false.
+    UniqueCondition require_unique = 4;
   }
   repeated Mutation on_false = 3;
 }

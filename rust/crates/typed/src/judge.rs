@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
-use crate::submit::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL, SYSTEM_PRINCIPAL};
+use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL, SYSTEM_PRINCIPAL};
 use rtdb_index::total::Overflow;
 use crate::submit::{ExpiredEvent, UniqueCondition, UniqueRead};
 use crate::{erase::held_image, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
@@ -351,6 +351,7 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
     let conditional_writes = match &alternative.condition {
         Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len())?,
         Condition::Adds(group) => conditional_adds(view, group.adds()).map_err(|cause| cause.at(SubmitSite::Condition))?,
+        Condition::RequireUnique(_) => Some(Vec::new()),
     };
     Ok(match conditional_writes {
         Some(writes) => (Branch::Primary, writes, &submit.ops),
@@ -694,10 +695,20 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
     })
 }
 
-fn materialize<'v, V: Predecessor>(
-    judged: &'v AtCommit<'v, V>, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
-    condition: &[BoundedAdd], identity: BatchIdentity<'_>,
+fn judge_arm<V: Predecessor>(
+    judged: &AtCommit<'_, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
+    identity: BatchIdentity<'_>,
 ) -> Result<BatchOutcome, Refusal> {
+    materialize(judged, submit, branch, initial, ops, identity).map_err(|cause| {
+        if submit.alternative.is_some() { cause.at(branch.into()) } else { cause }
+    })
+}
+
+fn materialize<'v, V: Predecessor>(
+    judged: &'v AtCommit<'v, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
+    identity: BatchIdentity<'_>,
+) -> Result<BatchOutcome, Refusal> {
+    let condition = submit.selected_adds(branch);
     let view = judged.view;
     let mut overlay = Overlay { view: judged, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
     let closing: BTreeSet<Vec<u8>> = ops.iter().filter_map(|op| match op {
@@ -896,6 +907,17 @@ fn materialize<'v, V: Predecessor>(
             cancellations.removes(view, ordinal, &write)?;
             bound_changes.record(judged.time, &write, Some(source));
             append(&mut overlay, &mut writes, write)?;
+        }
+    }
+    if branch == Branch::Primary
+        && let Some(Alternative { condition: Condition::RequireUnique(unique), on_false }) = &submit.alternative
+    {
+        match check_unique(&overlay, unique, 0) {
+            Ok(()) => {}
+            Err(Refusal::Duplicate { .. }) => {
+                return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity);
+            }
+            Err(cause) => return Err(cause.at(SubmitSite::Condition)),
         }
     }
     let mut unread_unique = BTreeSet::new();
@@ -1134,29 +1156,15 @@ impl SubmitJudge {
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
         let judged = AtCommit { view, visibility, time: time.0 };
         let (branch, writes, ops) = selected(&judged, head, submit)?;
-        if writes.is_empty() && ops.is_empty() {
+        if writes.is_empty() && ops.is_empty() && submit.unique_condition().is_none() {
             return Ok(Resolution::Validated { head, branch });
         }
-        let selected_branch = submit.alternative.as_ref().map(|_| branch);
-        let outcome = materialize(
-            &judged,
-            branch,
-            writes,
-            ops,
-            submit.selected_adds(branch),
-            BatchIdentity {
-                fingerprint: &fingerprint,
-                time,
-                position,
-            },
-        ).map_err(|cause| match selected_branch {
-            Some(branch) => cause.at(branch.into()),
-            None => cause,
-        })?;
-        if let BatchOutcome::Writes { writes, adds, row_deadlines, cancelled, erasures, .. } = &outcome
+        let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
+        let outcome = judge_arm(&judged, submit, branch, writes, ops, identity)?;
+        if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, .. } = &outcome
             && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty()
         {
-            return Ok(Resolution::Validated { head, branch });
+            return Ok(Resolution::Validated { head, branch: *branch });
         }
         Ok(Resolution::Append(PreparedBatch {
             predecessor: head,

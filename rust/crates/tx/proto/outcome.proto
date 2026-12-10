@@ -1055,6 +1055,7 @@ message Alternative {
   oneof condition {
     Guards guards = 1;
     Adds adds = 2;
+    UniqueCondition require_unique = 4;
   }
   repeated Mutation on_false = 3;
 }

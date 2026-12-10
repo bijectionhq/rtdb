@@ -438,6 +438,7 @@ fn lower_branches(
                     let guards = group.guards.iter().map(typed_wire::guard).collect::<Result<Vec<_>, _>>()?;
                     tx::Condition::Guards(tx::AssertionGroup::new(guards).ok_or_else(invalid)?)
                 }
+                Condition::RequireUnique(condition) => tx::Condition::RequireUnique(lower_unique(condition)?),
                 Condition::Adds(group) => {
                     let adds = group.adds.iter().map(lower_add).collect::<Result<Vec<_>, _>>()?;
                     tx::Condition::Adds(tx::BoundedAddGroup::new(adds).ok_or_else(invalid)?)
@@ -450,6 +451,15 @@ fn lower_branches(
         })
         .transpose()?;
     Ok((lower_mutations(&request.mutations, rows)?, alternative))
+}
+
+fn lower_unique(wire: &proto::UniqueCondition) -> Result<tx::UniqueCondition, Status> {
+    Ok(tx::UniqueCondition {
+        table: typed_wire::table(wire.table.as_ref())?,
+        index: wire.index.clone(),
+        place: wire.place.to_vec(),
+        values: wire.values.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?,
+    })
 }
 
 fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
@@ -570,10 +580,7 @@ fn lower_mutations(
                 })
             }
             Some(Op::Stage(wire)) => Ok(typed_wire::stage(wire)?),
-            Some(Op::RequireUnique(wire)) => Ok(tx::Mutation::RequireUnique(tx::UniqueCondition {
-                table: typed_wire::table(wire.table.as_ref())?, index: wire.index.clone(), place: wire.place.to_vec(),
-                values: wire.values.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?,
-            })),
+            Some(Op::RequireUnique(wire)) => Ok(tx::Mutation::RequireUnique(lower_unique(wire)?)),
             Some(Op::DropTable(drop)) => Ok(tx::Mutation::DropTable {
                 table: typed_wire::table(drop.table.as_ref())?,
                 permit: permit(&drop.permit_digest)?,
@@ -684,7 +691,10 @@ mod tests {
         };
         let add_condition = tx::Condition::Adds(tx::BoundedAddGroup::new(vec![bounded.clone()]).unwrap());
         let guard_condition = tx::Condition::Guards(tx::AssertionGroup::new(vec![guard.clone()]).unwrap());
-        for condition in [guard_condition, add_condition] {
+        let unique_condition = tx::Condition::RequireUnique(tx::UniqueCondition {
+            table: table.clone(), index: "by_data".into(), place: b"home".to_vec(), values: vec![Value::Int64(42)],
+        });
+        for condition in [guard_condition, add_condition, unique_condition] {
             let submit = tx::Submit {
                 database_id: db_log.bytes(), retry_key: vec![3; 16], guards: vec![guard.clone()],
                 ops: vec![

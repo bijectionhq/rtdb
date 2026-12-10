@@ -1253,6 +1253,44 @@ mod tests {
     }
 
     #[test]
+    fn uniqueness_selects_and_replays_the_receipt_arm_at_ordering() {
+        use crate::submit::{Alternative, Branch, Condition, SubmitSite, UniqueCondition};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } }]);
+        let unique = UniqueCondition {
+            table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8("fox".into())],
+        };
+        let request = |retry, id| Submit {
+            database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+            retry_key: vec![retry; 16],
+            guards: vec![],
+            ops: vec![put(id, "fox", b"registration")],
+            alternative: Some(Alternative {
+                condition: Condition::RequireUnique(unique.clone()),
+                on_false: vec![put(9, "registered", b"receipt")],
+            }),
+            within: None,
+        };
+        let writer = DecisionVisibility::unrestricted();
+        let first = request(2, 1);
+        assert!(matches!(db.submit(&first, [4; 32], &writer, Timestamp(2)),
+            Ok(Evidence::Applied { branch: Branch::Primary, .. })));
+        let duplicate = request(3, 2);
+        let receipt = db.submit(&duplicate, [4; 32], &writer, Timestamp(3)).unwrap();
+        assert!(matches!(receipt, Evidence::Applied { branch: Branch::Alternative, .. }));
+        let probe = |id| Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![id] };
+        assert!(matches!(apply(&mut db, 4, vec![probe(2)]), Evidence::Validated { .. }));
+        assert!(matches!(apply(&mut db, 5, vec![probe(9)]), Evidence::Applied { .. }));
+        apply(&mut db, 6, vec![probe(1)]);
+        assert_eq!(db.submit(&duplicate, [4; 32], &writer, Timestamp(7)), Ok(receipt));
+        assert_eq!(db.submit(&request(8, 3), [4; 32], &ReaderScope::PublicOnly.for_decision(), Timestamp(8)),
+            Err(Refusal::ConstraintAboveWriter.at(SubmitSite::Condition)));
+    }
+
+    #[test]
     fn describe_reports_stage_coverage_at_the_selected_cut() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(target) = definition() else { unreachable!() };
