@@ -625,6 +625,48 @@ async fn a_pinned_read_judges_expiry_at_the_cut_whatever_time_an_owner_head_has_
     assert_eq!((alpha_first, home_second), (alpha_second, home_first), "the answer does not depend on which owner is read first");
 }
 
+/// SHARD-v2 R57 §3.1 (#5): a read of a place several shards own takes the statistic its anchor published at the read's cut,
+/// from the owner of its anchor cell then, and never sums the owners' sections or partials. GUESSED fixtures (unrun): home
+/// gives the upper half of `alpha`'s place to shard 2 before any read, so shard 1 keeps its anchor cell; shard 1 holds the
+/// published history (40) and shard 2 a partial that is never read as a statistic.
+#[tokio::test]
+async fn a_read_of_a_split_place_returns_its_anchor_s_published_value() {
+    use rtdb_index::text::epochs::{CorpusDelta, PlaceEpochs};
+    use rtdb_value::labels::RowAccess;
+
+    let mut owners = Owners::open().await;
+    let upper = PlaceRange::Cells { start: (0x5000_0000_8000_0000u64).to_be_bytes(), end: Some((0x5100_0000_0000_0000u64).to_be_bytes()) };
+    owners.database.home.place(vec![upper], ShardId(2), 1).await.unwrap();
+    let mut two = owners.database.writer(ShardId(2), 1).await;
+    two.catch_up().await.unwrap();
+    owners.one.catch_up().await.unwrap();
+    let corpus = CorpusDelta { documents: 40, length: 400, frequencies: Default::default() };
+    let history = PlaceEpochs::from_corpus(Version(1), corpus).unwrap().history();
+    install(&mut owners.one, &owners.key, b"alpha", history);
+    let mut partial = two.head().meta.as_ref().clone();
+    let moved = rtdb_index::projection::VersionId { iid: [0x50; 16], system_from: 1, ordinal: 1 };
+    let retracted = (None, rtdb_index::text::epochs::PartitionDelta {
+        corpus: CorpusDelta { documents: -1, length: -10, frequencies: Default::default() }, ..Default::default()
+    });
+    partial.fold_text_partial(&owners.key, b"alpha", Version(2), &std::collections::BTreeMap::from([(moved, retracted)])).unwrap();
+    let head = two.head().clone();
+    two.rebase(head.with_meta(Arc::new(partial))).unwrap();
+
+    let at = owners.database.home.placement().version();
+    let places = BTreeSet::from([b"alpha".to_vec()]);
+    let source = SectionSource::new(buffers_of(&owners.database), MemoryBudget::new(1 << 24));
+    let reads = reads_of(&owners.database, [owners.home.reader(), owners.one.reader(), two.reader()]);
+    let cut = reads.ranked_cut(&places, &ranked_places, Version(at), &source, &owners.key, &(Vec::new(), Vec::new())).await.unwrap();
+    assert_eq!(cut.owners_of(b"alpha"), [ShardId(1), ShardId(2)], "the place is split at the cut");
+    assert_eq!(cut.anchor_of(b"alpha"), Some(ShardId(1)), "shard 1 owns the anchor cell");
+    let read = cut.text_statistics(&owners.key, b"alpha", &[], RowAccess::All, 64).unwrap()
+        .map(|(shard, published)| (shard, published.statistics.documents));
+    assert_eq!(read, Some((ShardId(1), 40)), "the published value at the cut, not the owners' sum (39)");
+    let all = cut.published_statistics(&owners.key, &[], RowAccess::All).unwrap().expect("a split place has a published value");
+    assert_eq!(all.iter().map(|owner| (owner.shard, owner.place.clone())).collect::<Vec<_>>(), [(ShardId(1), b"alpha".to_vec())],
+        "a split place is read once, at its anchor");
+}
+
 /// SHARD-v2 ix-interface 2, R36: the cut's system time is home's time of the version line at the cut, so two reads at one cut over
 /// different owner subsets get the same time (the fixture is a guess, written unrun: every batch is home's, so shard 1's own head
 /// records none at the cut and used to answer a lower time than home's).

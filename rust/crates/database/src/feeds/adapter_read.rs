@@ -351,9 +351,11 @@ impl SectionSource for DurableSections<'_> {
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, limit: usize,
     ) -> std::result::Result<Option<rtdb_index::text::epochs::PublishedStatistics>, rtdb_index::text::epochs::PartitionLimit> {
         if let Some(ranked) = &self.ranked {
-            // A place several shards own has no published sum: the reader sums every owner's exact sections (SHARD-v2 R57 §3.1).
-            let Some(owners) = ranked.owners.get(place).filter(|owners| owners.len() == 1) else { return Ok(None) };
-            let Some(head) = owners.first().and_then(|owner| ranked.heads.get(owner)) else { return Ok(None) };
+            // A place's published statistics are its anchor cell's owner's at the cut: for a place several shards own, the
+            // history only the anchor advances from every owner's exact partials, never summed or recounted here (SHARD-v2 R57
+            // §3.1).
+            let Some(owner) = ranked.cut.anchor_of(place) else { return Ok(None) };
+            let Some(head) = ranked.heads.get(&owner) else { return Ok(None) };
             let erasures = rtdb_fold_persisted::read::masks(head.fold());
             return text_statistics(head.fold(), &erasures, self.cut, key, place, terms, access, limit);
         }

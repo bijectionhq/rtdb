@@ -34,7 +34,7 @@
       ],
       "require": {
         "a placed read's kept total sums the partials of every owner of the place at the cut, never one owner's alone (SHARD-v2 R57 \u00a73.1)": "for owner in self\\.owners_of\\(&key\\.table, place\\)\\? \\{[\\s\\S]*?kept_count_timeline\\(key, place, self\\.cut\\.system_time\\)",
-        "a text statistic of a place several owners hold is never read from one owner's partial (SHARD-v2 R57 \u00a73.1)": "\\.filter\\(\\|owners\\| owners\\.len\\(\\) == 1\\)"
+        "a read of a place takes its published text statistics from its anchor cell's owner at the cut, never one owner's partial (SHARD-v2 R57 §3.1)": "let Some\\(owner\\) = ranked\\.cut\\.anchor_of\\(place\\) else \\{ return Ok\\(None\\) \\};\\s*let Some\\(head\\) = ranked\\.heads\\.get\\(&owner\\) else \\{ return Ok\\(None\\) \\};"
       }
     },
     {
@@ -42,8 +42,11 @@
         "rust/crates/shard/src/ranked.rs"
       ],
       "require": {
-        "a text statistic of a place several owners hold is never read from one owner's partial, nor recounted from its rows (SHARD-v2 R57 \u00a73.1)": "let &\\[shard\\] = owners\\.as_slice\\(\\) else \\{ return Ok\\(None\\) \\};",
-        "no published sum is read of a place several shards own": "if self\\.owners_of\\(place\\)\\.len\\(\\) > 1 \\{"
+        "a split place's read takes the statistic its anchor published at the read's cut, from the anchor cell's owner then (SHARD-v2 R57 §3.1)": "let Some\\(&shard\\) = self\\.anchors\\.get\\(place\\) else \\{ return Ok\\(None\\) \\};[\\s\\S]*?published_text_statistics\\(\\s*head, &erasures, key, place, terms, access, self\\.cut\\.version\\(\\)",
+        "the anchor of a placed place is the owner of its anchor cell at the read's cut (SHARD-v2 R57 §3.1)": "anchors\\.insert\\(name\\.clone\\(\\), self\\.placement\\.owner_at\\(place\\.anchor_cell\\(\\), at\\.0\\)\\?\\.shard\\);"
+      },
+      "forbid": {
+        "no read of a split place sums the owners' sections or refuses it for want of a sole owner (SHARD-v2 R57 §3.1)": "owners_of\\(place\\)\\.len\\(\\) > 1|let &\\[shard\\] = owners\\.as_slice\\(\\)"
       }
     },
     {

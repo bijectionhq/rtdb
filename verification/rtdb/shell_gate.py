@@ -5072,6 +5072,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("text-partials", law, original, replacements)
 
+    def test_a_split_place_s_read_never_sums_its_owners_sections(self):
+        self.check_forbidden_replacements("cell-partials",
+            "no read of a split place sums the owners' sections or refuses it for want of a sole owner (SHARD-v2 R57 §3.1)",
+            "        let Some(&shard) = self.anchors.get(place) else { return Ok(None) };",
+            ("        if self.owners_of(place).len() > 1 { return Ok(None); }\n        let Some(&shard) = self.anchors.get(place) else { return Ok(None) };",
+             "        let owners = self.owners_of(place);\n        let &[shard] = owners.as_slice() else { return Ok(None) };"))
+
     def test_calibration_is_per_owner_and_a_copied_calibration_only_seeds_the_receiver(self):
         for shell, law, original, replacements in (
             ("shard-calibration", "a calibration another owner measured is a seed: the owner measures its own (SHARD-v2 R57 §3)",
@@ -6437,12 +6444,16 @@ class ShellTests(unittest.TestCase):
              "origin_shard: Some(*shard), origin_version: Some(*version),", ("origin_shard: None, origin_version: None,",)),
             ("a placed read's kept total sums the partials of every owner of the place at the cut, never one owner's alone (SHARD-v2 R57 §3.1)",
              "for owner in self.owners_of(&key.table, place)? {", ("for owner in self.owners_of(&key.table, place)?.into_iter().take(1) {",)),
-            ("a text statistic of a place several owners hold is never read from one owner's partial (SHARD-v2 R57 §3.1)",
-             ".filter(|owners| owners.len() == 1)", (".filter(|owners| !owners.is_empty())",)),
-            ("a text statistic of a place several owners hold is never read from one owner's partial, nor recounted from its rows (SHARD-v2 R57 §3.1)",
-             "let &[shard] = owners.as_slice() else { return Ok(None) };", ("let Some(&shard) = owners.first() else { return Ok(None) };",)),
-            ("no published sum is read of a place several shards own",
-             "if self.owners_of(place).len() > 1 {", ("if false {",)),
+            ("a read of a place takes its published text statistics from its anchor cell's owner at the cut, never one owner's partial (SHARD-v2 R57 §3.1)",
+             "let Some(owner) = ranked.cut.anchor_of(place) else { return Ok(None) };",
+             ("let Some(&owner) = ranked.owners.get(place).and_then(|owners| owners.first()) else { return Ok(None) };",)),
+            ("a split place's read takes the statistic its anchor published at the read's cut, from the anchor cell's owner then (SHARD-v2 R57 §3.1)",
+             "let Some(&shard) = self.anchors.get(place) else { return Ok(None) };",
+             ("let Some(&shard) = self.owners_of(place).first() else { return Ok(None) };",)),
+            ("the anchor of a placed place is the owner of its anchor cell at the read's cut (SHARD-v2 R57 §3.1)",
+             "anchors.insert(name.clone(), self.placement.owner_at(place.anchor_cell(), at.0)?.shard);",
+             ("anchors.insert(name.clone(), self.placement.owners_at(place, at.0)?[0].1.shard);",
+              "anchors.insert(name.clone(), self.placement.owner_at(place.anchor_cell(), self.placement.version())?.shard);")),
             ("an aggregate delta lies in the partial of the owner of its row's cell by default (SHARD-v2 R57 §3.1)",
              "fn partial(&self, cell: RowCell) -> bool { self.cell(cell) }", ("fn partial(&self, _: RowCell) -> bool { true }",)),
             ("a fold of expired rows counts into the partial of the shard that swept them",
@@ -10057,7 +10068,7 @@ class ShellTests(unittest.TestCase):
             ("a ranked read pins every owning shard under one cut (SHARD-v2 ix-routers I4)",
              "self.pin_cut(&routed.keys().copied().collect(), at)", ("self.pin_cut(&BTreeSet::from([ShardId::HOME]), at)",)),
             ("the ranked read holds its cut until it is dropped (SHARD-v2 ix-routers I4)",
-             "Ok(RankedCut { cut, time, parts })", ("Ok(RankedCut { cut: self.pin_cut(&BTreeSet::new(), at).await?, time, parts })",)),
+             "Ok(RankedCut { cut, time, parts, anchors })", ("Ok(RankedCut { cut: self.pin_cut(&BTreeSet::new(), at).await?, time, parts, anchors })",)),
             ("both phases count the row versions the reader admitted (SHARD-v2 ix-routers I4)",
              ".with_admitted_versions(admitted.get(shard))", (".with_admitted_versions(None)",)),
         ):

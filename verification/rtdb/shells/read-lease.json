@@ -66,7 +66,7 @@
         "rust/crates/shard/src/ranked.rs"
       ],
       "require": {
-        "a ranked read opens only on a cut whose lease is held": "cut\\.require_held\\(\\)\\?;[\\s\\S]*?Ok\\(RankedCut \\{ cut, time, parts \\}\\)"
+        "a ranked read opens only on a cut whose lease is held": "cut\\.require_held\\(\\)\\?;[\\s\\S]*?Ok\\(RankedCut \\{ cut, time, parts, anchors \\}\\)"
       }
     },
     {

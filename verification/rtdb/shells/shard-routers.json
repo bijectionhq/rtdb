@@ -101,7 +101,7 @@
       "require": {
         "a ranked read routes each place to every shard that owned a cell of it at the read's cut (SHARD-v2 ix-routers I4, R57 \u00a73)": "for \\(_, owner\\) in self\\.placement\\.owners_at\\(place, at\\.0\\)\\? \\{\\s*routed\\.entry\\(owner\\.shard\\)",
         "a ranked read pins every owning shard under one cut (SHARD-v2 ix-routers I4)": "self\\.pin_cut\\(&routed\\.keys\\(\\)\\.copied\\(\\)\\.collect\\(\\),\\s*at\\)",
-        "the ranked read holds its cut until it is dropped (SHARD-v2 ix-routers I4)": "Ok\\(RankedCut \\{ cut,\\s*time,\\s*parts \\}\\)",
+        "the ranked read holds its cut until it is dropped (SHARD-v2 ix-routers I4)": "Ok\\(RankedCut \\{ cut,\\s*time,\\s*parts,\\s*anchors \\}\\)",
         "both phases count the row versions the reader admitted (SHARD-v2 ix-routers I4)": "\\.with_admitted_versions\\(admitted\\.get\\(shard\\)\\)"
       }
     },

@@ -67,6 +67,9 @@ pub struct RankedCut {
     /// it, never at an owner head's later time, and the same for every read at the cut whatever owners it touches.
     time: Timestamp,
     parts: BTreeMap<ShardId, RankedPart>,
+    /// The owner, at the cut, of each place's anchor cell (`Place::anchor_cell`): the shard whose head holds the place's
+    /// published text statistics, its one owner for a place never split (SHARD-v2 R57 §3.1).
+    anchors: BTreeMap<Vec<u8>, ShardId>,
 }
 
 impl RankedCut {
@@ -104,6 +107,10 @@ impl RankedCut {
         }).collect()
     }
 
+    /// The owner, at the cut, of the anchor cell of the placed place `place`: the shard whose head holds its published text
+    /// statistics (SHARD-v2 R57 §3.1). `None` for a place the read did not select, or one at `Home`.
+    pub fn anchor_of(&self, place: &[u8]) -> Option<ShardId> { self.anchors.get(place).copied() }
+
     /// The shards the read routed `place` to: every owner of the place at the cut (SHARD-v2 R57 §3), one for a place never split.
     pub fn owners_of(&self, place: &[u8]) -> Vec<ShardId> {
         self.parts.iter().filter(|(_, part)| part.places.contains(place)).map(|(shard, _)| *shard).collect()
@@ -118,19 +125,18 @@ impl RankedCut {
     }
 
     /// The published statistics of `place` under `key` at the cut, summed over the visibility labels `access` admits, from
-    /// the one owner of the place at the cut and as that owner's pinned head holds them (SHARD-v2 ix-stats, R36). The owner's
-    /// head is read by the one function a single database's read sums through
-    /// ([`rtdb_fold_persisted::read::published_text_statistics`]), at the cut's version. `limit` is what the whole read has left
-    /// of its place-label epochs, so the cap spans owners. `None` where the place's owner holds no statistics for it, **and
-    /// where several shards own the place**: a published set is the total of its place only while one shard owns the whole of
-    /// it (SHARD-v2 R57 §3.1), and a text statistic is never recounted from one owner's rows, so the reader sums the exact
-    /// sections of every owner at the cut, as one database's does. The cut's system time ([`RankedCut`]'s `time`), never an
-    /// owner head's, decides a due expiry and the visibility declaration, so two reads at one cut agree.
+    /// the owner of the place's anchor cell at the cut and as that owner's pinned head holds them (SHARD-v2 ix-stats, R36, R57
+    /// §3.1). For a place several shards own, that is the place's published history, which only the anchor advances, from the
+    /// exact sum of every owner's partial at one pinned cut: the read takes the statistic published at its cut, and never sums
+    /// or recounts the owners' sections or rows. For a place one shard owns, the anchor is that owner. The head is read by the
+    /// one function a single database's read sums through ([`rtdb_fold_persisted::read::published_text_statistics`]), at the
+    /// cut's version. `limit` is what the whole read has left of its place-label epochs, so the cap spans owners. `None` where
+    /// the anchor holds no statistics for the place. The cut's system time ([`RankedCut`]'s `time`), never an owner head's,
+    /// decides a due expiry and the visibility declaration, so two reads at one cut agree.
     pub fn text_statistics(
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, limit: usize,
     ) -> std::result::Result<Option<(ShardId, PublishedStatistics)>, PartitionLimit> {
-        let owners = self.owners_of(place);
-        let &[shard] = owners.as_slice() else { return Ok(None) };
+        let Some(&shard) = self.anchors.get(place) else { return Ok(None) };
         let Some(head) = self.cut.part(shard).map(PinnedShard::head) else { return Ok(None) };
         let erasures = rtdb_fold_persisted::read::masks(head);
         let published = rtdb_fold_persisted::read::published_text_statistics(
@@ -139,22 +145,20 @@ impl RankedCut {
         Ok(published.map(|published| (shard, published)))
     }
 
-    /// The published statistics of every place of the read under `key`, in shard then place order, each from its owner at
-    /// the cut. One [`PartitionBudget`] spans the whole read: the 64 place-label epochs a read may admit are counted across
-    /// every owner, never per owner, and a reader whose admitted labels already exceed them over the read's places is past the
-    /// cap before any owner is asked. `Ok(None)` where any place has no statistics at its owner: the read then sums its exact
-    /// sections, as one database's does (SHARD-v2 ix-stats, R36).
+    /// The published statistics of every place of the read under `key`, in shard then place order, each from the owner of its anchor cell
+    /// at the cut (SHARD-v2 R57 §3.1): a place several shards own is read once, from its published history. One
+    /// [`PartitionBudget`] spans the whole read: the 64 place-label epochs a read may admit are counted across every owner,
+    /// never per owner, and a reader whose admitted labels already exceed them over the read's places is past the cap before
+    /// any owner is asked. `Ok(None)` where any place has no statistics at its anchor: the read then sums its exact sections,
+    /// as one database's does (SHARD-v2 ix-stats, R36).
     pub fn published_statistics(
         &self, key: &SectionKey, terms: &[&[u8]], access: RowAccess<'_>,
     ) -> std::result::Result<Option<Vec<OwnerStatistics>>, PartitionLimit> {
-        let places: Vec<_> = self.parts.iter().flat_map(|(shard, part)| part.places.iter().map(move |place| (*shard, place))).collect();
+        let places: Vec<_> = self.parts.iter()
+            .flat_map(|(shard, part)| part.places.iter().filter(move |place| self.anchors.get(*place) == Some(shard))).collect();
         let mut budget = PartitionBudget::new(access, places.len())?;
         let mut published = Vec::new();
-        for (_, place) in places {
-            if self.owners_of(place).len() > 1 {
-                // A place several shards own has no published sum (SHARD-v2 R57 §3.1): the read sums its exact sections.
-                return Ok(None);
-            }
+        for place in places {
             let Some((shard, local)) = self.text_statistics(key, place, terms, access, budget.remaining())? else {
                 return Ok(None);
             };
@@ -177,12 +181,18 @@ impl ShardReads {
     ) -> Result<RankedCut> {
         let mut routed: BTreeMap<ShardId, BTreeSet<Vec<u8>>> = BTreeMap::new();
         let mut located = BTreeSet::new();
+        let mut anchors = BTreeMap::new();
         for name in places {
             // A place several shards own is read at every owner of it at the cut: each owner's sections and its router are its own
             // (SHARD-v2 R57 §3), and the owners' answers tile the place's cell space (checked below).
             let place = locate(&key.table, name);
             for (_, owner) in self.placement.owners_at(place, at.0)? {
                 routed.entry(owner.shard).or_default().insert(name.clone());
+            }
+            // A placed place's published statistics are its anchor cell's owner's at the cut, one of its owners (SHARD-v2 R57
+            // §3.1).
+            if place.cells().is_some() {
+                anchors.insert(name.clone(), self.placement.owner_at(place.anchor_cell(), at.0)?.shard);
             }
             located.insert(place);
         }
@@ -201,6 +211,6 @@ impl ShardReads {
         for place in located {
             crate::tiling::require_cut_tiling(&self.placement, &cut, place)?;
         }
-        Ok(RankedCut { cut, time, parts })
+        Ok(RankedCut { cut, time, parts, anchors })
     }
 }
