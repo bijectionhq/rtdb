@@ -42,6 +42,13 @@ For R46, one live control member owns balance work for a pool class by rendezvou
 The owner's process incarnation and work are held in a cell-admin CAS register, `pool-class-balance/<cell>/<class>`.
 Membership publications wake the owner and it drains a Closed pool through the ordinary source reservation, destination admission, source seal and adoption.
 The destination must be Open, have fresh headroom, and share the source's pool class and storage domain.
+Hosted Attach uses the same class and domain policy for a prepared fork.
+The destination appender reserves a birth and pins the destination before any source seal.
+Its reservation advances the pool cursor and carries no database id.
+An admitted birth can publish into a pool that has since begun draining and holds its reference until publication.
+The destination adopts the child before publishing its first route, at generation one.
+The preparation disposition links the original signed birth and owner to the publication outcome across a change of pool.
+Every family member's route locates it for erase propagation within the storage domain.
 The route reservation records the move identity and exact source generation.
 Control records successful adoption before publishing and recording the completed departure on the source.
 Tenure transfer keeps the same work and its publication phase so a restart can resume without a client retry key.

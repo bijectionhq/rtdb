@@ -175,6 +175,7 @@ pub enum LifecycleRequest {
         child: Db,
         name: Option<DatabaseName>,
         pool: Pool,
+        placement: Pool,
         reservation_receipt: ReceiptKey,
         principals: BTreeSet<String>,
     },
@@ -979,13 +980,14 @@ impl LifecycleDesk {
         let pool_ref = &pool;
         let request_ref = &request;
         let outcome = self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, planned, move |created_fresh, watermark| async move {
-            if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. } | LifecycleRequest::Attach { .. }) {
+            if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. }) {
                 self.records.require_open_route_pool(&self.cell, pool_ref).await?;
             }
 
             let act = if created_fresh { act } else { act.retried() };
-            if let LifecycleRequest::Attach { child, name, reservation_receipt, principals, .. } = request_ref {
+            if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, principals, .. } = request_ref {
                 self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, principals, watermark).await?;
+                return self.complete_attach(pool_ref, placement, name.clone(), *child).await;
             }
             if let LifecycleRequest::MovePool { name, db, to_pool, route_generation, .. } = request_ref {
                 self.prepare_pool_move(pool_ref, name.clone(), *db, to_pool.clone(), *route_generation, receipt_key).await
@@ -1162,7 +1164,6 @@ impl LifecycleDesk {
                     JournalReply::Settled => Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The appender did not answer the drain request")),
                 }
             }
-            LifecycleAct::Attach { name, db } => self.complete_attach(pool, name, db).await,
             other => self.dispatcher.dispatch(pool, other).await,
         }
     }
@@ -1227,11 +1228,7 @@ impl LifecycleDesk {
         if reservation_receipt.principal != caller.principal() {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this fork reservation"));
         }
-        let binding = ForkPublication {
-            name: name.map(|name| name.as_str().to_owned()),
-            principals: principals.clone(),
-            owner: reservation_receipt.clone(),
-        };
+        let name = name.map(DatabaseName::as_str);
         let state = match self.records.fork_disposition(pool, child).await? {
             Some(existing) => existing.value,
             None => {
@@ -1244,13 +1241,19 @@ impl LifecycleDesk {
                     .read(&self.records.receipt_key(pool, reservation_receipt)?)
                     .await?
                     .map(|tagged| tagged.value);
-                let admitted = receipt.is_some_and(|record| {
-                    record.planned == Some(child)
-                        && record.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(child))
-                });
-                if !admitted {
+                let Some(LifecycleOutcome::Forked { birth_bytes, .. }) = receipt
+                    .filter(|record| record.planned == Some(child)
+                        && record.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(child)))
+                    .and_then(|record| record.outcome)
+                else {
                     return Err(Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "Fork reservation has no admitted fork receipt for this child"));
-                }
+                };
+                let binding = ForkPublication {
+                    name: name.map(str::to_owned),
+                    principals: principals.clone(),
+                    owner: reservation_receipt.clone(),
+                    birth_bytes,
+                };
                 let claim = ForkDisposition::Attaching { binding: binding.clone() };
                 match self.records.put_fork_disposition(pool, child, None, &claim).await? {
                     CasOutcome::Applied(_) => claim,
@@ -1268,7 +1271,7 @@ impl LifecycleDesk {
         match state {
             ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
             ForkDisposition::Attaching { binding: prior } | ForkDisposition::Attached { binding: prior, .. }
-                if prior == binding =>
+                if prior.owner == *reservation_receipt && prior.name.as_deref() == name && prior.principals == *principals =>
             {
                 Ok(())
             }
@@ -1277,24 +1280,19 @@ impl LifecycleDesk {
     }
 
     /// Dispatches `LifecycleAct::Attach` when `ForkDisposition::Attaching` stands, then advances it to
-    /// `ForkDisposition::Attached`; if already `Attached`, reads `ForkBirth` without re-dispatching.
-    async fn complete_attach(&self, pool: &Pool, name: Option<DatabaseName>, child: Db) -> Result<LifecycleOutcome> {
+    /// `ForkDisposition::Attached`; an exact retry replays the original publication.
+    async fn complete_attach(&self, pool: &Pool, placement: &Pool, name: Option<DatabaseName>, child: Db) -> Result<LifecycleOutcome> {
         let prior = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
             Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished before attach dispatch; retry")
         })?;
         let name_ref = name.as_ref().map(DatabaseName::as_str);
         let binding = match prior.value {
-            ForkDisposition::Attached { binding, writer_epoch } if binding.name.as_deref() == name_ref => {
-                let LifecycleReadAnswer::ForkBirth(birth_bytes) =
-                    self.dispatcher.read(pool, LifecycleRead::ForkBirth { child }).await?
-                else {
-                    return Err(Anomaly::from_code(crate::errors::READ_ANSWER, "ForkBirth read answered another variant"));
-                };
+            ForkDisposition::Attached { binding, pool, writer_epoch } if binding.name.as_deref() == name_ref => {
                 return Ok(LifecycleOutcome::Created {
                     database: child,
                     writer_epoch,
-                    pool: pool.clone(),
-                    birth_bytes: birth_bytes.unwrap_or_default(),
+                    pool,
+                    birth_bytes: binding.birth_bytes,
                 });
             }
             ForkDisposition::Attaching { binding } if binding.name.as_deref() == name_ref => binding,
@@ -1305,21 +1303,46 @@ impl LifecycleDesk {
                 return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Fork disposition changed under attach"));
             }
         };
-        let outcome = self.dispatcher.dispatch(pool, LifecycleAct::Attach { name, db: child }).await?;
-        let LifecycleOutcome::Created { database, mut writer_epoch, pool: created_pool, birth_bytes } = outcome else {
+        if *placement != *pool {
+            let domain = self.records.pool_domain(pool).await?;
+            let class = self.records.pool_class(pool).await?;
+            if domain.is_none() || class.is_none() || self.records.pool_domain(placement).await? != domain
+                || self.records.pool_class(placement).await? != class
+            {
+                return Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, "Fork placement must stay in the preparation pool's storage domain and class"));
+            }
+        }
+        let destination = self.records.reserve_birth_pool(&self.cell, placement, child).await?;
+        if let Some(name) = name.as_ref() {
+            self.records.reserve_create_name(&self.cell, &destination, name.as_str(), child).await?;
+        }
+        if destination != *pool && self.records.read_route(&self.cell, child).await?.is_none() {
+            let moved = self.execute_admitted_pool_move(pool, None, child, destination.clone(), RouteGeneration::FIRST).await?;
+            if !matches!(moved, LifecycleOutcome::PoolMoved { .. }) {
+                return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The prepared fork was not adopted"));
+            }
+        }
+        let outcome = self.dispatcher.dispatch(&destination, LifecycleAct::Attach { name, db: child }).await?;
+        let LifecycleOutcome::Created { database, mut writer_epoch, pool: created_pool, .. } = outcome else {
             return Ok(outcome);
         };
+        if database != child || created_pool != destination {
+            return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Fork attachment answered a different placement"));
+        }
+        let birth_bytes = binding.birth_bytes.clone();
         let current = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
             Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished during attach; retry")
         })?;
         match current.value {
             ForkDisposition::Attaching { binding: held } if held == binding => {
-                let next = ForkDisposition::Attached { binding, writer_epoch };
+                let next = ForkDisposition::Attached { binding, pool: created_pool.clone(), writer_epoch };
                 if self.records.put_fork_disposition(pool, child, Some(&current.tag), &next).await? == CasOutcome::Conflict {
                     return Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition moved while finalizing attach; retry"));
                 }
             }
-            ForkDisposition::Attached { binding: held, writer_epoch: recorded_epoch } if held == binding => {
+            ForkDisposition::Attached { binding: held, pool: recorded_pool, writer_epoch: recorded_epoch }
+                if held == binding && recorded_pool == created_pool =>
+            {
                 writer_epoch = recorded_epoch;
             }
             _ => {
@@ -1342,6 +1365,91 @@ mod tests {
     #[async_trait]
     impl AccessAuthorizer for AllowAll {
         async fn admits(&self, _p: &str, _target: LifecycleTarget<'_>, _v: LifecycleVerb) -> Result<bool> { Ok(true) }
+    }
+
+    #[tokio::test]
+    async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
+        struct ForkDispatcher {
+            records: ControlRecords,
+            cell: Cell,
+            source: Pool,
+            destination: Pool,
+            calls: parking_lot::Mutex<Vec<&'static str>>,
+        }
+
+        #[async_trait]
+        impl ActDispatcher for ForkDispatcher {
+            async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+                panic!("unexpected read {read:?}");
+            }
+
+            async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+                let db = act.db().unwrap();
+                assert!(self.records.read_route(&self.cell, db).await?.is_none());
+                assert_eq!(self.records.birth_pool(&self.cell, db).await?.as_ref(), Some(&self.destination));
+                match act {
+                    LifecycleAct::MovePool { to_pool, .. } => {
+                        assert_eq!(pool, &self.source);
+                        assert_eq!(to_pool, self.destination);
+                        self.calls.lock().push("seal source");
+                        Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 8 })
+                    }
+                    LifecycleAct::Adopt { name: None, from_pool, .. } => {
+                        assert_eq!(from_pool, self.source);
+                        assert_eq!(pool, &self.destination);
+                        self.calls.lock().push("adopt destination");
+                        Ok(LifecycleOutcome::Moved { database: db, to_pool: pool.clone(), end_position: 8 })
+                    }
+                    LifecycleAct::Attach { name: None, .. } => {
+                        assert_eq!(pool, &self.destination);
+                        self.calls.lock().push("publish");
+                        self.records.publish_unnamed_route(&self.cell, pool, db).await?;
+                        Ok(LifecycleOutcome::Created {
+                            database: db, writer_epoch: 2, pool: pool.clone(), birth_bytes: Vec::new(),
+                        })
+                    }
+                    other => panic!("unexpected act {other:?}"),
+                }
+            }
+        }
+
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let cell = Cell::new("c1");
+        let (source, destination) = (Pool::new("source"), Pool::new("destination"));
+        let class = crate::pool_envelope::PoolClass::parse("data").unwrap();
+        let domain = rtdb_store::register::Domain::new("one");
+        for pool in [&source, &destination] {
+            records.bind_pool_domain(pool, &domain).await.unwrap();
+            records.bind_pool_class(pool, &class).await.unwrap();
+        }
+        let child = Db(Uuid::from_u128(2));
+        let birth_bytes = vec![2, 4, 6];
+        let owner = ReceiptKey { issued_at_millis: 1_000, principal: "admin".into(), key: "prepare".into() };
+        records.begin_receipt(&source, &owner, &ReceiptRecord {
+            request_fingerprint: [0; 32],
+            planned: Some(child),
+            outcome: Some(LifecycleOutcome::Forked {
+                child, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: source.clone(), birth_bytes: birth_bytes.clone(),
+            }),
+            issued_at_millis: owner.issued_at_millis,
+        }).await.unwrap().unwrap();
+        let dispatcher = Arc::new(ForkDispatcher {
+            records: records.clone(), cell: cell.clone(), source: source.clone(), destination: destination.clone(),
+            calls: parking_lot::Mutex::default(),
+        });
+        let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000, Arc::new(AllowAll), dispatcher.clone());
+        let caller = CallerScope::Control { principal: owner.principal.clone() };
+        let request = LifecycleRequest::Attach {
+            child, name: None, pool: source, placement: destination.clone(), reservation_receipt: owner.clone(),
+            principals: BTreeSet::new(),
+        };
+        let retry = ReceiptKey { key: "attach".into(), ..owner };
+        let outcome = desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap();
+        assert_eq!(outcome, LifecycleOutcome::Created { database: child, writer_epoch: 2, pool: destination.clone(), birth_bytes });
+        assert_eq!(desk.admit(&caller, &retry, 1_002, request).await.unwrap(), outcome);
+        assert_eq!(*dispatcher.calls.lock(), ["seal source", "adopt destination", "publish"]);
+        let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
+        assert_eq!((route.pool, route.generation), (destination, RouteGeneration::FIRST));
     }
 
     struct DenyAll;

@@ -1433,9 +1433,9 @@ message RouteChangesPage {
 message RouteChange {
   // Its journal position: the resume cursor once it is applied.
   uint64 position = 1;
-  // Empty for a pool closure.
+  // Empty for a pool event.
   bytes database_id = 2;
-  // Zero for a pool closure.
+  // Zero for a pool event.
   // RTDB's route generation after the change: 1 for a claim, one more for each
   // move; a Gone carries the generation of the route that ended.
   uint64 route_generation = 3;
@@ -1455,6 +1455,8 @@ message RouteChange {
     RouteMoveCancelled move_cancelled = 10;
     // Admission closed while existing databases can still leave.
     RoutePoolDraining pool_draining = 11;
+    // The pool admitted a birth that has yet to publish its database id.
+    RouteBirthReserved birth_reserved = 12;
   }
 }
 
@@ -1476,6 +1478,10 @@ message RoutePoolClosed {
 }
 
 message RoutePoolDraining {
+  string pool = 1;
+}
+
+message RouteBirthReserved {
   string pool = 1;
 }
 

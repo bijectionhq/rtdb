@@ -5,6 +5,8 @@ use super::*;
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum RouteWrite {
     Claim { incarnation: Uuid },
+    ReserveBirth,
+    PublishBirth,
     Replace { database: Db },
     Reserve { to: Pool, relocation: Relocation },
     Admit,
@@ -15,7 +17,7 @@ pub(super) enum RouteWrite {
 
 impl RouteWrite {
     fn requires_open_pool(&self) -> bool {
-        matches!(self, Self::Claim { .. } | Self::Replace { .. } | Self::Admit)
+        matches!(self, Self::Claim { .. } | Self::Replace { .. } | Self::Admit | Self::ReserveBirth)
     }
 }
 
@@ -41,6 +43,13 @@ impl ControlRecords {
                 (RouteStep::Claim { pool }, RouteState::Vacant) => {
                     self.require_open_route_pool(cell, &pool).await?;
                     (pool, RouteWrite::Claim { incarnation: Uuid::new_v4() })
+                }
+                (RouteStep::ReserveBirth { pool }, RouteState::Vacant) => {
+                    self.require_open_route_pool(cell, &pool).await?;
+                    (pool, RouteWrite::ReserveBirth)
+                }
+                (RouteStep::PublishBirth, RouteState::BirthReserved(reference)) => {
+                    (reference.pool.clone(), RouteWrite::PublishBirth)
                 }
                 (RouteStep::Replace { database }, RouteState::Routed(placed)) => {
                     (placed.route.pool.clone(), RouteWrite::Replace { database })
@@ -136,21 +145,26 @@ impl ControlRecords {
 
 impl RouteIntent {
     pub(super) fn entry(&self, database: Db, before: &RouteState, position: RoutePosition) -> Result<RouteEntry> {
-        let (generation, change, state) = self.effect(database, before, position)?;
+        let (event, state) = self.effect(database, before, position)?;
         let old = before.references();
         let new = state.references();
         let add = new.iter().flatten().find(|reference| !old.contains(&Some((*reference).clone()))).cloned();
         let remove = old.iter().flatten().find(|reference| !new.contains(&Some((*reference).clone()))).cloned();
         Ok(RouteEntry {
             position,
-            event: RouteEvent::Route { database, generation, change },
+            event,
             projection: Some(RouteProjection { database, intent: self.nonce, state, add, remove }),
         })
     }
 
-    fn effect(&self, database: Db, before: &RouteState, position: RoutePosition) -> Result<(RouteGeneration, RouteChange, RouteState)> {
+    fn effect(&self, database: Db, before: &RouteState, position: RoutePosition) -> Result<(RouteEvent, RouteState)> {
         let route = before.routed();
         let (change, state) = match (&self.write, before) {
+            (RouteWrite::ReserveBirth, RouteState::Vacant) => {
+                let pool = self.pool.clone();
+                let state = RouteState::BirthReserved(PoolReference { pool: pool.clone(), admitted: self.nonce });
+                return Ok((RouteEvent::BirthReserved { pool }, state));
+            }
             (RouteWrite::Claim { incarnation }, RouteState::Vacant) => {
                 let pool = self.pool.clone();
                 let generation = RouteGeneration::FIRST;
@@ -158,7 +172,16 @@ impl RouteIntent {
                     route: RouteRecord { pool: pool.clone(), database, incarnation: *incarnation, generation, position },
                     admitted: self.nonce,
                 });
-                return Ok((generation, RouteChange::Claimed { pool }, state));
+                return Ok((RouteEvent::Route { database, generation, change: RouteChange::Claimed { pool } }, state));
+            }
+            (RouteWrite::PublishBirth, RouteState::BirthReserved(reference)) => {
+                let pool = reference.pool.clone();
+                let generation = RouteGeneration::FIRST;
+                let state = RouteState::Routed(PlacedRoute {
+                    route: RouteRecord { pool: pool.clone(), database, incarnation: reference.admitted, generation, position },
+                    admitted: reference.admitted,
+                });
+                return Ok((RouteEvent::Route { database, generation, change: RouteChange::Claimed { pool } }, state));
             }
             (RouteWrite::Replace { database }, RouteState::Routed(placed)) => {
                 (RouteChange::Gone { pool: self.pool.clone() },
@@ -203,6 +226,6 @@ impl RouteIntent {
             _ => return Err(unavailable("Route intent does not apply to the database state")),
         };
         let route = route.ok_or_else(|| unavailable("Route intent names no database"))?;
-        Ok((route.generation, change, state))
+        Ok((RouteEvent::Route { database, generation: route.generation, change }, state))
     }
 }

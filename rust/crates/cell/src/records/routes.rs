@@ -74,6 +74,7 @@ pub(super) enum Admission {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum RouteState {
     Vacant,
+    BirthReserved(PoolReference),
     Routed(PlacedRoute),
     Moving { source: PlacedRoute, to: Pool, relocation: Relocation, admission: Admission },
     Replacing { reference: PoolReference, database: Db },
@@ -85,13 +86,14 @@ impl RouteState {
             Self::Routed(placed) | Self::Moving { admission: Admission::Published { destination: placed }, .. }
                 => Some(&placed.route),
             Self::Moving { source, .. } => Some(&source.route),
-            Self::Vacant | Self::Replacing { .. } => None,
+            Self::Vacant | Self::BirthReserved(_) | Self::Replacing { .. } => None,
         }
     }
 
     fn references(&self) -> [Option<PoolReference>; 2] {
         match self {
             Self::Vacant => [None, None],
+            Self::BirthReserved(reference) => [Some(reference.clone()), None],
             Self::Routed(placed) => [Some(placed.reference()), None],
             Self::Replacing { reference, .. } => [Some(reference.clone()), None],
             Self::Moving { source, to, admission, .. } => {
@@ -153,6 +155,7 @@ pub enum RouteEvent {
     Route { database: Db, generation: RouteGeneration, change: RouteChange },
     PoolClosed { pool: Pool },
     PoolDraining { pool: Pool },
+    BirthReserved { pool: Pool },
 }
 
 /// Settlement data is kept with the committed entry so a successor can finish either projection.
@@ -231,6 +234,8 @@ pub struct RouteSnapshot {
 pub(super) enum RouteStep<T> {
     Done(T),
     Claim { pool: Pool },
+    ReserveBirth { pool: Pool },
+    PublishBirth,
     Replace { database: Db },
     Reserve { to: Pool, relocation: Relocation },
     Admit,

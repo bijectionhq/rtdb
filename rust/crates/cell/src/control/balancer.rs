@@ -144,6 +144,7 @@ impl ControlPlane {
                         Err(error) => return Err(error),
                     };
                     let Some(binding) = records.binding(cell, route.database).await? else { continue };
+                    if matches!(binding.access, Some(rtdb_database::attached::TenantAccess::Hidden)) { continue; }
                     if !self.desk.may_balance(&pool, route.database).await? { continue; }
                     let name = match binding.birth.name {
                         Some(name) if records.read_named_route(cell, &name).await?

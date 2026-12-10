@@ -809,7 +809,7 @@ mod pool_desk {
     struct TestPlacement(Arc<LifecycleDesk>);
 
     #[async_trait::async_trait]
-    impl rtdb_cell::control::CreatePlacement for TestPlacement {
+    impl rtdb_cell::control::BirthPlacement for TestPlacement {
         async fn create(
             &self, order: &rtdb_cell::records::ReceiptKey, request: rtdb_cell::control::PlacedCreate,
         ) -> Result<LifecycleOutcome> {
@@ -820,6 +820,10 @@ mod pool_desk {
                 name: request.name, pool: Pool::new("p"), history_window: request.history_window,
                 planned: request.database, class: request.class, census: request.census, source: request.source,
             }).await
+        }
+
+        async fn attach(&self, _: rtdb_cell::control::PlacedAttach) -> Result<LifecycleOutcome> {
+            panic!("unexpected fork attachment in the create/drop fixture")
         }
     }
 

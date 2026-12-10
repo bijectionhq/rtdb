@@ -249,6 +249,9 @@ impl NodePoolDueWork {
         }
         if let Some(binding) = records.binding(&self.cell, member).await? {
             if let Some(pool) = binding.birth.fork_reservation_pool {
+                if let Some(destination) = records.birth_pool(&self.cell, member).await? {
+                    return Ok(destination);
+                }
                 return Ok(pool);
             }
             if let Some(provisioned) = binding.birth.provisioned {

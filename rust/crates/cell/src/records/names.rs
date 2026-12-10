@@ -98,10 +98,29 @@ impl ControlRecords {
         self.claim_database_route(cell, pool, db).await.map(drop)
     }
 
+    /// Holds destination placement before the child can leave its preparation pool.
+    pub(crate) async fn reserve_birth_pool(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<Pool> {
+        self.transit_route(cell, db, None, |current| Ok(match current {
+            RouteState::Vacant => RouteStep::ReserveBirth { pool: pool.clone() },
+            RouteState::BirthReserved(reference) => RouteStep::Done(reference.pool.clone()),
+            RouteState::Routed(placed) => RouteStep::Done(placed.route.pool.clone()),
+            _ => return Err(move_conflict(db)),
+        })).await
+    }
+
+    pub(crate) async fn birth_pool(&self, cell: &Cell, db: Db) -> Result<Option<Pool>> {
+        let slot = self.routes().read(&self.route_key(cell, db)?).await?;
+        Ok(slot.and_then(|slot| match slot.value.state {
+            RouteState::BirthReserved(reference) => Some(reference.pool),
+            state => state.routed().map(|route| route.pool.clone()),
+        }))
+    }
+
     /// The route exists independently of a name.
     async fn claim_database_route(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<RouteRecord> {
         self.transit_route(cell, db, Some(pool), |current| Ok(match current {
             RouteState::Vacant => RouteStep::Claim { pool: pool.clone() },
+            RouteState::BirthReserved(reference) if reference.pool == *pool => RouteStep::PublishBirth,
             RouteState::Routed(placed) if placed.route.pool == *pool => RouteStep::Done(placed.route.clone()),
             _ => return Err(move_conflict(db)),
         })).await
@@ -173,7 +192,7 @@ impl ControlRecords {
             let current = self.route_names().read(&key).await?;
             match current.as_ref().map(|current| &current.value) {
                 None => {
-                    self.require_open_route_pool(cell, pool).await?;
+                    self.require_name_publication_pool(cell, pool, db).await?;
                     let record = RouteNameBinding::Claiming { database: db, pool: pool.clone() };
                     self.route_names().cas(&key, None, &record).await?;
                 }
@@ -199,7 +218,7 @@ impl ControlRecords {
                     if !can_replace {
                         return Err(name_taken(name));
                     }
-                    self.require_open_route_pool(cell, pool).await?;
+                    self.require_name_publication_pool(cell, pool, db).await?;
                     let predecessor = match authority {
                         NameAuthority::Local { .. } | NameAuthority::Directory => Predecessor::Retained,
                         NameAuthority::Succession { .. } => Predecessor::Lost,
@@ -255,6 +274,14 @@ impl ControlRecords {
             }
         }
         Err(move_conflict(name))
+    }
+
+    async fn require_name_publication_pool(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
+        let slot = self.routes().read(&self.route_key(cell, db)?).await?;
+        if slot.is_some_and(|slot| matches!(slot.value.state, RouteState::BirthReserved(reference) if reference.pool == *pool)) {
+            return Ok(());
+        }
+        self.require_open_route_pool(cell, pool).await
     }
 
     async fn retire_lost_route(&self, cell: &Cell, previous: Db, pool: &Pool, successor: Db) -> Result<()> {

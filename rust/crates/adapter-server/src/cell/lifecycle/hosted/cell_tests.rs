@@ -95,13 +95,27 @@ fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords
 struct PlaceInPool { desk: Arc<LifecycleDesk> }
 
 #[async_trait::async_trait]
-impl rtdb_cell::control::CreatePlacement for PlaceInPool {
+impl rtdb_cell::control::BirthPlacement for PlaceInPool {
     async fn create(&self, order: &ReceiptKey, request: rtdb_cell::control::PlacedCreate) -> Result<LifecycleOutcome> {
         let caller = CallerScope::Control { principal: order.principal.clone() };
         let now = rtdb_effects::system::wall().now().as_millis();
         self.desk.admit(&caller, order, now, LifecycleRequest::Create {
             name: request.name, pool: Pool::new("chosen"), history_window: request.history_window,
             planned: request.database, class: request.class, census: request.census, source: request.source,
+        }).await
+    }
+
+    async fn attach(&self, request: rtdb_cell::control::PlacedAttach) -> Result<LifecycleOutcome> {
+        let order = ReceiptKey {
+            issued_at_millis: request.reservation.issued_at_millis,
+            principal: request.reservation.principal.clone(),
+            key: format!("attach:{}", request.reservation.key),
+        };
+        let caller = CallerScope::Control { principal: order.principal.clone() };
+        let now = rtdb_effects::system::wall().now().as_millis();
+        self.desk.admit(&caller, &order, now, LifecycleRequest::Attach {
+            child: request.child, name: request.name, pool: Pool::new("pool-1"), placement: Pool::new("chosen"),
+            reservation_receipt: request.reservation, principals: request.principals,
         }).await
     }
 }

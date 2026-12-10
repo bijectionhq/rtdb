@@ -661,8 +661,13 @@ rule RouteIsTheAuthorityForAPool {
 rule AttachPublishesAReservedFork {
     -- Attach claims the fork's original principal and retry key against discard.
     -- A prepared fork holds its birth key and stays hidden until publication completes.
+    -- RTDB selects an Open publication pool in the preparation pool's class and storage domain.
+    -- The destination journal admits the birth before a relocation seals the prepared head.
+    -- An admitted birth holds the destination against retirement and can publish even if the destination begins draining.
+    -- A pool reservation event advances the journal cursor without revealing the child's database id.
+    -- Fork lineage and erase propagation use the storage domain across pool placement changes.
     -- Publication applies one initial route for the child id and installs the supplied name binding, when present.
-    -- A replay with the same reservation, optional name and grants returns the same publication.
+    -- A replay with the same reservation, optional name and grants returns the same publication and original signed birth.
     -- A capability admitting an unnamed database checks its exact id and immutable birth key.
     when: ReservedForkAttached(child, belongs_to_caller, route_generation)
     requires: belongs_to_caller and route_generation == 1

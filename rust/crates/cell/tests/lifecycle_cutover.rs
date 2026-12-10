@@ -361,6 +361,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         child,
         name: Some(DatabaseName::parse("orders-fork").unwrap()),
         pool: Pool::new("p1"),
+        placement: Pool::new("p1"),
         reservation_receipt: fork_key.clone(),
         principals: BTreeSet::from(["alice".to_string()]),
     };
@@ -377,7 +378,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         ForkDisposition::Attached { writer_epoch: 2, .. }
     ));
 
-    // A second attach under a new receipt key with the same binding reads ForkBirth without re-dispatching Attach.
+    // A second attach under a new receipt key replays the same publication.
     let count_before = dispatcher.dispatches.lock().len();
     let attach_key_2 = ReceiptKey { issued_at_millis: 1_030, principal: "alice".into(), key: "att-2".into() };
     let reattached = desk.admit(&caller, &attach_key_2, 1_030, attach_req).await.unwrap();
@@ -390,6 +391,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         child,
         name: Some(DatabaseName::parse("other-name").unwrap()),
         pool: Pool::new("p1"),
+        placement: Pool::new("p1"),
         reservation_receipt: fork_key,
         principals: BTreeSet::from(["alice".to_string()]),
     };
@@ -416,7 +418,8 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
 
     let retry = ReceiptKey { issued_at_millis: 1_030, principal: "alice".into(), key: "attach".into() };
     let attach = LifecycleRequest::Attach {
-        child, name: None, pool: pool.clone(), reservation_receipt: fork.clone(), principals: BTreeSet::new(),
+        child, name: None, pool: pool.clone(), placement: pool.clone(),
+        reservation_receipt: fork.clone(), principals: BTreeSet::new(),
     };
     let outcome = desk.admit(&caller, &retry, 1_030, attach.clone()).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::Created { database, .. } if database == child));
@@ -424,7 +427,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     assert_eq!(desk.admit(&caller, &retry, 1_031, attach).await.unwrap(), outcome);
     assert_eq!(dispatcher.dispatches.lock().len(), after_attach);
     let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
-    assert_eq!(route.position, rtdb_cell::records::RoutePosition(1));
+    assert_eq!(route.position, rtdb_cell::records::RoutePosition(2));
     assert_eq!(route.database, child);
     let binding = records.binding(&cell, child).await.unwrap().unwrap();
     assert_eq!(binding.birth.name, None);
@@ -435,7 +438,8 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let other_fork = ReceiptKey { principal: "bob".into(), ..fork };
     let other_caller = CallerScope::Pool { principal: "bob".into(), pool: pool.clone() };
     let forged = LifecycleRequest::Attach {
-        child, name: None, pool, reservation_receipt: other_fork, principals: BTreeSet::new(),
+        child, name: None, pool: pool.clone(), placement: pool,
+        reservation_receipt: other_fork, principals: BTreeSet::new(),
     };
     assert_eq!(desk.admit(&other_caller, &other, 1_031, forged).await.unwrap_err().code, rtdb_cell::errors::RETRY_CONFLICT);
 }

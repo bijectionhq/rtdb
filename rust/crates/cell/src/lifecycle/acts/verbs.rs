@@ -358,10 +358,12 @@ impl LifecycleActs {
     }
 
     async fn attach_under_turn(&self, db: Db, name: Option<&DatabaseName>) -> Result<LifecycleOutcome> {
-        if self.records.fork_disposition(&self.pool, db).await?.is_some_and(|state| {
-            matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
-        }) {
-            return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+        if let Some(reservation) = self.records.named(&self.cell, db).await?.and_then(|record| record.value.fork_reservation_pool) {
+            if self.records.fork_disposition(&reservation, db).await?.is_some_and(|state| {
+                matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+            }) {
+                return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+            }
         }
         let Some(before) = self.heads.head_view(db).await? else {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{db} does not exist")));
@@ -972,8 +974,8 @@ impl LifecycleActs {
             {
                 return Ok(false);
             }
-            if named.fork_source.is_some() {
-                if let Some(state) = self.records.fork_disposition(&self.pool, db).await? {
+            if let Some(reservation) = named.fork_reservation_pool {
+                if let Some(state) = self.records.fork_disposition(&reservation, db).await? {
                     match state.value {
                         ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => return Ok(false),
                         ForkDisposition::Discarded { .. } => return Ok(false),

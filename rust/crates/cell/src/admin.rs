@@ -21,7 +21,7 @@ pub enum Request {
     },
     /// End the database `name` binds; disposal follows from its timer.
     Drop { name: String },
-    /// A new database `child`, forked from `parent` as of `as_of_micros` or at its head, in the parent's pool.
+    /// A new database `child`, forked from `parent` as of `as_of_micros` or at its head.
     /// `window_secs` defaults to the parent's window, capped by the pool's `HistoryPolicy`.
     Fork {
         parent: String,

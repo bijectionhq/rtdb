@@ -177,6 +177,28 @@ async fn a_claim_journals_one_claimed_event_at_generation_one() {
 }
 
 #[tokio::test]
+async fn a_reserved_birth_is_hidden_and_can_publish_once_after_drain_starts() {
+    let (records, cell) = records();
+    let destination = Pool::new("destination");
+    let other = Pool::new("other");
+    let child = db(1);
+    assert_eq!(records.reserve_birth_pool(&cell, &destination, child).await.unwrap(), destination);
+    assert_eq!(records.reserve_birth_pool(&cell, &other, child).await.unwrap(), destination);
+    assert!(records.read_route(&cell, child).await.unwrap().is_none());
+    assert!(records.route_snapshot(&cell, &destination, None, 16).await.unwrap().routes.is_empty());
+    records.drain_route_pool(&cell, &destination).await.unwrap();
+    assert_eq!(records.retire_route_pool(&cell, &destination).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+    assert_eq!(records.reserve_birth_pool(&cell, &destination, db(2)).await.unwrap_err().code, crate::errors::POOL_CLOSED);
+
+    records.bind_name(&cell, &destination, "adopted-fork", child, RouteClaim::Claim).await.unwrap();
+    records.bind_name(&cell, &destination, "adopted-fork", child, RouteClaim::Claim).await.unwrap();
+    let page = page(&records, &cell, &destination, RoutePosition::ORIGIN, 16).await;
+    assert_eq!(page[0].event, RouteEvent::BirthReserved { pool: destination.clone() });
+    assert_eq!(page[1].event, RouteEvent::PoolDraining { pool: destination.clone() });
+    assert_eq!(changes(&page[2..]), [(child, RouteChange::Claimed { pool: destination }, RouteGeneration::FIRST)]);
+}
+
+#[tokio::test]
 async fn a_pool_move_reserves_the_source_then_admits_and_publishes_on_the_destination() {
     let (records, cell) = records();
     let (from, to) = (Pool::new("p1"), Pool::new("p2"));

@@ -6,6 +6,7 @@
 
 mod balancer;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -65,8 +66,17 @@ pub struct PlacedCreate {
 }
 
 #[async_trait]
-pub trait CreatePlacement: Send + Sync {
+pub trait BirthPlacement: Send + Sync {
     async fn create(&self, order: &ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome>;
+    async fn attach(&self, request: PlacedAttach) -> Result<LifecycleOutcome>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlacedAttach {
+    pub child: Db,
+    pub name: Option<DatabaseName>,
+    pub reservation: ReceiptKey,
+    pub principals: BTreeSet<String>,
 }
 
 /// Peer-protocol [`ActDispatcher`] sending `LifecycleAct` and `LifecycleRead` to pool nodes.
@@ -233,10 +243,18 @@ impl ControlLifecycleClient {
 }
 
 #[async_trait]
-impl CreatePlacement for ControlLifecycleClient {
+impl BirthPlacement for ControlLifecycleClient {
     async fn create(&self, order: &ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
         let key = request.database.to_string();
         match self.ask(&key, peer::Request::CreatePlaced { order: order.clone(), request }).await? {
+            Answer::Acted(outcome) => Ok(outcome),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
+    async fn attach(&self, request: PlacedAttach) -> Result<LifecycleOutcome> {
+        let key = request.child.to_string();
+        match self.ask(&key, peer::Request::AttachPlaced(request)).await? {
             Answer::Acted(outcome) => Ok(outcome),
             other => Err(unexpected_control_answer(&other)),
         }
@@ -333,6 +351,40 @@ impl ControlPlane {
         self.desk.admit(&caller, &order, now, LifecycleRequest::Create {
             name: request.name, pool, history_window: request.history_window, planned: db,
             class: request.class, census: request.census, source: request.source,
+        }).await
+    }
+
+    async fn attach_placed(&self, request: PlacedAttach) -> Result<LifecycleOutcome> {
+        let records = self.desk.records();
+        let cell = self.desk.cell();
+        let pool = records.named(cell, request.child).await?
+            .and_then(|birth| birth.value.fork_reservation_pool)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "The child has no fork reservation"))?;
+        let placement = match records.fork_disposition(&pool, request.child).await?.map(|record| record.value) {
+            Some(crate::records::ForkDisposition::Attached { pool, .. }) => pool,
+            _ => match records.birth_pool(cell, request.child).await? {
+                Some(pool) => pool,
+                None => {
+                    let class = records.pool_class(&pool).await?.ok_or_else(|| {
+                        Anomaly::from_code(crate::errors::CONFIGURATION, "The fork's preparation pool has no class")
+                    })?;
+                    let domain = records.pool_domain(&pool).await?.ok_or_else(|| {
+                        Anomaly::from_code(crate::errors::MOVE_CONFLICT, "The fork's preparation pool has no storage domain")
+                    })?;
+                    self.choose_pool(&class, request.child, Some(&domain), None).await?
+                }
+            }
+        };
+        let order = ReceiptKey {
+            issued_at_millis: request.reservation.issued_at_millis,
+            principal: request.reservation.principal.clone(),
+            key: format!("attach:{}", request.reservation.key),
+        };
+        let caller = CallerScope::Control { principal: order.principal.clone() };
+        let now = crate::wall_millis(self.wall.as_ref());
+        self.desk.admit(&caller, &order, now, LifecycleRequest::Attach {
+            child: request.child, name: request.name, pool, placement,
+            reservation_receipt: request.reservation, principals: request.principals,
         }).await
     }
 
@@ -965,6 +1017,12 @@ impl ControlHandler {
         self.plane.create_placed(order, request).await
     }
 
+    async fn attach_placed(&self, peer: Certified, request: PlacedAttach) -> Result<LifecycleOutcome> {
+        let pool = peer::data_pool(peer.scope.pool())?;
+        self.plane.require_live_node(&peer, &pool).await?;
+        self.plane.attach_placed(request).await
+    }
+
     async fn append_routes(&self, peer: Certified, pool: Pool, request: JournalRequest) -> Result<JournalReply> {
         let records = self.plane.desk.records();
         let node = NodeId::new(peer.node.to_string());
@@ -991,19 +1049,25 @@ impl ControlHandler {
     }
 
     async fn claim_route(&self, peer: Certified, name: Option<String>, db: Db, vacant: bool) -> Result<()> {
+        use crate::records::ForkDisposition;
         let pool = Pool::new(peer.scope.pool());
         let records = self.plane.desk.records();
+        let cell = self.plane.desk.cell();
         self.plane.require_live_node(&peer, &pool).await?;
-        let Some(name) = name else {
-            use crate::records::ForkDisposition;
-            let disposition = records.fork_disposition(&pool, db).await?;
+        let reservation = records.named(cell, db).await?.and_then(|birth| birth.value.fork_reservation_pool);
+        if let Some(reservation) = reservation {
+            let disposition = records.fork_disposition(&reservation, db).await?;
             if !disposition.is_some_and(|disposition| match disposition.value {
-                ForkDisposition::Attaching { binding } | ForkDisposition::Attached { binding, .. } => binding.name.is_none(),
+                ForkDisposition::Attaching { binding } | ForkDisposition::Attached { binding, .. } => binding.name == name,
                 ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => false,
-            }) {
-                return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "No unnamed fork publication belongs to this pool and database"));
+            }) || records.birth_pool(cell, db).await?.as_ref() != Some(&pool) {
+                return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "No matching fork publication belongs to this pool and database"));
             }
-            return records.publish_unnamed_route(self.plane.desk.cell(), &pool, db).await;
+        } else if name.is_none() {
+            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "No unnamed fork reservation belongs to this database"));
+        }
+        let Some(name) = name else {
+            return records.publish_unnamed_route(cell, &pool, db).await;
         };
         DatabaseName::parse(&name)?;
         let binding = records.name(&pool, &name).await?;
@@ -1048,6 +1112,10 @@ impl Handler for ControlHandler {
     async fn handle(&self, peer: Certified, request: peer::Request, mut stream: rtdb_net::NetStream) {
         let answer = match request {
             peer::Request::CreatePlaced { order, request } => match boxed_send(self.create_placed(peer, order, request)).await {
+                Ok(outcome) => Answer::Acted(outcome),
+                Err(error) => Answer::refused(&error),
+            },
+            peer::Request::AttachPlaced(request) => match boxed_send(self.attach_placed(peer, request)).await {
                 Ok(outcome) => Answer::Acted(outcome),
                 Err(error) => Answer::refused(&error),
             },

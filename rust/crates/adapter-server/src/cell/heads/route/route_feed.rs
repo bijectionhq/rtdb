@@ -122,6 +122,9 @@ fn wire_change(entry: &RouteEntry) -> proto::RouteChange {
         RouteEvent::PoolDraining { pool } => {
             (Bytes::new(), 0, Change::PoolDraining(proto::RoutePoolDraining { pool: pool.to_string() }))
         }
+        RouteEvent::BirthReserved { pool } => {
+            (Bytes::new(), 0, Change::BirthReserved(proto::RouteBirthReserved { pool: pool.to_string() }))
+        }
     };
     proto::RouteChange { position: entry.position.0, database_id, route_generation, change: Some(change) }
 }

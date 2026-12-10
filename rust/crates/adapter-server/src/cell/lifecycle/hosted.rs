@@ -43,12 +43,12 @@ pub(super) struct LifecycleApi {
     desk: Arc<LifecycleDesk>,
     pool: Pool,
     wall: Arc<dyn WallClock>,
-    placement: Arc<dyn rtdb_cell::control::CreatePlacement>,
+    placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
 }
 
 impl LifecycleApi {
     pub(super) fn new(
-        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::control::CreatePlacement>,
+        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
     ) -> Arc<Self> {
         Arc::new(Self { desk, pool, wall, placement })
     }
@@ -314,21 +314,14 @@ impl LifecycleApi {
             Request::Attach(req) => {
                 let child = chosen_id(&req.child_database_id).map_err(|e| refusal(&e))?;
                 let name = req.name.as_deref().map(DatabaseName::parse).transpose().map_err(|e| refusal(&e))?;
-                let (now, reservation_receipt) = self.receipt_key(caller, &req.fork_retry_key);
-                let principals: BTreeSet<String> = req.grants.iter().cloned().collect();
-                let cell_req = LifecycleRequest::Attach {
+                let (_, reservation) = self.receipt_key(caller, &req.fork_retry_key);
+                let request = rtdb_cell::control::PlacedAttach {
                     child,
                     name,
-                    pool: self.pool.clone(),
-                    reservation_receipt: reservation_receipt.clone(),
-                    principals,
+                    reservation,
+                    principals: req.grants.iter().cloned().collect(),
                 };
-                let attach_key = ReceiptKey {
-                    issued_at_millis: reservation_receipt.issued_at_millis,
-                    principal: reservation_receipt.principal,
-                    key: format!("attach:{}", reservation_receipt.key),
-                };
-                match self.desk.admit(caller, &attach_key, now, cell_req).await {
+                match self.placement.attach(request).await {
                     Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }

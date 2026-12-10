@@ -514,13 +514,14 @@ pub struct Provisioned {
     pub access: TenantAccess,
 }
 
-/// A reserved fork's first attachment in the pool named in its reservation.
+/// A reserved fork's first attachment, owned by its preparation receipt.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ForkPublication {
     pub name: Option<String>,
     pub principals: BTreeSet<String>,
     pub owner: ReceiptKey,
+    pub birth_bytes: Vec<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -586,7 +587,7 @@ pub enum ForkDiscardFence {
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ForkDisposition {
     Attaching { binding: ForkPublication },
-    Attached { binding: ForkPublication, writer_epoch: u64 },
+    Attached { binding: ForkPublication, pool: Pool, writer_epoch: u64 },
     Discarding { order: ForkDiscard, fence: Option<ForkDiscardFence> },
     Discarded { order: ForkDiscard, fence: ForkDiscardFence },
 }

@@ -103,7 +103,9 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             binding: ForkPublication {
                 name: Some(name.into()), principals: BTreeSet::from(["user".into()]),
                 owner: crate::records::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
+                birth_bytes: Vec::new(),
             },
+            pool: (*location).clone(),
             writer_epoch: 1,
         }).await.unwrap();
         let marker = DueMarker::of_db(location.clone(), 50, DueKind::Sweep, db);

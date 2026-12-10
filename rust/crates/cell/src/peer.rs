@@ -146,6 +146,7 @@ pub enum Request {
     /// One control process forwards an exact pending route intent or retirement to the pool's appender.
     AppendRoutes { pool: Pool, request: crate::records::JournalRequest },
     CreatePlaced { order: crate::records::ReceiptKey, request: crate::control::PlacedCreate },
+    AttachPlaced(crate::control::PlacedAttach),
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -197,7 +198,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::Takeover { .. } | Request::SealHandoff { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
-        | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreatePlaced { .. } =>
+        | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_) =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::ResolveFamily { .. } => !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),
