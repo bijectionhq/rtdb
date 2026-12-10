@@ -71,6 +71,7 @@ pub struct Grpc {
     pub admin: Option<rtdb_adapter_server::admin::AdminRoutes>,
     /// The trust roots capability chains are admitted against; absent, a capability chain is refused.
     pub trust_roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+    pub tls: Option<rustls::ServerConfig>,
 }
 
 /// What `rtdb.v1.Rtdb` serves beside this node's catalog.
@@ -166,7 +167,8 @@ impl Running {
             ports.chains = Some(rtdb_auth::chain::ChainAdmission::new(auth.clone(), roots));
         }
         let sessions = pool_sessions(&node);
-        let (server, driver, listener) = bind_flight(transport, ports, sessions.clone(), auth.clone(), clock.clone(), None).await.unwrap();
+        let tls = setup.grpc.as_ref().and_then(|grpc| grpc.tls.clone());
+        let (server, driver, listener) = bind_flight(transport, ports, sessions.clone(), auth.clone(), clock.clone(), tls).await.unwrap();
         // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the Flight SQL
         // listener, routed by path, behind the shared gRPC admission.
         let mut router = rtdb_grpc::router::GrpcPathRouter::default();

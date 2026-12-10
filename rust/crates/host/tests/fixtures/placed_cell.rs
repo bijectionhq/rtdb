@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_fold_persisted::{catalog::Limits, derived::DerivedBuilder};
-use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
+use rtdb_keys::{keyrings::UnitKeyrings, memory::{LocalKeyService, ManualLeaseClock}};
 use rtdb_log::CellLimits;
 use {
     rtdb_keys::StorageDomain,
@@ -41,6 +41,16 @@ pub struct PlacedCell {
 impl PlacedCell {
     /// A cell whose keepers start at `[0, 1]`, its writers stamping transactions with `clock`.
     pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        Self::with_keyrings(clock, lease, keyrings)
+    }
+
+    pub fn with_keyrings(
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+        lease: Arc<ManualLeaseClock>,
+        keyrings: Arc<UnitKeyrings>,
+    ) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
         impl rtdb_effects::WallClock for ClosureWall {
             fn now(&self) -> rtdb_effects::WallTime {
@@ -63,8 +73,6 @@ impl PlacedCell {
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         };
-        let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
         let leaf = MemoryBlobStore::new("test");
         let (opened, retirement) = leaf
             .open_with_retirement(&StorageRoot::root())
