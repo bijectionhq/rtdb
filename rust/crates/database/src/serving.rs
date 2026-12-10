@@ -500,20 +500,16 @@ impl PlacedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
         scope: &ReaderScope, cancellation: &CancellationToken, report_work: bool,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
-        use crate::delivery::PlaintextReleaseCheck;
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 if self.handle.follows() { return Err(rtdb_writer::adapter_submit::not_seat()); }
                 let (head, generation, position) = self.handle.writes.speculative_head()?;
-                let head = Arc::new(CapturedHead::from(head));
+                let admission = self.handle.admit_replica_read(Some(position)).await?;
                 let release = Arc::new(SpeculativeReadRelease {
                     database: Arc::clone(&self.handle), generation, epoch, pool: pool.map(str::to_owned),
                 });
-                let capture = async move {
-                    release.require_current().await?;
-                    Ok((head, release as Arc<dyn PlaintextReleaseCheck>))
-                };
-                let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), capture, |head, read_ctx| async move {
+                let capture = std::future::ready(Ok(CapturedHead::from(head)));
+                let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, None).await?;
                     let register = head.census_register().clone();
@@ -551,14 +547,8 @@ impl PlacedDatabase {
                     }
                 };
                 let admission = &admission;
-                let capture = async {
-                    let head = Arc::new(admission.mask(&self.handle.current_head().await?));
-                    let release = Arc::new(crate::delivery::FamilyReadRelease {
-                        database: Arc::clone(&self.handle), basis: InflightBasis::of(&*head),
-                    });
-                    Ok((head, release as Arc<dyn crate::delivery::PlaintextReleaseCheck>))
-                };
-                self.handle.protected_answer(Arc::clone(&self.memory), capture, |head, read_ctx| async move {
+                let capture = self.handle.current_head();
+                self.handle.protected_answer(Arc::clone(&self.memory), admission, capture, None, |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let exact = match at {
                         TypedCut::Head => None,

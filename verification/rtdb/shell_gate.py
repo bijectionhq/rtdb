@@ -14779,10 +14779,26 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
 
     def test_typed_delivery_cannot_capture_an_unmasked_head(self):
-        self.check_rejected_replacements(
-            "read-consistency", "typed delivery requires and applies the read admission before it holds the capture",
-            "let head = Arc::new(admission.mask(&head));", ("let head = Arc::new(head);",),
-        )
+        shell = "read-consistency"
+        for law, original, replacements in (
+            ("typed delivery requires and applies the read admission before it holds the capture",
+             "let head = Arc::new(admission.mask(&head));", ("let head = Arc::new(head);",)),
+            ("typed delivery requires and applies the read admission before it holds the capture",
+             "answer.0.track_release_check_until([0; 32], family, cutoff.clone())?;", ("",)),
+            ("a speculative generation is checked at capture and again alongside the family at delivery",
+             "generation.require_current().await?;", ("",)),
+            ("a speculative generation is checked at capture and again alongside the family at delivery",
+             "answer.0.track_release_check_until([1; 32], generation, cutoff)?;",
+             ("", "answer.0.track_release_check_until([0; 32], generation, cutoff)?;")),
+            ("a speculative read admits its position and family closure and passes the generation to delivery",
+             "let (head, generation, position) = self.handle.writes.speculative_head()?;\n                let admission = self.handle.admit_replica_read(Some(position)).await?;",
+             ("let (head, generation, position) = self.handle.writes.speculative_head()?;",
+              "let (head, generation, position) = self.handle.writes.speculative_head()?;\n                let admission = self.handle.admit_replica_read(None).await?;")),
+            ("a speculative read admits its position and family closure and passes the generation to delivery",
+             "self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release),",
+             ("self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, None,",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
 
     def test_answer_guard_rejects_unsealed_evidence_and_unconditional_conflicts(self):
         shell = "answer-guard"

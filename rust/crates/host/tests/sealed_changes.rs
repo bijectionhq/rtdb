@@ -575,6 +575,56 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 }
 
 #[tokio::test]
+async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_child_write() {
+    use rtdb_database::{DatabaseHandle, serving::PlacedDatabase};
+    use rtdb_typed::query::Answer;
+    use rtdb_value::{coord::{DatabaseId, LogId}, labels::ReaderScope};
+    use tokio_util::sync::CancellationToken;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let (parent, child) = (Db(Uuid::from_u128(41)), Db(Uuid::from_u128(42)));
+    cell.create(parent.0).await;
+    let root = cell.writer(parent.0, 1).await;
+    let root_epoch = root.adapter_writer().await.unwrap().epoch;
+    let submit = |db: Db, retry, ops| adapter::Submit {
+        database_id: LogId::of(DatabaseId(*db.0.as_bytes())).bytes(),
+        retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
+    };
+    root.adapter_submit(root_epoch, [4; 32], submit(parent, 1, vec![define()]),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (fork_at, fork_root) = root.retained_root(None).await.unwrap();
+    root.fork_at(DatabaseId::from(child.0), fork_at).await.unwrap();
+    cell.logs().bear_fork(child.0, parent.0, fork_at, fork_root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
+    let member = Arc::new(cell.writer(child.0, 2).await);
+    let member_epoch = member.adapter_writer().await.unwrap().epoch;
+    clock.store(200, Ordering::SeqCst);
+    let pos = member.adapter_submit(member_epoch, [4; 32], submit(child, 2, vec![put(b"own", b"secret", b"unit-own")]),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+
+    let handle = Arc::new(DatabaseHandle::open(member));
+    let serving = PlacedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory));
+    let cancellation = CancellationToken::new();
+    let query = rtdb_adapter_api::typed::queries(&count_at(child, pos).queries).unwrap().remove(0).query;
+    let read = || serving.adapter_read_speculative(vec![query.clone()], None, None, &ReaderScope::Unrestricted, &cancellation, false);
+    let (before, held, generation, position) = read().await.unwrap();
+    assert_eq!(before.answers[0].answer, Answer::Count(1));
+
+    clock.store(300, Ordering::SeqCst);
+    root.adapter_submit(root_epoch, [4; 32], submit(parent, 3, vec![erase(b"unit-own")]),
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+
+    assert_eq!(held.grant(&cancellation).await.err().unwrap().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+    let (after, delivery, next_generation, next_position) = read().await.unwrap();
+    assert_eq!((next_generation, next_position), (generation, position));
+    assert_eq!(after.answers[0].answer, Answer::Count(0));
+    assert!(delivery.grant(&cancellation).await.is_ok());
+}
+
+#[tokio::test]
 async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows() {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};

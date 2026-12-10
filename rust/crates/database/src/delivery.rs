@@ -1,6 +1,6 @@
 use std::{future::Future, sync::Arc};
 
-use super::{read_capture::CapturedHead, read_progress::InflightBasis};
+use super::{read::ReadAdmission, read_capture::CapturedHead, read_progress::InflightBasis};
 use rtdb_effects::{Monotonic, Tick, WallClock};
 pub use rtdb_unit_store::delivery::{PlaintextReleaseCheck, ReleasePermit};
 use rtdb_unit_store::{
@@ -137,9 +137,9 @@ impl AnswerRead {
 }
 
 /// Rechecks the family closure of the exact view that produced a typed answer.
-pub(crate) struct FamilyReadRelease {
-    pub(crate) database: Arc<super::DatabaseHandle>,
-    pub(crate) basis: InflightBasis,
+struct FamilyReadRelease {
+    database: Arc<super::DatabaseHandle>,
+    basis: InflightBasis,
 }
 
 impl PlaintextReleaseCheck for FamilyReadRelease {
@@ -152,7 +152,9 @@ impl super::DatabaseHandle {
     /// Captures the held files and their delivery lease from the same head.
     pub(crate) fn protected_answer<T, F>(
         self: &Arc<Self>, memory: Arc<MemoryBudget>,
-        capture: impl Future<Output = Result<(Arc<CapturedHead>, Arc<dyn PlaintextReleaseCheck>)>>,
+        admission: &ReadAdmission,
+        capture: impl Future<Output = Result<CapturedHead>>,
+        generation: Option<Arc<dyn PlaintextReleaseCheck>>,
         read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
     ) -> impl Future<Output = Result<(T, Arc<AnswerRead>)>>
     where
@@ -165,8 +167,14 @@ impl super::DatabaseHandle {
         let cutoff = DeliveryDeadline::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
         let answer = Arc::new(AnswerRead::new(memory, monotonic, wall));
         async move {
-            let (head, release) = capture.await?;
-            answer.0.track_release_check_until([0; 32], release, cutoff)?;
+            let head = capture.await?;
+            let head = Arc::new(admission.mask(&head));
+            let family = Arc::new(FamilyReadRelease { database: Arc::clone(self), basis: InflightBasis::of(&*head) });
+            answer.0.track_release_check_until([0; 32], family, cutoff.clone())?;
+            if let Some(generation) = generation {
+                generation.require_current().await?;
+                answer.0.track_release_check_until([1; 32], generation, cutoff)?;
+            }
             let held = HeldView::new(head.clone());
             answer.track_protected_cut(Arc::clone(&held), Arc::clone(&lease))?;
             let read_ctx = ReadContext::foreground()
