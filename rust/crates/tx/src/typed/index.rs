@@ -345,20 +345,44 @@ pub enum ReadSeek {
     /// The `units` entries of `unit`, which the filter requires every row it admits to carry, then the rows they name
     /// at the predicate's places.
     Units { unit: Vec<u8> },
-    /// The entries of the ordered index `index` at each place whose leading values are one of `prefixes`, then the rows
-    /// they name. No prefixes: the filter matches no row.
-    Ordered { index: String, arity: usize, prefixes: Vec<Vec<Value>> },
+    /// The entries of the ordered index in `window` at each selected place, then the rows they name.
+    Ordered { index: String, arity: usize, window: OrderedWindow },
+}
+
+/// Equality prefixes and a half-open range on the next column, under one place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrderedWindow {
+    prefixes: Vec<Vec<Value>>,
+    next: KeyRange,
+}
+
+impl OrderedWindow {
+    pub fn ranges<'a>(&'a self, place: &'a [u8]) -> impl Iterator<Item = KeyRange> + 'a {
+        self.prefixes.iter().filter_map(move |values| {
+            let (prefix, prefix_end) = ordered_prefix(place, values)?;
+            let lo = [prefix.as_slice(), self.next.0.as_slice()].concat();
+            let hi = if self.next.1.is_empty() {
+                prefix_end
+            } else {
+                [prefix.as_slice(), self.next.1.as_slice()].concat()
+            };
+            (hi.is_empty() || lo < hi).then_some((lo, hi))
+        })
+    }
+}
+
+fn conjuncts(filter: &Filter) -> &[Filter] {
+    match filter {
+        Filter::And(terms) => terms,
+        other => std::slice::from_ref(other),
+    }
 }
 
 /// The non-null values a top-level conjunct of `filter` pins `column` to by equality or membership: every row the filter
 /// admits holds one of them there. `None` where no conjunct pins it.
 fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
-    let terms: &[Filter] = match filter {
-        Filter::And(terms) => terms,
-        other => std::slice::from_ref(other),
-    };
     let mut found: Option<BTreeSet<Value>> = None;
-    for term in terms {
+    for term in conjuncts(filter) {
         let values: BTreeSet<Value> = match term {
             Filter::Compare { column: Column::Field(name), op: Compare::Eq, value } if name == column => {
                 [value.clone()].into_iter().filter(|value| !value.is_null()).collect()
@@ -376,12 +400,40 @@ fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
     found
 }
 
-/// How a read seeks the rows a query with `filter` may match: through the ordered index whose leading columns the filter
-/// pins most of, by equality or membership in its top-level conjunction, and at every row of each place where none is
-/// pinned.
+/// The intersection of ordering comparisons on the first column after the equality prefix.
+fn next_range(filter: &Filter, column: &str) -> KeyRange {
+    let mut lo = Vec::new();
+    let mut hi = Vec::new();
+    for term in conjuncts(filter) {
+        let Filter::Compare { column: Column::Field(field), op, value } = term else { continue };
+        if field != column || value.is_null() {
+            continue;
+        }
+        let mut key = Vec::new();
+        if !ordered_field(&value.field(), &mut key) {
+            continue;
+        }
+        match op {
+            Compare::Gt => lo = lo.max(successor(&key)),
+            Compare::Ge => lo = lo.max(key),
+            Compare::Lt | Compare::Le => {
+                let end = if *op == Compare::Lt { key } else { successor(&key) };
+                if hi.is_empty() || end < hi {
+                    hi = end;
+                }
+            }
+            Compare::Eq | Compare::Ne => {}
+        }
+    }
+    (lo, hi)
+}
+
+/// Chooses the longest equality prefix, followed by a range on the next indexed column when the filter supplies one.
+/// A query without a usable leading constraint seeks its selected places.
 pub fn read_seek(def: &TableDef, filter: Option<&Filter>) -> ReadSeek {
     let Some(filter) = filter else { return ReadSeek::Places };
-    let mut best: Option<(&str, usize, Vec<BTreeSet<Value>>)> = None;
+    let mut best = None;
+    let mut best_score = (0, false);
     for (name, columns) in ordered_indexes(def) {
         let mut sets = Vec::new();
         let mut product = 1usize;
@@ -392,11 +444,14 @@ pub fn read_seek(def: &TableDef, filter: Option<&Filter>) -> ReadSeek {
             product = next;
             sets.push(values);
         }
-        if !sets.is_empty() && best.as_ref().is_none_or(|(_, _, chosen)| sets.len() > chosen.len()) {
-            best = Some((name, columns.len(), sets));
+        let next = columns.get(sets.len()).map_or_else(KeyRange::default, |column| next_range(filter, column));
+        let score = (sets.len(), !next.0.is_empty() || !next.1.is_empty());
+        if score > best_score {
+            best_score = score;
+            best = Some((name, columns.len(), sets, next));
         }
     }
-    let Some((index, arity, sets)) = best else { return ReadSeek::Places };
+    let Some((index, arity, sets, next)) = best else { return ReadSeek::Places };
     let mut prefixes: Vec<Vec<Value>> = vec![Vec::new()];
     for values in sets {
         prefixes = prefixes.into_iter().flat_map(|prefix| values.iter().map(move |value| {
@@ -405,7 +460,7 @@ pub fn read_seek(def: &TableDef, filter: Option<&Filter>) -> ReadSeek {
             next
         })).collect();
     }
-    ReadSeek::Ordered { index: index.to_owned(), arity, prefixes }
+    ReadSeek::Ordered { index: index.to_owned(), arity, window: OrderedWindow { prefixes, next } }
 }
 
 /// How a read seeks the rows `predicate` may match: through the `units` index where its filter requires a unit
@@ -597,23 +652,67 @@ mod tests {
         let field = |name: &str| Column::Field(name.to_owned());
         let parts = Filter::In { column: field("part"), values: vec![part(b"a"), part(b"b"), Value::Null, part(b"a")] };
         assert_eq!(read_seek(&def, Some(&parts)), ReadSeek::Ordered {
-            index: "by_part".to_owned(), arity: 1, prefixes: vec![vec![part(b"a")], vec![part(b"b")]],
+            index: "by_part".to_owned(), arity: 1,
+            window: OrderedWindow { prefixes: vec![vec![part(b"a")], vec![part(b"b")]], next: KeyRange::default() },
         });
         let ranked = Filter::And(vec![parts.clone(), Filter::Compare { column: field("rank"), op: Compare::Eq, value: Value::Int64(3) }]);
         assert_eq!(read_seek(&def, Some(&ranked)), ReadSeek::Ordered {
             index: "by_part_rank".to_owned(), arity: 2,
-            prefixes: vec![vec![part(b"a"), Value::Int64(3)], vec![part(b"b"), Value::Int64(3)]],
+            window: OrderedWindow {
+                prefixes: vec![vec![part(b"a"), Value::Int64(3)], vec![part(b"b"), Value::Int64(3)]],
+                next: KeyRange::default(),
+            },
         });
         assert_eq!(read_seek(&def, None), ReadSeek::Places);
         let rank_only = Filter::Compare { column: field("rank"), op: Compare::Eq, value: Value::Int64(3) };
         assert_eq!(read_seek(&def, Some(&rank_only)), ReadSeek::Places, "only a leading column narrows");
         let either = Filter::Or(vec![parts.clone()]);
         assert_eq!(read_seek(&def, Some(&either)), ReadSeek::Places, "only the top-level conjunction pins");
-        let range = Filter::Compare { column: field("part"), op: Compare::Ge, value: part(b"a") };
-        assert_eq!(read_seek(&def, Some(&range)), ReadSeek::Places);
         let none = Filter::And(vec![parts, Filter::Compare { column: field("part"), op: Compare::Eq, value: part(b"c") }]);
-        assert_eq!(read_seek(&def, Some(&none)), ReadSeek::Ordered { index: "by_part".to_owned(), arity: 1, prefixes: Vec::new() },
+        assert_eq!(read_seek(&def, Some(&none)), ReadSeek::Ordered {
+            index: "by_part".to_owned(), arity: 1,
+            window: OrderedWindow { prefixes: Vec::new(), next: KeyRange::default() },
+        },
             "pins that exclude each other match no row and seek nothing");
+    }
+
+    #[test]
+    fn a_read_seeks_strict_and_inclusive_bounds_after_each_equality_prefix() {
+        let part = |value: &[u8]| Value::Binary(value.to_vec());
+        let rank = |op, value| Filter::Compare { column: Column::Field("rank".into()), op, value: Value::Int64(value) };
+        let filter = Filter::And(vec![
+            Filter::In { column: Column::Field("part".into()), values: vec![part(b"a"), part(b"b")] },
+            rank(Compare::Ge, 1),
+            rank(Compare::Gt, 2),
+            rank(Compare::Le, 4),
+            rank(Compare::Lt, 7),
+        ]);
+        let ReadSeek::Ordered { index, window, .. } = read_seek(&parts_table(), Some(&filter)) else { panic!("an ordered seek") };
+        assert_eq!(index, "by_part_rank");
+        let ranges = window.ranges(b"home").collect::<Vec<_>>();
+        assert_eq!(ranges.len(), 2);
+        for place in [b"home".as_slice(), b"remote".as_slice()] {
+            for name in [b"a", b"b", b"c"] {
+                for rank in [1, 2, 3, 4, 5] {
+                    let (key, _) = ordered_prefix(place, &[part(name), Value::Int64(rank)]).unwrap();
+                    assert_eq!(ranges.iter().any(|range| within(range, &key)), place == b"home" && name != b"c" && (3..=4).contains(&rank));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_open_ended_ordered_seek_stays_inside_its_place() {
+        let lower = Filter::Compare {
+            column: Column::Field("part".into()), op: Compare::Ge, value: Value::Binary(b"b".to_vec()),
+        };
+        let ReadSeek::Ordered { index, window, .. } = read_seek(&parts_table(), Some(&lower)) else { panic!("an ordered seek") };
+        assert_eq!(index, "by_part");
+        let ranges = window.ranges(b"home").collect::<Vec<_>>();
+        assert_eq!(ranges, vec![(
+            ordered_prefix(b"home", &[Value::Binary(b"b".to_vec())]).unwrap().0,
+            place_entries(b"home").1,
+        )]);
     }
 
     #[test]
@@ -625,7 +724,7 @@ mod tests {
             Filter::In { column: Column::Field("part".to_owned()), values: many },
             Filter::In { column: Column::Field("rank".to_owned()), values: ranks },
         ]);
-        let ReadSeek::Ordered { index, prefixes, .. } = read_seek(&def, Some(&filter)) else { panic!("an ordered seek") };
-        assert_eq!((index.as_str(), prefixes.len()), ("by_part", 40));
+        let ReadSeek::Ordered { index, window, .. } = read_seek(&def, Some(&filter)) else { panic!("an ordered seek") };
+        assert_eq!((index.as_str(), window.ranges(b"home").count()), ("by_part", 40));
     }
 }

@@ -167,8 +167,8 @@ pub(crate) async fn read_typed_at(
                     let (_, ranges) = entry_ranges.entry((seek.table.clone(), seek.key.section().cloned()))
                         .or_insert_with(|| (seek.key.clone(), BTreeSet::new()));
                     match &seek.key {
-                        EntryKey::Ordered { prefixes, .. } => for place in at {
-                            ranges.extend(prefixes.iter().filter_map(|prefix| index::ordered_prefix(&place, prefix)));
+                        EntryKey::Ordered { window, .. } => for place in at {
+                            ranges.extend(window.ranges(&place));
                         },
                         EntryKey::Units { unit } => {
                             ranges.insert(index::unit_entries(unit));
@@ -261,9 +261,8 @@ struct IndexSeek {
 /// What a query seeks in an index, and so how an entry names its row.
 #[derive(Clone)]
 enum EntryKey {
-    /// The leading values `prefixes` of the ordered index over `arity` columns whose sections `section` names, at each
-    /// of the query's places.
-    Ordered { section: SectionKey, arity: usize, prefixes: Vec<Vec<rtdb_tx::typed::model::Value>> },
+    /// The ordered window on the index over `arity` columns whose sections `section` names, at each of the query's places.
+    Ordered { section: SectionKey, arity: usize, window: index::OrderedWindow },
     /// The `units` entries of `unit`, at every place.
     Units { unit: Vec<u8> },
 }
@@ -289,10 +288,10 @@ fn ordered_seeks(
         let seek = definitions.get(name).and_then(|Defined { def, .. }| match index::predicate_seek(def, &query.predicate) {
             ReadSeek::Places => None,
             ReadSeek::Units { unit } => Some(IndexSeek { table: Index::Units.of(name), key: EntryKey::Units { unit } }),
-            ReadSeek::Ordered { index, arity, prefixes } => {
+            ReadSeek::Ordered { index, arity, window } => {
                 let table = name.table_ref();
                 let section = rtdb_tx::typed::derive::section_key(def, &index, captured.generation(&table))?;
-                Some(IndexSeek { table, key: EntryKey::Ordered { section, arity, prefixes } })
+                Some(IndexSeek { table, key: EntryKey::Ordered { section, arity, window } })
             }
         });
         seeks.entry(name.clone()).or_default().push(seek);

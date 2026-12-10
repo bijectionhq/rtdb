@@ -92,9 +92,10 @@ entity ReadSession {
 
 entity TypedRead {
     -- One adapter read of typed tables: every query answered at one cut over its table's visible rows.
-    -- A query is sought at its places alone: every row at each place, or, where its filter pins the leading columns of
-    -- an ordered index by equality or membership in its top-level conjunction, the rows that index's entries asserted
-    -- at the cut at its places name for the pinned values, each then read by its key.
+    -- A query is sought at its places alone: every row at each place, or the rows named by an ordered index's entries at the cut.
+    -- The ordered seek uses the longest leading prefix the filter's top-level conjunction pins by equality or membership.
+    -- Ordering comparisons on the next column intersect into a half-open range within each prefix and each selected place.
+    -- An empty intersection seeks nothing.
     -- The entries are read through the one read path (index ReadAtCut): the head sections and the section beside
     -- every file visible at the cut, netted, with every erased version masked; a visible file with no section refuses
     -- rtdb.index/section-missing, never an empty set.

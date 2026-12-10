@@ -1358,22 +1358,24 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
 
     let cancel = CancellationToken::new();
     let (scan, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, NoEvidence, &cancel).await.unwrap();
-    let filter = Filter::Compare {
-        column: Column::Field("text".into()),
-        op: Compare::Eq,
-        value: Value::Utf8("wanted".into()),
-    };
-    let expected = answered_rows(&scan).0.into_iter().filter(|(row, _)| filter.matches(row)).collect::<Vec<_>>();
-    let mut query = notes_rows(0, false, None);
-    query.predicate.filter = Some(filter);
-    let (seek, _) = driver.adapter_read(
-        vec![query], Some(scan.cut.basis.position()), NoEvidence, &cancel,
-    ).await.unwrap();
-    let (hits, resume) = answered_rows(&seek);
-    assert_eq!(hits, expected);
-    assert_eq!(hits.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"flushed".as_slice(), b"live".as_slice()]);
-    assert_eq!(resume, None);
-    assert!(seek.work[&notes().table_ref()].ordered_versions < scan.work[&notes().table_ref()].ordered_versions);
+    for op in [Compare::Eq, Compare::Ge] {
+        let filter = Filter::Compare {
+            column: Column::Field("text".into()),
+            op,
+            value: Value::Utf8("wanted".into()),
+        };
+        let expected = answered_rows(&scan).0.into_iter().filter(|(row, _)| filter.matches(row)).collect::<Vec<_>>();
+        let mut query = notes_rows(0, false, None);
+        query.predicate.filter = Some(filter);
+        let (seek, _) = driver.adapter_read(
+            vec![query], Some(scan.cut.basis.position()), NoEvidence, &cancel,
+        ).await.unwrap();
+        let (hits, resume) = answered_rows(&seek);
+        assert_eq!(hits, expected);
+        assert_eq!(hits.iter().map(|(row, _)| row.id.as_slice()).collect::<Vec<_>>(), [b"flushed".as_slice(), b"live".as_slice()]);
+        assert_eq!(resume, None);
+        assert!(seek.work[&notes().table_ref()].ordered_versions < scan.work[&notes().table_ref()].ordered_versions);
+    }
 }
 
 /// R11 on a read at any cut (SHARD-v2 §6): a typed read answers a row only while it is live at the cut's own time. The
