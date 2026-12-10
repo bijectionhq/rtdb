@@ -136,7 +136,14 @@ pub fn auth_error(error: Anomaly) -> Status {
     match error.category() {
         AnomalyCategory::Fault => Status::internal("authentication failed"),
         AnomalyCategory::Unsupported => Status::unimplemented(error.message.unwrap_or_default()),
-        _ => unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into())),
+        _ => {
+            let detail = error.rejected_grant_root().map(|_| rtdb_wire::error_codec::encode_error_bytes(&error));
+            let mut status = unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into()));
+            if let Some(detail) = detail {
+                status.metadata_mut().insert_bin("rtdb-error-bin", tonic::metadata::MetadataValue::from_bytes(&detail));
+            }
+            status
+        },
     }
 }
 

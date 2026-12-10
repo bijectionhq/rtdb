@@ -2158,6 +2158,16 @@ message ServingScope {
 }
 
 message Refusal {
+  message Unauthorized {
+    // The rejected chain's root as named by GrantRoots, when the chain was decoded.
+    optional string root_id = 1;
+    optional uint64 root_version = 2;
+    // The version installed for that root in the admitting pool's fresh observation, when known.
+    optional uint64 current_root_version = 3;
+    // Present for a pool signer and identifies the pool named by the rejected chain.
+    optional string root_pool = 4;
+  }
+
   message VectorUncalibrated {
     // The certified distance bound required of calibration, when diagnosed.
     optional double expected_calibration_bound = 1;
@@ -2477,7 +2487,7 @@ message Refusal {
     Empty key_expired = 12;
     // For a write this leaves the outcome unknown.
     Empty unavailable = 14;
-    Empty unauthorized = 15;
+    Unauthorized unauthorized = 15;
     Cut history_truncated = 16;
     Empty unindexed = 17;
     CounterBound counter_bound = 18;

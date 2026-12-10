@@ -316,10 +316,13 @@ impl CellService {
             if body.writer_epoch.is_some() {
                 return Err(Reason::InvalidRequest(Empty {}));
             }
-            let capability = admitted.principal().capability().filter(|capability| {
-                capability.leaf().admits_pool_retirement() && capability.check(self.0.wall.now()).is_ok()
-            }).ok_or(Reason::Unauthorized(Empty {}))?;
-            let chain = chain.ok_or(Reason::Unauthorized(Empty {}))?;
+            let capability = admitted.principal().capability()
+                .filter(|capability| capability.leaf().admits_pool_retirement())
+                .ok_or(Reason::Unauthorized(Default::default()))?;
+            capability.check(self.0.wall.now()).map_err(|error| {
+                anomaly_refusal(&error).unwrap_or_else(|| Reason::Unauthorized(Default::default()))
+            })?;
+            let chain = chain.ok_or(Reason::Unauthorized(Default::default()))?;
             let pool = rtdb_cell::peer::data_pool(&body.pool).map_err(|error| {
                 anomaly_refusal(&error).unwrap_or(Reason::InvalidRequest(Empty {}))
             })?;

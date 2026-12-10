@@ -426,7 +426,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 Step::Lapsed(at) => {
                     for id in interests.lapsed(at) {
                         interests.unregister(id);
-                        yield reply(ended(id, proto::refusal::Reason::Unauthorized(proto::Empty {})));
+                        yield reply(ended(id, proto::refusal::Reason::Unauthorized(Default::default())));
                     }
                 }
                 Step::Advanced(Ok(())) => owed = true,

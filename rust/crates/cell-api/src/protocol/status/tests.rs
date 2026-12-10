@@ -83,7 +83,9 @@ fn all_reasons() -> Vec<Reason> {
         Reason::KeyConflict(Empty {}),
         Reason::KeyExpired(Empty {}),
         Reason::Unavailable(Empty {}),
-        Reason::Unauthorized(Empty {}),
+        Reason::Unauthorized(refusal::Unauthorized {
+            root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None,
+        }),
         Reason::HistoryTruncated(Cut::default()),
         Reason::Unindexed(Empty {}),
         Reason::CounterBound(refusal::CounterBound { mutation_index: 0 }),
@@ -205,6 +207,22 @@ fn is_ambiguous_after_write_handoff(reason: &Reason) -> bool {
             | Reason::Cancelled(_)
             | Reason::Internal(_)
     )
+}
+
+#[test]
+fn rejected_grant_root_survives_ingress_and_typed_status_rendering() {
+    use rtdb_value::error::{ForbiddenKind, Kind, RejectedGrantRoot};
+
+    let root = RejectedGrantRoot { id: "operator", version: 3, current_version: Some(5), pool: None };
+    let error = Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), "rejected")
+        .with_rejected_grant_root(root);
+    let status = rtdb_session::admission::login::auth_error(error);
+    assert_eq!(status.code(), Code::Unauthenticated);
+    assert_eq!(rtdb_native_api::error::decode_status_anomaly(&status).unwrap().rejected_grant_root(), Some(root));
+    let status = status_from_external(status, RefusalEffect::NotApplied);
+    assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::Unauthorized(refusal::Unauthorized {
+        root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None,
+    })));
 }
 
 #[test]

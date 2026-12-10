@@ -19,7 +19,7 @@ impl BoundHeads {
             .map_err(|_| Reason::InvalidPredicate(Empty {}))?;
         // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
         if queries.iter().any(|query| query.predicate.every_place()) {
-            return Err(Reason::Unauthorized(Empty {}));
+            return Err(Reason::Unauthorized(Default::default()));
         }
         let tables: Vec<_> = queries.iter().map(|query| query.predicate.table.table_ref()).collect();
         let (pool, scope) = self.sealed_read_scope(id).await?;

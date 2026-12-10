@@ -1130,7 +1130,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
     async fn admit(
         &self, authority: &proto::InterestAuthority, selection: &crate::protocol::typed_wire::Selection,
     ) -> Outcome<Admission<Vec<u8>>> {
-        let unauthorized = || proto::refusal::Reason::Unauthorized(proto::Empty {});
+        let unauthorized = || proto::refusal::Reason::Unauthorized(Default::default());
         if selection.table.name == "undefined" {
             return Err(proto::refusal::Reason::UnknownTable(proto::Empty {}));
         }
@@ -2570,7 +2570,7 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
     let mut refused_head = proto::HeadEvidence {
         database_id: Bytes::from(vec![1; 16]),
         head: Some(proto::head_evidence::Head::Refusal(proto::Refusal::new(
-            proto::refusal::Reason::Unauthorized(proto::Empty {}),
+            proto::refusal::Reason::Unauthorized(Default::default()),
             RefusalEffect::NotApplied,
         ))),
         ..Default::default()

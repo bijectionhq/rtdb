@@ -359,7 +359,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     );
     assert_eq!(
         route.bind(reader(&["other"]).await, None).sealed_changes(sealed_request(db, floor_pos, None, 1)).await.err(),
-        Some(Reason::Unauthorized(Empty {}))
+        Some(Reason::Unauthorized(Default::default()))
     );
     assert_eq!(
         authorized.sealed_changes(sealed_request(live_db, 0, None, 1)).await.err(),
@@ -933,10 +933,10 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     assert!(matches!(authorized.sealed_read(count_at(db, through.0 + 1)).await.err(), Some(Reason::CutUnsealable(_))));
     let mut every_place = count_at(db, floor_pos);
     every_place.queries[0].predicate.as_mut().unwrap().places.clear();
-    assert_eq!(authorized.sealed_read(every_place).await.err(), Some(Reason::Unauthorized(Empty {})));
+    assert_eq!(authorized.sealed_read(every_place).await.err(), Some(Reason::Unauthorized(Default::default())));
     assert_eq!(
         route.bind(reader(&["other"]).await, None).sealed_read(count_at(db, floor_pos)).await.err(),
-        Some(Reason::Unauthorized(Empty {}))
+        Some(Reason::Unauthorized(Default::default()))
     );
 
     cell.logs().set_time(retain_until.0);

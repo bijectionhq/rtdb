@@ -326,7 +326,7 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
     let child = fixture.bind("child", 2).await;
     let backend = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["parent"]).await, writer_epoch: None };
     let request = proto::ForkFilterOpeningRequest { child_database_id: Bytes::copy_from_slice(child.0.as_bytes()), writer_epoch: None };
-    assert_eq!(backend.fork_filter_opening(request).await, Err(Reason::Unauthorized(Empty {})));
+    assert_eq!(backend.fork_filter_opening(request).await, Err(Reason::Unauthorized(Default::default())));
 }
 
 #[tokio::test]
@@ -610,7 +610,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
             && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: 0, time_micros: None })));
     let backend = route.bind(principal, None);
     assert_eq!(route.grant_roots(&proto::GrantRootsRequest { pool: "pool".into() }).unwrap().version, 1);
-    assert_eq!(backend.heads(vec![query(allowed)]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Empty {}))));
+    assert_eq!(backend.heads(vec![query(allowed)]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Default::default()))));
 }
 
 #[tokio::test]
@@ -853,7 +853,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         writer_epoch: None,
     };
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
-    assert_eq!(denied.seals_after(request.clone()).await, Err(Reason::Unauthorized(Empty {})));
+    assert_eq!(denied.seals_after(request.clone()).await, Err(Reason::Unauthorized(Default::default())));
     let reader = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let reply = reader.seals_after(request.clone()).await.unwrap();
     assert_eq!(reply.entries.len(), 3);
@@ -1269,7 +1269,7 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
 
     let route = Arc::clone(&fixture.heads);
     let denied = route.bind(reader(&["other"]).await, None).serving_scope(id.clone()).await;
-    assert_eq!(denied, Err(Reason::Unauthorized(Empty {})));
+    assert_eq!(denied, Err(Reason::Unauthorized(Default::default())));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 
     let scope = route.bind(reader(&["parked"]).await, None).serving_scope(id.clone()).await.unwrap();
@@ -1292,7 +1292,7 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
 
     assert_eq!(
         route.bind(reader(&["other"]).await, None).database_route(id.clone()).await,
-        Err(Reason::Unauthorized(Empty {})),
+        Err(Reason::Unauthorized(Default::default())),
     );
     let before = route.bind(reader(&["moving"]).await, None).database_route(id.clone()).await.unwrap();
     assert_eq!(before, proto::DatabaseRoute { pool: "pool".into(), route_generation: 1 });
@@ -1374,8 +1374,8 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     ];
     for principal in refused {
         let backend = Arc::clone(&fixture.heads).bind(principal, None);
-        assert_eq!(backend.route_changes(proto::RouteChangesRequest::default()).await, Err(Reason::Unauthorized(Empty {})));
-        assert_eq!(backend.route_snapshot(proto::RouteSnapshotRequest::default()).await, Err(Reason::Unauthorized(Empty {})));
+        assert_eq!(backend.route_changes(proto::RouteChangesRequest::default()).await, Err(Reason::Unauthorized(Default::default())));
+        assert_eq!(backend.route_snapshot(proto::RouteSnapshotRequest::default()).await, Err(Reason::Unauthorized(Default::default())));
     }
 
     let backend = Arc::clone(&fixture.heads).bind(issue(Coverage::Cell, RightSet::only(Right::Read)), None);
@@ -2116,7 +2116,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
     assert_eq!(bound_epoch.sealed_changes(request.clone()).await.err(), Some(Reason::Forbidden(Empty {})));
 
     let wrong_grant = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["other"]).await, writer_epoch: None };
-    assert_eq!(wrong_grant.sealed_changes(request.clone()).await.err(), Some(Reason::Unauthorized(Empty {})));
+    assert_eq!(wrong_grant.sealed_changes(request.clone()).await.err(), Some(Reason::Unauthorized(Default::default())));
 
     let authorized = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: None };
     assert_eq!(authorized.sealed_changes(request.clone()).await.err(), Some(Reason::Unavailable(Empty {})));
@@ -2127,7 +2127,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
         }],
         ..request.clone()
     };
-    assert_eq!(authorized.sealed_changes(every_place).await.err(), Some(Reason::Unauthorized(Empty {})),
+    assert_eq!(authorized.sealed_changes(every_place).await.err(), Some(Reason::Unauthorized(Default::default())),
         "a sealed read binds no writer epoch, so it never follows every place");
 
     let bad_id = proto::SealedChangesRequest { database_id: Bytes::from_static(b"short"), ..request };
@@ -2317,7 +2317,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     );
     assert_eq!(expected_moved_refusal.effect(), Effect::NotApplied);
     let expected_unauth_refusal = proto::Refusal::new(
-        Reason::Unauthorized(Empty {}),
+        Reason::Unauthorized(Default::default()),
         crate::protocol::RefusalEffect::NotApplied,
     );
 
@@ -2575,7 +2575,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     // Authorization matches heads: unauthorized principal is refused Unauthorized.
     assert_eq!(
         denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }).await,
-        Err(Reason::Unauthorized(Empty {})),
+        Err(Reason::Unauthorized(Default::default())),
     );
     assert_eq!(
         route.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(0), writer_epoch: None }).await,
@@ -2701,7 +2701,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
 
     let id = query(db).database_id;
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
-    assert_eq!(denied.retained_floor(&id).await, Err(Reason::Unauthorized(Empty {})));
+    assert_eq!(denied.retained_floor(&id).await, Err(Reason::Unauthorized(Default::default())));
     let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let reply = crate::protocol::verbs::retained_floor(&route, proto::RetainedFloorRequest { database_id: id.clone() }).await.unwrap();
     assert_eq!(reply.database_id, id);
@@ -2759,7 +2759,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let id = query(db).database_id;
     let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
-    assert_eq!(denied.restorable_floors(&id).await, Err(Reason::Unauthorized(Empty {})));
+    assert_eq!(denied.restorable_floors(&id).await, Err(Reason::Unauthorized(Default::default())));
 
     let cut = |position: u64| Some(proto::Cut { database_id: id.clone(), position, time_micros: Some(position as i64) });
     let restored_at = |marker| Some(proto::Incarnation { opened: Some(Opened::RestoredAt(marker)) });

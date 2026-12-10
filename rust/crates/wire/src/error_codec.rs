@@ -259,6 +259,7 @@ fn native_duration(delay: &prost_types::Duration) -> Option<Duration> {
 pub fn encode_anomaly(native: &Anomaly) -> Error {
     let kind = &native.kind;
     let message = native.message.as_deref().unwrap_or(native.code.name);
+    let root = native.rejected_grant_root();
     Error {
         kind: wire_kind(kind) as i32,
         message: message.to_owned(),
@@ -276,6 +277,10 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
         overload: native.overload().map(|dimension| wire_overload(dimension) as i32),
         erased_unit: native.erased_unit().map(<[u8]>::to_vec),
         expected_calibration_bound: native.expected_calibration_bound(),
+        root_id: root.map(|root| root.id.to_owned()),
+        root_version: root.map(|root| root.version),
+        current_root_version: root.and_then(|root| root.current_version),
+        root_pool: root.and_then(|root| root.pool).map(str::to_owned),
     }
 }
 
@@ -458,6 +463,13 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
     {
         anomaly = anomaly.with_expected_calibration_bound(bound);
     }
+    if matches!(kind, Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed))
+        && let (Some(id), Some(version)) = (wire.root_id.as_deref(), wire.root_version)
+    {
+        anomaly = anomaly.with_rejected_grant_root(rtdb_value::error::RejectedGrantRoot {
+            id, version, current_version: wire.current_root_version, pool: wire.root_pool.as_deref(),
+        });
+    }
     if let Some(feature) = &wire.feature {
         anomaly = anomaly.with_context("feature", serde_json::Value::String(feature.clone()));
     }
@@ -480,6 +492,23 @@ pub fn encode_code(code: Code, message: impl Into<String>) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejected_grant_root_round_trips_public_versions() {
+        let root = rtdb_value::error::RejectedGrantRoot {
+            id: "pool-signer", version: 3, current_version: Some(5), pool: Some("example"),
+        };
+        let kind = Kind::Forbidden(ForbiddenKind::PermissionDenied);
+        let rejection = Anomaly::from_code(kind.code(), "refused").with_rejected_grant_root(root);
+        let wire = encode_anomaly(&rejection);
+        assert_eq!(wire.root_id.as_deref(), Some("pool-signer"));
+        assert_eq!(wire.root_version, Some(3));
+        assert_eq!(wire.current_root_version, Some(5));
+        assert_eq!(wire.root_pool.as_deref(), Some("example"));
+        assert_eq!(decode_anomaly(&wire).rejected_grant_root(), Some(root));
+        let unrelated = Error { kind: ErrorKind::Unavailable as i32, ..wire };
+        assert_eq!(decode_anomaly(&unrelated).rejected_grant_root(), None);
+    }
 
     #[test]
     fn vector_calibration_refusal_preserves_the_kind_and_optional_bound() {

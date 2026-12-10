@@ -93,3 +93,8 @@ An OCC claim checks visibility over the versions it inspects in its signed footp
 A capability's effective rights come exclusively from its admitted leaf, including the assignment access narrowing.
 A grant with ReadProtected cannot lend that right to a chain presented beside the grant's account credentials.
 An application using its own labels in ungoverned tables must declare RTDB visibility before the database enforces ReadProtected for those tables.
+
+Both the typed Unauthorized refusal and the ingress error can identify a refused chain's public root and version.
+The pool signer also reports the pool named by the chain.
+A known current version comes from the same fresh observation used to check the chain.
+A caller can refresh the public root set when the current version differs from the refused version.

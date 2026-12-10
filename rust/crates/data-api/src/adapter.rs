@@ -215,7 +215,7 @@ impl<D> Call<D> {
     /// `Fenced`; anyone else is refused `Unauthorized`.
     fn admit_every_place(&self, every: bool) -> Outcome<()> {
         if every && self.writer_epoch.is_none() {
-            return Err(Reason::Unauthorized(proto::Empty {}));
+            return Err(Reason::Unauthorized(Default::default()));
         }
         Ok(())
     }
@@ -430,12 +430,12 @@ impl FeedPort {
     async fn interest_principal(&self, chain: &[u8]) -> Outcome<Arc<Principal>> {
         let opener = &self.opened.principal;
         if chain.is_empty() {
-            return if opener.is_capability() { Err(Reason::Unauthorized(proto::Empty {})) } else { Ok(Arc::clone(opener)) };
+            return if opener.is_capability() { Err(Reason::Unauthorized(Default::default())) } else { Ok(Arc::clone(opener)) };
         }
-        let chains = self.chains.as_ref().ok_or(Reason::Unauthorized(proto::Empty {}))?;
+        let chains = self.chains.as_ref().ok_or(Reason::Unauthorized(Default::default()))?;
         let principal = chains.subscription(chain, self.origin.proof, opener, self.opened.wall.now()).await
             .map_err(|error| refusal_of(&error))?;
-        let capability = principal.capability().ok_or(Reason::Unauthorized(proto::Empty {}))?;
+        let capability = principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
         if self.pool.as_deref().is_some_and(|pool| capability.pool().as_str() != pool) {
             return Err(Reason::Forbidden(proto::Empty {}));
         }

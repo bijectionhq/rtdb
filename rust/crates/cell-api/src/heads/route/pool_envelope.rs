@@ -15,7 +15,7 @@ impl BoundHeads {
         if let Some(capability) = self.principal.capability()
             && capability.cell().as_str() != self.heads.access.cell()
         {
-            return Err(Reason::Unauthorized(Empty {}));
+            return Err(Reason::Unauthorized(Default::default()));
         }
         let source = self.heads.pool_envelope.get().ok_or(Reason::Unavailable(Empty {}))?;
         source.read().map(envelope).ok_or(Reason::Unavailable(Empty {}))

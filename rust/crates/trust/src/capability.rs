@@ -444,6 +444,16 @@ pub enum RootRef {
     Operator(RootId),
 }
 
+impl RootRef {
+    pub(crate) fn refused(&self, error: Anomaly, version: u64, current_version: Option<u64>) -> Anomaly {
+        let (id, pool) = match self {
+            Self::Operator(id) => (id.as_str(), None),
+            Self::PoolSigner { pool } => ("pool-signer", Some(pool.as_str())),
+        };
+        error.with_rejected_grant_root(rtdb_value::error::RejectedGrantRoot { id, version, current_version, pool })
+    }
+}
+
 /// A pool signer key staged in custody and re-opened from it, which only `TrustRootAdmin` constructs.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SignerActivation(PoolSignerSlot);
@@ -686,9 +696,18 @@ impl PoolRoots {
         }
     }
 
+    /// The installed version of the named root in this observation.
+    pub(crate) fn root_version(&self, root: &RootRef) -> Option<u64> {
+        match root {
+            RootRef::PoolSigner { pool } if *pool == self.pool => self.signer.as_ref().map(PoolSignerSlot::version),
+            RootRef::PoolSigner { .. } => None,
+            RootRef::Operator(id) => self.roots.roots.get(id).map(|root| root.version),
+        }
+    }
+
     /// Whether `root`'s definition here is still the one installed at `version`.
     pub fn holds(&self, root: &RootRef, version: u64) -> bool {
-        self.resolve(root).is_some_and(|(installed, _, _)| installed == version)
+        self.root_version(root) == Some(version)
     }
 }
 
@@ -978,10 +997,17 @@ impl Chain {
         if !self.well_formed() {
             return Err(invalid_capability());
         }
-        let (observed_version, ceiling, root_rule) = roots.resolve(&self.root).ok_or_else(invalid_capability)?;
-        if self.root_version != observed_version {
-            return Err(invalid_capability());
-        }
+        let (observed_version, ceiling, root_rule) = roots.resolve(&self.root)
+            .ok_or_else(|| self.root.refused(invalid_capability(), self.root_version, None))?;
+        let verified = if self.root_version == observed_version {
+            self.verify_links(ceiling, root_rule, proved_key, now)
+        } else {
+            Err(invalid_capability())
+        };
+        verified.map_err(|error| self.root.refused(error, self.root_version, Some(observed_version)))
+    }
+
+    fn verify_links(&self, ceiling: RootCeiling, root_rule: RootRule, proved_key: KeyDigest, now: Timestamp) -> Result<Leaf> {
         let assigned = Self::assigned(&self.root);
         let mut parent = Parent { digest: [0u8; 32], ceiling, expiry: i64::MAX, access: None };
 

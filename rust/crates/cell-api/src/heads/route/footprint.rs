@@ -28,7 +28,7 @@ struct FootprintAccess {
 impl FootprintAccess {
     fn check(&self) -> Reply<()> {
         if let Some((capability, wall)) = &self.capability {
-            capability.check(wall.now()).map_err(|_| Reason::Unauthorized(Empty {}))?;
+            capability.check(wall.now()).map_err(|error| refusal(&error))?;
         }
         Ok(())
     }
@@ -51,7 +51,7 @@ impl BoundHeads {
         let Some(capability) = self.principal.capability() else { return Ok(None); };
         let node = &self.heads;
         if capability.cell().as_str() != node.access.cell() {
-            return Err(Reason::Unauthorized(Empty {}));
+            return Err(Reason::Unauthorized(Default::default()));
         }
         let watch = node.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
         Ok(Some(FootprintGrant {
@@ -65,7 +65,7 @@ impl BoundHeads {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_|
             Reason::InvalidRequest(Empty {}))?;
         let node = &self.heads;
-        let unauthorized = || Reason::Unauthorized(Empty {});
+        let unauthorized = || Reason::Unauthorized(Default::default());
         let (binding, capability) = if let Some(grant) = grant {
             let admit = |key: &[u8]| {
                 let target = AccessTarget::Database {
@@ -271,7 +271,7 @@ impl NodeHeads {
     pub async fn restorable_floors_unsealed(&self, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
         let binding = self.access.footprint_binding(database).await.map_err(|error| refusal(&error))?
-            .map_err(|_| Reason::Unauthorized(Empty {}))?;
+            .map_err(|_| Reason::Unauthorized(Default::default()))?;
         self.floors_at(binding.pool.as_str(), database, database_id).await
     }
 

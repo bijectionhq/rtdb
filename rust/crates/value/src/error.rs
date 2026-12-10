@@ -675,6 +675,15 @@ pub struct Diagnostics {
     pub retry_after: Option<Duration>,
 }
 
+/// The public root named by a refused capability chain, and the fresh admitted version if known.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RejectedGrantRoot<'a> {
+    pub id: &'a str,
+    pub version: u64,
+    pub current_version: Option<u64>,
+    pub pool: Option<&'a str>,
+}
+
 /// An anomaly: its kind is the client contract, its code and message are diagnostic.
 /// Category, retry action, limit and outcome effect are derived from `kind`, never stored beside it.
 /// `code` is the declared code it was raised from, whose kind is `kind` (a route or overload code carries the route's
@@ -788,6 +797,29 @@ impl Anomaly {
             Kind::Conflict(ConflictKind::Erased { unit }) => Some(unit),
             _ => None,
         }
+    }
+
+    pub fn with_rejected_grant_root(mut self, root: RejectedGrantRoot<'_>) -> Self {
+        self = self.with_context("root-id", root.id.into()).with_context("root-version", root.version.into());
+        if let Some(version) = root.current_version {
+            self = self.with_context("current-root-version", version.into());
+        }
+        if let Some(pool) = root.pool {
+            self = self.with_context("root-pool", pool.into());
+        }
+        self
+    }
+
+    pub fn rejected_grant_root(&self) -> Option<RejectedGrantRoot<'_>> {
+        if !matches!(self.kind, Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed)) {
+            return None;
+        }
+        Some(RejectedGrantRoot {
+            id: self.context.get("root-id")?.as_str()?,
+            version: self.context.get("root-version")?.as_u64()?,
+            current_version: self.context.get("current-root-version").and_then(Value::as_u64),
+            pool: self.context.get("root-pool").and_then(Value::as_str),
+        })
     }
 
     /// The distance bound a vector calibration refusal requires, when the producer diagnosed one.

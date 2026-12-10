@@ -345,6 +345,9 @@ rule GrantRootRotatesInBand {
 
 rule RootSetIsPublicVerificationMaterial {
     -- A node answers `rtdb.cell.v1.Cell/GrantRoots` to any client of its listener, with no credential, chain or account: the call is admitted on the listener's public route, which reads no credential and builds no principal, and it runs under the same concurrent-call limit as every other call; RTDB has no separate rate limit for unauthenticated reads.
+    -- When verification rejects a decoded chain, Unauthorized carries its public root identity and presented version, with the installed version only from a fresh observation of that root.
+    -- A distinct installed version identifies a stale chain; an equal version means rereading GrantRoots cannot fix the refusal.
+    -- GrantRoots already publishes root identities and versions without credentials.
     -- The answer is the root set the node admits under, as a JWKS publishes an issuer's keys: the cell set's version, and for each root its id, the version that installed its current definition, its rule (public keys and threshold) and its maximum scope, with the node's own pool signer first as `pool-signer`.
     -- A client starting cold reads its root's current version here, so it can name the version a chain needs and the rule a rotation must be signed under, without first holding a capability.
     -- It is safe to answer anyone: the answer carries public keys, thresholds, ids, versions and scopes, and no private key, seed, KMS handle, token or session state; knowing a root grants nothing, since authority is a chain signed under the root's rule and bound to the key its connection proved.

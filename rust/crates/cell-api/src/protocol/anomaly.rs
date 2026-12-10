@@ -10,7 +10,7 @@ use crate::protocol::proto::{
     refusal::{
         Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, Unsupported,
-        VectorUncalibrated, WriterEpochStale,
+        Unauthorized, VectorUncalibrated, WriterEpochStale,
     },
 };
 
@@ -115,7 +115,15 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             limit: Some(rtdb_log::deadline::row::MAX_ROW_DEADLINES as u64),
         }),
         Kind::Incorrect(_) => Reason::InvalidRequest(Empty {}),
-        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::NotOwner) => Reason::Unauthorized(Empty {}),
+        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => {
+            let root = error.rejected_grant_root();
+            Reason::Unauthorized(Unauthorized {
+                root_id: root.map(|root| root.id.to_owned()),
+                root_version: root.map(|root| root.version),
+                current_root_version: root.and_then(|root| root.current_version),
+                root_pool: root.and_then(|root| root.pool).map(str::to_owned),
+            })
+        }
         Kind::Forbidden(ForbiddenKind::OutOfScope) => Reason::Forbidden(Empty {}),
         Kind::Forbidden(ForbiddenKind::LedgerClass) => Reason::LedgerClass(Empty {}),
         _ => return None,
@@ -349,7 +357,7 @@ mod tests {
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(CAPABILITY_REFUSED, "")),
-            Some(Reason::Unauthorized(Empty {}))
+            Some(Reason::Unauthorized(Default::default()))
         );
         assert_eq!(
             anomaly_refusal(&Anomaly::from_code(PIN_OUT_OF_WINDOW, "")),

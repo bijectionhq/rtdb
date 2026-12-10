@@ -13,13 +13,13 @@ impl BoundHeads {
     /// Read on the cell: a capability chain of this cell whose coverage is the whole cell and whose rights there
     /// include Read. The journal names every database of the cell, so nothing narrower reads it.
     fn reads_the_cell(&self) -> Reply<()> {
-        let capability = self.principal.capability().ok_or(Reason::Unauthorized(Empty {}))?;
+        let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
         if capability.cell().as_str() != self.heads.access.cell() {
-            return Err(Reason::Unauthorized(Empty {}));
+            return Err(Reason::Unauthorized(Default::default()));
         }
         if !capability.rights_on(AccessTarget::Cell, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::Read)) {
-            return Err(Reason::Unauthorized(Empty {}));
+            return Err(Reason::Unauthorized(Default::default()));
         }
         Ok(())
     }

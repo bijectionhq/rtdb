@@ -208,7 +208,8 @@ impl TrustRootFreshness {
         proved_key: KeyDigest,
         now: WallTime,
     ) -> Result<AdmittedCapability> {
-        let (roots, fresh_until) = self.snapshot()?;
+        let (roots, fresh_until) = self.snapshot()
+            .map_err(|error| chain.root().refused(error, chain.root_version(), None))?;
         let leaf = chain.verify(&roots, proved_key, Timestamp(now.as_micros()))?;
         let admitted = AdmittedCapability {
             roots: Arc::clone(self),
@@ -316,12 +317,12 @@ impl AdmittedCapability {
     }
 
     pub fn observed_roots(&self, now: WallTime) -> Result<Arc<PoolRoots>> {
-        if now >= self.expires_at() {
-            return Err(invalid_grant());
-        }
-        let (observed, _) = self.roots.snapshot()?;
-        if !observed.holds(&self.leaf.root, self.leaf.root_version) {
-            return Err(invalid_grant());
+        let root = &self.leaf.root;
+        let version = self.leaf.root_version;
+        let (observed, _) = self.roots.snapshot().map_err(|error| root.refused(error, version, None))?;
+        let current = observed.root_version(root);
+        if now >= self.expires_at() || current != Some(version) {
+            return Err(root.refused(invalid_grant(), version, current));
         }
         Ok(observed)
     }
@@ -407,6 +408,26 @@ mod tests {
             .unwrap();
         let live = cached.admit(&chain, [2; 32], WallTime::from_micros(1)).unwrap();
         (cached, live)
+    }
+
+    #[test]
+    fn capability_refusal_distinguishes_rotation_from_a_wrong_connection_key() {
+        let det = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let (cached, live) = cached(Arc::clone(&monotonic));
+        let signer = PoolSigner::new(1, &[1; 32]);
+        let chain = signer.issue(&cell(), &pool(), [1; 16], vec![0], [2; 32], Timestamp(1)).unwrap();
+        let now = WallTime::from_micros(1);
+        let wrong_key = cached.admit(&chain, [3; 32], now).err().unwrap();
+        let root = wrong_key.rejected_grant_root().unwrap();
+        assert_eq!((root.id, root.pool, root.version, root.current_version), ("pool-signer", Some("pool"), 1, Some(1)));
+
+        cached.observe_rotation(RootVersions { cell: 0, signer: 2 });
+        assert_eq!(live.check(now).unwrap_err().rejected_grant_root().unwrap().current_version, None);
+        cached.install(signed_by(&PoolSigner::new(2, &[2; 32])), monotonic.now());
+        let rejected = cached.admit(&chain, [2; 32], now).err().unwrap();
+        assert_eq!(rejected.rejected_grant_root().unwrap().current_version, Some(2));
+        assert_eq!(live.check(now).unwrap_err().rejected_grant_root().unwrap().current_version, Some(2));
     }
 
     #[test]

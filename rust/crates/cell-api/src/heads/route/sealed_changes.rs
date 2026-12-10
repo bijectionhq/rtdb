@@ -33,7 +33,7 @@ impl BoundHeads {
                 self.principal.authorize_right(name, Right::Read).is_ok()
             }).await.map_err(|error| refusal(&error))?.map(|binding| (binding.pool, self.principal.reader_scope(&binding.name))).map_err(|failure| match failure {
                 BindingRefusal::Gone(gone) => crate::heads::name_gone(gone),
-                BindingRefusal::Unauthorized => Reason::Unauthorized(Empty {}),
+                BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
             })
         }
     }
@@ -46,7 +46,7 @@ impl BoundHeads {
         let database = DatabaseId(*id.as_bytes());
         // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
         if interests.any_every_place() {
-            return Err(Reason::Unauthorized(Empty {}));
+            return Err(Reason::Unauthorized(Default::default()));
         }
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;

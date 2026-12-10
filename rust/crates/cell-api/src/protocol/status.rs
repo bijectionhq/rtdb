@@ -316,7 +316,7 @@ pub(crate) fn status_after_handoff(verb: Verb, error: Status) -> Status {
 
 fn reason_for_code(code: Code) -> Reason {
     match code {
-        Code::Unauthenticated => Reason::Unauthorized(Empty {}),
+        Code::Unauthenticated => Reason::Unauthorized(Default::default()),
         Code::PermissionDenied => Reason::Forbidden(Empty {}),
         Code::InvalidArgument | Code::FailedPrecondition | Code::OutOfRange | Code::AlreadyExists => {
             Reason::InvalidRequest(Empty {})
@@ -380,7 +380,7 @@ pub fn unsupported_status(
 
 pub fn unauthorized_status(message: impl Into<String>) -> Status {
     status_from_refusal(
-        Refusal::new(Reason::Unauthorized(Empty {}), RefusalEffect::NotApplied),
+        Refusal::new(Reason::Unauthorized(Default::default()), RefusalEffect::NotApplied),
         message,
     )
 }
