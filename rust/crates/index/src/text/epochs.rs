@@ -1,11 +1,15 @@
 //! Text statistics carried by the owner of one logical place's signed section.
 
+mod samples;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use imbl::OrdMap;
 use rtdb_text::score::{epoch::{STATISTICS_DIVISOR, StatisticsCheckpoint, StatisticsEpoch}, stability::CountBand};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, labels::RowAccess, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
+
+use samples::{AxisValue, Samples};
 
 pub use rtdb_text::score::{epoch::CorpusDelta, stability::TextStatistics};
 
@@ -114,6 +118,30 @@ impl PartitionDelta {
     }
 }
 
+/// One published counter to which an erased contribution belonged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatisticsAxis {
+    Documents,
+    Length,
+    Frequency([u8; 32]),
+}
+
+/// Subtracts a contribution from publications sampled in an inclusive interval of original cuts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SampleSubtraction {
+    pub axis: StatisticsAxis,
+    pub from: Version,
+    pub through: Version,
+    pub count: i128,
+}
+
+/// The numeric correction of one label partition and its signed live transition.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ErasePartition {
+    pub published: Vec<SampleSubtraction>,
+    pub live: PartitionDelta,
+}
+
 pub struct PublishedStatistics {
     pub epochs: EpochSelection,
     pub statistics: TextStatistics,
@@ -191,7 +219,7 @@ pub mod legacy {
     struct AxesHistory<T: Clone> { values: OrdMap<Version, T> }
 
     impl<T: Clone> AxesHistory<T> {
-        fn upgrade(self) -> AxisHistory<T> {
+        fn upgrade(self) -> AxisHistory<T> where T: AxisValue {
             AxisHistory { values: self.values.into_iter().map(|(at, value)| {
                 (at, Sampled { clock: None, value })
             }).collect() }
@@ -494,6 +522,43 @@ impl PlaceEpochs {
         Ok(next)
     }
 
+    /// Applies pre-resolved numeric erase evidence from this owner.
+    /// The live transition is signed once and includes any ordinary writes to these partitions in the same commit.
+    pub fn apply_erasure(
+        &self, cut: TimedCut, corrections: BTreeMap<TextLabel, ErasePartition>, floor: Version,
+    ) -> Result<Self> {
+        let at = cut.basis.version();
+        if at <= self.through() || self.images.clock.is_some_and(|clock| cut.system_time < clock) {
+            return Err(invalid());
+        }
+        let mut next = self.clone();
+        let mut live = BTreeMap::new();
+        for (label, mut correction) in corrections {
+            if !correction.published.is_empty() {
+                let previous = next.images.partitions.get_mut(&label).ok_or_else(invalid)?;
+                let epochs = Arc::make_mut(previous);
+                for subtraction in correction.published {
+                    if subtraction.through >= at || subtraction.from > subtraction.through || subtraction.count <= 0 {
+                        return Err(invalid());
+                    }
+                    let range = subtraction.from..=subtraction.through;
+                    match subtraction.axis {
+                        StatisticsAxis::Documents => epochs.documents.values.subtract(range, subtraction.count)?,
+                        StatisticsAxis::Length => epochs.length.values.subtract(range, subtraction.count)?,
+                        StatisticsAxis::Frequency(term) => {
+                            if let Some(axis) = epochs.terms.get_mut(term.as_slice()) {
+                                axis.values.subtract(range, subtraction.count)?;
+                            }
+                            correction.live.corpus.frequencies.entry(term.to_vec()).or_default();
+                        }
+                    }
+                }
+            }
+            live.insert(label, correction.live);
+        }
+        next.apply(at, cut.system_time.0, live, floor)
+    }
+
     fn apply_expiries(&mut self, label: TextLabel, at: Version, delta: BTreeMap<i64, i128>, floor: Version) -> Result<()> {
         if delta.is_empty() { return Ok(()); }
         let timeline = self.expiry.get(&label).map_or_else(ExpiryTimeline::empty, |timeline| timeline.as_ref().clone());
@@ -563,8 +628,28 @@ impl PlaceEpochs {
 /// A history of one integer axis. A term's None entry ends the previous
 /// published interval when that term becomes rare.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct AxisHistory<T: Clone> {
+#[serde(from = "AxisLayout<T>", into = "AxisLayout<T>")]
+#[serde(bound(serialize = "T: AxisValue + Serialize", deserialize = "T: AxisValue + Deserialize<'de>"))]
+struct AxisHistory<T: AxisValue> {
+    values: Samples<T>,
+}
+
+/// The checkpoint remains an ordered map of fully resolved sample values.
+#[derive(Serialize, Deserialize)]
+struct AxisLayout<T: Clone> {
     values: OrdMap<Version, Sampled<T>>,
+}
+
+impl<T: AxisValue> From<AxisLayout<T>> for AxisHistory<T> {
+    fn from(layout: AxisLayout<T>) -> Self { Self { values: layout.values.into_iter().collect() } }
+}
+
+impl<T: AxisValue> From<AxisHistory<T>> for AxisLayout<T> {
+    fn from(axis: AxisHistory<T>) -> Self {
+        let mut values = OrdMap::new();
+        axis.values.visit(|at, sample| { values.insert(at, sample); });
+        Self { values }
+    }
 }
 
 /// A pre-clock checkpoint has no authoritative sample time for its old values.
@@ -574,22 +659,21 @@ struct Sampled<T> {
     value: T,
 }
 
-impl<T: Copy + PartialEq> AxisHistory<T> {
+impl<T: AxisValue> AxisHistory<T> {
     fn new(cut: SampleCut, value: T) -> Self {
         Self { values: std::iter::once((cut.at, Sampled { clock: cut.clock, value })).collect() }
     }
 
     fn at(&self, at: Version) -> Option<(Version, T)> {
-        self.values.range(..=at).next_back().map(|(at, sample)| (*at, sample.value))
+        self.values.at(at).map(|(at, sample)| (at, sample.value))
     }
 
     fn first_after(&self, at: Version) -> Option<Version> {
-        use std::ops::Bound::{Excluded, Unbounded};
-        self.values.range((Excluded(at), Unbounded)).next().map(|(at, _)| *at)
+        self.values.first_after(at)
     }
 
     fn latest(&self) -> T {
-        self.values.get_max().map(|(_, sample)| sample.value).expect("an axis has a publication")
+        self.at(Version(u64::MAX)).expect("an axis has a publication").1
     }
 
     fn publish(&mut self, cut: SampleCut, value: T) {
@@ -597,34 +681,43 @@ impl<T: Copy + PartialEq> AxisHistory<T> {
     }
 
     fn prune(&mut self, floor: Version) {
-        while let Some(oldest) = self.values.get_min().map(|(at, _)| *at) {
-            if !self.first_after(oldest).is_some_and(|next| next <= floor) { break; }
-            self.values.remove(&oldest);
+        if let Some((baseline, _)) = self.at(floor) {
+            self.values.keep(baseline..=Version(u64::MAX));
         }
     }
 
     fn rewind(&self, cap: Version) -> Option<Self> {
         self.at(cap)?;
-        Some(Self { values: self.values.range(..=cap).map(|(at, value)| (*at, *value)).collect() })
+        let mut result = self.clone();
+        result.values.keep(Version(0)..=cap);
+        Some(result)
     }
 
     fn append(&self, successor: &Self) -> Self {
         let mut result = self.clone();
-        for (&at, &sample) in &successor.values {
+        successor.values.visit(|at, sample| {
             if result.latest() != sample.value { result.values.insert(at, sample); }
-        }
+        });
         result
     }
 
     fn clocks_valid(&self, latest: Option<Timestamp>) -> bool {
         let mut previous = None;
-        for clock in self.values.values().filter_map(|sample| sample.clock) {
-            if previous.is_some_and(|previous| clock < previous) || latest.is_some_and(|latest| clock > latest) {
-                return false;
+        self.all_samples(|_, sample| {
+            if let Some(clock) = sample.clock {
+                if previous.is_some_and(|previous| clock < previous) || latest.is_some_and(|latest| clock > latest) {
+                    return false;
+                }
+                previous = Some(clock);
             }
-            previous = Some(clock);
-        }
-        true
+            true
+        })
+    }
+
+    fn all_samples(&self, mut check: impl FnMut(Version, Sampled<T>) -> bool) -> bool {
+        let mut valid = self.values.first().is_some();
+        self.values.visit(|at, sample| { valid = valid && check(at, sample); });
+        valid
     }
 }
 
@@ -696,7 +789,7 @@ impl LiveCorpus {
 impl CorpusEpochs {
     fn empty(cut: SampleCut) -> Self { Self::from_corpus(cut, CorpusDelta::default()).expect("zero corpus") }
 
-    fn first(&self) -> Version { self.documents.values.get_min().map(|(at, _)| *at).expect("a corpus has document statistics") }
+    fn first(&self) -> Version { self.documents.values.first().expect("a corpus has document statistics") }
 
     /// Seeds a new projection or place from its complete admitted corpus.
     pub fn from_corpus(cut: impl Into<SampleCut>, corpus: CorpusDelta) -> Result<Self> {
@@ -730,15 +823,15 @@ impl CorpusEpochs {
         advance_count(&mut next.length, cut, counts.length);
         next.documents.prune(floor);
         next.length.prune(floor);
-        for (term, change) in delta.frequencies.into_iter().filter(|(_, change)| *change != 0) {
+        for (term, change) in delta.frequencies {
             let previous = counts.frequency(&term);
             let live = add_count(previous, change)?;
-            counts.set_frequency(term.clone(), previous, live);
+            if change != 0 { counts.set_frequency(term.clone(), previous, live); }
             if let Some(axis) = next.terms.get_mut(&term) {
                 advance_frequency(axis, cut, live);
                 axis.prune(floor);
-                let retired = axis.latest().is_none() && axis.values.len() == 1
-                    && axis.values.get_max().is_some_and(|(version, _)| *version <= floor);
+                let retired = axis.latest().is_none() && axis.values.first() == axis.values.last()
+                    && axis.values.last().is_some_and(|version| version <= floor);
                 if retired { next.terms.remove(&term); }
             } else if live >= FREQUENT_TERM_THRESHOLD {
                 next.terms.insert(term, AxisHistory::new(cut, Some(live)));
@@ -813,12 +906,12 @@ impl CorpusEpochs {
     pub fn validate(&self, through: Version) -> Result<()> {
         let live_clock = self.live.as_ref().and_then(|sample| sample.clock);
         let count_history = |axis: &AxisHistory<i128>| {
-            !axis.values.is_empty() && axis.clocks_valid(live_clock)
-                && axis.values.iter().all(|(at, sample)| *at <= self.through && sample.value >= 0)
+            axis.clocks_valid(live_clock)
+                && axis.all_samples(|at, sample| at <= self.through && sample.value >= 0)
         };
         let term_history = |axis: &AxisHistory<Option<i128>>| {
-            !axis.values.is_empty() && axis.clocks_valid(live_clock) && axis.values.iter().all(|(at, sample)| {
-                *at <= self.through && sample.value.is_none_or(|value| value >= FREQUENT_TERM_THRESHOLD)
+            axis.clocks_valid(live_clock) && axis.all_samples(|at, sample| {
+                at <= self.through && sample.value.is_none_or(|value| value >= FREQUENT_TERM_THRESHOLD)
             })
         };
         if self.through > through || !count_history(&self.documents) || !count_history(&self.length)
@@ -913,8 +1006,8 @@ mod tests {
         assert_eq!(reconciled.statistics.length, 9);
         assert_eq!(epochs.earliest_expiry(&reconciled.epochs, Version(11)), None);
         let moving = &epochs.images.partitions[&moving];
-        assert_eq!(moving.documents.values[&Version(10)].clock, None);
-        assert_eq!(moving.length.values[&Version(11)].clock, Some(Timestamp(110)));
+        assert_eq!(moving.documents.values.at(Version(10)).unwrap().1.clock, None);
+        assert_eq!(moving.length.values.at(Version(11)).unwrap().1.clock, Some(Timestamp(110)));
         assert_eq!(moving.live.as_ref().unwrap().clock, Some(Timestamp(110)));
     }
 
@@ -935,12 +1028,81 @@ mod tests {
         assert!(rewound.live.is_none());
         let rebuilt = CorpusEpochs::from_corpus(cut(13, 800), initial)?;
         let restored = rewound.with_restored_successor(rebuilt);
-        assert_eq!(restored.documents.values[&Version(10)].clock, Some(Timestamp(200)));
-        assert_eq!(restored.length.values[&Version(10)].clock, Some(Timestamp(200)));
-        assert_eq!(restored.terms[&term].values[&Version(11)].clock, Some(Timestamp(350)));
-        assert_eq!(restored.terms[&term].values[&Version(13)].clock, Some(Timestamp(800)));
+        assert_eq!(restored.documents.values.at(Version(10)).unwrap().1.clock, Some(Timestamp(200)));
+        assert_eq!(restored.length.values.at(Version(10)).unwrap().1.clock, Some(Timestamp(200)));
+        assert_eq!(restored.terms[&term].values.at(Version(11)).unwrap().1.clock, Some(Timestamp(350)));
+        assert_eq!(restored.terms[&term].values.at(Version(13)).unwrap().1.clock, Some(Timestamp(800)));
         assert_eq!(restored.live.as_ref().unwrap().clock, Some(Timestamp(800)));
         restored.validate(Version(13))
+    }
+
+    #[test]
+    fn erasure_subtracts_original_axis_samples_and_the_signed_live_delta() -> Result<()> {
+        let label = Some([1; 32]);
+        let other = Some([2; 32]);
+        let term = [9; 32];
+        let corpus = |documents, frequency| delta(CorpusDelta {
+            documents, length: documents * 2, frequencies: BTreeMap::from([(term.to_vec(), frequency)]),
+        });
+        let before = PlaceEpochs::from_partitions(cut(10, 100), Some("label"), BTreeMap::from([
+            (label, corpus(5000, 4097)), (other, corpus(5000, 4097)),
+        ]))?;
+        let before = before.apply(Version(20), 200, BTreeMap::from([(label, corpus(150, 100))]), Version(0))?;
+        let subtract = |axis, through, count| SampleSubtraction {
+            axis, from: Version(10), through: Version(through), count,
+        };
+        let corrections = || BTreeMap::from([(label, ErasePartition {
+            published: vec![
+                subtract(StatisticsAxis::Documents, 20, 2),
+                subtract(StatisticsAxis::Length, 20, 4),
+                subtract(StatisticsAxis::Frequency(term), 19, 2),
+                SampleSubtraction { from: Version(20), ..subtract(StatisticsAxis::Frequency(term), 20, 1) },
+            ],
+            live: corpus(-2, -1),
+        })]);
+        let corrected = before.apply_erasure(cut(21, 210), corrections(), Version(0))?;
+        let old = corrected.select(Version(10), 100, Some([label]), &[term], 1).unwrap().unwrap();
+        assert_eq!((old.statistics.documents, old.statistics.length), (4998, 9996));
+        assert_eq!(old.rare, vec![RareTerm::Exact]);
+        let current = corrected.select(Version(21), 210, Some([label]), &[term], 1).unwrap().unwrap();
+        assert_eq!((current.statistics.documents, current.statistics.length), (5148, 10_296));
+        assert_eq!(current.statistics.frequencies, vec![4196]);
+        assert_eq!(current.rare, vec![RareTerm::Published]);
+        assert!(Arc::ptr_eq(&before.images.partitions[&other], &corrected.images.partitions[&other]));
+        assert!(corrected.apply_erasure(cut(21, 210), corrections(), Version(0)).is_err());
+        let saved = bincode::serialize(&corrected).unwrap();
+        let reopened: PlaceEpochs = bincode::deserialize(&saved).unwrap();
+        reopened.validate(Version(21))?;
+        assert_eq!(bincode::serialize(&reopened).unwrap(), saved);
+        let rewound = reopened.at_restore_cap(Version(10)).unwrap();
+        let documents = &rewound.images.partitions[&label].documents;
+        assert_eq!(documents.values.at(Version(10)).unwrap().1.clock, Some(Timestamp(100)));
+        assert_eq!(documents.at(Version(10)), Some((Version(10), 4998)));
+        Ok(())
+    }
+
+    #[test]
+    fn erasure_range_subtraction_checks_interior_samples_and_leaves_the_floor_baseline() -> Result<()> {
+        let mut axis = AxisHistory::new(cut(10, 100).into(), 6i128);
+        axis.publish(cut(40, 400).into(), 2);
+        axis.publish(cut(50, 500).into(), 9);
+        axis.publish(cut(60, 600).into(), 9);
+        assert!(axis.values.subtract(Version(11)..=Version(55), 3).is_err());
+        assert_eq!(axis.at(Version(50)), Some((Version(50), 9)));
+        axis.values.subtract(Version(11)..=Version(55), 2)?;
+        assert_eq!(axis.at(Version(39)), Some((Version(10), 6)));
+        assert_eq!(axis.at(Version(40)), Some((Version(40), 0)));
+        assert_eq!(axis.at(Version(59)), Some((Version(50), 7)));
+        assert_eq!(axis.at(Version(60)), Some((Version(60), 9)));
+        axis.prune(Version(52));
+        assert_eq!(axis.values.first(), Some(Version(50)));
+        assert_eq!(axis.first_after(Version(50)), Some(Version(60)));
+        assert_eq!(axis.at(Version(52)), Some((Version(50), 7)));
+        let encoded = bincode::serialize(&axis).unwrap();
+        let layout: AxisLayout<i128> = bincode::deserialize(&encoded).unwrap();
+        assert_eq!(layout.values[&Version(50)].value, 7);
+        assert_eq!(layout.values[&Version(50)].clock, Some(Timestamp(500)));
+        Ok(())
     }
 
     #[test]

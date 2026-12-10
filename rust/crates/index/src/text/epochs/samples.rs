@@ -1,0 +1,188 @@
+//! A persistent radix tree of the samples of one statistics axis.
+
+use std::{ops::RangeInclusive, sync::Arc};
+
+use rtdb_value::{coord::Version, error::Result};
+
+use super::{FREQUENT_TERM_THRESHOLD, Sampled, invalid};
+
+pub(super) trait AxisValue: Copy + PartialEq {
+    fn count(self) -> Option<i128>;
+    fn subtract(self, amount: i128) -> Self;
+}
+
+impl AxisValue for i128 {
+    fn count(self) -> Option<i128> { Some(self) }
+
+    fn subtract(self, amount: i128) -> Self { self - amount }
+}
+
+impl AxisValue for Option<i128> {
+    fn count(self) -> Option<i128> { self }
+
+    fn subtract(self, amount: i128) -> Self {
+        if amount == 0 { return self; }
+        self.map(|count| count - amount).filter(|count| *count >= FREQUENT_TERM_THRESHOLD)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Samples<T>(Option<Arc<Node<T>>>);
+
+#[derive(Clone, Debug)]
+struct Node<T> {
+    first: Version,
+    last: Version,
+    minimum: Option<i128>,
+    removed: i128,
+    contents: Contents<T>,
+}
+
+#[derive(Clone, Debug)]
+enum Contents<T> {
+    Sample(Sampled<T>),
+    Branch(Arc<Node<T>>, Arc<Node<T>>),
+}
+
+impl<T: AxisValue> Node<T> {
+    fn sample(at: Version, sample: Sampled<T>) -> Arc<Self> {
+        Arc::new(Self {
+            first: at, last: at, minimum: sample.value.count(), removed: 0, contents: Contents::Sample(sample),
+        })
+    }
+
+    fn branch(left: Arc<Self>, right: Arc<Self>) -> Arc<Self> {
+        Arc::new(Self {
+            first: left.first, last: right.last,
+            minimum: left.minimum.into_iter().chain(right.minimum).min(),
+            removed: 0, contents: Contents::Branch(left, right),
+        })
+    }
+
+    fn less(node: &Arc<Self>, amount: i128) -> Result<Arc<Self>> {
+        let Some(minimum) = node.minimum.filter(|_| amount != 0) else { return Ok(Arc::clone(node)); };
+        if amount > minimum { return Err(invalid()); }
+        let mut next = node.as_ref().clone();
+        next.minimum = Some(minimum - amount);
+        next.removed += amount;
+        Ok(Arc::new(next))
+    }
+
+    fn children(&self, left: &Arc<Self>, right: &Arc<Self>) -> (Arc<Self>, Arc<Self>) {
+        // The parent minimum already established that its subtraction fits both children.
+        (Self::less(left, self.removed).expect("left sample minimum"),
+         Self::less(right, self.removed).expect("right sample minimum"))
+    }
+
+    fn insert(node: &Arc<Self>, at: Version, sample: Sampled<T>) -> Arc<Self> {
+        let prefix = (node.first.0 ^ node.last.0).leading_zeros();
+        if (node.first.0 ^ at.0).leading_zeros() < prefix {
+            let added = Self::sample(at, sample);
+            return if at < node.first { Self::branch(added, Arc::clone(node)) }
+            else { Self::branch(Arc::clone(node), added) };
+        }
+        match &node.contents {
+            Contents::Sample(_) => Self::sample(at, sample),
+            Contents::Branch(left, right) => {
+                let bit = 1u64 << (u64::BITS - prefix - 1);
+                let (left, right) = node.children(left, right);
+                if at.0 & bit == 0 { Self::branch(Self::insert(&left, at, sample), right) }
+                else { Self::branch(left, Self::insert(&right, at, sample)) }
+            }
+        }
+    }
+
+    fn subtract(node: &Arc<Self>, samples: &RangeInclusive<Version>, amount: i128) -> Result<Arc<Self>> {
+        if node.last < *samples.start() || node.first > *samples.end() { return Ok(Arc::clone(node)); }
+        if samples.contains(&node.first) && samples.contains(&node.last) { return Self::less(node, amount); }
+        let Contents::Branch(left, right) = &node.contents else { unreachable!("partially covered branch"); };
+        let (left, right) = node.children(left, right);
+        Ok(Self::branch(Self::subtract(&left, samples, amount)?, Self::subtract(&right, samples, amount)?))
+    }
+
+    fn keep(node: &Arc<Self>, samples: &RangeInclusive<Version>) -> Option<Arc<Self>> {
+        if node.last < *samples.start() || node.first > *samples.end() { return None; }
+        if samples.contains(&node.first) && samples.contains(&node.last) { return Some(Arc::clone(node)); }
+        let Contents::Branch(left, right) = &node.contents else { unreachable!("partially covered branch"); };
+        let (left, right) = node.children(left, right);
+        match (Self::keep(&left, samples), Self::keep(&right, samples)) {
+            (Some(left), Some(right)) => Some(Self::branch(left, right)),
+            (None, kept) | (kept, None) => kept,
+        }
+    }
+
+    fn at(&self, at: Version, removed: i128) -> (Version, Sampled<T>) {
+        let removed = removed + self.removed;
+        match &self.contents {
+            Contents::Sample(sample) => {
+                (self.first, Sampled { clock: sample.clock, value: sample.value.subtract(removed) })
+            }
+            Contents::Branch(left, right) if at >= right.first => right.at(at, removed),
+            Contents::Branch(left, _) => left.at(at, removed),
+        }
+    }
+
+    fn first_after(&self, at: Version) -> Version {
+        if at < self.first { return self.first; }
+        let Contents::Branch(left, right) = &self.contents else { unreachable!("an axis has a later sample"); };
+        if at < left.last { left.first_after(at) } else { right.first_after(at) }
+    }
+
+    fn visit(&self, removed: i128, visit: &mut impl FnMut(Version, Sampled<T>)) {
+        let removed = removed + self.removed;
+        match &self.contents {
+            Contents::Sample(sample) => {
+                visit(self.first, Sampled { clock: sample.clock, value: sample.value.subtract(removed) });
+            }
+            Contents::Branch(left, right) => {
+                left.visit(removed, visit);
+                right.visit(removed, visit);
+            }
+        }
+    }
+}
+
+impl<T: AxisValue> Samples<T> {
+    pub(super) fn first(&self) -> Option<Version> { Some(self.0.as_ref()?.first) }
+
+    pub(super) fn last(&self) -> Option<Version> { Some(self.0.as_ref()?.last) }
+
+    pub(super) fn at(&self, at: Version) -> Option<(Version, Sampled<T>)> {
+        let node = self.0.as_ref().filter(|node| at >= node.first)?;
+        Some(node.at(at, 0))
+    }
+
+    pub(super) fn first_after(&self, at: Version) -> Option<Version> {
+        self.0.as_ref().filter(|node| at < node.last).map(|node| node.first_after(at))
+    }
+
+    pub(super) fn insert(&mut self, at: Version, sample: Sampled<T>) {
+        self.0 = Some(match &self.0 {
+            Some(node) => Node::insert(node, at, sample),
+            None => Node::sample(at, sample),
+        });
+    }
+
+    /// Updates the covered subtrees in place order, cloning at most the two boundary paths.
+    pub(super) fn subtract(&mut self, samples: RangeInclusive<Version>, amount: i128) -> Result<()> {
+        if samples.is_empty() || amount <= 0 { return Err(invalid()); }
+        if let Some(node) = &self.0 { self.0 = Some(Node::subtract(node, &samples, amount)?); }
+        Ok(())
+    }
+
+    pub(super) fn keep(&mut self, samples: RangeInclusive<Version>) {
+        self.0 = self.0.as_ref().and_then(|node| Node::keep(node, &samples));
+    }
+
+    pub(super) fn visit(&self, mut visit: impl FnMut(Version, Sampled<T>)) {
+        if let Some(node) = &self.0 { node.visit(0, &mut visit); }
+    }
+}
+
+impl<T: AxisValue> FromIterator<(Version, Sampled<T>)> for Samples<T> {
+    fn from_iter<I: IntoIterator<Item = (Version, Sampled<T>)>>(iter: I) -> Self {
+        let mut samples = Self(None);
+        for (at, sample) in iter { samples.insert(at, sample); }
+        samples
+    }
+}

@@ -112,7 +112,7 @@
       ],
       "require": {
         "each scoring denominator independently checks its own drift and zero boundary": "(?s)fn advance_count.*?if \\(published == 0\\) != \\(live == 0\\) \\|\\| !inside_band\\(published, live\\) \\{\\s*axis\\.publish\\(cut, live\\);.*?advance_count\\(&mut next\\.documents, cut, counts\\.documents\\);\\s*advance_count\\(&mut next\\.length, cut, counts\\.length\\);",
-        "only frequent terms publish and each changed term checks its own drift and threshold": "(?s)fn advance_frequency.*?match \\(axis\\.latest\\(\\), live >= FREQUENT_TERM_THRESHOLD\\) \\{\\s*\\(Some\\(_\\), false\\) => axis\\.publish\\(cut, None\\),\\s*\\(Some\\(published\\), true\\) if !inside_band\\(published, live\\) => axis\\.publish\\(cut, Some\\(live\\)\\),\\s*\\(None, true\\) => axis\\.publish\\(cut, Some\\(live\\)\\),.*?for \\(term, change\\) in delta\\.frequencies\\.into_iter\\(\\)\\.filter\\(\\|\\(_, change\\)\\| \\*change != 0\\).*?advance_frequency\\(axis, cut, live\\);.*?else if live >= FREQUENT_TERM_THRESHOLD",
+        "only frequent terms publish and each changed term checks its own drift and threshold": "(?s)fn advance_frequency.*?match \\(axis\\.latest\\(\\), live >= FREQUENT_TERM_THRESHOLD\\) \\{\\s*\\(Some\\(_\\), false\\) => axis\\.publish\\(cut, None\\),\\s*\\(Some\\(published\\), true\\) if !inside_band\\(published, live\\) => axis\\.publish\\(cut, Some\\(live\\)\\),\\s*\\(None, true\\) => axis\\.publish\\(cut, Some\\(live\\)\\),.*?for \\(term, change\\) in delta\\.frequencies \\{\\s*let previous = counts\\.frequency\\(&term\\);\\s*let live = add_count\\(previous, change\\)\\?;\\s*if change != 0 \\{ counts\\.set_frequency\\(term\\.clone\\(\\), previous, live\\); \\}.*?advance_frequency\\(axis, cut, live\\);.*?else if live >= FREQUENT_TERM_THRESHOLD",
         "replay validates cut ordering and the drift of every live and published frequency axis": "(?s)!self\\.terms\\.values\\(\\)\\.all\\(term_history\\).*?Some\\(published\\) => df >= FREQUENT_TERM_THRESHOLD && inside_band\\(published, df\\),.*?!self\\.terms\\.keys\\(\\)\\.chain\\(live\\.terms\\.keys\\(\\)\\)\\.all\\(term_admitted\\)",
         "a witness observes changes only to the frequent terms it read and its scoring denominators": "(?s)let terms = selected\\.terms\\.iter\\(\\)\\.filter_map\\(\\|\\(term, at\\)\\| \\{.*?axis\\.first_after\\(since\\)\\s*\\}\\);\\s*self\\.first_after\\(since\\)\\.into_iter\\(\\)\\.chain\\(terms\\)\\.min\\(\\)"
       }
@@ -147,9 +147,11 @@
       ],
       "require": {
         "signed changes keep the owner clock with the live sample and each publication": "(?s)fn publish\\(&mut self, cut: SampleCut, value: T\\) \\{\\s*self\\.values\\.insert\\(cut\\.at, Sampled \\{ clock: cut\\.clock, value \\}\\);.*?live\\.clock = cut\\.clock;",
-        "restore copies the original clock with each retained axis value": "(?s)fn rewind\\(&self, cap: Version\\) -> Option<Self> \\{\\s*self\\.at\\(cap\\)\\?;\\s*Some\\(Self \\{ values: self\\.values\\.range\\(\\.\\.=cap\\)\\.map\\(\\|\\(at, value\\)\\| \\(\\*at, \\*value\\)\\)\\.collect\\(\\) \\}\\).*?for \\(&at, &sample\\) in &successor\\.values \\{\\s*if result\\.latest\\(\\) != sample\\.value \\{ result\\.values\\.insert\\(at, sample\\); \\}",
+        "restore copies the original clock with each retained axis value": "(?s)fn append\\(&self, successor: &Self\\) -> Self \\{\\s*let mut result = self\\.clone\\(\\);\\s*successor\\.values\\.visit\\(\\|at, sample\\| \\{\\s*if result\\.latest\\(\\) != sample\\.value \\{ result\\.values\\.insert\\(at, sample\\); \\}",
         "a signed change shares unaffected label and deadline state": "(?s)pub struct PlaceEpochs \\{\\s*images: LabelEpochImages,\\s*expiry: OrdMap<TextLabel, Arc<ExpiryTimeline>>,.*?pub struct LabelEpochImages \\{[^}]*partitions: OrdMap<TextLabel, Arc<CorpusEpochs>>,.*?struct ExpiryTimeline \\{[^}]*live: Option<OrdMap<i64, i128>>,\\s*minima: OrdMap<Version, Option<i64>>,",
-        "deadline pruning keeps the last baseline at or below the floor": "(?s)if let Some\\(baseline\\) = self\\.minima\\.range\\(\\.\\.=floor\\)\\.next_back\\(\\)\\.map\\(\\|\\(at, _\\)\\| \\*at\\) \\{\\s*while let Some\\(oldest\\) = self\\.minima\\.get_min\\(\\)\\.map\\(\\|\\(at, _\\)\\| \\*at\\)\\.filter\\(\\|at\\| \\*at < baseline\\) \\{\\s*self\\.minima\\.remove\\(&oldest\\);"
+        "deadline pruning keeps the last baseline at or below the floor": "(?s)if let Some\\(baseline\\) = self\\.minima\\.range\\(\\.\\.=floor\\)\\.next_back\\(\\)\\.map\\(\\|\\(at, _\\)\\| \\*at\\) \\{\\s*while let Some\\(oldest\\) = self\\.minima\\.get_min\\(\\)\\.map\\(\\|\\(at, _\\)\\| \\*at\\)\\.filter\\(\\|at\\| \\*at < baseline\\) \\{\\s*self\\.minima\\.remove\\(&oldest\\);",
+        "restore clips the sample tree at its retained cap": "fn rewind\\(&self, cap: Version\\) -> Option<Self> \\{\\s*self\\.at\\(cap\\)\\?;\\s*let mut result = self\\.clone\\(\\);\\s*result\\.values\\.keep\\(Version\\(0\\)\\.\\.=cap\\);\\s*Some\\(result\\)",
+        "erasure applies the signed live transition after the bounded sample subtractions": "(?s)pub fn apply_erasure\\(.*?let range = subtraction\\.from\\.\\.=subtraction\\.through;\\s*match subtraction\\.axis \\{.*?StatisticsAxis::Documents => epochs\\.documents\\.values\\.subtract\\(range, subtraction\\.count\\)\\?,.*?StatisticsAxis::Length => epochs\\.length\\.values\\.subtract\\(range, subtraction\\.count\\)\\?,.*?axis\\.values\\.subtract\\(range, subtraction\\.count\\)\\?;.*?live\\.insert\\(label, correction\\.live\\);\\s*\\}\\s*next\\.apply\\(at, cut\\.system_time\\.0, live, floor\\)"
       }
     },
     {
@@ -158,6 +160,15 @@
       ],
       "require": {
         "the authenticated checkpoint persists the sampled axis values across reopen": "(?s)let partitions_with_sample_clocks = codec\\(\\)\\.serialize\\(&places\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_sample_clocks, \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\).*?let bytes = snapshot\\.partitions_with_sample_clocks;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/text/epochs/samples.rs"
+      ],
+      "require": {
+        "sample subtraction checks the subtree minimum and charges a wholly covered subtree once": "(?s)if amount > minimum \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let mut next = node\\.as_ref\\(\\)\\.clone\\(\\);\\s*next\\.minimum = Some\\(minimum - amount\\);\\s*next\\.removed \\+= amount;.*?if samples\\.contains\\(&node\\.first\\) && samples\\.contains\\(&node\\.last\\) \\{ return Self::less\\(node, amount\\); \\}",
+        "sample tree serialization and lookup preserve each effective value at its original clock": "(?s)\\(self\\.first, Sampled \\{ clock: sample\\.clock, value: sample\\.value\\.subtract\\(removed\\) \\}\\).*?visit\\(self\\.first, Sampled \\{ clock: sample\\.clock, value: sample\\.value\\.subtract\\(removed\\) \\}\\);"
       }
     }
   ]

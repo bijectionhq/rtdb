@@ -298,6 +298,10 @@ Unlabelled rows occupy their own partition.
 The ordered transaction stage and replay derive the same signed commit and fold both signs by their own source version's label.
 A checkpoint holds the live corpus and the epoch selected at each retained cut.
 Each retained axis value and live image keeps its owner clock as sampled, independently of other axes.
+The R51 numeric fold applies each subtraction to one axis and an inclusive interval of sample versions.
+Each interval updates at most two paths in a persistent radix tree, and the subtree minimum detects underflow before publishing a change.
+The signed live transition then uses the ordinary drift and denominator rules.
+The checkpoint encodes the corrected sample values and their original clocks in version order under the existing wire format.
 Restore, snapshot reopen and place handoff carry those clocks with the corresponding values.
 Pre-clock checkpoints preserve their existing sample versions and leave their clocks unknown.
 Label identifiers and frequency axes use private lineage-keyed digests.
