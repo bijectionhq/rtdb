@@ -19,7 +19,7 @@ use rtdb_index::{projection::VersionId, ranked_sections::RankedSectionsAtPlace, 
 use rtdb_typed::{
     model::{Defined, SectionCoverage, TableName, held_table},
     query::{Query, Shape},
-    read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, SectionSource, QueryWork, TypedAnswer, unknown_table},
+    read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     seek::Index,
 };
 use rtdb_value::{
@@ -381,7 +381,7 @@ impl SectionSource for DurableSections<'_> {
 
     fn generation(&self, table: &TableRef) -> u64 { self.range.generation(table) }
 
-    async fn coverage(&self, key: &SectionKey) -> Result<SectionCoverage> {
+    async fn stage_progress(&self, key: &SectionKey) -> Result<StageProgress> {
         let position = self.cut.basis.position();
         let coverage = if self.placed_read(&key.table) {
             let placed = self.placed.as_ref().ok_or_else(missing_rank_owner)?;
@@ -394,7 +394,10 @@ impl SectionSource for DurableSections<'_> {
         } else {
             owner_coverage(self.head, key, position).await?
         };
-        Ok(SectionCoverage { held: coverage.held, missing: coverage.missing, owners: coverage.owners })
+        Ok(StageProgress {
+            coverage: SectionCoverage { held: coverage.held, missing: coverage.missing, owners: coverage.owners },
+            stall_code: coverage.stalled.map(|failure| failure.code.to_string()),
+        })
     }
 
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { Some(self.head.cut().basis.version()) }

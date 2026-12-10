@@ -1209,6 +1209,7 @@ mod tests {
         assert_eq!(historical.staged, vec![read::DescribedStage {
             name: "body".into(), identity: crate::index_projection::projection(&target, &target.indexes[0], &[]).unwrap().identity(),
             owner: b"builder".to_vec(), expires_at_micros: 4, coverage: SectionCoverage { held: 1, missing: 0, owners: 1 },
+            stall_code: None,
         }]);
         assert!(at(None).staged.is_empty());
         assert!(complete(db.read(&[describe], None, &ReaderScope::PublicOnly, 1 << 20, Timestamp(20), None)).is_err());

@@ -170,6 +170,7 @@ It nets that read's transaction-local events with the retained sections and appl
   `persisted::file_row_groups` reads bounded groups of rows under the file's fork cap and the lineage erase masks, with every retained event of each selected row.
   Backfill publishes the signed runs of one file and projection together on the file's descriptor.
   A build failure can leave a coded diagnostic on that file's descriptor, where persisted coverage reports it as a missing section with a stalled build.
+  `Read::Describe` includes one recorded stall code per live stage with a failed missing section at its pinned cut.
 - Staged generations (round-27 E4, wave 46 I5): an explicit `Stage` records a target projection with an owner and an expiry.
   The transaction records an applied stage as ordinary `rtdb.tx.SubmitFrame.Writes`, with projected columns on `rtdb.tx.Lineage.Evolves.StagedIndex.added_columns`.
   The former implicit stage outcome and the old index-level staged columns field are retired from the internal transaction protobuf.

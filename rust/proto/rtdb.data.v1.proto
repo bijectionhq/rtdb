@@ -1348,6 +1348,8 @@ message Described {
     bytes owner = 3;
     sint64 expires_at_micros = 4;
     SectionCoverage coverage = 5;
+    // A recorded backfill failure for a missing section at this cut.
+    optional string stall_code = 6;
   }
   TableDef def = 1;
   map<string, uint64> added = 2;

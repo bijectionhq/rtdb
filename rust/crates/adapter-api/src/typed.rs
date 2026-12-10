@@ -92,7 +92,10 @@ pub fn described(wire: &proto::Described) -> Result<Described, Status> {
             return Err(invalid("a stage owner holds at most 64 bytes"));
         }
         let coverage = coverage(stage.coverage.as_ref().ok_or_else(|| invalid("missing stage coverage"))?);
-        Ok(DescribedStage { name: stage.name.clone(), identity, owner: stage.owner.to_vec(), expires_at_micros: stage.expires_at_micros, coverage })
+        Ok(DescribedStage {
+            name: stage.name.clone(), identity, owner: stage.owner.to_vec(), expires_at_micros: stage.expires_at_micros,
+            coverage, stall_code: stage.stall_code.clone(),
+        })
     }).collect::<Result<_, Status>>()?;
     Ok(Described { def, added: wire.added.iter().map(|(name, position)| (name.clone(), *position)).collect(), staged })
 }
@@ -107,6 +110,7 @@ pub fn described_to_wire(answer: &Described) -> proto::Described {
             owner: Bytes::copy_from_slice(&stage.owner),
             expires_at_micros: stage.expires_at_micros,
             coverage: Some(coverage_to_wire(stage.coverage)),
+            stall_code: stage.stall_code.clone(),
         }).collect(),
     }
 }
@@ -752,6 +756,7 @@ mod tests {
             staged: vec![DescribedStage {
                 name: "by_added".into(), identity: [2; 32], owner: b"owner".to_vec(), expires_at_micros: 300,
                 coverage: SectionCoverage { held: 7, missing: 2, owners: 3 },
+                stall_code: Some(rtdb_index::errors::SECTION_MISSING.name.into()),
             }],
         };
         assert_eq!(described(&described_to_wire(&answer)).unwrap(), answer);

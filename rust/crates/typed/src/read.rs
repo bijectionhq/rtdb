@@ -77,6 +77,14 @@ pub struct DescribedStage {
     pub owner: Vec<u8>,
     pub expires_at_micros: i64,
     pub coverage: SectionCoverage,
+    /// A recorded backfill failure on a missing section at this cut, when one is known.
+    pub stall_code: Option<String>,
+}
+
+/// A stage's coverage and a recorded failure from its pinned sections.
+pub struct StageProgress {
+    pub coverage: SectionCoverage,
+    pub stall_code: Option<String>,
 }
 
 /// A row's read-local origin.
@@ -146,7 +154,7 @@ pub trait SectionSource: OwnerSectionSource {
     type RankedSections: RankedSectionViews;
 
     fn generation(&self, table: &TableRef) -> u64;
-    fn coverage(&self, key: &SectionKey) -> impl Future<Output = Result<SectionCoverage>> + Send;
+    fn stage_progress(&self, key: &SectionKey) -> impl Future<Output = Result<StageProgress>> + Send;
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Calibrated }
     /// The latest captured basis of a durable reader, even when it answers an older retained cut.
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { None }
@@ -321,10 +329,11 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
         let identity = crate::index_projection::staged_projection(&defined.def, stage)
             .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A staged index has no projection"))?
             .identity();
-        let coverage = captured.coverage(&SectionKey { table: table.clone(), identity, generation }).await?;
+        let StageProgress { coverage, stall_code } =
+            captured.stage_progress(&SectionKey { table: table.clone(), identity, generation }).await?;
         staged.push(DescribedStage {
             name: stage.index.name.clone(), identity, owner: stage.owner.clone(),
-            expires_at_micros: stage.expires_at_micros, coverage,
+            expires_at_micros: stage.expires_at_micros, coverage, stall_code,
         });
     }
     Ok(Described { def: defined.def.clone(), added: defined.added.clone(), staged })

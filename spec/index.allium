@@ -59,6 +59,7 @@ value SectionCoverage {
 value DescribedStage {
     stage: StagedIndex
     coverage: SectionCoverage
+    stall_code: String?
 }
 
 value PurgeLine {
@@ -494,6 +495,7 @@ rule RefuseDefineWhileBuilding {
 rule DescribeStages {
     -- Describe returns the committed definition and added column positions at the selected cut.
     -- Each live stage includes its name, projection identity, owner, lease end and section coverage at that cut.
+    -- If a missing section has a recorded backfill failure at the cut, the stage includes a diagnostic code for one such failure.
     -- This place-free read requires operator or kernel authority.
     when: TableDescribed(state, time, stages, coverage_at_cut)
     ensures:
