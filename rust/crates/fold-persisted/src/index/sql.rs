@@ -1,10 +1,11 @@
 //! SQL row images for the shared retained-event fold.
 
-use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use sha2::{Digest, Sha256};
 
-use crate::{history::DbHead, snapshot::Snapshot};
+use crate::{history::DbHead, read::Read, snapshot::Snapshot};
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{
     derived::{IndexDeclaration, KindId},
     event::{StoredEvent, StoredOperation, written_basis},
@@ -23,15 +24,17 @@ use rtdb_typed::{
     },
     model::{ColumnDef, RouterScheme},
 };
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::Result,
     id::Iid,
-    index_key::FieldValue,
+    index_key::{FieldValue, KeyRange},
+    position::TransactionKey,
     timestamp::Timestamp,
     value::Value,
 };
 
-use super::{SectionDerivation, derive::{derive_events, derive_file, version_of}, section_missing};
+use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, version_of}, repaired_sections_at, section_missing};
 
 pub const SEARCH_KIND: KindId = KindId::literal("search");
 
@@ -86,8 +89,17 @@ struct SqlImage<'a> {
 
 impl<'a> SqlImage<'a> {
     fn retained(event: &'a StoredEvent, generation: u64) -> Result<Option<Self>> {
+        Self::at_read(event, generation, None)
+    }
+
+    fn at_read(event: &'a StoredEvent, generation: u64, private: Option<TransactionKey>) -> Result<Option<Self>> {
         let StoredOperation::Put(cells) = &event.operation else { return Ok(None); };
-        if generation > 0 && written_basis(event).is_none_or(|basis| basis.position() < generation) {
+        let at = written_basis(event).map(|basis| basis.position()).or_else(|| {
+            let private = private.filter(|tx| event.system_from == tx.system_time)?;
+            let position = event.position.filter(|event| event.transaction == private.tx_id)?;
+            u64::try_from(position.transaction.0).ok()
+        });
+        if generation > 0 && at.is_none_or(|at| at < generation) {
             return Ok(None);
         }
         Ok(Some(Self { event, cells }))
@@ -181,6 +193,37 @@ pub fn derive_target(target: &IndexTarget<'_>, file: &[StoredEvent], histories: 
     derive_file(target, file, histories, |event| SqlImage::retained(event, target.key.generation))
 }
 
+/// Opens a home SQL projection from an admitted read, with its transaction-local writes in the same view.
+pub async fn captured_sections(
+    read: &Read, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    declaration: &IndexDeclaration, ordinal: usize, range: &KeyRange,
+) -> Result<IndexSections> {
+    let table = &declaration.table;
+    let snapshot = read.snapshot();
+    let missing = || section_missing(table);
+    let definition = read.definition(table).filter(|definition| {
+        snapshot.placement(table).is_home() && definition.side_indexes.get(&declaration.name) == Some(declaration)
+    }).ok_or_else(missing)?;
+    let target = targets(declaration, definition.generation)?.into_iter().nth(ordinal).ok_or_else(missing)?;
+    let derivation = CapturedDerivation { target, private: snapshot.private_write_basis(table) };
+    let overlay_cut = snapshot.tx_basis().filter(|_| snapshot.has_overlays())
+        .and_then(|tx| u64::try_from(tx.tx_id.0).ok());
+    let cut = read.cut().basis.position().max(overlay_cut.unwrap_or(0));
+    repaired_sections_at(snapshot, storage, &derivation.target.key, range, cut, Repair { memory, derivation: &derivation }).await
+}
+
+struct CapturedDerivation {
+    target: IndexTarget<'static>,
+    private: Option<TransactionKey>,
+}
+
+impl SectionDerivation for CapturedDerivation {
+    fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
+        if self.target.key != *key { return Err(section_missing(&key.table)); }
+        derive_file(&self.target, file, histories, |event| SqlImage::at_read(event, key.generation, self.private))
+    }
+}
+
 /// Derive only the current write's events, using retained versions to establish their before-images.
 pub fn write_entries(
     targets: &[IndexTarget<'_>], events: &[StoredEvent], histories: &[Vec<StoredEvent>], generation: u64,
@@ -206,6 +249,71 @@ mod tests {
         position::TxId,
         time::{EventPosition, Interval, TemporalBounds},
     };
+
+    #[tokio::test]
+    async fn captured_sql_sections_include_private_writes_under_the_pinned_declaration() {
+        use crate::{HeadState, catalog::PageCache, live::TransactionBuffer, meta::BranchTable, read};
+        use rtdb_value::coord::{Cut, SpaceId, TimedCut};
+
+        let memory = MemoryBudget::new(32 << 20);
+        let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let units: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
+        let database = [1; 16];
+        let head = HeadState::empty(
+            SpaceId([1; 32]), DbHead::genesis(database), &units, PageCache::new(Arc::clone(&memory)),
+            Default::default(), rtdb_keys::memory::lineage_keys(),
+        );
+        let table = TableRef::new("public", "scores");
+        let declaration = IndexDeclaration {
+            table: table.clone(),
+            name: "by_score".into(),
+            kind: ORDERED_KIND,
+            columns: vec!["score".into()],
+            partition_columns: Vec::new(),
+            generation: 1,
+            spec: vec![1],
+        };
+        let cut = TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(10) };
+        let tx = |position| TransactionKey { tx_id: TxId(position), system_time: Timestamp(position * 10) };
+        let mut first = TransactionBuffer::new(head.snapshot().clone(), tx(1), Arc::clone(&memory)).unwrap();
+        first.put(table.clone(), StructFields::from([
+            ("_id".into(), Value::I64(7)), ("score".into(), Value::I64(21)),
+            (rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec())),
+        ]), Interval::ALL).unwrap();
+        let snapshot = head.snapshot().with_applied(&first.stage().unwrap()).unwrap();
+        let definition = BranchTable {
+            generation: 1, side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]),
+            ..BranchTable::default()
+        };
+        let meta = head.meta.advance(cut).unwrap().define(table.clone(), definition, Timestamp::MIN).unwrap();
+        let head = head.with_snapshot(snapshot).with_meta(Arc::new(meta));
+        let committed = read::read(&head, None, cut).unwrap();
+
+        let mut private = TransactionBuffer::new(committed.snapshot().clone(), tx(2), Arc::clone(&memory)).unwrap();
+        private.put(table, StructFields::from([
+            ("_id".into(), Value::I64(7)), ("score".into(), Value::I64(22)),
+        ]), Interval::from_micros(10, 20).unwrap()).unwrap();
+        let capture = read::with_own_writes(&committed, &private).unwrap();
+        let range = prefix_range(ordered_place(b""));
+        let held = captured_sections(&capture, &storage, &memory, &declaration, 0, &range).await.unwrap();
+        assert_eq!(held.cut(), 2);
+        let scores = |system, valid| {
+            let bounds = TemporalBounds {
+                system_time: Interval::from_micros(system, system + 1).unwrap(),
+                valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
+            };
+            held.read().entries_bitemporal(&range, ScanDirection::Forward, bounds, 20)
+                .map(|entry| {
+                    let (_, mut rest) = split_ordered_place(&entry.key).unwrap();
+                    KeyCodec::decode_atom(&mut rest).unwrap()
+                }).collect::<Vec<_>>()
+        };
+        assert_eq!(scores(10, 15), [Atom::Integer(21)]);
+        assert_eq!(scores(20, 15), [Atom::Integer(22)]);
+        assert_eq!(scores(20, 25), [Atom::Integer(21)]);
+        let newer = IndexDeclaration { generation: 2, ..declaration };
+        assert!(captured_sections(&capture, &storage, &memory, &newer, 0, &range).await.is_err());
+    }
 
     #[test]
     fn sql_stages_are_maintained_but_only_activated_declarations_resolve_at_a_cut() {

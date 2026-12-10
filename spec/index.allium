@@ -423,6 +423,8 @@ rule RefuseDefineWhileBuilding {
 
 -- An incomplete live section is re-derived from the segment's events and their retained row histories before a section read nets entries.
 -- Read-time reconstruction leaves activation coverage incomplete until complete sections are published.
+-- A captured SQL read derives its transaction-local overlay against the same retained history.
+-- Its active declaration and table incarnation come from the admitted cut.
 
 -- A home SQL table with an ordered declaration derives signed sections under its table generation.
 -- The SQL scalar key and physical row identity nominate a version.

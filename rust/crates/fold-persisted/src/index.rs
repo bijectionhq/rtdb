@@ -293,7 +293,7 @@ pub(crate) enum LiveSectionRead<'a> {
 
 /// The sections of `key` a read at log position `cut` reads within `range`: each live segment's head section of
 /// `snapshot`, and the section of each live file of the table `snapshot` holds resident ([`file_section`]).
-/// A missing or incomplete live section, or a missing or damaged file section, is derived through `repair`.
+/// An overlay, a missing or incomplete live section, or a missing or damaged file section is derived through `repair`.
 /// A file whose rows all predate the index's generation holds none of its
 /// entries and is passed over. Every entry the lineage's erase ledgers hide is masked.
 pub async fn repaired_sections_at(
@@ -305,7 +305,8 @@ pub async fn repaired_sections_at(
     }
     let mut memory = Admission::read(repair.memory)?;
     let mut sections = Vec::new();
-    for source in snapshot.live().sections_at(key, cut) {
+    let overlays = snapshot.overlay_segments(&key.table).map(LiveSectionRead::Missing);
+    for source in snapshot.live().sections_at(key, cut).chain(overlays) {
         let section = match source {
             LiveSectionRead::Held(head) => head.within(range),
             LiveSectionRead::Missing(table) => {

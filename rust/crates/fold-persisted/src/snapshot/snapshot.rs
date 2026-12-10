@@ -284,6 +284,15 @@ impl Snapshot {
     /// Whether a transaction's own uncommitted writes are layered over this snapshot.
     pub fn has_overlays(&self) -> bool { !self.visible.layered.is_empty() }
 
+    pub(crate) fn overlay_segments<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = &'a LiveTable> {
+        self.visible.layers(table).map(|layer| layer.rows.as_ref()).filter(|segment| segment.row_count() > 0)
+    }
+
+    pub(crate) fn private_write_basis(&self, table: &TableRef) -> Option<TransactionKey> {
+        self.visible.layers(table).next_back().filter(|layer| layer.write.is_none())?;
+        self.visible.basis
+    }
+
     /// Whether each overlay with rows of the generation derived that projection at its decision basis.
     pub(crate) fn covers_overlay_sections(&self, key: &SectionKey) -> bool {
         self.visible.layers(&key.table).all(|layer| {
