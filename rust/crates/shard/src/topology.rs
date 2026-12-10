@@ -131,7 +131,7 @@ pub async fn split_seated(
     if receiver == ShardId::HOME || placement.epoch(receiver).is_some() {
         return Err(invalid("A split gives places to a new shard"));
     }
-    require_whole_places(&places)?;
+    require_split_interval(&placement, &places, giver.applied_through())?;
     if places.is_empty() || !places.iter().all(|range| owns(&placement, giver.shard(), range)) {
         return Err(invalid("A split gives only cell ranges its giver owns"));
     }
@@ -239,15 +239,22 @@ pub(super) async fn global_records(log: &dyn StreamTail, after: Version, through
     Ok(globals)
 }
 
-/// Refuses [`PLACE_SPLIT`](rtdb_fold_persisted::errors::PLACE_SPLIT) a split that names a range beginning or ending inside a place.
-/// R57-L3: the `Place` fold takes such a range (SHARD-v2 R57 §2), but the handoff of part of a place (the range-filtered adopt of
-/// its tail, slots and carries) is the split protocol's, which this driver does not yet run: it gives whole places and fails
-/// closed on the rest.
-pub(super) fn require_whole_places(places: &[PlaceRange]) -> Result<()> {
-    if places.iter().filter_map(|range| PlacedRange::from(range).cells()).all(|cells| cells.is_place_aligned()) {
-        return Ok(());
+/// The fewest versions between two splits that touch the same cells (SHARD-v2 R57 §7). A guessed figure (marked: tune with the
+/// first split benchmark); the placement map itself has no cap on the slices of a place.
+pub const MIN_SPLIT_INTERVAL: u64 = 1024;
+
+/// Refuses [`SPLIT_TOO_SOON`](crate::errors::SPLIT_TOO_SOON) a split of cells that a `Place` moved less than
+/// [`MIN_SPLIT_INTERVAL`] versions below `now`: the split planner's gate (SHARD-v2 R57 §7), applied before the `Place` is
+/// appended, never by the fold, so a replay refuses no `Place` that already folded.
+pub(super) fn require_split_interval(placement: &ShardPlacement, places: &[PlaceRange], now: Version) -> Result<()> {
+    let named: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
+    let recent = placement.changes(placement.version().min(now.0).saturating_sub(MIN_SPLIT_INTERVAL), placement.version()).into_iter()
+        .any(|change| now.0.saturating_sub(change.version) < MIN_SPLIT_INTERVAL
+            && change.places.iter().any(|moved| named.iter().any(|range| moved.overlaps(range))));
+    if recent {
+        return Err(Anomaly::from_code(crate::errors::SPLIT_TOO_SOON, "These cells were split off too recently to be split again"));
     }
-    Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACE_SPLIT, "A split of part of a place needs the split protocol, which is not yet written"))
+    Ok(())
 }
 
 /// Whether every cell of `range` belongs to `shard` by `placement`: inside one of its ranges, joined, or, for home, inside no

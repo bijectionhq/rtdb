@@ -45,6 +45,9 @@ pub const SHARD_ROOT_UNLISTED: Code = Code::new("rtdb.shard/root-unlisted", Kind
 pub const SHARD_TAIL_BELOW_HEAD: Code = Code::new(super::SHARD_TAIL_BELOW_HEAD, Kind::Busy(BusyKind::Busy));
 pub const SHARD_TAIL_OVER_U: Code = Code::new(super::SHARD_TAIL_OVER_U, Kind::Busy(BusyKind::Busy));
 pub const SHARD_WRITER_TASK: Code = Code::new("rtdb/shard-writer-task", Kind::Fault(FaultKind::Internal));
+/// A split of a place that a `Place` split less than [`MIN_SPLIT_INTERVAL`](crate::topology::MIN_SPLIT_INTERVAL) versions ago (SHARD-v2 R57 §7): the
+/// planner's gate, not a rule of the placement map; the caller splits again later.
+pub const SPLIT_TOO_SOON: Code = Code::new("rtdb.shard/split-too-soon", Kind::Busy(BusyKind::Busy));
 pub const TOPOLOGY_INVALID: Code = Code::new(super::TOPOLOGY_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
 
 /// The codes of the in-process recorder and workload runtime (test builds only).

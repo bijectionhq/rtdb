@@ -265,11 +265,10 @@ invariant OwnersTileTheCellSpaceAtThePinnedCut {
         read.tiles_cell_space
 }
 
-invariant SlicesPerPlaceAreBoundedInThePlacementTrail {
-    -- SHARD-v2 R57 §7: a place is cut into at most MAX_SLICES_PER_PLACE slices, validated as each Place folds and as a snapshot decodes, never read from configuration.
+invariant PlacementTrailIsCanonical {
+    -- SHARD-v2 R57 §7: the placement map has no empty range, no two adjacent ranges of one owner (a fold joins them) and ranges sorted and disjoint, checked as each Place folds and as a snapshot decodes. There is no bound on the slices of a place; the trail shares structure between steps.
     for placement in PlacementAtCut:
-        for place in placement.places:
-            placement.slices[place] <= placement.max_slices_per_place
+        placement.canonical
 }
 
 entity PlacementAtCut {
@@ -277,8 +276,7 @@ entity PlacementAtCut {
     cells: Set<String>
     places: Set<String>
     owner_count: Map<String, Integer>
-    slices: Map<String, Integer>
-    max_slices_per_place: Integer
+    canonical: Boolean
 }
 
 entity OwnerReads {

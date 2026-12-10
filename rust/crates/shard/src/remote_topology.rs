@@ -210,7 +210,8 @@ pub async fn split_remote(
         }
         return Ok(Handoff { giver, receiver, places, epoch, place });
     }
-    super::topology::require_whole_places(&places)?;
+    // The home's newest `Place` version is the latest version this driver knows: a lower bound of now, so the gate is conservative.
+    super::topology::require_split_interval(&placement, &places, Version(placement.version()))?;
     if places.is_empty() || !places.iter().all(|range| owns(&placement, giver, range)) {
         return Err(invalid("A split gives only cell ranges its giver owns"));
     }

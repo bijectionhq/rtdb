@@ -10,11 +10,13 @@
         "the map a Place leaves is the carved copy, never an edit in place": "self\\.ranges = next;",
         "a snapshot's ranges are nonempty, disjoint and in cell order": "if u128::from\\(start\\) < reached \\|\\| u128::from\\(start\\) >= end \\|\\| end > TOP",
         "home names its gap ranges: a shard's cells are the runs of the whole cell space it owns, home's the gaps between the others'": "shard_runs\\(ranges, 0, TOP\\)\\.into_iter\\(\\)\\.filter\\(\\|&\\(_, _, of\\)\\| of == shard\\.0\\)",
-        "the slices of a place are bounded in the placement trail, as each Place folds": "check_slices\\(&next, cut_places\\)\\?;\\s*let trail = Arc::make_mut",
-        "the slices of a place are bounded as a snapshot decodes, whatever the configuration": "check_slices\\(&ranges, ranges\\.iter\\(\\)"
+        "a Place joins the range it inserts with its neighbours of one owner: the canonical form, validated on fold (SHARD-v2 R57 \u00a77)": "next\\.insert\\(start, \\(end, shard\\.0\\)\\);\\s*join\\(&mut next, start\\);",
+        "a snapshot refuses two adjacent ranges of one owner: canonical form is checked as it decodes, never a per-place count": "Adjacent placement ranges of one owner must be one range",
+        "the trail shares structure: the map and epochs are persistent maps, so a Place costs the ranges it changes": "type RangeMap = imbl::OrdMap<u64, \\(u128, u32\\)>;"
       },
       "forbid": {
-        "the live map is never edited in place: only a Place's carved copy replaces it": "\\bself\\.ranges\\.(?:insert|remove|extend|retain|clear|entry)\\("
+        "the live map is never edited in place: only a Place's carved copy replaces it": "\\bself\\.ranges\\.(?:insert|remove|extend|retain|clear|entry)\\(",
+        "no clone of a std map per trail step, and no cap on the slices of a place (SHARD-v2 R57 \u00a77)": "BTreeMap<u64, \\(u128, u32\\)>|MAX_SLICES_PER_PLACE|check_slices"
       }
     }
   ]

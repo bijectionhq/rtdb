@@ -1486,6 +1486,7 @@
    "rtdb.shard/runtime-running",
    "rtdb.shard/seat-no-candidate",
    "rtdb.shard/share-invalid",
+   "rtdb.shard/split-too-soon",
    "rtdb.shard/stale",
    "rtdb.shard/tail-below-head",
    "rtdb.shard/tail-over-u",

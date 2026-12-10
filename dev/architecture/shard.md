@@ -78,7 +78,8 @@ The placement map answers by cell and by place: `owner_at(cell, cut)` for a row,
 There is no per-place owner.
 A request anchored at a place is routed by the first cell of that place and coordinates only; its rows decide its participants by their own cells.
 A site whose rule has no per-owner form yet asks `require_sole_owner_at` and fails closed with the retryable `rtdb.shard/place-split`; the sites are marked `R57-L2` (aggregates, routers) and `R57-L3` (handoff, claims, holds).
-A place is cut into at most `MAX_SLICES_PER_PLACE` slices, a bound of the fold itself: it is validated as each `Place` folds and as a snapshot decodes, so a replay under another configuration never refuses a `Place` that has already folded.
+The placement trail is in canonical form, validated as each `Place` folds and as a snapshot decodes: no empty range, no two adjacent ranges of one owner (a fold joins them), ranges sorted and disjoint; non-adjacent ranges of one owner are legal.
+There is no cap on the slices of a place. The trail's steps share structure (persistent maps), so a `Place` costs the ranges it changes. A split planner applies a minimum interval between splits of one place as a gating global, not as validation.
 A derived entry (an index entry, a deadline slot, a held copy, a witness row) lies at its base row's cell through the one placer (`tx::typed::placer`), and a derived row that has an iid of its own builds it with the base row's `iid[0..8]`.
 Within a place its iid carries 96 bits of identity, as a base row's does: the 32 bits of coordinate it shares with its base row and 64 bits of its own digest, so a pair of derived rows collides with probability `2^-96`, the odds of two base rows of one place colliding on their 96 bits.
 
