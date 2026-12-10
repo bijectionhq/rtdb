@@ -24,8 +24,7 @@ use rtdb_value::index_key::KeyRange;
 use rtdb_typed::ranked_sections::RankedSectionsAtPlace;
 use rtdb_value::{coord::Version, error::Result, id::{Place, TableRef}};
 
-use rtdb_typed::{filter::ValidSelect, query::Answer, submit::Overflow, total};
-use rtdb_typed::index::section::{SectionKey, WideSummary};
+use rtdb_typed::index::section::SectionKey;
 use super::index_read::{IndexSections, SectionSource};
 use super::pinned::{PinnedCut, PinnedShard};
 use rtdb_typed::text::epochs::{EpochSelection, PartitionBudget, PartitionLimit, PublishedStatistics, TextEpochs};
@@ -152,28 +151,6 @@ impl RankedCut {
             published.push(OwnerStatistics { shard, key: key.clone(), place: place.clone(), published: local });
         }
         Ok(Some(published))
-    }
-
-    /// Each owner's wide partial of a total over `ranges` at the cut, in shard order. No overflow policy has acted on
-    /// any of them: a partial may pass the signed i128 boundary and still be exact (SHARD-v2 R35).
-    pub fn total_partials(
-        &self, ranges: &[KeyRange], valid: ValidSelect, sums: usize, admitted: &BTreeMap<ShardId, BTreeSet<VersionId>>,
-    ) -> Vec<(ShardId, WideSummary)> {
-        self.parts.iter().map(|(shard, part)| {
-            let admitted = admitted.get(shard);
-            let read = part.sections.read().with_admitted_versions(admitted);
-            (*shard, total::partial(&read, ranges, valid, self.time.0, sums))
-        }).collect()
-    }
-
-    /// The total over `ranges` at the cut, across every owner: the partials combine exactly, and `overflow` (Refuse or
-    /// Clamp) is applied once, to the combined total, never to an owner's partial (SHARD-v2 R35).
-    pub fn total<R>(
-        &self, ranges: &[KeyRange], valid: ValidSelect, sums: usize, overflow: Overflow,
-        admitted: &BTreeMap<ShardId, BTreeSet<VersionId>>,
-    ) -> Result<Answer<R>> {
-        let partials = self.total_partials(ranges, valid, sums, admitted);
-        total::finish(total::combine(partials.iter().map(|(_, partial)| partial), sums), overflow)
     }
 }
 
