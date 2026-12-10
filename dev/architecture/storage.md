@@ -13,7 +13,7 @@ A `UnitStore` opened with a disk cache keeps the sealed pages a scan reads of it
 
 ### Closed units in the erase ledger
 
-An erase ledger entry (`fold-persisted` `erase_ledger::Entry`) names, beside the subjects and versions it masks, the units an erase by unit closed, each only by its domain-separated SHA-256 digest (`Entry.units`, the 32 bytes of `rtdb_tx::erased_units::UnitDigest`), so the store keeps no plaintext unit.
+An erase ledger entry (`fold-persisted` `erase_ledger::Entry`) names, beside the subjects and versions it masks, the units an erase by unit closed, each only by its domain-separated SHA-256 digest (`Entry.units`, the 32 bytes of `rtdb_value::unit_digest::UnitDigest`), so the store keeps no plaintext unit.
 The root's entries are the fork family's one record of the closure: every family member's `ErasureReader` reads its chain's ledgers into `LineageErasures`, whose closed digests refuse a later write of the unit (spec/erasure.allium, `ErasedUnitsStayClosed`).
 The entry is written and the masking mark raised past it before the erase is acknowledged, and a family member reads the chain's marks afresh before it decides a write.
 Every other family member owes the root's erase by unit a resolution of its own history: `LineageErasures` records each erase another chain ledger issued (`family`) and each one the member's own ledger resolved (`resolved`), and `unresolved()` lists what is still owed.
