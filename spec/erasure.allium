@@ -181,6 +181,9 @@ rule EraseByUnit {
     -- The erase ledger entry it owes hides the declared ordered index entries of every version it erases, assertions and
     -- retractions alike, from its cut on (index EraseLogically); no other version loses its entry.
     -- Each erased version is first copied to sys.held under the erase's hold, carrying the hold's unit.
+    -- A source-place hold places each copy at that version's own place in the history selected by the erase, including the restored cut when the erase is replayed after restore.
+    -- The erase masks the original version as usual, and every copy follows the same hold lifetime and masking rules as a copy at a named place.
+    -- A later erase of the hold's unit masks the copies at every place.
     -- A reached row whose version visible at the batch carries an erased unit reads as absent at the batch, and its row
     -- deadlines clear.
     -- No database class is exempt: in a ledger database, which is never forked and so is its own family root, an erase of

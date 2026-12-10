@@ -238,7 +238,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     });
     let erase = |hold: bool| AdapterMutation::Erase(EraseUnits {
         units: [b"subject".to_vec()].into(), permit: [7; 32],
-        hold: hold.then(|| Hold { id: b"hold".to_vec(), place: b"home".to_vec() }),
+        hold: hold.then(|| Hold { id: b"hold".to_vec(), at: crate::adapter_request::HoldAt::Place(b"home".to_vec()) }),
     });
     let put = |table: TableRef| Effect::Put {
         table, valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::Utf8("a".into()))]),

@@ -419,6 +419,15 @@ fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEd
     })
 }
 
+fn lower_hold(hold: &proto::Hold) -> Result<tx::Hold, Status> {
+    let at = match (&hold.source_place, hold.place.is_empty()) {
+        (None, _) => tx::HoldAt::Place(hold.place.to_vec()),
+        (Some(_), true) => tx::HoldAt::Source,
+        (Some(_), false) => return Err(invalid_request_status("a hold cannot name both a place and its source")),
+    };
+    Ok(tx::Hold { id: hold.id.to_vec(), at })
+}
+
 fn lower_mutations(
     mutations: &[proto::Mutation],
     rows: &BTreeMap<TableName, Vec<Row>>,
@@ -441,7 +450,7 @@ fn lower_mutations(
             Some(Op::Erase(erase)) => Ok(tx::Mutation::Erase(tx::EraseUnits {
                 units: erase.units.iter().map(|unit| unit.to_vec()).collect(),
                 permit: permit(&erase.permit_digest)?,
-                hold: erase.hold.as_ref().map(|hold| tx::Hold { id: hold.id.to_vec(), place: hold.place.to_vec() }),
+                hold: erase.hold.as_ref().map(lower_hold).transpose()?,
             })),
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
@@ -450,3 +459,18 @@ fn lower_mutations(
         .collect()
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_place_hold_is_distinct_from_a_hold_at_the_empty_place() {
+        let fixed = proto::Hold { id: Bytes::from_static(b"hold"), place: Bytes::new(), source_place: None };
+        assert_eq!(lower_hold(&fixed).unwrap().at, tx::HoldAt::Place(Vec::new()));
+        let mut source = proto::Hold { source_place: Some(proto::Empty {}), ..fixed };
+        assert_eq!(lower_hold(&source).unwrap().at, tx::HoldAt::Source);
+        source.place = Bytes::from_static(b"explicit");
+        assert!(lower_hold(&source).is_err());
+    }
+}

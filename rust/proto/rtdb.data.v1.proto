@@ -405,6 +405,9 @@ message BoundedAdd {
 message Hold {
   bytes id = 1;
   bytes place = 2;
+  // Copy each version at its own source place, including during an erase reapplied to a restored cut.
+  // Leave place empty when using this placement.
+  Empty source_place = 3;
 }
 
 // Erase every row version carrying any of units, in every typed table, in all

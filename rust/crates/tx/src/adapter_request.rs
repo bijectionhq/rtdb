@@ -196,7 +196,13 @@ impl BoundedAdd {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Hold {
     pub id: Vec<u8>,
-    pub place: Vec<u8>,
+    pub at: HoldAt,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum HoldAt {
+    Place(Vec<u8>),
+    Source,
 }
 
 /// Erase every row version that carries any of `units`, in every typed table, in all history and in every fork.

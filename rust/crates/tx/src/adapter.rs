@@ -509,7 +509,10 @@ fn held_copy(hold: &crate::adapter_request::Hold, source: &crate::adapter_reques
     let id: Digest = digest.finalize().into();
     Row {
         id: id.to_vec(),
-        place: hold.place.clone(),
+        place: match &hold.at {
+            crate::adapter_request::HoldAt::Place(place) => place.clone(),
+            crate::adapter_request::HoldAt::Source => source.row.place.clone(),
+        },
         units: [hold_unit(&hold.id)].into(),
         valid: ValidTime::ALWAYS,
         expires: None,

@@ -13,7 +13,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use crate::adapter_request::{
     AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard,
-    HistoryWindow, Hold, Instant, Key, Lineage, Mutation, Overflow, PutRow, RowDeadlineAddress,
+    HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, Overflow, PutRow, RowDeadlineAddress,
     RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write,
 };
 use crate::typed::{
@@ -580,7 +580,14 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
         Mutation::Erase(erase) => Kind::Erase(proto::EraseUnits {
             units: set(&erase.units),
             permit: Some(erase.permit.to_vec()),
-            hold: erase.hold.as_ref().map(|hold| proto::LegalHold { id: Some(hold.id.clone()), place: Some(hold.place.clone()) }),
+            hold: erase.hold.as_ref().map(|hold| {
+                use proto::legal_hold::At;
+                let at = match &hold.at {
+                    HoldAt::Place(place) => At::Place(place.clone()),
+                    HoldAt::Source => At::SourcePlace(proto::Empty {}),
+                };
+                proto::LegalHold { id: Some(hold.id.clone()), at: Some(at) }
+            }),
         }),
         Mutation::RowDeadline(edit) => Kind::RowDeadline(row_deadline_edit(edit)),
         Mutation::SweepExpired(entries) => Kind::SweepExpired(proto::mutation::SweepExpired {
@@ -609,9 +616,14 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         Kind::Erase(erase) => Mutation::Erase(EraseUnits {
             units: set_of(erase.units, "an erase's units")?,
             permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
-            hold: erase.hold.map(|hold| Ok::<_, rtdb_value::error::Anomaly>(Hold {
-                id: required(hold.id, "a legal hold's id")?, place: required(hold.place, "a legal hold's place")?,
-            })).transpose()?,
+            hold: erase.hold.map(|hold| {
+                use proto::legal_hold::At;
+                let at = match required(hold.at, "a legal hold's placement")? {
+                    At::Place(place) => HoldAt::Place(place),
+                    At::SourcePlace(_) => HoldAt::Source,
+                };
+                Ok::<_, rtdb_value::error::Anomaly>(Hold { id: required(hold.id, "a legal hold's id")?, at })
+            }).transpose()?,
         }),
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
         Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
@@ -1005,7 +1017,7 @@ mod tests {
                     columns: [("n".to_owned(), Term::CommitPosition), ("t".to_owned(), Term::Value(Value::Point { lon: F64(1.0), lat: F64(2.0) }))].into(),
                 } },
                 Mutation::Add(BoundedAdd { overflow: Overflow::Clamp, ..add.clone() }),
-                Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), place: b"p".to_vec() }) }),
+                Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), at: HoldAt::Place(b"p".to_vec()) }) }),
                 Mutation::RowDeadline(RowDeadlineEdit {
                     address: RowDeadlineAddress { key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") }, role: "due".into() },
                     edit: rtdb_log::deadline::row::Edit::Move { event_id: uuid::Uuid::from_bytes([1; 16]), at_micros: 9 },
@@ -1021,11 +1033,18 @@ mod tests {
 
     #[test]
     fn a_submission_round_trips_through_the_family_with_its_payload_exactly() {
-        let sent = submit_value();
-        let bytes = submit(&sent).encode_to_vec();
-        let received = submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap();
-        assert_eq!(received, sent);
-        assert_eq!(submit(&received).encode_to_vec(), bytes, "a submission has one encoding");
+        for placement in [HoldAt::Place(b"p".to_vec()), HoldAt::Place(Vec::new()), HoldAt::Source] {
+            let mut sent = submit_value();
+            let hold = sent.ops.iter_mut().find_map(|op| match op {
+                Mutation::Erase(erase) => erase.hold.as_mut(),
+                _ => None,
+            }).unwrap();
+            hold.at = placement;
+            let bytes = submit(&sent).encode_to_vec();
+            let received = submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap();
+            assert_eq!(received, sent);
+            assert_eq!(submit(&received).encode_to_vec(), bytes, "a submission has one encoding");
+        }
     }
 
     #[test]

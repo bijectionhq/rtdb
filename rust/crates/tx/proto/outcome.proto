@@ -742,7 +742,10 @@ message BoundedAdd {
 
 message LegalHold {
   optional bytes id = 1;
-  optional bytes place = 2;
+  oneof at {
+    bytes place = 2;
+    Empty source_place = 3;
+  }
 }
 
 message EraseUnits {

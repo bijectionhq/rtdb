@@ -74,3 +74,7 @@ A declared loss can release its objects without certifying an unrecorded volatil
 The collector persists the prepared receipt before removing the tombstone so a crash after removal can resume publication.
 It creates the permanent disposal receipt only after the tombstone, root objects, root register and final retirement are gone.
 Both disposal progress and retired shard storage require this receipt and a keeper witness past its lease deadline.
+
+A typed erase with a source-place hold derives each held copy's placement from the erased version in the selected history, including when reapplying an erase to a restored cut.
+The derived writes and masks commit in the same decision.
+The copies carry the same hold unit and lifetime as fixed-place copies, so erasing the hold unit reaches all their places.

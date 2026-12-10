@@ -389,7 +389,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     };
     view.unit_versions = vec![version(erased_a, 50), version(row(b"b", "old", &[b"subject"]), 40)];
     let erase = Mutation::Erase(EraseUnits {
-        units: [b"subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), place: b"home".to_vec() }),
+        units: [b"subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), at: crate::adapter_request::HoldAt::Place(b"home".to_vec()) }),
     });
     let BatchOutcome::Writes { writes, erasures, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     assert_eq!(erasures, vec![crate::adapter_request::erasure_id(Version(6), 0)]);
@@ -403,6 +403,38 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     assert!(writes.contains(&erased(b"b", 40, false)), "an older version carrying the unit is erased alone");
     assert!(!writes.iter().any(|write| matches!(write, Write::Put { table: written, .. } if *written == table())),
         "no surviving version is put back: it was never erased");
+}
+
+#[test]
+fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
+    let mut view = defined();
+    for place in [b"alpha".as_slice(), b"beta".as_slice()] {
+        let mut source = row(b"a", "ada", &[b"subject"]);
+        source.place = place.to_vec();
+        view.rows.insert((table(), source.key()), vec![source.clone()]);
+        view.unit_versions.push(UnitVersion {
+            table: table(), version: VersionAt { system_from: Timestamp(50), ordinal: 0 }, row: source, origin: 2,
+        });
+    }
+    let erase = Mutation::Erase(EraseUnits {
+        units: [b"subject".to_vec()].into(),
+        permit: [1; 32],
+        hold: Some(Hold { id: b"hold".to_vec(), at: crate::adapter_request::HoldAt::Source }),
+    });
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
+    let copies = writes.iter().filter_map(|write| match write {
+        Write::Put { table, row } if *table == held_table().table => Some(row),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(copies.len(), 2);
+    assert_eq!(copies.iter().map(|row| row.place.as_slice()).collect::<BTreeSet<_>>(),
+        BTreeSet::from([b"alpha".as_slice(), b"beta".as_slice()]));
+    for row in copies {
+        assert_eq!(row.columns["source_place"], Value::Binary(row.place.clone()));
+        assert_eq!(row.units, BTreeSet::from([crate::typed::model::hold_unit(b"hold")]));
+        assert_eq!(row.expires, None);
+    }
+    assert_eq!(writes.iter().filter(|write| matches!(write, Write::Erase { .. })).count(), 2);
 }
 
 #[test]
