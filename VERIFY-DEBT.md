@@ -1648,7 +1648,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(ipc): use one writer for funded Arrow stream messages` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-format funded_encoder_messages_match_the_flight_encoder_byte_for_byte`, `cargo test --locked -p rtdb-format ipc` and `cargo test --locked -p rtdb-grpc arrow`.
 
 - `test(log): pin the keeper witness nonce contract` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-log two_fresh_nonces_differ_and_are_32_bytes`.
-- `refactor(observe): route reclaim and writer incidents through the generic sink` (r3-paging 19). Built: no. From repo root, run `cargo test --locked -p rtdb-erasure a_late_puncture`, `cargo test --locked -p rtdb-writer --lib record_protection`, `cargo test --locked -p rtdb-writer --test erasure pass_whose_audit` and `cargo test --locked -p rtdb-metrics incidents`.
+- `refactor(observe): route reclaim and writer incidents through the generic sink` (r3-paging 19). Built: no. From repo root, run `cargo test --locked -p rtdb-erasure a_late_puncture`, `cargo test --locked -p rtdb-writer --lib record_protection`, `cargo test --locked -p rtdb-writer --test erasure_suite pass_whose_audit` and `cargo test --locked -p rtdb-metrics incidents`.
 
 - `tidy(session): use the database attachment refusal owner` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-session --lib attachment` and `cargo test --locked -p rtdb-host --features multi --test session_serving`.
 

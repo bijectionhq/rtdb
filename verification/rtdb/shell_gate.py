@@ -8829,7 +8829,7 @@ class ShellTests(unittest.TestCase):
             ("a non erasure keeps the earliest recorded position and freezes the verified head",
              "|at| at.min(position)", "|at| at.max(position)"),
             ("a non erasure increments the incident metric and names its position",
-             "self.database.options.incidents.record_suspension_non_erase_record();", ""),
+             'self.database.options.incidents.record(rtdb_observe::Incident::new(\n                    crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,\n                    crate::errors::SUSPENSION_NON_ERASE_RECORD.name,\n                    format!("The record at {} commits more than erasure under a suspension", lsn.0),\n                ).with_database(self.database.options.database.to_string()));', ""),
             ("the cold restore refuses a head changed since admission",
              "registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch)",
              "registers.begin_restore(&log.db, log.head().await?.version, retry, scope.predecessor_epoch)"),
