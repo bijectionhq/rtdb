@@ -55,7 +55,7 @@ impl SegmentCompactor {
                 job.output.through(),
             )?
             .with_epoch(job.output.epoch());
-            let Normalized { data: data_file, metadata: meta_file, summary, run_index } = output.normalize(
+            let Normalized { data: data_file, metadata: meta_file, summary, run_index, unit_filter } = output.normalize(
                 &self.config,
                 &self.memory,
                 seed,
@@ -75,6 +75,7 @@ impl SegmentCompactor {
                 trie_key: Some(key.to_string()),
                 summary: Some(summary),
                 run_index: Some(run_index.into()),
+                unit_filter: Some(unit_filter),
                 ..Default::default()
             });
         }

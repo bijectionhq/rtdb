@@ -8,3 +8,12 @@ Spec: [catalog.allium](../../spec/catalog.allium) · Lean namespace: `RTDB.Catal
 Every derived record binds an `OwnerView` (`trie`, `erase_watermark`) and `format_generation`; readers accept an artefact only when its `OwnerView`, format generation, and active declaration match the captured snapshot.
 Artefact jobs plan strictly from captured catalog state with no wall clock or fixed-plan definition queries.
 Under SHARD-v1, merging shard B into home H re-admits B's live tries under producer H while preserving producer-relative erase taint soundness.
+
+## Segment unit filters
+
+Flush and compaction write a Bloom filter of erased-unit digests into each signed data file descriptor.
+The filter is built from the put versions in the final data pages and represents every attachment, including attachments to retained historical versions.
+Compaction builds a separate filter for each output segment from the rows it writes there.
+Forks keep the filter with the descriptor of the shared ancestor segment.
+An absent filter supplies no negative evidence, and a hit requires exact version inspection before it contributes to a purge receipt.
+The field is `rtdb.fold.catalog.Publication.File.unit_filter = 9`, encoded as the existing portable Bloom bitmap over domain-separated `UnitDigest` values.

@@ -9,7 +9,7 @@ use futures::future::BoxFuture;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{ipc::ArrowFileWriter, metadata::MetadataBuilder, page_directory::PageDirectory};
 use rtdb_format::trie::proto::TemporalMetadata;
-use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
+use rtdb_fold_persisted::catalog::{PublishRecord, SegmentUnits, proto::publication};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_value::object::{PhysicalObjectName, published_object_key};
 use rtdb_seal::layout::FIXED;
@@ -221,9 +221,13 @@ pub(crate) async fn write_l0(
     let handle = temporary.reopen().map_err(io_error)?;
     let mut writer = None;
     let mut metadata = MetadataBuilder::new(false, false, seed);
+    let mut units = SegmentUnits::default();
     let mut retained = Vec::new();
     let pages = live.block_pages(memory)?;
-    let mut write = |page: &arrow_array::RecordBatch| write_file_page(&mut writer, &handle, memory, page);
+    let mut write = |page: &arrow_array::RecordBatch| {
+        units.observe_page(page, memory)?;
+        write_file_page(&mut writer, &handle, memory, page)
+    };
     let (_, covered) = write_node(
         live.trie().root(),
         &pages,
@@ -289,6 +293,7 @@ pub(crate) async fn write_l0(
             .with_iid_prefixes(iids),
         ),
         run_index: Some(run_index.into()),
+        unit_filter: Some(units.encode()?),
         ..Default::default()
     })
 }

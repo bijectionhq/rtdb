@@ -99,6 +99,9 @@ message Publication {
         // The section of each index of the table beside the rows (wave 46 I1): written with the file, sealed with it,
         // and retired with it.
         repeated IndexSection sections = 8;
+        // A portable Bloom bitmap over the unit digests of the rows written in this segment.
+        // An absent bitmap supplies no negative evidence.
+        optional bytes unit_filter = 9;
     }
 
     // One index section: the projection identity (32 bytes) and table generation it holds the entries of, and its object.

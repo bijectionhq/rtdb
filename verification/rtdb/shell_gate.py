@@ -450,6 +450,28 @@ class ShellTests(unittest.TestCase):
                     self.assertTrue(failures, (law, replacement))
                     self.assertIn(f"{shell}: forbidden {law}", failures[0])
 
+    def test_segment_unit_filters_cannot_omit_rows_or_claim_unproved_absence(self):
+        shell = "segment-unit-filter"
+        for law, original, mutant in (
+            ("every flushed data page supplies its attached units",
+             "units.observe_page(page, memory)?;", ""),
+            ("a flushed descriptor carries the segment unit filter",
+             "unit_filter: Some(units.encode()?),", "unit_filter: None,"),
+            ("each compaction output collects units from its final data pages",
+             "self.units.observe_page(batch, self.memory)?;", ""),
+            ("a compaction descriptor carries its own output's filter",
+             "unit_filter: Some(unit_filter),", "unit_filter: None,"),
+            ("a missing filter cannot rule out a segment",
+             "let Some(filter) = self.unit_filter.as_deref() else { return Ok(true) };",
+             "let Some(filter) = self.unit_filter.as_deref() else { return Ok(false) };"),
+            ("the filter hashes every binary attachment in each written put",
+             "for unit in units.iter() {", "for unit in units.iter().take(1) {"),
+            ("a candidate is retained when any probed digest is positive",
+             "std::iter::once(first).chain(units).any(|unit| {",
+             "std::iter::once(first).chain(units).all(|unit| {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_fusion_cannot_drop_one_projections_dependencies(self):
         self.check_rejected_replacements(
             "derived-read-footprint", "fusion carries the witnessed dependencies of both component reads",

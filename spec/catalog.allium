@@ -4,6 +4,10 @@
 -- A root publication records a logical version frontier and the physical log position it covers.
 -- A complete-table pruning publication folds a horizon into the table's catalog root evidence.
 -- A newly introduced set of files from a fork or a shard merge invalidates inherited pruning evidence.
+-- Every new data segment carries a filter of the erased-unit digests attached to its written put versions.
+-- Flush and compaction build that filter from their final output pages, including retained historical versions.
+-- A negative result certifies that none of the probed digests occurs in the segment.
+-- An absent filter supplies no negative evidence, and a positive result only selects a candidate for exact inspection.
 -- Catalog subsystem: per-table trie inventory and supersession, derived-artefact records
 -- keyed by (trie, definition_generation) with OwnerView coverage (staged -> published -> retired),
 -- artefact-job planning from catalog state, and SHARD-v1 merge re-admission.

@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/writer/src/flush_cut.rs"],
+      "require": {
+        "every flushed data page supplies its attached units": "units\\.observe_page\\(page, memory\\)\\?;\\s*write_file_page\\(",
+        "a flushed descriptor carries the segment unit filter": "unit_filter: Some\\(units\\.encode\\(\\)\\?\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/maintenance/src/merge/layout.rs"],
+      "require": {
+        "each compaction output collects units from its final data pages": "self\\.units\\.observe_page\\(batch, self\\.memory\\)\\?;[\\s\\S]*?self\\.data\\.write_event_page\\(batch, self\\.memory\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/maintenance/src/key_tables.rs"],
+      "require": {
+        "a compaction descriptor carries its own output's filter": "let Normalized \\{[^}]*unit_filter \\} = output\\.normalize\\([\\s\\S]*?unit_filter: Some\\(unit_filter\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/catalog/unit_filter.rs"],
+      "require": {
+        "a missing filter cannot rule out a segment": "let Some\\(filter\\) = self\\.unit_filter\\.as_deref\\(\\) else \\{ return Ok\\(true\\) \\};",
+        "the filter hashes every binary attachment in each written put": "for unit in units\\.iter\\(\\) \\{\\s*if let Value::Binary\\(unit\\) = unit\\.as_ref\\(\\) \\{\\s*self\\.insert\\(UnitDigest::of\\(unit\\), memory\\)\\?;",
+        "a candidate is retained when any probed digest is positive": "std::iter::once\\(first\\)\\.chain\\(units\\)\\.any\\(\\|unit\\| \\{\\s*let \\(first, step\\) = digest_hashes\\(unit\\);\\s*filter\\.contains_hashes\\(first, step\\)"
+      }
+    }
+  ]
+}

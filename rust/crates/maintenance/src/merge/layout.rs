@@ -7,6 +7,7 @@ use std::sync::Arc;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{event::PageEvent, batch::EventBatch, ipc::ArrowFileWriter, metadata::MetadataBuilder};
+use rtdb_fold_persisted::catalog::SegmentUnits;
 use rtdb_value::{error::{BusyKind, Kind, Result}, id::{Iid, StatsSeed}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, row_bytes};
@@ -42,6 +43,7 @@ pub fn cell_width(rows: usize, minimum: Timestamp, maximum: Timestamp, page_size
 struct FinalWriter<'a> {
     data: ArrowFileWriter<SpillWriter>,
     metadata: MetadataBuilder,
+    units: SegmentUnits,
     schema: &'a OutputSchema,
     arrow_schema: arrow_schema::SchemaRef,
     memory: &'a Arc<MemoryBudget>,
@@ -58,6 +60,7 @@ impl FinalWriter<'_> {
 
     fn page(&mut self, batch: &arrow_array::RecordBatch) -> Result<usize> {
         if self.cancellation.is_cancelled() { return Err(crate::closed()); }
+        self.units.observe_page(batch, self.memory)?;
         let (leaf, metadata_charge) = self.metadata.write_leaf_reserved(batch, self.memory)?;
         self.data.write_event_page(batch, self.memory)?;
         self.metadata_charges.push(metadata_charge);
@@ -269,6 +272,7 @@ pub(crate) struct Normalized {
     pub(crate) metadata: SpilledFile,
     pub(crate) summary: rtdb_fold_persisted::catalog::proto::publication::Summary,
     pub(crate) run_index: RunIndexRef,
+    pub(crate) unit_filter: Vec<u8>,
 }
 
 pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
@@ -298,6 +302,7 @@ fn normalize_to_files(input: &MergeOutput, memory: &Arc<MemoryBudget>, seed: Sta
     let mut output = FinalWriter {
         data: ArrowFileWriter::new_reserved_sink(sink, &arrow_schema, memory)?,
         metadata: MetadataBuilder::new(schema.recency, true, seed).sketching(),
+        units: SegmentUnits::default(),
         schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation,
     };
     pages(&mut output)?;
@@ -313,7 +318,7 @@ fn normalize_to_files(input: &MergeOutput, memory: &Arc<MemoryBudget>, seed: Sta
     let sink = input.spill.create().map_err(crate::invalid)?;
     let (sink, run_index) = metadata.write_run_index(&directory_pages, BufWriter::with_capacity(8 * 1024, sink))?;
     let metadata = sink.into_inner().map_err(crate::invalid)?.finish().map_err(crate::invalid)?;
-    Ok(Normalized { data, metadata, summary, run_index })
+    Ok(Normalized { data, metadata, summary, run_index, unit_filter: output.units.encode()? })
 }
 
 fn normalize_pages(

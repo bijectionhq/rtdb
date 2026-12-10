@@ -10,6 +10,7 @@ mod successors;
 mod taint;
 mod tiered_publication;
 mod trie_catalog;
+mod unit_filter;
 
 pub use page_view::{page_overlay, page_view};
 pub use pages::{
@@ -31,6 +32,7 @@ pub use registry::{
     TableCatalog, TableMeta,
 };
 pub use successors::{NoSuccessors, Successors};
+pub use unit_filter::SegmentUnits;
 pub use taint::{OwedNotice, Taint};
 pub use trie_catalog::{
     CatalogTrie, PublishedObject, RestoringIndexes, Shard, TrieCatalog, TrieObjects, TrieSections, TrieState,

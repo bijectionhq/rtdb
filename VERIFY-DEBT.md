@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `feat(storage): publish unit filters with data segments` (er-mask, R53). Built: no. Run `cargo test --locked -p rtdb-fold-persisted --lib segment_unit_filter`, `cargo test --locked -p rtdb-writer --lib flush_cut`, and `cargo test --locked -p rtdb-maintenance --lib merge::tests`.
+
 - `feat(typed): expose and fire embedded row deadlines` (r-memory). Built: no. Run `cargo test --locked -p rtdb-typed --lib memory_fired_deadlines` and `cargo check --locked -p rtdb-typed --target wasm32-wasip1`.
 
 - `refactor(deadlines): share fired keys and restore policy` (r-memory). Built: no. Run `cargo test --locked -p rtdb-fold-persisted --lib row_deadlines` and `cargo test --locked -p rtdb-adapter-server --lib a_fired_deadline_page`.

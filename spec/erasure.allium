@@ -1,6 +1,8 @@
 -- allium: 3
 -- Erasure of typed rows by unit: which versions an erase reaches, how it masks them in every database of its fork
 -- family, how the purge leaves them in place, and the status and receipt an erase answers.
+-- A segment's unit filter can exclude it from a unit search only when every probed digest is absent from the filter.
+-- A candidate's filter supplies no exact version or purge receipt evidence.
 -- Reads apply the masks this spec defines; the read surface itself is read.allium's.
 -- An erase names its versions by unit, or by the rows a SQL ERASE resolves to at resolve time; no erase names rows by an
 -- entity-id predicate, and no record carries one (owner ruling 2026-12-10: the predicate-erase family is deleted).
