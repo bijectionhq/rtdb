@@ -195,6 +195,29 @@ pub(in crate::multi::shard) fn split_keys(head: &HeadState, keys: BTreeSet<ReadK
     split
 }
 
+/// Refuses, retryably ([`crate::errors::INCOMPLETE`]), a read of keys that reach a shard other than `own` for a placed
+/// table or a coverage conjunction when no peers are there to read them (SHARD-v2 ix-guard): at N > 1 the shard's own
+/// data is not every owner's, so proceeding would pass coverage on one owner, or miss rows of another's. Inert at
+/// N = 1 (every key splits to `own`) and for home-only tables.
+pub(in crate::multi::shard) fn require_peers_for(head: &HeadState, keys: &BTreeSet<ReadKey>, own: ShardId) -> Result<()> {
+    let deadlines = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
+    let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home() || *table == deadlines;
+    let reaches_placed = |key: &ReadKey| match key {
+        ReadKey::Point { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. }
+        | ReadKey::Coverage { table, .. } => placed(table),
+        ReadKey::Receipt { anchor, .. } => !matches!(anchor, rtdb_value::id::Place::Home),
+        ReadKey::CutTime { .. } => true,
+        ReadKey::BatchTime { .. } => false,
+    };
+    let split = split_keys(head, keys.clone(), own);
+    let blind = split.iter().any(|(shard, owned)| *shard != own && owned.iter().any(&reaches_placed));
+    if blind {
+        return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "A decision or read of a placed table needs every owner's data and has no peers to read them through")
+            .with_context("shard", own.0.into()));
+    }
+    Ok(())
+}
+
 /// How many owners each section-coverage request of `split` is sent to: the answers its conjunction has to hold.
 pub(in crate::multi::shard) fn owners_owed(split: &BTreeMap<ShardId, BTreeSet<ReadKey>>) -> BTreeMap<ReadKey, u32> {
     let mut owed = BTreeMap::new();
@@ -226,14 +249,16 @@ pub(in crate::multi::shard) fn require_every_owner(round: &ReadSet, owed: &BTree
 /// head, every other shard's exactly at the version below the decision's ([`PeerContext`]). Without peers, and at
 /// N = 1, it is `resolve_rounds` itself.
 pub(super) async fn resolve_across(
-    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, request: &GuardedWrite,
+    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, own: ShardId, request: &GuardedWrite,
     admission: &mut Admission, decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
-    let Some(peers) = peers else {
-        return resolve_rounds(pipeline, buffers, request, None, admission, decide).await;
-    };
     let head = pipeline.read_head(request)?;
     let keys = pipeline.read_keys(request, None);
+    let Some(peers) = peers else {
+        require_peers_for(&head, &keys, own)?;
+        let decide = failing_closed(head, own, decide);
+        return resolve_rounds(pipeline, buffers, request, None, admission, decide).await;
+    };
     resolve_keys_across(pipeline, buffers, peers, head, keys, admission, decide).await
 }
 
@@ -242,13 +267,31 @@ pub(super) async fn resolve_across(
 /// decision's, so the versions it erases are those of every shard's own rows and not home's alone. Without peers it
 /// reads this shard's head alone, as [`resolve_across`] does.
 pub(super) async fn resolve_kernel_across(
-    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, kernel: &Request,
+    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, own: ShardId, kernel: &Request,
     admission: &mut Admission, decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let (head, keys) = pipeline.read_keys_for(kernel, None)?;
     match peers {
         Some(peers) => resolve_keys_across(pipeline, buffers, peers, head, keys, admission, decide).await,
-        None => resolve_prefetched(pipeline, head, buffers, keys, admission, decide).await,
+        None => {
+            require_peers_for(&head, &keys, own)?;
+            let decide = failing_closed(head.clone(), own, decide);
+            resolve_prefetched(pipeline, head, buffers, keys, admission, decide).await
+        }
+    }
+}
+
+/// `decide` without peers, refusing the keys it asks for in a later round as [`require_peers_for`] refuses the first
+/// round's: a decision does not grow into a placed table it could not have read.
+fn failing_closed(
+    head: HeadState, own: ShardId, mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+) -> impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision> {
+    move |pipeline, reads| {
+        let decided = decide(pipeline, reads)?;
+        if let Decision::NeedReads(more) = &decided {
+            require_peers_for(&head, more, own)?;
+        }
+        Ok(decided)
     }
 }
 
@@ -612,7 +655,7 @@ impl ShardWriter {
             floor,
             rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places),
         );
-        let decided = resolve_across(&mut self.pipeline, &buffers, peers, request, admission,
+        let decided = resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, admission,
             |pipeline, reads: &ReadSet| super::super::super::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)).await;
         let entry = match decided {
             Ok(Decision::Append { position, entry }) => {

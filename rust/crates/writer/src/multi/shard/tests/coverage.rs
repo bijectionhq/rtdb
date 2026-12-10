@@ -9,7 +9,7 @@ use rtdb_tx::transact::Row;
 
 use super::executor::{id_on, orders, placed, plain};
 use super::*;
-use crate::multi::shard::writer::{owners_owed, require_every_owner, split_keys};
+use crate::multi::shard::writer::{owners_owed, require_every_owner, require_peers_for, split_keys};
 
 fn coverage(table: &TableRef, identity: u8) -> ReadKey {
     ReadKey::Coverage { table: table.clone(), identity: [identity; 32], generation: 1 }
@@ -88,4 +88,26 @@ async fn activation_refuses_retryably_when_an_owner_could_not_answer() {
     let refused = require_every_owner(&alone, &owed).unwrap_err();
     assert_eq!(refused.code.name, crate::errors::INCOMPLETE.name, "the refusal is the retryable incomplete one");
     assert!(refused.is(&crate::errors::INCOMPLETE.kind), "a typed retryable Kind");
+}
+
+/// Without peers at N = 2, a coverage conjunction over a placed table has no way to ask the other owner: the decision
+/// refuses retryably instead of passing on one owner's sections (SHARD-v2 no-peers guard). Written unrun.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_coverage_check_of_a_placed_table_without_peers_refuses_at_n2() {
+    let (_database, writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let keys = BTreeSet::from([coverage(&orders(), 1)]);
+    let refused = require_peers_for(writers[0].head(), &keys, ShardId::HOME).unwrap_err();
+    assert_eq!(refused.code.name, crate::errors::INCOMPLETE.name);
+    assert!(refused.is(&crate::errors::INCOMPLETE.kind), "a typed retryable Kind");
+}
+
+/// A cross-owner read of a placed table (every shard holds `_id` keys of it) refuses the same way without peers; a
+/// home table's coverage at home is unchanged.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cross_owner_read_without_peers_refuses_at_n2_and_a_home_table_s_does_not() {
+    let (_database, writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let range = ReadKey::Range { table: orders(), lo: Vec::new(), hi: Vec::new() };
+    let refused = require_peers_for(writers[0].head(), &BTreeSet::from([range]), ShardId::HOME).unwrap_err();
+    assert!(refused.is(&crate::errors::INCOMPLETE.kind), "a typed retryable Kind");
+    require_peers_for(writers[0].head(), &BTreeSet::from([coverage(&home_table(), 2)]), ShardId::HOME).unwrap();
 }

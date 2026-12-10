@@ -6,7 +6,7 @@
       ],
       "require": {
         "home's resolution of a family erase asks a global grant, so it gates every shard but home through its version (SHARD-v2 §5 V6', R5c)": "global:\\s*true\\s*\\}\\],\\s*\\};\\s*let\\s+granted\\s*=\\s*self\\.port\\.grant\\(ask\\)\\.await\\?;",
-        "the resolution's unit seek reads every shard at the version below its own (SHARD-v2 R5c)": "cross::resolve_kernel_across\\(&mut\\s+self\\.pipeline,\\s*&buffers,\\s*peers,\\s*&kernel,\\s*admission,",
+        "the resolution's unit seek reads every shard at the version below its own (SHARD-v2 R5c)": "cross::resolve_kernel_across\\(&mut\\s+self\\.pipeline,\\s*&buffers,\\s*peers,\\s*self\\.shard,\\s*&kernel,\\s*admission,",
         "only home appends a family erase's resolution (SHARD-v2 R5c)": "if\\s+self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,",
         "home resolves each family erase it has not resolved before its batch (SHARD-v2 R5c)": "self\\.resolve_family\\(&FamilyResolution\\s*\\{\\s*erase\\s*\\}\\)\\.await\\?;\\s*self\\.family_resolved\\.insert\\(key\\);",
         "a shard other than home refuses its batch, retryably, until home's resolution is folded on it (SHARD-v2 R5c)": "if\\s+self\\.awaits_home_resolution\\(&owed\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::FAMILY_ERASE_UNRESOLVED,",

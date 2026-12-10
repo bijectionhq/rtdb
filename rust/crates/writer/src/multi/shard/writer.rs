@@ -57,7 +57,7 @@ mod adoption;
 mod carries;
 mod cross;
 #[cfg(test)]
-pub(in crate::multi::shard) use cross::{owners_owed, require_every_owner, split_keys};
+pub(in crate::multi::shard) use cross::{owners_owed, require_every_owner, require_peers_for, split_keys};
 mod entry;
 mod expiry;
 pub use expiry::{row_place, row_place_by};
@@ -686,7 +686,7 @@ impl ShardWriter {
             }
             let memory = Arc::clone(self.pipeline.durable().memory());
             let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
-            let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, request, &mut admission,
+            let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission,
                 |pipeline, reads: &ReadSet| {
                     let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
                     let context = rtdb_tx::decide::DecisionContext::for_write(
