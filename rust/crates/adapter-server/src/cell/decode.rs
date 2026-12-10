@@ -8,8 +8,9 @@ use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell::{
     lifecycle::source_declaration::SourceDeclaration,
     records::{Db, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
+    seal_history::HistoryStart,
 };
-use rtdb_log::terminal_register::TerminalSource;
+use rtdb_log::{terminal_register::TerminalSource, writer_seal::WriterSeal};
 use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly};
 use tonic::Status;
 
@@ -150,6 +151,65 @@ fn route_pool(pool: Option<&str>) -> Result<Pool, Status> {
 fn route_limit(limit: u32, message: &'static str) -> Result<usize, Status> {
     require_limit(limit <= 1024, proto::refusal::LimitKind::PageSize, 1024, message)?;
     Ok(if limit == 0 { 256 } else { limit as usize })
+}
+
+pub(crate) struct DecodedSealsAfter {
+    pub(crate) database: DatabaseId,
+    pub(crate) through: TerminalCut,
+    pub(crate) start: Result<HistoryStart, crate::protocol::seal_evidence::SealRefused>,
+}
+
+impl TryFrom<proto::SealsAfterRequest> for DecodedSealsAfter {
+    type Error = Status;
+
+    fn try_from(request: proto::SealsAfterRequest) -> Result<Self, Status> {
+        use crate::protocol::seal_evidence::SealRefused;
+        use logkeeper_contract::{Lsn, SegmentId};
+        use proto::seals_after_request::Start;
+
+        let database = decode_database_id(&request.database_id)?;
+        let through = request.through.ok_or_else(|| invalid_request_status("missing seal history cut"))?;
+        require(through.database_id.as_ref() == database.0.as_slice(), "seal history cut names another database")?;
+        let start = match request.start.ok_or_else(|| invalid_request_status("missing seal history anchor"))? {
+            Start::After(after) => {
+                require(!after.genesis.is_empty() && after.segment_id.len() == 16 && after.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
+                    "seal history requires a batch seal with inline genesis")?;
+                crate::protocol::seal_evidence::decode(&after, None).and_then(|(genesis, seal)| {
+                    let seal = seal.ok_or(SealRefused::Malformed)?;
+                    Ok(HistoryStart::After(WriterSeal { genesis, seal: Some(seal) }))
+                })
+            }
+            Start::Genesis(genesis) => {
+                let invalid = || invalid_request_status("invalid seal history genesis anchor");
+                let segment = SegmentId(u128::from_be_bytes(genesis.segment_id.as_ref().try_into().map_err(|_| invalid())?));
+                let chain = genesis.chain_base.as_ref().try_into().map_err(|_| invalid())?;
+                require(genesis.position <= through.position, "invalid seal history genesis anchor")?;
+                Ok(HistoryStart::Genesis { segment, chain, position: Lsn(genesis.position) })
+            }
+        };
+        Ok(Self {
+            database,
+            through: TerminalCut { position: through.position, time_micros: through.time_micros },
+            start,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedRestoreChain {
+    pub(crate) database: DatabaseId,
+    pub(crate) from_marker: Option<std::num::NonZeroU64>,
+}
+
+impl TryFrom<proto::RestoreChainRequest> for DecodedRestoreChain {
+    type Error = Status;
+
+    fn try_from(request: proto::RestoreChainRequest) -> Result<Self, Status> {
+        let database = decode_database_id(&request.database_id)?;
+        let from_marker = request.from_marker.map(|marker| std::num::NonZeroU64::new(marker)
+            .ok_or_else(|| invalid_request_status("restore chain from_marker must be nonzero"))).transpose()?;
+        Ok(Self { database, from_marker })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

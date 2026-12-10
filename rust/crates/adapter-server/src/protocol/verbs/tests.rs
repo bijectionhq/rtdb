@@ -2429,27 +2429,33 @@ fn seals_after_requires_a_start_and_the_same_database() {
         through: Some(proto::Cut { database_id, position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert!(directory::seals_after(&request).is_ok());
+    let decoded = DecodedSealsAfter::try_from(request.clone()).unwrap();
+    assert_eq!(decoded.through.position, 5);
+    assert!(decoded.start.is_err());
     let genesis = proto::SealsAfterRequest {
         start: Some(Start::Genesis(proto::GenesisStart {
             segment_id: Bytes::from_static(&[1; 16]), chain_base: Bytes::from_static(&[2; 32]), position: 0,
         })),
         ..request.clone()
     };
-    assert!(directory::seals_after(&genesis).is_ok());
-    assert!(directory::seals_after(&proto::SealsAfterRequest { start: None, ..genesis }).is_err());
+    let decoded = DecodedSealsAfter::try_from(genesis.clone()).unwrap();
+    assert!(matches!(decoded.start, Ok(rtdb_cell::seal_history::HistoryStart::Genesis {
+        segment: logkeeper_contract::SegmentId(segment), chain, position: logkeeper_contract::Lsn(0),
+    }) if segment.to_be_bytes() == [1; 16] && chain == [2; 32]));
+    assert!(DecodedSealsAfter::try_from(proto::SealsAfterRequest { start: None, ..genesis }).is_err());
     let other = proto::SealsAfterRequest { database_id: head_query(2).database_id, ..request };
-    assert!(directory::seals_after(&other).is_err());
+    assert!(DecodedSealsAfter::try_from(other).is_err());
 }
 
 #[test]
 fn restore_chain_validates_its_from_marker() {
     let database_id = head_query(1).database_id;
     let request = proto::RestoreChainRequest { database_id: database_id.clone(), from_marker: None, writer_epoch: None };
-    assert!(directory::restore_chain_request(&request).is_ok());
-    assert!(directory::restore_chain_request(&proto::RestoreChainRequest { from_marker: Some(5), ..request.clone() }).is_ok());
-    assert!(directory::restore_chain_request(&proto::RestoreChainRequest { from_marker: Some(0), ..request.clone() }).is_err());
-    assert!(directory::restore_chain_request(&proto::RestoreChainRequest { database_id: Bytes::from_static(b"short"), ..request }).is_err());
+    assert!(DecodedRestoreChain::try_from(request.clone()).unwrap().from_marker.is_none());
+    let marker = DecodedRestoreChain::try_from(proto::RestoreChainRequest { from_marker: Some(5), ..request.clone() }).unwrap();
+    assert_eq!(marker.from_marker.unwrap().get(), 5);
+    assert!(DecodedRestoreChain::try_from(proto::RestoreChainRequest { from_marker: Some(0), ..request.clone() }).is_err());
+    assert!(DecodedRestoreChain::try_from(proto::RestoreChainRequest { database_id: Bytes::from_static(b"short"), ..request }).is_err());
 }
 
 #[test]

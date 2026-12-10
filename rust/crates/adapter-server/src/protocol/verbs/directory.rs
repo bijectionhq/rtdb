@@ -170,30 +170,11 @@ pub(crate) fn feed_position(request: &proto::FeedPositionRequest) -> Result<(), 
     pool_feed_scope(&request.pool, &request.intervals)
 }
 
-pub(crate) fn seals_after(request: &proto::SealsAfterRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    let through = request.through.as_ref().ok_or_else(|| invalid_request_status("missing seal history cut"))?;
-    require(through.database_id == request.database_id, "seal history cut names another database")?;
-    use proto::seals_after_request::Start;
-    match request.start.as_ref().ok_or_else(|| invalid_request_status("missing seal history anchor"))? {
-        Start::After(after) => require(
-            !after.genesis.is_empty() && after.segment_id.len() == 16 && after.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
-            "seal history requires a batch seal with inline genesis"),
-        Start::Genesis(genesis) => require(genesis.segment_id.len() == 16 && genesis.chain_base.len() == 32
-            && genesis.position <= through.position, "invalid seal history genesis anchor"),
-    }
-}
-
-pub(crate) fn restore_chain_request(request: &proto::RestoreChainRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
-    require(request.from_marker != Some(0), "restore chain from_marker must be nonzero")
-}
-
 pub(crate) fn restore_chain_reply(
-    request: &proto::RestoreChainRequest, page: &proto::RestoreChainPage,
+    request: crate::cell::decode::DecodedRestoreChain, page: &proto::RestoreChainPage,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter restore chain page");
-    seal_evidence::verify_restore_chain_reply(&request.database_id, request.from_marker, page)
+    seal_evidence::verify_restore_chain_reply(&request.database.0, request.from_marker.map(std::num::NonZeroU64::get), page)
         .map_err(|_| invalid())?;
     Ok(())
 }

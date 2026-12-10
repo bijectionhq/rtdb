@@ -13,6 +13,7 @@ use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
+use crate::cell::decode::{DecodedRestoreChain, DecodedSealsAfter};
 use crate::data::decode::{CensusQuery, DecodedPendingRowDues, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
@@ -116,12 +117,6 @@ impl NodeHeads {
         super::confirmed(database_id, &pool, self.access.cell(), confirmed)
     }
 
-    async fn resolve(&self, principal: &Principal, database_id: &[u8], expected_name: Option<&str>) -> Result<Reply<Binding>> {
-        let db = uuid::Uuid::from_slice(database_id)
-            .map_err(|_| Anomaly::from_code(crate::errors::DATABASE_ID, "A database id is 16 bytes"))?;
-        self.resolve_database(principal, db, expected_name).await
-    }
-
     async fn resolve_database(&self, principal: &Principal, db: uuid::Uuid, expected_name: Option<&str>) -> Result<Reply<Binding>> {
         Ok(self.access.binding(db, principal.user_id(), |name| match expected_name {
             Some(expected) => name == Some(expected),
@@ -179,11 +174,11 @@ impl BoundHeads {
         Ok(self.censuses(queries).await)
     }
 
-    pub async fn seals_after(&self, request: proto::SealsAfterRequest) -> Reply<proto::SealsAfterPage> {
+    pub(crate) async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {
         self.seal_history(request).await
     }
 
-    pub async fn restore_chain(&self, request: proto::RestoreChainRequest) -> Reply<proto::RestoreChainPage> {
+    pub(crate) async fn restore_chain(&self, request: DecodedRestoreChain) -> Reply<proto::RestoreChainPage> {
         self.restore_chain_page(request).await
     }
 

@@ -314,6 +314,8 @@ rule CursorStepsFrame {
 }
 
 rule CursorRefusesBrokenChain {
+    -- SealsAfter decodes a typed database, upper cut and genesis or seal anchor.
+    -- The evidence route binds a seal anchor to the authorized log and feed key before using it.
     when: FrameObserved(cursor, frame)
     requires: frame.position.value != cursor.expected_position.value
         or frame.prev_chain_digest != cursor.expected_chain
@@ -338,6 +340,8 @@ rule AlignedReplaySwitchesToMultiplexed {
 }
 
 rule RecordInPlaceRestore {
+    -- RestoreChain admits a typed database and an optional positive starting marker.
+    -- A page's signed entries, continuation and end are checked against that admitted chain start.
     -- An in-place restore records a RestoreLink chaining to the previous restore head so cuts strictly inside (cap, marker) are refused Undone.
     when: RestoreFolded(fold, marker, cap, witnessed_time)
     requires: cap.value < marker.value and marker.value > fold.head.version.value

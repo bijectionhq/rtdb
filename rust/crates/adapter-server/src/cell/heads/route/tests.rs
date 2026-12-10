@@ -856,9 +856,9 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         writer_epoch: None,
     };
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
-    assert_eq!(denied.seals_after(request.clone()).await, Err(Reason::Unauthorized(Default::default())));
+    assert_eq!(denied.seals_after(request.clone().try_into().unwrap()).await, Err(Reason::Unauthorized(Default::default())));
     let reader = fixture.heads.clone().bind(reader(&["orders"]).await, None);
-    let reply = reader.seals_after(request.clone()).await.unwrap();
+    let reply = reader.seals_after(request.clone().try_into().unwrap()).await.unwrap();
     assert_eq!(reply.entries.len(), 3);
     assert!(reply.continuation.is_none());
     for (at, entry) in (2..=4).zip(reply.entries.iter()) {
@@ -878,7 +878,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         ..request.clone()
     };
     for (genesis, first, len) in [(&anchor.genesis, Lsn(1), 4), (&second.genesis, Lsn(3), 2)] {
-        let page = reader.seals_after(from_genesis(genesis)).await.unwrap();
+        let page = reader.seals_after(from_genesis(genesis).try_into().unwrap()).await.unwrap();
         assert_eq!(page.entries.len(), len);
         let (held, seal) = decode(page.entries[0].sealed.as_ref().unwrap(), None).unwrap();
         let seal = seal.unwrap();
@@ -892,18 +892,18 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let (other, _) = fixture.log.seal(&address(foreign), logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
         .await.unwrap().into_parts();
     let foreign = other.value.segment().unwrap().genesis;
-    assert_eq!(reader.seals_after(from_genesis(&foreign)).await, Err(Reason::IncompleteHistory(Empty {})));
+    assert_eq!(reader.seals_after(from_genesis(&foreign).try_into().unwrap()).await, Err(Reason::IncompleteHistory(Empty {})));
     let mut wrong_base = from_genesis(&anchor.genesis);
     if let Some(Start::Genesis(genesis)) = &mut wrong_base.start {
         genesis.chain_base = Bytes::from_static(&[0; 32]);
     }
-    assert_eq!(reader.seals_after(wrong_base).await, Err(Reason::IncompleteHistory(Empty {})));
+    assert_eq!(reader.seals_after(wrong_base.try_into().unwrap()).await, Err(Reason::IncompleteHistory(Empty {})));
 
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 2, time_micros: Some(2) }).await.unwrap();
-    assert_eq!(reader.seals_after(from_genesis(&anchor.genesis)).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
+    assert_eq!(reader.seals_after(from_genesis(&anchor.genesis).try_into().unwrap()).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: None }),
     })));
-    assert_eq!(reader.seals_after(request).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
+    assert_eq!(reader.seals_after(request.try_into().unwrap()).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: id, position: 2, time_micros: None }),
     })));
 }
@@ -2216,7 +2216,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         through: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(from_genesis.clone()).await.unwrap().entries.len(), 2, "positions at or below cap stay readable");
+    assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await.unwrap().entries.len(), 2, "positions at or below cap stay readable");
 
     let expected_first_undone = Reason::Undone(proto::refusal::Undone {
         restored_marker: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }),
@@ -2227,7 +2227,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         through: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: None }),
         ..from_genesis.clone()
     };
-    assert_eq!(route.seals_after(through_undone).await, Err(expected_first_undone.clone()));
+    assert_eq!(route.seals_after(through_undone.try_into().unwrap()).await, Err(expected_first_undone.clone()));
     // `start` inside (2, 5) refuses Undone.
     let start_undone = proto::SealsAfterRequest {
         database_id: id.clone(),
@@ -2235,7 +2235,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(start_undone).await, Err(expected_first_undone));
+    assert_eq!(route.seals_after(start_undone.try_into().unwrap()).await, Err(expected_first_undone));
 
     // Nested second restore: append 6 and Restored at 7, publish marker=7, cap=1, previous_marker=5.
     writer.append(Lsn(6), vec![evidence_record(&6_u64.to_be_bytes())]).await.unwrap();
@@ -2267,18 +2267,18 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         cap: Some(proto::Cut { database_id: id.clone(), position: 1, time_micros: Some(1) }),
     });
     // Previously readable cap position 2 and old marker 5 now both refuse Undone under (1, 7).
-    assert_eq!(route.seals_after(from_genesis.clone()).await, Err(expected_second_undone.clone()));
+    assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await, Err(expected_second_undone.clone()));
     let at_old_marker = proto::SealsAfterRequest {
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
         ..from_genesis.clone()
     };
-    assert_eq!(route.seals_after(at_old_marker).await, Err(expected_second_undone));
+    assert_eq!(route.seals_after(at_old_marker.try_into().unwrap()).await, Err(expected_second_undone));
     // Position 1 (at new cap) stays readable.
     let at_new_cap = proto::SealsAfterRequest {
         through: Some(proto::Cut { database_id: id, position: 1, time_micros: Some(1) }),
         ..from_genesis
     };
-    assert_eq!(route.seals_after(at_new_cap).await.unwrap().entries.len(), 1);
+    assert_eq!(route.seals_after(at_new_cap.try_into().unwrap()).await.unwrap().entries.len(), 1);
 }
 
 #[tokio::test]
@@ -2480,7 +2480,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(undone_after).await, Err(expected_undone.clone()));
+    assert_eq!(route.seals_after(undone_after.try_into().unwrap()).await, Err(expected_undone.clone()));
     let undone_genesis = proto::SealsAfterRequest {
         database_id: id.clone(),
         start: Some(Start::Genesis(proto::GenesisStart {
@@ -2491,7 +2491,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(undone_genesis).await, Err(expected_undone));
+    assert_eq!(route.seals_after(undone_genesis.try_into().unwrap()).await, Err(expected_undone));
 
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 5, time_micros: Some(2) }).await.unwrap();
     let expected_retired = Reason::CutRetired(proto::refusal::CutRetired {
@@ -2503,7 +2503,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(retired_after).await, Err(expected_retired.clone()));
+    assert_eq!(route.seals_after(retired_after.try_into().unwrap()).await, Err(expected_retired.clone()));
     let retired_genesis = proto::SealsAfterRequest {
         database_id: id.clone(),
         start: Some(Start::Genesis(proto::GenesisStart {
@@ -2514,7 +2514,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         through: Some(proto::Cut { database_id: id, position: 5, time_micros: None }),
         writer_epoch: None,
     };
-    assert_eq!(route.seals_after(retired_genesis).await, Err(expected_retired));
+    assert_eq!(route.seals_after(retired_genesis.try_into().unwrap()).await, Err(expected_retired));
 }
 
 #[tokio::test]
@@ -2591,13 +2591,12 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
 
     // Authorization matches heads: unauthorized principal is refused Unauthorized.
     assert_eq!(
-        denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }).await,
+        denied.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }.try_into().unwrap()).await,
         Err(Reason::Unauthorized(Default::default())),
     );
-    assert_eq!(
-        route.restore_chain(proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(0), writer_epoch: None }).await,
-        Err(Reason::InvalidRequest(Empty {})),
-    );
+    let bad_marker = proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(0), writer_epoch: None };
+    let status = crate::protocol::verbs::restore_chain(&route, bad_marker).await.unwrap_err();
+    assert_eq!(status.code(), tonic::Code::InvalidArgument);
 
     // HeadEvidence.last_restore carries the authenticated opening of the newest restore and never leaks record salt or plaintext.
     let heads = route.heads(vec![DatabaseId(db.0.into_bytes())]).await.unwrap();
@@ -2613,9 +2612,9 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     assert_ne!(last_restore.opening.as_ref().unwrap().salt.as_ref(), second_record_salt.as_slice());
 
     // restore_chain returns both openings back to End::Birth and verifies end to end.
-    let full_req = proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None };
-    let page = route.restore_chain(full_req.clone()).await.unwrap();
-    crate::protocol::verbs::directory::restore_chain_reply(&full_req, &page).unwrap();
+    let full_req = DecodedRestoreChain::try_from(proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None }).unwrap();
+    let page = route.restore_chain(full_req).await.unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(full_req, &page).unwrap();
     assert_eq!(page.entries.len(), 2);
     assert_eq!(page.end, Some(End::Birth(Empty {})));
     let (verified_chain, end) = crate::protocol::seal_evidence::verify_restore_chain_page(
@@ -2627,9 +2626,9 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     assert_eq!(end, crate::protocol::seal_evidence::VerifiedChainEnd::Birth);
 
     // Starting at the earlier marker returns the remaining tail back to End::Birth.
-    let tail_req = proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(4), writer_epoch: None };
-    let tail = route.restore_chain(tail_req.clone()).await.unwrap();
-    crate::protocol::verbs::directory::restore_chain_reply(&tail_req, &tail).unwrap();
+    let tail_req = DecodedRestoreChain::try_from(proto::RestoreChainRequest { database_id: id.clone(), from_marker: Some(4), writer_epoch: None }).unwrap();
+    let tail = route.restore_chain(tail_req).await.unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(tail_req, &tail).unwrap();
     assert_eq!(tail.entries.len(), 1);
     assert_eq!(tail.end, Some(End::Birth(Empty {})));
     assert_eq!(
@@ -2659,33 +2658,33 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
         ),
         Err(crate::protocol::seal_evidence::SealRefused::Discontinuous),
     );
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &after_birth).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &after_birth).is_err());
 
     // Tampering previous_marker or appending an extra byte to plaintext fails verification.
     let mut tampered_prev = page.clone();
     tampered_prev.entries[0].opening.as_mut().unwrap().previous_marker = Some(3);
     assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_prev.entries[0]).is_err());
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &tampered_prev).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &tampered_prev).is_err());
 
     let mut tampered_plaintext = page.clone();
     let mut extra = tampered_plaintext.entries[0].opening.as_ref().unwrap().plaintext.to_vec();
     extra.push(0);
     tampered_plaintext.entries[0].opening.as_mut().unwrap().plaintext = Bytes::from(extra);
     assert!(crate::protocol::seal_evidence::verify_sealed_restore(&id, &tampered_plaintext.entries[0]).is_err());
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &tampered_plaintext).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &tampered_plaintext).is_err());
 
     // A chain skipping a link or omitting `end` fails verification.
     let mut skipped_link = page.clone();
     skipped_link.entries.pop();
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &skipped_link).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &skipped_link).is_err());
     let mut missing_end = page.clone();
     missing_end.end = None;
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &missing_end).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &missing_end).is_err());
 
     // Raising the restorable floor above marker 4 ends the chain with typed End::Floor carrying authenticated floor evidence.
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 6, time_micros: Some(6) }).await.unwrap();
-    let floored_page = route.restore_chain(full_req.clone()).await.unwrap();
-    crate::protocol::verbs::directory::restore_chain_reply(&full_req, &floored_page).unwrap();
+    let floored_page = route.restore_chain(full_req).await.unwrap();
+    crate::protocol::verbs::directory::restore_chain_reply(full_req, &floored_page).unwrap();
     assert_eq!(floored_page.entries.len(), 1);
     let Some(End::Floor(floor)) = &floored_page.end else {
         panic!("expected typed End::Floor, got {:?}", floored_page.end);
@@ -2697,7 +2696,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let mut no_evidence_floor = floored_page.clone();
     let Some(End::Floor(bad_floor)) = no_evidence_floor.end.as_mut() else { unreachable!() };
     bad_floor.evidence = None;
-    assert!(crate::protocol::verbs::directory::restore_chain_reply(&full_req, &no_evidence_floor).is_err());
+    assert!(crate::protocol::verbs::directory::restore_chain_reply(full_req, &no_evidence_floor).is_err());
 
     let mut tampered_heads = heads.clone();
     tampered_heads[0].last_restore.as_mut().unwrap().opening.as_mut().unwrap().previous_marker = None;

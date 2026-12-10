@@ -20,7 +20,7 @@ use tonic::Status;
 use crate::cell::decode::{
     BindSourceDecodeError, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
     DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
-    DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal,
+    DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedUnbindSource, LifecycleDecodeError,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
@@ -1125,8 +1125,8 @@ pub async fn seals_after(
     backend: &BoundHeads, request: proto::SealsAfterRequest,
 ) -> Result<proto::SealsAfterReply, Status> {
     use proto::seals_after_reply::Outcome;
-    directory::seals_after(&request)?;
-    let outcome = match backend.seals_after(request).await {
+    let decoded = DecodedSealsAfter::try_from(request)?;
+    let outcome = match backend.seals_after(decoded).await {
         Ok(page) => Outcome::Page(page),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::SealsAfter, reason, true)),
     };
@@ -1137,10 +1137,10 @@ pub async fn restore_chain(
     backend: &BoundHeads, request: proto::RestoreChainRequest,
 ) -> Result<proto::RestoreChainReply, Status> {
     use proto::restore_chain_reply::Outcome;
-    directory::restore_chain_request(&request)?;
-    let outcome = match backend.restore_chain(request.clone()).await {
+    let decoded = DecodedRestoreChain::try_from(request)?;
+    let outcome = match backend.restore_chain(decoded).await {
         Ok(page) => {
-            directory::restore_chain_reply(&request, &page)?;
+            directory::restore_chain_reply(decoded, &page)?;
             Outcome::Page(page)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestoreChain, reason, true)),
