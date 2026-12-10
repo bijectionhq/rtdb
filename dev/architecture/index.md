@@ -136,6 +136,9 @@ It nets that read's transaction-local events with the retained sections and appl
   Floating groups and extrema can use covered prefixes, with floating comparison predicates evaluated on the decoded values in typed order.
   Their bounded section pages continue at an authenticated prefix position under the same retained cut.
   `IndexDef.Total.keeps_erased` selects a distinct total projection identity.
+  An expiry-folded count combines carries strictly below the surviving history floor within their projection and place.
+  It keeps the individual entries at and above the floor for retained reads and signed witness matching.
+  A carry subject to a valid-time selector keeps its admission time.
   The ordered definition judge admits it only when its group, partition, filter and measure fields lie outside erasable unit coverage.
   It refuses covered fields, including Decimal measures, as `ErasedAggregateField` before staging or declaring the projection.
   Whole-row unit coverage permits an ungrouped count per logical place.

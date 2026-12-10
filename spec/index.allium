@@ -205,6 +205,9 @@ rule ReadTotal {
 -- The carry contributes for valid selectors intersecting its interval from the erase time onward.
 -- The residue has no stored application label, so a label-scoped read admits it only under a matching structural place label.
 -- A head checkpoint retains the residue across an index file rewrite or repair.
+-- For an expiry-folded count, every retained cut admits all carries strictly below the surviving history floor.
+-- The head and its checkpoint combine those older counts per projection and place, preserving individual carry entries at or above the floor.
+-- A kept total with valid-time selectors preserves their admission boundaries.
 
 rule RebuildSectionsAtPruning {
     -- A horizon merge derives each output's sections from its retained events and the retained histories across all outputs of the row.

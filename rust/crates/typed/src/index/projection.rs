@@ -200,6 +200,22 @@ pub struct Derived {
 }
 
 impl Projection {
+    /// The two expiry-folding projections admitted by typed whole-row unit coverage.
+    pub fn is_expiry_folded_count(identity: &[u8; 32]) -> bool {
+        use std::sync::LazyLock;
+
+        static IDENTITIES: LazyLock<[[u8; 32]; 2]> = LazyLock::new(|| {
+            [false, true].map(|keeps_erased| Projection {
+                kind: Kind::Ordered(Ordered::ExpiryFoldedTotal { group_by: Vec::new(), keeps_erased }),
+                filters: Vec::new(),
+                partitions: Vec::new(),
+                sums: Vec::new(),
+                backfills: None,
+            }.identity())
+        });
+        IDENTITIES.contains(identity)
+    }
+
     /// The digest of the projection's identity: two projections with one digest derive the same entries from every row
     /// version. A generation is named by it.
     pub fn identity(&self) -> [u8; 32] {

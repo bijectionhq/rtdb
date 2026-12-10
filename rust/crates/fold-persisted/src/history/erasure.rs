@@ -2,7 +2,7 @@
 
 use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_value::coord::EraseBy};
-use rtdb_typed::index::section::SectionKey;
+use rtdb_typed::index::{projection::Projection, section::SectionKey};
 use rtdb_value::{error::Anomaly, id::TableRef};
 
 use rtdb_value::coord::TimedCut as Cut;
@@ -31,7 +31,7 @@ pub(crate) struct Erasure {
 
 impl DbHead {
     /// The record's removal and its payload-free summary take effect at one cut.
-    pub fn keep_total_count(&self, table: &TableRef, place: &[u8], projection: [u8; 32], count: u64) -> Result<Self> {
+    pub fn keep_total_count(&self, table: &TableRef, place: &[u8], projection: [u8; 32], count: u64, floor: Timestamp) -> Result<Self> {
         let definition = self.table(table).ok_or_else(|| Anomaly::from_code(
             rtdb_fold_core::errors::CORRUPT_SECTION, "A kept count names no table generation",
         ))?;
@@ -40,8 +40,26 @@ impl DbHead {
         let mut next = self.clone();
         let kept = &mut next.index_mut().erasure.kept_counts;
         let rows = kept.get(&key).copied().unwrap_or_default().checked_add(count).ok_or_else(kept_count_overflow)?;
+        if Projection::is_expiry_folded_count(&projection) {
+            compact_folded_place(kept, &key.0, place, floor.min(key.2));
+        }
         kept.insert(key, rows);
         Ok(next)
+    }
+
+    /// At a surviving cut, every older carry of an expiry-folded count is already admitted.
+    /// These projections have no valid-time selector, so only their system-time history needs compaction.
+    pub(crate) fn compact_folded_counts(&self, floor: Timestamp) -> Self {
+        let floor = floor.min(self.head().system_time);
+        let places: std::collections::BTreeSet<_> = self.index.erasure.kept_counts.iter()
+            .filter(|((section, _, at), _)| *at < floor && Projection::is_expiry_folded_count(&section.identity))
+            .map(|((section, place, _), _)| (section, place))
+            .collect();
+        let mut next = self.clone();
+        for (section, place) in places {
+            compact_folded_place(&mut next.index_mut().erasure.kept_counts, section, place, floor);
+        }
+        next
     }
 
     pub fn kept_erased_total(
@@ -110,6 +128,23 @@ impl DbHead {
         index.text_epochs = super::TextEpochs::default();
         next
     }
+}
+
+fn compact_folded_place(kept: &mut Map<(SectionKey, Vec<u8>, Timestamp), u64>, section: &SectionKey, place: &[u8], floor: Timestamp) {
+    let start = (section.clone(), place.to_vec(), Timestamp::MIN);
+    let end = (section.clone(), place.to_vec(), floor);
+    let mut keys = Vec::new();
+    let mut total = 0u64;
+    for (key, &rows) in kept.range(start..end) {
+        // Keep separate contributions if their full count exceeds the supported result domain.
+        let Some(sum) = total.checked_add(rows) else { return; };
+        total = sum;
+        keys.push(key.clone());
+    }
+    if keys.len() < 2 { return; }
+    let newest = keys.pop().expect("there are multiple carry entries");
+    for key in keys { kept.remove(&key); }
+    kept.insert(newest, total);
 }
 
 fn kept_count_overflow() -> Anomaly {
@@ -199,6 +234,54 @@ mod tests {
         ] {
             assert_eq!(meta.kept_erased_total(&key, place, Timestamp(through), Timestamp(until)).unwrap().count, count);
         }
+    }
+
+    #[test]
+    fn expiry_folded_counts_compact_only_below_the_retained_floor() {
+        use rtdb_typed::model::{IndexDef, IndexKind, OnExpire, TableDef, TableName};
+        use rtdb_value::schema::Schema;
+
+        let section = |on_expire, keeps_erased| {
+            let def = TableDef {
+                table: TableName::new("app", "events").unwrap(), columns: Vec::new(), valid_time: false,
+                place_by: None, expires: true,
+                indexes: vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+                    group_by: Vec::new(), sums: Vec::new(), overflow: Default::default(), keeps_erased, on_expire,
+                } }],
+            };
+            rtdb_typed::derive::section_key(&def, "events", 1).unwrap()
+        };
+        let folded = section(OnExpire::Fold, false);
+        let folded_kept = section(OnExpire::Fold, true);
+        let ordinary = section(OnExpire::Drop, true);
+        let mut meta = erase(&DbHead::genesis(INC), 5, 50);
+        for section in [&folded, &folded_kept, &ordinary] {
+            for place in [b"home".as_slice(), b"away".as_slice()] {
+                for (time, rows) in [(10, 1), (20, 2), (30, 4), (40, 8)] {
+                    meta.index_mut().erasure.kept_counts.insert((section.clone(), place.to_vec(), Timestamp(time)), rows);
+                }
+            }
+        }
+        let floor = Timestamp(30);
+        let compact = meta.compact_folded_counts(floor);
+        let image = compact.erasure().encode().unwrap();
+        let mut restored = compact.clone();
+        restored.index_mut().erasure = Erasure::try_decode(&image).unwrap();
+        assert_eq!(restored.compact_folded_counts(floor).erasure().encode().unwrap(), image);
+        assert_eq!(restored.moved_carries(|_, _| true).len(), 20);
+        for section in [&folded, &folded_kept] {
+            for place in [b"home".as_slice(), b"away".as_slice()] {
+                assert_eq!(restored.kept_count_at(section, place, Timestamp(10)), None);
+                assert_eq!(restored.kept_count_at(section, place, Timestamp(20)), Some(3));
+                assert_eq!(restored.kept_count_at(section, place, floor), Some(4));
+                assert_eq!(restored.kept_count_at(section, place, Timestamp(40)), Some(8));
+                for through in [floor, Timestamp(39), Timestamp(40), Timestamp(50)] {
+                    let old = meta.kept_erased_total(section, place, through, Timestamp::MAX).unwrap().count;
+                    assert_eq!(restored.kept_erased_total(section, place, through, Timestamp::MAX).unwrap().count, old);
+                }
+            }
+        }
+        assert_eq!(restored.kept_erased_total(&ordinary, b"home", floor, Timestamp(20)).unwrap().count, 1);
     }
 
     #[test]

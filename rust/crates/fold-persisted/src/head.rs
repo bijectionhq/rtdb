@@ -79,9 +79,15 @@ impl HeadState {
         Self { rows: Arc::new(IndexRows::new(snapshot, Arc::clone(self.catalog()))), meta: self.meta }
     }
 
-    /// This head over `catalog` instead, reading the same snapshot under the same metadata.
+    /// This head over `catalog`, compacting eligible metadata when its retained floor advances.
     pub fn with_catalog(self, catalog: Arc<BoundedCatalog>) -> Self {
-        Self { rows: Arc::new(IndexRows::new(self.snapshot().clone(), catalog)), meta: self.meta }
+        let floor = catalog.fold().read_floor();
+        let meta = if floor > self.catalog().fold().read_floor() {
+            Arc::new(self.meta.compact_folded_counts(floor))
+        } else {
+            Arc::clone(&self.meta)
+        };
+        Self { rows: Arc::new(IndexRows::new(self.snapshot().clone(), catalog)), meta }
     }
 
     /// This head under `meta` instead, reading the same snapshot over the same catalog.

@@ -15,13 +15,26 @@
     {
       "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
       "require": {
-        "a record publishes the folded count under its original logical place": "Effect::FoldExpired \\{ table, place, projection, count \\} => \\{\\s*meta = meta\\.keep_total_count\\(&table\\.table_ref\\(\\), place, \\*projection, \\*count\\)\\?;"
+        "a record publishes the folded count under its original logical place": "Effect::FoldExpired \\{ table, place, projection, count \\} => \\{\\s*meta = meta\\.keep_total_count\\(&table\\.table_ref\\(\\), place, \\*projection, \\*count, floor\\)\\?;"
       }
     },
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
         "a logged folded count exactly matches its submit frame": "written != effected \\|\\| folded != applied_folds"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/erasure.rs"],
+      "require": {
+        "only expiry-folded counts are compacted at checkpoint": "\\.filter\\(\\|\\(\\(section, _, at\\), _\\)\\| \\*at < floor && Projection::is_expiry_folded_count\\(&section\\.identity\\)\\)",
+        "compaction combines an exact count per place strictly below the floor": "(?s)let start = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), Timestamp::MIN\\);\\s*let end = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), floor\\);.*?for \\(key, &rows\\) in kept\\.range\\(start\\.\\.end\\) \\{.*?let Some\\(sum\\) = total\\.checked_add\\(rows\\) else \\{ return; \\};.*?kept\\.insert\\(newest, total\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/catalog/pages/root.rs"],
+      "require": {
+        "checkpoint compaction uses the catalog's surviving read floor": "let head = head\\.compact_folded_counts\\(next\\.root\\.fold\\.read_floor\\(\\)\\);\\s*next\\.root\\.record_head\\(&head, &next\\.schema\\)\\?;"
       }
     }
   ]

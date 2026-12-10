@@ -579,13 +579,13 @@ fn stage_over(
                     let (place, _) = rtdb_value::place::split_key(key).ok_or_else(super::invalid_record)?;
                     if !ends_visible { return Err(super::invalid_record()); }
                     for projection in kept_counts.iter().map(|count| count.projection).collect::<BTreeSet<_>>() {
-                        meta = meta.keep_total_count(table, place, projection, 1)?;
+                        meta = meta.keep_total_count(table, place, projection, 1, floor)?;
                     }
                 }
             }
             Effect::FamilyErase { .. } => meta = meta.record_erase()?,
             Effect::FoldExpired { table, place, projection, count } => {
-                meta = meta.keep_total_count(&table.table_ref(), place, *projection, *count)?;
+                meta = meta.keep_total_count(&table.table_ref(), place, *projection, *count, floor)?;
             }
             Effect::CountGroup { group, count } => {
                 let table = group_counts_table();

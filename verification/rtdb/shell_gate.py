@@ -986,9 +986,9 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "kept-total-erasure", "replaying a typed erase carries only the logical place into the kept total",
-            "meta = meta.keep_total_count(table, place, projection, 1)?;",
-            ("", "meta = meta.keep_total_count(table, key, projection, 1)?;",
-             "meta = meta.keep_total_count(table, place, projection, 2)?;"),
+            "meta = meta.keep_total_count(table, place, projection, 1, floor)?;",
+            ("", "meta = meta.keep_total_count(table, key, projection, 1, floor)?;",
+             "meta = meta.keep_total_count(table, place, projection, 2, floor)?;"),
         )
         kept_reads = (
             "let reads = projection.partitions.iter().chain(group_by).chain(&projection.filters).map(String::as_str)\n"
@@ -12258,11 +12258,25 @@ class ShellTests(unittest.TestCase):
              "view.stored_row(table, &key)?.filter(|row| !row.live_at(view.time))",
              "view.stored_row(table, &key)?"),
             ("a record publishes the folded count under its original logical place",
-             "meta = meta.keep_total_count(&table.table_ref(), place, *projection, *count)?;",
-             "meta = meta.keep_total_count(&table.table_ref(), &[], *projection, *count)?;"),
+             "meta = meta.keep_total_count(&table.table_ref(), place, *projection, *count, floor)?;",
+             "meta = meta.keep_total_count(&table.table_ref(), &[], *projection, *count, floor)?;"),
             ("a logged folded count exactly matches its submit frame",
              "written != effected || folded != applied_folds",
              "written != effected"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_expiry_counts_only_compact_history_outside_retention(self):
+        shell = "expiry-folded-total"
+        for law, original, replacement in (
+            ("only expiry-folded counts are compacted at checkpoint",
+             "*at < floor && Projection::is_expiry_folded_count(&section.identity)", "*at < floor"),
+            ("compaction combines an exact count per place strictly below the floor",
+             "kept.range(start..end)", "kept.range(start..=end)"),
+            ("compaction combines an exact count per place strictly below the floor",
+             "kept.insert(newest, total);", "kept.insert(newest, total - 1);"),
+            ("checkpoint compaction uses the catalog's surviving read floor",
+             "head.compact_folded_counts(next.root.fold.read_floor())", "head.compact_folded_counts(head.head().system_time)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
