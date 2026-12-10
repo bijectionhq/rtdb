@@ -4074,3 +4074,4 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 
 - r2-outbound slice 4a, pooled streaming HTTP. Built: no. From the repo root run `cargo test --locked -p rtdb-outbound --lib http_client`.
 - `fix(reclaim): require a gone verdict for key series retirement` (r3-ids). Built: no. From the repository root, run `cargo test --locked -p rtdb-keys --lib database_keys`, `cargo test --locked -p rtdb-keys --doc`, `cargo test --locked -p rtdb-reclaim --lib disposal` and `cargo test --locked -p rtdb-host --test flight exact_replica_mid_stream_erasure`.
+- `refactor(storage): use object references for reachability edges` (r3-ids). Built: no. From the repository root, run `cargo test --locked -p rtdb-fold-persisted --lib life_edges`, `cargo test --locked -p rtdb-maintenance --lib job_edges` and `cargo test --locked -p rtdb-tx --lib transact`.

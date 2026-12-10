@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, HashSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::{OrdMap, ordmap::DiffItem};
-use {rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId};
+use {rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId};
 use rtdb_seal::layout::FIXED;
 use rtdb_value::hash::Digest;
 use rtdb_keys::lineage::ObjectNameKey;
@@ -94,7 +94,7 @@ impl CensusPages {
     }
 
     pub(super) fn life_edges(
-        page: PageRef, pages: &BTreeMap<ObjectName, &Bytes>, edges: &mut BTreeMap<ObjectName, Vec<rtdb_budget::kernel::Edge>>,
+        page: PageRef, pages: &BTreeMap<ObjectName, &Bytes>, edges: &mut BTreeMap<ObjectName, Vec<ObjectRef>>,
     ) -> Result<()> {
         let mut pending = vec![page];
         while let Some(page) = pending.pop() {

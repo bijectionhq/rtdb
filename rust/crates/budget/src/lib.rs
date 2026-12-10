@@ -1,10 +1,9 @@
-//! Passive allocation budgets and the kernel contracts that use them.
+//! Memory admission, allocation scopes, funded credit and weight-budgeted caches.
 
 pub mod allocation;
 pub mod arena;
 pub mod credit;
 pub mod future;
-pub mod kernel;
 pub mod lru;
 pub mod memory;
 pub mod errors;

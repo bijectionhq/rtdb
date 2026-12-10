@@ -5,9 +5,8 @@ use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, TableTries};
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_store::ExpectedObject;
-use rtdb_budget::kernel::{Edge, Name};
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::ObjectName};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}};
 
 use rtdb_fold_core::erasure::LineageErasures;
 
@@ -21,7 +20,7 @@ pub struct CompactionInput {
     /// When the catalog admitted the file: an erase after it may have removed rows the file still holds.
     admitted: Version,
     trie: CatalogTrie,
-    edges: [Edge; 2],
+    edges: [ObjectRef; 2],
     /// The digest of the data object `trie` names: a replacement's where an erase replaced the catalog's file, whose
     /// own digest is in `edges`.
     data_digest: [u8; 32],
@@ -49,8 +48,8 @@ impl CompactionInput {
             admitted,
             trie: CatalogTrie::published(descriptor)?,
             edges: [
-                Edge { name: Name::Obj(meta.object.name), digest: meta.object.digest },
-                Edge { name: Name::Obj(metadata_name), digest },
+                ObjectRef { name: meta.object.name, digest: meta.object.digest },
+                ObjectRef { name: metadata_name, digest },
             ],
             cap: fold.and_then(|fold| fold.inherited_cap(capped_at)),
             data_digest,
@@ -152,14 +151,14 @@ impl CompactionJob {
     pub fn names(&self) -> impl Iterator<Item = ObjectName> + '_ { self.inputs.iter().map(|input| input.meta.object.name) }
 
     /// The authenticated data and metadata objects the job reads at its planning cut.
-    pub fn job_edges(&self) -> Result<Vec<Edge>> {
+    pub fn job_edges(&self) -> Result<Vec<ObjectRef>> {
         let mut edges = BTreeMap::new();
         for edge in self.inputs.iter().flat_map(|input| &input.edges) {
-            if edges.insert(edge.name.clone(), edge.digest).is_some_and(|digest| digest != edge.digest) {
+            if edges.insert(edge.name, edge.digest).is_some_and(|digest| digest != edge.digest) {
                 return Err(crate::invalid("A compaction job names one object with different digests"));
             }
         }
-        Ok(edges.into_iter().map(|(name, digest)| Edge { name, digest }).collect())
+        Ok(edges.into_iter().map(|(name, digest)| ObjectRef { name, digest }).collect())
     }
 }
 
@@ -392,7 +391,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use {rtdb_value::object::ObjectRef, rtdb_value::coord::SpaceId};
+    use rtdb_value::coord::SpaceId;
 
     use super::*;
 
@@ -404,7 +403,7 @@ pub(crate) mod tests {
             meta: FileMeta { object: ObjectRef { name, digest: [0; 32] }, level: 1, part: Vec::new(), class },
             admitted: Version(1),
             trie: CatalogTrie::notification(TrieKey::l0(Version(seq)).unwrap(), 0, None).unwrap(),
-            edges: [Edge { name: Name::Obj(name), digest: [0; 32] }, Edge { name: Name::Obj(metadata), digest: [0; 32] }],
+            edges: [ObjectRef { name, digest: [0; 32] }, ObjectRef { name: metadata, digest: [0; 32] }],
             cap,
             data_digest: [0; 32],
         }

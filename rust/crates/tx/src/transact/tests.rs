@@ -457,7 +457,7 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
-        rtdb_budget::kernel::DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );

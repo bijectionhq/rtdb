@@ -6,7 +6,7 @@ use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, Taint};
 use rtdb_fold_persisted::catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
-use {rtdb_budget::kernel::{Edge, Name}, rtdb_value::object::PhysicalObjectName};
+use rtdb_value::object::PhysicalObjectName;
 use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication};
 
 fn name(seq: u64) -> ObjectName {
@@ -178,8 +178,8 @@ async fn job_edges_preserve_both_authenticated_objects_and_full_database_ids() {
 
     let jobs = available_jobs(&catalog(vec![descriptor])).await.unwrap();
     assert_eq!(jobs[0].job_edges().unwrap(), [
-        Edge { name: Name::Obj(data), digest: [1; 32] },
-        Edge { name: Name::Obj(metadata), digest: [2; 32] },
+        ObjectRef { name: data, digest: [1; 32] },
+        ObjectRef { name: metadata, digest: [2; 32] },
     ]);
 }
 

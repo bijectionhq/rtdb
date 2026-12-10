@@ -43,7 +43,6 @@ use imbl::OrdMap;
 use rtdb_fold_core::intake::Watermarks;
 use crate::catalog::{PublishRecord, proto::publication};
 use rtdb_blob::key::ObjectKey;
-use rtdb_budget::kernel::{Edge, Name};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_format::trie::FileMeta;
 use {
@@ -174,7 +173,7 @@ impl CatalogDelta {
     }
 
     /// Direct edges of the pages written by this delta, authenticated by their recorded parent references.
-    pub fn life_edges(&self) -> Result<BTreeMap<ObjectName, Vec<Edge>>> {
+    pub fn life_edges(&self) -> Result<BTreeMap<ObjectName, Vec<ObjectRef>>> {
         let Some(root) = self.root() else { return Ok(BTreeMap::new()) };
         let pages: BTreeMap<_, _> = self.pages.iter().map(|(name, bytes)| (*name, bytes)).collect();
         if pages.len() != self.pages.len() {
@@ -302,8 +301,8 @@ impl FoldImage {
 struct PageRef { name: ObjectName, digest: Digest }
 
 impl PageRef {
-    fn edge(self) -> Edge {
-        Edge { name: Name::Obj(self.name), digest: self.digest }
+    fn edge(self) -> ObjectRef {
+        ObjectRef { name: self.name, digest: self.digest }
     }
 }
 
@@ -972,7 +971,7 @@ struct LeafPage {
 }
 
 impl LeafPage {
-    fn life_edges(&self) -> Result<Vec<Edge>> {
+    fn life_edges(&self) -> Result<Vec<ObjectRef>> {
         let mut edges = BTreeMap::new();
         for body in &self.live {
             let descriptor = publication::File::decode_descriptor_body(body)?;
@@ -990,7 +989,7 @@ impl LeafPage {
                 }
             }
         }
-        Ok(edges.into_iter().map(|(name, digest)| Edge { name: Name::Obj(name), digest }).collect())
+        Ok(edges.into_iter().map(|(name, digest)| ObjectRef { name, digest }).collect())
     }
 
     fn of(leaf: &Leaf) -> Self {
@@ -1468,8 +1467,8 @@ mod tests {
         ] {
             let root = delta.root().unwrap();
             let graph = delta.life_edges().unwrap();
-            let Name::Obj(table) = &graph[&root.name][0].name else { unreachable!() };
-            let Name::Obj(leaf) = &graph[table][0].name else { unreachable!() };
+            let table = &graph[&root.name][0].name;
+            let leaf = &graph[table][0].name;
             assert_eq!(graph[leaf], [
                 PageRef { name: output(sequence).name, digest: output(sequence).digest }.edge(),
                 PageRef { name: output(sequence + 1_000).name, digest: output(sequence + 1_000).digest }.edge(),
@@ -1943,7 +1942,7 @@ mod tests {
         assert!(shard_pages.is_subset(&home_pages), "a root of roots reaches every page of each shard root it lists");
         assert!(home_pages.contains(&root_key(&shard_root, &names).unwrap()));
         let delta = home.with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&home_empty, Lsn(2)).unwrap();
-        assert!(delta.life_edges().unwrap()[&home_root.name].iter().any(|edge| edge.name == Name::Obj(shard_root.name)));
+        assert!(delta.life_edges().unwrap()[&home_root.name].iter().any(|edge| edge.name == shard_root.name));
 
         assert!(home.with_shard_roots(vec![entry.clone(), entry.clone()]).is_err(), "one root per shard");
         assert!(home.with_shard_roots(vec![ShardRoot { shard: ShardId::HOME, ..entry.clone() }]).is_err());
