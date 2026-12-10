@@ -70,6 +70,9 @@ value PurgeLine {
 -- A place larger than 256 candidates can stage a model from its sample once the table's preceding rows have flushed.
 -- An existing staged generation advances first when its retained coverage is resident and complete.
 -- When an erase masks a trained model, the remaining rows are independently eligible for a new generation.
+-- One approximate page can combine learned places with exact scores from small untrained places.
+-- An untrained place contributes at most 256 passing candidates when the same page also uses a learned place.
+-- The recall certificate bounds unseen distances in the learned places.
 
 ---- Rules
 

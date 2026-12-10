@@ -158,6 +158,16 @@ impl<R: Clone> VectorRanking<'_, R> {
 
     pub fn passed_small_population_bound(&self) -> bool { self.examined > FLAT_CANDIDATES }
 
+    /// Marks the most candidates a small place can contribute to an otherwise calibrated ranking.
+    pub fn flat_place_limit(&self) -> u64 { self.examined.saturating_add(FLAT_CANDIDATES) }
+
+    pub fn require_flat_place_limit(&self, limit: u64) -> Result<()> {
+        if self.examined > limit {
+            return Err(Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "A selected place exceeds its exact fallback and needs a committed calibration"));
+        }
+        Ok(())
+    }
+
     pub fn add(&mut self, row: &Row, extra: &R, version: Option<VersionId>) -> Result<()> {
         if !self.predicate.matches(row) { return Ok(()); }
         let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(()) };

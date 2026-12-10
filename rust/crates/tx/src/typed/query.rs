@@ -529,6 +529,26 @@ mod tests {
     }
 
     #[test]
+    fn calibrated_vector_ranking_caps_only_the_passing_rows_from_each_flat_place() {
+        let mut read = vector_query(None);
+        read.predicate.filter = Some(Filter::Compare {
+            column: Column::Id, op: crate::typed::filter::Compare::Ne, value: Value::Id(b"omit".to_vec()),
+        });
+        let def = vector_def();
+        let (_, ranking) = read.vector_rank(&def, cut(7), [3; 32]).unwrap();
+        let mut ranking = ranking.calibrated();
+        ranking.add(&vector_row(b"learned", b"p", [0.0, 1.0]).0, &(), None).unwrap();
+        let flat_limit = ranking.flat_place_limit();
+        for id in 0u16..256 {
+            ranking.add(&vector_row(&id.to_be_bytes(), b"q", [1.0, 0.0]).0, &(), None).unwrap();
+        }
+        ranking.add(&vector_row(b"omit", b"q", [1.0, 0.0]).0, &(), None).unwrap();
+        ranking.require_flat_place_limit(flat_limit).unwrap();
+        ranking.add(&vector_row(b"extra", b"q", [1.0, 0.0]).0, &(), None).unwrap();
+        assert!(ranking.require_flat_place_limit(flat_limit).is_err());
+    }
+
+    #[test]
     fn default_vector_mode_scores_small_populations_exactly_and_refuses_uncalibrated_recall() {
         let read = vector_query(None);
         let mode = Nearness::Approximate { recall: F64(0.95) };

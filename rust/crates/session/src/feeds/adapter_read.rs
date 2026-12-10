@@ -625,8 +625,14 @@ async fn vector_answer(
                 active.insert(scope.place.clone(), router);
             }
         }
-        if active.len() == places.len() {
-            return vector_ann_answer(captured, cut, defined, query, active.into_values().collect(), budget, visible, additions).await;
+        if !active.is_empty() {
+            let flat = places.iter().filter(|place| !active.contains_key(*place)).map(Vec::as_slice).collect();
+            let (mut answer, work) = vector_ann_answer(
+                captured, cut, defined, query, &key, flat, active.into_values().collect(), budget, visible, additions,
+            ).await?;
+            let Answer::Nearest { page, .. } = &mut answer else { unreachable!() };
+            page.footprint = range_footprint(&query.predicate, key, ranges);
+            return Ok((answer, work));
         }
     }
     let generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.generation\0")
@@ -639,7 +645,7 @@ async fn vector_answer(
         let sources: Vec<_> = places.iter().map(|place| RankedSectionsAtPlace { place, sections: sections.read() }).collect();
         let population = sources.iter().try_fold(VectorStatistics::default(), |total, source| total.combine(plan.statistics(source)?))?;
         let candidates = sources.iter().flat_map(|source| plan.score(source)).take(population.covered_candidates);
-        score_vector_candidates(captured, cut, defined, candidates, &mut ranking, &mut work, budget, visible).await?;
+        score_vector_candidates(captured, cut, defined, candidates, &mut ranking, &mut work, budget, visible, None).await?;
     }
     let Answer::Nearest { mut page, served } = ranking.finish() else { unreachable!() };
     page.footprint = range_footprint(&query.predicate, key, ranges);
@@ -647,8 +653,8 @@ async fn vector_answer(
 }
 
 async fn vector_ann_answer(
-    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, routers: Vec<CommittedRouter>,
-    budget: &mut ReadBudget,
+    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, key: &SectionKey,
+    flat: Vec<&[u8]>, routers: Vec<CommittedRouter>, budget: &mut ReadBudget,
     visible: impl Fn(&StructFields<Value>) -> bool + Copy, additions: &[&Row],
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
     let Shape::Vector { index, vector, near, limit, .. } = &query.shape else { unreachable!() };
@@ -661,6 +667,14 @@ async fn vector_ann_answer(
     let vector: Vec<_> = vector.iter().map(|component| component.0).collect();
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.learned.v1\0");
     for router in &routers { generation.update(router.key.identity); }
+    if !flat.is_empty() {
+        generation.update(key.generation.to_be_bytes());
+        generation.update(key.identity);
+        for place in &flat {
+            generation.update((place.len() as u64).to_be_bytes());
+            generation.update(place);
+        }
+    }
     let (plan, ranking) = query.vector_rank(&defined.def, cut, generation.finalize().into()).map_err(invalid_predicate)?;
     let mut ranking = ranking.calibrated();
     for row in additions { ranking.add(row, &AdapterOrigin::Staged, None)?; }
@@ -687,6 +701,14 @@ async fn vector_ann_answer(
     cells.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)).then(left.2.cmp(&right.2)));
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let mut inspected = VectorStatistics::default();
+    for place in flat {
+        let range = VectorCandidates::flat_range(place);
+        let sections = captured.index_sections(key, &range, &derivation.base, budget).await?;
+        let source = RankedSectionsAtPlace { place, sections: sections.read() };
+        inspected = inspected.combine(plan.statistics(&source)?)?;
+        let limit = ranking.flat_place_limit();
+        score_vector_candidates(captured, cut, defined, plan.score(&source), &mut ranking, &mut work, budget, visible, Some(limit)).await?;
+    }
     let mut omitted_bound = None;
     for (bound, place, path, required) in cells {
         if calibration_remaining == 0 && ranking.passed_small_population_bound() && ranking.certifies_first_page(bound) {
@@ -697,7 +719,7 @@ async fn vector_ann_answer(
         let (id, sections) = &inputs[place];
         let source = RankedSectionsAtPlace { place: &id.scope.place, sections: sections.read() };
         let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
-        score_vector_candidates(captured, cut, defined, candidates, &mut ranking, &mut work, budget, visible).await?;
+        score_vector_candidates(captured, cut, defined, candidates, &mut ranking, &mut work, budget, visible, None).await?;
     }
     Ok((ranking.finish_calibrated(omitted_bound)?, work))
 }
@@ -705,7 +727,7 @@ async fn vector_ann_answer(
 async fn score_vector_candidates(
     captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, mut candidates: impl Iterator<Item = Result<VectorCandidate>>,
     ranking: &mut VectorRanking<'_, AdapterOrigin>, work: &mut AdapterWork, budget: &mut ReadBudget,
-    visible: impl Fn(&StructFields<Value>) -> bool + Copy,
+    visible: impl Fn(&StructFields<Value>) -> bool + Copy, flat_limit: Option<u64>,
 ) -> Result<()> {
     let table = defined.def.table.table_ref();
     loop {
@@ -721,6 +743,7 @@ async fn score_vector_candidates(
                 if versions.contains(&version) { ranking.add(&row, &origin, Some(version))?; }
             }
         }
+        if let Some(limit) = flat_limit { ranking.require_flat_place_limit(limit)?; }
     }
     Ok(())
 }
