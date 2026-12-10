@@ -8,7 +8,7 @@
       }
     },
     {
-      "paths": ["rust/crates/cell-api/src/protocol/native.rs"],
+      "paths": ["rust/crates/adapter-server/src/protocol/native.rs"],
       "require": {
         "an absent row is refused on the wire as RowAbsent naming the edit": "tx::Refusal::RowAbsent \\{ mutation \\} => Reason::RowAbsent\\(refusal::RowAbsent \\{ mutation_index: index\\(mutation\\) \\}\\)"
       }

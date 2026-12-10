@@ -1,0 +1,211 @@
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_cell::pool_feed::{
+    Continuity, FeedEnd, FeedPosition, FeedSubscription, SubscriptionConfig,
+};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use super::*;
+use crate::protocol::{PoolFeedSubscription, watch_bytes_refusal};
+
+impl PoolWatch {
+    pub(in crate::cell::heads::route) async fn subscribe_feed(
+        &self,
+        node: Arc<NodeHeads>,
+        principal: Arc<Principal>,
+        mut selection: proto::PoolWatchRequest,
+        memory: Arc<MemoryBudget>,
+    ) -> Reply<PoolFeedSubscription> {
+        let ranges: Vec<_> = selection.intervals.iter().map(interval).collect();
+        let target_ranges = key_ranges(&ranges)?;
+        let capability = self.admit(&node, &principal, &selection.pool, AccessTarget::Feed(&target_ranges))?;
+        let feed = Arc::clone(
+            node.access
+                .pool_feed(&self.pool)
+                .ok_or(Reason::Unavailable(Empty {}))?,
+        );
+        let verifier = node
+            .access
+            .feed_verifier(&self.pool)
+            .map_err(|error| refusal(&error))?
+            .ok_or(Reason::Unavailable(Empty {}))?;
+        let initial_position = match selection.position.as_ref().filter(|p| !p.feed_position.is_empty()) {
+            Some(pos) => Some(
+                FeedPosition::decode(&pos.feed_position)
+                    .map_err(|_| Reason::InvalidRequest(Empty {}))?,
+            ),
+            None => None,
+        };
+        let combined = combined_interval(&ranges).ok_or(Reason::InvalidRequest(Empty {}))?;
+        let mut cursors = database_cursors(std::mem::take(&mut selection.databases));
+        let intervals_wire = selection.intervals.clone();
+        let pool = self.pool.clone();
+        let (tx, rx) = mpsc::channel::<Reply<proto::PoolWatchPage>>(4);
+        let cancellation = CancellationToken::new();
+        let cancel_on_drop = cancellation.clone().drop_guard();
+
+        let verifier = Arc::new(verifier);
+        let capability = Arc::new(capability);
+        struct FeedState {
+            cursors: HashMap<Bytes, HeldCursor>,
+            position_memory: Option<Arc<MemoryReservation>>,
+            delivered: Option<FeedPosition>,
+        }
+        let state = Arc::new(tokio::sync::Mutex::new(FeedState {
+            cursors,
+            position_memory: None,
+            delivered: initial_position.clone(),
+        }));
+        let subscription = FeedSubscription::new(feed, combined, initial_position, SubscriptionConfig::default());
+        tokio::spawn(async move {
+            let end = subscription
+                .run(cancellation, |feed_page| {
+                    let node = Arc::clone(&node);
+                    let principal = Arc::clone(&principal);
+                    let ranges = ranges.clone();
+                    let intervals_wire = intervals_wire.clone();
+                    let pool = pool.clone();
+                    let tx = tx.clone();
+                    let memory = Arc::clone(&memory);
+                    let verifier = Arc::clone(&verifier);
+                    let capability = Arc::clone(&capability);
+                    let state = Arc::clone(&state);
+                    async move {
+                        let mut state = state.lock().await;
+                        let FeedState { cursors, position_memory, delivered } = &mut *state;
+                        let Some(watch) = node.pool_watch.get() else {
+                            let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
+                            return false;
+                        };
+                        if matches!(feed_page.continuity, Continuity::Reset { .. }) {
+                            let _ = tx.send(Err(expired())).await;
+                            return false;
+                        }
+                        let Ok(_read) = memory.try_reserve(2 * CHANGE_BYTES).ok_or_else(watch_bytes_refusal) else {
+                            let _ = tx.send(Err(watch_bytes_refusal())).await;
+                            return false;
+                        };
+                        let mut changes = PageChanges::default();
+                        for change in &feed_page.changes {
+                            loop {
+                                match watch
+                                    .apply_feed_change(&verifier, &capability, &ranges, change, cursors, &mut changes)
+                                    .await
+                                {
+                                    Ok(Applied::Consumed) => break,
+                                    Ok(Applied::AwaitingPredecessor) => {
+                                        let _ = tx.send(Err(incomplete())).await;
+                                        return false;
+                                    }
+                                    Ok(Applied::PageFull) => {
+                                        // The rest of this feed page is undelivered: send what fits at the
+                                        // position the page was read from, never past the rest, and go on.
+                                        let full = std::mem::take(&mut changes);
+                                        let sent = deliver(Delivery {
+                                            watch, node: &node, principal: &principal, pool: &pool, intervals: &intervals_wire,
+                                            memory: &memory, position_memory: &mut *position_memory, cursors: &mut *cursors, tx: &tx,
+                                        }, full, delivered.as_ref()).await;
+                                        if !sent {
+                                            return false;
+                                        }
+                                    }
+                                    Err(reason) => {
+                                        let _ = tx.send(Err(reason)).await;
+                                        return false;
+                                    }
+                                }
+                            }
+                        }
+                        let sent = deliver(Delivery {
+                            watch, node: &node, principal: &principal, pool: &pool, intervals: &intervals_wire,
+                            memory: &memory, position_memory, cursors, tx: &tx,
+                        }, changes, Some(&feed_page.position)).await;
+                        if sent {
+                            *delivered = Some(feed_page.position.clone());
+                        }
+                        sent
+                    }
+                })
+                .await;
+            match end {
+                FeedEnd::Unavailable { .. } => {
+                    let _ = tx.send(Err(Reason::Unavailable(Empty {}))).await;
+                }
+                FeedEnd::MalformedFrame { .. } => {
+                    let _ = tx.send(Err(incomplete())).await;
+                }
+                FeedEnd::Cancelled => {}
+            }
+        });
+
+        Ok(stream::unfold((rx, cancel_on_drop), |(mut rx, guard)| async move {
+            rx.recv().await.map(|item| (item, (rx, guard)))
+        })
+        .boxed())
+    }
+}
+
+/// Where one wire page of a feed subscription goes, and the state its delivery updates.
+struct Delivery<'a> {
+    watch: &'a PoolWatch,
+    node: &'a NodeHeads,
+    principal: &'a Principal,
+    pool: &'a str,
+    intervals: &'a [proto::FeedKeyInterval],
+    memory: &'a Arc<MemoryBudget>,
+    position_memory: &'a mut Option<Arc<MemoryReservation>>,
+    cursors: &'a mut DatabaseCursors,
+    tx: &'a mpsc::Sender<Reply<proto::PoolWatchPage>>,
+}
+
+/// Sends `changes` as one wire page at `position`, holding each delivered database cursor for
+/// the next page. Returns whether the subscription goes on.
+async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedPosition>) -> bool {
+    let Delivery { watch, node, principal, pool, intervals, memory, position_memory, cursors, tx } = to;
+    let encoded = match position.map_or(Ok(Vec::new()), FeedPosition::encode) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            let _ = tx.send(Err(refusal(&err))).await;
+            return false;
+        }
+    };
+    let position = proto::PoolWatchPosition {
+        cell: node.access.cell().into(),
+        pool: pool.to_owned(),
+        intervals: intervals.to_vec(),
+        root_set_version: watch.roots.versions().cell,
+        feed_position: encoded.into(),
+    };
+    let pos_bytes = position.encoded_len();
+    let Ok(pos_mem) = memory.try_reserve(4 * pos_bytes).ok_or_else(watch_bytes_refusal) else {
+        let _ = tx.send(Err(watch_bytes_refusal())).await;
+        return false;
+    };
+    *position_memory = Some(pos_mem);
+    let row_dues = match watch.row_dues(node, principal, &changes).await {
+        Ok(row_dues) => row_dues,
+        Err(reason) => {
+            let _ = tx.send(Err(reason)).await;
+            return false;
+        }
+    };
+    let wire_changes: Vec<_> = changes.by_database.into_values().map(|c| c.value).collect();
+    for cursor in wire_changes.iter().filter_map(|c| c.cursor.as_ref()) {
+        let bytes = 4 * (cursor.encoded_len() + std::mem::size_of::<HeldCursor>());
+        let Ok(mem) = memory.try_reserve(bytes).ok_or_else(watch_bytes_refusal) else {
+            let _ = tx.send(Err(watch_bytes_refusal())).await;
+            return false;
+        };
+        cursors.insert(
+            cursor.database_id.clone(),
+            HeldCursor { cursor: cursor.clone(), _memory: Some(mem) },
+        );
+    }
+    let page = proto::PoolWatchPage {
+        changes: wire_changes,
+        position: Some(position),
+        pool_lifecycle: Vec::new(),
+        row_dues,
+    };
+    tx.send(Ok(page)).await.is_ok()
+}

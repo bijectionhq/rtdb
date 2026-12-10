@@ -39,7 +39,7 @@ use uuid::Uuid;
 
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
 use rtdb_cell::lifecycle::desk::{AllowAuthorized, LifecycleDesk};
-use rtdb_cell_api::lifecycle::PoolLifecycle;
+use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
@@ -237,7 +237,7 @@ struct NodeSettings {
     registers: rtdb_cell::registers::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     logs: rtdb_cell::lifecycle::LifecycleLogs,
-    heads: Arc<rtdb_cell_api::heads::route::NodeHeads>,
+    heads: Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     standing: watch::Receiver<Standing>,
     /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
@@ -287,35 +287,35 @@ impl PoolAdapter {
 }
 
 #[async_trait::async_trait]
-impl rtdb_data_api::AdapterIngress for PoolAdapter {
+impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
     /// A client's bounded read counts as its pool's read demand ([`PoolReadDemand::place`]), then goes to the follower
     /// the pool places its database's reads on; a relayed one, uncounted, or one whose pool has no follower that accepts
     /// it, is served here from this node's followed replica once it has applied the read's cut. A linearizable read
-    /// never comes here: the data service sends it to the writer ([`rtdb_data_api::AdapterIngress::writer`]).
+    /// never comes here: the data service sends it to the writer ([`rtdb_adapter_server::data::adapter::AdapterIngress::writer`]).
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         read: rtdb_cell::database_handle::ReplicaRead,
-    ) -> Result<rtdb_data_api::ReaderTarget> {
+    ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let agent = self.agent()?;
         let reads = agent.residency().reads();
         let db_id = reads.admit(name, principal.user_id()).await?;
         if self.demand.place(&origin, &read) == ReadPlace::Pool
             && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await
         {
-            return Ok(rtdb_data_api::ReaderTarget::Peer(follower));
+            return Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Peer(follower));
         }
-        Ok(rtdb_data_api::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory).await?))
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory).await?))
     }
 
     async fn writer(
         &self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
-        purpose: rtdb_data_api::WriterPurpose,
-    ) -> Result<rtdb_data_api::WriterTarget> {
+        purpose: rtdb_adapter_server::data::adapter::WriterPurpose,
+    ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         let agent = self.agent()?;
         let db_id = agent.residency().reads().admit(name, principal.user_id()).await?;
-        use rtdb_data_api::{WriterPurpose, WriterTarget};
+        use rtdb_adapter_server::data::adapter::{WriterPurpose, WriterTarget};
         let origin = if origin.relayed {
             AdapterOrigin::Relay
         } else {
@@ -383,7 +383,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
     }
-    let heads = rtdb_cell_api::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
+    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(),
         Some((rtdb_store::register::Pool::new(identity.scope().pool.to_string()), logs.pool_feed())),
         rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
@@ -478,7 +478,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let adapter = Arc::new(PoolAdapter {
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default(), demand: Arc::clone(&demand),
     });
-    let pool_data = rtdb_data_api::PoolData {
+    let pool_data = rtdb_adapter_server::data::service::PoolData {
         ingress: adapter.clone(),
         heads: Arc::clone(&settings.heads),
         successor: Some(Arc::new(rtdb_cell::handoff::HandToSuccessor::new(

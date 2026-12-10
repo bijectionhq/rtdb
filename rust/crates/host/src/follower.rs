@@ -72,22 +72,22 @@ impl std::fmt::Debug for FollowerAdapter {
 }
 
 #[async_trait::async_trait]
-impl rtdb_data_api::AdapterIngress for FollowerAdapter {
+impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
     fn pool(&self) -> &str { &self.pool }
 
     async fn reader(
         &self, name: &str, principal: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
         read: rtdb_cell::database_handle::ReplicaRead,
-    ) -> Result<rtdb_data_api::ReaderTarget> {
+    ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
         let db_id = reads.admit(name, principal.user_id()).await?;
-        Ok(rtdb_data_api::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory).await?))
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory).await?))
     }
 
     async fn writer(
-        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose,
-    ) -> Result<rtdb_data_api::WriterTarget> {
+        &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose,
+    ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         Err(Anomaly::from_code(crate::errors::FOLLOWER_READS_ONLY, "A read follower serves bounded reads only; writes, change feeds and linearizable reads go to the database's writer"))
     }
 }
@@ -127,7 +127,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }
-    let heads = rtdb_cell_api::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
+    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool.clone(), logs.pool_feed())), cell.clone(),
     ));
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
@@ -145,7 +145,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     configuration.node_options(allocation_limit_bytes)?;
     let cache_root = configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let adapter = Arc::new(FollowerAdapter { pool: pool.as_str().to_owned(), memory: Arc::clone(&memory), reads: OnceLock::new() });
-    let pool_data = rtdb_data_api::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
+    let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
     let placed = PlacedOptions { pool_data: Some(pool_data), ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
     let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
@@ -269,7 +269,7 @@ fn io(error: std::io::Error) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_data_api::AdapterIngress;
+    use rtdb_adapter_server::data::adapter::AdapterIngress;
     use rtdb_grpc::origin::RequestOrigin;
 
     fn principal() -> Arc<rtdb_auth::Principal> {
@@ -289,7 +289,7 @@ mod tests {
     async fn a_follower_refuses_every_writer_call() {
         let adapter = FollowerAdapter { pool: "app".into(), memory: MemoryBudget::new(1 << 22), reads: OnceLock::new() };
         let principal = principal();
-        for purpose in [rtdb_data_api::WriterPurpose::Serving, rtdb_data_api::WriterPurpose::Erasure] {
+        for purpose in [rtdb_adapter_server::data::adapter::WriterPurpose::Serving, rtdb_adapter_server::data::adapter::WriterPurpose::Erasure] {
             assert!(adapter.writer("db", &principal, relayed(), purpose).await.is_err());
         }
     }

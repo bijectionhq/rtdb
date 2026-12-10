@@ -1830,7 +1830,7 @@ message PurgeReceipt {
   // The pool signer's COSE_Sign1 seal, domain "rtdb.data.v1/purge-receipt/v1",
   // over CBOR [activation, cell, pool, digest], where digest is the SHA-256 of
   // the receipt's canonical content: every field but this one, in field order
-  // (rtdb_cell_api::purge_seal::receipt_digest). An empty kept_totals list
+  // (rtdb_adapter_server::protocol::receipts::purge::receipt_digest). An empty kept_totals list
   // contributes no bytes to that content. Empty when the call was not
   // admitted under a capability, whose deployment has no pool signer.
   bytes seal = 13;
@@ -1990,7 +1990,7 @@ message RestorableFloors {
   // "rtdb.data.v1/restorable-floors/v1", over CBOR
   // [activation, cell, pool, digest], where digest is the SHA-256 of the
   // floors' canonical content: every field but this one, in field order
-  // (rtdb_cell_api::floor_seal::restorable_floors_digest). Empty when the
+  // (rtdb_adapter_server::protocol::receipts::floors::restorable_floors_digest). Empty when the
   // call was not admitted under a capability, whose deployment has no pool
   // signer.
   bytes seal = 5;
@@ -2066,7 +2066,7 @@ message RaisedFloor {
   // The pool signer's COSE_Sign1 seal, domain "rtdb.data.v1/raised-floor/v1",
   // over CBOR [activation, cell, pool, digest], where digest is the SHA-256
   // of the raise's canonical content: the database id, then every field but
-  // this one, in field order (rtdb_cell_api::floor_seal::raised_floor_digest).
+  // this one, in field order (rtdb_adapter_server::protocol::receipts::floors::raised_floor_digest).
   // Empty when the call was not admitted under a capability.
   bytes seal = 5;
 }

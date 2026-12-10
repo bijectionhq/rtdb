@@ -23,7 +23,7 @@ pub struct PlacedOptions {
     pub exact_replicas: Option<Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>>,
     /// A pool member's data routes; absent, the data service serves this node's catalog only.
     #[cfg(feature = "multi")]
-    pub pool_data: Option<rtdb_data_api::PoolData>,
+    pub pool_data: Option<rtdb_adapter_server::data::service::PoolData>,
     #[cfg(feature = "multi")]
     pub control_lifecycle: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
 }
@@ -283,12 +283,12 @@ impl ServerDriver {
                     auth.clone(), config.trust_roots.clone(), node.memory(), Arc::clone(effects.wall()),
                     cancellation.child_token(), maximum_concurrent_calls,
                 );
-                let data = rtdb_data_api::DataService::new(node.clone(), match pool_data {
-                    Some(pool) => rtdb_data_api::DataRoutes::Pool(pool),
-                    None => rtdb_data_api::DataRoutes::Catalog,
+                let data = rtdb_adapter_server::data::service::DataService::new(node.clone(), match pool_data {
+                    Some(pool) => rtdb_adapter_server::data::service::DataRoutes::Pool(pool),
+                    None => rtdb_adapter_server::data::service::DataRoutes::Catalog,
                 }, admission.chains().cloned());
-                let cell = rtdb_cell_api::CellService::new(
-                    rtdb_cell_api::CellRoutes {
+                let cell = rtdb_adapter_server::cell::service::CellService::new(
+                    rtdb_adapter_server::cell::service::CellRoutes {
                         lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(), control_lifecycle,
                     },
                     admission.chains().cloned(),
@@ -299,7 +299,7 @@ impl ServerDriver {
                     Some(resolver) => native.with_exact_replicas(resolver),
                     None => native,
                 };
-                let admin = rtdb_cell_api::AdminService::new(rtdb_cell_api::AdminRoutes {
+                let admin = rtdb_adapter_server::admin::AdminService::new(rtdb_adapter_server::admin::AdminRoutes {
                     lifecycle: config.adapter_lifecycle.clone(),
                     authority: config.deployment_admin.clone(),
                 });

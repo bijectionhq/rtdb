@@ -1,0 +1,412 @@
+use prost::Message;
+use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, SealedChangesError};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDueGate, FiredDuePosition, FiredKey, FiredRow, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer, RowRange};
+use rtdb_session::feeds::ExpiredRestore;
+use rtdb_value::{id::TableRef, timestamp::Timestamp};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::protocol::pages::{cursor_expired, sealed_exactly};
+use crate::{protocol::PendingRowDuesResponse, cell::row_due::RowDueStatement};
+
+use super::*;
+
+impl pool_watch::PoolWatch {
+    pub(super) fn wire_row_due(
+        &self, node: &NodeHeads, principal: &Principal, database: Uuid, writer_epoch: u64,
+        row: FiredRow, feed_position: Option<(&str, u64)>,
+    ) -> Reply<proto::RowDueEvent> {
+        let armed = row.slot.armed;
+        let statement = RowDueStatement {
+            cell: node.access.cell().into(), pool: self.serving_pool().to_owned(), database: *database.as_bytes(), writer_epoch,
+            table: row.row.table, row_key: row.row.row_key, purpose: row.role, at_micros: armed.at_micros,
+            fired_at_micros: row.slot.fired_at_micros, event_id: *armed.event_id.as_bytes(),
+            edit_generation: *armed.event_id.as_bytes(),
+            certificate: principal.capability().map(|cap| cap.subject_key()),
+        };
+        let ticket = self.sign_row_due(statement.clone())?;
+        Ok(proto::RowDueEvent {
+            scope: Some(proto::ServingScope::placed(
+                proto::ScopeRef { database_id: Bytes::copy_from_slice(database.as_bytes()), writer_epoch },
+                &statement.pool, &statement.cell,
+            )),
+            address: Some(proto::RowDeadlineAddress {
+                table: Some(proto::Table { schema: statement.table.schema, name: statement.table.table }),
+                row_key: statement.row_key.into(), purpose: statement.purpose,
+            }),
+            at_micros: statement.at_micros, fired_at_micros: statement.fired_at_micros,
+            event_id: Bytes::copy_from_slice(&statement.event_id), edit_generation: Bytes::copy_from_slice(&statement.edit_generation),
+            ticket, sequence: feed_position.map(|(_, sequence)| sequence), range_shard: feed_position.map(|(shard, _)| shard.to_owned()),
+        })
+    }
+}
+
+impl BoundHeads {
+    pub(super) async fn read_pending_row_dues(&self, request: proto::PendingRowDuesRequest) -> Reply<PendingRowDuesResponse> {
+        let database = Uuid::from_slice(&request.database_id).map_err(|_| invalid_cursor())?;
+        let pool = self.sealed_changes_pool(database).await?;
+        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let table = request.range.as_ref().and_then(|range| range.table.as_ref()).map(|table| TableRef::new(&table.schema, &table.name));
+        let selection = RowRange {
+            table: table.as_ref(),
+            start: request.range.as_ref().map_or(&[], |range| range.start.as_ref()),
+            end: request.range.as_ref().and_then(|range| range.end.as_deref()),
+        };
+        let binding = selection_binding(&request, &pool, self.heads.access.cell());
+        let resume = request.continuation.as_deref().map(|bytes| decode_cursor(bytes, &binding)).transpose()?;
+        let resumed_cut = resume.as_ref().map_or(0, |resume| resume.cut);
+        let limit = if request.limit == 0 { 64 } else { request.limit as usize };
+        let page = match self.heads.access.pending_row_dues(reader, &pool, database, selection, resume, limit).await {
+            Ok(page) => page,
+            Err(PendingRowDuesError::Restored(mark)) => {
+                if self.sealed_changes_pool(database).await? != pool { return Err(Reason::Unavailable(Empty {})); }
+                return Ok(PendingRowDuesResponse::Restored {
+                    cap: mark.cap, at: mark.at, cap_time_micros: mark.cap_time_micros,
+                });
+            }
+            Err(PendingRowDuesError::CursorExpired { last_restore }) => return Err(cursor_expired(
+                proto::Cut {
+                    database_id: request.database_id.clone(), position: resumed_cut, time_micros: None,
+                },
+                last_restore.map(|mark| ExpiredRestore {
+                    cap: mark.cap, at: mark.at, cap_time: mark.cap_time_micros.map(Timestamp),
+                }),
+            )),
+            Err(PendingRowDuesError::Read(SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed)) => {
+                return Err(gone(GoneCause::Ended));
+            }
+            Err(PendingRowDuesError::Read(error)) => return Err(sealed_changes::sealed_error(error)),
+        };
+        let through = proto::Cut { database_id: request.database_id, position: page.cut, time_micros: page.time_micros };
+        let sealed = if page.cut == 0 { None } else { Some(sealed_exactly(page.seal, &through)?) };
+        let mut dues = Vec::with_capacity(page.rows.len());
+        for row in page.rows {
+            dues.push(watch.wire_row_due(&self.heads, &self.principal, database, page.writer_epoch, row, None)?);
+        }
+        if page.terminal {
+            self.heads.access.confirm_sealed_hold(reader, &pool, database).await.map_err(|error| match error {
+                SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed => gone(GoneCause::Ended),
+                error => sealed_changes::sealed_error(error),
+            })?;
+        }
+        if self.sealed_changes_pool(database).await? != pool { return Err(Reason::Unavailable(Empty {})); }
+        let remainder = match page.resume {
+            Some(resume) => proto::pending_row_dues_page::Remainder::Continuation(encode_cursor(resume, binding)),
+            None => proto::pending_row_dues_page::Remainder::Complete(Empty {}),
+        };
+        let last_restore = page.last_restore.map(|mark| proto::ChangesRestored {
+            cap: Some(mark.cap), at: Some(mark.at), cap_time_micros: mark.cap_time_micros,
+        });
+        Ok(PendingRowDuesResponse::Page(proto::PendingRowDuesPage {
+            through: Some(through), sealed, terminal: page.terminal, dues, remainder: Some(remainder), last_restore,
+        }))
+    }
+}
+
+impl BoundHeads {
+    /// One page of the pool's armed row deadlines: the due queue's, selected by due time, table, row-key prefix and
+    /// purpose, and only of databases whose feed the capability reads. A database it may not read is left out
+    /// unnamed, as the pool feed leaves it out.
+    pub(super) async fn read_armed_deadlines(&self, request: proto::ArmedDeadlinesRequest) -> Reply<proto::ArmedDeadlinesPage> {
+        if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
+        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        if request.pool != watch.serving_pool() { return Err(Reason::InvalidRequest(Empty {})); }
+        let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
+        if capability.cell().as_str() != self.heads.access.cell() || capability.pool().as_str() != request.pool {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let table = request.table.as_ref().ok_or(Reason::InvalidRequest(Empty {}))?;
+        let table = TableRef::new(&table.schema, &table.name);
+        let binding = armed_binding(&request, self.heads.access.cell());
+        let resume = request.continuation.as_deref()
+            .map(|bytes| decode_armed_cursor(bytes, &binding, &request.pool)).transpose()?;
+        let limit = if request.limit == 0 { 64 } else { request.limit as usize };
+        let selected = |_: Db, timer: &RowDeadlineTimer| {
+            timer.table == table && timer.row_key.starts_with(&request.row_key_prefix)
+                && (request.purpose.is_empty() || timer.role == request.purpose)
+        };
+        let page = self.heads.access
+            .armed_row_deadlines(&request.pool, (request.not_before_micros, request.through_micros), resume.as_ref(), limit, selected)
+            .await.map_err(|error| refusal(&error))?;
+        let now = watch.wall.now();
+        let mut birth_keys = std::collections::BTreeMap::new();
+        let mut deadlines = Vec::with_capacity(page.deadlines.len());
+        for armed in page.deadlines {
+            let database = armed.db.0;
+            if !birth_keys.contains_key(&database) {
+                let key = self.heads.access.birth_feed_key(database).await.map_err(|error| refusal(&error))?;
+                birth_keys.insert(database, key);
+            }
+            let Some(birth_key) = birth_keys[&database].as_deref() else { continue };
+            let target = AccessTarget::FeedOf { id: *database.as_bytes(), birth_key };
+            if !capability.rights_on(target, now).map_err(|error| refusal(&error))?.contains(Right::Read) { continue; }
+            deadlines.push(proto::ArmedDeadline {
+                database_id: Bytes::copy_from_slice(database.as_bytes()),
+                address: Some(proto::RowDeadlineAddress {
+                    table: Some(proto::Table { schema: armed.timer.table.schema.clone(), name: armed.timer.table.table.clone() }),
+                    row_key: armed.timer.row_key.into(), purpose: armed.timer.role,
+                }),
+                at_micros: armed.timer.at_micros,
+                due_at_micros: armed.due_at.saturating_mul(1_000),
+                event_id: Bytes::copy_from_slice(armed.timer.event_id.as_bytes()),
+            });
+        }
+        capability.check(now).map_err(|error| refusal(&error))?;
+        let remainder = match page.resume {
+            Some(resume) => proto::armed_deadlines_page::Remainder::Continuation(encode_armed_cursor(&resume, binding, &request.pool)),
+            None => proto::armed_deadlines_page::Remainder::Complete(Empty {}),
+        };
+        Ok(proto::ArmedDeadlinesPage { deadlines, remainder: Some(remainder) })
+    }
+}
+
+impl BoundHeads {
+    /// One page of fired deadlines in the selected table or typed table prefix.
+    /// A prefix requires Read across the pool before any index entries are read.
+    pub(super) async fn read_fired_deadlines(&self, request: proto::FiredDeadlinesRequest) -> Reply<proto::FiredDeadlinesPage> {
+        if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
+        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        if request.pool != watch.serving_pool() { return Err(Reason::InvalidRequest(Empty {})); }
+        let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
+        if capability.cell().as_str() != self.heads.access.cell() || capability.pool().as_str() != request.pool {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let (table, prefix) = match (&request.table, &request.table_prefix) {
+            (Some(table), None) => (table, false),
+            (None, Some(prefix)) if rtdb_typed::model::typed_table(&prefix.schema, &prefix.name) => (prefix, true),
+            _ => return Err(Reason::InvalidRequest(Empty {})),
+        };
+        let table = TableRef::new(&table.schema, &table.name);
+        let now = watch.wall.now();
+        let table = if prefix {
+            if !capability.rights_on(AccessTarget::Pool, now).map_err(|error| refusal(&error))?.contains(Right::Read) {
+                return Err(Reason::Forbidden(Empty {}));
+            }
+            FiredTables::Prefix(&table)
+        } else {
+            FiredTables::Exact(&table)
+        };
+        let selection = FiredSelection { table, purpose: &request.purpose, row_key_prefix: &request.row_key_prefix };
+        let binding = fired_binding(&request, self.heads.access.cell());
+        let resume = request.continuation.as_deref().map(|bytes| decode_fired_cursor(bytes, &binding)).transpose()?;
+        let limit = if request.limit == 0 { 64 } else { request.limit as usize };
+        struct CapabilityGate<'a> {
+            access: &'a HeadAccess,
+            capability: &'a rtdb_trust::trust_roots::AdmittedCapability,
+            now: rtdb_effects::WallTime,
+            readable: std::collections::BTreeMap<Db, bool>,
+        }
+        #[async_trait::async_trait]
+        impl FiredDueGate for CapabilityGate<'_> {
+            async fn admits(&mut self, db: Db) -> rtdb_value::error::Result<bool> {
+                if let Some(&known) = self.readable.get(&db) { return Ok(known); }
+                let birth_key = self.access.birth_feed_key(db.0).await?;
+                let reads = match birth_key.as_deref() {
+                    Some(birth_key) => self.capability.rights_on(AccessTarget::FeedOf { id: *db.0.as_bytes(), birth_key }, self.now)?.contains(Right::Read),
+                    None => false,
+                };
+                self.readable.insert(db, reads);
+                Ok(reads)
+            }
+        }
+        let admits = CapabilityGate { access: &self.heads.access, capability, now, readable: std::collections::BTreeMap::new() };
+        let page = self.heads.access.fired_row_deadlines(&request.pool, &selection, resume.as_ref(), limit, admits)
+            .await.map_err(|error| refusal(&error))?;
+        let mut dues = Vec::with_capacity(page.dues.len());
+        for due in page.dues {
+            dues.push(watch.wire_row_due(&self.heads, &self.principal, due.db.0, due.writer_epoch, due.row, None)?);
+        }
+        capability.check(now).map_err(|error| refusal(&error))?;
+        let remainder = match page.resume {
+            Some(resume) => proto::fired_deadlines_page::Remainder::Continuation(encode_fired_cursor(&resume, binding)),
+            None => proto::fired_deadlines_page::Remainder::Complete(Empty {}),
+        };
+        Ok(proto::FiredDeadlinesPage { dues, remainder: Some(remainder) })
+    }
+}
+
+/// The digest a fired-deadline continuation is bound to: the cell, pool and row selection of its request.
+fn fired_binding(request: &proto::FiredDeadlinesRequest, cell: &str) -> Bytes {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.cell.v1/fired-deadlines\0");
+    for part in [cell.as_bytes(), request.pool.as_bytes(), request.purpose.as_bytes(), request.row_key_prefix.as_ref()] {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part);
+    }
+    if let Some(table) = &request.table { digest.update(table.encode_to_vec()); }
+    if let Some(prefix) = &request.table_prefix {
+        digest.update(b"table-prefix\0");
+        digest.update(prefix.encode_to_vec());
+    }
+    Bytes::copy_from_slice(&digest.finalize())
+}
+
+fn encode_fired_cursor(resume: &FiredDuePosition, binding: Bytes) -> Bytes {
+    proto::FiredDeadlinesCursor { selection_digest: binding, after: resume.name().to_owned() }.encode_to_vec().into()
+}
+
+fn decode_fired_cursor(bytes: &[u8], binding: &Bytes) -> Reply<FiredDuePosition> {
+    let cursor = proto::FiredDeadlinesCursor::decode(bytes).map_err(|_| invalid_cursor())?;
+    if &cursor.selection_digest != binding { return Err(invalid_cursor()); }
+    FiredDuePosition::from_name(cursor.after).ok_or_else(invalid_cursor)
+}
+
+/// The digest an armed-deadline continuation is bound to: the cell, pool, window and row selection of its request.
+fn armed_binding(request: &proto::ArmedDeadlinesRequest, cell: &str) -> Bytes {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.cell.v1/armed-deadlines\0");
+    for part in [cell.as_bytes(), request.pool.as_bytes()] {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part);
+    }
+    digest.update(request.not_before_micros.to_be_bytes());
+    digest.update(request.through_micros.to_be_bytes());
+    if let Some(table) = &request.table { digest.update(table.encode_to_vec()); }
+    digest.update((request.row_key_prefix.len() as u64).to_be_bytes());
+    digest.update(&request.row_key_prefix);
+    digest.update(request.purpose.as_bytes());
+    Bytes::copy_from_slice(&digest.finalize())
+}
+
+fn encode_armed_cursor(resume: &ArmedDeadlinePosition, binding: Bytes, pool: &str) -> Bytes {
+    let pool = Pool::new(pool);
+    proto::ArmedDeadlinesCursor {
+        selection_digest: binding, shard: resume.shard().as_str().to_owned(), after: resume.suffix(&pool).to_owned(),
+    }.encode_to_vec().into()
+}
+
+fn decode_armed_cursor(bytes: &[u8], binding: &Bytes, pool: &str) -> Reply<ArmedDeadlinePosition> {
+    let cursor = proto::ArmedDeadlinesCursor::decode(bytes).map_err(|_| invalid_cursor())?;
+    if &cursor.selection_digest != binding { return Err(invalid_cursor()); }
+    ArmedDeadlinePosition::from_parts(&Pool::new(pool), cursor.shard, &cursor.after).ok_or_else(invalid_cursor)
+}
+
+fn selection_binding(request: &proto::PendingRowDuesRequest, pool: &str, cell: &str) -> Bytes {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.adapter.v1/pending-row-dues\0");
+    digest.update(cell.as_bytes());
+    digest.update(b"\0");
+    digest.update(pool.as_bytes());
+    digest.update(b"\0");
+    digest.update(&request.database_id);
+    if let Some(range) = &request.range { digest.update(range.encode_to_vec()); }
+    Bytes::copy_from_slice(&digest.finalize())
+}
+
+fn encode_cursor(resume: PendingRowPosition, binding: Bytes) -> Bytes {
+    proto::PendingRowDuesCursor {
+        selection_digest: binding, fired_root: Bytes::copy_from_slice(&resume.root), through: resume.cut,
+        writer_epoch: resume.writer_epoch, terminal: resume.terminal, after: Bytes::copy_from_slice(resume.after.as_bytes()),
+    }.encode_to_vec().into()
+}
+
+fn decode_cursor(bytes: &[u8], binding: &Bytes) -> Reply<PendingRowPosition> {
+    let cursor = proto::PendingRowDuesCursor::decode(bytes).map_err(|_| invalid_cursor())?;
+    if &cursor.selection_digest != binding || cursor.after.is_empty() { return Err(invalid_cursor()); }
+    Ok(PendingRowPosition {
+        root: cursor.fired_root.as_ref().try_into().map_err(|_| invalid_cursor())?, cut: cursor.through,
+        writer_epoch: cursor.writer_epoch, terminal: cursor.terminal,
+        after: FiredKey::from_bytes(cursor.after.to_vec()),
+    })
+}
+
+fn invalid_cursor() -> Reason {
+    Reason::InvalidRequest(Empty {})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_row_due_continuations_bind_the_database_range_and_terminal_position() {
+        let request = proto::PendingRowDuesRequest {
+            database_id: Bytes::from_static(&[1; 16]),
+            range: Some(proto::KeyRange {
+                table: Some(proto::Table { schema: "public".into(), name: "seats".into() }),
+                start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"d")),
+            }),
+            continuation: None, limit: 1,
+            ..Default::default()
+        };
+        let resume = PendingRowPosition {
+            root: [2; 32], cut: 7, writer_epoch: 3, terminal: true,
+            after: FiredKey::from_bytes(b"seats-row-then-firing".to_vec()),
+        };
+        let binding = selection_binding(&request, "pool", "cell");
+        let opaque = encode_cursor(resume.clone(), binding.clone());
+        assert_eq!(decode_cursor(&opaque, &binding), Ok(resume));
+        let other_database = proto::PendingRowDuesRequest { database_id: Bytes::from_static(&[2; 16]), ..request.clone() };
+        let other_range = proto::PendingRowDuesRequest { range: None, ..request.clone() };
+        assert!(decode_cursor(&opaque, &selection_binding(&other_database, "pool", "cell")).is_err());
+        assert!(decode_cursor(&opaque, &selection_binding(&other_range, "pool", "cell")).is_err());
+        assert!(decode_cursor(&opaque, &selection_binding(&request, "elsewhere", "cell")).is_err());
+    }
+    #[test]
+    fn fired_deadline_continuations_bind_the_cell_pool_and_selection() {
+        let request = proto::FiredDeadlinesRequest {
+            pool: "pool".into(), table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
+            purpose: "owner".into(), row_key_prefix: Bytes::from_static(b"range/"),
+            ..Default::default()
+        };
+        let position = FiredDuePosition::from_name("k72616e67652f61.0123.4567".into()).unwrap();
+        let binding = fired_binding(&request, "cell");
+        let opaque = encode_fired_cursor(&position, binding.clone());
+        assert_eq!(decode_fired_cursor(&opaque, &binding), Ok(position));
+        for other in [
+            proto::FiredDeadlinesRequest { row_key_prefix: Bytes::from_static(b"range/x"), ..request.clone() },
+            proto::FiredDeadlinesRequest { purpose: "lease".into(), ..request.clone() },
+            proto::FiredDeadlinesRequest { pool: "other".into(), ..request.clone() },
+            proto::FiredDeadlinesRequest { table: Some(proto::Table { schema: "app".into(), name: "leases".into() }), ..request.clone() },
+        ] {
+            assert!(decode_fired_cursor(&opaque, &fired_binding(&other, "cell")).is_err());
+        }
+        assert!(decode_fired_cursor(&opaque, &fired_binding(&request, "elsewhere")).is_err());
+        let forged = proto::FiredDeadlinesCursor { selection_digest: binding.clone(), after: "../due-item".into() }.encode_to_vec();
+        assert!(decode_fired_cursor(&forged, &binding).is_err());
+    }
+
+    #[test]
+    fn fired_deadline_prefix_continuation_binds_the_selection_mode_and_prefix() {
+        let prefix = proto::Table { schema: "app".into(), name: "leases_".into() };
+        let request = proto::FiredDeadlinesRequest {
+            pool: "pool".into(), purpose: "owner".into(), table_prefix: Some(prefix.clone()), ..Default::default()
+        };
+        let position = FiredDuePosition::from_name("t6c65617365735f312e.k0a.0123.4567".into()).unwrap();
+        let binding = fired_binding(&request, "cell");
+        let opaque = encode_fired_cursor(&position, binding.clone());
+        assert_eq!(decode_fired_cursor(&opaque, &binding), Ok(position));
+        let exact = proto::FiredDeadlinesRequest { table: Some(prefix), table_prefix: None, ..request.clone() };
+        assert!(decode_fired_cursor(&opaque, &fired_binding(&exact, "cell")).is_err());
+        let sibling = proto::FiredDeadlinesRequest {
+            table_prefix: Some(proto::Table { schema: "app".into(), name: "ranges_".into() }), ..request
+        };
+        assert!(decode_fired_cursor(&opaque, &fired_binding(&sibling, "cell")).is_err());
+    }
+
+    #[test]
+    fn armed_deadline_continuations_bind_the_cell_pool_window_and_selection() {
+        let request = proto::ArmedDeadlinesRequest {
+            pool: "pool".into(), not_before_micros: 0, through_micros: 10_000_000,
+            table: Some(proto::Table { schema: "app".into(), name: "ranges".into() }),
+            row_key_prefix: Bytes::from_static(b"timer/"), purpose: "owner".into(),
+            ..Default::default()
+        };
+        let pool = rtdb_store::register::Pool::new("pool");
+        let shard = rtdb_cell::due_queue::DueShard::roots().remove(5);
+        let position = ArmedDeadlinePosition::from_parts(&pool, shard.as_str().into(), "00000000000000000007/row_deadline/x/y").unwrap();
+        let binding = armed_binding(&request, "cell");
+        let opaque = encode_armed_cursor(&position, binding.clone(), "pool");
+        assert_eq!(decode_armed_cursor(&opaque, &binding, "pool"), Ok(position));
+        for other in [
+            proto::ArmedDeadlinesRequest { through_micros: 20_000_000, ..request.clone() },
+            proto::ArmedDeadlinesRequest { row_key_prefix: Bytes::from_static(b"timer/x"), ..request.clone() },
+            proto::ArmedDeadlinesRequest { purpose: "lease".into(), ..request.clone() },
+            proto::ArmedDeadlinesRequest { pool: "other".into(), ..request.clone() },
+        ] {
+            assert!(decode_armed_cursor(&opaque, &armed_binding(&other, "cell"), &other.pool).is_err());
+        }
+        assert!(decode_armed_cursor(&opaque, &armed_binding(&request, "elsewhere"), "pool").is_err());
+    }
+}

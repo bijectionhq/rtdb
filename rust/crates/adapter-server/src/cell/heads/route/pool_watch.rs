@@ -1,0 +1,939 @@
+use std::collections::{BTreeMap, HashMap};
+
+use logkeeper_contract::{
+    BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, Head, HeadVersion, Lsn, PoolId,
+    RootBasis, SegmentGenesis, Versioned,
+};
+use prost::Message;
+
+use crate::{protocol::seal_evidence::decode, cell::row_due::RowDueStatement};
+use rtdb_budget::memory::MemoryReservation;
+use rtdb_cell::pool_feed::{
+    Continuity, FeedChange, FeedChangeKind, FeedPageEnd, FeedPollError, FeedPosition, HeadObservation,
+    PoolFeed, PoolFeedVerifier, ResetReason, SealStep, WatchTime,
+};
+use rtdb_cell::standing::TerminalDecision;
+use rtdb_effects::{Monotonic, WallClock};
+use rtdb_log::feed_key::FeedInterval;
+use rtdb_log::writer_seal::VerifiedSeal;
+use rtdb_trust::{
+    capability::{AccessTarget, LabelCoverage},
+    rights::Right,
+    trust_roots::{AdmittedCapability, TrustRootFreshness},
+};
+use rtdb_value::key_range::KeyRange;
+
+use super::*;
+
+const PER_SOURCE: usize = 64;
+const CHANGE_BYTES: usize = 4 * 1024 * 1024;
+/// The most row dues one page carries.
+const ROW_DUES_PER_PAGE: usize = 128;
+
+#[derive(Debug, PartialEq, Eq)]
+enum Applied {
+    Consumed,
+    AwaitingPredecessor,
+    PageFull,
+}
+
+#[derive(Default)]
+struct PageChanges {
+    bytes: usize,
+    by_database: BTreeMap<Bytes, EncodedChange>,
+    /// The databases whose change on this page advanced their fired index.
+    row_due: std::collections::BTreeSet<uuid::Uuid>,
+}
+
+struct EncodedChange {
+    value: proto::PoolWatchChange,
+    lifecycle_bytes: usize,
+    field_bytes: usize,
+}
+
+struct HeldCursor {
+    cursor: proto::PoolWatchDatabaseCursor,
+    _memory: Option<Arc<MemoryReservation>>,
+}
+
+type DatabaseCursors = HashMap<Bytes, HeldCursor>;
+
+fn database_cursors(cursors: Vec<proto::PoolWatchDatabaseCursor>) -> DatabaseCursors {
+    cursors
+        .into_iter()
+        .map(|cursor| (cursor.database_id.clone(), HeldCursor { cursor, _memory: None }))
+        .collect()
+}
+
+impl PageChanges {
+    fn cursor<'a>(&'a self, prior: &'a DatabaseCursors, id: &[u8]) -> Option<&'a proto::PoolWatchDatabaseCursor> {
+        self.by_database
+            .get(id)
+            .and_then(|change| change.value.cursor.as_ref())
+            .or_else(|| prior.get(id).map(|held| &held.cursor))
+    }
+
+    fn push(&mut self, mut value: proto::PoolWatchChange, limit: usize) -> Reply<Applied> {
+        let previous = self.by_database.get(&value.database_id);
+        let lifecycle_bytes = value.encoded_len();
+        let new_lifecycle = std::mem::take(&mut value.lifecycle);
+        let lifecycle_bytes = lifecycle_bytes - value.encoded_len();
+        value.scope = value.scope.or_else(|| previous.and_then(|change| change.value.scope.clone()));
+        let lifecycle_bytes = lifecycle_bytes + previous.map_or(0, |change| change.lifecycle_bytes);
+        let len = value.encoded_len() + lifecycle_bytes;
+        let field_bytes = 1 + prost::length_delimiter_len(len) + len;
+        let bytes = self.bytes - previous.map_or(0, |change| change.field_bytes) + field_bytes;
+        if bytes > limit {
+            if self.by_database.is_empty() {
+                return Err(Reason::LimitExceeded(proto::refusal::LimitExceeded {
+                    kind: proto::refusal::LimitKind::PageBytes.into(),
+                    limit: Some(limit as u64),
+                }));
+            }
+            return Ok(Applied::PageFull);
+        }
+        let id = value.database_id.clone();
+        if let Some(previous) = self.by_database.remove(&id) {
+            value.lifecycle = previous.value.lifecycle;
+        }
+        value.lifecycle.extend(new_lifecycle);
+        self.by_database.insert(id, EncodedChange { value, lifecycle_bytes, field_bytes });
+        self.bytes = bytes;
+        Ok(Applied::Consumed)
+    }
+}
+
+struct ReadPage {
+    page: proto::PoolWatchPage,
+    full: bool,
+}
+
+/// One feed read whose every change is applied to the page: its `position` is never past an
+/// undelivered change, so a reader resuming from it loses nothing.
+struct AppliedPage {
+    changes: PageChanges,
+    position: FeedPosition,
+    continuity: Continuity,
+    end: FeedPageEnd,
+}
+
+/// What one feed read is applied for.
+struct FeedRead<'a> {
+    feed: &'a PoolFeed,
+    verifier: &'a PoolFeedVerifier,
+    capability: &'a AdmittedCapability,
+    interval: &'a FeedInterval,
+    ranges: &'a [FeedInterval],
+    database: Option<uuid::Uuid>,
+    cursors: &'a DatabaseCursors,
+}
+
+pub(super) struct PoolWatch {
+    pub(super) pool: String,
+    pub(super) monotonic: Arc<dyn Monotonic>,
+    pub(super) wall: Arc<dyn WallClock>,
+    pub(super) roots: Arc<TrustRootFreshness>,
+}
+
+impl NodeHeads {
+    pub fn attach_pool_watch(
+        &self,
+        pool: String,
+        monotonic: Arc<dyn Monotonic>,
+        wall: Arc<dyn WallClock>,
+        roots: Arc<TrustRootFreshness>,
+    ) {
+        let _ = self.pool_watch.set(PoolWatch { pool, monotonic, wall, roots });
+    }
+}
+
+impl PoolWatch {
+    pub(super) fn sign_row_due(&self, statement: RowDueStatement) -> Reply<Bytes> {
+        let ticket = self.roots.attest(statement, self.wall.now()).map_err(|error| refusal(&error))?;
+        Ok(Bytes::from(ticket.into_bytes()))
+    }
+
+    pub(super) async fn position(
+        &self,
+        node: &NodeHeads,
+        principal: &Principal,
+        request: proto::FeedPositionRequest,
+    ) -> Reply<proto::PoolWatchPosition> {
+        let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
+        let target_ranges = key_ranges(&ranges)?;
+        let capability = self.admit(node, principal, &request.pool, AccessTarget::Feed(&target_ranges))?;
+        let feed = node
+            .access
+            .pool_feed(&self.pool)
+            .ok_or(Reason::Unavailable(Empty {}))?;
+        let combined = combined_interval(&ranges).ok_or(Reason::InvalidRequest(Empty {}))?;
+        let feed_pos = feed.lookup(&combined).await.map_err(feed_poll_refusal)?;
+        let encoded = feed_pos.encode().map_err(|error| refusal(&error))?;
+        let position = proto::PoolWatchPosition {
+            cell: node.access.cell().into(),
+            pool: self.pool.clone(),
+            intervals: request.intervals,
+            root_set_version: self.roots.versions().cell,
+            feed_position: encoded.into(),
+        };
+        capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
+        Ok(position)
+    }
+
+    fn admit(
+        &self,
+        node: &NodeHeads,
+        principal: &Principal,
+        pool: &str,
+        target: AccessTarget<'_>,
+    ) -> Reply<AdmittedCapability> {
+        if pool != self.pool.as_str() {
+            return Err(Reason::InvalidRequest(Empty {}));
+        }
+        let capability = principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
+        if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let rights = capability.rights_on(target, self.wall.now()).map_err(|error| refusal(&error))?;
+        if !rights.contains(Right::Read) {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        Ok(capability.clone())
+    }
+
+    pub(super) async fn poll(
+        &self,
+        node: &NodeHeads,
+        principal: &Principal,
+        mut request: proto::PoolWatchRequest,
+    ) -> Reply<proto::PoolWatchPage> {
+        let cursors = database_cursors(std::mem::take(&mut request.databases));
+        self.poll_interval(node, principal, request, None, &cursors)
+            .await
+            .map(|read| read.page)
+    }
+
+    pub(in crate::cell::heads::route) async fn replay_heads(
+        &self,
+        node: &NodeHeads,
+        principal: &Principal,
+        request: proto::PoolHeadReplayRequest,
+    ) -> Reply<proto::PoolHeadReplayPage> {
+        let selection = request.interval.as_ref().ok_or(Reason::InvalidRequest(Empty {}))?;
+        let range = interval(selection);
+        let ranges = std::slice::from_ref(&range);
+        let target_ranges = key_ranges(ranges)?;
+        let capability = self.admit(node, principal, &request.pool, AccessTarget::Feed(&target_ranges))?;
+        let through = request.through.as_ref().ok_or(Reason::InvalidRequest(Empty {}))?;
+        let cell = node.access.cell();
+        if through.cell != cell || request.after.as_ref().is_some_and(|after| after.cell != cell) {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let feed = node
+            .access
+            .pool_feed(&self.pool)
+            .ok_or(Reason::Unavailable(Empty {}))?;
+        let verifier = node
+            .access
+            .feed_verifier(&self.pool)
+            .map_err(|error| refusal(&error))?
+            .ok_or(Reason::Unavailable(Empty {}))?;
+        let resume = match request.continuation.as_deref() {
+            Some(continuation) => Some(continuation),
+            None => request.after.as_ref().map(|after| after.feed_position.as_ref()).filter(|bytes| !bytes.is_empty()),
+        };
+        let start_pos = resume
+            .map(|bytes| FeedPosition::decode(bytes).map_err(|_| Reason::InvalidRequest(Empty {})))
+            .transpose()?;
+        let cursors = DatabaseCursors::new();
+        let read = FeedRead {
+            feed,
+            verifier: &verifier,
+            capability: &capability,
+            interval: &range,
+            ranges,
+            database: None,
+            cursors: &cursors,
+        };
+        let page = self.read_applied(&read, start_pos.as_ref()).await?;
+        if let Continuity::Reset { reason: ResetReason::Gap { range: lost, .. } } = &page.continuity {
+            let lost = lost.interval.intersect(&range).ok_or_else(incomplete)?;
+            return Err(Reason::PoolHeadReplayHistoryLoss(
+                proto::refusal::PoolHeadReplayHistoryLoss {
+                    interval: Some(proto::FeedKeyInterval {
+                        start: lost.start.into(),
+                        end: lost.end.map(Into::into),
+                    }),
+                },
+            ));
+        }
+        capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
+        let encoded = Bytes::from(page.position.encode().map_err(|error| refusal(&error))?);
+        let remainder = match page.end {
+            FeedPageEnd::More => proto::pool_head_replay_page::Remainder::Continuation(encoded.clone()),
+            FeedPageEnd::CaughtUp => proto::pool_head_replay_page::Remainder::Complete(Empty {}),
+        };
+        let position = proto::PoolWatchPosition {
+            cell: cell.into(),
+            pool: self.pool.clone(),
+            intervals: vec![selection.clone()],
+            root_set_version: self.roots.versions().cell,
+            feed_position: encoded,
+        };
+        let changes = page.changes.by_database.into_values().map(|c| c.value).collect();
+        Ok(proto::PoolHeadReplayPage {
+            from: request.after,
+            through: request.through,
+            interval: request.interval,
+            changes,
+            remainder: Some(remainder),
+            position: Some(position),
+        })
+    }
+
+    /// Reads one feed page from `start` and applies its changes. A page that fills before its
+    /// last change is read again with a smaller limit, so the returned position never passes a
+    /// change the page does not carry.
+    async fn read_applied(&self, read: &FeedRead<'_>, start: Option<&FeedPosition>) -> Reply<AppliedPage> {
+        let mut limit = PER_SOURCE;
+        loop {
+            let page = read
+                .feed
+                .read_page(read.interval, start, limit)
+                .await
+                .map_err(feed_poll_refusal)?;
+            let mut changes = PageChanges::default();
+            let mut full_at = None;
+            for (index, change) in page.changes.iter().enumerate() {
+                if read.database.is_some_and(|db| db != rtdb_log::log_address::database(&change.db)) {
+                    continue;
+                }
+                match self
+                    .apply_feed_change(read.verifier, read.capability, read.ranges, change, read.cursors, &mut changes)
+                    .await?
+                {
+                    Applied::Consumed => {}
+                    Applied::AwaitingPredecessor => return Err(incomplete()),
+                    Applied::PageFull => {
+                        full_at = Some(index);
+                        break;
+                    }
+                }
+            }
+            let Some(index) = full_at else {
+                return Ok(AppliedPage {
+                    changes,
+                    position: page.position,
+                    continuity: page.continuity,
+                    end: page.end,
+                });
+            };
+            limit = index.min(limit - 1);
+            if limit == 0 {
+                return Err(Reason::LimitExceeded(proto::refusal::LimitExceeded {
+                    kind: proto::refusal::LimitKind::PageBytes.into(),
+                    limit: Some(CHANGE_BYTES as u64),
+                }));
+            }
+        }
+    }
+
+    fn poll_interval<'a>(
+        &'a self,
+        node: &'a NodeHeads,
+        principal: &'a Principal,
+        request: proto::PoolWatchRequest,
+        database: Option<uuid::Uuid>,
+        cursors: &'a DatabaseCursors,
+    ) -> futures::future::BoxFuture<'a, Reply<ReadPage>> {
+        Box::pin(async move {
+            let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
+            let target_ranges = key_ranges(&ranges)?;
+            let target = database.map_or(AccessTarget::Feed(&target_ranges), |db| AccessTarget::FeedOf {
+                id: *db.as_bytes(),
+                birth_key: &ranges[0].start,
+            });
+            let capability = self.admit(node, principal, &request.pool, target)?;
+            let feed = node
+                .access
+                .pool_feed(&self.pool)
+                .ok_or(Reason::Unavailable(Empty {}))?;
+            let verifier = node
+                .access
+                .feed_verifier(&self.pool)
+                .map_err(|error| refusal(&error))?
+                .ok_or(Reason::Unavailable(Empty {}))?;
+            let prior_pos = match &request.position {
+                Some(prior) => {
+                    if prior.cell != node.access.cell()
+                        || prior.pool != self.pool.as_str()
+                        || !ranges
+                            .iter()
+                            .all(|range| prior.intervals.iter().any(|existing| interval(existing).covers(range)))
+                    {
+                        return Err(Reason::InvalidRequest(Empty {}));
+                    }
+                    if prior.feed_position.is_empty() {
+                        None
+                    } else {
+                        Some(
+                            FeedPosition::decode(&prior.feed_position)
+                                .map_err(|_| Reason::InvalidRequest(Empty {}))?,
+                        )
+                    }
+                }
+                None => None,
+            };
+            let combined = combined_interval(&ranges).ok_or(Reason::InvalidRequest(Empty {}))?;
+            let read = FeedRead {
+                feed,
+                verifier: &verifier,
+                capability: &capability,
+                interval: &combined,
+                ranges: &ranges,
+                database,
+                cursors,
+            };
+            let applied = self.read_applied(&read, prior_pos.as_ref()).await?;
+            if let Continuity::Reset { .. } = applied.continuity {
+                return Err(expired());
+            }
+            let full = applied.end == FeedPageEnd::More;
+            let changes = applied.changes;
+            let encoded = applied.position.encode().map_err(|error| refusal(&error))?;
+            let position = proto::PoolWatchPosition {
+                cell: node.access.cell().into(),
+                pool: self.pool.clone(),
+                intervals: request.intervals,
+                root_set_version: self.roots.versions().cell,
+                feed_position: encoded.into(),
+            };
+            let row_dues = self.row_dues(node, principal, &changes).await?;
+            capability.check(self.wall.now()).map_err(|error| refusal(&error))?;
+            let changes = changes.by_database.into_values().map(|change| change.value).collect();
+            let page = proto::PoolWatchPage {
+                changes,
+                position: Some(position),
+                pool_lifecycle: Vec::new(),
+                row_dues,
+            };
+            Ok(ReadPage { page, full })
+        })
+    }
+
+    pub(super) async fn apply_feed_change(
+        &self,
+        verifier: &PoolFeedVerifier,
+        capability: &AdmittedCapability,
+        ranges: &[FeedInterval],
+        change: &FeedChange,
+        cursors: &DatabaseCursors,
+        changes: &mut PageChanges,
+    ) -> Reply<Applied> {
+        if !ranges.iter().any(|range| range.contains(&change.feed_key)) {
+            return Ok(Applied::Consumed);
+        }
+        let now = self.wall.now();
+        let db_id = change.db.db.0.to_be_bytes();
+        let target = AccessTarget::FeedOf { id: db_id, birth_key: &change.feed_key };
+        if !capability
+            .rights_on(target, now)
+            .map_err(|error| refusal(&error))?
+            .contains(Right::Read)
+        {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+
+        let id = Bytes::copy_from_slice(&db_id);
+        let mut state = changes
+            .cursor(cursors, &id)
+            .cloned()
+            .unwrap_or_else(|| proto::PoolWatchDatabaseCursor {
+                database_id: id.clone(),
+                ..Default::default()
+            });
+
+        let observed = HeadObservation::from_parts(
+            Versioned {
+                value: change.head.clone(),
+                version: HeadVersion(change.head_version),
+                annex: Bytes::new(),
+            },
+            change.head_version,
+            HeadVersion(change.head_version),
+            Default::default(),
+        );
+        if !verifier.verify_head(&change.db, &observed)
+            || matches!(&observed.head.value, Head::Hot { genesis, .. } if genesis.feed_key.as_bytes() != change.feed_key.as_ref())
+        {
+            return Err(incomplete());
+        }
+        let head = wire_head(&observed, &change.db, &id)?;
+        let is_lost = matches!(change.kind, FeedChangeKind::Ended(TerminalDecision::Lost { .. }));
+
+        if state.head.as_ref().is_none_or(|before| head.version > before.version) {
+            if !links_head(verifier, &change.db, &state, &observed, is_lost, &head)? {
+                return Ok(Applied::AwaitingPredecessor);
+            }
+            if state
+                .committed
+                .as_ref()
+                .is_none_or(|prior| head.cut.as_ref().is_some_and(|cut| cut.position >= prior.position))
+                || is_lost
+            {
+                state.committed = head.cut.clone().map(|mut cut| {
+                    if let Some(previous) = state
+                        .committed
+                        .as_ref()
+                        .filter(|previous| previous.position == cut.position)
+                    {
+                        cut.time_micros = cut.time_micros.or(previous.time_micros);
+                    }
+                    cut
+                });
+            }
+            if is_lost {
+                state.last = None;
+            }
+            state.head = Some(head.clone());
+        }
+
+        if let Some((genesis, seal)) = &change.seal {
+            match seal_step(verifier, &state, &change.feed_key, genesis, seal).await? {
+                SealStep::Wait => return Ok(Applied::AwaitingPredecessor),
+                SealStep::Duplicate => {}
+                SealStep::Advance => {
+                    let committed = seal.commit.min(seal.last);
+                    if committed >= genesis.base
+                        && state
+                            .committed
+                            .as_ref()
+                            .is_none_or(|cut| cut.position < committed.0)
+                    {
+                        let before = state.committed.as_ref();
+                        let time_micros = match verifier
+                            .time_at(genesis, Lsn(before.map_or(0, |cut| cut.position)), committed)
+                            .await
+                            .map_err(|error| refusal(&error))?
+                        {
+                            WatchTime::Batch(time) => Some(time),
+                            WatchTime::NoBatch => before.and_then(|cut| cut.time_micros),
+                            WatchTime::Missing => None,
+                        };
+                        state.committed = Some(proto::Cut {
+                            database_id: id.clone(),
+                            position: committed.0,
+                            time_micros,
+                        });
+                    }
+                    state.last = Some(seal_evidence(genesis, Some(seal), proto::SealKind::Covering));
+                }
+            }
+        }
+
+        let detail = if let Some(birth_bytes) = &change.birth {
+            let birth = rtdb_log::sealed_frame::SealedBirth::decode(birth_bytes).map_err(|_| incomplete())?;
+            if birth.witness.genesis.db != change.db
+                || birth.witness.genesis.feed_key.as_bytes() != change.feed_key.as_ref()
+            {
+                return Err(incomplete());
+            }
+            if birth.is_forked() {
+                let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|_| incomplete())?;
+                Some(proto::pool_watch_lifecycle::Detail::Forked(birth))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let kind = wire_change_kind(&change.kind, detail.is_some());
+        let event = proto::PoolWatchLifecycle {
+            kind: kind as i32,
+            head: Some(head),
+            detail,
+            previous_scope: None,
+        };
+        let scope = state.head.as_ref().and_then(|h| h.scope.clone());
+        let applied = changes.push(
+            proto::PoolWatchChange {
+                database_id: id,
+                feed_key: change.feed_key.clone(),
+                scope,
+                committed: state.committed.clone(),
+                cursor: Some(state),
+                lifecycle: vec![event],
+                replay_segment_id: None,
+            },
+            CHANGE_BYTES,
+        )?;
+        if applied == Applied::Consumed && matches!(change.kind, FeedChangeKind::RowDue { .. }) {
+            changes.row_due.insert(uuid::Uuid::from_u128(change.db.db.0));
+        }
+        Ok(applied)
+    }
+
+    /// The row dues of a page: the fired, unclaimed row deadlines of each database whose change on it advanced its fired
+    /// index, read from the pool's fired index by database and verified against the database's head, at most
+    /// [`ROW_DUES_PER_PAGE`]. The page admitted each of those changes under the capability's read of that database's feed.
+    async fn row_dues(&self, node: &NodeHeads, principal: &Principal, changes: &PageChanges) -> Reply<Vec<proto::RowDueEvent>> {
+        let mut dues = Vec::new();
+        for &db in &changes.row_due {
+            let left = ROW_DUES_PER_PAGE - dues.len();
+            if left == 0 { break; }
+            let fired = node.access.fired_row_deadlines_of(&self.pool, rtdb_cell::head_access::Db(db), left)
+                .await.map_err(|error| refusal(&error))?;
+            for due in fired {
+                dues.push(self.wire_row_due(node, principal, due.db.0, due.writer_epoch, due.row, None)?);
+            }
+        }
+        Ok(dues)
+    }
+}
+
+fn wire_change_kind(kind: &FeedChangeKind, forked: bool) -> proto::pool_watch_lifecycle::Kind {
+    use proto::pool_watch_lifecycle::Kind;
+    if forked {
+        return Kind::Forked;
+    }
+    match kind {
+        FeedChangeKind::Hot { .. } => Kind::Woken,
+        FeedChangeKind::Cold { .. } => Kind::Parked,
+        FeedChangeKind::Suspended => Kind::Suspended,
+        FeedChangeKind::Resuming => Kind::Resumed,
+        FeedChangeKind::Quarantined => Kind::Parked,
+        FeedChangeKind::RowDue { .. } => Kind::Unspecified,
+        FeedChangeKind::Ended(TerminalDecision::Moved { .. }) => Kind::Moved,
+        FeedChangeKind::Ended(TerminalDecision::Lost { .. }) => Kind::Lost,
+        FeedChangeKind::Ended(TerminalDecision::Dropped { .. }) => Kind::Dropped,
+        FeedChangeKind::Ended(TerminalDecision::Sealed { .. }) => Kind::Continued,
+        FeedChangeKind::Ended(TerminalDecision::Split { .. }) => Kind::Split,
+    }
+}
+
+pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> Reply<proto::PoolWatchHead> {
+    use proto::{
+        pool_watch_ended::{Cause, Destination, Loss, Split, Terminal, split},
+        pool_watch_head::Head as WireHead,
+    };
+    let genesis_only = |genesis| seal_evidence(genesis, None, proto::SealKind::Covering);
+    let at = observed.head.value.recorded().0;
+    let head = match &observed.head.value {
+        Head::Hot { genesis, .. } => WireHead::Awake(proto::AwakeHead { sealed: Some(genesis_only(genesis)) }),
+        Head::Cold(logkeeper_contract::ColdImage {
+            cut: logkeeper_contract::Cut { through, chain, last_masking },
+            root,
+            basis,
+        }) => {
+            let evidence = basis
+                .checkpoint()
+                .filter(|checkpoint| checkpoint.through == *through && checkpoint.chain == *chain)
+                .and_then(|checkpoint| match &checkpoint.evidence {
+                    CheckpointEvidence::Sealed { .. } => {
+                        Some(proto::parked_head::Evidence::FenceBacked(proto::FenceBacked {
+                            writer_epoch: observed.writer_epoch,
+                            checkpoint: checkpoint.bytes().into(),
+                        }))
+                    }
+                    CheckpointEvidence::Committed { .. } => None,
+                });
+            WireHead::Parked(proto::ParkedHead {
+                through: at,
+                chain: Bytes::copy_from_slice(chain),
+                root: root.clone(),
+                basis: basis_bytes(basis),
+                last_masking: last_masking.0,
+                evidence,
+            })
+        }
+        Head::End { root, chain, basis, cause, last_masking, .. } => {
+            let destination = |(pool, id): &(logkeeper_contract::PoolId, logkeeper_contract::DbId)| Destination {
+                pool: pool.as_str().into(),
+                database_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
+            };
+            let cause = match cause {
+                EndCause::Moved { to } => Cause::Moved(destination(to)),
+                EndCause::Lost { successor } => Cause::Lost(Loss {
+                    successor: successor.as_ref().map(destination),
+                }),
+                EndCause::Terminal { last, .. } => Cause::Terminal(Terminal {
+                    last_segment: last.as_deref().map(genesis_only),
+                }),
+                EndCause::Split { successors } => Cause::Split(Split {
+                    successors: successors
+                        .iter()
+                        .map(|(db, digest)| split::Successor {
+                            pool: db.pool.as_str().into(),
+                            child: Some(proto::SplitChild {
+                                database_id: Bytes::copy_from_slice(&db.db.0.to_be_bytes()),
+                                filter_digest: Bytes::copy_from_slice(digest),
+                            }),
+                        })
+                        .collect(),
+                }),
+            };
+            WireHead::Ended(proto::PoolWatchEnded {
+                root: root.clone(),
+                chain: Bytes::copy_from_slice(chain),
+                basis: basis_bytes(basis),
+                last_masking: last_masking.0,
+                cause: Some(cause),
+            })
+        }
+    };
+    Ok(proto::PoolWatchHead {
+        version: observed.head.version.0,
+        head: Some(head),
+        scope: Some(proto::ServingScope::placed(
+            proto::ScopeRef { database_id: id.clone(), writer_epoch: observed.writer_epoch },
+            db.pool.as_str(),
+            db.cell.as_str(),
+        )),
+        cut: Some(proto::Cut { database_id: id.clone(), position: at, time_micros: observed.cut.time_micros }),
+        frame_digest: observed.cut.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
+    })
+}
+
+fn links_head(
+    verifier: &PoolFeedVerifier,
+    db: &DbRef,
+    state: &proto::PoolWatchDatabaseCursor,
+    observed: &HeadObservation,
+    is_lost: bool,
+    head: &proto::PoolWatchHead,
+) -> Reply<bool> {
+    if state.head.as_ref().is_some_and(|before| head.version <= before.version) {
+        return Err(incomplete());
+    }
+    let previous = cursor_head(verifier, db, state)?;
+    let last = last_seal(verifier, db, state)?;
+    verifier
+        .links_head(previous, last, &observed.head.value, is_lost)
+        .map_err(|_| incomplete())
+}
+
+pub(super) async fn seal_step(
+    verifier: &PoolFeedVerifier,
+    state: &proto::PoolWatchDatabaseCursor,
+    feed_key: &[u8],
+    genesis: &Arc<SegmentGenesis>,
+    seal: &BatchSeal,
+) -> Reply<SealStep> {
+    let prior = last_seal(verifier, &genesis.db, state)?;
+    let current = cursor_head(verifier, &genesis.db, state)?;
+    verifier
+        .check_seal_step(current, prior, feed_key, genesis, seal)
+        .await
+        .map_err(|error| match error {
+            logkeeper_contract::Refusal::Corrupted | logkeeper_contract::Refusal::Equivocated { .. } => incomplete(),
+            error => refusal(&rtdb_log::log_error(error)),
+        })
+}
+
+fn cursor_head(
+    verifier: &PoolFeedVerifier,
+    db: &DbRef,
+    state: &proto::PoolWatchDatabaseCursor,
+) -> Reply<Option<Head>> {
+    use proto::{pool_watch_ended::Cause, pool_watch_head::Head as WireHead};
+    let Some(last) = &state.head else { return Ok(None) };
+    let scope = last.scope.as_ref().ok_or_else(incomplete)?;
+    let coordinates = scope.r#ref.as_ref().ok_or_else(incomplete)?;
+    let cut = last.cut.as_ref().ok_or_else(incomplete)?;
+    let id = db.db.0.to_be_bytes();
+    if scope.cell != db.cell.as_str()
+        || scope.pool != db.pool.as_str()
+        || coordinates.database_id.as_ref() != id
+        || cut.database_id.as_ref() != id
+        || coordinates.writer_epoch == 0
+        || coordinates.writer_epoch > last.version
+    {
+        return Err(incomplete());
+    }
+    let at = Lsn(cut.position);
+    let inline_genesis = |evidence: &proto::SealEvidence| {
+        let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
+        if seal.is_some() || &genesis.db != db || !verifier.verify_genesis(&genesis) {
+            return Err(incomplete());
+        }
+        Ok(genesis)
+    };
+    let value = match last.head.as_ref().ok_or_else(incomplete)? {
+        WireHead::Awake(awake) => Head::hot(inline_genesis(awake.sealed.as_ref().ok_or_else(incomplete)?)?),
+        WireHead::Parked(parked) if parked.through == at.0 => Head::Cold(logkeeper_contract::ColdImage {
+            root: parked.root.clone(),
+            cut: logkeeper_contract::Cut {
+                through: at,
+                chain: parked.chain.as_ref().try_into().map_err(|_| incomplete())?,
+                last_masking: Lsn(parked.last_masking),
+            },
+            basis: RootBasis::decode(&parked.basis).ok_or_else(incomplete)?,
+        }),
+        WireHead::Ended(ended) => {
+            let destination = |dest: &proto::pool_watch_ended::Destination| -> Reply<(PoolId, DbId)> {
+                let pool = PoolId::new(dest.pool.as_str()).ok_or_else(incomplete)?;
+                let id = u128_of(&dest.database_id).map(DbId).ok_or_else(incomplete)?;
+                Ok((pool, id))
+            };
+            let cause = match ended.cause.as_ref().ok_or_else(incomplete)? {
+                Cause::Moved(to) => EndCause::Moved { to: destination(to)? },
+                Cause::Lost(loss) => EndCause::Lost {
+                    successor: loss.successor.as_ref().map(destination).transpose()?,
+                },
+                Cause::Terminal(terminal) => EndCause::Terminal {
+                    last: terminal
+                        .last_segment
+                        .as_ref()
+                        .map(inline_genesis)
+                        .transpose()?
+                        .map(Box::new),
+                    memo: Bytes::new(),
+                },
+                Cause::Split(split) => {
+                    let successors: Vec<(DbRef, [u8; 32])> = split
+                        .successors
+                        .iter()
+                        .map(|successor| {
+                            let child = successor.child.as_ref().ok_or_else(incomplete)?;
+                            let id = u128_of(&child.database_id).map(DbId).ok_or_else(incomplete)?;
+                            let pool = PoolId::new(&successor.pool).ok_or_else(incomplete)?;
+                            let digest = child.filter_digest.as_ref().try_into().map_err(|_| incomplete())?;
+                            Ok((DbRef { cell: db.cell.clone(), pool, db: id }, digest))
+                        })
+                        .collect::<Reply<Vec<_>>>()?;
+                    if !(1..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&successors.len())
+                        || successors.iter().any(|(successor, _)| successor.same_database(db))
+                        || successors
+                            .iter()
+                            .map(|(successor, _)| successor.db.0)
+                            .collect::<std::collections::BTreeSet<_>>()
+                            .len()
+                            != successors.len()
+                    {
+                        return Err(incomplete());
+                    }
+                    EndCause::Split { successors }
+                }
+            };
+            Head::End {
+                end: at,
+                chain: ended.chain.as_ref().try_into().map_err(|_| incomplete())?,
+                root: ended.root.clone(),
+                cause,
+                basis: RootBasis::decode(&ended.basis).ok_or_else(incomplete)?,
+                last_masking: Lsn(ended.last_masking),
+            }
+        }
+        _ => return Err(incomplete()),
+    };
+    let version = HeadVersion(last.version);
+    let head = HeadObservation::from_parts(
+        Versioned { value, version, annex: Bytes::new() },
+        coordinates.writer_epoch,
+        version,
+        Default::default(),
+    );
+    if head.head.value.recorded() != at || !verifier.verify_head(db, &head) {
+        return Err(incomplete());
+    }
+    Ok(Some(head.head.value))
+}
+
+fn last_seal(
+    verifier: &PoolFeedVerifier,
+    db: &DbRef,
+    state: &proto::PoolWatchDatabaseCursor,
+) -> Reply<Option<(SegmentGenesis, BatchSeal)>> {
+    state
+        .last
+        .as_ref()
+        .map(|evidence| {
+            let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
+            let seal = seal.ok_or_else(incomplete)?;
+            if &genesis.db != db
+                || !verifier.verify_genesis(&genesis)
+                || VerifiedSeal::verify(&genesis, &seal).is_err()
+            {
+                return Err(incomplete());
+            }
+            Ok((genesis, seal))
+        })
+        .transpose()
+}
+
+fn interval(range: &proto::FeedKeyInterval) -> FeedInterval {
+    FeedInterval {
+        start: range.start.to_vec(),
+        end: range.end.as_ref().map(|end| end.to_vec()),
+    }
+}
+
+fn combined_interval(ranges: &[FeedInterval]) -> Option<FeedInterval> {
+    let mut iter = ranges.iter();
+    let first = iter.next()?;
+    let mut start = first.start.clone();
+    let mut end = first.end.clone();
+    for range in iter {
+        if range.start < start {
+            start = range.start.clone();
+        }
+        end = match (end, &range.end) {
+            (Some(left), Some(right)) => Some(left.max(right.clone())),
+            _ => None,
+        };
+    }
+    Some(FeedInterval { start, end })
+}
+
+fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {
+    ranges
+        .iter()
+        .map(|range| KeyRange::new(range.start.clone(), range.end.clone()).map_err(|_| Reason::InvalidRequest(Empty {})))
+        .collect()
+}
+
+fn u128_of(bytes: &[u8]) -> Option<u128> {
+    Some(u128::from_be_bytes(bytes.try_into().ok()?))
+}
+
+fn incomplete() -> Reason {
+    Reason::IncompleteHistory(Empty {})
+}
+
+fn expired() -> Reason {
+    Reason::CursorExpired(proto::refusal::CursorExpired::default())
+}
+
+fn feed_poll_refusal(error: FeedPollError) -> Reason {
+    match error {
+        FeedPollError::Unavailable(r) => refusal(&rtdb_log::log_error(r)),
+        FeedPollError::MalformedFrame { .. } => incomplete(),
+    }
+}
+
+mod pool_feed;
+mod subscription;
+
+#[cfg(test)]
+mod page_changes_tests {
+    use super::*;
+
+    #[test]
+    fn page_budget_counts_accumulated_lifecycle_and_preserves_the_previous_change() {
+        let change = proto::PoolWatchChange {
+            database_id: Bytes::from_static(b"database"),
+            lifecycle: vec![proto::PoolWatchLifecycle {
+                kind: proto::pool_watch_lifecycle::Kind::Created as i32,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let limit = proto::PoolWatchPage { changes: vec![change.clone()], ..Default::default() }.encoded_len();
+        let mut changes = PageChanges::default();
+        assert!(matches!(changes.push(change.clone(), limit), Ok(Applied::Consumed)));
+        assert!(matches!(changes.push(change.clone(), limit), Ok(Applied::PageFull)));
+        assert_eq!(changes.bytes, limit);
+        assert_eq!(changes.by_database[&change.database_id].value, change);
+    }
+}

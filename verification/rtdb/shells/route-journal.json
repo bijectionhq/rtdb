@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/heads/route/route_feed.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/route_feed.rs"
       ],
       "require": {
         "the route feed reads only under Read on the whole cell": "capability\\.rights_on\\(AccessTarget::Cell,\\s+watch\\.wall\\.now\\(\\)\\)\\.is_ok_and\\(\\|rights\\|\\s+rights\\.contains\\(Right::Read\\)\\)",

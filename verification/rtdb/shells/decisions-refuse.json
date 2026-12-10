@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/data-api/src/adapter.rs"
+        "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
         "a typed submit places the admitted principal scope on the writer decision": "\\.adapter_submit\\(\\s*writer\\.epoch\\.0, principal, submit, seal, submit_grant\\(&self\\.principal\\),\\s*self\\.principal\\.reader_scope\\(self\\.database\\.name\\(\\)\\)\\.for_decision\\(\\),"

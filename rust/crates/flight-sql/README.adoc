@@ -264,7 +264,7 @@ A present `key_ipc`, `before_ipc`, or `after_ipc` cell carries a standalone one-
 Default mode serves the same wire operations on local or shared logs.
 Branch selectors, timed writes and administrative actions require their corresponding feature implementations.
 
-`rtdb.admin.v1.Admin/CreateDeployment` and `/DeleteDeployment` are tonic gRPC calls on the same listener (not Flight actions), served by `rtdb-cell-api` as the cell's lifecycle create and drop through the node's lifecycle route: the node relays each to the control process, which decides it as it decides `rtdb.cell.v1` `Create` and `Drop`.
+`rtdb.admin.v1.Admin/CreateDeployment` and `/DeleteDeployment` are tonic gRPC calls on the same listener (not Flight actions), served by `rtdb-adapter-server` as the cell's lifecycle create and drop through the node's lifecycle route: the node relays each to the control process, which decides it as it decides `rtdb.cell.v1` `Create` and `Drop`.
 A node without that route, or without a deployment administration grant, refuses both as `unsupported`; the grant-root edits of `rtdb.admin.v1.Admin` run only on the cell control listener.
 An administrator, or a creator for CreateDeployment, needs a verified, unscoped credential and the matching deployment administration grant.
 CreateDeployment bears the database the request's `database_id` names, or one the control process picks, born parked at its tier's default history window, and replies with that id and no basis.

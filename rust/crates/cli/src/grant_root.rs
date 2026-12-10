@@ -8,7 +8,7 @@
 //! authority over the cell's roots is that live tenure and no stored secret. The cell's first root, its deployment's
 //! assignment key, is registered by the control process itself at genesis, not by this verb.
 
-use rtdb_cell_api::root_admin::OperatorRootAdmin;
+use rtdb_adapter_server::admin::root_admin::OperatorRootAdmin;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::arguments::{Arguments, io, usage};

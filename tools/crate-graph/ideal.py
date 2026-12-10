@@ -25,7 +25,7 @@ BANDS = {
     'Ingestion': 'source source-kafka source-postgres',
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
-    'Protocols': 'adapter-api cell-api data-api flight-sql grpc native-api pgwire xtdb-wire',
+    'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire xtdb-wire',
     'Roots': 'acceptance cloud-identity deploy ffi host identity-issuer metrics cli source-import xtdb-import',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
@@ -83,9 +83,8 @@ USES = {
     'edge': 'cell identity',
     'auth': 'trust',
     'session': 'auth cell keys log tx',
-    'cell-api': 'grpc native-api trust log tx',
+    'adapter-server': 'grpc native-api trust log tx',
     'shard-api': 'tx writer',
-    'data-api': 'cell-api grpc native-api tx',
     'flight-sql': 'grpc native-api trust',
     'native-api': 'grpc trust keys plan tx',
     'deploy': 'cloud-identity host',

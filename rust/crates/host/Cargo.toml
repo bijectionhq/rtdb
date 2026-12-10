@@ -10,7 +10,7 @@ publish.workspace = true
 [features]
 default = []
 hosted = ["multi", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-net", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-proto"]
-multi = ["dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-reclaim", "dep:rtdb-cell-api", "dep:rtdb-data-api", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-shard-api", "dep:rtdb-maintenance", "dep:rtdb-identity", "dep:rtdb-outbound", "dep:rtdb-source"]
+multi = ["dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-reclaim", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-shard-api", "dep:rtdb-maintenance", "dep:rtdb-identity", "dep:rtdb-outbound", "dep:rtdb-source"]
 kafka-connect = ["source-kafka"]
 source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka", "dep:rtdb-outbound"]
 pg-source = ["source-postgres"]
@@ -43,8 +43,7 @@ rtdb-log = { workspace = true, optional = true }
 rtdb-net = { workspace = true, optional = true }
 rtdb-fold-core = { workspace = true, optional = true }
 rtdb-fold-persisted.workspace = true
-rtdb-cell-api = { workspace = true, optional = true }
-rtdb-data-api = { workspace = true, optional = true }
+rtdb-adapter-server = { workspace = true, optional = true }
 rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 async-trait.workspace = true
@@ -112,9 +111,8 @@ prost-types.workspace = true
 rcgen = "=0.14.10"
 rtdb-adapter-api.workspace = true
 rtdb-blob.workspace = true
-rtdb-cell-api.workspace = true
+rtdb-adapter-server.workspace = true
 rtdb-columnar.workspace = true
-rtdb-data-api.workspace = true
 rtdb-erasure.workspace = true
 rtdb-eval.workspace = true
 rtdb-flight-sql = { workspace = true, features = ["multi"] }

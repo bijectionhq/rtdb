@@ -28,7 +28,7 @@ rtdb-value.workspace = true
 rtdb-keys.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-cell.workspace = true
-rtdb-cell-api.workspace = true
+rtdb-adapter-server.workspace = true
 rtdb-identity.workspace = true
 rtdb-deploy.workspace = true
 serde.workspace = true

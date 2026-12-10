@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
         "sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying": "if\\s+request\\.after\\s+>\\s+terminal\\s+\\{\\s+return\\s+Err\\(unsealable\\(&request\\.database_id,\\s+request\\.after\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(requested\\)\\s+=\\s+request\\.through\\.filter\\(\\|&through\\|\\s+through\\s+>\\s+terminal\\)\\s+\\{\\s+return\\s+Err\\(unsealable\\(&request\\.database_id,\\s+requested\\)\\);\\s+\\}[\\s\\S]*?let\\s+source\\s*=\\s*SealedChanges\\s*\\{\\s*sealed:\\s*&sealed\\s*\\};\\s*let\\s+response\\s*=\\s*match\\s+project_typed_changes\\(&source,[\\s\\S]*?if\\s+cut\\.position\\s+>\\s+0\\s+\\{\\s+let\\s+exact\\s+=\\s+sealed\\.exact_seal\\(cut\\.position\\)\\.await[\\s\\S]*?page\\.sealed\\s+=\\s+Some\\(sealed_exactly\\(exact,\\s+&cut\\)\\?\\);\\s+\\}[\\s\\S]*?self\\.heads\\.access\\.confirm_sealed_hold\\(reader,\\s+&pool,\\s+id\\)\\.await\\.map_err\\(sealed_error\\)\\?;\\s+if\\s+self\\.sealed_read_scope\\(id\\)\\.await\\?\\s+!=\\s+\\(pool,\\s+scope\\)\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s*\\{\\}\\)\\);\\s+\\}\\s+Ok\\(response\\)[\\s\\S]*?impl\\s+TypedChangeSource\\s+for\\s+SealedChanges<'_>\\s*\\{[\\s\\S]*?async\\s+fn\\s+touches\\(&self,\\s*request:\\s*AdapterChangesRequest\\)[^{]*\\{\\s*read_adapter_changes_from_floor\\(self\\.sealed\\.head\\(\\),\\s*&self\\.sealed\\.files\\(\\),\\s*&request,\\s*self\\.sealed\\.pinned_floor\\(\\)\\.position\\)"
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/protocol/verbs/directory.rs"
+        "rust/crates/adapter-server/src/protocol/verbs/directory.rs"
       ],
       "require": {
         "sealed change page validation requires an Exact seal with inline genesis for positive cuts": "if\\s+through\\s+>\\s+0\\s+\\{\\s+sealed\\(page\\.sealed\\.as_ref\\(\\),\\s+through\\)\\?;\\s+seal_kind\\(page\\.sealed\\.as_ref\\(\\),\\s+proto::SealKind::Exact\\)\\?;\\s+\\}\\s+else\\s+if\\s+page\\.sealed\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}"

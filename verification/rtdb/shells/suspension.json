@@ -135,7 +135,7 @@
     },
     {
       "paths": [
-        "rust/crates/data-api/src/adapter.rs"
+        "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
         "reads check the writer scope after capturing each chunk": "\\n    async fn read\\(&self, request: ReadRequest\\) -> Outcome<AdapterRead> \\{[\\s\\S]*?pub\\(crate\\) async fn checked_read\\(self: Arc<Self>, request: ReadRequest\\) -> Outcome<AdapterRead> \\{\\s*let reading = self;\\s*reading\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+read\\s*=\\s*match\\s+reading\\.read\\(request\\)\\.await[\\s\\S]*?read\\.chunks\\.then\\(move \\|chunk\\| \\{[\\s\\S]*?let snapshot = reading\\.monotonic\\.now\\(\\);\\s*reading\\.bound_scope_after_snapshot\\(snapshot\\)\\.await\\?;\\s*chunk\\s*\\}",
@@ -204,7 +204,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/lifecycle/hosted.rs"
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "the adapter renders every fresh or retained typed cell outcome for the requested verb": "LifecycleRequest::Suspend\\s*\\{[^}]*\\};\\s*match\\s+self\\.desk\\.admit\\(caller,\\s*&key,\\s*now,\\s*cell_req\\)\\.await\\s*\\{\\s*Ok\\(outcome\\)\\s*=>\\s*self\\.render_outcome\\(&outcome,\\s*None,\\s*None\\)\\.await\\.unwrap_or_else\\(\\|e\\|\\s*Err\\(refusal\\(&e\\)\\)\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\(refusal\\(&error\\)\\),"
@@ -256,7 +256,7 @@
     },
     {
       "paths": [
-        "rust/crates/data-api/src/adapter.rs"
+        "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
         "a capability erases under the write right": "\\.adapter_submit\\(\\s*writer\\.epoch\\.0,\\s+principal,\\s+submit,\\s+seal,\\s+submit_grant\\(&self\\.principal\\),\\s*self\\.principal\\.reader_scope\\(self\\.database\\.name\\(\\)\\)\\.for_decision\\(\\),\\s*&self\\.cancellation,\\s*\\)[\\s\\S]*?fn\\s+submit_grant\\(principal:\\s+&Principal\\)\\s+->\\s+Option<rtdb_tx::adapter_request::SubmitGrant>\\s+\\{\\s+principal\\.capability\\(\\)\\.map\\(\\|cap\\|\\s+rtdb_tx::adapter_request::SubmitGrant\\s+\\{\\s+expiry:\\s+rtdb_value::timestamp::Timestamp\\(cap\\.expires_at\\(\\)\\.as_micros\\(\\)\\),\\s+erases:\\s+cap\\.rights\\(\\)\\.contains\\(Right::Write\\),\\s+\\}\\)\\s+\\}"
@@ -272,7 +272,7 @@
     },
     {
       "paths": [
-        "rust/crates/data-api/src/service.rs"
+        "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
         "a suspended submit exchange wakes for erasure only on an erase-only first submit": "fn\\s+suspended_submit_purpose\\(request:\\s+&SubmitRequest\\)\\s+->\\s+Option<WriterPurpose>\\s+\\{\\s+let\\s+\\(ops,\\s+alternative\\)\\s+=\\s+lower_submit_branches\\(request\\)\\.ok\\(\\)\\?;\\s+rtdb_tx::adapter_request::erases_only\\(&ops,\\s+alternative\\.as_ref\\(\\)\\)\\.then_some\\(WriterPurpose::Erasure\\)\\s+\\}[\\s\\S]*?let\\s+purpose\\s+=\\s+if\\s+body\\.writer_epoch\\.is_none\\(\\)\\s+\\{\\s+WriterPurpose::Erasure\\s+\\}\\s+else\\s+\\{\\s+WriterPurpose::Serving\\s+\\};[\\s\\S]*?let\\s+\\(name,\\s+writer_epoch\\)\\s+=\\s+\\(first\\.database\\.clone\\(\\),\\s+first\\.writer_epoch\\);[\\s\\S]*?let\\s+target\\s+=\\s+match\\s+ingress\\.writer\\(&name,\\s+admitted\\.principal\\(\\),\\s+admitted\\.origin\\(\\),\\s+WriterPurpose::Serving\\)\\.await\\s+\\{(?:\\s*//[^\\n]*)*\\s+Err\\(error\\)\\s+if\\s+error\\.is\\(&rtdb_value::error::Kind::Conflict\\(rtdb_value::error::ConflictKind::Suspended\\)\\)\\s+&&\\s+writer_epoch\\.is_none\\(\\)\\s+=>\\s+\\{\\s+match\\s+suspended_submit_purpose\\(&first\\)\\s+\\{\\s+Some\\(purpose\\)\\s+=>\\s+ingress\\.writer\\(&name,\\s+admitted\\.principal\\(\\),\\s+admitted\\.origin\\(\\),\\s+purpose\\)\\.await,\\s+None\\s+=>\\s+Err\\(error\\),\\s+\\}\\s+\\}\\s+target\\s+=>\\s+target,\\s+\\};[\\s\\S]*?WriterTarget::Peer\\(peer\\)\\s+=>\\s+return\\s+self\\.relay_submit\\(admitted,\\s+peer,\\s+metadata,\\s+first,\\s+requests\\)\\.await,[\\s\\S]*?let\\s+mut\\s+pending\\s+=\\s+Some\\(first\\);[\\s\\S]*?async\\s+fn\\s+relay_submit\\([\\s\\S]*?let\\s+forwarded\\s+=\\s+async_stream::stream!\\s+\\{\\s+yield\\s+first;",
@@ -281,7 +281,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/protocol/native.rs"
+        "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
         "the writer lowers a submit's branches as the wake lowers them": "pub\\s+fn\\s+lower_data_submit\\([\\s\\S]*?\\)\\s+->\\s+Result<tx::Submit,\\s+DataSubmitError>\\s+\\{[\\s\\S]*?let\\s+\\(ops,\\s+alternative\\)\\s+=\\s+lower_submit_branches\\(request\\)\\?;[\\s\\S]*?Ok\\(tx::Submit\\s+\\{[^}]*?\\s+ops,\\s+alternative,[^}]*?\\}\\)\\s+\\}"
@@ -305,7 +305,7 @@
     },
     {
       "paths": [
-        "rust/crates/data-api/src/service.rs"
+        "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
         "a read publishes its delivery view only for a page that passed its checked read": "let read = reading\\.checked_read\\(request\\)\\.await\\?;\\s*let view = read\\.delivery;[\\s\\S]*?read\\.chunks\\.inspect\\(move \\|page\\| \\{\\s*if page\\.is_ok\\(\\) \\{\\s*\\*published_delivery\\.lock\\(\\)\\.unwrap\\(\\) = Some\\(Arc::clone\\(&view\\)\\);",
@@ -314,7 +314,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/service.rs"
+        "rust/crates/adapter-server/src/cell/service.rs"
       ],
       "require": {
         "Directory reads go directly to their evidence route": "async\\ fn\\ heads\\(\\&self,\\ request:\\ Request<proto::HeadsRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ Verb::Heads\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*Ok\\(Response::new\\(run\\(\\&admitted,\\ verbs::heads\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)\\)[\\s\\S]*?async\\ fn\\ seals_after\\(\\&self,\\ request:\\ Request<proto::SealsAfterRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ Verb::SealsAfter\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*Ok\\(Response::new\\(run\\(\\&admitted,\\ verbs::seals_after\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)\\)[\\s\\S]*?async\\ fn\\ restore_chain\\(\\&self,\\ request:\\ Request<proto::RestoreChainRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ Verb::RestoreChain\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*Ok\\(Response::new\\(run\\(\\&admitted,\\ verbs::restore_chain\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)\\)[\\s\\S]*?async\\ fn\\ fork_filter_opening\\(\\&self,\\ request:\\ Request<proto::ForkFilterOpeningRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ Verb::ForkFilterOpening\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*Ok\\(Response::new\\(run\\(\\&admitted,\\ verbs::fork_filter_opening\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)\\)[\\s\\S]*?async\\ fn\\ feed_position\\(\\&self,\\ request:\\ Request<proto::FeedPositionRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ Verb::FeedPosition\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*Ok\\(Response::new\\(run\\(\\&admitted,\\ verbs::feed_position\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)\\)[\\s\\S]*?async\\ fn\\ pool_watch\\(\\&self,\\ request:\\ Request<proto::PoolWatchRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ Verb::PoolWatch\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*Ok\\(Response::new\\(run\\(\\&admitted,\\ verbs::pool_watch\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)\\)[\\s\\S]*?async\\ fn\\ pool_head_replay\\(\\&self,\\ request:\\ Request<proto::PoolHeadReplayRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ Verb::PoolHeadReplay\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*Ok\\(Response::new\\(run\\(\\&admitted,\\ verbs::pool_head_replay\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)\\)[\\s\\S]*?async\\ fn\\ serving_scope\\(\\&self,\\ request:\\ Request<proto::ServingScopeRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ Verb::ServingScope\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*Ok\\(Response::new\\(run\\(\\&admitted,\\ verbs::serving_scope\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)\\)[\\s\\S]*?async\\ fn\\ confirm_scopes\\(\\&self,\\ request:\\ Request<proto::ConfirmScopesRequest>\\)[^{]*\\{\\s*let\\ admitted\\ =\\ Admitted::of\\(\\&request\\)\\?;\\s*capability_admits\\(\\&admitted,\\ Verb::ConfirmScopes\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(admitted\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ backend\\ =\\ self\\.directory\\(\\&admitted,\\ body\\.writer_epoch\\)\\?;\\s*Ok\\(Response::new\\(run\\(\\&admitted,\\ verbs::confirm_scopes\\(\\&backend,\\ body\\),\\ RefusalEffect::NotApplied\\)\\.await\\?\\?\\)\\)[\\s\\S]*?async\\ fn\\ grant_roots\\(\\&self,\\ request:\\ Request<proto::GrantRootsRequest>\\)[^{]*\\{\\s*let\\ call\\ =\\ PublicCall::of\\(\\&request\\)\\?;\\s*let\\ body\\ =\\ request\\.into_inner\\(\\);\\s*let\\ _charged\\ =\\ charge\\(call\\.memory\\(\\),\\ body\\.encoded_len\\(\\),\\ 32\\)\\?;\\s*let\\ heads\\ =\\ self\\.0\\.routes\\.heads\\.as_ref\\(\\)\\s*\\.ok_or_else\\([^;]*\\)\\?;\\s*Ok\\(Response::new\\(verbs::grant_roots\\(heads,\\ \\&body\\)\\?\\)\\)\\s*\\}"

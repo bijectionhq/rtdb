@@ -44,22 +44,22 @@ Production correspondence (`shells/suspension.json`):
 - `writer/src/multi/grant.rs` `WriterAdmission::require_scope_for` (`scopeAdmits`): `a suspended scope admits the
   erasure kind on its epoch alone`; `writer/src/multi/suspension.rs` `require_scope_in_pool`: `an ungranted scope
   check is the write kind`.
-- `data-api/src/adapter.rs` `submit_grant` (`submitGrant`): `a capability erases under the write right and a workload
+- `adapter-server/src/data/adapter.rs` `submit_grant` (`submitGrant`): `a capability erases under the write right and a workload
   grant never erases`.
 - `tx/src/log_entry.rs` `effect_commits_beyond_erasure`, `erasure_derived_tables`, `effects_commit_beyond_erasure`,
   `tx_commits_beyond_erasure`: `an erasure's own puts are classified by their origin and a client put never is`.
-- `data-api/src/service.rs` `suspended_submit_purpose` and the Serving-wake retry (`suspendedRetry`): `a suspended
+- `adapter-server/src/data/service.rs` `suspended_submit_purpose` and the Serving-wake retry (`suspendedRetry`): `a suspended
   submit exchange wakes for erasure only on an erase-only first submit`; `tx/src/adapter_request.rs` `erases_only`
   (`erasesOnly`): `a submit erases only when it has an operation and every operation of either branch erases`;
-  `data-api/src/service.rs` `suspended_submit_purpose` over `cell-api/src/protocol/native.rs` `lower_submit_branches`
+  `adapter-server/src/data/service.rs` `suspended_submit_purpose` over `adapter-server/src/protocol/native.rs` `lower_submit_branches`
   (`submitFrameErasesOnly`, `lowerSubmitBranches`): `the wake and the writer classify erasure by one function`;
-  `cell-api` `lower_data_submit` (`WireSubmit.lowered`): `the writer lowers a submit's branches as the wake lowers
+  `adapter-server` `lower_data_submit` (`WireSubmit.lowered`): `the writer lowers a submit's branches as the wake lowers
   them`.
 - `cell/src/agent/residency.rs` `Tenancies::enter` and `cell/src/agent/mover.rs` `Mover::adapter_writer`
   (`enter`): `a suspended database held for erase answers suspended, never NotHere`, `ingress answers a held
   erase-only seat's suspended refusal, never NotHere`.
 
-Regressions: data-api
+Regressions: adapter-server
 `service::tests::an_erase_only_alternative_with_no_primary_mutation_wakes_a_suspended_database_for_erasure` and
 host `tests/flight/adapter.rs`
 `erase::while_suspended_an_erase_only_typed_submit_is_recorded_and_a_mixed_or_epoch_bound_one_is_refused_whole` are
@@ -67,7 +67,7 @@ the instances of `an_erase_only_alternative_with_no_primary_mutation_wakes_and_r
 `a_submit_with_no_mutation_in_either_branch_never_wakes`.
 
 Premises: an `Adds` condition adds something (`BoundedAddGroup::new` refuses an empty group), so the condition's adds
-are modelled by its kind; `cell-api` `lower_submit_branches` keeps each mutation's kind and the condition's, and a frame
+are modelled by its kind; `adapter-server` `lower_submit_branches` keeps each mutation's kind and the condition's, and a frame
 whose branches it refuses is one that does not decode (`none`); the
 record backstop applies `effectsCommitBeyondErasure` to the record's decoded canonical request (`RTDB.Writer.Suspension`
 models the record predicate abstractly).

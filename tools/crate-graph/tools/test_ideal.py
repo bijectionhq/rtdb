@@ -19,7 +19,7 @@ class Architecture(unittest.TestCase):
     def test_role_boundaries_apply_to_optional_and_build_dependencies(self):
         packages = {name: package() for name in ideal.MAP}
         packages.update({
-            'rtdb-data-api': package([('session', None), ('cell', None), ('native-api', None),
+            'rtdb-adapter-server': package([('session', None), ('cell', None), ('native-api', None),
                                             ('plan', None), ('writer', 'build')]),
             'rtdb-erasure': package([('writer', None)]),
             'rtdb-query': package([('plan', None), ('sql', None)]),
@@ -30,8 +30,8 @@ class Architecture(unittest.TestCase):
             'rtdb-tx': package([('eval', None), ('plan', None)]),
         })
         self.assertEqual(ideal.inversions(packages), {
-            ('build', 'rtdb-data-api', 'rtdb-writer'),
-            ('normal', 'rtdb-data-api', 'rtdb-plan'),
+            ('build', 'rtdb-adapter-server', 'rtdb-writer'),
+            ('normal', 'rtdb-adapter-server', 'rtdb-plan'),
             ('normal', 'rtdb-erasure', 'rtdb-writer'),
             ('normal', 'rtdb-query', 'rtdb-sql'),
             ('normal', 'rtdb-fold-core', 'rtdb-store'),

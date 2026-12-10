@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/lifecycle/hosted.rs"
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "a dropped terminal database replays through its retained decision": "if\\s+mode\\s+==\\s+proto::LifecycleMode::ReplayOnly\\s+\\{\\s*let\\s+read_req\\s+=\\s+LifecycleReadRequest\\s+\\{[\\s\\S]*?read:\\s+LifecycleRead::ReplayTerminal\\s+\\{\\s+db\\s+\\},\\s*\\};\\s*return\\s+match\\s+self\\.desk\\.read\\(caller,\\s+read_req\\)\\.await\\s+\\{\\s*Ok\\(LifecycleReadAnswer::Terminal\\(replay\\)\\)\\s+=>\\s+\\{\\s*render_terminal_replay\\(db,\\s+&replay\\)"
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/protocol/verbs/lifecycle.rs"
+        "rust/crates/adapter-server/src/protocol/verbs/lifecycle.rs"
       ],
       "require": {
         "a split receipt preserves the asked cause and verifies its parent Exact seal": "fn terminal_sealed\\([\\s\\S]*?sealed\\.cause != asked\\.cause\\.as_ref\\(\\)\\.map\\(proto::terminal_sealed::Cause::from\\)\\s*\\|\\| sealed\\.capture_digest != asked\\.capture_digest \\|\\| sealed\\.r#final != asked\\.expected_head[\\s\\S]*?if matches!\\(asked\\.cause, Some\\(proto::seal_terminal_request::Cause::Split\\(_\\)\\)\\) \\{\\s*let \\(genesis, _\\) = crate::protocol::seal_evidence::decode\\(evidence, None\\)[\\s\\S]*?if sealed\\.database_id\\.as_ref\\(\\) != genesis\\.db\\.db\\.0\\.to_be_bytes\\(\\) \\{[\\s\\S]*?custody_seal\\(Some\\(evidence\\), at\\)\\s*\\}"

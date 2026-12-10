@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/lifecycle/hosted.rs"
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "the discard order is derived from the reservation's identity": "let\\s+reservation:\\s*\\[u8;\\s*32\\]\\s*=\\s*Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/fork\\-reservation/v1\\\\0\"\\)[\\s\\S]*?let\\s+decision:\\s*\\[u8;\\s*32\\]\\s*=\\s*Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/fork\\-discard/v1\\\\0\"\\)\\s*\\.chain_update\\(reservation\\)\\s*\\.finalize\\(\\)\\s*\\.into\\(\\);"

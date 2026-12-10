@@ -21,8 +21,8 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/heads/route/pool_watch.rs",
-        "rust/crates/cell-api/src/heads/route/pool_watch/pool_feed.rs"
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
       ],
       "require": {
         "replay never reports Complete while undelivered changes remain": "(?s)async\\s*fn\\s*replay_heads\\b.*?let\\s*page\\s*=\\s*self\\.read_applied\\(&read,\\s*start_pos\\.as_ref\\(\\)\\)\\.await\\?;.*?let\\s*remainder\\s*=\\s*match\\s*page\\.end\\s*\\{\\s*FeedPageEnd::More\\s*=>\\s*proto::pool_head_replay_page::Remainder::Continuation\\(encoded\\.clone\\(\\)\\),\\s*FeedPageEnd::CaughtUp\\s*=>\\s*proto::pool_head_replay_page::Remainder::Complete\\(Empty\\s*\\{\\}\\),\\s*\\};.*?remainder:\\s*Some\\(remainder\\),.*?async\\s*fn\\s*read_applied\\b(?:(?!\\bcontinue\\b).)*?\\.read_page\\(read\\.interval,\\s*start,\\s*limit\\).*?for\\s*\\(index,\\s*change\\)\\s*in\\s*page\\.changes\\.iter\\(\\)\\.enumerate\\(\\)\\s*\\{\\s*if\\s*read\\.database\\.is_some_and\\(\\|db\\|\\s*db\\s*!=\\s*rtdb_log::log_address::database\\(&change\\.db\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*match\\s*self\\s*\\.apply_feed_change\\([^)]*\\)\\s*\\.await\\?\\s*\\{\\s*Applied::Consumed\\s*=>\\s*\\{\\}\\s*Applied::AwaitingPredecessor\\s*=>\\s*return\\s*Err\\(incomplete\\(\\)\\),\\s*Applied::PageFull\\s*=>\\s*\\{\\s*full_at\\s*=\\s*Some\\(index\\);\\s*break;\\s*\\}\\s*\\}\\s*\\}\\s*let\\s*Some\\(index\\)\\s*=\\s*full_at\\s*else\\s*\\{\\s*return\\s*Ok\\(AppliedPage\\s*\\{\\s*changes,\\s*position:\\s*page\\.position,\\s*continuity:\\s*page\\.continuity,\\s*end:\\s*page\\.end,\\s*\\}\\);\\s*\\};\\s*limit\\s*=\\s*index\\.min\\(limit\\s*-\\s*1\\);",

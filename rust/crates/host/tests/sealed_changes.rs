@@ -11,8 +11,8 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
 use logkeeper_contract::{Ending, Head, Lsn, Next};
-use rtdb_cell_api::{
-    heads::route::NodeHeads,
+use rtdb_adapter_server::{
+    cell::heads::route::NodeHeads,
     protocol::{
         RowChangeResponse,
         proto::{
@@ -427,7 +427,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     let attachment = Attachment::new(Arc::clone(&follower), Arc::clone(&cell.memory));
     let cancellation = CancellationToken::new();
     let below = older.basis.position();
-    let query = rtdb_cell_api::protocol::typed_wire::queries(&count_at(db, below).queries).unwrap().remove(0);
+    let query = rtdb_adapter_server::protocol::typed_wire::queries(&count_at(db, below).queries).unwrap().remove(0);
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
@@ -523,7 +523,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let held = InflightBasis::of(&stale);
     let attachment = Attachment::new(Arc::clone(&follower), Arc::clone(&cell.memory));
     let cancellation = CancellationToken::new();
-    let query = rtdb_cell_api::protocol::typed_wire::queries(&count_at(child_db, post_erased_pos).queries).unwrap().remove(0);
+    let query = rtdb_adapter_server::protocol::typed_wire::queries(&count_at(child_db, post_erased_pos).queries).unwrap().remove(0);
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
@@ -577,7 +577,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows() {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-    use rtdb_cell_api::row_due::RowDueStatement;
+    use rtdb_adapter_server::cell::row_due::RowDueStatement;
     use rtdb_crypto::signed::Signed;
     use rtdb_trust::capability::Attestation;
     use rtdb_log::deadline::{RowDeadlineRoots, row::{Edit, Slots}};
@@ -665,7 +665,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         database_id: Bytes::copy_from_slice(db.0.as_bytes()), range: None, continuation: None, limit: 1, writer_epoch: None,
     };
     let principal = reader(&["orders"]).await;
-    let rtdb_cell_api::protocol::PendingRowDuesResponse::Page(open) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
+    let rtdb_adapter_server::protocol::PendingRowDuesResponse::Page(open) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
         panic!("expected pending row dues page");
     };
     assert!(!open.terminal);
@@ -694,7 +694,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Sealed(decision), retain_until: Some(retain_until),
     }).await.unwrap();
     cell.logs().set_time(500_000_000);
-    let rtdb_cell_api::protocol::PendingRowDuesResponse::Page(frozen) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
+    let rtdb_adapter_server::protocol::PendingRowDuesResponse::Page(frozen) = route().bind(principal.clone(), None).pending_row_dues(request.clone()).await.unwrap() else {
         panic!("expected frozen pending row dues page");
     };
     assert!(frozen.terminal);
@@ -860,7 +860,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     use rtdb_cell::database_handle::ReadConsistency;
     let ReadConsistency::Bounded(bound) = ReadConsistency::of(None, Some(second), None) else { unreachable!() };
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
-    let query = rtdb_cell_api::protocol::typed_wire::queries(&count_at(db, second).queries).unwrap().remove(0);
+    let query = rtdb_adapter_server::protocol::typed_wire::queries(&count_at(db, second).queries).unwrap().remove(0);
     let follower = rtdb_cell::database_handle::DatabaseHandle::follow(cell.reader(db.0).await).await.unwrap();
     let follower = rtdb_session::serving::Attachment::new(follower, Arc::clone(&cell.memory));
     for (scope, expected) in [(rtdb_value::labels::ReaderScope::PublicOnly, 0), (rtdb_value::labels::ReaderScope::Unrestricted, 3)] {

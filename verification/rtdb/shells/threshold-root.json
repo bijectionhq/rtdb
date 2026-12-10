@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/service.rs"
+        "rust/crates/adapter-server/src/cell/service.rs"
       ],
       "require": {
         "the grant root set is public verification material: its route reads no credential and its handler no principal": "cell_paths::GRANT_ROOTS\\s*=>\\s*Some\\(Route::Public\\),[\\s\\S]*?async\\ fn\\ grant_roots\\(\\&self,\\ request:\\ Request<proto::GrantRootsRequest>\\)[^{]*\\{\\s*let\\ call\\ =\\ PublicCall::of\\(\\&request\\)\\?;\\s*let\\ body"

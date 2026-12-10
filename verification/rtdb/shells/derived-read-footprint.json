@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/data-api/src/adapter.rs"
+        "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
         "live registration redeems the seal under its own authority before admitting its read": "(?s)async fn admit_witness\\([^}]+let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?\\.read_tokens\\(\\)\\.open_witness\\(\\s*sealed, head\\.incarnation_at\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\), &admission\\.scope, now,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*attachment\\.adapter_live_witness\\(&head, &witness, &admission\\.scope, now\\)"

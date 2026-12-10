@@ -5,11 +5,11 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter_api::{CellClient, DataClient};
-use rtdb_cell_api::protocol::{
+use rtdb_adapter_server::protocol::{
     DatabaseId, WriterBinding, decode_status_refusal, proto,
 };
-use rtdb_cell_api::CellRoutes;
-use rtdb_data_api::DataRoutes;
+use rtdb_adapter_server::cell::service::CellRoutes;
+use rtdb_adapter_server::data::service::DataRoutes;
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerHandle};
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_value::coord::WriterEpoch;
@@ -275,29 +275,29 @@ impl std::fmt::Debug for PoolRoute {
 }
 
 #[async_trait::async_trait]
-impl rtdb_data_api::AdapterIngress for PoolRoute {
+impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
         &self, name: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_cell::database_handle::ReplicaRead,
-    ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
+    ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let reader = self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await;
-        Ok(rtdb_data_api::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(
             rtdb_cell::database_handle::DatabaseHandle::open(reader), Arc::clone(&self.readers.memory),
         ))))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         let (ingress, target) = tokio::io::duplex(16 << 10);
         self.writer.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
-        Ok(rtdb_data_api::WriterTarget::Peer(Box::new(ingress)))
+        Ok(rtdb_adapter_server::data::adapter::WriterTarget::Peer(Box::new(ingress)))
     }
 }
 
 /// A pool member's heads over no pool log: the calls this file makes never read a directory.
-fn unread_heads() -> Arc<rtdb_cell_api::NodeHeads> {
+fn unread_heads() -> Arc<rtdb_adapter_server::cell::heads::route::NodeHeads> {
     struct NoPoolLogs;
 
     impl rtdb_cell::PoolLogs for NoPoolLogs {
@@ -306,7 +306,7 @@ fn unread_heads() -> Arc<rtdb_cell_api::NodeHeads> {
         }
     }
 
-    rtdb_cell_api::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
+    rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         rtdb_cell::registers::Registers::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
     ))
 }
@@ -320,7 +320,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
     for id in reader_ids.clone() {
         writer.cell.create(uuid::Uuid::from_bytes([id; 16])).await;
     }
-    let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_data_api::PoolData {
+    let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) }),
         heads: unread_heads(),
         successor: None,
@@ -368,20 +368,20 @@ impl std::fmt::Debug for FollowerRoute {
 }
 
 #[async_trait::async_trait]
-impl rtdb_data_api::AdapterIngress for FollowerRoute {
+impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
         &self, name: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_cell::database_handle::ReplicaRead,
-    ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
+    ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         assert!(origin.relayed, "a follower is reached only through a node's relay");
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let followed = rtdb_cell::database_handle::DatabaseHandle::follow(self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await).await?;
-        Ok(rtdb_data_api::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(followed, Arc::clone(&self.readers.memory)))))
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_session::serving::Attachment::new(followed, Arc::clone(&self.readers.memory)))))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         panic!("no write reaches a follower")
     }
 }
@@ -398,19 +398,19 @@ impl std::fmt::Debug for RelayToFollower {
 }
 
 #[async_trait::async_trait]
-impl rtdb_data_api::AdapterIngress for RelayToFollower {
+impl rtdb_adapter_server::data::adapter::AdapterIngress for RelayToFollower {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
         &self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_cell::database_handle::ReplicaRead,
-    ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
+    ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let (ingress, target) = tokio::io::duplex(16 << 10);
         self.follower.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
-        Ok(rtdb_data_api::ReaderTarget::Peer(Box::new(ingress)))
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Peer(Box::new(ingress)))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         panic!("this test writes nothing")
     }
 }
@@ -421,12 +421,12 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
         Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &[],
     ).await;
     writer.cell.create(uuid::Uuid::from_bytes([4; 16])).await;
-    let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_data_api::PoolData {
+    let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: Arc::new(FollowerRoute { readers: Arc::clone(&writer.cell) }),
         heads: unread_heads(),
         successor: None,
     }), &[]).await;
-    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_data_api::PoolData {
+    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: Arc::new(RelayToFollower { follower: follower.server.clone() }),
         heads: unread_heads(),
         successor: None,
@@ -472,22 +472,22 @@ impl std::fmt::Debug for CountingNode {
 }
 
 #[async_trait::async_trait]
-impl rtdb_data_api::AdapterIngress for CountingNode {
+impl rtdb_adapter_server::data::adapter::AdapterIngress for CountingNode {
     fn pool(&self) -> &str { "pool" }
 
     async fn reader(
         &self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin,
         _: rtdb_cell::database_handle::ReplicaRead,
-    ) -> rtdb_value::error::Result<rtdb_data_api::ReaderTarget> {
+    ) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         self.replica_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Err(rtdb_value::error::Anomaly::gone("This test's replica serves no read"))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_data_api::WriterPurpose) -> rtdb_value::error::Result<rtdb_data_api::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         self.writer_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (ingress, target) = tokio::io::duplex(16 << 10);
         self.writer.accept_pool_relay(Box::new(target), origin.proof, origin.remote)?;
-        Ok(rtdb_data_api::WriterTarget::Peer(Box::new(ingress)))
+        Ok(rtdb_adapter_server::data::adapter::WriterTarget::Peer(Box::new(ingress)))
     }
 }
 
@@ -501,7 +501,7 @@ async fn writer_and_counting_node() -> (Running, Running, Arc<CountingNode>) {
         replica_reads: Default::default(),
         writer_calls: Default::default(),
     });
-    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_data_api::PoolData {
+    let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(rtdb_adapter_server::data::service::PoolData {
         ingress: ingress.clone(),
         heads: unread_heads(),
         successor: None,
@@ -654,7 +654,7 @@ mod pool_desk {
     };
     use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
     use rtdb_cell::DatabaseName;
-    use rtdb_cell_api::lifecycle::PoolLifecycle;
+    use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
     use rtdb_store::register::{Cell, Pool, RegisterStore};
     use rtdb_value::error::Result;
 
@@ -763,7 +763,7 @@ impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>
 async fn deployments_are_administered_through_a_real_lifecycle_desk_over_the_admin_grpc_service_and_not_on_flight_sql() {
     use rtdb_adapter_api::AdminClient;
     use rtdb_cell::lifecycle::desk::{LifecycleAct, LifecycleVerb};
-    use rtdb_cell_api::AdminRoutes;
+    use rtdb_adapter_server::admin::AdminRoutes;
 
     let (lifecycle, access, pool) = pool_desk::lifecycle();
     let admin_routes = AdminRoutes { lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
@@ -845,7 +845,7 @@ async fn a_cell_create_reaches_a_real_lifecycle_desk_under_the_callers_principal
 #[tokio::test]
 async fn deployment_administration_without_a_grant_is_unimplemented_and_is_not_served_on_flight_sql() {
     use rtdb_adapter_api::AdminClient;
-    use rtdb_cell_api::AdminRoutes;
+    use rtdb_adapter_server::admin::AdminRoutes;
 
     let running = Running::start_with_grpc(
         Some("secret"), FlightTransport::default(), FlightPorts::default(),
@@ -1052,7 +1052,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let admission = AdmissionLayer::new(
         auth, None, local.node.memory(), Arc::clone(wall), local.node.cancellation().child_token(), 8,
     );
-    let service = rtdb_cell_api::CellService::new(
+    let service = rtdb_adapter_server::cell::service::CellService::new(
         CellRoutes { heads: Some(heads), control_lifecycle: Some(front), ..CellRoutes::default() }, None, Arc::clone(wall),
     );
     let serving = tokio::spawn(driver.with_grpc(rtdb_native_api::grpc::GrpcServices {
@@ -1191,7 +1191,7 @@ mod writer_scope {
             }],
             ..Default::default()
         };
-        let submit = rtdb_cell_api::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+        let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
         writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation)
             .await.unwrap();
     }
@@ -1337,9 +1337,9 @@ mod erase {
 
     use bytes::Bytes;
     use prost::Message;
-    use rtdb_cell_api::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
-    use rtdb_cell_api::protocol::typed_rows;
-    use rtdb_data_api::DataRoutes;
+    use rtdb_adapter_server::protocol::proto::{self, erase_status_reply, read_reply, refusal::Reason, submit_reply};
+    use rtdb_adapter_server::protocol::typed_rows;
+    use rtdb_adapter_server::data::service::DataRoutes;
     use rtdb_flight_sql::{FlightPorts, FlightTransport};
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
@@ -1392,7 +1392,7 @@ mod erase {
     /// Defines `public.notes` and puts `rows` at one place.
     fn define_and_put(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
         let definition = definition();
-        let mut mutations = vec![proto::mutation::Op::Define(rtdb_cell_api::protocol::typed_wire::definition_to_wire(&definition, None))];
+        let mut mutations = vec![proto::mutation::Op::Define(rtdb_adapter_server::protocol::typed_wire::definition_to_wire(&definition, None))];
         mutations.extend((0..rows.len()).map(|index| proto::mutation::Op::Put(proto::Put {
             table: Some(table()), row: u32::try_from(index).unwrap(), terms: vec![],
         })));
@@ -1528,13 +1528,13 @@ mod erase {
             let initial = Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory));
             let cancellation = tokio_util::sync::CancellationToken::new();
             let bound = initial.adapter_writer(&cancellation).await.unwrap();
-            let binding = rtdb_cell_api::protocol::WriterBinding {
-                database: rtdb_cell_api::protocol::DatabaseId(*DATABASE.as_bytes()),
+            let binding = rtdb_adapter_server::protocol::WriterBinding {
+                database: rtdb_adapter_server::protocol::DatabaseId(*DATABASE.as_bytes()),
                 db_log: bound.db_log,
                 epoch: rtdb_value::coord::WriterEpoch(bound.epoch),
             };
             let request = define_and_put(1, &[row(b"a", b"erased"), row(b"b", b"kept")]);
-            let lowered = rtdb_cell_api::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+            let lowered = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             let (receipt, _) = initial.adapter_submit(
                 bound.epoch, [0; 32], lowered, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation,
             ).await.unwrap();

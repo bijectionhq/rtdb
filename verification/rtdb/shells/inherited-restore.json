@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/heads.rs"
+        "rust/crates/adapter-server/src/cell/heads.rs"
       ],
       "require": {
         "every successful head reports its floor": "let\\s+floor\\s+=\\s+floor_evidence\\(\\&database_id,\\s+floor\\)\\.map_err\\(\\|_\\|\\s+Reason::Unavailable\\(proto::Empty\\s+\\{\\}\\)\\)\\?;\\s+let\\s+birth\\s+=\\s+head\\.birth\\.as_ref\\(\\)\\.map\\(birth_evidence\\)\\.transpose\\(\\)\\.map_err\\(\\|_\\|\\s+Reason::Unavailable\\(proto::Empty\\s+\\{\\}\\)\\)\\?;[\\s\\S]*?Ok\\(proto::HeadEvidence\\s+\\{\\s+database_id,\\s+version:\\s+head\\.version,\\s+head:\\s+Some\\(kind\\),\\s+scope:\\s+Some\\(scope\\),\\s+cut:\\s+Some\\(cut\\),\\s+frame_digest:\\s+head\\.frame_digest\\.map\\(\\|digest\\|\\s+Bytes::copy_from_slice\\(\\&digest\\)\\),\\s+restorable_floor:\\s+Some\\(floor\\),\\s+birth,\\s+last_restore,\\s+\\}\\)",
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/protocol/verbs/directory.rs"
+        "rust/crates/adapter-server/src/protocol/verbs/directory.rs"
       ],
       "require": {
         "head validation requires a floor and checks the inherited proof": "let\\s+floor\\s+=\\s+evidence\\.restorable_floor\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?Some\\(Evidence::ForkBirth\\(proof\\)\\)\\s+=>\\s+\\{\\s+if\\s+!fork_birth_proves\\(start,\\s+proof\\)\\s+\\|\\|\\s+start\\.position\\s+>\\s+cut\\.position\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+\\}"

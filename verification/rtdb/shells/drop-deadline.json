@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/lifecycle/hosted.rs"
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
         "the drop records a checked keeper lower bound plus the legal erasure bound": "let\\s+lo_micros\\s*=\\s*self\\.fork_time_lower\\(caller,\\s*&name\\)\\.await\\.map_err\\(\\|e\\|\\s*refusal\\(&e\\)\\)\\?;\\s*let\\s+bound\\s*=\\s*i64::try_from\\(rtdb_cell::records::LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s*let\\s+record\\s*=\\s*DropRecord\\s*\\{\\s*unreadable_by_micros:\\s*lo_micros\\.saturating_add\\(bound\\),",
@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/lifecycle.rs"
+        "rust/crates/adapter-server/src/cell/lifecycle.rs"
       ],
       "require": {
         "the erasure proof encodes the drop reply and preserves its deadline": "admin::ErasureProof\\s+\\{\\s*deployment,\\s*proof:\\s*dropped\\.encode_to_vec\\(\\),\\s*unreadable_by_micros:\\s*dropped\\.unreadable_by_micros\\s*\\}"

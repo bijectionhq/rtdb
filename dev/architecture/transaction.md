@@ -1,6 +1,6 @@
 # Transaction subsystem
 
-Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-tx`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-data-api`, `rtdb-cell-api`, `rtdb-flight-sql`, `rtdb-pgwire`.
+Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-tx`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-pgwire`.
 
 ## Scope and invariants
 
@@ -16,7 +16,8 @@ pgwire, Flight SQL (`ServerDriver::*(…, sessions: SessionHost, …)`, tickets 
 Every outcome is a typed per-family refusal or `Anomaly` carrying `rtdb-error-bin` and explicitly stating `NOT_APPLIED` or `MAY_HAVE_APPLIED`.
 The SQL resolver carries each update row's original IID into its mutation batch, then deletes that IID over the put's valid interval when the new locality gives the row a different IID.
 The mutation columns stay in their original order when the resolver projects off the `RETURNING` columns, so response aliases cannot change the IID used for the move.
-The generic adapter seam splits into `rtdb.data.v1` (`rtdb-data-api`) and `rtdb.cell.v1` (`rtdb-cell-api`), published through `rtdb-adapter-api` and `rtdb-wire`.
+`rtdb-adapter-server` serves `rtdb.data.v1` and `rtdb.cell.v1` over a shared protocol module.
+`rtdb-adapter-api` publishes both message families.
 `rtdb.data.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
 A typed table is an ordinary table keyed by `_id`; its definition is a row of `sys._tables`, and a replacing definition drops the table to a new generation.
 `rtdb_tx::adapter::SubmitJudge` judges a typed submission at one ordered predecessor: predicate guards, puts with commit terms, deletes, bounded adds that refuse or clamp, and erases by unit.
@@ -44,9 +45,9 @@ On a fork it also omits a durable arming already ended at the head by an ancesto
 The restored census excludes rows absent at the cap from deadline rewind, and the slot root excludes armings ended by a permanent mask.
 The native transaction response exposes this list in `rtdb.v1.Receipt.cancelled_deadlines`.
 One submit is one batch and one log append, bounded by its envelope (`rtdb_tx::adapter_request::SUBMIT_ENVELOPE`, published as `Capabilities.append_envelope`): at most 2048 guards and 2048 mutations (half each of Logkeeper's 4096 records per append, both arms and every condition member counted), a wire size of at most 4 MiB, and at most 4 MiB charged, being its encoding plus the key and value bytes of the typed row each put names, each time a put names it (`Row::charged_bytes`); one operation with the row it names is at most 2 MiB.
-`rtdb-cell-api` checks the counts and the encoded bytes before the writer (`verbs::data::submit`) and charges the named rows once they are decoded, in the one lowering the writer and the suspended wake share (`native::lower_submit_branches`); either refuses `AppendEnvelopeExceeded`, `NOT_APPLIED`, and leaves the submit session open.
+`rtdb-adapter-server` checks the counts and the encoded bytes before the writer (`verbs::data::submit`) and charges the named rows once they are decoded, in the one lowering the writer and the suspended wake share (`native::lower_submit_branches`); either refuses `AppendEnvelopeExceeded`, `NOT_APPLIED`, and leaves the submit session open.
 A submit reads nothing but its guards, which the writer judges at the ordered predecessor (at most 2048 predicates, each over at most 64 places and families and 1024 filter terms); the reads a client makes to build it are separate `Read` calls of at most 64 queries at one cut, each answer page at most 4096 rows.
-A guard predicate naming no place and no family selects every place: `Absent` seeks the table whole and `Unchanged` the whole `changes` index, each as one range, and `rtdb-data-api` admits such a guard only to a submission bound to the database's current writer epoch under the writer's own authority, refusing any other `Unauthorized`.
+A guard predicate naming no place and no family selects every place: `Absent` seeks the table whole and `Unchanged` the whole `changes` index, each as one range, and `rtdb-adapter-server` admits such a guard only to a submission bound to the database's current writer epoch under the writer's own authority, refusing any other `Unauthorized`.
 An `Absent` guard whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries instead of the rows at its places.
 An erase by unit erases each reached row whole, puts back the visible versions that carry no erased unit, and copies every erased version to `sys.held` under its hold; the erase ledger carries it to forks.
 An erase by unit also closes each of its units: in its own decision it puts the unit's marker, a row of the reserved `xt.erased_units` keyed by `rtdb_tx::erased_units::marker_id` (a domain-separated SHA-256 of the unit), and every later decision that lands a row whose `_units` name a closed unit is refused `Erased{unit}` (`ConflictKind::Erased`, `rtdb.error.v1` `ERROR_KIND_CONFLICT_ERASED` with `erased_unit`, `rtdb.data.v1` `Refusal.Erased`).

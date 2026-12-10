@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell-api/src/adapter.rs"
+        "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
         "a typed change read drops a row expired at its batch's time": "let\\s+live\\s*=\\s*times\\.get\\(&touch\\.at\\)\\.is_none_or\\(\\|time\\|\\s*row\\.live_at\\(time\\.0\\)\\);\\s*if\\s*!live\\s*\\{\\s*continue;\\s*\\}"

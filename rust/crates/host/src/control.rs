@@ -84,7 +84,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
             Ok(())
         });
     }
-    driver.spawn(rtdb_cell_api::serve_root_admin(Arc::new(RootAdmin(plane.clone())), incoming, cancellation.clone()));
+    driver.spawn(rtdb_adapter_server::admin::root_admin::serve_root_admin(Arc::new(RootAdmin(plane.clone())), incoming, cancellation.clone()));
     driver.spawn(peer::serve(listener, identity, peer_wall, Arc::new(ControlHandler {
         plane: Arc::clone(&plane), operator_http2,
     }), cancellation));
