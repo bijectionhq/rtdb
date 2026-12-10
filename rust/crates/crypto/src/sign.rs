@@ -202,6 +202,31 @@ fn read_der_tlv(input: &[u8]) -> Option<(u8, &[u8], &[u8], &[u8])> {
     Some((tag, whole, content, rest))
 }
 
+pub(crate) fn p256_der_to_raw(signature: &[u8]) -> Option<[u8; 64]> {
+    fn scalar<'a>(input: &'a [u8], output: &mut [u8]) -> Option<&'a [u8]> {
+        let (tag, _, bytes, rest) = read_der_tlv(input)?;
+        if tag != 0x02 {
+            return None;
+        }
+        let magnitude = match bytes {
+            [0, magnitude @ [0x80..=0xff, ..]] => magnitude,
+            [1..=0x7f, ..] => bytes,
+            _ => return None,
+        };
+        let start = output.len().checked_sub(magnitude.len())?;
+        output[start..].copy_from_slice(magnitude);
+        Some(rest)
+    }
+
+    let (tag, _, scalars, rest) = read_der_tlv(signature)?;
+    if tag != 0x30 || !rest.is_empty() {
+        return None;
+    }
+    let mut raw = [0; 64];
+    let rest = scalar(scalars, &mut raw[..32])?;
+    scalar(rest, &mut raw[32..])?.is_empty().then_some(raw)
+}
+
 fn extract_x509_spki(cert_der: &[u8]) -> Option<&[u8]> {
     let (cert_tag, _, cert_body, cert_rest) = read_der_tlv(cert_der)?;
     if cert_tag != 0x30 || !cert_rest.is_empty() {

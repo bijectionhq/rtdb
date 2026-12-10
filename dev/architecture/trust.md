@@ -30,6 +30,9 @@ Before any TLS, the cell's internal ingress load balancer admits only the one `s
 ## Capability chains
 
 A chain is a COSE_Sign1 link per hop under one grant root.
+`Signed::prepare` returns the COSE Sig_structure through `Prepared::signing_bytes` for local or external signing.
+`Prepared::attach` takes a fixed-width COSE signature, and `Prepared::attach_der` converts a DER P-256 signature to that width.
+Each threshold signer can prepare and attach its own signature over the same link, then `RootSigned::new` assembles the envelopes for verification against the root rule.
 A root's rule is `Single { key }` or `Threshold(ThresholdRule)`, a k-of-n rule over 2 to 32 distinct keys, valid by construction.
 The rule signs the chain's first link and every rotation of the root: one signature under a single rule, carried as its bare COSE_Sign1 bytes, and k to n by distinct keys under a threshold rule, carried as an array of two or more in ascending byte order; a duplicate signer is refused.
 Each later link carries one signature by its parent's delegate.

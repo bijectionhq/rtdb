@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use minicbor::{Decoder, Encoder, data::Tag};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{PublicKey, SignatureAlgorithm, Signer};
+use crate::{PublicKey, SignatureAlgorithm, Signer, sign::p256_der_to_raw};
 
 const SIGN1: Tag = Tag::new(18);
 const MAX_ENVELOPE_OVERHEAD: usize = 256;
@@ -22,23 +22,69 @@ pub struct Signed<T: Signable> {
     payload: PhantomData<T>,
 }
 
+/// A bounded payload and its COSE Sig_structure, ready for an external signer.
+pub struct Prepared<T: Signable> {
+    algorithm: SignatureAlgorithm,
+    header: Vec<u8>,
+    payload: Vec<u8>,
+    signing_bytes: Vec<u8>,
+    value_type: PhantomData<T>,
+}
+
+impl<T: Signable> Prepared<T> {
+    pub fn signing_bytes(&self) -> &[u8] {
+        &self.signing_bytes
+    }
+
+    /// Attaches a fixed-width COSE signature (Ed25519 or P-256 `r || s`).
+    /// The resulting envelope is unverified until [`Signed::verify`] succeeds.
+    pub fn attach(&self, signature: &[u8; 64]) -> Result<Signed<T>> {
+        Signed::from_envelope(&self.header, &self.payload, signature)
+    }
+
+    /// Attaches a DER-encoded P-256 ECDSA signature as its fixed-width COSE equivalent.
+    pub fn attach_der(&self, signature: &[u8]) -> Result<Signed<T>> {
+        if self.algorithm != SignatureAlgorithm::EcdsaP256Sha256 {
+            return Err(invalid());
+        }
+        let raw = p256_der_to_raw(signature).ok_or_else(invalid)?;
+        self.attach(&raw)
+    }
+}
+
 impl<T: Signable> Signed<T> {
     pub fn sign(value: &T, signer: &dyn Signer) -> Result<Self> {
-        let header = protected(signer.algorithm(), T::DOMAIN);
+        let prepared = Self::prepare(value, signer.algorithm())?;
+        let signature = signer.sign_cose(prepared.signing_bytes())?;
+        prepared.attach(&signature)
+    }
+
+    pub fn prepare(value: &T, algorithm: SignatureAlgorithm) -> Result<Prepared<T>> {
         let payload = value.encode_cbor();
         if payload.len() > T::MAX_PAYLOAD_BYTES {
             return Err(invalid());
         }
-        let signature = signer.sign_cose(&signature_structure(&header, &payload))?;
-        let bytes = envelope(&header, &payload, &signature);
-        Self::from_bytes(&bytes)
+        let header = protected(algorithm, T::DOMAIN);
+        let signing_bytes = signature_structure(&header, &payload);
+        Ok(Prepared { algorithm, header, payload, signing_bytes, value_type: PhantomData })
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() > T::MAX_PAYLOAD_BYTES.saturating_add(MAX_ENVELOPE_OVERHEAD) {
+        Self::check_size(bytes.len())?;
+        Ok(Self { bytes: bytes.to_vec(), payload: PhantomData })
+    }
+
+    fn from_envelope(header: &[u8], payload: &[u8], signature: &[u8; 64]) -> Result<Self> {
+        let bytes = envelope(header, payload, signature);
+        Self::check_size(bytes.len())?;
+        Ok(Self { bytes, payload: PhantomData })
+    }
+
+    fn check_size(len: usize) -> Result<()> {
+        if len > T::MAX_PAYLOAD_BYTES.saturating_add(MAX_ENVELOPE_OVERHEAD) {
             return Err(invalid());
         }
-        Ok(Self { bytes: bytes.to_vec(), payload: PhantomData })
+        Ok(())
     }
 
     pub fn as_bytes(&self) -> &[u8] {
@@ -71,7 +117,7 @@ impl<T: Signable> Signed<T> {
         if payload.len() > T::MAX_PAYLOAD_BYTES {
             return Err(invalid());
         }
-        Self::from_bytes(&envelope(header, &payload, signature))
+        Self::from_envelope(header, &payload, signature)
     }
 
     pub fn verify(&self, key: &PublicKey) -> Result<T> {
@@ -157,7 +203,10 @@ pub(crate) fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+    use aws_lc_rs::{
+        rand::SystemRandom,
+        signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, Ed25519KeyPair, KeyPair},
+    };
 
     struct TestSigner {
         key: Ed25519KeyPair,
@@ -210,6 +259,47 @@ mod tests {
 
         fn encode_cbor(&self) -> Vec<u8> { vec![1] }
         fn decode_cbor(_: &[u8]) -> Option<Self> { panic!("domain check precedes payload decoding") }
+    }
+
+    #[test]
+    fn prepared_ed25519_signature_matches_synchronous_signing() {
+        let signer = TestSigner::from_seed([7; 32]);
+        let value = Statement(7);
+        let prepared = Signed::prepare(&value, signer.algorithm()).unwrap();
+        let raw = signer.sign_cose(prepared.signing_bytes()).unwrap();
+        let external = prepared.attach(&raw).unwrap();
+
+        assert_eq!(external, Signed::sign(&value, &signer).unwrap());
+        assert_eq!(external.verify(signer.public_key()).unwrap(), value);
+        assert!(prepared.attach_der(&[0x30, 6, 2, 1, 1, 2, 1, 2]).is_err());
+    }
+
+    #[test]
+    fn prepared_p256_signature_accepts_canonical_der_and_verifies() {
+        let random = SystemRandom::new();
+        let key = EcdsaKeyPair::generate(&ECDSA_P256_SHA256_ASN1_SIGNING).unwrap();
+        let algorithm = SignatureAlgorithm::EcdsaP256Sha256;
+        let public = PublicKey::from_raw(algorithm, key.public_key().as_ref()).unwrap();
+        let value = Statement(7);
+        let prepared = Signed::prepare(&value, algorithm).unwrap();
+        let der = key.sign(&random, prepared.signing_bytes()).unwrap();
+        let signed = prepared.attach_der(der.as_ref()).unwrap();
+
+        assert_eq!(signed.verify(&public).unwrap(), value);
+        let padded = [0x30, 7, 2, 2, 0, 0x80, 2, 1, 1];
+        let mut raw = [0; 64];
+        raw[31] = 0x80;
+        raw[63] = 1;
+        assert_eq!(prepared.attach_der(&padded).unwrap(), prepared.attach(&raw).unwrap());
+
+        for invalid in [
+            &[0x30, 6, 2, 1, 0x80, 2, 1, 1][..],
+            &[0x30, 7, 2, 2, 0, 0x7f, 2, 1, 1],
+            &[0x30, 6, 2, 1, 0, 2, 1, 1],
+            &[0x30, 6, 2, 1, 1, 2, 1, 1, 0],
+        ] {
+            assert!(prepared.attach_der(invalid).is_err());
+        }
     }
 
     #[test]

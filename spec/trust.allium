@@ -131,6 +131,12 @@ value CapabilityLink {
     -- signer_keys are the keys whose COSE_Sign1 signatures the link carries, one per signature.
 }
 
+-- Preparing a signed link fixes its canonical payload, domain and algorithm and yields the COSE Sig_structure.
+-- Attaching an external signature wraps that same payload and protected header in a COSE_Sign1 envelope.
+-- A P-256 DER signature is converted to the COSE fixed-width representation before attachment.
+-- Each signature under a threshold root can be prepared and attached independently over the same payload.
+-- An attached signature must pass the same admission checks as a signature produced synchronously.
+
 value RootRule {
     kind: String
     k: Integer

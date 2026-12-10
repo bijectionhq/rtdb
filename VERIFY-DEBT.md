@@ -53,6 +53,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(index): use the leaf section key for continuations` (p3-rtdb-typed R1). Built: no. From repo root, run `cargo test --locked -p rtdb-host --test session_serving ordered_section`.
 
 - `refactor(index): move typed key values below format` (p3-rtdb-typed R1). Built: no. From repo root, run `cargo test --locked -p rtdb-value index_key`, `cargo test --locked -p rtdb-value place`, `cargo test --locked -p rtdb-fold-core kafka`, and `cargo test --locked -p rtdb-fold-persisted index`.
+- `feat(crypto): prepare and attach external COSE signatures` (p1-rtdb-trust). Built: no. From the repo root run `cargo test --locked -p rtdb-crypto signed::tests` and `cargo test --locked -p rtdb-trust externally_signed_threshold_chain_matches_synchronous_chain_bytes`.
 
 - `fix(verification): exercise checked loss release and collection scope` (fx-a9). Built: no. From the repo root run `cargo test --locked -p rtdb-erasure --lib collection_of_a_checked_loss_waits_for_the_named_successor_to_root`.
 

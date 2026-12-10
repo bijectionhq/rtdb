@@ -426,6 +426,24 @@ fn a_threshold_root_signs_the_first_delegation_and_its_digest_ignores_how_many_s
 }
 
 #[test]
+fn externally_signed_threshold_chain_matches_synchronous_chain_bytes() {
+    let (k1, k2) = (signer(1), signer(2));
+    let roots = register_root(threshold(2, &[&k1, &k2]), Coverage::Cell, RightSet::only(Right::Read));
+    let leaf = custodian_leaf(RightSet::only(Right::Read));
+    let prepared = Signed::prepare(&leaf, SignatureAlgorithm::Ed25519).unwrap();
+    let signatures = [&k2, &k1].map(|signer| {
+        prepared.attach(&signer.sign_cose(prepared.signing_bytes()).unwrap()).unwrap()
+    });
+    let external = Chain::single_leaf(
+        cell(), leaf.root.clone(), 1, RootSigned::new(signatures.into()).unwrap(),
+    )
+    .unwrap();
+
+    assert_eq!(external.encode_cbor(), root_signed_leaf(&leaf, &[&k1, &k2]).unwrap().encode_cbor());
+    assert_eq!(external.verify(&in_pool(&roots), SUBJECT_KEY, Timestamp(10)).unwrap(), leaf);
+}
+
+#[test]
 fn a_threshold_rotation_needs_k_distinct_signers_of_the_current_rule() {
     let (k1, k2, k3) = (signer(1), signer(2), signer(3));
     let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) };
