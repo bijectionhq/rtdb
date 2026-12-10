@@ -570,13 +570,33 @@ class ShellTests(unittest.TestCase):
              "std::iter::once(first).chain(units).any(|unit| {",
              "std::iter::once(first).chain(units).all(|unit| {"),
             ("a filter negative skips exact data page lookup while a candidate still needs exact matching",
-             "if !may_hold_unit_versions(table, file, erased, self.closed_units)? { return Ok(Some(BTreeSet::new())) }", ""),
+             "if !may_hold_unit_versions(table, file, erased, segments.closed_units)? { return Ok(Some(BTreeSet::new())) }", ""),
             ("whole-row and derived model erases cannot be skipped by an attachment filter",
              "|| erased.of(table).is_some()", ""),
             ("whole-row and derived model erases cannot be skipped by an attachment filter",
              "|| !rtdb_typed::model::typed_table(&table.schema, &table.table)", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_segment_purge_matches_are_shared_by_view_and_keep_section_evidence(self):
+        shell = "segment-unit-filter"
+        for law, original, mutants in (
+            ("retained forks reuse exact matches only for the same table and physical data view",
+             "let identity = (table.clone(), key);",
+             ("let identity = table.clone();", "let identity = (table.clone(), trie.base_key());")),
+            ("retained forks reuse exact matches only for the same table and physical data view",
+             "return Ok(Some(pages));", ("return Ok(Some(BTreeSet::new()));",)),
+            ("one exact data view search is shared by the attempt's retained roots",
+             "let index = pages.at(catalog);",
+             ("let index = SegmentPages::new(&self.storage, erased.closed_units).at(catalog);",)),
+            ("a clean data view does not skip independent section evidence",
+             "&& content.index_sections(self.storage.store().as_ref(), table, descriptor).await? == Read::Clean",
+             ("",)),
+            ("a clean data view does not skip independent section evidence",
+             "if seen_metadata.contains(&metadata) { continue; }",
+             ("if seen_metadata.contains(&view) { continue; }",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_fusion_cannot_drop_one_projections_dependencies(self):
         self.check_rejected_replacements(
@@ -8672,8 +8692,8 @@ class ShellTests(unittest.TestCase):
             ("the writer stamps every job and checks every ledger as its last pre-append await",
              final_check, (final_check.replace(".await? {", ".await? && later.await? {"),)),
             ("a clean read can skip only without a held derived object",
-             "if !routed && erased.held(descriptor, &reached)?.is_empty() {",
-             ("if !routed {", "if erased.held(descriptor, &reached)?.is_empty() {", "if true {")),
+             "if data.is_none() && !routed && erased.held(descriptor, &reached)?.is_empty()",
+             ("if data.is_none() && !routed", "if data.is_none() && erased.held(descriptor, &reached)?.is_empty()", "if true")),
             ("the audit fails when the overlaid view still carries a stale derived artefact",
              "held.extend(erased.held_artefacts(table, descriptor).await?);", ("",)),
             ("the writer overrides every artefact mark and missing marks count as old",

@@ -228,6 +228,37 @@ async fn a_parked_descendant_is_covered_without_being_woken() {
 }
 
 #[tokio::test]
+async fn parked_forks_share_one_physical_rewrite_of_the_ancestors_segment() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let parent = cell.writer(DATABASE, 1).await;
+    parent.transact(put(1, 1, "erased")).await.unwrap();
+    parent.transact(put(2, 2, "kept")).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    for fork in [CHILD, SIBLING] {
+        parent.fork_at(rtdb_value::coord::DatabaseId::from(fork), at).await.unwrap();
+        cell.child_for(fork, DATABASE, at, root).await;
+    }
+    cell.at(2_000);
+    parent.transact(erase(3, 1)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+    drop(parent);
+
+    let outcomes = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
+    let (position, outcome) = outcomes.into_iter().next().unwrap();
+    assert_eq!(outcome.reached, BTreeSet::from([DATABASE, CHILD, SIBLING]));
+    assert_eq!(outcome.patched, 1);
+    assert_eq!(outcome.audit, Some(EraseAudit::default()));
+    assert_eq!(patches(&cell, DATABASE).await, 2);
+    let covered = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test").covered(DATABASE, position).await.unwrap();
+    assert_eq!(covered.into_keys().collect::<BTreeSet<_>>(), outcome.reached);
+    for database in [DATABASE, CHILD, SIBLING] {
+        assert_eq!(visible_docs(&cell.reader(database).await).await, 1);
+    }
+}
+
+#[tokio::test]
 async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
     let (cell, parent, child) = erased_in_a_family().await;
     drop(child);

@@ -3,7 +3,6 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_fold_persisted::catalog::CatalogTrie;
-use rtdb_fold_persisted::catalog::NoSuccessors;
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::unit_store::UnitStore;
@@ -17,7 +16,7 @@ use super::{
     EraseOutcome, data_object, follows, sealed_object,
     audit::{ContentAudit, Read},
     patch::{FileView, Patcher, WrittenPatch},
-    plan::{ErasePlan, Erased, Member, RootPages, in_subtree},
+    plan::{ErasePlan, Erased, Member, SegmentPages, in_subtree},
 };
 use crate::ErasureStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords};
@@ -100,11 +99,8 @@ impl<'a> EraseSwap<'a> {
     /// One erase of `issuer`'s, admitted at `subjects.t_e`, across the issuer and every descendant of it in `members`
     /// whose newest root `covered` does not already reach.
     ///
-    /// Each file a member reads is patched as that member reads it, once a pass, and each page leaf it reads, a page of
-    /// the file as stored or the patch page an earlier erase put in its place, is re-encoded once a pass. A file a
-    /// database already reads through a patch, which a pass after a failed or unfinished audit reaches again, is read
-    /// first by `content`, and left as it is only where it was read whole and holds none and no derived file it carries
-    /// was planned before the erase.
+    /// Each data view's exact lookup is reused across members, and each physical page leaf is re-encoded once.
+    /// The metadata and sections of each view still need their own reach test even if another root shares its data.
     #[allow(clippy::too_many_arguments)]
     async fn erase(
         &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, _writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
@@ -128,7 +124,8 @@ impl<'a> EraseSwap<'a> {
         let mut by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
         let mut edits: BTreeMap<ObjectKey, ObjectErasure> = BTreeMap::new();
         let mut leaves: BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])> = BTreeMap::new();
-        let mut seen: BTreeSet<ObjectKey> = BTreeSet::new();
+        let mut seen_metadata: BTreeSet<ObjectKey> = BTreeSet::new();
+        let pages = SegmentPages::new(&self.storage, erased.closed_units);
         let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, erased.position);
         self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
         let carried = self.carried(&reading, &tables).await?;
@@ -144,36 +141,25 @@ impl<'a> EraseSwap<'a> {
                 for table in &tables {
                     let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
                     let tries = catalog.tries(table).await?;
-                    let mut published = BTreeSet::new();
-                    for descriptor in catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?.descriptors() {
-                        published.extend(data_object(descriptor, self.storage.incidents())?.map(|(key, _, _)| key));
-                    }
-                    let index = RootPages {
-                        catalog, units: self.storage.units(), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes),
-                        memory: Arc::clone(&self.storage.options().memory),
-                        closed_units: erased.closed_units,
-                    };
+                    let index = pages.at(catalog);
                     for descriptor in tries.descriptors() {
                         let Some((original, seal, pages)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         let trie = CatalogTrie::published(descriptor)?;
                         let (view, metadata) = (trie.data_key(&slug)?, trie.metadata_key(&slug)?);
                         let routed = descriptor.sections.iter().any(|held| super::plan::retired_router_section(held, &routers));
-                        if seen.contains(&metadata) || (!routed && seen.contains(&view)) { continue; }
+                        if seen_metadata.contains(&metadata) { continue; }
                         let artefacts = carried.get(&(view.clone(), metadata.clone())).cloned().unwrap_or_else(|| descriptor.artefacts.clone());
                         let descriptor = &publication::File { artefacts, ..descriptor.as_ref().clone() };
                         let reached = footprint(&Site::File { table, file: descriptor }, subjects, &index).await?;
-                        if reached.is_empty() && !routed { continue; }
-                        seen.extend([view.clone(), metadata.clone()]);
-                        if !routed && erased.held(descriptor, &reached)?.is_empty() {
-                            let skip = if published.contains(&view) {
-                                content.file_clean(table, &slug, descriptor).await?
-                            } else {
-                                content.data_file(table, &slug, descriptor).await? == Read::Clean
-                            };
-                            if skip { continue; }
+                        let data = reached.iter().find(|object| object.kind == PageKind::Data);
+                        if data.is_none() && !routed && erased.held(descriptor, &reached)?.is_empty()
+                            && content.index_sections(self.storage.store().as_ref(), table, descriptor).await? == Read::Clean
+                        {
+                            continue;
                         }
+                        seen_metadata.insert(metadata.clone());
                         let header = self.storage.units().header_of(&original).await?;
-                        let reached_pages: BTreeSet<u32> = match reached.iter().find(|object| object.kind == PageKind::Data).map(|object| &object.reach) {
+                        let reached_pages: BTreeSet<u32> = match data.map(|object| &object.reach) {
                             Some(Reach::Pages(pages)) => pages.clone(),
                             Some(Reach::Whole) => (0..header.page_count()).collect(),
                             Some(Reach::Untouched) | None => BTreeSet::new(),

@@ -5,6 +5,9 @@
 -- A candidate's filter supplies no exact version or purge receipt evidence.
 -- For an exact typed unit erase the storage planner skips data-page lookup when the segment's filter rules out every closed unit.
 -- Whole-row erases and derived model erases keep their own reach rules.
+-- One erase attempt shares exact page matches between retained roots that reference the same physical data view.
+-- Different overlays are searched independently, and a shared physical page leaf is rewritten only once in the attempt.
+-- Section entries and retractions can reach a version independently of the segment's data.
 -- The content audit checks exact versions independently of the planning filter.
 -- Reads apply the masks this spec defines; the read surface itself is read.allium's.
 -- An erase names its versions by unit, or by the rows a SQL ERASE resolves to at resolve time; no erase names rows by an

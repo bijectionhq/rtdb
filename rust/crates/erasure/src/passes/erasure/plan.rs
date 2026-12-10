@@ -2,7 +2,7 @@ use super::super::{collection::Disposal, reach::BranchWalk};
 use rtdb_fold_persisted::placed_roots::{ColdRoot, newest_cold};
 use rtdb_unit_store::reclaim_ledger::{CollectionRecords, RegisteredRoot};
 use rtdb_fold_persisted::catalog::root_ref;
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use rtdb_unit_store::crypt::lineage::{self, lineage};
 use rtdb_fold_persisted::catalog::proto::publication;
@@ -15,10 +15,9 @@ use rtdb_typed::index::generation::{router_models_table, router_section_identity
 use rtdb_value::unit_digest::UnitDigest;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_unit_store::unit_store::UnitStore;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version},
-    rtdb_budget::memory::MemoryBudget, rtdb_value::object::ObjectRef,
+    rtdb_value::object::ObjectRef,
 };
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
@@ -135,27 +134,58 @@ impl PageIndex for Unrouted {
     async fn data_pages(&self, _: &TableRef, _: &publication::File, _: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>> { Ok(None) }
 }
 
-/// The page index of the files one database's root names: each data file's subjects routed through its metadata and
-/// read, and the pages that hold one found in its unit's header.
-pub(super) struct RootPages<'a> {
-    pub(super) catalog: &'a BoundedCatalog,
-    pub(super) units: &'a UnitStore,
-    pub(super) buffers: Arc<BufferPool>,
-    pub(super) memory: Arc<MemoryBudget>,
-    pub(super) closed_units: &'a [[u8; 32]],
+/// Exact data-page lookups for one erase attempt, shared by every retained root.
+/// The physical data view names the original and its selected overlay; a fork referencing that same
+/// view uses its result, while a different overlay needs its own lookup.
+pub(super) struct SegmentPages<'a> {
+    storage: &'a ErasureStorage,
+    buffers: Arc<BufferPool>,
+    closed_units: &'a [[u8; 32]],
+    located: Mutex<BTreeMap<(TableRef, ObjectKey), BTreeSet<u32>>>,
+}
+
+impl<'a> SegmentPages<'a> {
+    pub(super) fn new(storage: &'a ErasureStorage, closed_units: &'a [[u8; 32]]) -> Self {
+        Self {
+            storage,
+            buffers: storage.unshared_buffers(storage.options().buffer_bytes),
+            closed_units,
+            located: Mutex::default(),
+        }
+    }
+
+    pub(super) fn at<'b>(&'b self, catalog: &'b BoundedCatalog) -> RootPages<'a, 'b> {
+        RootPages { catalog, segments: self }
+    }
+}
+
+/// Resolves each catalog's table slug for the erase attempt's shared segment lookup.
+pub(super) struct RootPages<'storage, 'root> {
+    catalog: &'root BoundedCatalog,
+    segments: &'root SegmentPages<'storage>,
 }
 
 #[async_trait::async_trait]
-impl PageIndex for RootPages<'_> {
+impl PageIndex for RootPages<'_, '_> {
     async fn data_pages(&self, table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<Option<BTreeSet<u32>>> {
         if erased.reach(table).is_none() { return Ok(Some(BTreeSet::new())) }
-        if !may_hold_unit_versions(table, file, erased, self.closed_units)? { return Ok(Some(BTreeSet::new())) }
+        let segments = self.segments;
+        if !may_hold_unit_versions(table, file, erased, segments.closed_units)? { return Ok(Some(BTreeSet::new())) }
         let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
         let Some(key) = data_key(file, &slug)? else { return Ok(None) };
+        let identity = (table.clone(), key);
+        if let Some(pages) = segments.located.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&identity).cloned() {
+            return Ok(Some(pages));
+        }
         let trie = CatalogTrie::published(file)?;
-        let found = rtdb_fold_persisted::persisted::erased_pages_of(&self.buffers, &self.memory, &CancellationToken::new(), &slug, &trie, erased, table, true).await?;
+        let found = rtdb_fold_persisted::persisted::erased_pages_of(
+            &segments.buffers, &segments.storage.options().memory, &CancellationToken::new(), &slug, &trie, erased, table, true,
+        ).await?;
         let ranges: Vec<_> = found.holding.into_values().collect();
-        Ok(Some(self.units.header_of(&key).await?.pages_covering(&key, &ranges)?))
+        let key = &identity.1;
+        let pages = segments.storage.units().header_of(key).await?.pages_covering(key, &ranges)?;
+        segments.located.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(identity, pages.clone());
+        Ok(Some(pages))
     }
 }
 
@@ -365,11 +395,7 @@ impl<'a> ErasePlan<'a> {
     pub async fn erased_data_pages(
         &self, catalog: &BoundedCatalog, table: &TableRef, file: &publication::File, subjects: &ErasedSubjects,
     ) -> Result<Option<BTreeSet<u32>>> {
-        let index = RootPages {
-            catalog, units: self.storage.units(), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
-            closed_units: &[],
-        };
-        index.data_pages(table, file, subjects).await
+        SegmentPages::new(self.storage, &[]).at(catalog).data_pages(table, file, subjects).await
     }
 }
 

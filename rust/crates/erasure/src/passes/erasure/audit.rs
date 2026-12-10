@@ -195,6 +195,7 @@ impl<'a> ContentAudit<'a> {
     }
 
     /// Whether `file` was read whole and holds no version at or below `t_e` of a subject of `table`.
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) async fn file_clean(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<bool> {
         Ok(self.data_file(table, slug, file).await? == Read::Clean)
     }

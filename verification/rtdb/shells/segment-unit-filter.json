@@ -30,8 +30,16 @@
     {
       "paths": ["rust/crates/erasure/src/passes/erasure/plan.rs"],
       "require": {
-        "a filter negative skips exact data page lookup while a candidate still needs exact matching": "if !may_hold_unit_versions\\(table, file, erased, self\\.closed_units\\)\\? \\{ return Ok\\(Some\\(BTreeSet::new\\(\\)\\)\\) \\}[\\s\\S]*?persisted::erased_pages_of\\(",
-        "whole-row and derived model erases cannot be skipped by an attachment filter": "if closed_units\\.is_empty\\(\\) \\|\\| erased\\.of\\(table\\)\\.is_some\\(\\) \\|\\| !rtdb_typed::model::typed_table\\(&table\\.schema, &table\\.table\\) \\{\\s*return Ok\\(true\\);"
+        "a filter negative skips exact data page lookup while a candidate still needs exact matching": "if !may_hold_unit_versions\\(table, file, erased, segments\\.closed_units\\)\\? \\{ return Ok\\(Some\\(BTreeSet::new\\(\\)\\)\\) \\}[\\s\\S]*?persisted::erased_pages_of\\(",
+        "whole-row and derived model erases cannot be skipped by an attachment filter": "if closed_units\\.is_empty\\(\\) \\|\\| erased\\.of\\(table\\)\\.is_some\\(\\) \\|\\| !rtdb_typed::model::typed_table\\(&table\\.schema, &table\\.table\\) \\{\\s*return Ok\\(true\\);",
+        "retained forks reuse exact matches only for the same table and physical data view": "let Some\\(key\\) = data_key\\(file, &slug\\)\\? else \\{ return Ok\\(None\\) \\};\\s*let identity = \\(table\\.clone\\(\\), key\\);\\s*if let Some\\(pages\\) = segments\\.located\\.lock\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\)\\.get\\(&identity\\)\\.cloned\\(\\) \\{\\s*return Ok\\(Some\\(pages\\)\\);[\\s\\S]*?persisted::erased_pages_of\\([\\s\\S]*?\\.insert\\(identity, pages\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/passes/erasure/swap.rs"],
+      "require": {
+        "one exact data view search is shared by the attempt's retained roots": "let pages = SegmentPages::new\\(&self\\.storage, erased\\.closed_units\\);[\\s\\S]*?for member in due \\{[\\s\\S]*?for catalog in &plan\\.retained_catalogs\\(member\\)\\.await\\? \\{[\\s\\S]*?let index = pages\\.at\\(catalog\\);",
+        "a clean data view does not skip independent section evidence": "if seen_metadata\\.contains\\(&metadata\\) \\{ continue; \\}[\\s\\S]*?if data\\.is_none\\(\\) && !routed && erased\\.held\\(descriptor, &reached\\)\\?\\.is_empty\\(\\)\\s*&& content\\.index_sections\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), table, descriptor\\)\\.await\\? == Read::Clean\\s*\\{\\s*continue;\\s*\\}"
       }
     }
   ]
