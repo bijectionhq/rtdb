@@ -20,6 +20,9 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
+/// The catalog kind of a SQL ordered declaration.
+pub const ORDERED_KIND: crate::derived::KindId = crate::derived::KindId::literal("ordered-index");
+
 fn format_error(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::ORDERED_INDEX_KEY, error.to_string())
 }

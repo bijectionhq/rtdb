@@ -421,6 +421,10 @@ rule RefuseDefineWhileBuilding {
         state.active_identity != identity
 }
 
+-- A home SQL table with an ordered declaration derives signed sections under its table generation.
+-- The SQL scalar key and physical row identity nominate a version.
+-- Apply, replay and file repair retract the valid slices an event ends and carry forward the surviving slices.
+
 rule ActivateStagedGeneration {
     -- E4, I5: a staged define is built, including a backfill of retained history, and committed atomically with its
     -- release. A committed schema never names an uncovered index and nothing is Building.

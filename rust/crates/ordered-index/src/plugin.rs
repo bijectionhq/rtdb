@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::{
     SystemColumn,
     derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
-    ordered_index_key::{Atom, KeyCodec},
+    ordered_index_key::{Atom, KeyCodec, ORDERED_KIND},
 };
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex};
 use rtdb_query_scan::side_index::{
@@ -33,7 +33,6 @@ use crate::{
     },
 };
 
-pub const ORDERED_KIND: KindId = KindId::literal("ordered-index");
 pub const ORDERED_FORMAT: FormatGeneration = FormatGeneration::new(16).unwrap();
 const MAX_CANDIDATES: usize = 100_000;
 

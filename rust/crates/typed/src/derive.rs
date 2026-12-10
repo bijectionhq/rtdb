@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::index_key::{FieldValue, OrderedField, split_ordered_field};
+use rtdb_value::{id::TableRef, index_key::{FieldValue, OrderedField, split_ordered_field}};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -240,6 +240,14 @@ pub struct IndexTarget<'a> {
     pub key: SectionKey,
 }
 
+impl IndexTarget<'static> {
+    /// A declaration with no typed column backfills or learned router.
+    pub fn unrouted(table: TableRef, generation: u64, projection: Projection) -> Self {
+        let key = SectionKey { table, identity: projection.identity(), generation };
+        Self { projection, added: &[], router: None, key }
+    }
+}
+
 pub fn index_targets<'a>(defined: &'a Defined, generation: u64) -> impl Iterator<Item = IndexTarget<'a>> + 'a {
     maintained_keys(defined, generation).map(|(_, projection, added, key)| IndexTarget { projection, added, router: None, key })
 }
@@ -300,7 +308,7 @@ pub fn carries_valid_slices(projection: &Projection) -> bool {
 }
 
 pub fn whole_slices(projection: &Projection) -> bool {
-    matches!(projection.kind, Kind::Ordered(Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::SlicedRows { .. }))
+    matches!(projection.kind, Kind::Ordered(Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. }))
 }
 
 /// Apply an event over the same timeline for write, history replay and file repair.

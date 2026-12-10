@@ -211,16 +211,25 @@ impl TransactState {
     }
 
     /// The reads applying `record` derives its index entries from (wave 46 I1, `dev/architecture/index.md`): the
-    /// definition registry and the history of every row it writes in a typed table, none for a record writing no typed
-    /// table. A follower and a replay prefetch them at the head and hand them over ([`Self::with_index_reads`]) before
-    /// the record applies, so nothing derived is logged.
+    /// definition registry for typed tables and the history of each row written to an indexed table.
+    /// A follower and a replay prefetch them at the head and hand them over before the record applies.
     pub fn index_reads(&self, record: &TransactionRecord) -> BTreeSet<ReadKey> {
         let TransactionRecord::Tx(tx) = record;
         let snapshot = self.head.snapshot();
         let mut keys = BTreeSet::new();
+        let mut typed_rows = false;
         for effect in &tx.effects {
             let Some(table) = effect.written_table() else { continue };
-            if rtdb_typed::model::TableName::new(&table.schema, &table.table).is_none() { continue; }
+            let typed = rtdb_typed::model::typed_table(&table.schema, &table.table);
+            let ordered_sql = || {
+                use rtdb_format::ordered_index_key::ORDERED_KIND;
+
+                let definition = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
+                    .or_else(|| self.head.meta.table(table));
+                snapshot.placement(table).is_home() && definition.is_some_and(|definition| !definition.dropped
+                    && definition.side_indexes.values().any(|declaration| declaration.kind == ORDERED_KIND))
+            };
+            if !typed && !ordered_sql() { continue; }
             let iid = match effect {
                 Effect::Put { cells, .. } => cells.get("_id").and_then(|id| id.owned_entity_id().ok())
                     .and_then(|id| snapshot.row_iid(table, &id, Some(cells)).ok()),
@@ -230,10 +239,13 @@ impl TransactState {
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
                 | Effect::FamilyErase { .. } => None,
             };
-            keys.extend(iid.map(|iid| ReadKey::Point { table: table.clone(), iid }));
+            if let Some(iid) = iid {
+                keys.insert(ReadKey::Point { table: table.clone(), iid });
+                typed_rows |= typed;
+            }
         }
         let erase_statistics = tx.effects.iter().any(|effect| crate::typed::derive::erased_epoch_place(effect).is_some());
-        if !keys.is_empty() || erase_statistics {
+        if typed_rows || erase_statistics {
             keys.insert(whole_table(&crate::typed::cells::definitions()));
             router_reads(snapshot, &mut keys);
         }
@@ -241,8 +253,7 @@ impl TransactState {
     }
 
     /// Prefetches at this state's head the reads applying `record` derives its index entries from
-    /// ([`Self::index_reads`]) through `buffers` and hands them over ([`Self::with_index_reads`]). A record writing no
-    /// typed table reads nothing.
+    /// ([`Self::index_reads`]) through `buffers` and hands them over ([`Self::with_index_reads`]).
     pub async fn prefetch_index_reads(&mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord) -> Result<()> {
         let keys = self.index_reads(record);
         if keys.is_empty() {
@@ -251,9 +262,11 @@ impl TransactState {
         let TransactionRecord::Tx(tx) = record;
         let mut admission = read_admission(INDEX_READ_BYTES)?;
         let mut reads = prefetch(&self.head, buffers, &keys, self.head.cut(), &mut admission).await?;
-        let bootstrap = self.epoch_bootstrap_reads(tx, &reads)?;
-        if !bootstrap.is_empty() {
-            reads.merge(prefetch(&self.head, buffers, &bootstrap, self.head.cut(), &mut admission).await?)?;
+        if keys.contains(&whole_table(&crate::typed::cells::definitions())) {
+            let bootstrap = self.epoch_bootstrap_reads(tx, &reads)?;
+            if !bootstrap.is_empty() {
+                reads.merge(prefetch(&self.head, buffers, &bootstrap, self.head.cut(), &mut admission).await?)?;
+            }
         }
         self.with_index_reads(reads);
         Ok(())

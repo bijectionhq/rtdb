@@ -45,6 +45,10 @@ pub trait RowImage {
     fn version(&self) -> VersionId;
     /// The value of `column`; `Null` where the version has none.
     fn field(&self, column: &str) -> FieldValue<'_>;
+
+    fn append_ordered_field(&self, column: &str, key: &mut Vec<u8>) -> bool {
+        ordered_field(&self.field(column), key)
+    }
 }
 
 /// How a vector index places a vector: a router generation committed as rows (round-27 E2), or the flat routing of a
@@ -86,6 +90,8 @@ pub enum Ordered {
     Rows { columns: Vec<String> },
     /// One assertion per effective valid slice, with its version and expiry.
     SlicedRows { columns: Vec<String> },
+    /// Sliced rows ordered by the SQL key codec, including SQL's unordered and null atoms.
+    SqlRows { columns: Vec<String> },
     /// Signed valid slices, keyed by the group fields.
     Total { group_by: Vec<String> },
     /// A total that retains the admitted summary of an erased contribution.
@@ -95,7 +101,7 @@ pub enum Ordered {
 impl Ordered {
     fn columns(&self) -> &[String] {
         match self {
-            Self::Rows { columns } | Self::SlicedRows { columns } => columns,
+            Self::Rows { columns } | Self::SlicedRows { columns } | Self::SqlRows { columns } => columns,
             Self::Total { group_by } | Self::KeptTotal { group_by } => group_by,
         }
     }
@@ -184,6 +190,7 @@ impl Projection {
                     Ordered::Total { .. } => 5,
                     Ordered::SlicedRows { .. } => 6,
                     Ordered::KeptTotal { .. } => 7,
+                    Ordered::SqlRows { .. } => 8,
                 }]);
                 let columns = ordered.columns();
                 digest.update((columns.len() as u64).to_be_bytes());
@@ -276,7 +283,7 @@ impl Projection {
             Kind::Ordered(ordered) => {
                 let mut body = Vec::new();
                 for column in ordered.columns() {
-                    if !ordered_field(&row.field(column), &mut body) { return Derived::default(); }
+                    if !row.append_ordered_field(column, &mut body) { return Derived::default(); }
                 }
                 entries.push((keyed(&body), filters, self.contribution(row, 0)));
             }
@@ -335,7 +342,7 @@ impl Projection {
     /// Refuses a projection whose kind has no column, or whose summed columns repeat.
     pub fn validate(&self) -> Result<()> {
         let empty = match &self.kind {
-            Kind::Ordered(Ordered::Rows { columns } | Ordered::SlicedRows { columns }) =>
+            Kind::Ordered(Ordered::Rows { columns } | Ordered::SlicedRows { columns } | Ordered::SqlRows { columns }) =>
                 columns.is_empty() || columns.iter().any(String::is_empty),
             Kind::Ordered(Ordered::Total { group_by } | Ordered::KeptTotal { group_by }) => group_by.iter().any(String::is_empty),
             Kind::Text { column, .. } | Kind::Spatial { column } => column.is_empty(),

@@ -42,6 +42,8 @@ use {
     rtdb_typed::{index::router::CommittedRouter, model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, IndexKind, Row, TableDef, TableName, Value}},
 };
 
+mod sql;
+
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
@@ -217,8 +219,9 @@ pub fn derive_write(
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
 ) -> Result<IndexDelta> {
     let snapshot = base.snapshot();
+    let mut delta = sql::derive_write(write, histories, snapshot, meta)?;
     let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
-    if typed.is_empty() { return Ok(IndexDelta::new()); }
+    if typed.is_empty() { return Ok(delta); }
     let definitions = definitions(write, histories)?;
     let router_tables = [router_generations_table(), router_models_table()];
     let routers = if snapshot.contains_table(&router_tables[0]) {
@@ -226,7 +229,6 @@ pub fn derive_write(
     } else { Vec::new() };
     let erasures = snapshot.lineage_erasures();
     let time = write.tx_key().system_time.0;
-    let mut delta = IndexDelta::new();
     for table in typed {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
@@ -436,7 +438,7 @@ pub fn registry_definitions(events: Vec<StoredEvent>) -> Result<BTreeMap<TableNa
 /// its row retracts what it leaves with no visible valid time.
 pub fn derive_rows(defined: &Defined, generation: u64, events: Vec<StoredEvent>) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
     let indexes: Vec<_> = index_targets(defined, generation).collect();
-    derive_events(&indexes, events, |_| true, |event| retained_image(defined, generation, event))
+    derive_events(&indexes, &events, |_| true, |event| retained_image(defined, generation, event))
 }
 
 /// Reconstruct both signs of each retained commit from the same derivation as apply.
@@ -464,7 +466,7 @@ pub fn witness_commits(
         let StoredOperation::Put(stored) = &event.operation else { return None };
         access.admits_cell(label_column.and_then(|column| stored.get(column))).then(|| version_of(event))
     }).collect();
-    let delta = derive_events(&indexes, events, committed, |event| retained_image(defined, generation, event))?;
+    let delta = derive_events(&indexes, &events, committed, |event| retained_image(defined, generation, event))?;
     let mut commits = BTreeMap::<u64, IndexDelta>::new();
     for target in indexes {
         let sliced = carries_valid_slices(&target.projection);
@@ -509,35 +511,36 @@ fn retained_image(defined: &Defined, generation: u64, event: &StoredEvent) -> Re
 
 /// Derives the signed effects of one file's events, using retained history to resolve their before-images.
 /// Preceding events in other files establish the versions those effects retract.
-fn derive_file<I: ProjectableImage>(
-    target: IndexTarget<'_>,
+fn derive_file<'a, I: ProjectableImage>(
+    target: &IndexTarget<'_>,
     file: &[StoredEvent],
-    histories: &BTreeMap<Iid, Vec<StoredEvent>>,
-    image: impl Fn(&StoredEvent) -> Result<Option<I>>,
+    histories: &'a BTreeMap<Iid, Vec<StoredEvent>>,
+    image: impl Fn(&'a StoredEvent) -> Result<Option<I>>,
 ) -> Result<Section> {
     let held: std::collections::BTreeSet<_> = file.iter().map(version_of).collect();
-    let events = histories.values().flatten().cloned().collect();
-    let key = target.key.clone();
-    let mut derived = derive_events(&[target], events, |event| held.contains(&version_of(event)), image)?;
-    Ok(Section::new(derived.remove(&key).unwrap_or_default()))
+    let mut derived = derive_events(
+        std::slice::from_ref(target), histories.values().flatten(), |event| held.contains(&version_of(event)), image,
+    )?;
+    Ok(Section::new(derived.remove(&target.key).unwrap_or_default()))
 }
 
 /// Applies retained events in commit order, emitting only the events selected for the destination section.
-fn derive_events<I: ProjectableImage>(
+fn derive_events<'a, I: ProjectableImage>(
     indexes: &[IndexTarget<'_>],
-    mut events: Vec<StoredEvent>,
+    events: impl IntoIterator<Item = &'a StoredEvent>,
     emit: impl Fn(&StoredEvent) -> bool,
-    image: impl Fn(&StoredEvent) -> Result<Option<I>>,
+    image: impl Fn(&'a StoredEvent) -> Result<Option<I>>,
 ) -> Result<IndexDelta> {
     let mut delta: IndexDelta = indexes.iter().map(|target| (target.key.clone(), Vec::new())).collect();
     if indexes.is_empty() { return Ok(delta); }
+    let mut events: Vec<_> = events.into_iter().collect();
     events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
     let mut rows: BTreeMap<Iid, Vec<Asserted<I>>> = BTreeMap::new();
     for event in events {
         let at = event.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
-        let stamp = emit(&event).then_some((at, event.system_from.0));
+        let stamp = emit(event).then_some((at, event.system_from.0));
         let held = rows.entry(event.iid).or_default();
-        derive_event(held, &event, image(&event)?, stamp, indexes, &mut delta);
+        derive_event(held, event, image(event)?, stamp, indexes, &mut delta);
     }
     Ok(delta)
 }
@@ -555,7 +558,7 @@ impl SectionDerivation for TypedDerivation {
         let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
         let defined = self.definitions.get(&name).ok_or_else(missing)?;
         let target = index_targets(defined, key.generation).find(|held| held.key == *key).ok_or_else(missing)?;
-        derive_file(target, file, histories, |event| retained_image(defined, key.generation, event))
+        derive_file(&target, file, histories, |event| retained_image(defined, key.generation, event))
     }
 }
 
@@ -574,7 +577,23 @@ impl SectionDerivation for RoutedDerivation {
         let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
         let defined = self.base.definitions.get(&name).ok_or_else(missing)?;
         let target = router_target(defined, router)?.ok_or_else(missing)?;
-        derive_file(target, file, histories, |event| retained_image(defined, key.generation, event))
+        derive_file(&target, file, histories, |event| retained_image(defined, key.generation, event))
+    }
+}
+
+/// Re-derives a file from the projection that owns the section key at the supplied cut.
+struct DatabaseDerivation {
+    typed: RoutedDerivation,
+    sql: sql::SqlDerivation,
+}
+
+impl SectionDerivation for DatabaseDerivation {
+    fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
+        if self.sql.maintains(key) {
+            self.sql.derive(key, file, histories)
+        } else {
+            self.typed.derive(key, file, histories)
+        }
     }
 }
 
@@ -625,7 +644,10 @@ impl TypedProjections {
         }
         // The SQL declarations resolve here beside the typed definitions, at the same cut: one resolution path.
         let declarations = rtdb_fold_persisted::index::declarations_at(&head.meta, time);
-        Ok(Maintained { keys, derivation: Box::new(RoutedDerivation { base: TypedDerivation { definitions }, routers }), declarations })
+        let sql = sql::SqlDerivation::at(&head.meta, head.snapshot(), time, &declarations)?;
+        keys.extend(sql.keys().cloned());
+        let typed = RoutedDerivation { base: TypedDerivation { definitions }, routers };
+        Ok(Maintained { keys, derivation: Box::new(DatabaseDerivation { typed, sql }), declarations })
     }
 }
 
@@ -999,7 +1021,7 @@ mod tests {
         let elsewhere = put(2, 1, &vector(b"b", b"annex", 50.0));
         let target = router_target(&defined, &router).unwrap().unwrap();
         let events = vec![new.clone(), old.clone(), elsewhere.clone()];
-        let signed = derive_events(&[target], events.clone(), |_| true, |event| retained_image(&defined, 0, event)).unwrap();
+        let signed = derive_events(&[target], &events, |_| true, |event| retained_image(&defined, 0, event)).unwrap();
         assert_eq!(signed[&key].len(), 3);
         assert!(signed[&key].iter().any(|entry| entry.version == version_of(&old) && entry.sign == Sign::Minus));
         assert!(signed[&key].iter().all(|entry| entry.key.starts_with(&rtdb_typed::index::projection::vector_generation_prefix(b"home", 8))));

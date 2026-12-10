@@ -17,7 +17,7 @@ mod seek;
 pub mod errors;
 
 pub use plugin::{
-    ClaimBoundValue, ClaimOp, DESCRIPTOR as ORDERED_DESCRIPTOR, ORDERED_FORMAT, ORDERED_KIND,
+    ClaimBoundValue, ClaimOp, DESCRIPTOR as ORDERED_DESCRIPTOR, ORDERED_FORMAT,
     OrderedClaimPayload, OrderedClaimProvider, OrderedDerivedBuilder, OrderedReader,
     OrderedSpecCodec, ordered_index_plugin,
 };

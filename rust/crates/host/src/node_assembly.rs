@@ -90,7 +90,7 @@ mod tests {
         assert!(plugins.get(&rtdb_search::SEARCH_KIND).is_some());
         assert!(plugins.get(&rtdb_vector::VECTOR_KIND).is_some());
         assert!(plugins.get(&rtdb_spatial::SPATIAL_KIND).is_some());
-        assert!(plugins.get(&rtdb_ordered_index::ORDERED_KIND).is_some());
+        assert!(plugins.get(&rtdb_format::ordered_index_key::ORDERED_KIND).is_some());
 
         let catalog = default_function_catalog().expect("default function catalog assembles cleanly");
         assert_eq!(catalog.resolve("match"), Some(Resolved::Scalar(ScalarId::Match)));
