@@ -418,6 +418,7 @@ pub(crate) async fn report_due(
             DuePurpose::ResolveFamily { position } => {
                 timers.arm(&DueMarker::family_resolution(pool.clone(), db, *position), armed_by).await?;
             }
+            DuePurpose::AfterErase(after) => arm_after_erase(registers, pool, db, after, armed_by).await?,
             DuePurpose::LeaseRelease(release) => {
                 let marker = DueMarker::lease_release(pool.clone(), db, release.generation());
                 timers.arm_reported(&marker, armed_by, position).await?;
@@ -429,6 +430,14 @@ pub(crate) async fn report_due(
         timers.arm_reported(&DueMarker::of_db(pool.clone(), 0, DueKind::Source, db), armed_by, position).await?;
     }
     registers.control_records().apply_due_report(pool, db, position, set).await
+}
+
+/// Arms `after`, a follow-up the erase of `issuer` owes, as one item keyed by the erase, what is owed, the owner and the
+/// placement version, its payload in the body (SHARD-v2 R52, R53).
+async fn arm_after_erase(registers: &Registers, pool: &Pool, issuer: Db, after: &crate::due::AfterErase, armed_by: &str) -> Result<()> {
+    let payload = serde_json::to_string(after)
+        .map_err(|error| Anomaly::from_code(crate::errors::DUE_KEY, format!("An erase follow-up does not encode: {error}")))?;
+    registers.timers().arm_named(&DueMarker::after_erase(pool.clone(), issuer, after), armed_by, Some(&payload)).await
 }
 
 /// In-memory, non-persisted node work owned by [`DueRunner`] (T18, T39a).
@@ -1133,6 +1142,14 @@ impl DueRunner {
             DueKind::ResolveFamily => DuePurpose::ResolveFamily {
                 position: marker.family_erase_position().ok_or_else(|| malformed("family erase position"))?,
             },
+            DueKind::AfterErase => {
+                let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
+                let after: crate::due::AfterErase = serde_json::from_str(&payload).map_err(|_| malformed("erase follow-up payload"))?;
+                if !marker.names_after_erase(db()?, &after) {
+                    return Err(malformed("matching erase follow-up payload"));
+                }
+                DuePurpose::AfterErase(after)
+            }
             DueKind::Collect => DuePurpose::Collect { due_at_micros: Some(at_micros) },
             DueKind::Sweep => DuePurpose::Sweep { at_micros },
             DueKind::PinExpiry => DuePurpose::PinExpiry { at_micros },
@@ -1203,6 +1220,10 @@ impl std::fmt::Debug for CellDueReporter {
 }
 
 impl DueReporter for CellDueReporter {
+    fn arm_after_erase(&self, issuer: Uuid, after: crate::due::AfterErase) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move { arm_after_erase(&self.registers, &self.pool, Db(issuer), &after, &self.armed_by).await })
+    }
+
     fn arm_family_resolution(
         &self, issuer: Uuid, position: u64,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
@@ -1294,6 +1315,7 @@ mod tests {
         row_fires: Mutex<Vec<Uuid>>,
         reseats: Mutex<Vec<Db>>,
         purposes: Mutex<Vec<Db>>,
+        fired: Mutex<Vec<DuePurpose>>,
         disposals: Mutex<Vec<DueMarker>>,
         disposal: Mutex<Disposal>,
         outcome: Mutex<FireOutcome>,
@@ -1312,6 +1334,7 @@ mod tests {
                 row_fires: Mutex::new(Vec::new()),
                 reseats: Mutex::new(Vec::new()),
                 purposes: Mutex::new(Vec::new()),
+                fired: Mutex::new(Vec::new()),
                 disposals: Mutex::new(Vec::new()),
                 disposal: Mutex::new(Disposal::Disposed),
                 outcome: Mutex::new(FireOutcome::Done),
@@ -1381,8 +1404,9 @@ mod tests {
             self.row_fires.lock().push(row.event_id);
             Ok(())
         }
-        async fn run_purpose(&self, db: Db, _purpose: &DuePurpose) -> Result<FireOutcome> {
+        async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {
             self.purposes.lock().push(db);
+            self.fired.lock().push(purpose.clone());
             drop(self.gate.acquire().await.expect("gate open"));
             Ok(self.outcome.lock().clone())
         }
@@ -1423,6 +1447,42 @@ mod tests {
         assert_eq!((asked[0].kind, asked[0].db()), (DueKind::RegisterDisposal, Some(disposed)));
         assert!(asked[0].at > 0, "disposal names the claim's successor, not the retired invitation");
         assert!(timers.markers_of(&pool, &disposed.to_string()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_erase_follow_up_is_one_due_per_owner_and_fires_its_payload_at_the_issuer() {
+        use crate::due::{AfterErase, DueTarget, OwedAfterErase};
+        use rtdb_format::log_record::shard::ShardId;
+
+        let exec = Arc::new(MockExecutor::default());
+        let (registers, runner) = runner(exec.clone());
+        let pool = Pool::new("p");
+        let issuer = Db(Uuid::from_u128(90));
+        let after = AfterErase {
+            position: 0x2a, owed: OwedAfterErase::RouterRetirement, owner: DueTarget::Shard(ShardId(2)), placed: 5,
+            database: Uuid::from_u128(91),
+        };
+        let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
+        reporter.arm_after_erase(issuer.0, after).await.unwrap();
+        reporter.arm_after_erase(issuer.0, after).await.unwrap();
+        let marker = DueMarker::after_erase(pool.clone(), issuer, &after);
+        assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker, "the follow-up's key reads back as its marker");
+        assert_eq!(marker.db(), Some(issuer), "the due is the issuer's, whoever owes it");
+        let unsharded = AfterErase { owner: DueTarget::Unsharded, placed: 0, ..after };
+        let kept = AfterErase { owed: OwedAfterErase::KeptTotals, ..after };
+        let elsewhere = AfterErase { owner: DueTarget::Shard(ShardId(3)), ..after };
+        for other in [unsharded, kept, elsewhere, AfterErase { placed: 6, ..after }] {
+            assert_ne!(DueMarker::after_erase(pool.clone(), issuer, &other).id, marker.id, "{other:?} is its own due");
+        }
+
+        let timers = registers.timers();
+        let armed: Vec<_> = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
+            .filter(|work| work.marker == marker).collect();
+        assert_eq!(armed.len(), 1, "armed again, the follow-up is the same due");
+        runner.fire_work(&armed[0], false).await.unwrap();
+        assert_eq!(*exec.purposes.lock(), vec![issuer]);
+        assert_eq!(*exec.fired.lock(), vec![DuePurpose::AfterErase(after)], "the fire carries the payload its marker names");
+        assert!(!DuePurpose::AfterErase(after).is_pool_level(), "a follow-up reaches a writer, under a wake permit");
     }
 
     #[tokio::test]

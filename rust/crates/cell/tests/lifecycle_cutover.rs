@@ -859,6 +859,8 @@ struct RecordingPoolWork {
     /// The database whose head holds the slot of a home's row deadline now: what home's writer would resolve from its
     /// placement at its head. A home it names none of holds its own slots.
     holders: Mutex<std::collections::BTreeMap<Db, Db>>,
+    /// The erase follow-ups whose owner's witness is recorded.
+    settled: Mutex<BTreeSet<rtdb_cell::due::AfterErase>>,
 }
 
 #[async_trait]
@@ -902,6 +904,45 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("app:{db}:{}", app.at_micros));
         Ok(rtdb_cell::due_runner::FireOutcome::Done)
     }
+    async fn after_erase_owed(&self, _issuer: Db, after: &rtdb_cell::due::AfterErase) -> Result<bool> {
+        Ok(!self.settled.lock().contains(after))
+    }
+    async fn after_erase(&self, issuer: Db, after: &rtdb_cell::due::AfterErase) -> Result<()> {
+        self.ops.lock().push(format!("after_erase:{issuer}:{}", after.position));
+        self.settled.lock().insert(*after);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn an_erase_follow_up_fires_at_a_cold_owner_and_a_replayed_one_wakes_nothing() {
+    use rtdb_cell::due::{AfterErase, DuePurpose, DueTarget, OwedAfterErase};
+    use rtdb_cell::due_runner::FireOutcome;
+
+    let (_records, heads, _acts, _sources, work, _executor, runner) = due_harness();
+    let db = Db(Uuid::from_u128(706));
+    heads.insert_live(db, 2, 10, 1);
+
+    // The pool-level erase job wakes no database: an erase's router and kept-total follow-ups are dues of their own.
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::Erase { due_at_micros: None }).await.unwrap(), FireOutcome::Done);
+    assert!(heads.wakes.lock().is_empty());
+
+    let after = AfterErase {
+        position: 4, owed: OwedAfterErase::KeptTotals, owner: DueTarget::Shard(rtdb_format::log_record::shard::ShardId(2)),
+        placed: 3, database: Uuid::from_u128(707),
+    };
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::AfterErase(after)).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*heads.wakes.lock(), vec![db], "the follow-up's own due wakes its cold owner");
+    assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("after_erase:")).count(), 1);
+
+    heads.wakes.lock().clear();
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::AfterErase(after)).await.unwrap(), FireOutcome::Done);
+    assert!(heads.wakes.lock().is_empty(), "a replayed follow-up whose witness is recorded wakes nothing");
+    assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("after_erase:")).count(), 1, "and runs nothing");
+
+    let unsharded = AfterErase { owner: DueTarget::Unsharded, placed: 0, owed: OwedAfterErase::RouterRetirement, database: db.0, ..after };
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::AfterErase(unsharded)).await.unwrap(), FireOutcome::Done, "N = 1 fires the same due at home");
+    assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("after_erase:")).count(), 2);
 }
 
 #[tokio::test]

@@ -106,13 +106,17 @@ pub enum DueKind {
     RowExpiry,
     /// One upstream resource lease generation that the database has released.
     LeaseRelease,
+    /// `after_erase/<issuer>.<follow-up>`: a follow-up an erase of the issuer owes, router retirement or kept-total
+    /// confirmation, targeted at the owner that owes it, its payload in the body (SHARD-v2 R52, R53). Reach the owner's
+    /// writer, waking a cold database, unless the owner's witness is recorded already.
+    AfterErase,
 }
 
 impl DueKind {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
         Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::RegisterDisposal, Self::RowDeadline, Self::ResolveFamily,
-        Self::RowExpiry, Self::LeaseRelease,
+        Self::RowExpiry, Self::LeaseRelease, Self::AfterErase,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -135,6 +139,7 @@ impl DueKind {
             Self::RowDeadline => "row_deadline",
             Self::RowExpiry => "row_expiry",
             Self::LeaseRelease => "lease_release",
+            Self::AfterErase => "after_erase",
         }
     }
 
@@ -177,6 +182,29 @@ impl DueMarker {
         let (_, position) = self.id.split_once('.')?;
         (self.kind == DueKind::ResolveFamily && position.len() == 16)
             .then(|| u64::from_str_radix(position, 16).ok()).flatten()
+    }
+
+    /// The due of `after`, a follow-up the erase of `issuer` owes, keyed by the erase, what is owed, the owner and the
+    /// placement version (SHARD-v2 R52, R53): arming it again finds the same item.
+    pub(crate) fn after_erase(pool: Pool, issuer: Db, after: &crate::due::AfterErase) -> Self {
+        use crate::due::{DueTarget, OwedAfterErase};
+        let owed = match after.owed { OwedAfterErase::RouterRetirement => 'r', OwedAfterErase::KeptTotals => 'k' };
+        let owner = match after.owner { DueTarget::Unsharded => "u".to_owned(), DueTarget::Shard(shard) => format!("s{:08x}", shard.0) };
+        Self { pool, at: 0, kind: DueKind::AfterErase, id: format!("{issuer}.{:016x}-{owed}-{owner}-{:016x}", after.position, after.placed) }
+    }
+
+    /// Whether `after` is the follow-up this marker names: the payload of its body is checked against its id.
+    pub(crate) fn names_after_erase(&self, issuer: Db, after: &crate::due::AfterErase) -> bool {
+        self.kind == DueKind::AfterErase && self.id == Self::after_erase(self.pool.clone(), issuer, after).id
+    }
+
+    /// Whether this marker's id is a follow-up's: `<position>-<r|k>-<u|s<shard>>-<placed>` after its issuer.
+    fn is_after_erase(&self) -> bool {
+        let Some((_, token)) = self.id.split_once('.') else { return false };
+        let parts: Vec<&str> = token.split('-').collect();
+        let hex = |part: &str, len: usize| part.len() == len && part.bytes().all(|byte| byte.is_ascii_hexdigit());
+        self.kind == DueKind::AfterErase && parts.len() == 4 && hex(parts[0], 16) && matches!(parts[1], "r" | "k")
+            && (parts[2] == "u" || parts[2].strip_prefix('s').is_some_and(|shard| hex(shard, 8))) && hex(parts[3], 16)
     }
 
     pub(crate) fn lease_release(pool: Pool, db: Db, generation: u64) -> Self {
@@ -235,7 +263,8 @@ impl DueMarker {
     /// takes the successor generation as its token, so a retimed marker never collides with another armed at that instant.
     fn retimed(&self, at: Millis, generation: uuid::Uuid) -> Self {
         let id = match self.kind {
-            DueKind::Source | DueKind::RegisterDisposal | DueKind::RowDeadline | DueKind::ResolveFamily | DueKind::LeaseRelease => self.id.clone(),
+            DueKind::Source | DueKind::RegisterDisposal | DueKind::RowDeadline | DueKind::ResolveFamily | DueKind::LeaseRelease
+            | DueKind::AfterErase => self.id.clone(),
             _ => format!("{}.{}", self.subject(), generation.simple()),
         };
         Self { at: at.max(0), id, ..self.clone() }
@@ -250,6 +279,7 @@ impl DueMarker {
         if marker.kind == DueKind::RowDeadline { marker.row_deadline_subject()?; }
         if marker.kind == DueKind::ResolveFamily { marker.family_erase_position()?; }
         if marker.kind == DueKind::LeaseRelease { marker.lease_generation()?; }
+        if marker.kind == DueKind::AfterErase && !marker.is_after_erase() { return None; }
         Some(marker)
     }
 
@@ -561,7 +591,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
         .find(|(_, entry, armed)| armed.kind == marker.kind && (sole
-            || (matches!(marker.kind, DueKind::ResolveFamily | DueKind::LeaseRelease) && armed.id == marker.id)
+            || (matches!(marker.kind, DueKind::ResolveFamily | DueKind::LeaseRelease | DueKind::AfterErase) && armed.id == marker.id)
             || (untokened && entry.body.deadline == body.deadline)))
         .map(|(key, _, armed)| (key.clone(), armed))
 }

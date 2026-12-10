@@ -1,0 +1,57 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure.rs"
+      ],
+      "require": {
+        "the writer that writes an erase's ledger entry arms each follow-up it owes as a due of the issuer targeted at its owner (SHARD-v2 R52, R53)": "for after in AfterErase::owed\\(issuer,\\s*position,\\s*routers,\\s*!entry\\.kept_totals\\.is_empty\\(\\),\\s*&shards,\\s*&owners\\) \\{\\s*reporter\\.arm_after_erase\\(issuer,\\s*after\\)\\.await\\?;",
+        "a follow-up's owners are read from home's placement, the one the entry's shard databases were read from (SHARD-v2 R52, R53)": "let owners = ErasureOwners::of\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\);",
+        "a recovered ledger entry arms its follow-ups again before the masking mark passes the erase (SHARD-v2 R52, R53)": "\\}\\s*self\\.arm_family_resolution\\(position\\)\\.await\\?;\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;\\s*ledger\\.publish_and_mark\\(position\\)\\.await\\?;",
+        "a written ledger entry arms its follow-ups before the masking mark passes the erase (SHARD-v2 R52, R53)": "self\\.write_ledger_entry\\(&ledger,\\s*position\\)\\.await\\?;\\s*self\\.arm_family_resolution\\(position\\)\\.await\\?;\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/due.rs"
+      ],
+      "require": {
+        "a follow-up is owed by the shard whose stream lives in the database, else home, and is unsharded at N = 1 (SHARD-v2 R52, R53)": "if !self\\.sharded \\{ return DueTarget::Unsharded; \\}\\s*DueTarget::Shard\\(self\\.streams\\.get\\(&database\\)\\.copied\\(\\)\\.unwrap_or\\(ShardId::HOME\\)\\)",
+        "a router retirement is owed for the issuer and every shard database the entry names (SHARD-v2 ix-routers I3, R52)": "owed\\.extend\\(std::iter::once\\(issuer\\)\\.chain\\(shards\\.iter\\(\\)\\.copied\\(\\)\\)",
+        "a kept-total confirmation is owed for each shard database the entry names, none at N = 1 (SHARD-v2 ix-guard, R28, R53)": "owed\\.extend\\(shards\\.iter\\(\\)\\.map\\(\\|database\\| at\\(OwedAfterErase::KeptTotals, \\*database\\)\\)\\)",
+        "a follow-up is one due per erase, owed kind, owner and placement version (SHARD-v2 R52, R53)": "Self::AfterErase\\(after\\) => DueKey::AfterErase\\(\\*after\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_queue.rs"
+      ],
+      "require": {
+        "a follow-up's marker is keyed by the erase, what is owed, the owner and the placement version (SHARD-v2 R52, R53)": "id: format!\\(\"\\{issuer\\}\\.\\{:016x\\}-\\{owed\\}-\\{owner\\}-\\{:016x\\}\", after\\.position, after\\.placed\\)",
+        "arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)": "matches!\\(marker\\.kind, DueKind::ResolveFamily \\| DueKind::LeaseRelease \\| DueKind::AfterErase\\) && armed\\.id == marker\\.id"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner.rs"
+      ],
+      "require": {
+        "a fired follow-up runs only the payload its marker names (SHARD-v2 R52, R53)": "if !marker\\.names_after_erase\\(db\\(\\)\\?, &after\\) \\{\\s*return Err\\(malformed\\(\"matching erase follow-up payload\"\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a follow-up whose owner's witness is recorded is done without waking anything, so a replayed due is a no-op (SHARD-v2 R52, R53)": "if !self\\.work\\.after_erase_owed\\(issuer, after\\)\\.await\\? \\{\\s*return Ok\\(FireOutcome::Done\\);\\s*\\}",
+        "a follow-up's own due wakes a cold or suspended owner, under a transient erase-only seat (SHARD-v2 R52, R53)": "let _ = self\\.acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?;\\s*\\}\\s*let ran = self\\.work\\.after_erase\\(issuer, after\\)\\.await;",
+        "a follow-up settles on the witness of its owner's own database (SHARD-v2 R52, R53)": "let owner = std::collections::BTreeSet::from\\(\\[\\*after\\.database\\.as_bytes\\(\\)\\]\\);"
+      },
+      "forbid": {
+        "the pool-level erase job wakes no database and runs no follow-up (SHARD-v2 R52, R53)": "async fn erase\\(&self, db: Db\\) -> Result<\\(\\)> \\{[^}]*?(?:wake|retire_erased_routers|confirm_kept_totals|retire_routers|after_erase)",
+        "no erase-job helper reaches the issuer's writer for a follow-up: the follow-up's own due does (SHARD-v2 R52, R53)": "async fn (?:retire_routers|confirm_kept_totals)\\(&self, db: Db\\)"
+      }
+    }
+  ]
+}

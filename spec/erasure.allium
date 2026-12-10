@@ -383,6 +383,9 @@ rule PurgeLeavesTombstones {
     -- The signed transaction publishes the admitted carry at the erase cut, and a sealed ledger entry attests the published total identities independently of the erased versions.
     -- Under shards the carry lies at its logical place in the owner shard's stream and moves with the place on a split, a merge or a transfer.
     -- Each shard database the ledger entry names confirms every kept total under its own database, and the erase is purged only once every shard has confirmed.
+    -- Each owner's kept-total confirmation, and each owner's retirement of the router models the erase names, is a durable due of the issuer targeted at that owner, armed by the writer that writes the erase's ledger entry (SHARD-v2 R52, R53).
+    -- The due fires at the owner's writer and wakes a cold database as every due that reaches a writer does; the pool-level erase job wakes no database.
+    -- A follow-up due is keyed by the erase, what is owed, the owner and the placement version, and one fired again finds the owner's witness recorded and does nothing.
     when: ErasePassReached(masked)
     ensures:
         masked.slotted = true

@@ -75,12 +75,13 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "the erase job retires for the issuer and every shard database the ledger entry names (SHARD-v2 ix-routers I3)": "std::iter::once\\(db\\.0\\)\\.chain\\(entry\\.shards\\(\\)\\)",
-        "the erase job waits until every member is covered (SHARD-v2 ix-routers I3)": "members\\.iter\\(\\)\\.any\\(\\|member\\| !evidence\\.covered\\.contains_key\\(member\\)\\)",
-        "the erase job asks the writer to retire for every member (SHARD-v2 ix-routers I3)": "retire_erased_routers\\(at,\\s*members,\\s*models\\.into_keys\\(\\)\\.collect\\(\\)\\)",
-        "the erase job stays pending until every member, a shard another node runs included, has a witness (SHARD-v2 ix-routers I3)": "\\.retired_routers\\(&member_bytes,\\s*at,\\s*model_ids\\.iter\\(\\)\\.copied\\(\\)\\)\\.is_none\\(\\)\\s*\\{\\s*return Err\\(router_retirement_pending\\(\\)\\);",
+        "an erase's router follow-up retires for the issuer and every shard database the ledger entry names (SHARD-v2 ix-routers I3, R52)": "std::iter::once\\(issuer\\.0\\)\\.chain\\(entry\\.shards\\(\\)\\)\\.collect\\(\\)",
+        "a router follow-up waits until every member is covered (SHARD-v2 ix-routers I3)": "members\\.iter\\(\\)\\.all\\(\\|member\\| evidence\\.covered\\.contains_key\\(member\\)\\)",
+        "a router follow-up is owed only once the erase reached what it waits on (SHARD-v2 ix-routers I3)": "after\\.owed == OwedAfterErase::RouterRetirement && !retirement_ready\\(&erase_members\\(issuer, &entry\\), &evidence\\)",
+        "a router follow-up asks the writer to retire for every member (SHARD-v2 ix-routers I3)": "writer\\.retire_erased_routers\\(erased_at,\\s*erase_members\\(issuer,\\s*&entry\\),\\s*models\\)\\.await\\?",
+        "a follow-up stays owed until its owner's witness is recorded, a shard another node runs included (SHARD-v2 ix-routers I3, R52)": "if self\\.after_erase_owed\\(issuer,\\s*after\\)\\.await\\? \\{\\s*return Err\\(after_erase_pending\\(after\\.owed\\)\\);",
         "a node that runs a shard retires its models in the shard's own stream (SHARD-v2 ix-routers I3)": "shard\\.router_witnesses\\(database,\\s*rtdb_value::coord::Version\\(position\\),\\s*models\\)\\.await\\?",
-        "a node that runs a shard records its witness among the erase's progress records, which the erase job reads (SHARD-v2 ix-routers I3)": "progress\\.write\\(issuer\\.0,\\s*position,\\s*&EraseProgress::RouterRetired\\(witness\\)\\)\\.await\\?",
+        "a node that runs a shard records its witness among the erase's progress records, which its owner's follow-up due reads (SHARD-v2 ix-routers I3)": "progress\\.write\\(issuer\\.0,\\s*position,\\s*&EraseProgress::RouterRetired\\(witness\\)\\)\\.await\\?",
         "a node that runs a shard reports every witness it still owes, read from the ledger and the progress records, so a restart loses none (SHARD-v2 ix-routers I3)": "entry\\.shards\\(\\)\\.contains\\(&database\\)[\\s\\S]*?evidence\\.retired_routers\\(&own,[\\s\\S]*?\\.is_some\\(\\)\\s*\\{\\s*continue;\\s*\\}\\s*if let Err\\(error\\) = report_shard_routers\\(opener,\\s*shard,\\s*database,\\s*issuer,\\s*position,\\s*&models\\)",
         "report_shard_routers has a caller: the owed pass of a node that runs a shard (SHARD-v2 ix-routers I3)": "report_shard_routers\\(opener,\\s*shard,\\s*database,\\s*issuer,\\s*position,\\s*&models\\)\\.await"
       }

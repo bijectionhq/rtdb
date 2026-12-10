@@ -42,7 +42,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "the erase job confirms the kept totals of the shards seated on this node (SHARD-v2 ix-guard, R28)": "self\\.retire_routers\\(db\\)\\.await\\?;\\s*self\\.confirm_kept_totals\\(db\\)\\.await",
+        "a kept-total follow-up confirms the totals of the shards whose writers run with the issuer's (SHARD-v2 ix-guard, R28, R53)": "for total in writer\\.confirm_kept_totals\\(erased_at,\\s*shards,\\s*entry\\.kept_totals\\.clone\\(\\)\\)\\.await\\? \\{\\s*progress\\.write\\(issuer\\.0,\\s*after\\.position,\\s*&EraseProgress::KeptTotal\\(total\\)\\)\\.await\\?;",
         "a shard that confirms records its totals among the erase's progress records": "progress\\.write\\(issuer\\.0, position, &EraseProgress::KeptTotal\\(total\\)\\)\\.await\\?;"
       }
     },

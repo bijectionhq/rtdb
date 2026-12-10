@@ -24,7 +24,7 @@ use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
 use rtdb_shard::WriterShards as _;
 use crate::decide::{Outcome, Place};
-use crate::due::{AppDue, DuePurpose, DueTarget, PendingRelease, RowDeadlineDue, SourceDemand};
+use crate::due::{AfterErase, AppDue, DuePurpose, DueTarget, OwedAfterErase, PendingRelease, RowDeadlineDue, SourceDemand};
 use crate::due_queue::SegmentSubject;
 use crate::lifecycle::acts::LifecycleActs;
 use crate::lifecycle::seats::SeatKind;
@@ -119,6 +119,14 @@ pub trait PoolDueWork: Send + Sync {
     async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder>;
     /// Delivers successful source release evidence to an already seated writer.
     async fn record_source_lease_release(&self, db: Db, generation: u64) -> Result<()>;
+    /// Whether the follow-up `after` of an erase of `issuer` is still owed by its owner, read from the erase's ledger
+    /// entry and progress records alone, waking no database (SHARD-v2 R52, R53): `false` once the owner's witness is
+    /// recorded, so a due fired again does nothing. Refused retryably while the erase has not reached what it waits on.
+    async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool>;
+    /// Runs the follow-up `after` of an erase of `issuer` on the writer of `issuer` this node holds, and records what it
+    /// witnessed among the erase's progress records (SHARD-v2 R52, R53). Refused retryably where no writer is held here,
+    /// and while the owner's witness is not recorded: a shard another node runs reports its own.
+    async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()>;
     /// Runs an application-contributed [`AppDue`] entry.
     async fn run_app_due(&self, _db: Db, _app: &AppDue) -> Result<FireOutcome> {
         Ok(FireOutcome::Done)
@@ -305,131 +313,61 @@ impl NodePoolDueWork {
             .collect()
     }
 
-    /// Once the existing erase pass has audited the model rows, commit their lifecycle retirement on the place owner.
-    async fn retire_routers(&self, db: Db) -> Result<()> {
-        use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
+    /// The router models the erase at `position` of `issuer` names, none where its entry names no router model.
+    async fn erased_models(
+        &self, issuer: Db, position: u64, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry,
+    ) -> Result<std::collections::BTreeSet<rtdb_value::id::Iid>> {
         use rtdb_fold_persisted::ledger::erase_ledger;
-        use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag};
-        use rtdb_value::coord::Version;
-
-        let opener = self.databases.opener();
-        let store = opener.store();
-        let domain = opener.domain_name();
-        let progress = EraseProgressRecords::new(store.as_ref(), domain);
         let model_table = rtdb_tx::typed::routers::router_models_table();
-        for position in erase_ledger::listed(store.as_ref(), domain, db.0).await? {
-            let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, db.0, position).await? else { continue };
-            if !entry.tables.iter().any(|(table, _)| *table == model_table) { continue; }
-            let (_, subjects) = erase_ledger::subjects(store.as_ref(), domain, db.0, position).await?;
-            let models = subjects.reach(&model_table).unwrap_or_default();
-            let model_ids: Vec<rtdb_value::id::Iid> = models.keys().copied().collect();
-            let evidence = progress.evidence(db.0, position).await?;
-            let at = Version(position);
-            // The issuer and every shard database the entry names each retire the models they hold (SHARD-v2): the
-            // purge of the router surface waits on all of them.
-            let members: std::collections::BTreeSet<uuid::Uuid> = std::iter::once(db.0).chain(entry.shards()).collect();
-            let member_bytes: std::collections::BTreeSet<[u8; 16]> = members.iter().map(|member| *member.as_bytes()).collect();
-            if evidence.retired_routers(&member_bytes, at, models.keys().copied()).is_some() {
-                continue;
-            }
-            if members.iter().any(|member| !evidence.covered.contains_key(member))
-                || !evidence.landings_judged() || !evidence.recovery_settled()
-            {
-                return Err(router_retirement_pending());
-            }
-            let mut seated = self.acts.residency().get(db).and_then(|tenancy| tenancy.held());
-            if seated.is_none() {
-                let _ = self.acts.wake(db, false, SeatKind::Erasure).await?;
-                seated = self.acts.residency().get(db).and_then(|tenancy| tenancy.held());
-            }
-            let seated = seated.ok_or_else(router_retirement_pending)?;
-            let result = async {
-                let writer = seated.seat.writer();
-                let head = writer.confirmed_head().await?;
-                let retired = writer.retire_erased_routers(at, members, models.into_keys().collect()).await?;
-                let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), head.meta.lineage_id()));
-                let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), db.0, position));
-                let progress = EraseProgressRecords::new(&marking, domain);
-                for witness in retired {
-                    progress.write(db.0, position, &EraseProgress::RouterRetired(witness)).await?;
-                }
-                keys.publish().await
-            }.await;
-            if seated.transient_erase() {
-                let parking = self.acts.park(db).await;
-                result?;
-                parking?;
-            } else {
-                result?;
-            }
-            // A shard another node runs reports for itself ([`report_shard_routers`]): the purge waits for its witness,
-            // and this job is asked again until it is recorded.
-            if progress.evidence(db.0, position).await?.retired_routers(&member_bytes, at, model_ids.iter().copied()).is_none() {
-                return Err(router_retirement_pending());
-            }
-        }
-        Ok(())
-    }
-
-    /// Once an erase that kept payload-free totals is applied, record the carry confirmation of every shard database its
-    /// entry names that a writer on this node holds (SHARD-v2 ix-guard, R28): each owner shard confirms the totals for the
-    /// places it owns, and the purge receipt lists them and waits for every shard. A shard another node runs reports for
-    /// itself ([`report_owed_shard_kept_totals`]); this job is asked again until it has.
-    async fn confirm_kept_totals(&self, db: Db) -> Result<()> {
-        use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
-        use rtdb_fold_persisted::ledger::erase_ledger;
-        use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag};
-        use rtdb_value::coord::Version;
-
+        if !entry.tables.iter().any(|(table, _)| *table == model_table) { return Ok(Default::default()); }
         let opener = self.databases.opener();
-        let store = opener.store();
-        let domain = opener.domain_name();
-        let progress = EraseProgressRecords::new(store.as_ref(), domain);
-        for position in erase_ledger::listed(store.as_ref(), domain, db.0).await? {
-            let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, db.0, position).await? else { continue };
-            if entry.kept_totals.is_empty() || entry.shards.is_empty() { continue; }
-            let shards: std::collections::BTreeSet<[u8; 16]> = entry.shards.iter().copied().collect();
-            if progress.evidence(db.0, position).await?.confirmed_kept_totals(&shards, &entry.kept_totals).is_some() {
-                continue;
-            }
-            let mut seated = self.acts.residency().get(db).and_then(|tenancy| tenancy.held());
-            if seated.is_none() {
-                let _ = self.acts.wake(db, false, SeatKind::Erasure).await?;
-                seated = self.acts.residency().get(db).and_then(|tenancy| tenancy.held());
-            }
-            let seated = seated.ok_or_else(carry_confirmation_pending)?;
-            let result = async {
-                let writer = seated.seat.writer();
-                let head = writer.confirmed_head().await?;
-                let confirmed = writer.confirm_kept_totals(Version(position), entry.shards().into_iter().collect(), entry.kept_totals.clone()).await?;
-                let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), head.meta.lineage_id()));
-                let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), db.0, position));
-                let progress = EraseProgressRecords::new(&marking, domain);
-                for total in confirmed {
-                    progress.write(db.0, position, &EraseProgress::KeptTotal(total)).await?;
-                }
-                keys.publish().await
-            }.await;
-            if seated.transient_erase() {
-                let parking = self.acts.park(db).await;
-                result?;
-                parking?;
-            } else {
-                result?;
-            }
-            // A shard another node runs reports for itself: the purge waits for its confirmation.
-            if progress.evidence(db.0, position).await?.confirmed_kept_totals(&shards, &entry.kept_totals).is_none() {
-                return Err(carry_confirmation_pending());
-            }
+        let (_, subjects) = erase_ledger::subjects(opener.store().as_ref(), opener.domain_name(), issuer.0, position).await?;
+        Ok(subjects.reach(&model_table).unwrap_or_default().into_keys().collect())
+    }
+}
+
+/// Whether `after` is still owed: the database its owner's stream lives in has not recorded its retirement of every model
+/// the erase names (`models`), or its confirmation of every total the erase kept (`kept`) (SHARD-v2 R52, R53). The witness
+/// is keyed by the erase and the owner's database, so a follow-up fired again finds it and owes nothing.
+pub(crate) fn owed_after_erase(
+    after: &AfterErase, evidence: &rtdb_erasure::progress::EraseEvidence,
+    models: &std::collections::BTreeSet<rtdb_value::id::Iid>,
+    kept: &std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+) -> bool {
+    let owner = std::collections::BTreeSet::from([*after.database.as_bytes()]);
+    match after.owed {
+        OwedAfterErase::RouterRetirement => {
+            evidence.retired_routers(&owner, rtdb_value::coord::Version(after.position), models.iter().copied()).is_none()
         }
-        Ok(())
+        OwedAfterErase::KeptTotals => evidence.confirmed_kept_totals(&owner, kept).is_none(),
+    }
+}
+
+/// The databases an erase of `issuer` reached, whose owners each retire the router models they hold: the issuer and
+/// every shard database its ledger entry names (SHARD-v2 ix-routers I3).
+fn erase_members(issuer: Db, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry) -> std::collections::BTreeSet<Uuid> {
+    std::iter::once(issuer.0).chain(entry.shards()).collect()
+}
+
+/// Whether the erase reached what a router retirement waits on (SHARD-v2 ix-routers I3): it covered every database of
+/// `members`, the issuer and each shard database its entry names, judged its landings and settled its recovery region.
+pub(crate) fn retirement_ready(
+    members: &std::collections::BTreeSet<Uuid>, evidence: &rtdb_erasure::progress::EraseEvidence,
+) -> bool {
+    members.iter().all(|member| evidence.covered.contains_key(member)) && evidence.landings_judged() && evidence.recovery_settled()
+}
+
+fn after_erase_pending(owed: OwedAfterErase) -> Anomaly {
+    match owed {
+        OwedAfterErase::RouterRetirement => router_retirement_pending(),
+        OwedAfterErase::KeptTotals => carry_confirmation_pending(),
     }
 }
 
 /// What a node that runs a shard of `issuer`'s database does for an erase at `position` that names router models
 /// (SHARD-v2 ix-routers): the shard retires the generations it holds in its own stream on this node, and records its
-/// witness, naming `database`, the one its stream lives in, among the erase's progress records, where the erase job reads
-/// every member's. No `rtdb.shard.v1` message carries it: the progress records are the delivery. Retryable while the shard
+/// witness, naming `database`, the one its stream lives in, among the erase's progress records, where its owner's
+/// follow-up due ([`AfterErase`]) reads it. No `rtdb.shard.v1` message carries it: the progress records are the delivery. Retryable while the shard
 /// has not applied the erase; recording the same witnesses again writes the same records.
 pub async fn report_shard_routers(
     opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_shard::ShardWriter, database: Uuid, issuer: Db, position: u64,
@@ -558,9 +496,74 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn erase(&self, db: Db) -> Result<()> {
         let time = KeeperTime::new(&self.log.database(db.0));
-        self.databases.collection().run_erasures(self.databases.opener(), &time, db.0).await?;
-        self.retire_routers(db).await?;
-        self.confirm_kept_totals(db).await
+        self.databases.collection().run_erasures(self.databases.opener(), &time, db.0).await.map(drop)
+    }
+
+    async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
+        use rtdb_erasure::progress::EraseProgressRecords;
+        use rtdb_fold_persisted::ledger::erase_ledger;
+
+        let opener = self.databases.opener();
+        let store = opener.store();
+        let domain = opener.domain_name();
+        let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, after.position).await? else { return Ok(false) };
+        let evidence = EraseProgressRecords::new(store.as_ref(), domain).evidence(issuer.0, after.position).await?;
+        let models = match after.owed {
+            OwedAfterErase::RouterRetirement => self.erased_models(issuer, after.position, &entry).await?,
+            OwedAfterErase::KeptTotals => Default::default(),
+        };
+        if !owed_after_erase(after, &evidence, &models, &entry.kept_totals) {
+            return Ok(false);
+        }
+        if after.owed == OwedAfterErase::RouterRetirement && !retirement_ready(&erase_members(issuer, &entry), &evidence) {
+            return Err(router_retirement_pending());
+        }
+        Ok(true)
+    }
+
+    async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()> {
+        use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
+        use rtdb_fold_persisted::ledger::erase_ledger;
+        use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag};
+        use rtdb_value::coord::Version;
+
+        let opener = self.databases.opener();
+        let store = opener.store();
+        let domain = opener.domain_name();
+        let entry = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, after.position).await?
+            .ok_or_else(|| after_erase_pending(after.owed))?;
+        let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held())
+            .ok_or_else(|| after_erase_pending(after.owed))?;
+        let writer = seated.seat.writer();
+        let head = writer.confirmed_head().await?;
+        let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), head.meta.lineage_id()));
+        let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, after.position));
+        let progress = EraseProgressRecords::new(&marking, domain);
+        let erased_at = Version(after.position);
+        match after.owed {
+            OwedAfterErase::RouterRetirement => {
+                // The issuer and every shard database the entry names each retire the models they hold (SHARD-v2
+                // ix-routers): the writer retires on every shard it runs, home included, and witnesses each database.
+                let models = self.erased_models(issuer, after.position, &entry).await?;
+                for witness in writer.retire_erased_routers(erased_at, erase_members(issuer, &entry), models).await? {
+                    progress.write(issuer.0, after.position, &EraseProgress::RouterRetired(witness)).await?;
+                }
+            }
+            OwedAfterErase::KeptTotals => {
+                // Each owner shard confirms the totals for the places it owns (SHARD-v2 ix-guard, R28).
+                let shards = entry.shards().into_iter().collect();
+                for total in writer.confirm_kept_totals(erased_at, shards, entry.kept_totals.clone()).await? {
+                    progress.write(issuer.0, after.position, &EraseProgress::KeptTotal(total)).await?;
+                }
+            }
+        }
+        keys.publish().await?;
+        // A shard another node runs reports for itself ([`report_owed_shard_routers`], [`report_owed_shard_kept_totals`]):
+        // the due stays owed until its owner's witness is recorded.
+        if self.after_erase_owed(issuer, after).await? {
+            return Err(after_erase_pending(after.owed));
+        }
+        Ok(())
     }
 
     async fn resolve_family(&self, issuer: Db, position: u64) -> Result<()> {
@@ -809,6 +812,33 @@ impl NodeDueExecutor {
         }
     }
 
+    /// Fires `after`, a follow-up the erase of `issuer` owes (SHARD-v2 R52, R53), at the writer of the owner that owes
+    /// it: a follow-up whose owner's witness is recorded is done without waking anything; else the issuer's writer, which
+    /// runs every shard of its process and home, is reached here, waking a cold or suspended database for it as a due that
+    /// reaches a writer does, under a transient erase-only seat that parks again once the follow-up ran.
+    async fn fire_after_erase(&self, issuer: Db, after: &AfterErase) -> Result<FireOutcome> {
+        if !self.work.after_erase_owed(issuer, after).await? {
+            return Ok(FireOutcome::Done);
+        }
+        match self.classify_head(issuer).await? {
+            HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
+            HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
+        }
+        if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
+            let _ = self.acts.wake(issuer, false, SeatKind::Erasure).await?;
+        }
+        let ran = self.work.after_erase(issuer, after).await;
+        let transient = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
+        if transient {
+            let parking = self.acts.park(issuer).await;
+            ran?;
+            parking?;
+        } else {
+            ran?;
+        }
+        Ok(FireOutcome::Done)
+    }
+
     async fn run_dispose(&self, db: Db) -> Result<FireOutcome> {
         let log = self.log.database(db.0);
         let head = match log.head().await {
@@ -928,6 +958,7 @@ impl DueExecutor for NodeDueExecutor {
                 self.work.resolve_family(db, *position).await?;
                 Ok(FireOutcome::Done)
             }
+            DuePurpose::AfterErase(after) => self.fire_after_erase(db, after).await,
             DuePurpose::Collect { .. } => {
                 let collected = self.work.collect(db).await?;
                 Ok(if collected.pending == 0 { FireOutcome::Done } else { FireOutcome::NotYet })
@@ -1029,5 +1060,64 @@ impl DueExecutor for NodeDueExecutor {
 
     async fn dispose_registers(&self, claimed: &crate::due_queue::DueMarker) -> Result<Disposal> {
         self.disposal.dispose(claimed).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use rtdb_erasure::progress::EraseEvidence;
+    use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
+    use rtdb_value::{coord::Version, id::{Iid, TableRef}};
+
+    use super::*;
+
+    fn after(owed: OwedAfterErase, database: Uuid) -> AfterErase {
+        AfterErase { position: 9, owed, owner: DueTarget::Shard(ShardId(2)), placed: 7, database }
+    }
+
+    fn total(database: Uuid) -> KeptTotalIdentity {
+        KeptTotalIdentity { database: *database.as_bytes(), table: TableRef::new("public", "t"), index: "count".into(), generation: 1, projection: [3; 32] }
+    }
+
+    #[test]
+    fn a_replayed_router_retirement_is_settled_by_its_owners_witness_alone() {
+        let (owner, other) = (Uuid::from_u128(2), Uuid::from_u128(3));
+        let model = Iid([5; 16]);
+        let models = BTreeSet::from([model]);
+        let retirement = after(OwedAfterErase::RouterRetirement, owner);
+        let mut evidence = EraseEvidence::default();
+        assert!(owed_after_erase(&retirement, &evidence, &models, &BTreeSet::new()));
+        evidence.router_retirements.insert(RouterRetirement { database: *other.as_bytes(), model, retired_at: Version(10) });
+        assert!(owed_after_erase(&retirement, &evidence, &models, &BTreeSet::new()), "another database's witness is not the owner's");
+        evidence.router_retirements.insert(RouterRetirement { database: *owner.as_bytes(), model, retired_at: Version(9) });
+        assert!(owed_after_erase(&retirement, &evidence, &models, &BTreeSet::new()), "a retirement at the erase's own version is not after it");
+        evidence.router_retirements.insert(RouterRetirement { database: *owner.as_bytes(), model, retired_at: Version(10) });
+        assert!(!owed_after_erase(&retirement, &evidence, &models, &BTreeSet::new()), "the due fired again finds the witness: a no-op");
+    }
+
+    #[test]
+    fn a_replayed_kept_total_confirmation_is_settled_by_its_owners_confirmation() {
+        let owner = Uuid::from_u128(2);
+        let kept = BTreeSet::from([total(Uuid::from_u128(1))]);
+        let confirmation = after(OwedAfterErase::KeptTotals, owner);
+        let mut evidence = EraseEvidence::default();
+        assert!(owed_after_erase(&confirmation, &evidence, &BTreeSet::new(), &kept));
+        evidence.kept_totals.insert(total(owner));
+        assert!(!owed_after_erase(&confirmation, &evidence, &BTreeSet::new(), &kept), "the owner's confirmation settles it");
+    }
+
+    #[test]
+    fn a_router_retirement_waits_for_every_member_covered_and_the_landings_judged() {
+        let (issuer, shard) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let members = BTreeSet::from([issuer, shard]);
+        let mut evidence = EraseEvidence::default();
+        evidence.covered.insert(issuer, 4);
+        assert!(!retirement_ready(&members, &evidence), "a shard database not covered yet");
+        evidence.covered.insert(shard, 4);
+        assert!(retirement_ready(&members, &evidence));
+        evidence.landed.insert("landing".into());
+        assert!(!retirement_ready(&members, &evidence), "an unjudged landing");
     }
 }

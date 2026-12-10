@@ -2752,3 +2752,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (1) a stage, activation or taint of a generation of a place whose `owners_at` holds more than one shard commits at every owner at the one version `v` of its `Xact`, or at none (X3/X4 instantiated with the router shares); (2) every owner holds the same generation id; (3) a calibration row names the database that measured it, an owner's maintenance treats any other as a seed, and an owner's measurement samples only rows of cells it owns; (4) at N = 1 the router path and the sample are today's.
 - maps-to: SHARD-v2 R57 §3; `verification/rtdb/shells/{shard-routers,shard-calibration}.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_router_generation_is_its_place_s_and_its_owner_orders_it_and_every_holder_retires_its_copy`, `::test_calibration_is_per_owner_and_a_copied_calibration_only_seeds_the_receiver`.
+
+## SHARD-v2 R52/R53: an erase's follow-ups are owner-targeted dues
+
+- status: todo
+- cause: `DuePurpose` gains `AfterErase(AfterErase)` and `DueKey::AfterErase`; it joins by the default arm (`(a, _) => a`) as `ResolveFamily` does, so the `Purpose` model of `RTDB/Due/Report.lean` needs no new case, but its binding inventory should name the variant as joined by the default arm.
+- files: `rust/crates/writer/src/due.rs`, `rust/crates/cell/src/due_queue.rs`, `rust/crates/cell/src/due_runner.rs`, `rust/crates/cell/src/due_runner/node_executor.rs`, `rust/crates/writer/src/multi/erasure.rs`
+- obligation: a follow-up is armed once per (erase position, owed kind, owner, placement version) before the masking mark passes the erase; a fire whose owner's witness is recorded changes nothing and wakes nothing; the pool-level erase job wakes no database.
+- maps-to: SHARD-v2 R52, R53; `verification/rtdb/shells/erase-follow-up-dues.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_an_erases_follow_ups_are_owner_targeted_dues_and_the_erase_job_wakes_nothing`.

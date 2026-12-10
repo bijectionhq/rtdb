@@ -23,7 +23,7 @@ const ROW_DEADLINE_SLOT_FORMAT: u32 = 5;
 /// A database of one shard arms `Unsharded`, the absent encoding. A database of shards arms `Shard(giver)`.
 /// Both are hints about the arming owner. A fire resolves the row's place at home's current placement, so a
 /// split, merge or seat transfer can change where the due lands without changing the due.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum DueTarget {
     /// Home armed the slot while it owned every place.
     #[default]

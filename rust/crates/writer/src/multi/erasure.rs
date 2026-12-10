@@ -281,6 +281,7 @@ impl ErasureView<'_> {
             self.write_ledger_entry(&ledger, position).await?;
         }
         self.arm_family_resolution(position).await?;
+        self.arm_after_erase(position).await?;
         ledger.publish_and_mark(position).await?;
         Ok(())
     }
@@ -293,6 +294,7 @@ impl ErasureView<'_> {
             let ledger = self.database.erase_ledger();
             self.write_ledger_entry(&ledger, position).await?;
             self.arm_family_resolution(position).await?;
+            self.arm_after_erase(position).await?;
             ledger.publish_and_mark(position).await?;
         }
         Ok(())
@@ -306,6 +308,29 @@ impl ErasureView<'_> {
         ).await?;
         if !entry.units.is_empty() && entry.resolves.is_empty() {
             reporter.arm_family_resolution(issuer, position).await?;
+        }
+        Ok(())
+    }
+
+    /// Arms each follow-up the erase at `position` owes as a due of this database targeted at the owner that owes it
+    /// (SHARD-v2 R52, R53): a router retirement where its entry names router models, and a kept-total confirmation of each
+    /// shard database where it kept totals ([`AfterErase::owed`]). The owners are read from home's placement, the one the
+    /// entry's shard databases were read from; at N = 1 the one owner is unsharded. The due runner fires each at its
+    /// owner's writer, so nothing else wakes the database for them. Armed before the masking mark passes the erase, so a
+    /// writer that stops in between arms them again; arming one again arms the same due.
+    async fn arm_after_erase(&self, position: u64) -> Result<()> {
+        use crate::due::{AfterErase, ErasureOwners};
+        let Some(reporter) = &self.database.options.due_reporter else { return Ok(()) };
+        let issuer = self.database.options.database;
+        let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(
+            self.database.store.as_ref(), &self.database.options.domain, issuer, position,
+        ).await?;
+        let model_table = rtdb_tx::typed::routers::router_models_table();
+        let routers = entry.tables.iter().any(|(table, _)| *table == model_table);
+        let owners = ErasureOwners::of(self.database.state().transactions.head().meta.shard_placement());
+        let shards = entry.shards().into_iter().collect();
+        for after in AfterErase::owed(issuer, position, routers, !entry.kept_totals.is_empty(), &shards, &owners) {
+            reporter.arm_after_erase(issuer, after).await?;
         }
         Ok(())
     }
