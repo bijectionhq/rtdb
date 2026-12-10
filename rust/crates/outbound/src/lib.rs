@@ -7,6 +7,7 @@
 //! Connections use the injected network port and a [`NonZeroTimeout`].
 
 mod connection_pool;
+mod aws;
 pub mod connector;
 pub mod egress;
 pub mod http_client;
@@ -18,6 +19,7 @@ pub mod timeout;
 pub mod errors;
 
 pub use connector::External;
+pub use aws::AwsHttpClient;
 pub use egress::{Destination, DestinationScheme, EgressPolicy, HostRule};
 pub use http_client::{HttpAuth, HttpClient, HttpExchange, HttpMethod, HttpRequest, HttpResponse};
 pub use http_stream::HttpStream;

@@ -194,11 +194,56 @@ impl HttpClient<Infrastructure> {
         B: Body<Data = Bytes> + Send + 'static,
         B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
+        self.stream_origin(request, timeout, timeout, maximum_response_bytes).await
+    }
+
+    pub(crate) async fn stream_aws<B>(
+        &self,
+        request: Request<B>,
+        connect_timeout: NonZeroTimeout,
+        timeout: NonZeroTimeout,
+        maximum_response_bytes: NonZeroUsize,
+    ) -> Result<HttpStream>
+    where
+        B: Body<Data = Bytes> + Send + 'static,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        if request.uri().scheme() == Some(&http::uri::Scheme::HTTPS) {
+            return self.stream_origin(request, connect_timeout, timeout, maximum_response_bytes).await;
+        }
+        let destination = self.connector.aws_metadata(request.uri())?;
+        if request.headers().contains_key(http::header::AUTHORIZATION)
+            || request.headers().contains_key(http::header::PROXY_AUTHORIZATION)
+            || request.headers().contains_key("x-amz-security-token")
+        {
+            return Err(crate::egress::egress_denied("AWS metadata cannot carry service credentials"));
+        }
+        let metadata_limit = NonZeroUsize::new(64 * 1024).expect("positive metadata limit");
+        self.stream_metadata(&destination, request.map(box_body), connect_timeout, timeout,
+            maximum_response_bytes.min(metadata_limit)).await
+    }
+
+    async fn stream_origin<B>(
+        &self,
+        request: Request<B>,
+        connect_timeout: NonZeroTimeout,
+        timeout: NonZeroTimeout,
+        maximum_response_bytes: NonZeroUsize,
+    ) -> Result<HttpStream>
+    where
+        B: Body<Data = Bytes> + Send + 'static,
+        B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
         let (destination, security) = self.connector.admit_url(&request.uri().to_string())?;
-        let connect = self.connector.connect(&destination, security, timeout);
+        let connect = self.connector.connect(&destination, security, connect_timeout);
         let (mut parts, body) = request.into_parts();
-        parts.uri = request_uri(&destination)?;
-        set_authority(&mut parts.headers, &destination)?;
+        let authority = parts.uri.authority().expect("admitted absolute URI");
+        let authority = HeaderValue::from_str(authority.as_str())
+            .map_err(|_| Anomaly::from_code(crate::errors::OUTBOUND_HTTP, "Invalid HTTP authority"))?;
+        parts.headers.insert(http::header::HOST, authority);
+        // The URL used for origin admission may normalize paths. SigV4 signs the original target.
+        parts.uri = http::Uri::from(parts.uri.path_and_query().cloned()
+            .unwrap_or_else(|| http::uri::PathAndQuery::from_static("/")));
         let request = Request::from_parts(parts, box_body(body));
         self.start(&destination, security, request, self.connector.network(), connect, timeout, maximum_response_bytes).await
     }
@@ -207,20 +252,30 @@ impl HttpClient<Infrastructure> {
         &self,
         destination: &MetadataDestination,
         method: Method,
-        mut headers: HeaderMap,
+        headers: HeaderMap,
         timeout: NonZeroTimeout,
         maximum_response_bytes: NonZeroUsize,
     ) -> Result<HttpResponse> {
-        let target = self.connector.admit_metadata(destination)?;
-        set_authority(&mut headers, target)?;
         let mut request = Request::new(box_body(Full::new(Bytes::new())));
         *request.method_mut() = method;
         *request.headers_mut() = headers;
+        collect(self.stream_metadata(destination, request, timeout, timeout, maximum_response_bytes).await?).await
+    }
+
+    async fn stream_metadata(
+        &self,
+        destination: &MetadataDestination,
+        mut request: Request<RequestBody>,
+        connect_timeout: NonZeroTimeout,
+        timeout: NonZeroTimeout,
+        maximum_response_bytes: NonZeroUsize,
+    ) -> Result<HttpStream> {
+        let target = self.connector.admit_metadata(destination)?;
+        set_authority(request.headers_mut(), target)?;
         *request.uri_mut() = request_uri(target)?;
-        let connect = self.connector.connect_metadata(destination, timeout);
-        let response = self.start(target, &TransportSecurity::Plaintext, request,
-            self.connector.network(), connect, timeout, maximum_response_bytes).await?;
-        collect(response).await
+        let connect = self.connector.connect_metadata(destination, connect_timeout);
+        self.start(target, &TransportSecurity::Plaintext, request,
+            self.connector.network(), connect, timeout, maximum_response_bytes).await
     }
 }
 

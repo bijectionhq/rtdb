@@ -92,6 +92,7 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision, and TLS handshakes over TCP and memory streams.
 The `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS.
 `rtdb-outbound` owns verified outbound TLS/plaintext transport security, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the rustls HTTP client, and the OAuth `TokenSource` Monitor.
+Its Smithy transport adapts the same pooled streaming client to AWS SDK requests, with exact pinned HTTPS origins and separately granted EC2 or ECS metadata.
 `rtdb-identity` supplies the trust anchors and maps validated node certificates to subjects.
 `rtdb-identity` owns the Logkeeper subject codec and the reserved keeper pool.
 Filesystem and cloud adapters carry bytes.

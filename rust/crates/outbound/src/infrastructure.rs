@@ -40,6 +40,7 @@ impl InfrastructureEndpoint {
 pub enum MetadataService {
     Ec2Ipv4,
     Ec2Ipv6,
+    Ecs,
     Azure,
     Google,
 }
@@ -49,6 +50,7 @@ impl MetadataService {
         let ip = match self {
             Self::Ec2Ipv4 | Self::Azure | Self::Google => IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)),
             Self::Ec2Ipv6 => IpAddr::V6(Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254)),
+            Self::Ecs => IpAddr::V4(Ipv4Addr::new(169, 254, 170, 2)),
         };
         SocketAddr::new(ip, 80)
     }
@@ -70,6 +72,22 @@ pub struct Infrastructure {
 }
 
 impl Infrastructure {
+    pub(crate) fn aws_metadata(&self, uri: &http::Uri) -> Result<MetadataDestination> {
+        let service = match self.metadata {
+            Some(service @ (MetadataService::Ec2Ipv4 | MetadataService::Ec2Ipv6 | MetadataService::Ecs)) => service,
+            _ => return Err(egress_denied("AWS instance or task credentials require a configured metadata grant")),
+        };
+        let matches_service = uri.host()
+            .and_then(|host| host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok())
+            .is_some_and(|host| host == service.address().ip());
+        if uri.scheme() != Some(&http::uri::Scheme::HTTP) || uri.port_u16().unwrap_or(80) != 80 || !matches_service {
+            return Err(egress_denied("AWS plaintext traffic is limited to the configured metadata service"));
+        }
+        let path = uri.path_and_query().cloned()
+            .ok_or_else(|| egress_denied("AWS metadata request requires a path"))?;
+        self.metadata(path)
+    }
+
     pub fn new(
         network: Arc<dyn Network>,
         endpoints: Vec<InfrastructureEndpoint>,

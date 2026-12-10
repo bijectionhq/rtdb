@@ -3,7 +3,7 @@ use std::{num::NonZeroUsize, sync::Arc};
 use bytes::Bytes;
 use http::{HeaderMap, StatusCode};
 use http_body_util::BodyExt;
-use hyper::body::{Body, Incoming};
+use hyper::body::{Body, Frame, Incoming};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Monotonic, Tick};
 use rtdb_net::timeout;
@@ -65,33 +65,40 @@ impl HttpStream {
     }
 
     async fn read_data(&mut self) -> Result<Option<Bytes>> {
-        loop {
-            let frame = match &mut self.state {
-                BodyState::Reading { incoming, lease } => {
-                    let remaining = self.deadline - self.clock.now();
-                    match timeout(self.clock.as_ref(), remaining, lease.drive(incoming.frame())).await {
-                        Some(Some(Ok(frame))) => frame,
-                        Some(Some(Err(error))) => return self.fail(transport_error(format!("HTTP response body failed: {error}"))),
-                        Some(None) => {
-                            self.release_if_complete();
-                            return Ok(None);
-                        }
-                        None => return self.fail(transport_error("HTTP response body timed out")),
-                    }
-                }
-                BodyState::Exhausted => return Ok(None),
-                BodyState::Failed(error) => return Err(error.clone()),
-            };
+        while let Some(frame) = self.read_frame().await? {
             if let Ok(chunk) = frame.into_data() {
-                if chunk.len() > self.remaining { return self.fail(response_too_large()); }
-                self.remaining -= chunk.len();
-                self.release_if_complete();
                 return Ok(Some(chunk));
             }
         }
+        Ok(None)
     }
 
-    fn fail(&mut self, error: Anomaly) -> Result<Option<Bytes>> {
+    async fn read_frame(&mut self) -> Result<Option<Frame<Bytes>>> {
+        let frame = match &mut self.state {
+            BodyState::Reading { incoming, lease } => {
+                let remaining = self.deadline - self.clock.now();
+                match timeout(self.clock.as_ref(), remaining, lease.drive(incoming.frame())).await {
+                    Some(Some(Ok(frame))) => frame,
+                    Some(Some(Err(error))) => return self.fail(transport_error(format!("HTTP response body failed: {error}"))),
+                    Some(None) => {
+                        self.release_if_complete();
+                        return Ok(None);
+                    }
+                    None => return self.fail(transport_error("HTTP response body timed out")),
+                }
+            }
+            BodyState::Exhausted => return Ok(None),
+            BodyState::Failed(error) => return Err(error.clone()),
+        };
+        if let Some(chunk) = frame.data_ref() {
+            if chunk.len() > self.remaining { return self.fail(response_too_large()); }
+            self.remaining -= chunk.len();
+        }
+        self.release_if_complete();
+        Ok(Some(frame))
+    }
+
+    fn fail<T>(&mut self, error: Anomaly) -> Result<T> {
         self.state = BodyState::Failed(error.clone());
         Err(error)
     }
@@ -99,11 +106,23 @@ impl HttpStream {
     /// Reads the next charged chunk without collecting the rest of the response.
     pub async fn chunk(&mut self) -> Result<Option<Bytes>> {
         let Some(chunk) = self.read_data().await? else { return Ok(None) };
+        Ok(Some(self.charge(chunk)?))
+    }
+
+    pub(crate) async fn frame(&mut self) -> Result<Option<Frame<Bytes>>> {
+        let Some(frame) = self.read_frame().await? else { return Ok(None) };
+        match frame.into_data() {
+            Ok(chunk) => Ok(Some(Frame::data(self.charge(chunk)?))),
+            Err(trailers) => Ok(Some(trailers)),
+        }
+    }
+
+    fn charge(&mut self, chunk: Bytes) -> Result<Bytes> {
         let reservation = match self.memory.reserve(chunk.len()) {
             Ok(reservation) => reservation,
             Err(error) => return self.fail(error),
         };
-        Ok(Some(Bytes::from_owner(Charged { bytes: chunk, _reservation: reservation })))
+        Ok(Bytes::from_owner(Charged { bytes: chunk, _reservation: reservation }))
     }
 
     /// Collects the remaining bounded body and charges the allocation until its last clone drops.

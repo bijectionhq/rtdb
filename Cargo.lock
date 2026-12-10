@@ -5204,8 +5204,11 @@ name = "rtdb-outbound"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "aws-smithy-runtime-api",
+ "aws-smithy-types",
  "base64 0.22.1",
  "bytes",
+ "futures",
  "http 1.5.0",
  "http-body-util",
  "hyper",
