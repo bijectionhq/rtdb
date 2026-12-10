@@ -86,7 +86,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "at one shard the feed is today's change page, across shards the merged feed": "if\\s+let\\s+Some\\(reads\\)\\s*=\\s*self\\.handle\\.shard_reads\\(\\)\\.await\\?\\s*\\{[\\s\\S]*?\\|\\|\\s*async\\s+move\\s*\\{\\s*self\\.merged_changes\\(reads,\\s*request,\\s*storage,\\s*scope\\)\\.await\\s*\\}\\)\\.await;\\s*\\}\\s*request\\.poll_attachment\\(self\\.watch_applied\\(\\),[^;]*?\\{\\s*let\\s+head\\s*=\\s*self\\.current_head\\(\\)\\.await\\?;\\s*change_page\\(self\\.change_source_with\\(&head, storage\\),\\s*request,\\s*scope\\)\\.await"
+        "at one shard the feed is today's change page, across shards the merged feed": "if\\s+let\\s+Some\\(reads\\)\\s*=\\s*self\\.handle\\.shard_reads\\(\\)\\.await\\?\\s*\\{[\\s\\S]*?\\|\\|\\s*async\\s+move\\s*\\{\\s*self\\.merged_changes\\(reads,\\s*request,\\s*storage,\\s*scope\\)\\.await\\s*\\}\\)\\.await;\\s*\\}\\s*request\\.poll_attachment\\(self\\.watch_applied\\(\\),[^;]*?\\{\\s*let\\s+head\\s*=\\s*self\\.admitted_feed_head\\(\\)\\.await\\?;\\s*let page = change_page\\(self\\.change_source_with\\(&head, storage\\),\\s*request,\\s*scope\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)"
       }
     },
     {

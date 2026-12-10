@@ -157,7 +157,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "the Multi feed reads each page on its selected head": "(?s)pub async fn changes\\((?:(?!\\n    \\}).)*?self\\.changes_with_storage\\(request, &self\\.storage, &ReaderScope::Unrestricted, cancellation\\)\\.await(?:(?!\\nimpl ).)*?pub async fn changes_with_storage\\((?:(?!\\n    \\}).)*?request\\.poll_attachment\\(self\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\|\\s*async move\\s*\\{\\s*let head = self\\.current_head\\(\\)\\.await\\?;\\s*change_page\\(self\\.change_source_with\\(&head, storage\\),\\s*request,\\s*scope\\)\\.await",
+        "the Multi feed reads each page on its selected head": "(?s)pub async fn changes\\((?:(?!\\n    \\}).)*?self\\.changes_with_storage\\(request, &self\\.storage, &ReaderScope::Unrestricted, cancellation\\)\\.await(?:(?!\\nimpl ).)*?pub async fn changes_with_storage\\((?:(?!\\n    \\}).)*?request\\.poll_attachment\\(self\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\|\\s*async move\\s*\\{\\s*let head = self\\.admitted_feed_head\\(\\)\\.await\\?;\\s*let page = change_page\\(self\\.change_source_with\\(&head, storage\\),\\s*request,\\s*scope\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)",
         "the Multi change source retains its head argument": "fn change_source[^\\n]*-> ChangeSource<'a> \\{\\s*ChangeSource \\{ head, storage: &self\\.storage,"
       }
     },

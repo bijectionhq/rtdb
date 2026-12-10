@@ -524,9 +524,9 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     clock.store(300, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
         .await.unwrap();
-    for (at, min_cut) in [(Some(post_erased_pos), None), (None, Some(post_erased_pos))] {
-        assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED);
-    }
+    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
+    assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));
+    assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
 
     let child = Arc::new(cell.writer(child_db.0, 3).await);
     let live = rtdb_database::serving::PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
@@ -566,8 +566,9 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let head = parent.current_head().await.unwrap();
     assert!(matches!(parent.erase_status(erased, &head, None).await.unwrap(),
         rtdb_typed::purge::ErasureState::Pending { family_masked: true, .. }));
-    assert_eq!(authorized.sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.err(), Some(Reason::Unavailable(Empty {})));
-    assert_eq!(authorized.sealed_read(count_at(child_db, kept_pos)).await.err(), Some(Reason::Unavailable(Empty {})));
+    let after_erase = page(authorized.sealed_changes(sealed_request(child_db, fork_at, None, 1)).await.unwrap());
+    assert!(events(&after_erase).iter().all(|(_, _, kind)| *kind != "put"));
+    assert_eq!(counted(&authorized.sealed_read(count_at(child_db, kept_pos)).await.unwrap()), 0);
 }
 
 #[tokio::test]

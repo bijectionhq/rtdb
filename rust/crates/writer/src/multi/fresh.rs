@@ -96,11 +96,13 @@ impl SeatLifecycle<'_> {
         if self.database.write_state.writer.is_some() {
             self.database.erasure_work().finish_owed_erasure().await?;
         }
+        let needs_shard_resolution = self.database.needs_shard_read_resolution();
         let mut erasure = self.database.erasure_work();
         erasure.refresh_ledgers_now().await?;
-        // A read is served only once this database resolved every family erase its chain holds.
-        erasure.resolve_family_erasures().await?;
-        erasure.require_family_resolved()?;
+        if needs_shard_resolution {
+            erasure.resolve_family_erasures().await?;
+            erasure.require_family_resolved()?;
+        }
         Ok(cut.position())
     }
 }

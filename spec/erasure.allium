@@ -276,12 +276,13 @@ rule EveryMemberResolvesTheFamilyErase {
     -- unit index entries.
     -- The resolution publishes a payload-free change boundary at the member's own ordered position.
     -- The embedded purge advances the member's cut and delivers its reached rows as erased, so live readers invalidate at that position.
-    -- Its entry names the versions it erased, the units, and the erase it resolves, and is written and marked before the
-    -- member serves further; its legal deadline runs from the resolution, and the member's erase job purges it as any
+    -- Its entry names the versions it erased, the units, and the erase it resolves.
+    -- Its legal deadline runs from the resolution, and the member's erase job purges it as any
     -- entry it owes, with its own progress and receipt.
     -- Every write the member decided before the resolution, staged, pipelined or grouped, precedes it in the log and is
     -- erased by it; every write decided after reads the closure and is refused.
-    -- The member resolves before deciding a write, before serving a fresh read, and before it freezes rows for a flush.
+    -- The member resolves before deciding a write and before it freezes rows for a flush.
+    -- A placed database still requires resolution before its owners serve while the shard admission cutover is pending.
     -- Before the issuer publishes its masking mark, it arms a due keyed by its database and erase position.
     -- The due is eligible immediately, routes each owed resolution to the member's current pool, and uses the erasure-only wake for a suspended member.
     -- Stable due ownership rediscovers the invitation in one queue repair traversal at five seconds per page.
@@ -289,12 +290,13 @@ rule EveryMemberResolvesTheFamilyErase {
     -- The bound is on scheduling and retry under RTDB.Env, with queue service, writer admission, and storage and keeper availability required for completion.
     -- The writer also checks the family closure before admitting uploaded flush files.
     -- A resolution that overtakes the upload taints the affected tables, so the writer uploads their masked versions before admitting the files.
-    -- A read of a member that cannot resolve is refused retryably until its ledger holds the resolution.
+    -- An unsharded member can read without a resolution, including at a parked, followed or terminal cut.
+    -- Read admission takes the issuer's live marked prefix and applies its unit mask even if the member has never opened a writer since the erase.
     -- Typed head, bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
     -- In R63, erasing a source unit through the custody member's admitted family closure masks every duty payload version bearing that unit, at every admitted cut.
     -- Physical purge removes those versions through the normal unit erase path.
     -- The unit-free custody wake and its armed or fired slot survive, so a collector can receive a duty whose protected payload is absent.
-    -- A replica can mask an earlier applied cut with the member's durable resolution without folding its batch.
+    -- An unsharded replica masks an earlier applied cut by comparing stored unit attachments to the committed mask.
     -- A held answer is refused at delivery if it missed a family closure or the member's resolution.
     -- The HTTP/2 carriage installs the accepted connection's answer-egress fence on each request.
     -- Each Data, Native and Flight SQL RPC refuses a request without that fence before dispatch.

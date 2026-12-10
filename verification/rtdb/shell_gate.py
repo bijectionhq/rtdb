@@ -671,6 +671,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_unsharded_admission_uses_the_committed_family_mask_without_resolution(self):
+        for shell, law, original, mutants in (
+            ("erased-units", "fresh reads take the mask directly at one shard and retain resolution only for placed members",
+             "if needs_shard_resolution {", ("if true {", "if false {")),
+            ("captured-erasure", "the admitted mask comes from fresh lineage marks and only placed members keep the legacy fence",
+             "if self.database.needs_shard_read_resolution() {", ("if true {", "if false {")),
+            ("captured-erasure", "the admitted mask comes from fresh lineage marks and only placed members keep the legacy fence",
+             "!state.transactions.head().meta.shard_placement().is_absent()", ("false",)),
+            ("captured-erasure", "unsharded typed and SQL change pages check the captured family mask before returning",
+             "                self.handle.require_current_family(&InflightBasis::of(&head)).await?;\n", ("",)),
+            ("captured-erasure", "unsharded typed and SQL change pages check the captured family mask before returning",
+             "            self.handle.require_current_family(&InflightBasis::of(&head)).await?;\n            Ok(page)", ("            Ok(page)",)),
+            ("captured-erasure", "an attachment-only tombstone preserves its original event as redacted",
+             "Some(StoredEvent { operation: StoredOperation::Redacted, ..event })",
+             ("Some(StoredEvent { operation: StoredOperation::Delete, ..event })",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_frozen_flush_masks_attached_unit_rows_and_their_entries(self):
         shell = "captured-erasure"
         for law, original, mutation in (
@@ -3520,7 +3538,7 @@ class ShellTests(unittest.TestCase):
     def test_a_write_carrying_an_erased_unit_is_refused_on_every_path(self):
         shell = "erased-units"
         for law, original, replacement in (
-            ("a fresh read is served only once the database resolved every family erase its chain holds (R5c)",
+            ("fresh reads take the mask directly at one shard and retain resolution only for placed members",
              "erasure.refresh_ledgers_now().await?;", "erasure.refresh_ledgers().await?;"),
             ("the erased-unit check refuses Erased naming the first closed unit and passes a port failure through",
              "if ledger.is_erased(unit)? {", "if false && ledger.is_erased(unit)? {"),

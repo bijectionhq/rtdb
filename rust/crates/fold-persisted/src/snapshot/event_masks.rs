@@ -43,11 +43,14 @@ pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &Sto
 }
 
 /// A decoded event as the lineage's erasure masks leave it: `None` where an erase of its entity hides it, and a
-/// payload-free delete over its own valid-time slice where an erase by unit reaches it, so that what it overlaid
+/// payload-free tombstone over its own valid-time slice where an erase by unit reaches it, so that what it overlaid
 /// stays overlaid. Erase markers are kept.
 pub fn masked_stored_event(masks: &LineageErasures, table: &TableRef, event: StoredEvent) -> Option<StoredEvent> {
     match stored_event_slot(masks, table, &event) {
         None => Some(event),
+        Some(Slot::Tombstone) if masks.slot(table, event.iid, event.system_from, event.header().ordinal()).is_none() => {
+            Some(StoredEvent { operation: StoredOperation::Redacted, ..event })
+        }
         Some(Slot::Tombstone) => Some(StoredEvent { operation: StoredOperation::Delete, ..event }),
         Some(Slot::Erased) => None,
     }
@@ -75,7 +78,7 @@ mod tests {
         assert!(masks.table(&table).is_none());
         assert!(hides_stored_event(&masks, &table, &erased));
         let tombstone = masked_stored_event(&masks, &table, erased.clone()).unwrap();
-        assert_eq!(tombstone, StoredEvent { operation: StoredOperation::Delete, ..erased.clone() });
+        assert_eq!(tombstone, StoredEvent { operation: StoredOperation::Redacted, ..erased.clone() });
         let kept = StoredEvent { system_from: Timestamp(9), ..make(&[b"kept"]) };
         assert_eq!(masked_stored_event(&masks, &table, kept.clone()), Some(kept.clone()));
         assert_eq!(masked_stored_event(&masks, &TableRef::new("public", "rows"), erased.clone()), Some(erased.clone()));

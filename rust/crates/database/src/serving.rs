@@ -411,8 +411,10 @@ impl PlacedDatabase {
                     || async move { self.merged_changes(reads, request, storage, scope).await }).await;
             }
             request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || async move {
-                let head = self.current_head().await?;
-                change_page(self.change_source_with(&head, storage), request, scope).await
+                let head = self.admitted_feed_head().await?;
+                let page = change_page(self.change_source_with(&head, storage), request, scope).await?;
+                self.handle.require_current_family(&InflightBasis::of(&head)).await?;
+                Ok(page)
             }).await
         }).await
     }
@@ -559,7 +561,9 @@ impl PlacedDatabase {
                 return self.merged_adapter_changes(&request, &head).await;
             }
             let head = self.handle.admit_replica_read(None).await?.mask(&head);
-            crate::feeds::read_adapter_changes(&head, &self.storage, &request).await
+            let page = crate::feeds::read_adapter_changes(&head, &self.storage, &request).await?;
+            self.handle.require_current_family(&InflightBasis::of(&head)).await?;
+            Ok(page)
         }).await
     }
 
@@ -616,11 +620,13 @@ impl PlacedDatabase {
         ).await
     }
 
+    pub async fn admitted_feed_head(&self) -> Result<CapturedHead> {
+        let head = self.current_head().await?;
+        Ok(self.handle.admit_replica_read(None).await?.mask(&head))
+    }
+
     pub async fn adapter_witness_head(&self) -> Result<CapturedHead> {
-        self.serve(async {
-            let head = self.current_head().await?;
-            Ok(self.handle.admit_replica_read(None).await?.mask(&head))
-        }).await
+        self.serve(self.admitted_feed_head()).await
     }
 
     pub async fn adapter_changes_progress(&self, head: &CapturedHead, after: u64, include_after: bool) -> Result<crate::feeds::AdapterChanges> {

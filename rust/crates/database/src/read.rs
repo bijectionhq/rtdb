@@ -66,15 +66,18 @@ impl ReadAdmission {
         require_floor(self.floor, position)
     }
 
+    /// The committed lineage mask this read admitted, including all ancestor ledgers in force.
+    pub fn family_closure(&self) -> &Arc<LineageErasures> { &self.masks }
+
     /// Refuses retryably while the family erases this admission read are not all resolved in `placement`, a shard's
-    /// folded map (SHARD-v2 R5c): the same admission as an unsharded replica read, which refuses an unresolved erase
-    /// outright, so a shard follower is admitted through this one seam for both the floor and the family closure.
+    /// folded map (SHARD-v2 R5c), so a shard follower is admitted through this one seam for both the floor and
+    /// the family closure.
     pub fn require_resolved_at(&self, placement: &rtdb_fold_persisted::history::ShardPlacement) -> Result<()> {
         rtdb_shard::require_resolved_in(&self.masks, placement)
     }
 
     pub fn mask(&self, head: &CapturedHead) -> CapturedHead {
-        head.fold().with_lineage_erasures(Arc::clone(&self.masks)).into()
+        head.fold().with_lineage_erasures(Arc::clone(self.family_closure())).into()
     }
 
     /// The issuer's current admission and the owner's local erases both apply to a ranked snapshot.
@@ -134,7 +137,7 @@ impl DatabaseHandle {
     /// The shared admission for historical and followed reads. It takes the floor from the live head register
     /// before a bounded read waits for apply, and checks both its requested and selected cuts against that floor.
     /// The capture uses the member's current durable family masks, even before its replica folds them.
-    /// A member still owing a resolution refuses retryably.
+    /// At one shard the mask applies directly. Placed members still keep the owner resolution fence during cutover.
     pub async fn admit_replica_read(&self, requested: Option<u64>) -> Result<ReadAdmission> {
         let floor = self.writes.read_floor_in_force().await?;
         if self.follows() && floor.is_none() {
@@ -144,10 +147,6 @@ impl DatabaseHandle {
             require_floor(floor, position)?;
         }
         let masks = self.writes.read_masks().await?;
-        if !masks.unresolved().is_empty() {
-            return Err(Anomaly::from_code(rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED,
-                "This database has not resolved an erase by unit from its fork family"));
-        }
         Ok(ReadAdmission { floor, masks })
     }
 
@@ -233,7 +232,7 @@ impl DatabaseHandle {
         read_progress::check_erased_since(&self.writes, admitted.mask(head).fold(), basis).await
     }
 
-    pub(crate) async fn require_current_family(&self, basis: &InflightBasis) -> Result<()> {
+    pub async fn require_current_family(&self, basis: &InflightBasis) -> Result<()> {
         let admitted = self.admit_replica_read(None).await?;
         basis.require_family_unchanged(&admitted.masks)
     }

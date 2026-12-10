@@ -139,9 +139,7 @@ impl ErasureWork<'_> {
     /// no writer to resolve it: the versions of its own history carrying the erase's units are not masked yet, and no
     /// read shows them. The refusal is retryable, and a writer resolves before it serves.
     pub(crate) fn require_family_resolved(&self) -> Result<()> {
-        if self.database.erasure_reader.current().unresolved().is_empty() { return Ok(()); }
-        Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
-            "This database has not yet resolved an erase by unit its fork family's root issued"))
+        require_resolved(&self.database.erasure_reader.current())
     }
 
     async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks) -> Result<()> {
@@ -217,6 +215,21 @@ impl ErasureWork<'_> {
     }
 }
 
+fn require_resolved(masks: &rtdb_fold_core::erasure::LineageErasures) -> Result<()> {
+    if masks.unresolved().is_empty() { return Ok(()); }
+    Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
+        "This database has not yet resolved an erase by unit its fork family's root issued"))
+}
+
+impl WriterCore {
+    /// During the R52 cutover, a placed database still requires the shard owners' R5c resolution.
+    pub(super) fn needs_shard_read_resolution(&self) -> bool {
+        self.is_sharded() || self.seat.health.prefix().is_some_and(|state| {
+            !state.transactions.head().meta.shard_placement().is_absent()
+        })
+    }
+}
+
 impl ErasureView<'_> {
     pub(super) async fn admit_erase_ancestry(
         &self, request: &rtdb_tx::transact::GuardedWrite,
@@ -266,10 +279,14 @@ impl ErasureView<'_> {
         let ancestors = state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.database.chain_of(ancestors).await?;
-        self.database.erasure_reader.refresh(
+        let masks = self.database.erasure_reader.refresh(
             &chain, self.database.options.erase_ledger_bytes,
             rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,
-        ).await
+        ).await?;
+        if self.database.needs_shard_read_resolution() {
+            require_resolved(&masks)?;
+        }
+        Ok(masks)
     }
 
     /// Writes the owed ledger entry when the writer that committed the erase stopped before writing it, and always

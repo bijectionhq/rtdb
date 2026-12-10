@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/multi/erasure.rs"
+      ],
+      "require": {
+        "the admitted mask comes from fresh lineage marks and only placed members keep the legacy fence": "fn needs_shard_read_resolution\\(&self\\) -> bool \\{\\s*self\\.is_sharded\\(\\) \\|\\| self\\.seat\\.health\\.prefix\\(\\)\\.is_some_and\\(\\|state\\| \\{\\s*!state\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\s*\\}\\)[\\s\\S]*?async fn read_masks\\(&self\\)[\\s\\S]*?let masks = self\\.database\\.erasure_reader\\.refresh\\(\\s*&chain, self\\.database\\.options\\.erase_ledger_bytes,\\s*rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,\\s*\\)\\.await\\?;\\s*if self\\.database\\.needs_shard_read_resolution\\(\\) \\{\\s*require_resolved\\(&masks\\)\\?;\\s*\\}\\s*Ok\\(masks\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "unsharded typed and SQL change pages check the captured family mask before returning": "let head = self\\.admitted_feed_head\\(\\)\\.await\\?;\\s*let page = change_page\\(self\\.change_source_with\\(&head, storage\\), request, scope\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)[\\s\\S]*?let head = self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?\\.mask\\(&head\\);\\s*let page = crate::feeds::read_adapter_changes\\(&head, &self\\.storage, &request\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+      ],
+      "require": {
+        "an attachment-only tombstone preserves its original event as redacted": "Some\\(Slot::Tombstone\\) if masks\\.slot\\(table, event\\.iid, event\\.system_from, event\\.header\\(\\)\\.ordinal\\(\\)\\)\\.is_none\\(\\) => \\{\\s*Some\\(StoredEvent \\{ operation: StoredOperation::Redacted, \\.\\.event \\}\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/index.rs"
       ],
       "require": {

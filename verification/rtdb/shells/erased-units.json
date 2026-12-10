@@ -200,7 +200,7 @@
         "rust/crates/writer/src/multi/fresh.rs"
       ],
       "require": {
-        "a fresh read is served only once the database resolved every family erase its chain holds (R5c)": "erasure\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s*erasure\\.require_family_resolved\\(\\)\\?;\\s*Ok\\(cut\\.position\\(\\)\\)"
+        "fresh reads take the mask directly at one shard and retain resolution only for placed members": "let needs_shard_resolution = self\\.database\\.needs_shard_read_resolution\\(\\);\\s*let mut erasure = self\\.database\\.erasure_work\\(\\);\\s*erasure\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*if needs_shard_resolution \\{\\s*erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s*erasure\\.require_family_resolved\\(\\)\\?;\\s*\\}\\s*Ok\\(cut\\.position\\(\\)\\)"
       }
     },
     {

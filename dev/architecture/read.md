@@ -218,7 +218,8 @@ A client-pinned read without a writer epoch uses the caller's min cut or exact p
 Explicit bounds with a writer epoch and catalog-only calls keep the writer's existing scoped paths.
 Both `AtLeast` and `Exact` refuse below the live floor, and the admitted capture uses current durable masks.
 An exact mirror rechecks each live masking mark, including the marks of its ancestors, before reusing its captured ledger prefix.
-An unresolved family erase refuses the read until the member's resolution is available.
+An unsharded read applies the committed family mask even when the member has no resolving entry.
+Placed reads still require owner resolution during the shard cutover.
 SQL sessions (pgwire, Flight SQL) read only a database attached to this node's catalog, which this node writes; on any other node they are refused `lost_placement`, to be routed to the writer, so they never read a replica.
 `SealedChanges` and `SealedRead` read exact cuts of a terminally sealed database, which no later commit changes.
 
@@ -234,11 +235,14 @@ The history reader skips earlier event receipts before materializing their image
 The client reopens with the same interest identities if it resumes a partial commit across streams.
 Event positions preserve writer order, and a range erase precedes the replacement images that rebuild its range.
 Where a retained address is available after erasure, the row event can carry that address and its original writer receipt with no images.
-Both use the same family admission and recheck it before releasing a page; a later erase the sealed member cannot resolve closes these reads for the remaining hold.
+Both use the same family admission and recheck it before releasing a page.
+A later family erase applies to unsharded sealed reads at every retained cut, including when the sealed member cannot append.
 Held query and typed answer delivery check the current family closure against the captured one and refuse if it advanced.
 Decoded typed history and SQL scans compare put attachments to the unit digests in their admitted family mask.
 A unit match becomes a tombstone at the original version's coordinate and valid-time interval before row selection.
 Projected reads fetch the unit column for the mask even when the caller omits it.
+An unsharded feed page uses the same admission and rechecks the closure before delivery.
+A put masked by its attachment carries a payload-free tombstone, and its original writer receipt can be emitted where the address is independently admitted.
 Signed sections apply the same mask to assertions and retractions by the original version's IID, system time and ordinal.
 The reader checks the attachment column in candidate segments, including where the retraction lives in another segment.
 Only a negative authenticated unit filter rules out a segment before the check.
