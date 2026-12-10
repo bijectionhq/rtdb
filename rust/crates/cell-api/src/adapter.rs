@@ -9,10 +9,11 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterOrigin, AdapterRows, AdapterWork, TypedAnswer};
+use rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterOrigin, AdapterRow, AdapterRows, AdapterWork, TypedAnswer};
 use rtdb_value::id::TableRef;
 use tonic::Status;
 use rtdb_tx::typed::model::{Defined, Row, TableName};
+use rtdb_tx::typed::query::RankedPage;
 
 use crate::protocol::{
     DatabaseId, Outcome, RowChangeResponse, interests::{InterestId, InterestIndex, TableRead}, proto::{self, refusal::Reason},
@@ -265,14 +266,14 @@ fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
     use proto::answer::{Answer as Wire, Groups, Rows, Total};
     use rtdb_tx::typed::query::Answer;
 
-    let extra = |origin: &AdapterOrigin, score| typed_rows::ReadExtra { origin: origin.position, origin_database: origin.database, score };
     let wire = match &answer.answer {
         Answer::Rows { rows, resume } => {
-            let (rows, extras): (Vec<_>, Vec<_>) = rows.iter().map(|(row, origin)| (row.clone(), extra(origin, None))).unzip();
+            let (rows, extras): (Vec<_>, Vec<_>) = rows.iter().map(|(row, origin)| (row.clone(), read_extra(origin, None))).unzip();
             Wire::Rows(Rows {
                 arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?,
                 resume: resume.as_ref().map(typed_wire::keyset_to_wire),
                 ranked_resume: None,
+                footprint: None,
             })
         }
         Answer::Count(count) => Wire::Count(*count),
@@ -281,17 +282,54 @@ fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
             count: *count,
             sums: sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
         }),
-        Answer::Ranked { hits, resume } => {
-            let (rows, extras): (Vec<_>, Vec<_>) =
-                hits.iter().map(|((row, origin), score)| (row.clone(), extra(origin, Some(score.0)))).unzip();
-            Wire::Ranked(Rows {
-                arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?,
-                resume: None,
-                ranked_resume: resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
-            })
-        }
+        Answer::Ranked(page) => Wire::Ranked(Rows {
+            arrow_ipc: ranked_ipc(&answer.def, page)?,
+            resume: None,
+            ranked_resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
+            footprint: Some(typed_wire::footprint_to_wire(&page.footprint)),
+        }),
+        Answer::Nearest { page, served } => Wire::Nearest(proto::answer::Nearest {
+            arrow_ipc: ranked_ipc(&answer.def, page)?,
+            resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
+            footprint: Some(typed_wire::footprint_to_wire(&page.footprint)),
+            served: Some(typed_wire::vector_served_to_wire(served)),
+        }),
     };
     Ok(proto::Answer { answer: Some(wire) })
+}
+
+fn read_extra(origin: &AdapterOrigin, score: Option<f64>) -> typed_rows::ReadExtra {
+    let (origin, origin_database) = match origin {
+        AdapterOrigin::Committed { database, position } => (*position, *database),
+        AdapterOrigin::Staged => (0, None),
+    };
+    typed_rows::ReadExtra { origin, origin_database, score }
+}
+
+fn ranked_ipc(def: &rtdb_tx::typed::model::TableDef, page: &RankedPage<AdapterRow>) -> Result<bytes::Bytes, Status> {
+    let (rows, extras): (Vec<_>, Vec<_>) =
+        page.rows.iter().map(|((row, origin), score)| (row.clone(), read_extra(origin, Some(score.0)))).unzip();
+    let ipc = typed_rows::encode(def, &rows, Some(&extras))?;
+    if !rows.is_empty() { return Ok(ipc); }
+
+    use arrow_array::RecordBatch;
+    use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
+    use arrow_schema::{DataType, Field, Schema};
+    use std::{io::Cursor, sync::Arc};
+
+    // The row encoder detects scoring from the row extras. An empty ranked page still has a scored schema.
+    let invalid = |_: arrow_schema::ArrowError| Status::internal("empty ranked rows cannot be encoded");
+    let base = StreamReader::try_new(Cursor::new(ipc), None).map_err(invalid)?.schema();
+    let mut fields = base.fields().to_vec();
+    fields.push(Arc::new(Field::new(typed_rows::SCORE, DataType::Float64, true)));
+    let schema = Arc::new(Schema::new_with_metadata(fields, base.metadata().clone()));
+    let mut bytes = Vec::new();
+    {
+        let mut writer = StreamWriter::try_new(&mut bytes, &schema).map_err(invalid)?;
+        writer.write(&RecordBatch::new_empty(Arc::clone(&schema))).map_err(invalid)?;
+        writer.finish().map_err(invalid)?;
+    }
+    Ok(bytes.into())
 }
 
 /// The physical work of a read: what its seeks at the queried places decoded, exactly. A read seeks only the places its
@@ -347,6 +385,36 @@ mod tests {
     use super::*;
     use crate::protocol::interests::Admission;
     use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    #[test]
+    fn an_empty_nearest_answer_preserves_its_score_schema_and_served_metadata() {
+        use arrow_ipc::reader::StreamReader;
+        use arrow_schema::DataType;
+        use rtdb_tx::typed::{model::F64, query::{Answer, Nearness, ReadFootprint, VectorServed}};
+        use std::{collections::BTreeSet, io::Cursor};
+
+        let table = TableName::new("app", "items").unwrap();
+        let answer = TypedAnswer {
+            def: TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false },
+            answer: Answer::Nearest {
+                page: RankedPage {
+                    rows: Vec::new(), resume: None,
+                    footprint: ReadFootprint { table, places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new() },
+                },
+                served: VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 0 },
+            },
+        };
+        let Some(proto::answer::Answer::Nearest(wire)) = answer_to_wire(&answer).unwrap().answer else {
+            panic!("expected nearest answer");
+        };
+        let served = wire.served.unwrap();
+        assert_eq!(served.mode(), proto::vector_served::Mode::Exact);
+        assert_eq!((served.recall_target, served.exact, served.bound, served.examined), (1.0, true, 2.0, 0));
+        assert_eq!(wire.footprint.unwrap().places, [bytes::Bytes::from_static(b"home")]);
+        let reader = StreamReader::try_new(Cursor::new(wire.arrow_ipc), None).unwrap();
+        assert_eq!(reader.schema().field_with_name(typed_rows::SCORE).unwrap().data_type(), &DataType::Float64);
+        assert_eq!(reader.map(|batch| batch.unwrap().num_rows()).sum::<usize>(), 0);
+    }
 
     /// A source with no touches that records the key ranges each table's read asks for.
     #[derive(Default)]

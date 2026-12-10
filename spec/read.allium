@@ -108,15 +108,20 @@ entity TypedRead {
     -- A missing or damaged file section is derived again.
     -- A typed text query reads its selected places' document and term sections under one captured cut, then seeks the rows its postings name.
     -- Statistics for scoring are independent of the row filter (index RankTextAtCut).
-    -- A ranked page holds at most 128 hits.
-    -- A text continuation carries its exact cut, index generation and last hit's score and id, with place and version breaking ties.
-    -- Resumption reads at that cut and seeks strictly after the last hit in the same ranking.
-    -- A continuation whose generation, selection or ranking changed is refused.
+    -- A staged edit replaces the committed timeline at its selected key for this query alone.
+    -- Staged additions obey the captured visibility declaration, valid selector and expiration at the cut.
+    -- Ranked pages contain at most 4096 rows and carry the whole-place footprint of the query even when empty.
+    -- A ranked continuation binds the ordering position to the same query and overlay and pins the exact retained cut before routing.
+    -- Text resumption requires the same section generation and candidate ranking after erasure and reader admission.
+    -- A resumed page starts strictly after the last returned hit, with id, place and valid-time start breaking ties and text comparing version before valid-time start.
+    -- Text orders by descending BM25 score, vector by ascending cosine distance, and spatial by ascending distance in metres or zero for containment and intersection.
+    -- Vector answers carry their served mode, exactness, omitted-distance bound and examined count even when empty.
     -- A query whose filter's top-level conjunction requires _units to contain a unit is sought through the table's
     -- units index instead: that unit's entries, at every place at once, name the rows read by key at its places.
     -- A total names a declared summarized ordered projection and one group tuple.
     -- The predicate selects places and valid time, and the total reads only those groups' signed index summaries.
     -- Its exact result is the count of live valid slices and one signed integer sum per declared column.
+    -- A total requires a committed view.
     -- An entry names exactly a version visible at the cut; the query applies its whole filter to the rows read, so its
     -- answer is the one a seek of every row at its places gives.
     -- A query naming no place and no family selects every place.

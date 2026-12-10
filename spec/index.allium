@@ -98,9 +98,11 @@ rule RankTextAtCut {
     -- The projection's analyzer, including its stop-word policy, derives documents and postings and analyzes the probe.
     -- A partial supersede or delete retracts only the predecessor's affected valid-time slice.
     -- Statistics and postings apply the same valid selector, expiry and erasure mask.
+    -- Governed versions outside the reader's scope contribute neither statistics nor postings.
+    -- Staged edits remove the contributions of replaced or retracted keys, and admitted staged additions contribute to the corpus before scoring.
     -- The row filter selects hits after statistics are established, and callers cannot supply statistics.
-    -- A page includes at most 128 hits.
-    -- A continuation uses the same cut and generation, ordered by score descending and id, place and version ascending.
+    -- A page includes at most 4096 hits.
+    -- A continuation uses the same cut, generation and candidate ranking, ordered by score descending and id, place, version and valid-time start ascending.
     when: TextRanked(state, selected_corpus, statistics_corpus, hit_versions)
 
     ensures:
@@ -112,6 +114,7 @@ rule RankTextAtCut {
 rule CombineTextStatistics {
     -- I4: the query's selected places are disjoint across the parts of its pinned cut.
     -- Each part supplies exact signed document count, document length and document frequency for its selected places.
+    -- Each part accounts for retractions at its own places, and a staged addition contributes once to the combined corpus.
     -- The ranking phase uses their sums as one corpus and reads postings from the same parts as the statistics phase.
     when: TextPartitionsRanked(partitions, statistics_cut, postings_cut, documents, length, df)
 

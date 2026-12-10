@@ -15,7 +15,7 @@ use super::*;
 impl BoundHeads {
     pub(super) async fn sealed_snapshot_read(&self, request: proto::SealedReadRequest) -> Reply<proto::ReadPage> {
         let id = uuid::Uuid::from_slice(&request.database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let queries = request.queries.iter().map(typed_wire::query).collect::<std::result::Result<Vec<_>, _>>()
+        let queries = typed_wire::queries(&request.queries)
             .map_err(|_| Reason::InvalidPredicate(Empty {}))?;
         // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
         if queries.iter().any(|query| query.predicate.every_place()) {

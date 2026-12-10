@@ -31,8 +31,8 @@ package rtdb.data.v1;
 //   Vector{dims} -> FixedSizeList<Float32>(dims),
 //   Point -> Struct{lon: Float64, lat: Float64} with rtdb.typed = "point",
 //   List<T> -> List<T>, Struct -> Struct.
-// A read row adds _origin: UInt64 (the position that wrote the version),
-// _origin_database: FixedSizeBinary(16) (nullable: absent for this database)
+// A read row adds _origin: UInt64 (the position that wrote the version, or zero for a staged row),
+// _origin_database: FixedSizeBinary(16) (nullable: present for versions inherited from an ancestor)
 // and, in a ranked answer, _score: Float64.
 //
 // A client process multiplexes its requests over one HTTP/2 connection per
@@ -188,7 +188,7 @@ message IndexDef {
     Ordered ordered = 2;
     // BM25 over one Utf8 column, with statistics over the read's selected places.
     string text = 3;
-    // Exact cosine over one Vector column.
+    // Cosine distance over one Vector column.
     string vector = 4;
     // Distance and containment over one Point column.
     string spatial = 5;
@@ -854,7 +854,7 @@ message Measure {
 }
 
 // A ranked page resumes after this score and id at the same retained cut.
-// Place and version break ties when a selection contains repeated ids.
+// Place, version and valid-time start break ties when a selection contains repeated ids.
 message RankedCursor {
   Cut cut = 1;
   bytes generation = 2;
@@ -864,6 +864,7 @@ message RankedCursor {
   sint64 system_from_micros = 6;
   uint64 ordinal = 7;
   bytes ranking = 8;
+  sint64 valid_from_micros = 9;
 }
 
 message Query {
@@ -889,7 +890,7 @@ message Query {
     string index = 1;
     string query = 2;
     Projection project = 3;
-    // At most 128 hits. Zero selects 128.
+    // At most 4096 hits. Zero selects 4096.
     uint32 limit = 4;
     // Selects an exact read at this cut, including when ReadRequest.at is omitted.
     RankedCursor after = 5;
@@ -898,7 +899,15 @@ message Query {
     string index = 1;
     repeated float vector = 2;
     Projection project = 3;
+    // At most 4096 hits. Zero selects 4096.
     uint32 limit = 4;
+    // Required. Recall is a target in (0, 1]; 1 examines every candidate.
+    oneof nearness {
+      Empty exact = 5;
+      double recall = 6;
+    }
+    // Selects an exact read at this cut, including when ReadRequest.at is omitted.
+    RankedCursor after = 7;
   }
   message Within {
     double west = 1;
@@ -911,14 +920,47 @@ message Query {
     double lat = 2;
     double radius_m = 3;
   }
+  message Intersects {
+    // ISO XY WKB with straight edges in longitude/latitude coordinates.
+    bytes wkb = 1;
+  }
+  message Knn {
+    double lon = 1;
+    double lat = 2;
+  }
   message Spatial {
     string index = 1;
     oneof area {
       Within within = 2;
       Near near = 3;
+      Intersects intersects = 6;
+      Knn knn = 7;
     }
     Projection project = 4;
+    // At most 4096 hits. Zero selects 4096.
     uint32 limit = 5;
+    // Selects an exact read at this cut, including when ReadRequest.at is omitted.
+    RankedCursor after = 8;
+  }
+  message Staged {
+    message Key {
+      bytes id = 1;
+      bytes place = 2;
+    }
+    message Row {
+      Key key = 1;
+      repeated bytes units = 2;
+      optional sint64 valid_from_micros = 3;
+      optional sint64 valid_to_micros = 4;
+      optional sint64 expires_micros = 5;
+      repeated TypedValue.Field columns = 6;
+    }
+    // These edits apply only to the predicate's table and places.
+    // Each edited key replaces its visible timeline with the supplied row, if any.
+    // Signed totals require a committed view.
+    // At most 1024 edits and 1 MiB of staged messages per read.
+    repeated Row additions = 1;
+    repeated Key retractions = 2;
   }
   Predicate predicate = 1;
   oneof shape {
@@ -930,6 +972,7 @@ message Query {
     Spatial spatial = 7;
     Total total = 20;
   }
+  Staged staged = 8;
 }
 
 message ReadRequest {
@@ -1039,14 +1082,45 @@ message Group {
   repeated TypedValue measures = 2;
 }
 
+// Whole-place dependency of a ranked read, independent of its returned hits.
+// Empty places and families select the entire table.
+message ReadFootprint {
+  Table table = 1;
+  repeated bytes places = 2;
+  repeated bytes families = 3;
+}
+
+message VectorServed {
+  enum Mode {
+    MODE_UNSPECIFIED = 0;
+    MODE_EXACT = 1;
+    MODE_APPROXIMATE = 2;
+  }
+  // Nearness mode requested by the query.
+  Mode mode = 1;
+  double recall_target = 2;
+  // Every eligible vector with a defined cosine distance was scored.
+  bool exact = 3;
+  // Inclusive lower bound on omitted cosine distances, in [0, 2].
+  // The bound is 2 when no candidate was omitted.
+  double bound = 4;
+  // Number of candidates scored, including candidates before the cursor.
+  uint64 examined = 5;
+}
+
 message Answer {
   message Rows {
-    // The rows with _origin and, for a ranked answer, _score.
+    // The rows with _origin. A staged row has origin zero.
+    // Ranked rows carry Float64 _score, best first.
+    // BM25 sorts descending. Spatial distance sorts ascending in metres.
+    // Spatial containment and intersection matches have score zero.
     bytes arrow_ipc = 1;
     // The last row's position when more rows follow.
     Keyset resume = 2;
     // The last hit's position when more ranked matches follow.
     RankedCursor ranked_resume = 3;
+    // Present on ranked answers even when they contain zero rows.
+    ReadFootprint footprint = 4;
   }
   message Groups { repeated Group groups = 1; }
   message Total {
@@ -1055,12 +1129,20 @@ message Answer {
     // byte first. Sums are in the order declared by IndexDef.Total.
     repeated bytes sums = 2;
   }
+  message Nearest {
+    // Rows with _origin and ascending Float64 cosine distance _score in [0, 2].
+    bytes arrow_ipc = 1;
+    RankedCursor resume = 2;
+    ReadFootprint footprint = 3;
+    // Present even when the answer contains zero rows.
+    VectorServed served = 4;
+  }
   oneof answer {
     Rows rows = 1;
     uint64 count = 2;
     Groups groups = 3;
-    // Rows best first, each with its _score.
     Rows ranked = 4;
+    Nearest nearest = 5;
     Total total = 20;
   }
 }

@@ -43,17 +43,17 @@ use rtdb_tx::typed::{
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
     filter::Keyset,
     query::{AggregateFold, Answer, Query, RankedCursor, Shape, effective_limit, ranked_limit},
-    text::{Hit, TextRead},
+    text::{Document, Hit, TextRead},
 };
-use rtdb_format::place::{family_of, split_key};
+use rtdb_format::place::{family_of, row_key, split_key};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, ordered::StructFields, time::Interval, value::Value, coord::Cut as Basis};
 
-/// Where a row's visible version was written: its position in this database's log, or with `database` the ancestor's
-/// id and its position in that ancestor's log for a version a fork inherited.
+/// A row's read-local origin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AdapterOrigin {
-    pub database: Option<[u8; 16]>,
-    pub position: u64,
+pub enum AdapterOrigin {
+    /// The position in this database's log, or the ancestor's log when accompanied by its id.
+    Committed { database: Option<[u8; 16]>, position: u64 },
+    Staged,
 }
 
 pub type AdapterRow = (Row, AdapterOrigin);
@@ -139,11 +139,34 @@ pub(crate) async fn read_typed_at(
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
     let mut admission = ReadBudget::new(ADAPTER_READ_BYTES)?;
     let definitions = registered(&captured, &mut admission).await?;
-    for query in queries {
+    let mut plans = queries.iter().map(|query| {
         let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
         query.check(&defined.def).map_err(invalid_predicate)?;
-    }
+        if let Shape::Text { after: Some(after), .. } = &query.shape && after.cut != cut.basis {
+            return Err(invalid_predicate("The ranked cursor names another cut"));
+        }
+        let window = query.ranked_window::<AdapterOrigin>(cut).map_err(invalid_predicate)?;
+        let visibility = visibility_at(head, &defined.def.table.table_ref(), cut.system_time);
+        let access = scope.for_table(visibility.is_some());
+        let additions = query.staged.additions(cut.system_time.0);
+        let additions = match access {
+            RowAccess::All => additions.collect(),
+            RowAccess::Hidden => Vec::new(),
+            RowAccess::Labels(_) => {
+                let mut visible = Vec::new();
+                for row in additions {
+                    let stored = cells::cells(row)?;
+                    if access.admits(visibility.and_then(|column| column.label(&stored))) {
+                        visible.push(row);
+                    }
+                }
+                visible
+            }
+        };
+        Ok((window, additions))
+    }).collect::<Result<Vec<_>>>()?;
     let ordered_queries: BTreeMap<_, _> = queries.iter().enumerate().filter_map(|(number, query)| {
+        if !query.staged.is_empty() { return None; }
         let def = &definitions.get(&query.predicate.table)?.def;
         let access = scope.for_table(visibility_at(head, &query.predicate.table.table_ref(), cut.system_time).is_some());
         if access != RowAccess::All { return None; }
@@ -179,7 +202,8 @@ pub(crate) async fn read_typed_at(
             for &(number, query) in &selected {
                 match &query.shape {
                     Shape::Text { .. } => {
-                        section_answers.insert(number, Answer::Ranked { hits: Vec::new(), resume: None });
+                        let window = query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32]).map_err(invalid_predicate)?;
+                        section_answers.insert(number, Answer::Ranked(window.finish()));
                     }
                     Shape::Total { index, .. } => {
                         let Some(IndexKind::Total { sums, .. }) = defined.def.index(index).map(|index| &index.kind) else {
@@ -232,6 +256,7 @@ pub(crate) async fn read_typed_at(
                     let places = section_places(&query.predicate, &members);
                     let (answer, cost) = text_answer(
                         &[(&captured, places)], cut, defined, query, &derivation, &mut admission, access, visible,
+                        &plans[number].1,
                     ).await?;
                     section_answers.insert(number, answer);
                     pages = pages.saturating_add(cost.ordered_pages);
@@ -322,8 +347,20 @@ pub(crate) async fn read_typed_at(
     }
     let answers = queries.iter().enumerate().map(|(number, query)| {
         let def = &definitions[&query.predicate.table].def;
-        let answer = section_answers.remove(&number).or_else(|| query.answer(def, &rows[&query.predicate.table]))
-            .ok_or_else(|| invalid_predicate("No section plan for the query"))?;
+        let answer = if let Some(answer) = section_answers.remove(&number) {
+            answer
+        } else {
+            let (window, additions) = &mut plans[number];
+            let committed = rows[&query.predicate.table].iter()
+                .filter(|(row, _)| query.staged.is_empty() || !query.staged.edits(&row.key()))
+                .map(|(row, origin)| (row, origin));
+            let staged = additions.iter().map(|&row| (row, &AdapterOrigin::Staged));
+            if let Some(window) = window.take() {
+                query.answer_ranked_rows(def, committed, staged, window).map_err(invalid_predicate)?
+            } else {
+                query.answer(committed.chain(staged))
+            }
+        };
         Ok(TypedAnswer { def: def.clone(), answer })
     }).collect::<Result<Vec<_>>>()?;
     Ok(AdapterRows { cut, register, answers, frame_digest: None, exact_seal: None, work })
@@ -480,10 +517,10 @@ async fn ordered_answer(
 async fn text_answer(
     partitions: &[(&OrderedRanges<'_>, BTreeSet<Vec<u8>>)], cut: Cut, defined: &Defined, query: &Query,
     derivation: &TypedDerivation, budget: &mut ReadBudget, access: RowAccess<'_>,
-    visible: impl Fn(&StructFields<Value>) -> bool + Copy,
+    visible: impl Fn(&StructFields<Value>) -> bool + Copy, additions: &[&Row],
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
-    let Shape::Text { index: name, query: terms, project, limit, after } = &query.shape else { unreachable!() };
-    let Some(IndexKind::Text { analyzer, .. }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
+    let Shape::Text { index: name, query: terms, .. } = &query.shape else { unreachable!() };
+    let Some(IndexKind::Text { analyzer, column }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
     let text = TextRead::new(*analyzer, terms, &query.predicate.valid, cut.system_time.0);
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let table = defined.def.table.table_ref();
@@ -506,83 +543,77 @@ async fn text_answer(
     let reads: Vec<_> = inputs.iter().map(|(_, ranges, sections, admitted)| {
         (ranges, sections.read().with_admitted_versions(admitted.as_ref()))
     }).collect();
-    let ranked = text.rank(&reads)?;
+    let ranked = text.rank(&reads, &query.staged, additions.iter().copied(), column)?;
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.generation\0");
     for (generation_id, identity) in identities {
         generation.update(generation_id.to_be_bytes());
         generation.update(identity);
     }
-    let generation: [u8; 32] = generation.finalize().into();
-    if after.as_ref().is_some_and(|after| after.cut != cut.basis || after.generation != generation) {
-        return Err(invalid_predicate("The ranked cursor names another cut or index generation"));
-    }
-    let ranking = ranking_digest(query, name, terms, &ranked)?;
-    let ranked = match after {
-        Some(after) => {
-            if after.ranking != ranking {
-                return Err(invalid_predicate("The ranked cursor no longer names this ranking"));
-            }
-            let start = ranked.partition_point(|hit| {
-                let (place, id) = split_key(&hit.key).expect("a text posting holds a placed id");
-                (std::cmp::Reverse(hit.score), id, place, hit.version.system_from, hit.version.ordinal)
-                    <= (std::cmp::Reverse(after.score), after.id.as_slice(), after.place.as_slice(), after.system_from, after.ordinal)
-            });
-            &ranked[start..]
-        }
-        None => ranked.as_slice(),
-    };
-    let limit = ranked_limit(*limit);
-    let mut answers = Vec::new();
-    let mut last = None;
-    for candidates in ranked.chunks(128) {
+    let mut window = query.text_window(cut, generation.finalize().into(), ranking_digest(&ranked))
+        .map_err(invalid_predicate)?;
+    let start = ranked.partition_point(|hit| !window.may_include(hit.score, &hit.id, &hit.place));
+    for candidates in ranked[start..].chunks(128) {
+        let first = &candidates[0];
+        if window.beyond_page(first.score, &first.id, &first.place) { break; }
+        let candidates: Vec<_> = candidates.iter()
+            .filter(|hit| window.may_include(hit.score, &hit.id, &hit.place)).collect();
         let mut keys = BTreeMap::<_, BTreeSet<_>>::new();
-        for hit in candidates {
-            keys.entry(hit.partition).or_default().insert(&hit.key);
+        for hit in &candidates {
+            if let Document::Stored { partition, .. } = hit.document {
+                keys.entry(partition).or_default().insert(row_key(&hit.place, &hit.id));
+            }
         }
-        let mut passing = BTreeMap::new();
+        let mut passing = BTreeMap::<_, Vec<_>>::new();
         for (partition, keys) in keys {
             let (captured, _, _, _) = &inputs[partition];
-            let found = seek_ranges(captured, &table, keys.into_iter().map(|key| index::row_point(key)).collect(), budget).await?;
+            let found = seek_ranges(captured, &table, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
             work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
             work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
             for (id, events) in found.entries.into_iter().flatten() {
                 for (version, row) in row_versions(captured, cut, defined, &id, &events, visible).await? {
                     if query.predicate.matches(&row.0) {
-                        passing.entry((partition, version)).or_insert(row);
+                        passing.entry((partition, version)).or_default().push(row);
                     }
                 }
             }
         }
         for hit in candidates {
-            if let Some((row, origin)) = passing.remove(&(hit.partition, hit.version)) {
-                if answers.len() == limit {
-                    return Ok((Answer::Ranked { hits: answers, resume: last }, work));
+            match hit.document {
+                Document::Stored { partition, version } => {
+                    for (row, origin) in passing.remove(&(partition, version)).into_iter().flatten() {
+                        window.add_version(&row, &origin, hit.score, version);
+                    }
                 }
-                last = Some(RankedCursor {
-                    cut: cut.basis, generation, ranking, score: hit.score, id: row.id.clone(), place: row.place.clone(),
-                    system_from: hit.version.system_from, ordinal: hit.version.ordinal,
-                });
-                answers.push(((project.apply(row), origin), hit.score));
+                Document::Staged(row) if query.predicate.matches(row) => window.add(row, &AdapterOrigin::Staged, hit.score),
+                Document::Staged(_) => {}
             }
         }
     }
-    Ok((Answer::Ranked { hits: answers, resume: None }, work))
+    Ok((Answer::Ranked(window.finish()), work))
 }
 
-/// Bind a continuation to its selection and candidate order, including any change from a current erase mask.
-fn ranking_digest(query: &Query, name: &str, terms: &str, ranked: &[Hit]) -> Result<[u8; 32]> {
-    let query = serde_json::to_vec(&(&query.predicate, name, terms)).map_err(|error| invalid_predicate(error.to_string()))?;
+/// Bind the cursor to candidate order and scores after erasure, visibility and staged edits.
+fn ranking_digest(ranked: &[Hit<'_>]) -> [u8; 32] {
     let mut digest = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.ranking\0");
-    digest.update((query.len() as u64).to_be_bytes());
-    digest.update(query);
     for hit in ranked {
-        digest.update((hit.key.len() as u64).to_be_bytes());
-        digest.update(&hit.key);
-        digest.update(hit.version.system_from.to_be_bytes());
-        digest.update(hit.version.ordinal.to_be_bytes());
+        for key in [&hit.id, &hit.place] {
+            digest.update((key.len() as u64).to_be_bytes());
+            digest.update(key);
+        }
+        match hit.document {
+            Document::Stored { version, .. } => {
+                digest.update([0]);
+                digest.update(version.system_from.to_be_bytes());
+                digest.update(version.ordinal.to_be_bytes());
+            }
+            Document::Staged(row) => {
+                digest.update([1]);
+                digest.update(row.valid.from.to_be_bytes());
+            }
+        }
         digest.update(hit.score.0.to_bits().to_be_bytes());
     }
-    Ok(digest.finalize().into())
+    digest.finalize().into()
 }
 
 async fn total_answer(
@@ -646,8 +677,8 @@ async fn row_versions(
         let shown = cells::uncovered(&covered, lo, hi);
         if let Some(stored) = stored && !shown.is_empty() && visible(stored) {
             let origin = match written(stored) {
-                Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
-                None => AdapterOrigin { database: None, position: captured.written_at(event.system_from).await? },
+                Some(basis) => AdapterOrigin::Committed { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
+                None => AdapterOrigin::Committed { database: None, position: captured.written_at(event.system_from).await? },
             };
             for (from, to) in shown {
                 let row = cells::row(defined, id, Interval::from_micros(from, to)?, stored)?;
@@ -695,15 +726,17 @@ fn ordered_seeks<'q>(
     let mut seeks: BTreeMap<TableName, Vec<Option<IndexSeek>>> = BTreeMap::new();
     for query in queries.filter(|query| !is_section_query(query)) {
         let name = &query.predicate.table;
-        let seek = definitions.get(name).and_then(|Defined { def, .. }| match index::predicate_seek(def, &query.predicate) {
-            ReadSeek::Places => None,
-            ReadSeek::Units { unit } => Some(IndexSeek { table: Index::Units.of(name), key: EntryKey::Units { unit } }),
-            ReadSeek::Ordered { index, arity, window } => {
-                let table = name.table_ref();
-                let section = rtdb_tx::typed::derive::section_key(def, &index, captured.generation(&table))?;
-                Some(IndexSeek { table, key: EntryKey::Ordered { section, arity, window } })
-            }
-        });
+        let seek = definitions.get(name)
+            .filter(|_| !matches!(query.shape, Shape::Vector { .. } | Shape::Spatial { .. }))
+            .and_then(|Defined { def, .. }| match index::predicate_seek(def, &query.predicate) {
+                ReadSeek::Places => None,
+                ReadSeek::Units { unit } => Some(IndexSeek { table: Index::Units.of(name), key: EntryKey::Units { unit } }),
+                ReadSeek::Ordered { index, arity, window } => {
+                    let table = name.table_ref();
+                    let section = section_key(def, &index, captured.generation(&table))?;
+                    Some(IndexSeek { table, key: EntryKey::Ordered { section, arity, window } })
+                }
+            });
         seeks.entry(name.clone()).or_default().push(seek);
     }
     seeks

@@ -263,7 +263,7 @@ pub(crate) struct AdapterRead {
 }
 
 impl ReadCall {
-    /// Every query answered over its table read whole at one admitted cut, with the plaintext view of the read as its
+    /// Every query answered over its selected places at one admitted cut, with the plaintext view of the read as its
     /// delivery fence: on the writer's catalog attachment, the confirmed head, the admitted head at or above the min
     /// cut, or an exact position within the history window; on a replica, only the bounded read it was bound to. The
     /// lineage's erase ledgers apply as they do to every read. Unchecked: a read is served only through
@@ -272,7 +272,7 @@ impl ReadCall {
         use rtdb_session::feeds::AdapterReadEvidence;
 
         let database = self.database_id();
-        let queries = request.queries.iter().map(typed_wire::query).collect::<Result<Vec<_>, _>>()
+        let queries = typed_wire::queries(&request.queries)
             .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
         let tables = queries.iter().map(|query| query.predicate.table.table_ref()).collect::<Vec<_>>();
         self.admit_every_place(queries.iter().any(|query| query.predicate.every_place()))?;
@@ -978,6 +978,7 @@ mod tests {
             let count = proto::Query {
                 predicate: Some(proto::Predicate { table: Some(table()), places: vec![bytes::Bytes::from_static(b"public")], ..Default::default() }),
                 shape: Some(proto::query::Shape::Count(proto::Empty {})),
+                staged: None,
             };
             ReadRequest { queries: vec![count], ..read() }
         }
@@ -1234,6 +1235,7 @@ mod tests {
                 queries: vec![proto::Query {
                     predicate: Some(proto::Predicate { table: Some(wire_table.clone()), places: vec![place.clone()], ..Default::default() }),
                     shape: Some(proto::query::Shape::Count(proto::Empty {})),
+                    staged: None,
                 }],
                 ..read()
             };

@@ -950,6 +950,7 @@ fn streamed_read() -> proto::ReadRequest {
         queries: vec![proto::Query {
             predicate: Some(items_predicate(&[b"public"])),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
+            staged: None,
         }],
         ..Default::default()
     }

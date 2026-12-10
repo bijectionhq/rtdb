@@ -1,16 +1,27 @@
 //! Typed reads: each [`Query`] names one table, its places and an optional filter, and a [`Shape`].
-//! A query is answered exactly over the table's rows visible at one cut: rows in a keyset order, a count, grouped
-//! aggregates, or a ranked text, vector or spatial read.
+//! Each query sees the table's rows visible at one cut, with its staged edits applied.
 //! Text reads score matching postings using the corpus at the selected places, then test the row filter.
-//! Vector and spatial reads use cosine similarity and great-circle distance.
+//! Vector and spatial reads use cosine distance and great-circle distance.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rtdb_value::coord::TimedCut;
 use serde::{Deserialize, Serialize};
-use rtdb_value::coord::Cut;
+use sha2::{Digest, Sha256};
+
+mod ranked;
+mod spatial;
+mod staged;
+mod vector;
+
+pub use ranked::{Nearness, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
+pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, haversine_m};
+pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
+
+use ranked::Direction;
 
 use super::{
-    filter::{Keyset, KeysetSide, OrderKey, Predicate, Filter, check_order},
+    filter::{Filter, Keyset, KeysetSide, OrderKey, Predicate, check_order},
     model::{ColumnType, F32, F64, IndexKind, MAX_ANSWER_ROWS, Row, TableDef, Value},
 };
 
@@ -45,32 +56,13 @@ pub enum Measure {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SpatialArea {
-    Within { west: F64, south: F64, east: F64, north: F64 },
-    Near { lon: F64, lat: F64, radius_m: F64 },
-}
-
-/// One position in a ranked result at a retained cut and generation.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RankedCursor {
-    pub cut: Cut,
-    pub generation: [u8; 32],
-    pub ranking: [u8; 32],
-    pub score: F64,
-    pub id: Vec<u8>,
-    pub place: Vec<u8>,
-    pub system_from: i64,
-    pub ordinal: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shape {
     Rows { project: Projection, order: Vec<OrderKey>, limit: u32, after: Option<Keyset> },
     Count,
     Aggregate { group_by: Vec<String>, measures: Vec<Measure> },
     Text { index: String, query: String, project: Projection, limit: u32, #[serde(default)] after: Option<RankedCursor> },
-    Vector { index: String, vector: Vec<F32>, project: Projection, limit: u32 },
-    Spatial { index: String, area: SpatialArea, project: Projection, limit: u32 },
+    Vector { index: String, vector: Vec<F32>, near: Nearness, project: Projection, limit: u32, after: Option<RankedCursor> },
+    Spatial { index: String, area: SpatialArea, project: Projection, limit: u32, after: Option<RankedCursor> },
     Total { index: String, group: Vec<Value> },
 }
 
@@ -78,6 +70,8 @@ pub enum Shape {
 pub struct Query {
     pub predicate: Predicate,
     pub shape: Shape,
+    #[serde(default)]
+    pub staged: Staged,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,7 +89,8 @@ pub enum Answer<R> {
     Groups(Vec<Group>),
     Total { count: u64, sums: Vec<i128> },
     /// Rows with their scores, best first.
-    Ranked { hits: Vec<(R, F64)>, resume: Option<RankedCursor> },
+    Ranked(RankedPage<R>),
+    Nearest { page: RankedPage<R>, served: VectorServed },
 }
 
 /// The row limit a zero or oversized request selects.
@@ -106,24 +101,11 @@ pub fn effective_limit(limit: u32) -> usize {
     }
 }
 
-/// A ranked page holds at most 128 hits.
-pub fn ranked_limit(limit: u32) -> usize { effective_limit(limit).min(128) }
-
-/// The mean Earth radius the spatial distance uses, in metres.
-pub const EARTH_RADIUS_M: f64 = 6_371_008.8;
-
-/// The great-circle distance between two points in degrees, in metres.
-pub fn haversine_m(lon1: f64, lat1: f64, lon2: f64, lat2: f64) -> f64 {
-    let (phi1, phi2) = (lat1.to_radians(), lat2.to_radians());
-    let (dphi, dlambda) = ((lat2 - lat1).to_radians(), (lon2 - lon1).to_radians());
-    let a = (dphi / 2.0).sin().powi(2) + phi1.cos() * phi2.cos() * (dlambda / 2.0).sin().powi(2);
-    2.0 * EARTH_RADIUS_M * a.sqrt().min(1.0).asin()
-}
-
 impl Query {
     /// Checks the query against its table's definition.
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
         self.predicate.check(def)?;
+        self.staged.check(&self.predicate, def)?;
         let project = |project: &Projection| match project {
             Projection::All => Ok(()),
             Projection::Columns(columns) => match columns.iter().find(|column| def.column(column).is_none()) {
@@ -166,6 +148,9 @@ impl Query {
                 Ok(())
             }
             Shape::Total { index: name, group } => {
+                if !self.staged.is_empty() {
+                    return Err("A signed total requires a committed view".into());
+                }
                 let Some(IndexKind::Total { group_by, .. }) = def.index(name).map(|index| &index.kind) else {
                     return Err(format!("Table {} has no total projection {name}", def.table));
                 };
@@ -185,28 +170,89 @@ impl Query {
                 project(projection)?;
                 index(name, &|kind| matches!(kind, IndexKind::Text { .. }))
             }
-            Shape::Vector { index: name, vector, project: projection, .. } => {
+            Shape::Vector { index: name, vector, near, project: projection, .. } => {
                 project(projection)?;
                 index(name, &|kind| matches!(kind, IndexKind::Vector { .. }))?;
                 let IndexKind::Vector { column } = &def.index(name).expect("the index was found").kind else { unreachable!() };
+                if vector.iter().any(|value| !value.0.is_finite()) || vector.iter().all(|value| value.0 == 0.0) {
+                    return Err("A probe vector must be finite and nonzero".into());
+                }
+                if let Nearness::Approximate { recall } = near && !(recall.0 > 0.0 && recall.0 <= 1.0) {
+                    return Err("A vector recall target must lie in (0, 1]".into());
+                }
                 match def.column(column).map(|column| &column.ty) {
                     Some(ColumnType::Vector { dims }) if usize::from(*dims) == vector.len() => Ok(()),
                     _ => Err(format!("The query vector does not fit index {name} of {}", def.table)),
                 }
             }
-            Shape::Spatial { index: name, project: projection, .. } => {
+            Shape::Spatial { index: name, area, project: projection, .. } => {
                 project(projection)?;
-                index(name, &|kind| matches!(kind, IndexKind::Spatial { .. }))
+                index(name, &|kind| matches!(kind, IndexKind::Spatial { .. }))?;
+                area.prepare()?;
+                Ok(())
             }
         }
     }
 
-    /// Answers the query over every row version visible at one cut, `visible`, each with what the reader attaches to
-    /// it. `def` is the table's definition, against which the query was checked.
-    /// The section-native shapes have a separate input and produce no answer here.
-    pub fn answer<R: Clone>(&self, def: &TableDef, visible: &[(Row, R)]) -> Option<Answer<(Row, R)>> {
-        let mut selected: Vec<&(Row, R)> = visible.iter().filter(|(row, _)| self.predicate.matches(row)).collect();
-        Some(match &self.shape {
+    pub fn ranked_window<R: Clone>(&self, cut: TimedCut) -> Result<Option<RankedWindow<'_, R>>, String> {
+        let (project, limit, after, ranking) = match &self.shape {
+            Shape::Vector { index, vector, near, project, limit, after } => {
+                (project, limit, after, self.ranked_digest(cut, project, *limit, (1u8, index, vector, near)))
+            }
+            Shape::Spatial { index, area, project, limit, after } => {
+                (project, limit, after, self.ranked_digest(cut, project, *limit, (2u8, index, area)))
+            }
+            Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Text { .. } | Shape::Total { .. } => return Ok(None),
+        };
+        RankedWindow::new(Direction::Ascending, cut.basis, [0; 32], ranking, after.as_ref(), project, *limit, (&self.predicate).into()).map(Some)
+    }
+
+    pub fn text_window<R: Clone>(
+        &self, cut: TimedCut, generation: [u8; 32], candidates: [u8; 32],
+    ) -> Result<RankedWindow<'_, R>, String> {
+        let Shape::Text { index, query, project, limit, after } = &self.shape else { unreachable!() };
+        let ranking = self.ranked_digest(cut, project, *limit, (0u8, index, query, candidates));
+        RankedWindow::new(Direction::Descending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
+    }
+
+    fn ranked_digest(&self, cut: TimedCut, project: &Projection, limit: u32, probe: impl Serialize) -> [u8; 32] {
+        let scope = bincode::serialize(&(cut.basis, cut.system_time.0, &self.predicate, &self.staged, project, limit, probe))
+            .expect("a typed query has a fixed serialization");
+        Sha256::new_with_prefix(b"rtdb/ranked-cursor/v1\0").chain_update(scope).finalize().into()
+    }
+
+    /// Answers vector and spatial shapes over their visible and staged placed rows.
+    pub fn answer_ranked_rows<'r, R: Clone + 'r>(
+        &self, def: &TableDef, visible: impl Iterator<Item = (&'r Row, &'r R)>,
+        staged: impl Iterator<Item = (&'r Row, &'r R)>, mut window: RankedWindow<'_, R>,
+    ) -> Result<Answer<(Row, R)>, String> {
+        match &self.shape {
+            Shape::Vector { index, vector, near, .. } => {
+                let IndexKind::Vector { column } = &def.index(index).expect("a checked query names its index").kind else { unreachable!() };
+                Ok(vector::answer(column, vector, *near, &self.predicate, visible, staged, window))
+            }
+            Shape::Spatial { index, area, .. } => {
+                let IndexKind::Spatial { column } = &def.index(index).expect("a checked query names its index").kind else { unreachable!() };
+                let area = area.prepare()?;
+                for (row, extra) in visible.chain(staged).filter(|(row, _)| self.predicate.matches(row)) {
+                    if let Some(Value::Point { lon, lat }) = row.columns.get(column)
+                        && let Some(score) = area.score(lon.0, lat.0, window.lookahead_score())
+                    {
+                        window.add(row, extra, score);
+                    }
+                }
+                Ok(Answer::Ranked(window.finish()))
+            }
+            Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Text { .. } | Shape::Total { .. } => unreachable!(),
+        }
+    }
+
+    /// Answers rows, counts and aggregates over visible row versions at one cut.
+    pub fn answer<'r, R: Clone + 'r>(
+        &self, visible: impl Iterator<Item = (&'r Row, &'r R)>,
+    ) -> Answer<(Row, R)> {
+        let mut selected: Vec<_> = visible.filter(|(row, _)| self.predicate.matches(row)).collect();
+        match &self.shape {
             Shape::Rows { project, order, limit, after } => {
                 if let Some(after) = after {
                     let bound = Filter::Keyset { order: order.clone(), key: after.clone(), side: KeysetSide::After };
@@ -214,7 +260,7 @@ impl Query {
                 }
                 selected.sort_by(|(left, _), (right, _)| Keyset::compare(order, &Keyset::of(order, left), &Keyset::of(order, right)));
                 let limit = effective_limit(*limit);
-                let resume = (selected.len() > limit).then(|| Keyset::of(order, &selected[limit - 1].0));
+                let resume = (selected.len() > limit).then(|| Keyset::of(order, selected[limit - 1].0));
                 let rows = selected.into_iter().take(limit).map(|(row, extra)| (project.apply(row.clone()), extra.clone())).collect();
                 Answer::Rows { rows, resume }
             }
@@ -226,37 +272,8 @@ impl Query {
                 }
                 Answer::Groups(groups.finish())
             }
-            Shape::Text { .. } | Shape::Total { .. } => return None,
-            Shape::Vector { index, vector, project, limit } => {
-                let IndexKind::Vector { column } = &def.index(index).expect("a checked query names its index").kind else { unreachable!() };
-                let mut ranked: Vec<_> = selected.iter().filter_map(|(row, extra)| match row.columns.get(column) {
-                    Some(Value::Vector(stored)) => cosine(stored, vector).map(|score| ((project.apply(row.clone()), extra.clone()), F64(score))),
-                    _ => None,
-                }).collect();
-                ranked.sort_by(|(left, left_score), (right, right_score)| right_score.cmp(left_score).then_with(|| left.0.id.cmp(&right.0.id)));
-                ranked.truncate(ranked_limit(*limit));
-                Answer::Ranked { hits: ranked, resume: None }
-            }
-            Shape::Spatial { index, area, project, limit } => {
-                let IndexKind::Spatial { column } = &def.index(index).expect("a checked query names its index").kind else { unreachable!() };
-                let mut ranked: Vec<_> = selected.iter().filter_map(|(row, extra)| {
-                    let Some(Value::Point { lon, lat }) = row.columns.get(column) else { return None };
-                    let score = match area {
-                        SpatialArea::Within { west, south, east, north } => {
-                            (west.0 <= lon.0 && lon.0 <= east.0 && south.0 <= lat.0 && lat.0 <= north.0).then_some(0.0)
-                        }
-                        SpatialArea::Near { lon: centre_lon, lat: centre_lat, radius_m } => {
-                            let distance = haversine_m(centre_lon.0, centre_lat.0, lon.0, lat.0);
-                            (distance <= radius_m.0).then_some(distance)
-                        }
-                    }?;
-                    Some(((project.apply(row.clone()), extra.clone()), F64(score)))
-                }).collect();
-                ranked.sort_by(|(left, left_score), (right, right_score)| left_score.cmp(right_score).then_with(|| left.0.id.cmp(&right.0.id)));
-                ranked.truncate(ranked_limit(*limit));
-                Answer::Ranked { hits: ranked, resume: None }
-            }
-        })
+            Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } => unreachable!(),
+        }
     }
 }
 
@@ -332,25 +349,11 @@ impl MeasureFold {
     }
 }
 
-/// Cosine similarity, `None` where either side is the zero vector or the lengths differ.
-pub fn cosine(stored: &[F32], query: &[F32]) -> Option<f64> {
-    if stored.len() != query.len() {
-        return None;
-    }
-    let (mut dot, mut left, mut right) = (0f64, 0f64, 0f64);
-    for (a, b) in stored.iter().zip(query) {
-        let (a, b) = (f64::from(a.0), f64::from(b.0));
-        dot += a * b;
-        left += a * a;
-        right += b * b;
-    }
-    (left > 0.0 && right > 0.0 && dot.is_finite()).then(|| dot / (left.sqrt() * right.sqrt()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typed::{filter::{Column, ValidSelect}, model::{ColumnDef, TableName, ValidTime}};
+    use crate::typed::{filter::{Column, ValidSelect}, model::{ColumnDef, IndexDef, TableName, ValidTime}};
+    use rtdb_value::{coord::Cut, timestamp::Timestamp};
 
     fn def() -> TableDef {
         TableDef {
@@ -376,6 +379,7 @@ mod tests {
         Query {
             predicate: Predicate { table: def().table, places: BTreeSet::from([b"p".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
             shape,
+            staged: Staged::default(),
         }
     }
 
@@ -384,7 +388,7 @@ mod tests {
         let rows = vec![row(b"a", b"p", 3, ""), row(b"b", b"p", 1, ""), row(b"c", b"q", 2, ""), row(b"d", b"p", 2, "")];
         let order = vec![OrderKey { column: Column::Field("n".into()), descending: false }];
         let read = query(Shape::Rows { project: Projection::All, order: order.clone(), limit: 2, after: None });
-        let Some(Answer::Rows { rows: page, resume }) = read.answer(&def(), &rows) else { panic!("rows") };
+        let Answer::Rows { rows: page, resume } = read.answer(rows.iter().map(|(row, extra)| (row, extra))) else { panic!("rows") };
         assert_eq!(page.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>(), vec![b"b".to_vec(), b"d".to_vec()]);
         assert_eq!(resume, Some(Keyset(vec![Value::Int64(2), Value::Id(b"d".to_vec())])));
     }
@@ -393,7 +397,7 @@ mod tests {
     fn an_integer_sum_that_overflows_answers_null() {
         let rows = vec![row(b"a", b"p", i64::MAX, ""), row(b"b", b"p", 1, "")];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Count, Measure::Sum("n".into())] });
-        assert_eq!(read.answer(&def(), &rows), Some(Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Int64(2), Value::Null] }])));
+        assert_eq!(read.answer(rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Int64(2), Value::Null] }]));
     }
 
     #[test]
@@ -409,5 +413,83 @@ mod tests {
     fn the_distance_between_two_poles_is_half_a_circumference() {
         let distance = haversine_m(0.0, 90.0, 0.0, -90.0);
         assert!((distance - std::f64::consts::PI * EARTH_RADIUS_M).abs() < 1e-6);
+    }
+
+    fn cut(position: u64) -> TimedCut {
+        TimedCut { basis: Cut::new([1; 16], position), system_time: Timestamp(10) }
+    }
+
+    fn vector_def() -> TableDef {
+        let mut def = def();
+        def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
+        def.indexes.push(IndexDef { name: "by_v".into(), kind: IndexKind::Vector { column: "v".into() } });
+        def
+    }
+
+    fn vector_row(id: &[u8], place: &[u8], vector: [f32; 2]) -> (Row, ()) {
+        let (mut row, extra) = row(id, place, 0, "");
+        row.columns.insert("v".into(), Value::Vector(vector.map(F32).to_vec()));
+        (row, extra)
+    }
+
+    fn vector_query(near: Nearness) -> Query {
+        let mut read = query(Shape::Vector {
+            index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near, project: Projection::All, limit: 1, after: None,
+        });
+        read.predicate.places.insert(b"q".to_vec());
+        read
+    }
+
+    fn vector_page(
+        read: &Query, visible: &[(Row, ())], staged: &[(Row, ())],
+    ) -> (RankedPage<(Row, ())>, VectorServed) {
+        let def = vector_def();
+        read.check(&def).unwrap();
+        let window = read.ranked_window(cut(7)).unwrap().unwrap();
+        let Answer::Nearest { page, served } = read.answer_ranked_rows(
+            &def, visible.iter().map(|(row, extra)| (row, extra)), staged.iter().map(|(row, extra)| (row, extra)), window,
+        ).unwrap() else { panic!("expected nearest answer") };
+        (page, served)
+    }
+
+    #[test]
+    fn exact_vector_ranks_past_4096_candidates_and_resumes_ties_by_place() {
+        let mut visible: Vec<_> = (0u16..5000).map(|id| vector_row(&id.to_be_bytes(), b"p", [-1.0, 0.0])).collect();
+        visible.push(vector_row(b"a", b"q", [1.0, 0.0]));
+        visible.push(vector_row(b"a", b"p", [1.0, 0.0]));
+        let mut read = vector_query(Nearness::Exact);
+        let (first, served) = vector_page(&read, &visible, &[]);
+        assert_eq!(served, VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 5002 });
+        assert_eq!(first.rows[0].0.0.place.as_slice(), b"p");
+        assert_eq!(first.rows[0].1, F64(0.0));
+        let cursor = first.resume.unwrap();
+        let Shape::Vector { after, .. } = &mut read.shape else { unreachable!() };
+        *after = Some(cursor);
+        assert!(read.ranked_window::<()>(cut(8)).is_err());
+        let (second, _) = vector_page(&read, &visible, &[]);
+        assert_eq!(second.rows[0].0.0.place.as_slice(), b"q");
+        assert_eq!(second.rows[0].1, F64(0.0));
+        let Shape::Vector { after, .. } = &mut read.shape else { unreachable!() };
+        *after = second.resume;
+        let (third, _) = vector_page(&read, &visible, &[]);
+        assert_eq!(third.rows[0].1, F64(2.0));
+    }
+
+    #[test]
+    fn approximate_vectors_score_staged_rows_and_report_omitted_distance_and_empty_work() {
+        let mode = Nearness::Approximate { recall: F64(0.5) };
+        let read = vector_query(mode);
+        let visible = [vector_row(b"a", b"p", [-1.0, 0.0]), vector_row(b"b", b"p", [0.0, 1.0])];
+        let staged = [vector_row(b"c", b"p", [1.0, 0.0])];
+        let (page, served) = vector_page(&read, &visible, &staged);
+        assert_eq!(page.rows[0].0.0.id.as_slice(), b"c");
+        assert_eq!(page.rows[0].1, F64(0.0));
+        assert_eq!(served.mode, mode);
+        assert!(!served.exact);
+        assert_eq!(served.examined, 2);
+        assert!(served.bound.0 > 1.99 && served.bound.0 <= 2.0);
+        let (empty, served) = vector_page(&read, &[], &[]);
+        assert!(empty.rows.is_empty());
+        assert_eq!(served, VectorServed { mode, exact: true, bound: F64(2.0), examined: 0 });
     }
 }

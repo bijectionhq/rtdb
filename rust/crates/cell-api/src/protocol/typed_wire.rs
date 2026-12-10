@@ -3,10 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
+use prost::Message;
 use rtdb_tx::typed::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, TableDef, TableName, ValidTime, Value},
-    query::{Group, Measure, Projection, Query, RankedCursor, Shape, SpatialArea},
+    model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, Row, TableDef, TableName, ValidTime, Value},
+    query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query,
+        RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, VectorServed},
 };
 use rtdb_value::coord::Cut;
 use tonic::Status;
@@ -272,8 +274,55 @@ fn projection(projection: Option<&proto::Projection>) -> Projection {
     }
 }
 
-pub fn query(query: &proto::Query) -> Result<Query, Status> {
-    use proto::{query::{Shape as Wire, spatial::Area}, measure::Measure as WireMeasure};
+pub fn queries(queries: &[proto::Query]) -> Result<Vec<Query>, Status> {
+    if queries.len() > MAX_QUERIES {
+        return Err(invalid("too many typed queries"));
+    }
+    let (edits, bytes) = queries.iter().filter_map(|query| query.staged.as_ref()).fold((0, 0), |(edits, bytes), staged| {
+        (edits + staged.additions.len() + staged.retractions.len(), bytes + staged.encoded_len())
+    });
+    if edits > MAX_STAGED_EDITS || bytes > MAX_STAGED_BYTES {
+        return Err(invalid("staged overlays exceed the read's edit or byte limit"));
+    }
+    queries.iter().map(query).collect()
+}
+
+pub fn footprint_to_wire(footprint: &ReadFootprint) -> proto::ReadFootprint {
+    let places = |keys: &BTreeSet<Vec<u8>>| keys.iter().map(|key| Bytes::copy_from_slice(key)).collect();
+    proto::ReadFootprint { table: Some(table_to_wire(&footprint.table)), places: places(&footprint.places), families: places(&footprint.families) }
+}
+
+pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
+    use proto::vector_served::Mode;
+    let (mode, recall_target) = match served.mode {
+        Nearness::Exact => (Mode::Exact, 1.0),
+        Nearness::Approximate { recall } => (Mode::Approximate, recall.0),
+    };
+    proto::VectorServed { mode: mode as i32, recall_target, exact: served.exact, bound: served.bound.0, examined: served.examined }
+}
+
+fn staged(staged: &proto::query::Staged) -> Result<Staged, Status> {
+    let additions = staged.additions.iter().map(|row| {
+        let key = row.key.as_ref().ok_or_else(|| invalid("missing staged row key"))?;
+        let mut columns = BTreeMap::new();
+        for field in &row.columns {
+            if columns.insert(field.name.clone(), value(field.value.as_ref())?).is_some() {
+                return Err(invalid("duplicate staged row column"));
+            }
+        }
+        let valid = ValidTime::new(row.valid_from_micros.unwrap_or(i64::MIN), row.valid_to_micros)
+            .ok_or_else(|| invalid("an empty staged valid-time range"))?;
+        Ok(Row {
+            id: key.id.to_vec(), place: key.place.to_vec(), units: row.units.iter().map(|unit| unit.to_vec()).collect(),
+            valid, expires: row.expires_micros, columns,
+        })
+    }).collect::<Result<Vec<_>, Status>>()?;
+    let retractions = staged.retractions.iter().map(|key| (key.place.to_vec(), key.id.to_vec())).collect();
+    Staged::new(additions, retractions).map_err(invalid_request_status)
+}
+
+fn query(query: &proto::Query) -> Result<Query, Status> {
+    use proto::{query::{Shape as Wire, spatial::Area, vector::Nearness as WireNearness}, measure::Measure as WireMeasure};
     let shape = match query.shape.as_ref().ok_or_else(|| invalid("missing query shape"))? {
         Wire::Rows(rows) => Shape::Rows {
             project: projection(rows.project.as_ref()),
@@ -302,8 +351,14 @@ pub fn query(query: &proto::Query) -> Result<Query, Status> {
         Wire::Vector(vector) => Shape::Vector {
             index: vector.index.clone(),
             vector: vector.vector.iter().map(|item| F32(*item)).collect(),
+            near: match vector.nearness.as_ref().ok_or_else(|| invalid("missing vector nearness"))? {
+                WireNearness::Exact(_) => Nearness::Exact,
+                WireNearness::Recall(recall) if *recall > 0.0 && *recall <= 1.0 => Nearness::Approximate { recall: F64(*recall) },
+                WireNearness::Recall(_) => return Err(invalid("a vector recall target must lie in (0, 1]")),
+            },
             project: projection(vector.project.as_ref()),
             limit: vector.limit,
+            after: vector.after.as_ref().map(ranked_cursor).transpose()?,
         },
         Wire::Spatial(spatial) => Shape::Spatial {
             index: spatial.index.clone(),
@@ -312,29 +367,41 @@ pub fn query(query: &proto::Query) -> Result<Query, Status> {
                     west: F64(within.west), south: F64(within.south), east: F64(within.east), north: F64(within.north),
                 },
                 Area::Near(near) => SpatialArea::Near { lon: F64(near.lon), lat: F64(near.lat), radius_m: F64(near.radius_m) },
+                Area::Intersects(intersects) if intersects.wkb.len() <= MAX_WKB_BYTES => SpatialArea::Intersects { wkb: intersects.wkb.to_vec() },
+                Area::Intersects(_) => return Err(invalid("spatial WKB exceeds 1 MiB")),
+                Area::Knn(knn) => SpatialArea::Knn { lon: F64(knn.lon), lat: F64(knn.lat) },
             },
             project: projection(spatial.project.as_ref()),
             limit: spatial.limit,
+            after: spatial.after.as_ref().map(ranked_cursor).transpose()?,
         },
     };
-    Ok(Query { predicate: predicate(query.predicate.as_ref())?, shape })
+    Ok(Query {
+        predicate: predicate(query.predicate.as_ref())?, shape,
+        staged: query.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
+    })
 }
 
 fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Status> {
     let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a ranked cursor must name its cut"))?;
     let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a ranked cursor database id must hold 16 bytes"))?;
-    if !cursor.score.is_finite() || !(1..=MAX_KEY_BYTES).contains(&cursor.id.len()) || !(1..=MAX_KEY_BYTES).contains(&cursor.place.len()) {
+    if !cursor.score.is_finite() || cursor.score < 0.0
+        || !(1..=MAX_KEY_BYTES).contains(&cursor.id.len()) || !(1..=MAX_KEY_BYTES).contains(&cursor.place.len())
+    {
         return Err(invalid("a ranked cursor must name a finite score, id and place"));
     }
     Ok(RankedCursor {
         cut: Cut::new(database, cut.position),
         generation: cursor.generation.as_ref().try_into().map_err(|_| invalid("a ranked cursor generation must hold 32 bytes"))?,
         ranking: cursor.ranking.as_ref().try_into().map_err(|_| invalid("a ranked cursor ranking must hold 32 bytes"))?,
-        score: F64(cursor.score),
-        id: cursor.id.to_vec(),
-        place: cursor.place.to_vec(),
-        system_from: cursor.system_from_micros,
-        ordinal: cursor.ordinal,
+        position: RankedPosition {
+            score: F64(cursor.score),
+            id: cursor.id.to_vec(),
+            place: cursor.place.to_vec(),
+            system_from: cursor.system_from_micros,
+            ordinal: cursor.ordinal,
+            valid_from: cursor.valid_from_micros,
+        },
     })
 }
 
@@ -347,19 +414,26 @@ pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
         }),
         generation: Bytes::copy_from_slice(&cursor.generation),
         ranking: Bytes::copy_from_slice(&cursor.ranking),
-        score: cursor.score.0,
-        id: Bytes::copy_from_slice(&cursor.id),
-        place: Bytes::copy_from_slice(&cursor.place),
-        system_from_micros: cursor.system_from,
-        ordinal: cursor.ordinal,
+        score: cursor.position.score.0,
+        id: Bytes::copy_from_slice(&cursor.position.id),
+        place: Bytes::copy_from_slice(&cursor.position.place),
+        system_from_micros: cursor.position.system_from,
+        ordinal: cursor.position.ordinal,
+        valid_from_micros: cursor.position.valid_from,
     }
 }
 
-/// Resolves text continuations before routing so the catalog and a replica both serve the same exact cut.
+/// Resolves ranked continuations before routing so the catalog and a replica both serve the same exact cut.
 pub fn pin_ranked_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
+    use proto::query::Shape;
     for query in &request.queries {
-        let Some(proto::query::Shape::Text(text)) = &query.shape else { continue };
-        let Some(after) = &text.after else { continue };
+        let after = match &query.shape {
+            Some(Shape::Text(text)) => &text.after,
+            Some(Shape::Vector(vector)) => &vector.after,
+            Some(Shape::Spatial(spatial)) => &spatial.after,
+            Some(Shape::Rows(_) | Shape::Count(_) | Shape::Aggregate(_) | Shape::Total(_)) | None => continue,
+        };
+        let Some(after) = after else { continue };
         let cut = ranked_cursor(after)?.cut;
         let database = cut.database_id();
         if request.min_cut.is_some() || request.at.is_some_and(|at| at != cut.position())
@@ -383,26 +457,32 @@ mod tests {
             cut: Cut::new([1; 16], 21),
             generation: [2; 32],
             ranking: [3; 32],
-            score: F64(0.75),
-            id: b"a".to_vec(),
-            place: b"tenant".to_vec(),
-            system_from: 123,
-            ordinal: 7,
+            position: RankedPosition {
+                score: F64(0.75), id: b"a".to_vec(), place: b"tenant".to_vec(),
+                system_from: 123, ordinal: 7, valid_from: -10,
+            },
         };
         let after = ranked_cursor_to_wire(&cursor);
         assert_eq!(ranked_cursor(&after).unwrap(), cursor);
-        let mut request = proto::ReadRequest {
-            queries: vec![proto::Query {
-                predicate: None,
-                shape: Some(proto::query::Shape::Text(proto::query::Text { after: Some(after), ..Default::default() })),
-            }],
-            ..Default::default()
-        };
-        pin_ranked_read(&mut request).unwrap();
-        assert_eq!(request.at, Some(21));
-        assert_eq!(request.database_id.as_deref(), Some(&[1; 16][..]));
-        request.at = Some(22);
-        assert!(pin_ranked_read(&mut request).is_err());
+        use proto::query::{Shape, Spatial, Text, Vector};
+        for shape in [
+            Shape::Text(Text { after: Some(after.clone()), ..Default::default() }),
+            Shape::Vector(Vector { after: Some(after.clone()), ..Default::default() }),
+            Shape::Spatial(Spatial { after: Some(after), ..Default::default() }),
+        ] {
+            let mut request = proto::ReadRequest {
+                queries: vec![proto::Query { shape: Some(shape), ..Default::default() }],
+                ..Default::default()
+            };
+            pin_ranked_read(&mut request).unwrap();
+            assert_eq!(request.at, Some(21));
+            assert_eq!(request.database_id.as_deref(), Some(&[1; 16][..]));
+            request.min_cut = Some(20);
+            assert!(pin_ranked_read(&mut request).is_err());
+            request.min_cut = None;
+            request.at = Some(22);
+            assert!(pin_ranked_read(&mut request).is_err());
+        }
     }
 }
 

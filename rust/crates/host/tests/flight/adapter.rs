@@ -1238,6 +1238,7 @@ mod writer_scope {
         let count = proto::Query {
             predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(b"public")], ..Default::default() }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
+            staged: None,
         };
         proto::ReadRequest { queries: vec![count], ..read() }
     }
@@ -1429,6 +1430,7 @@ mod erase {
         let query = proto::Query {
             predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default() }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
+            staged: None,
         };
         let request = proto::ReadRequest {
             database: "tenant".into(), database_id: Some(DATABASE.as_bytes().to_vec().into()), at, queries: vec![query],

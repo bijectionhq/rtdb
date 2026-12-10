@@ -1,0 +1,69 @@
+use std::collections::BTreeMap;
+
+use rtdb_format::place::{row_key, split_key};
+use serde::{Deserialize, Serialize};
+
+use crate::typed::{filter::Predicate, model::{MAX_KEY_BYTES, Row, TableDef, ValidTime}};
+
+pub const MAX_STAGED_EDITS: usize = 1024;
+pub const MAX_STAGED_BYTES: usize = 1 << 20;
+
+/// The replacement timeline for each edited key of the query's table.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Staged(BTreeMap<Vec<u8>, Option<Row>>);
+
+impl Staged {
+    pub fn new(additions: Vec<Row>, retractions: Vec<(Vec<u8>, Vec<u8>)>) -> Result<Self, String> {
+        if additions.len().saturating_add(retractions.len()) > MAX_STAGED_EDITS {
+            return Err("A staged overlay has at most 1024 edits".into());
+        }
+        let mut edits = BTreeMap::new();
+        let mut bytes = 0usize;
+        for (place, id) in retractions {
+            bytes = bytes.saturating_add(place.len()).saturating_add(id.len());
+            if !keyable(&place) || !keyable(&id) || edits.insert(row_key(&place, &id), None).is_some() {
+                return Err("A staged retraction must name a distinct, valid row key".into());
+            }
+        }
+        for row in additions {
+            bytes = bytes.saturating_add(row.charged_bytes());
+            if !keyable(&row.place) || !keyable(&row.id) || edits.insert(row.key(), Some(row)).flatten().is_some() {
+                return Err("A staged addition must name a distinct, valid row key".into());
+            }
+        }
+        if bytes > MAX_STAGED_BYTES {
+            return Err("A staged overlay exceeds 1 MiB".into());
+        }
+        Ok(Self(edits))
+    }
+
+    pub(super) fn check(&self, predicate: &Predicate, def: &TableDef) -> Result<(), String> {
+        for (key, replacement) in &self.0 {
+            let (place, id) = split_key(key).ok_or("Malformed staged key")?;
+            if !keyable(place) || !keyable(id) || !predicate.admits_place(place) {
+                return Err("A staged key must belong to a selected place of the query's table".into());
+            }
+            if let Some(row) = replacement {
+                if row.place.as_slice() != place || row.id.as_slice() != id || ValidTime::new(row.valid.from, row.valid.to).is_none() {
+                    return Err("A staged row must have a valid key and valid-time range".into());
+                }
+                row.conforms(def)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
+        self.0.keys().map(|key| split_key(key).expect("a checked staged key has a place and an id"))
+    }
+
+    pub fn edits(&self, key: &[u8]) -> bool { self.0.contains_key(key) }
+
+    pub fn additions(&self, now: i64) -> impl Iterator<Item = &Row> {
+        self.0.values().filter_map(Option::as_ref).filter(move |row| row.live_at(now))
+    }
+
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+}
+
+fn keyable(key: &[u8]) -> bool { !key.is_empty() && key.len() <= MAX_KEY_BYTES }

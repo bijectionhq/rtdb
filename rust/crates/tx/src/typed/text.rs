@@ -1,4 +1,4 @@
-//! A typed text read over the signed document and posting ranges of one captured generation.
+//! A typed text read over the signed document and posting ranges of a pinned cut.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,49 +12,73 @@ use rtdb_format::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{derive::sliced_entry_key, filter::ValidSelect, model::{F64, TextAnalyzer}};
+use super::{derive::sliced_entry_key, filter::ValidSelect, model::{F64, Row, TextAnalyzer, Value}, query::Staged};
 
-/// One version named by the query's postings, with its score at the read cut.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Hit {
-    pub key: Vec<u8>,
-    pub version: VersionId,
+/// One corpus document named by the query's postings, with its score at the read cut.
+pub struct Hit<'r> {
+    pub document: Document<'r>,
+    pub id: Vec<u8>,
+    pub place: Vec<u8>,
     pub score: F64,
-    /// The input partition to point-read for this hit.
-    pub partition: usize,
+}
+
+#[derive(Clone, Copy)]
+pub enum Document<'r> {
+    /// Point-read this version in its originating partition.
+    Stored { version: VersionId, partition: usize },
+    Staged(&'r Row),
+}
+
+impl Document<'_> {
+    fn version_order(self) -> Option<(i64, u64)> {
+        match self {
+            Self::Stored { version, .. } => Some((version.system_from, version.ordinal)),
+            Self::Staged(_) => None,
+        }
+    }
+}
+
+struct Term {
+    name: String,
+    prefix: Vec<u8>,
 }
 
 /// A query's terms, valid selector and expiry instant are shared across its pinned partitions.
 pub struct TextRead {
-    terms: BTreeSet<String>,
+    terms: Vec<Term>,
+    analyzer: TextAnalyzer,
+    valid: ValidSelect,
     window: ValidSlice,
     now: i64,
 }
 
 /// The places selected on one partition of the pinned cut.
-pub struct TextRanges {
+pub struct TextRanges<'p> {
+    places: &'p BTreeSet<Vec<u8>>,
     documents: Vec<KeyRange>,
-    postings: BTreeMap<String, Vec<KeyRange>>,
+    postings: Vec<Vec<KeyRange>>,
 }
 
 impl TextRead {
     pub fn new(analyzer: TextAnalyzer, query: &str, valid: &ValidSelect, now: i64) -> Self {
-        Self { terms: analyzer.0.tokens(query).into_iter().collect(), window: valid.section_window(), now }
+        let terms: BTreeSet<_> = analyzer.0.tokens(query).into_iter().collect();
+        let terms = terms.into_iter().map(|name| {
+            let mut prefix = vec![TEXT_TERM];
+            ordered_bytes(name.as_bytes(), &mut prefix);
+            Term { name, prefix }
+        }).collect();
+        Self { terms, analyzer, valid: *valid, window: valid.section_window(), now }
     }
 
-    pub fn ranges(&self, places: &BTreeSet<Vec<u8>>) -> TextRanges {
+    pub fn ranges<'p>(&self, places: &'p BTreeSet<Vec<u8>>) -> TextRanges<'p> {
         let prefixes: Vec<_> = places.iter().map(|place| ordered_place(place)).collect();
         let documents = ranges(&prefixes, &[TEXT_DOCUMENT]);
-        let postings = self.terms.iter().map(|term| {
-            let mut suffix = vec![TEXT_TERM];
-            ordered_bytes(term.as_bytes(), &mut suffix);
-            (term.clone(), ranges(&prefixes, &suffix))
-        }).collect();
-        TextRanges { documents, postings }
+        let postings = self.terms.iter().map(|term| ranges(&prefixes, &term.prefix)).collect();
+        TextRanges { places, documents, postings }
     }
 
     /// The indexed documents whose row visibility can affect the statistics at this cut.
-    pub fn document_rows(&self, ranges: &TextRanges, read: &IndexRead<'_>) -> Result<BTreeSet<Vec<u8>>> {
+    pub fn document_rows(&self, ranges: &TextRanges<'_>, read: &IndexRead<'_>) -> Result<BTreeSet<Vec<u8>>> {
         ranges.documents.iter().flat_map(|range| read.scan_valid(range, self.window, self.now)).map(|entry| {
             let row = || {
                 let (place, rest) = split_ordered_place(sliced_entry_key(&entry.key)?)?;
@@ -69,58 +93,103 @@ impl TextRead {
         ranges.iter().fold(Summary::default(), |sum, range| sum.add(&read.summary_valid(range, self.window, self.now)))
     }
 
-    /// Inputs cover disjoint places of one active projection at one pinned cut. The first phase sums the corpus
-    /// across all inputs. The second scores their postings using those same statistics.
-    pub fn rank(&self, partitions: &[(&TextRanges, IndexRead<'_>)]) -> Result<Vec<Hit>> {
+    fn retracted(&self, read: &IndexRead<'_>, places: &BTreeSet<Vec<u8>>, staged: &Staged, prefix: &[u8]) -> Summary {
+        staged.keys().filter(|(place, _)| places.contains(*place)).fold(Summary::default(), |sum, (place, id)| {
+            let mut key = ordered_place(place);
+            key.extend_from_slice(prefix);
+            ordered_bytes(id, &mut key);
+            sum.add(&read.summary_valid(&prefix_range(key), self.window, self.now))
+        })
+    }
+
+    /// Inputs cover disjoint places of one active projection at one pinned cut.
+    /// Sum admitted signed statistics across the inputs, apply the overlay once, then score against that corpus.
+    /// The caller supplies live, admitted staged additions from the selected places, including staged-only places.
+    pub fn rank<'r>(
+        &self, partitions: &[(&TextRanges<'_>, IndexRead<'_>)], staged: &Staged,
+        additions: impl Iterator<Item = &'r Row>, column: &str,
+    ) -> Result<Vec<Hit<'r>>> {
         if self.terms.is_empty() { return Ok(Vec::new()); }
-        let mut documents = 0i128;
-        let mut length = 0i128;
-        let mut frequencies: BTreeMap<&str, i128> = BTreeMap::new();
+        let mut frequencies = vec![0i128; self.terms.len()];
+        let added: Vec<_> = additions.filter(|row| self.valid.admits(&row.valid)).map(|row| {
+            let (mut length, mut terms) = (0u32, BTreeMap::<usize, u32>::new());
+            if let Some(Value::Utf8(text)) = row.columns.get(column) {
+                self.analyzer.0.visit_tokens(text, |term| {
+                    length += 1;
+                    if let Ok(index) = self.terms.binary_search_by(|wanted| wanted.name.as_str().cmp(term)) {
+                        *terms.entry(index).or_default() += 1;
+                    }
+                });
+            }
+            for &index in terms.keys() {
+                frequencies[index] += 1;
+            }
+            (row, length, terms)
+        }).collect();
+        let mut documents = added.len() as i128;
+        let mut length = added.iter().map(|(_, length, _)| i128::from(*length)).sum::<i128>();
         for (ranges, read) in partitions {
             let local = self.summary(read, &ranges.documents);
-            documents += i128::from(local.rows);
-            length += i128::from(local.length);
-            for (term, posting_ranges) in &ranges.postings {
-                *frequencies.entry(term).or_default() += i128::from(self.summary(read, posting_ranges).rows);
+            let removed = self.retracted(read, ranges.places, staged, &[TEXT_DOCUMENT]);
+            documents += i128::from(local.rows) - i128::from(removed.rows);
+            length += i128::from(local.length) - i128::from(removed.length);
+            for (index, (term, posting_ranges)) in self.terms.iter().zip(&ranges.postings).enumerate() {
+                let local = self.summary(read, posting_ranges);
+                let removed = self.retracted(read, ranges.places, staged, &term.prefix);
+                frequencies[index] += i128::from(local.rows) - i128::from(removed.rows);
             }
         }
-        if documents == 0 { return Ok(Vec::new()); }
+        if documents == 0 || length == 0 { return Ok(Vec::new()); }
         let average = length as f64 / documents as f64;
-        let idfs: BTreeMap<_, _> = frequencies.into_iter().filter(|(_, df)| *df > 0).map(|(term, df)| {
-            (term, (1.0 + ((documents - df) as f64 + 0.5) / (df as f64 + 0.5)).ln())
+        let idfs: Vec<_> = frequencies.into_iter().map(|df| {
+            (df > 0).then(|| (1.0 + ((documents - df) as f64 + 0.5) / (df as f64 + 0.5)).ln())
         }).collect();
+
         let mut scores: BTreeMap<(Vec<u8>, Vec<u8>, VersionId, usize), f64> = BTreeMap::new();
         for (partition, (ranges, read)) in partitions.iter().enumerate() {
-            for (term, ranges) in &ranges.postings {
-                let Some(&idf) = idfs.get(term.as_str()) else { continue };
+            for (ranges, &idf) in ranges.postings.iter().zip(&idfs) {
+                let Some(idf) = idf else { continue };
                 for range in ranges {
                     for entry in read.scan_valid(range, self.window, self.now) {
                         let (place, id, frequency, length) = posting(entry)?;
-                        let norm = 1.0 - BM25_B + BM25_B * length / average;
-                        let score = idf * frequency * (BM25_K1 + 1.0) / (frequency + BM25_K1 * norm);
-                        *scores.entry((id, place, entry.version, partition)).or_default() += score;
+                        if !staged.is_empty() && staged.edits(&row_key(&place, &id)) { continue; }
+                        *scores.entry((id, place, entry.version, partition)).or_default() += bm25(idf, average, frequency, length);
                     }
                 }
             }
         }
-        let mut scores: Vec<_> = scores.into_iter().collect();
-        scores.sort_unstable_by(|(left, a), (right, b)| b.total_cmp(a).then_with(|| left.cmp(right)));
-        Ok(scores.into_iter().map(|((id, place, version, partition), score)| Hit {
-            key: row_key(&place, &id), version, score: F64(score), partition,
-        }).collect())
+        let mut hits: Vec<_> = scores.into_iter().map(|((id, place, version, partition), score)| {
+            Hit { document: Document::Stored { version, partition }, id, place, score: F64(score) }
+        }).collect();
+        hits.extend(added.into_iter().filter_map(|(row, length, terms)| {
+            let score: f64 = terms.into_iter().filter_map(|(index, frequency)| {
+                idfs[index].map(|idf| bm25(idf, average, f64::from(frequency), f64::from(length)))
+            }).sum();
+            (score > 0.0).then(|| Hit { document: Document::Staged(row), id: row.id.clone(), place: row.place.clone(), score: F64(score) })
+        }));
+        hits.sort_unstable_by(|left, right| {
+            right.score.cmp(&left.score).then_with(|| left.id.cmp(&right.id)).then_with(|| left.place.cmp(&right.place))
+                .then_with(|| left.document.version_order().cmp(&right.document.version_order()))
+        });
+        Ok(hits)
     }
 }
 
-impl TextRanges {
+impl TextRanges<'_> {
     pub fn section_range(&self) -> Option<KeyRange> {
         let lo = self.documents.first()?.0.clone();
-        let hi = self.postings.values().filter_map(|ranges| ranges.last().map(|(_, hi)| hi)).max()?.clone();
+        let hi = self.postings.iter().filter_map(|ranges| ranges.last().map(|(_, hi)| hi)).max()?.clone();
         Some((lo, hi))
     }
 }
 
 const BM25_K1: f64 = 1.2;
 const BM25_B: f64 = 0.75;
+
+fn bm25(idf: f64, average: f64, frequency: f64, length: f64) -> f64 {
+    let norm = 1.0 - BM25_B + BM25_B * length / average;
+    idf * frequency * (BM25_K1 + 1.0) / (frequency + BM25_K1 * norm)
+}
 
 fn ranges(prefixes: &[Vec<u8>], suffix: &[u8]) -> Vec<KeyRange> {
     let mut ranges: Vec<_> = prefixes.iter().map(|prefix| prefix_range([prefix.as_slice(), suffix].concat())).collect();
