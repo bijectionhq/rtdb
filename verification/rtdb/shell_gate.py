@@ -629,9 +629,9 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "the corpus delta counts each posting once under its sign and place",
-            "*delta.frequencies.entry(term).or_default() += sign;",
-            ("*delta.frequencies.entry(term).or_default() += sign * i128::from(entry.summary.length);",
-             "*delta.frequencies.entry(term).or_default() += 1;"),
+            "*delta.corpus.frequencies.entry(term).or_default() += sign;",
+            ("*delta.corpus.frequencies.entry(term).or_default() += sign * i128::from(entry.summary.length);",
+             "*delta.corpus.frequencies.entry(term).or_default() += 1;"),
         )
 
         self.check_rejected_replacements(
@@ -692,8 +692,8 @@ class ShellTests(unittest.TestCase):
         shell = "text-statistics-epoch"
         self.check_rejected_replacements(
             shell, "a restricted corpus selects only readable label digests",
-            "epochs.select(self.cut.basis.version(), allowed, &terms, limit)",
-            ("epochs.select(self.cut.basis.version(), None, &terms, limit)",),
+            "epochs.select(self.cut.basis.version(), self.cut.system_time.0, allowed, &terms, limit)",
+            ("epochs.select(self.cut.basis.version(), self.cut.system_time.0, None, &terms, limit)",),
         )
         self.check_rejected_replacements(
             shell, "unreadable partitions neither contribute statistics nor invalidate a restricted epoch selection",
@@ -702,13 +702,26 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "only touched partitions publish from a complete signed label delta",
-            "let epoch = match self.partitions.get(&label) {",
-            ("let epoch = match self.partitions.get(&None) {",),
+            "let epoch = match self.images.partitions.get(&label) {",
+            ("let epoch = match self.images.partitions.get(&None) {",),
         )
         self.check_rejected_replacements(
             shell, "each sign uses the visibility of the version that produced it",
             "partitions.entry(*label).or_default().push(entry);",
             ("partitions.entry(None).or_default().push(entry);",),
+        )
+
+    def test_text_statistics_epoch_respects_deadlines_and_sweeps(self):
+        shell = "text-statistics-epoch"
+        self.check_rejected_replacements(
+            shell, "due unswept documents in an admitted partition require exact statistics",
+            ".is_some_and(|expiry| expiry <= now))",
+            (".is_some_and(|expiry| expiry < now))",),
+        )
+        self.check_rejected_replacements(
+            shell, "a sweep forces an epoch even if the remaining corpus lies inside the box",
+            "previous.apply_change(at, delta.corpus, floor, swept)",
+            ("previous.apply_change(at, delta.corpus, floor, false)",),
         )
 
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):

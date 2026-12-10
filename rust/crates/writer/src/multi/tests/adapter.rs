@@ -89,6 +89,56 @@ async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
 }
 
 #[tokio::test]
+async fn row_expiry_sweep_publishes_the_text_epoch_inside_the_drift_box() {
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    definition.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    definition.indexes.push(IndexDef {
+        name: "text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+    });
+    let document = |id: &[u8], expires: Option<i64>| {
+        let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
+        row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8("fox".into())));
+        row.expires = expires.map(adapter::Instant::At);
+        adapter::Mutation::Put { table, row }
+    };
+    let write = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::Define(definition.clone()), document(b"expire", Some(2_000)), document(b"keep", None),
+    ]);
+    assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
+    let before = writer.head();
+    let generation = before.meta.table(&definition.table.table_ref()).unwrap().generation;
+    let key = rtdb_typed::derive::section_key(&definition, "text", generation).unwrap();
+    let at = before.cut().basis.version();
+    let epochs = before.meta.text_epochs(&key, ADAPTER_PLACE).unwrap();
+    let pinned = epochs.select(at, 1_000, Some([None]), &[], 1).unwrap().unwrap();
+    assert_eq!(pinned.statistics.documents, 2);
+    assert!(epochs.select(at, 2_000, Some([None]), &[], 1).unwrap().is_none());
+    cell.at(2_000);
+    let mut swept = false;
+    for _ in 0..6 {
+        if writer.sweep_row_expiry_page().await.unwrap() {
+            swept = true;
+            break;
+        }
+    }
+    assert!(swept);
+    let after = writer.head();
+    let through = after.cut().basis.version();
+    let epochs = after.meta.text_epochs(&key, ADAPTER_PLACE).unwrap();
+    assert_eq!(epochs.first_change(&pinned.epochs, at, through), Some(through));
+    assert_eq!(epochs.select(through, 2_000, Some([None]), &[], 1).unwrap().unwrap().statistics.documents, 1);
+}
+
+#[tokio::test]
 async fn row_expiry_sweep_advances_past_a_page_that_keeps_its_row() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

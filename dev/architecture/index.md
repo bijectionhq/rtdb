@@ -237,7 +237,10 @@ BM25 scores cut-visible postings with the sum of precisely the permitted label i
 The bounded staleness is on the integer statistics inputs, as specified in `spec/index.allium`.
 The same witnessed guard and live matcher observe posting changes and epoch advances.
 A ranking can combine up to 64 place and label partitions before falling back to exact admitted statistics.
-Private overlays, valid-time tables and expiring tables use their exact admitted corpus.
+Private overlays and valid-time tables use their exact admitted corpus.
+Each label partition records its earliest physically held expiry at each retained cut.
+Once an admitted expiry is due, the read uses the exact admitted corpus until the sweep publishes the affected partition's successor epoch.
+An expiry sweep publishes even when the remaining corpus lies inside the drift box.
 A new projection or place without a checkpoint uses its exact corpus until its first publication.
 At an addressable typed erase the fold discards the place's previous images, then initializes the checkpoint from the surviving staged and retained histories under the new mask.
 A loaded ancestor mask ahead of the installed fold disqualifies the published corpus for affected tables.

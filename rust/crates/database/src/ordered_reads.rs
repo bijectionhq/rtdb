@@ -106,7 +106,7 @@ impl<'a> OrderedRanges<'a> {
                 .map(|label| Some(lineage.text_statistics_label(label)))),
             RowAccess::Hidden => return Ok(None),
         };
-        epochs.select(self.cut.basis.version(), allowed, &terms, limit)
+        epochs.select(self.cut.basis.version(), self.cut.system_time.0, allowed, &terms, limit)
     }
 
     /// Holds one repaired view at the captured cut for both ranked statistics and candidate reads.

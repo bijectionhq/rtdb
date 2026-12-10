@@ -557,10 +557,12 @@ fn witness_part_at(
     } else {
         None
     };
+    let mut corpus_expiry = None;
     let epoch = witness.footprint().matcher(use_as).first_epoch_change(|section, place, selected| {
         if !owned(place) { return None; }
         if !meta.admits_text_statistics(&section.table, erasures) { return Some(Version(latest.max(since))); }
         let Some(epochs) = meta.text_epochs(section, place) else { return Some(Version(latest.max(since))); };
+        corpus_expiry = corpus_expiry.into_iter().chain(epochs.earliest_expiry(selected, Version(latest)).map(Timestamp)).min();
         epochs.first_change(selected, Version(since), Version(latest.max(since)))
     });
     let expiry = if defined.def.expires {
@@ -579,6 +581,7 @@ fn witness_part_at(
     } else {
         None
     };
+    let expiry = expiry.into_iter().chain(corpus_expiry).min();
     Ok(Some(WitnessPart { commits, router, epoch, expiry, conflict: None }))
 }
 

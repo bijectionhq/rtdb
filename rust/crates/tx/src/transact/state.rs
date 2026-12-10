@@ -289,7 +289,7 @@ impl TransactState {
             };
             let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
             let Some(defined) = definitions.get(&name) else { continue };
-            if defined.def.valid_time || defined.def.expires || !self.head.snapshot().contains_table(table) { continue; }
+            if defined.def.valid_time || !self.head.snapshot().contains_table(table) { continue; }
             let definition = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
                 .or_else(|| self.head.meta.table(table));
             let generation = definition.map_or(0, |definition| definition.generation);

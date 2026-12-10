@@ -22,7 +22,7 @@
         "rust/crates/typed/src/text.rs"
       ],
       "require": {
-        "the corpus delta counts each posting once under its sign and place": "(?s)pub fn signed_corpus_delta.*?let sign = match entry\\.sign \\{ Sign::Plus => 1, Sign::Minus => -1 \\};\\s*let delta = places\\.entry\\(place\\)\\.or_default\\(\\);.*?\\*delta\\.frequencies\\.entry\\(term\\)\\.or_default\\(\\) \\+= sign;"
+        "the corpus delta counts each posting once under its sign and place": "(?s)pub fn signed_corpus_delta.*?let sign = match entry\\.sign \\{ Sign::Plus => 1, Sign::Minus => -1 \\};\\s*let delta = places\\.entry\\(place\\)\\.or_default\\(\\);.*?\\*delta\\.corpus\\.frequencies\\.entry\\(term\\)\\.or_default\\(\\) \\+= sign;"
       }
     },
     {
@@ -54,7 +54,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "the same guard and live matcher include authenticated epoch advances": "(?s)let first = first_recheck\\(witness, use_as, part\\.commits\\)\\.into_iter\\(\\)\\.chain\\(part\\.router\\)\\.chain\\(part\\.epoch\\)\\.min\\(\\);.*?\\.first_epoch_change\\(\\|section, place, selected\\| \\{\\s*if !owned\\(place\\) \\{ return None; \\}.*?meta\\.text_epochs\\(section, place\\).*?epochs\\.first_change\\(selected, Version\\(since\\), Version\\(latest\\.max\\(since\\)\\)\\)\\s*\\}\\);.*?epoch = epoch\\.into_iter\\(\\)\\.chain\\(part\\.epoch\\.filter\\(\\|version\\| \\*version <= through\\)\\)\\.min\\(\\);.*?first_recheck\\(witness, Use::Live, merged\\)\\.into_iter\\(\\)\\.chain\\(router\\)\\.chain\\(epoch\\)\\.min\\(\\);"
+        "the same guard and live matcher include authenticated epoch advances": "(?s)let first = first_recheck\\(witness, use_as, part\\.commits\\)\\.into_iter\\(\\)\\.chain\\(part\\.router\\)\\.chain\\(part\\.epoch\\)\\.min\\(\\);.*?\\.first_epoch_change\\(\\|section, place, selected\\| \\{\\s*if !owned\\(place\\) \\{ return None; \\}.*?meta\\.text_epochs\\(section, place\\).*?epochs\\.earliest_expiry\\(selected, Version\\(latest\\)\\).*?epochs\\.first_change\\(selected, Version\\(since\\), Version\\(latest\\.max\\(since\\)\\)\\)\\s*\\}\\);.*?epoch = epoch\\.into_iter\\(\\)\\.chain\\(part\\.epoch\\.filter\\(\\|version\\| \\*version <= through\\)\\)\\.min\\(\\);.*?first_recheck\\(witness, Use::Live, merged\\)\\.into_iter\\(\\)\\.chain\\(router\\)\\.chain\\(epoch\\)\\.min\\(\\);"
       }
     },
     {
@@ -87,8 +87,10 @@
         "rust/crates/typed/src/text/epochs.rs"
       ],
       "require": {
-        "unreadable partitions neither contribute statistics nor invalidate a restricted epoch selection": "(?s)let selected = match labels \\{\\s*Some\\(labels\\) => labels\\.into_iter\\(\\)\\.take\\(limit \\+ 1\\).*?for label in selected \\{\\s*let published = self\\.partitions\\.get\\(&label\\).*?let named = selected\\.versions\\.iter\\(\\).*?if !selected\\.all \\|\\| selected\\.versions\\.contains_key\\(label\\) \\{ return None; \\}.*?named\\.chain\\(unnamed\\)\\.min\\(\\)",
-        "only touched partitions publish from a complete signed label delta": "(?s)for \\(label, delta\\) in changes \\{\\s*let epoch = match self\\.partitions\\.get\\(&label\\) \\{\\s*Some\\(previous\\) => previous\\.apply\\(at, delta, floor\\)\\?,\\s*None => PlaceEpochs::from_corpus\\(at, delta\\)\\?,\\s*\\};\\s*next\\.partitions\\.insert\\(label, Arc::new\\(epoch\\)\\);"
+        "unreadable partitions neither contribute statistics nor invalidate a restricted epoch selection": "(?s)let selected = match labels \\{\\s*Some\\(labels\\) => labels\\.into_iter\\(\\)\\.take\\(limit \\+ 1\\).*?for label in selected \\{\\s*let published = self\\.images\\.partitions\\.get\\(&label\\).*?let named = selected\\.versions\\.iter\\(\\).*?if !selected\\.all \\|\\| selected\\.versions\\.contains_key\\(label\\) \\{ return None; \\}.*?named\\.chain\\(unnamed\\)\\.min\\(\\)",
+        "only touched partitions publish from a complete signed label delta": "(?s)for \\(label, delta\\) in changes \\{\\s*let swept = delta\\.expiries\\.range\\(\\.\\.=time\\)\\.any\\(\\|\\(_, count\\)\\| \\*count < 0\\);\\s*let epoch = match self\\.images\\.partitions\\.get\\(&label\\) \\{\\s*Some\\(previous\\) => previous\\.apply_change\\(at, delta\\.corpus, floor, swept\\)\\?,\\s*None => CorpusEpochs::from_corpus\\(at, delta\\.corpus\\)\\?,\\s*\\};\\s*next\\.images\\.partitions\\.insert\\(label, Arc::new\\(epoch\\)\\);",
+        "due unswept documents in an admitted partition require exact statistics": "(?s)if selected\\.iter\\(\\)\\.any\\(\\|label\\| self\\.expiry\\.get\\(label\\)\\.and_then\\(\\|timeline\\| timeline\\.earliest\\(at\\)\\)\\.is_some_and\\(\\|expiry\\| expiry <= now\\)\\) \\{\\s*return Ok\\(None\\);",
+        "a sweep forces an epoch even if the remaining corpus lies inside the box": "(?s)let swept = delta\\.expiries\\.range\\(\\.\\.=time\\)\\.any\\(\\|\\(_, count\\)\\| \\*count < 0\\);.*?previous\\.apply_change\\(at, delta\\.corpus, floor, swept\\).*?let change = if withdraw \\{ CorpusChange::Erasure\\(delta\\) \\} else \\{ CorpusChange::Writes\\(delta\\) \\};"
       }
     },
     {

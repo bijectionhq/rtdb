@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_typed::derive::{Asserted, Image, IndexTarget, index_targets, maintained_keys, projection, router_target, section_keys, signed, whole_slices};
-use rtdb_typed::text::{epochs::{CorpusDelta, PartitionedEpochs, TextLabel}, signed_corpus_delta};
+use rtdb_typed::text::{epochs::{CorpusDelta, PartitionDelta, PlaceEpochs, TextLabel}, signed_corpus_delta};
 use {
     rtdb_fold_core::erasure::{LineageErasures, Slot},
     rtdb_typed::index::{projection::{Kind, Projection, VersionId}, section::{Section, SectionKey, Sign, SignedEntry}},
@@ -156,9 +156,9 @@ fn place_corpus(
     defined: &Defined, target: &IndexTarget<'_>, place: &[u8], at: TimedCut,
     histories: impl IntoIterator<Item = Vec<StoredEvent>>, erasures: &LineageErasures, snapshot: &Snapshot,
     visibility: Option<&Visibility>,
-) -> Result<PartitionedEpochs> {
+) -> Result<PlaceEpochs> {
     let position = at.basis.position();
-    let mut corpora = BTreeMap::<TextLabel, CorpusDelta>::new();
+    let mut corpora = BTreeMap::<TextLabel, PartitionDelta>::new();
     let mut entries = Vec::new();
     for history in histories {
         let labels = history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)).collect::<BTreeMap<_, _>>();
@@ -169,17 +169,12 @@ fn place_corpus(
         entries.clear();
         if let Some(rows) = places.remove(place) {
             for (label, rows) in rows {
-                let corpus = corpora.entry(label).or_default();
-                corpus.documents += rows.documents;
-                corpus.length += rows.length;
-                for (term, count) in rows.frequencies {
-                    *corpus.frequencies.entry(term).or_default() += count;
-                }
+                corpora.entry(label).or_default().accumulate(rows);
             }
         }
     }
-    for corpus in corpora.values_mut() { key_terms(corpus, snapshot, &target.key, place); }
-    PartitionedEpochs::from_corpora(at.basis.version(), visibility.map(|held| held.column.as_str()), corpora)
+    for delta in corpora.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, place); }
+    PlaceEpochs::from_partitions(at.basis.version(), visibility.map(|held| held.column.as_str()), corpora)
 }
 
 fn statistics_label(event: &StoredEvent, visibility: Option<&Visibility>, snapshot: &Snapshot) -> Option<(VersionId, TextLabel)> {
@@ -189,7 +184,7 @@ fn statistics_label(event: &StoredEvent, visibility: Option<&Visibility>, snapsh
     Some((version_of(event), label))
 }
 
-type LabelDeltas = BTreeMap<Vec<u8>, BTreeMap<TextLabel, CorpusDelta>>;
+type LabelDeltas = BTreeMap<Vec<u8>, BTreeMap<TextLabel, PartitionDelta>>;
 
 fn labelled_corpus_deltas(at: u64, entries: &[SignedEntry], labels: &BTreeMap<VersionId, TextLabel>) -> Result<LabelDeltas> {
     let mut partitions = BTreeMap::<_, Vec<_>>::new();
@@ -236,7 +231,7 @@ pub fn derive_write(
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
         let generation = meta.table(table).map_or(0, |definition| definition.generation);
-        let epoch_eligible = !defined.def.valid_time && !defined.def.expires && meta.shard_placement().is_absent();
+        let epoch_eligible = !defined.def.valid_time && meta.shard_placement().is_absent();
         let visibility = meta.visibility(table).cloned();
 
         let mut indexes: Vec<_> = index_targets(defined, generation).collect();
@@ -274,9 +269,9 @@ pub fn derive_write(
             let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
             for target in indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })) {
                 for (place, mut changes) in labelled_corpus_deltas(at, &delta[&target.key], &labels)? {
-                    for corpus in changes.values_mut() { key_terms(corpus, snapshot, &target.key, &place); }
+                    for delta in changes.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, &place); }
                     let next = if let Some(previous) = meta.current_text_checkpoint(&target.key, &place, visibility_column) {
-                        previous.apply(Version(at), changes, floor)?
+                        previous.apply(Version(at), time, changes, floor)?
                     } else {
                         let previous = if snapshot.contains_table(table) {
                             histories.place_rows(table, &place)?
@@ -288,7 +283,7 @@ pub fn derive_write(
                             Some(previous) => previous.with_restored_successor(baseline),
                             None => baseline,
                         };
-                        baseline.apply(Version(at), changes, floor)?
+                        baseline.apply(Version(at), time, changes, floor)?
                     };
                     meta.install_text_epochs(target.key.clone(), place, next);
                 }
@@ -352,7 +347,7 @@ pub(crate) fn republish_erased_corpora(
     for (table, place) in places {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
-        if defined.def.valid_time || defined.def.expires { continue; }
+        if defined.def.valid_time { continue; }
         let visibility = meta.visibility(&table).cloned();
         let generation = meta.table(table).map_or(0, |definition| definition.generation);
         let mut targets = index_targets(defined, generation)
@@ -777,8 +772,8 @@ mod tests {
         let rebuilt = place_corpus(&defined, &target, b"home", TimedCut {
             basis: Cut::new([1; 16], 3), system_time: Timestamp(30),
         }, histories, &masks, snapshot, None).unwrap();
-        assert!(rebuilt.select(Version(2), Some([None]), &terms, 1).unwrap().is_none());
-        let statistics = rebuilt.select(Version(3), Some([None]), &terms, 1).unwrap().unwrap().statistics;
+        assert!(rebuilt.select(Version(2), 0, Some([None]), &terms, 1).unwrap().is_none());
+        let statistics = rebuilt.select(Version(3), 0, Some([None]), &terms, 1).unwrap().unwrap().statistics;
         assert_eq!(statistics.documents, 1);
         assert_eq!(statistics.frequencies, [0, 1]);
     }

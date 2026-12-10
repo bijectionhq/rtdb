@@ -287,13 +287,13 @@ mod tests {
 
     #[test]
     fn epoch_witness_rechecks_only_its_postings_or_a_published_epoch() {
-        use crate::text::epochs::{CorpusDelta, PartitionedEpochs};
+        use crate::text::epochs::{CorpusDelta, PlaceEpochs};
 
         let section = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
         let place = b"home".to_vec();
         let term = [ordered_place(&place), b"/posting/fox/".to_vec()].concat();
-        let epoch = PartitionedEpochs::from_corpora(Version(8), None, BTreeMap::from([(None, CorpusDelta::default())])).unwrap();
-        let selected = epoch.select(Version(8), Some([None]), &[], 1).unwrap().unwrap().epochs;
+        let epoch = PlaceEpochs::from_corpora(Version(8), None, BTreeMap::from([(None, CorpusDelta::default())])).unwrap();
+        let selected = epoch.select(Version(8), 0, Some([None]), &[], 1).unwrap().unwrap().epochs;
         let footprint = DerivedFootprint::new(
             BTreeMap::from([(section.clone(), BTreeSet::from([place.clone()]))]),
             Footprint::keys(vec![prefix_range(term.clone())]),

@@ -7,6 +7,8 @@ package rtdb.fold;
 message TextEpochsSnapshot {
   // The R27 unpartitioned checkpoint, read by the schema ancestor decoder.
   bytes places = 1;
-  // The R36 label directory and its checkpoints, by projection and place.
+  // The R36 label directory from before expiry timelines were added.
   bytes partitions = 2;
+  // The label directory and its epoch and expiry timelines, by projection and place.
+  bytes partitions_with_expiry = 3;
 }

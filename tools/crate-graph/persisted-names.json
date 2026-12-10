@@ -178,8 +178,9 @@
   "rtdb.fold.TextEpochsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "TextEpochs",
-   "schema_id": "proto:108de44391fbcc550ef121841379417e3185ac802680275fc812e8cb1db0df76",
+   "schema_id": "proto:1cd959f62f8c3111b3f87c5d73f0d0e2fbea22c3ea30d5484d91ea34bbf977c9",
    "ancestors": [
+    "expr:NONEXPIRING_TEXT_EPOCHS_ID",
     "expr:UNPARTITIONED_TEXT_EPOCHS_ID"
    ],
    "proto_scope": "rtdb.fold.TextEpochsSnapshot"
@@ -4005,6 +4006,7 @@
    "rtdb.fold.TableSchemaEntry.declared=2",
    "rtdb.fold.TableSchemaEntry.open=1",
    "rtdb.fold.TextEpochsSnapshot.partitions=2",
+   "rtdb.fold.TextEpochsSnapshot.partitions_with_expiry=3",
    "rtdb.fold.TextEpochsSnapshot.places=1",
    "rtdb.fold.TimeType.bit_width=2",
    "rtdb.fold.TimeType.unit=1",

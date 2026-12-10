@@ -1022,7 +1022,7 @@ async fn text_answer<S: SectionSource>(
     }).collect();
     text.expand(sources.iter().map(|(_, source)| source), additions.iter().copied(), column, |bytes| budget.charge(bytes))?;
     let published = if query.staged.is_empty()
-        && !defined.def.valid_time && !defined.def.expires
+        && !defined.def.valid_time
         && query.predicate.valid.section_window().from < query.predicate.valid.section_window().to
     {
         let terms: Vec<_> = text.terms().collect();

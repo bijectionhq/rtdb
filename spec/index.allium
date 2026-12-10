@@ -162,7 +162,10 @@ rule ReadTotal {
 -- Pattern terms also depend on their admitted dictionary range, and a query that can match with no operand depends on its admitted document candidates.
 -- A read combines at most 64 place and label partitions, counting admitted labels with no published image as zero-valued dependencies for a ready place.
 -- A read over that limit reports the fallback and scores its exact admitted section corpus.
--- A private read overlay and temporal or expiring tables use exact statistics over their own admitted section view.
+-- A private read overlay and tables with valid-time slices use exact statistics over their own admitted section view.
+-- A partition checkpoint binds the earliest physically held expiry at each retained cut.
+-- A read uses exact admitted statistics while an admitted expiry has passed at the cut and its sweep is pending.
+-- The sweep publishes a new epoch in each partition from which it retracts an expired document, even within the drift box.
 -- A place with no published image at the requested cut uses that same exact corpus.
 -- A committed erase at an addressable typed place drops the affected epoch history and publishes a new image from the same commit's surviving versions.
 -- Neither the replacement image nor the active checkpoint may carry statistics from its erased versions.
