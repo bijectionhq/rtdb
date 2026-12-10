@@ -317,7 +317,9 @@ pub fn derive_event<I: ProjectableImage>(
             if !ended.is_empty() {
                 for target in indexes {
                     let entries = delta.entry(target.key.clone()).or_default();
-                    if whole_slices(&target.projection) {
+                    // Every slice-keyed kind retracts the exact slices it asserted and reasserts what survives, so each
+                    // minus cancels its plus by `(key, version)` in `Section::merge`: a retraction of a sub-slice never would.
+                    if carries_valid_slices(&target.projection) {
                         let replaced_slices: Vec<_> = previous.iter().copied()
                             .filter(|&(from, to)| from < replaced.1 && to > replaced.0).collect();
                         let fragments = outside(&replaced_slices, replaced);

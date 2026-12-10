@@ -207,7 +207,8 @@ rule RankTextAtCut {
     -- Boolean and phrase matching use the admitted row's analyzed text as a residual.
     -- Queries that can match with no operand present also seek the admitted document entries.
     -- Only positive concrete terms contribute to BM25, including expansions, and each concrete term contributes once.
-    -- A partial supersede or delete retracts only the predecessor's affected valid-time slice.
+    -- A partial supersede or delete retracts each of the predecessor's affected valid-time slices in full and asserts the fragments that survive, as a total does, so every retraction cancels its assertion by key and version in compaction.
+    -- Vector and spatial entries carry their valid slices the same way.
     -- Statistics and postings apply the same valid selector, expiry and erasure mask.
     -- Governed versions outside the reader's scope contribute neither statistics nor postings.
     -- Staged edits remove the contributions of replaced or retracted keys, and admitted staged additions contribute to the corpus before scoring.

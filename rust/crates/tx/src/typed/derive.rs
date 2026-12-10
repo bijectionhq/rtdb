@@ -867,6 +867,27 @@ mod tests {
     }
 
     #[test]
+    fn text_partial_retractions_cancel_by_key_and_version_in_compaction() {
+        use rtdb_typed::{index::section::Sign, model::TextAnalyzer};
+
+        let mut defined = parts();
+        defined.def.columns[0].ty = ColumnType::Utf8;
+        defined.def.indexes[0].kind = IndexKind::Text { column: "part".to_owned(), analyzer: TextAnalyzer::default(), filter_fields: Vec::new() };
+        defined.def.valid_time = true;
+        let mut original = row(b"a", b"");
+        original.columns.insert("part".to_owned(), Value::Utf8("foxes run".to_owned()));
+        let mut update = original.clone();
+        update.columns.insert("part".to_owned(), Value::Utf8("owls wait".to_owned()));
+        let older = put(1, 1, &original);
+        let mut newer = put(1, 2, &update);
+        newer.valid_time = Interval::from_micros(10, 20).unwrap();
+        let entries = derive_rows(&defined, 0, vec![newer, older.clone()]).unwrap().into_values().next().unwrap();
+        let merged = Section::merge([Section::new(entries)], i64::MAX).unwrap();
+        assert!(merged.entries().iter().all(|entry| entry.sign == Sign::Plus));
+        assert!(merged.entries().iter().any(|entry| entry.version == version_of(&older)));
+    }
+
+    #[test]
     fn text_combines_partition_statistics_before_ranking_any_postings() {
         use rtdb_typed::{filter::{Column, Compare, Filter, ValidSelect}, model::TextAnalyzer, query::Staged, text::{Document, TextRead}};
 
