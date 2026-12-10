@@ -3,7 +3,6 @@
 //!
 //! Every scalar here is a pure function of its row and explicit arguments:
 //! - `SEARCH_SCORE(doc, query[, analyzer])` scores with `Statistics::Unit`.
-//! - `SEARCH_SCORE(doc, query, documents, tokens, frequencies[, analyzer])` scores with `Statistics::Supplied`.
 //! - No constructor accepts a `Read`, `Partition`, derived record, receipt, leaf header, or live state.
 
 use rtdb_lang::{
@@ -12,7 +11,7 @@ use rtdb_lang::{
 };
 use rtdb_text::Analyzer;
 use crate::Query;
-use crate::{bm25::{Statistics, stored_length}, scorer::{Scorer, search_corpus_scorer}};
+use crate::{bm25::{Statistics, stored_length}, scorer::Scorer};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
@@ -56,16 +55,10 @@ fn eval_match(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
 }
 
 fn eval_search_score(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let (doc, query_arg, supplied, analyzer_arg) = match args {
-        [doc, query] => (doc, query, None, None),
-        [doc, query, analyzer] => (doc, query, None, Some(analyzer)),
-        [doc, query, documents, tokens, frequencies] => {
-            (doc, query, Some((documents, tokens, frequencies)), None)
-        }
-        [doc, query, documents, tokens, frequencies, analyzer] => {
-            (doc, query, Some((documents, tokens, frequencies)), Some(analyzer))
-        }
-        _ => return Err(type_err("SEARCH_SCORE expects 2, 3, 5, or 6 arguments")),
+    let (doc, query_arg, analyzer_arg) = match args {
+        [doc, query] => (doc, query, None),
+        [doc, query, analyzer] => (doc, query, Some(analyzer)),
+        _ => return Err(type_err("SEARCH_SCORE expects 2 or 3 arguments")),
     };
     let analyzer = parse_analyzer(analyzer_arg)?;
     if is_null(doc) || is_null(query_arg) {
@@ -78,15 +71,7 @@ fn eval_search_score(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         return Ok(Value::Null);
     };
     let parsed = Query::analyzed(analyzer, query_text);
-    let scorer = match supplied {
-        None => Scorer::new(parsed, Statistics::Unit),
-        Some((documents, tokens, frequencies)) => {
-            if is_null(documents) || is_null(tokens) || is_null(frequencies) {
-                return Ok(Value::Null);
-            }
-            search_corpus_scorer(parsed, documents, tokens, frequencies)?
-        }
-    };
+    let scorer = Scorer::new(parsed, Statistics::Unit);
     Ok(Value::F64(scorer.bm25_text(doc_text)))
 }
 
@@ -205,14 +190,7 @@ pub fn scalar_defs() -> Vec<FunctionDef> {
                     kernel: Kernel::Elementwise(eval_search_score),
                     volatility: Volatility::Immutable,
                 },
-                ComputeOverload {
-                    params: Params::fixed([
-                        TypePattern::Any,
-                        TypePattern::Any,
-                        TypePattern::Any,
-                        TypePattern::Any,
-                        TypePattern::Any,
-                    ]),
+            ]),
                     result: f64_nullable(),
                     kernel: Kernel::Elementwise(eval_search_score),
                     volatility: Volatility::Immutable,
@@ -343,18 +321,6 @@ mod tests {
         let expected_unit =
             Scorer::new(Query::parse("fox"), Statistics::Unit).bm25_text("fox fox dog");
         assert_eq!(unit_score, Value::F64(expected_unit));
-
-        let supplied_args = [
-            Value::Utf8("fox fox dog".into()),
-            Value::Utf8("fox".into()),
-            Value::I64(100),
-            Value::I64(500),
-            Value::list(vec![Value::I64(10)]),
-        ];
-        let supplied_score = eval_search_score(&supplied_args, &ctx).unwrap();
-        let expected_supplied =
-            Scorer::from_frequencies(Query::parse("fox"), 100, 500, &[10]).bm25_text("fox fox dog");
-        assert_eq!(supplied_score, Value::F64(expected_supplied));
 
         let arg_types = [
             LogicalType::Scalar(ScalarType::Utf8),

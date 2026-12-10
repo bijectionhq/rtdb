@@ -2,10 +2,6 @@
 
 use rtdb_value::error::{Code, FaultKind, IncorrectKind, InterruptedKind, Kind};
 
-pub const INVALID_SEARCH_CORPUS: Code = Code::new(
-    "rtdb.lang/invalid-search-corpus",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const CANCELLED: Code = Code::new(
     "rtdb.search/cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),
@@ -32,10 +28,6 @@ pub const INVALID_PARTITION: Code = Code::new(
 );
 pub const INVALID_SPEC: Code = Code::new(
     "rtdb.search/invalid-spec",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const INVALID_STATISTICS: Code = Code::new(
-    "rtdb.search/invalid-statistics",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const MISSING_DECLARATION: Code = Code::new(

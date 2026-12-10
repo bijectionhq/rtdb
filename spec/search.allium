@@ -1,7 +1,7 @@
 -- allium: 3
--- Search subsystem: full-text search side-index semantics, candidate narrowing, and argument-only relevance scoring.
--- Cross-pass X3: StatisticsFromArguments replaces StatisticsFromTheAdmittedCorpus; no corpus, artefact,
--- receipt, partition, cut or live state ever contributes a score statistic.
+-- The SQL row-local search scalar and its per-owner side-index acceleration.
+-- Wave 46 I4 removes caller-supplied statistics.
+-- The admitted corpus and ranking of the typed index are specified by index.allium.
 
 use "./history.allium" as history
 use "./catalog.allium" as catalog
@@ -9,7 +9,6 @@ use "./read.allium" as read
 
 enum StatisticsMode {
     unit
-    supplied
 }
 
 enum DeclineReason {
@@ -30,9 +29,6 @@ value ScoreInputs {
     document_text: String
     query_text: String
     mode: StatisticsMode
-    supplied_docs: Integer?
-    supplied_tokens: Integer?
-    supplied_term_freq: Integer?
 }
 
 value SearchResultRow {
@@ -112,19 +108,16 @@ rule DeclineUncoveredOrDamagedPartition {
 ---- Invariants
 
 invariant StatisticsFromArguments {
-    -- Cross-pass X3: a score's statistics are the arguments of its SEARCH_SCORE: unit for the two-argument form,
-    -- and for the five-argument form the documents, tokens and per-term frequencies the caller supplies,
-    -- which a caller may aggregate over rows it admitted.
-    -- No relation, artefact, receipt, partition, cut or live state contributes a count, so a score never discloses
-    -- a row the caller did not supply and is the same across cuts, partitionings and compaction states.
+    -- The SQL row scalar uses unit statistics for both accepted arities.
+    -- The optional argument fixes the analyzer.
     for inp in ScoreInputs:
-        inp.mode == unit or (inp.supplied_docs != null and inp.supplied_tokens != null and inp.supplied_term_freq != null)
+        inp.mode == unit
 }
 
 invariant ScoresFromArguments {
-    -- The same document, query text and optional statistics produce the same score across scan plans, joins, time coordinates and artefact states.
+    -- The same document, query text and analyzer produce the same score across scan plans, joins, time coordinates and artefact states.
     for inp in ScoreInputs:
-        inp.mode == unit or inp.mode == supplied
+        inp.mode == unit
 }
 
 invariant ResultsOrderedByDescendingRelevance {

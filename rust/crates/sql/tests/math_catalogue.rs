@@ -82,9 +82,14 @@ fn scalar_arity_comes_from_the_same_signature_in_queries_and_settings() {
     for sql in ["SELECT LOG(10, 100)", "SETTING SNAPSHOT_TIME=LOG(10, 100) SELECT 1"] {
         assert!(prepare(sql, &context.catalog, &options).is_ok(), "{sql}");
     }
-    let sql = "SELECT SEARCH_SCORE('doc', 'query', 1, 2)";
-    let error = prepare(sql, &context.catalog, &options).err().unwrap();
-    assert_eq!(error.code.name, "rtdb.lang/invalid-function-arity");
+    for sql in [
+        "SELECT SEARCH_SCORE('doc', 'query', 1, 2)",
+        "SELECT SEARCH_SCORE('doc', 'query', 1, 2, ARRAY[1])",
+        "SELECT SEARCH_SCORE('doc', 'query', 1, 2, ARRAY[1], 'simple')",
+    ] {
+        let error = prepare(sql, &context.catalog, &options).err().unwrap();
+        assert_eq!(error.code.name, "rtdb.lang/invalid-function-arity", "{sql}");
+    }
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

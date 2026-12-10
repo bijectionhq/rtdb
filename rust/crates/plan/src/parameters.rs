@@ -12,7 +12,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     instant_text::Instant,
     logical::LogicalType,
-    numeric::{integer, number},
+    numeric::number,
     sql_time::parse_query_clock,
     value::Value,
     zone::ZoneId,
@@ -59,12 +59,6 @@ pub enum ParameterSlot {
     Value(LogicalType),
     /// `PATCH` valid-time endpoint parameter: must be a date/timestamp or `NULL`.
     PatchEndpoint,
-    /// `SEARCH_SCORE` term document frequency parameter: must be a non-negative integer.
-    SearchTermDf,
-    /// `SEARCH_SCORE` corpus document count parameter: must be a positive integer.
-    SearchDocCount,
-    /// `SEARCH_SCORE` average document length parameter: must be a positive finite number.
-    SearchAvgDocLength,
 }
 
 /// Admitted, slot-validated statement parameters constructed through [`BoundParameters::bind`].
@@ -110,20 +104,6 @@ impl BoundParameters {
         self.values.get(index.0).ok_or_else(|| {
             Anomaly::from_code(crate::errors::MISSING_PARAMETER, format!("Parameter ${} is not bound", index.0 + 1))
         })
-    }
-
-    pub fn resolve_fixed_i64(&self, input: &Fixed<i64>) -> Result<i64> {
-        match input {
-            Fixed::Literal(v) => Ok(*v),
-            Fixed::Parameter(idx) => match self.get(*idx)? {
-                Value::I64(v) => Ok(*v),
-                other => integer(other)
-                    .and_then(|v| i64::try_from(v).ok())
-                    .ok_or_else(|| {
-                        Anomaly::from_code(crate::errors::PARAMETER_TYPE, format!("Parameter ${} must be an integer", idx.0 + 1))
-                    }),
-            },
-        }
     }
 
     pub fn resolve_fixed_f64(&self, input: &Fixed<f64>) -> Result<f64> {
@@ -199,55 +179,12 @@ fn bind_slot(idx: usize, slot: &ParameterSlot, value: Value) -> Result<Value> {
             | Value::Timestamp { .. } => Ok(value),
             _ => Err(Anomaly::from_code(crate::errors::PATCH_ENDPOINT, format!("PATCH endpoint parameter ${param_num} requires a datetime or NULL"))),
         },
-        ParameterSlot::SearchTermDf => {
-            let n = integer(&value)
-                .and_then(|v| i64::try_from(v).ok())
-                .filter(|&v| v >= 0)
-                .ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::INVALID_STATISTIC, format!("SEARCH_SCORE term_df parameter ${param_num} must be a non-negative integer"))
-                })?;
-            Ok(Value::I64(n))
-        }
-        ParameterSlot::SearchDocCount => {
-            let n = integer(&value)
-                .and_then(|v| i64::try_from(v).ok())
-                .filter(|&v| v > 0)
-                .ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::INVALID_STATISTIC, format!("SEARCH_SCORE doc_count parameter ${param_num} must be a positive integer"))
-                })?;
-            Ok(Value::I64(n))
-        }
-        ParameterSlot::SearchAvgDocLength => {
-            let x = number(&value)
-                .filter(|v| v.is_finite() && *v > 0.0)
-                .ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::INVALID_STATISTIC, format!("SEARCH_SCORE avg_doc_length parameter ${param_num} must be a positive finite number"))
-                })?;
-            Ok(Value::F64(x))
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn statistics_slots_convert_and_refuse_out_of_domain_parameters_at_bind() {
-        let slots = [
-            ParameterSlot::SearchTermDf,
-            ParameterSlot::SearchDocCount,
-            ParameterSlot::SearchAvgDocLength,
-        ];
-        let bound = BoundParameters::bind(&slots, vec![Value::I32(3), Value::I32(100), Value::I32(12)]).unwrap();
-        assert_eq!(bound.resolve_fixed_i64(&Fixed::Parameter(ParameterIndex(0))).unwrap(), 3);
-        assert_eq!(bound.resolve_fixed_i64(&Fixed::Parameter(ParameterIndex(1))).unwrap(), 100);
-        assert_eq!(bound.resolve_fixed_f64(&Fixed::Parameter(ParameterIndex(2))).unwrap(), 12.0);
-
-        assert!(BoundParameters::bind(&[ParameterSlot::SearchTermDf], vec![Value::I64(-1)]).is_err());
-        assert!(BoundParameters::bind(&[ParameterSlot::SearchDocCount], vec![Value::I64(0)]).is_err());
-        assert!(BoundParameters::bind(&[ParameterSlot::SearchAvgDocLength], vec![Value::F64(f64::NAN)]).is_err());
-    }
 
     #[test]
     fn patch_endpoint_slot_refuses_non_datetime_at_bind() {

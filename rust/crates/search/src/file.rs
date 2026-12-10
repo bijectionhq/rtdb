@@ -596,7 +596,7 @@ mod tests {
             tokens: 1_000,
             frequencies: BTreeMap::from([("fox".to_owned(), 10)]),
         };
-        let supplied_scorer = Arc::new(Scorer::new(query, Statistics::Supplied(&corpus)))
+        let supplied_scorer = Arc::new(Scorer::new(query, Statistics::Corpus(&corpus)))
             .for_ranking()
             .unwrap();
         assert_eq!(

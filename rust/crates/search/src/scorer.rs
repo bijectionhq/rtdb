@@ -1,17 +1,11 @@
-//! BM25 scoring of documents for an analyzed query, under unit or caller-supplied statistics (Pass K §3 Q5).
+//! BM25 scoring of documents for an analyzed query, under unit or corpus statistics (Pass K §3 Q5).
 //! The weights and the window bound are in [`crate::bm25`]; the analyzers stay in `rtdb-text`.
 
 use std::sync::Arc;
 
 use arrow_array::{Array, StringArray};
 use crate::Query;
-use rtdb_value::{
-    error::{Anomaly, Result},
-    numeric::integer,
-    value::Value,
-};
-
-use crate::bm25::{Corpus, Statistics, Weights, stored_length};
+use crate::bm25::{Statistics, Weights, stored_length};
 
 /// BM25 parameters fixed once for the scan and the SQL expressions that score its rows.
 pub struct Scorer {
@@ -22,12 +16,6 @@ pub struct Scorer {
 impl Scorer {
     pub fn new(query: Query, statistics: Statistics<'_>) -> Self {
         let weights = Weights::new(query.terms(), statistics);
-        Self { query, weights }
-    }
-
-    /// Uses document frequencies in the query's own term order.
-    pub fn from_frequencies(query: Query, documents: u64, tokens: u64, frequencies: &[u64]) -> Self {
-        let weights = Weights::from_frequencies(query.terms().len(), documents, tokens, frequencies);
         Self { query, weights }
     }
 
@@ -86,49 +74,6 @@ pub fn bm25(query: &Query, document: &[String], statistics: Statistics<'_>) -> f
     Scorer::new(query.clone(), statistics).bm25(document)
 }
 
-/// Builds an explicit-corpus BM25 [`Scorer`] from validated statistics values.
-pub fn search_corpus_scorer(
-    query: Query,
-    documents: &Value,
-    tokens: &Value,
-    frequencies: &Value,
-) -> Result<Scorer> {
-    let invalid = || {
-        Anomaly::from_code(crate::errors::INVALID_SEARCH_CORPUS, "Search statistics require nonnegative counts and one document frequency per search term")
-    };
-    let count = |value: &Value| {
-        integer(value)
-            .and_then(|value| u64::try_from(value).ok())
-            .ok_or_else(invalid)
-    };
-    let Value::List(list) = frequencies else {
-        return Err(invalid());
-    };
-    let documents = count(documents)?;
-    let tokens = count(tokens)?;
-    if list.len() != query.terms().len() {
-        return Err(invalid());
-    }
-    let frequencies = query
-        .terms()
-        .iter()
-        .zip(list.iter())
-        .map(|(term, value)| {
-            let frequency = count(value.as_ref())?;
-            if frequency > documents || frequency > tokens {
-                return Err(invalid());
-            }
-            Ok((term.clone(), frequency))
-        })
-        .collect::<Result<_>>()?;
-    let corpus = Corpus {
-        documents,
-        tokens,
-        frequencies,
-    };
-    Ok(Scorer::new(query, Statistics::Supplied(&corpus)))
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -136,6 +81,7 @@ mod tests {
     use rtdb_text::{Analyzer, MAX_TOKEN_BYTES};
 
     use super::*;
+    use crate::bm25::Corpus;
 
     fn tokens(text: &str) -> Vec<String> { Analyzer::Simple.tokens(text) }
 
@@ -143,20 +89,25 @@ mod tests {
     fn bm25_favours_rarer_terms_and_shorter_documents() {
         let corpus = Corpus { documents: 100, tokens: 1000, frequencies: BTreeMap::from([("common".into(), 90), ("rare".into(), 2)]) };
         let query = Query::parse("common rare");
-        let rare = bm25(&query, &tokens("rare words here"), Statistics::Supplied(&corpus));
-        let common = bm25(&query, &tokens("common words here"), Statistics::Supplied(&corpus));
+        let rare = bm25(&query, &tokens("rare words here"), Statistics::Corpus(&corpus));
+        let common = bm25(&query, &tokens("common words here"), Statistics::Corpus(&corpus));
         assert!(rare > common, "{rare} > {common}");
-        let short = bm25(&Query::parse("rare"), &tokens("rare"), Statistics::Supplied(&corpus));
-        let long = bm25(&Query::parse("rare"), &tokens("rare a b c d e f g h i j k l m n o p q r s t"), Statistics::Supplied(&corpus));
+        let short = bm25(&Query::parse("rare"), &tokens("rare"), Statistics::Corpus(&corpus));
+        let long = bm25(&Query::parse("rare"), &tokens("rare a b c d e f g h i j k l m n o p q r s t"), Statistics::Corpus(&corpus));
         assert!(short > long);
-        assert_eq!(bm25(&query, &tokens("nothing"), Statistics::Supplied(&corpus)), 0.0);
+        assert_eq!(bm25(&query, &tokens("nothing"), Statistics::Corpus(&corpus)), 0.0);
         assert!(bm25(&query, &tokens("rare"), Statistics::Unit) > 0.0);
     }
 
     #[test]
     fn streaming_and_arrow_scores_are_the_same_binary64() {
         let query = Query::parse(r#"paid "a a b" "a b" ος"#);
-        let scorer = Scorer::from_frequencies(query, 11, 231, &[1, 3, 7, 11]);
+        let corpus = Corpus {
+            documents: 11,
+            tokens: 231,
+            frequencies: query.terms().iter().cloned().zip([1, 3, 7, 11]).collect(),
+        };
+        let scorer = Scorer::new(query, Statistics::Corpus(&corpus));
         let cases = [
             String::new(), "paid a a a b ΟΣ".into(), "paid a b a ΟΣ".into(),
             format!("paid a a b ΟΣ {}", "é".repeat(MAX_TOKEN_BYTES)),
@@ -171,10 +122,10 @@ mod tests {
     #[test]
     fn a_ranking_scorer_bounds_with_its_own_weights() {
         let corpus = Corpus { documents: 1, tokens: 1_340_810_819, frequencies: BTreeMap::new() };
-        let scoring = Arc::new(Scorer::new(Query::parse("term"), Statistics::Supplied(&corpus)));
+        let scoring = Arc::new(Scorer::new(Query::parse("term"), Statistics::Corpus(&corpus)));
         let ranking = scoring.for_ranking().unwrap();
         assert_eq!(ranking.term_bound(0, 7, 5), scoring.weights.term_bound(0, 7, 5));
         let outside = Corpus { documents: 0, tokens: 0, frequencies: BTreeMap::from([("term".into(), 1)]) };
-        assert!(Arc::new(Scorer::new(Query::parse("term"), Statistics::Supplied(&outside))).for_ranking().is_none());
+        assert!(Arc::new(Scorer::new(Query::parse("term"), Statistics::Corpus(&outside))).for_ranking().is_none());
     }
 }

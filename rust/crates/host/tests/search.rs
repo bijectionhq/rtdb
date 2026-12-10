@@ -518,7 +518,7 @@ async fn a_ranked_cutoff_counts_only_rows_that_pass_every_match() {
 }
 
 #[tokio::test]
-async fn explicit_search_statistics_rank_the_admitted_corpus() {
+async fn sql_text_scores_refuse_caller_supplied_corpus_statistics() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", placed::principal()).unwrap();
@@ -528,27 +528,19 @@ async fn explicit_search_statistics_rank_the_admitted_corpus() {
         put("docs", vec![doc(2, [("body", text("paid")), ("admitted", Value::Bool(true))])], None),
         put("docs", vec![doc(3, [("body", text("invoice paid secret")), ("admitted", Value::Bool(false))])], None),
     ]).await));
-    let ranked = "
-        WITH MATERIALIZED admitted_docs AS (SELECT _id, body FROM docs WHERE admitted),
-        counts AS (
-            SELECT COUNT(SEARCH_LENGTH(body)) AS n, SUM(SEARCH_LENGTH(body)) AS tokens,
-                   COUNT(CASE WHEN MATCH(body, 'invoice') THEN 1 END) AS invoices,
-                   COUNT(CASE WHEN MATCH(body, 'paid') THEN 1 END) AS paid
-            FROM admitted_docs
-        )
-        SELECT d._id, SEARCH_SCORE(d.body, 'invoice paid', c.n, c.tokens, ARRAY[c.invoices, c.paid]) AS score
-        FROM admitted_docs AS d CROSS JOIN counts AS c
-        WHERE MATCH(d.body, 'invoice paid')
-        ORDER BY score DESC, d._id LIMIT 1";
+    for sql in [
+        "SELECT SEARCH_SCORE(body, 'invoice paid', 2, 4, ARRAY[1, 2]) FROM docs",
+        "SELECT SEARCH_SCORE(body, 'invoice paid', 2, 4, ARRAY[1, 2], 'simple') FROM docs",
+    ] {
+        let Err(error) = session.query_sql(sql, vec![]).await else { panic!("caller statistics were admitted") };
+        assert_eq!(error.code.name, "rtdb.lang/invalid-function-arity");
+    }
+    let ranked = "SELECT _id, SEARCH_SCORE(body, 'invoice paid') AS score FROM docs
+        WHERE admitted AND MATCH(body, 'invoice paid')
+        ORDER BY score DESC, _id LIMIT 1";
     let first = rows(session.query_sql(ranked, vec![]).await.unwrap()).await;
-    let corpus = rtdb_search::Corpus {
-        documents: 2,
-        tokens: 4,
-        frequencies: std::collections::BTreeMap::from([("invoice".into(), 1), ("paid".into(), 2)]),
-    };
-    let scorer = rtdb_search::Scorer::new(rtdb_search::Query::parse("invoice paid"), rtdb_search::Statistics::Supplied(&corpus));
-    let score = scorer.bm25(&rtdb_text::Analyzer::Simple.tokens("invoice paid invoice"));
-    assert_eq!(first, [vec![Value::I64(1), Value::F64(score)]]);
+    assert_eq!(first[0][0], Value::I64(1));
+
     let terms = rows(session.query_sql(
         r#"SELECT SEARCH_TERMS('"Invoice paid" invoice')"#,
         vec![],

@@ -154,7 +154,6 @@ pub fn analyzer_index(id: ScalarId, arity: usize) -> Option<usize> {
         | (ScalarId::SearchTerms | ScalarId::SearchLength | ScalarId::SearchTokenCount, 2) => {
             Some(arity - 1)
         }
-        (ScalarId::SearchScore, 6) => Some(5),
         _ => None,
     }
 }
@@ -183,18 +182,6 @@ pub fn defs() -> Vec<FunctionDef> {
                 },
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Any, TypePattern::Any, TypePattern::Any]),
-                    result: f64_nullable(),
-                    kernel: Kernel::Elementwise(eval_deferred_index_fn),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Any, TypePattern::Any, TypePattern::Any, TypePattern::Any]),
-                    result: f64_nullable(),
-                    kernel: Kernel::Elementwise(eval_deferred_index_fn),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Any, TypePattern::Any, TypePattern::Any, TypePattern::Any, TypePattern::Any]),
                     result: f64_nullable(),
                     kernel: Kernel::Elementwise(eval_deferred_index_fn),
                     volatility: Volatility::Immutable,

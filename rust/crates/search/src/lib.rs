@@ -22,10 +22,9 @@ pub use file::{
     term_bound,
 };
 pub use plugin::{
-    ClaimStatistics, DESCRIPTOR as SEARCH_DESCRIPTOR, SEARCH_FORMAT, SEARCH_KIND,
-    ScorerStatistics, SearchClaimPayload, SearchSpec, search_plugin,
+    DESCRIPTOR as SEARCH_DESCRIPTOR, SEARCH_FORMAT, SEARCH_KIND, SearchClaimPayload, SearchSpec, search_plugin,
 };
 pub use bm25::{Corpus, Statistics, stored_length};
 pub use query::Query;
 pub use scalars::scalar_defs;
-pub use scorer::{RankScorer, Scorer, bm25, search_corpus_scorer};
+pub use scorer::{RankScorer, Scorer, bm25};

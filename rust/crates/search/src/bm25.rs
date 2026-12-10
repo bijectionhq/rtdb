@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 /// Corpus statistics for BM25 scoring.
 ///
 /// Index scans always score with `Unit` (row-local, independent of other rows or hidden labels).
-/// `Supplied` is only for explicit caller-supplied statistics in SQL expressions.
+/// Corpus weights use statistics from the admitted documents of an indexed read.
 #[derive(Clone, Copy, Debug)]
 pub enum Statistics<'a> {
     Unit,
-    Supplied(&'a Corpus),
+    Corpus(&'a Corpus),
 }
 
 /// Statistics of the documents a score is relative to.
@@ -68,22 +68,13 @@ impl Weights {
     pub fn new(terms: &[String], statistics: Statistics<'_>) -> Self {
         let corpus = match statistics {
             Statistics::Unit => None,
-            Statistics::Supplied(corpus) => Some(corpus),
+            Statistics::Corpus(corpus) => Some(corpus),
         };
         let average = corpus.filter(|corpus| corpus.documents > 0 && corpus.tokens > 0)
             .map(|corpus| corpus.tokens as f64 / corpus.documents as f64);
         let idfs = terms.iter().map(|term| {
             corpus.and_then(|corpus| corpus.frequencies.get(term).map(|&frequency| inverse_frequency(corpus.documents, frequency))).unwrap_or(1.0)
         }).collect();
-        Self { average, idfs }
-    }
-
-    /// Uses document frequencies in the query's own term order.
-    pub fn from_frequencies(terms: usize, documents: u64, tokens: u64, frequencies: &[u64]) -> Self {
-        let average = (documents > 0 && tokens > 0).then(|| tokens as f64 / documents as f64);
-        let idfs = (0..terms).map(|term| frequencies.get(term).map_or(1.0, |&frequency| {
-            inverse_frequency(documents, frequency)
-        })).collect();
         Self { average, idfs }
     }
 
@@ -137,7 +128,7 @@ mod tests {
     #[test]
     fn a_rounded_frequency_reversal_still_has_a_conservative_window_bound() {
         let corpus = Corpus { documents: 1, tokens: 1_340_810_819, frequencies: BTreeMap::new() };
-        let scoring = Weights::new(&terms(&["term"]), Statistics::Supplied(&corpus));
+        let scoring = Weights::new(&terms(&["term"]), Statistics::Corpus(&corpus));
         assert!(scoring.admits_ranking());
         let (frequency, length) = (402_652_755, 402_653_208);
         let score = scoring.score(&[frequency], length);
@@ -150,7 +141,7 @@ mod tests {
     #[test]
     fn a_weight_outside_the_proof_domain_cannot_admit_ranked_pruning() {
         let corpus = Corpus { documents: 0, tokens: 0, frequencies: BTreeMap::from([("term".into(), 1)]) };
-        let scoring = Weights::new(&terms(&["term"]), Statistics::Supplied(&corpus));
+        let scoring = Weights::new(&terms(&["term"]), Statistics::Corpus(&corpus));
         assert!(!scoring.admits_ranking());
         assert!(scoring.score(&[1], 1) < 0.0);
     }

@@ -6,7 +6,7 @@ use rtdb_format::{
     derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
     event::PutText,
 };
-use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
+use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
 use rtdb_query::{Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
 use rtdb_text::Analyzer;
@@ -71,157 +71,18 @@ impl SearchSpec {
     }
 }
 
-/// Statistics carried by a search `Ordered` claim over pass I's `Fixed<T>` (cross-pass X3r''').
-///
-/// Only absent, literal, and bare bound-parameter statistics admit an ordered claim; computed
-/// expressions, casts, and scalar subqueries stay on the exact `Union` route with no decline.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ClaimStatistics {
-    Unit,
-    Supplied {
-        documents: Fixed<i64>,
-        tokens: Fixed<i64>,
-        frequencies: Fixed<Vec<i64>>,
-    },
-}
-
-/// Resolved scorer statistics computed solely from `SEARCH_SCORE`'s arguments, never from the cut's corpus (X3).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ScorerStatistics {
-    Unit,
-    Supplied {
-        documents: u64,
-        tokens: u64,
-        frequencies: Vec<u64>,
-    },
-}
-
-impl ClaimStatistics {
-    pub fn from_score_args(args: &[Expr]) -> Option<Self> {
-        match args {
-            [_, _] | [_, _, _] => Some(Self::Unit),
-            [_, _, documents, tokens, frequencies]
-            | [_, _, documents, tokens, frequencies, _] => {
-                let documents = fixed_i64(documents)?;
-                let tokens = fixed_i64(tokens)?;
-                let frequencies = fixed_i64_list(frequencies)?;
-                Some(Self::Supplied { documents, tokens, frequencies })
-            }
-            _ => None,
-        }
-    }
-
-    pub fn resolve(&self, parameters: &BoundParameters) -> Result<Option<ScorerStatistics>> {
-        match self {
-            Self::Unit => Ok(Some(ScorerStatistics::Unit)),
-            Self::Supplied { documents, tokens, frequencies } => {
-                let docs = parameters.resolve_fixed_i64(documents)?;
-                let toks = parameters.resolve_fixed_i64(tokens)?;
-                if docs <= 0 || toks <= 0 {
-                    return Ok(None);
-                }
-                let freqs = match frequencies {
-                    Fixed::Literal(values) => values.clone(),
-                    Fixed::Parameter(idx) => decode_i64_list(parameters.get(*idx)?)?,
-                };
-                if freqs.iter().any(|&f| f < 0) {
-                    return Ok(None);
-                }
-                Ok(Some(ScorerStatistics::Supplied {
-                    documents: docs as u64,
-                    tokens: toks as u64,
-                    frequencies: freqs.into_iter().map(|v| v as u64).collect(),
-                }))
-            }
-        }
-    }
-
-    pub fn is_admitted_literal_domain(&self) -> bool {
-        match self {
-            Self::Unit => true,
-            Self::Supplied { documents, tokens, frequencies } => {
-                let docs_ok = documents.as_literal().is_none_or(|&d| d > 0);
-                let toks_ok = tokens.as_literal().is_none_or(|&t| t > 0);
-                let freqs_ok = frequencies.as_literal().is_none_or(|list| list.iter().all(|&f| f >= 0));
-                docs_ok && toks_ok && freqs_ok
-            }
-        }
-    }
-
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        match self {
-            Self::Unit => out.push(0),
-            Self::Supplied { documents, tokens, frequencies } => {
-                out.push(1);
-                encode_fixed_i64(&mut out, documents);
-                encode_fixed_i64(&mut out, tokens);
-                match frequencies {
-                    Fixed::Literal(values) => {
-                        out.push(0);
-                        out.extend_from_slice(&(values.len() as u32).to_be_bytes());
-                        for value in values {
-                            out.extend_from_slice(&value.to_be_bytes());
-                        }
-                    }
-                    Fixed::Parameter(index) => {
-                        out.push(1);
-                        out.extend_from_slice(&(index.0 as u64).to_be_bytes());
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let invalid = || Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed search claim statistics");
-        let (&tag, mut rest) = bytes.split_first().ok_or_else(invalid)?;
-        match tag {
-            0 if rest.is_empty() => Ok(Self::Unit),
-            1 => {
-                let documents = decode_fixed_i64(&mut rest).ok_or_else(invalid)?;
-                let tokens = decode_fixed_i64(&mut rest).ok_or_else(invalid)?;
-                let (&list_tag, tail) = rest.split_first().ok_or_else(invalid)?;
-                rest = tail;
-                let frequencies = match list_tag {
-                    0 => {
-                        if rest.len() < 4 { return Err(invalid()); }
-                        let count = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
-                        rest = &rest[4..];
-                        if rest.len() != count.saturating_mul(8) { return Err(invalid()); }
-                        let mut values = Vec::with_capacity(count);
-                        for chunk in rest.chunks_exact(8) {
-                            values.push(i64::from_be_bytes(chunk.try_into().unwrap()));
-                        }
-                        Fixed::Literal(values)
-                    }
-                    1 => {
-                        if rest.len() != 8 { return Err(invalid()); }
-                        Fixed::Parameter(ParameterIndex(u64::from_be_bytes(rest.try_into().unwrap()) as usize))
-                    }
-                    _ => return Err(invalid()),
-                };
-                Ok(Self::Supplied { documents, tokens, frequencies })
-            }
-            _ => Err(invalid()),
-        }
-    }
-}
-
 /// Opaque payload carried on a search [`AccessClaim`] so [`SearchReader::read`] resolves every parameter
-/// directly from [`BoundParameters`] without evaluating expressions.
+/// directly from the bound parameters without evaluating expressions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchClaimPayload {
     pub column: String,
     pub query: Fixed<String>,
-    pub statistics: Option<ClaimStatistics>,
 }
 
 impl SearchClaimPayload {
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        out.push(1); // payload version
+        out.push(2); // payload version
         out.extend_from_slice(&(self.column.len() as u32).to_be_bytes());
         out.extend_from_slice(self.column.as_bytes());
         match &self.query {
@@ -235,20 +96,13 @@ impl SearchClaimPayload {
                 out.extend_from_slice(&(idx.0 as u64).to_be_bytes());
             }
         }
-        match &self.statistics {
-            None => out.push(0),
-            Some(stats) => {
-                out.push(1);
-                out.extend_from_slice(&stats.encode());
-            }
-        }
         out
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let invalid = || Anomaly::from_code(crate::errors::INVALID_CLAIM, "Malformed search claim payload");
         let (&version, mut rest) = bytes.split_first().ok_or_else(invalid)?;
-        if version != 1 || rest.len() < 4 {
+        if version != 2 || rest.len() < 4 {
             return Err(invalid());
         }
         let col_len = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
@@ -280,13 +134,8 @@ impl SearchClaimPayload {
             _ => return Err(invalid()),
         };
 
-        let (&stats_tag, tail) = rest.split_first().ok_or_else(invalid)?;
-        let statistics = match stats_tag {
-            0 if tail.is_empty() => None,
-            1 => Some(ClaimStatistics::decode(tail)?),
-            _ => return Err(invalid()),
-        };
-        Ok(Self { column, query, statistics })
+        if !rest.is_empty() { return Err(invalid()); }
+        Ok(Self { column, query })
     }
 }
 
@@ -294,72 +143,6 @@ fn fixed_text(expr: &Expr) -> Option<Fixed<String>> {
     match expr {
         Expr::Literal(Value::Utf8(text)) => Some(Fixed::Literal(text.clone())),
         Expr::Parameter { index, .. } => Some(Fixed::Parameter(ParameterIndex(*index))),
-        _ => None,
-    }
-}
-
-fn fixed_i64(expr: &Expr) -> Option<Fixed<i64>> {
-    match expr {
-        Expr::Literal(value) => rtdb_value::numeric::integer(value)
-            .and_then(|v| i64::try_from(v).ok())
-            .map(Fixed::Literal),
-        Expr::Parameter { index, .. } => Some(Fixed::Parameter(ParameterIndex(*index))),
-        _ => None,
-    }
-}
-
-fn fixed_i64_list(expr: &Expr) -> Option<Fixed<Vec<i64>>> {
-    match expr {
-        Expr::Parameter { index, .. } => Some(Fixed::Parameter(ParameterIndex(*index))),
-        Expr::Literal(value) => decode_i64_list(value).ok().map(Fixed::Literal),
-        Expr::List(items) => {
-            let mut values = Vec::with_capacity(items.len());
-            for item in items {
-                let Expr::Literal(value) = item else { return None; };
-                let number = rtdb_value::numeric::integer(value).and_then(|v| i64::try_from(v).ok())?;
-                values.push(number);
-            }
-            Some(Fixed::Literal(values))
-        }
-        _ => None,
-    }
-}
-
-fn decode_i64_list(value: &Value) -> Result<Vec<i64>> {
-    let invalid = || Anomaly::from_code(crate::errors::INVALID_STATISTICS, "Term frequency statistics must be an integer list");
-    let list = value.list_view().ok_or_else(invalid)?;
-    let mut values = Vec::with_capacity(list.len());
-    for index in 0..list.len() {
-        let item = list.get(index).ok_or_else(invalid)?;
-        let number = rtdb_value::numeric::integer(item.as_ref())
-            .and_then(|v| i64::try_from(v).ok())
-            .ok_or_else(invalid)?;
-        values.push(number);
-    }
-    Ok(values)
-}
-
-fn encode_fixed_i64(out: &mut Vec<u8>, value: &Fixed<i64>) {
-    match value {
-        Fixed::Literal(v) => {
-            out.push(0);
-            out.extend_from_slice(&v.to_be_bytes());
-        }
-        Fixed::Parameter(idx) => {
-            out.push(1);
-            out.extend_from_slice(&(idx.0 as u64).to_be_bytes());
-        }
-    }
-}
-
-fn decode_fixed_i64(input: &mut &[u8]) -> Option<Fixed<i64>> {
-    let (&tag, rest) = input.split_first()?;
-    if rest.len() < 8 { return None; }
-    let raw: [u8; 8] = rest[..8].try_into().ok()?;
-    *input = &rest[8..];
-    match tag {
-        0 => Some(Fixed::Literal(i64::from_be_bytes(raw))),
-        1 => Some(Fixed::Parameter(ParameterIndex(u64::from_be_bytes(raw) as usize))),
         _ => None,
     }
 }
@@ -441,13 +224,11 @@ impl ClaimProvider for SearchClaimProvider {
                 && declaration.columns.iter().any(|c| c == col_name)
                 && let Some(query) = args.get(1).and_then(fixed_text)
                 && rtdb_plan::call_analyzer(dispatch.scalar_id(), args).ok() == Some(spec.analyzer)
-                && let Some(stats) = ClaimStatistics::from_score_args(args)
-                && stats.is_admitted_literal_domain()
+                && matches!(args.len(), 2 | 3)
             {
                 let payload = SearchClaimPayload {
                     column: col_name.to_owned(),
                     query,
-                    statistics: Some(stats),
                 };
                 claims.push(AccessClaim {
                     kind: SEARCH_KIND,
@@ -470,7 +251,6 @@ impl ClaimProvider for SearchClaimProvider {
                 let payload = SearchClaimPayload {
                     column: col_name.to_owned(),
                     query,
-                    statistics: None,
                 };
                 claims.push(AccessClaim {
                     kind: SEARCH_KIND,
@@ -544,18 +324,7 @@ impl IndexReader for SearchReader {
 
         let ordered_scorer = match &claim.shape {
             ClaimShape::Ordered { descending, nulls_first, .. } => {
-                let Some(stats_spec) = &payload.statistics else {
-                    return Ok(ReadOutcome::Decline(Decline::NotCovered));
-                };
-                let Some(resolved) = stats_spec.resolve(partition.parameters)? else {
-                    return Ok(ReadOutcome::Decline(Decline::NotCovered));
-                };
-                let scorer = Arc::new(match resolved {
-                    ScorerStatistics::Unit => Scorer::new(query.clone(), Statistics::Unit),
-                    ScorerStatistics::Supplied { documents, tokens, frequencies } => {
-                        Scorer::from_frequencies(query.clone(), documents, tokens, &frequencies)
-                    }
-                });
+                let scorer = Arc::new(Scorer::new(query.clone(), Statistics::Unit));
                 let Some(rank_scorer) = scorer.for_ranking() else {
                     return Ok(ReadOutcome::Decline(Decline::NotCovered));
                 };
@@ -914,60 +683,21 @@ mod tests {
     }
 
     #[test]
-    fn claim_statistics_admits_unit_literal_and_bare_parameter_only() {
-        let col = Expr::column(ColumnId(0), LogicalType::Scalar(ScalarType::Utf8));
-        let q = Expr::Literal(Value::Utf8("rust".into()));
-        assert_eq!(ClaimStatistics::from_score_args(&[col.clone(), q.clone()]), Some(ClaimStatistics::Unit));
-
-        let lit_stats = ClaimStatistics::from_score_args(&[
-            col.clone(),
-            q.clone(),
-            Expr::Literal(Value::I64(100)),
-            Expr::Literal(Value::I64(500)),
-            Expr::List(vec![Expr::Literal(Value::I64(7))]),
-            Expr::Literal(Value::Utf8("simple".into())),
-        ]).unwrap();
-        assert!(lit_stats.is_admitted_literal_domain());
-        assert_eq!(ClaimStatistics::decode(&lit_stats.encode()).unwrap(), lit_stats);
-
-        let param_stats = ClaimStatistics::from_score_args(&[
-            col.clone(),
-            q.clone(),
-            Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) },
-            Expr::Parameter { index: 1, data_type: LogicalType::Scalar(ScalarType::I64) },
-            Expr::Parameter { index: 2, data_type: LogicalType::list(LogicalType::Scalar(ScalarType::I64)) },
-        ]).unwrap();
-        let bound = BoundParameters::bind(&[], vec![
-            Value::I64(10),
-            Value::I64(50),
-            Value::list(vec![Value::I64(3)]),
-        ]).unwrap();
-        assert_eq!(
-            param_stats.resolve(&bound).unwrap(),
-            Some(ScorerStatistics::Supplied { documents: 10, tokens: 50, frequencies: vec![3] })
-        );
-
+    fn search_claim_payload_refuses_a_legacy_statistics_payload() {
         let payload = SearchClaimPayload {
             column: "body".into(),
             query: Fixed::Literal("rust".into()),
-            statistics: Some(lit_stats),
         };
-        assert_eq!(SearchClaimPayload::decode(&payload.encode()).unwrap(), payload);
-
-        // Computed expression in statistics slot must admit no ordered claim (X3r''').
-        let computed = Expr::Binary {
-            op: rtdb_plan::BinaryOp::Add,
-            left: Box::new(Expr::Literal(Value::I64(1))),
-            right: Box::new(Expr::Literal(Value::I64(2))),
-        };
-        assert_eq!(
-            ClaimStatistics::from_score_args(&[col, q, computed, Expr::Literal(Value::I64(50)), Expr::List(vec![])]),
-            None
-        );
+        let encoded = payload.encode();
+        assert_eq!(SearchClaimPayload::decode(&encoded).unwrap(), payload);
+        let mut legacy = encoded;
+        legacy[0] = 1;
+        legacy.extend([1, 0]);
+        assert!(SearchClaimPayload::decode(&legacy).is_err());
     }
 
     #[test]
-    fn search_claim_provider_proposes_ordered_claim_for_fixed_stats_and_declines_out_of_domain_literals() {
+    fn search_claim_provider_proposes_an_ordered_claim_for_the_row_scalar() {
         let table = TableBinding::new(
             QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") },
             None,
@@ -990,9 +720,6 @@ mod tests {
                 vec![
                     col.clone(),
                     Expr::Literal(Value::Utf8("hello".into())),
-                    Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::I64) },
-                    Expr::Parameter { index: 1, data_type: LogicalType::Scalar(ScalarType::I64) },
-                    Expr::Parameter { index: 2, data_type: LogicalType::list(LogicalType::Scalar(ScalarType::I64)) },
                     Expr::Literal(Value::Utf8("simple".into())),
                 ],
             ).unwrap(),
@@ -1013,30 +740,5 @@ mod tests {
         let decoded = SearchClaimPayload::decode(&claims[0].payload).unwrap();
         assert_eq!(decoded.column, "body");
         assert_eq!(decoded.query, Fixed::Literal("hello".into()));
-        assert!(matches!(decoded.statistics, Some(ClaimStatistics::Supplied { .. })));
-
-        // Negative document count literal is outside admitted weight domain -> no claim.
-        let order_bad = SortExpr {
-            expr: Expr::call(
-                ScalarId::SearchScore,
-                vec![
-                    col,
-                    Expr::Literal(Value::Utf8("hello".into())),
-                    Expr::Literal(Value::I64(-1)),
-                    Expr::Literal(Value::I64(10)),
-                    Expr::List(vec![Expr::Literal(Value::I64(1))]),
-                ],
-            ).unwrap(),
-            descending: true,
-            nulls_first: false,
-        };
-        let bad_context = ClaimContext {
-            table: &table,
-            columns: &columns,
-            predicates: &[],
-            order_by: Some(&[order_bad]),
-            declarations: std::slice::from_ref(&declaration),
-        };
-        assert!(SearchClaimProvider.propose(&bad_context).is_empty());
     }
 }

@@ -122,10 +122,6 @@ pub const RUNTIME_SCHEMA_SIZE: Code = Code::new(
     "rtdb.query/runtime-schema-size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_STATISTIC: Code = Code::new(
-    "rtdb.search/invalid-statistic",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const SQL_ERROR: Code = Code::new(
     "rtdb.sql/sql-error",
     Kind::Incorrect(IncorrectKind::Invalid),

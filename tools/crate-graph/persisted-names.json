@@ -791,7 +791,6 @@
    "rtdb.lang/invalid-interval-units",
    "rtdb.lang/invalid-period",
    "rtdb.lang/invalid-regex",
-   "rtdb.lang/invalid-search-corpus",
    "rtdb.lang/invalid-sleep-duration",
    "rtdb.lang/invalid-timezone",
    "rtdb.lang/negative-substring-length",
@@ -1361,8 +1360,6 @@
    "rtdb.search/invalid-option",
    "rtdb.search/invalid-partition",
    "rtdb.search/invalid-spec",
-   "rtdb.search/invalid-statistic",
-   "rtdb.search/invalid-statistics",
    "rtdb.search/missing-declaration",
    "rtdb.search/requires-index",
    "rtdb.search/unknown-analyzer",
@@ -7449,9 +7446,6 @@
    "OwnerView::Patched",
    "OwnerView::Stored",
    "ParameterSlot::PatchEndpoint",
-   "ParameterSlot::SearchAvgDocLength",
-   "ParameterSlot::SearchDocCount",
-   "ParameterSlot::SearchTermDf",
    "ParameterSlot::Value",
    "ParkedSeal::Exact",
    "ParkedSeal::FenceBacked",
@@ -11300,6 +11294,17 @@
     "serde.variant RouteSlot::vacant"
    ],
    "reason": "R21 replaces the R14/R15 cell-wide journal with a fresh version of the per-pool journal and nonce-fenced control name slots; replacement Gone is emitted from the new typed route intent"
+  },
+  {
+   "names": [
+    "error.code rtdb.lang/invalid-search-corpus",
+    "error.code rtdb.search/invalid-statistic",
+    "error.code rtdb.search/invalid-statistics",
+    "serde.variant ParameterSlot::SearchAvgDocLength",
+    "serde.variant ParameterSlot::SearchDocCount",
+    "serde.variant ParameterSlot::SearchTermDf"
+   ],
+   "reason": "Wave 46 I4 and Round 27 replace caller-supplied SQL search corpus statistics with admitted typed index corpus statistics"
   }
  ]
 }

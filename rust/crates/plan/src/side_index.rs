@@ -29,7 +29,7 @@ pub struct AccessClaim {
     pub declaration_generation: u64,
     pub shape: ClaimShape,
     pub cost: u64,
-    /// Opaque plug-in claim payload (for example, query term or `ClaimStatistics` over `Fixed<T>`).
+    /// Opaque plug-in claim payload (for example, a bound query term).
     pub payload: Vec<u8>,
 }
 
