@@ -452,7 +452,6 @@
    "rtdb.edge/control-only",
    "rtdb.edge/follower-draining",
    "rtdb.edge/follower-reads",
-   "rtdb.edge/front-io",
    "rtdb.edge/front-refused",
    "rtdb.edge/hello-timeout",
    "rtdb.edge/ingress-io",
@@ -11413,6 +11412,12 @@
     "error.code rtdb.auth/http-limit"
    ],
    "reason": "The outbound HTTP request requires a positive response limit by type."
+  },
+  {
+   "names": [
+    "error.code rtdb.edge/front-io"
+   ],
+   "reason": "0a654f16d5 retired rtdb.edge/front-io when the front moved onto Network"
   }
  ]
 }
