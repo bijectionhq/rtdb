@@ -1,0 +1,62 @@
+//! Locates a typed erase's numeric sources at the ordered predecessor.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rtdb_fold_core::erasure::EraseMark;
+use rtdb_fold_persisted::{head::HeadState, live::{StagedWrite, row_iid}, sections::TextEraseSources};
+use rtdb_index::{projection::VersionId, text::epochs::SourceErase};
+use rtdb_value::{error::Result, id::Iid, timestamp::Timestamp};
+
+use crate::transact::{Effect, invalid_record};
+
+use super::erased_epoch_place;
+
+#[derive(Default)]
+struct EraseSelection {
+    through: BTreeMap<Iid, EraseMark>,
+    exact: BTreeSet<VersionId>,
+}
+
+pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) -> Result<TextEraseSources> {
+    let snapshot = base.snapshot();
+    let whole = write.erases()?.into_iter().map(|(table, iid, ordinal)| {
+        ((table, iid), EraseMark { time: write.tx_key().system_time, ordinal })
+    }).collect::<BTreeMap<_, _>>();
+    let mut places = BTreeMap::<_, EraseSelection>::new();
+    for effect in effects {
+        let Some((table, place)) = erased_epoch_place(effect) else { continue; };
+        let selection = places.entry((table, place)).or_default();
+        let iid = match effect {
+            Effect::Erase { id, .. } => {
+                let class = write.tables().get(table).map_or_else(|| snapshot.placement(table), |written| written.placement());
+                row_iid(snapshot.lineage_keys(), table, class, id, None)?
+            }
+            Effect::EraseIid { iid, .. } => *iid,
+            Effect::EraseVersions { iid, versions, .. } => {
+                selection.exact.extend(versions.iter().map(|mark| VersionId {
+                    iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal,
+                }));
+                continue;
+            }
+            _ => return Err(invalid_record()),
+        };
+        let mark = whole.get(&(table.clone(), iid)).ok_or_else(invalid_record)?;
+        selection.through.insert(iid, *mark);
+    }
+
+    let mut corrections = TextEraseSources::new();
+    for ((table, place), selection) in places {
+        let checkpoints: Vec<_> = base.meta.text_checkpoints_at(table, &place).collect();
+        if checkpoints.iter().any(|(_, epochs)| !epochs.has_live_source_history()) { continue; }
+        for (key, epochs) in checkpoints {
+            let mut retired = selection.exact.clone();
+            for (iid, mark) in &selection.through {
+                retired.extend(epochs.source_versions(iid.0).take_while(|source| {
+                    mark.covers(Timestamp(source.system_from), source.ordinal)
+                }));
+            }
+            corrections.insert((key.clone(), place.clone()), SourceErase { retired, changes: BTreeMap::new() });
+        }
+    }
+    Ok(corrections)
+}

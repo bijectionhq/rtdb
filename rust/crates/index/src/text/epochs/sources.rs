@@ -28,6 +28,12 @@ struct Source {
 }
 
 impl Sources {
+    pub(super) fn versions_of(&self, iid: [u8; 16]) -> impl Iterator<Item = VersionId> + '_ {
+        let first = VersionId { iid, system_from: i64::MIN, ordinal: 0 };
+        let last = VersionId { iid, system_from: i64::MAX, ordinal: u64::MAX };
+        self.0.range(first..=last).map(|(version, _)| *version)
+    }
+
     pub(super) fn erase(
         &self, at: Version, edit: &SourceErase,
     ) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {

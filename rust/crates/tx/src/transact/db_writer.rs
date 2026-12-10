@@ -22,7 +22,7 @@ use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_fold_persisted::row_deadlines::{RowRemovals};
-use rtdb_fold_persisted::sections::{TextWriteProjections, TextWriteUpdates};
+use rtdb_fold_persisted::sections::{TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
 use rtdb_history::row_deadline::RowAddress;
 use crate::typed::derive::RowHistories;
@@ -486,7 +486,7 @@ pub(crate) struct Staged {
 pub(crate) struct RecordBody<'a> {
     pub(crate) metadata: &'a super::Metadata,
     pub(crate) effects: &'a [Effect],
-    pub(crate) text_erase: Option<&'a rtdb_fold_persisted::sections::TextEraseCorrections>,
+    pub(crate) text_erase: Option<&'a TextEraseCorrections>,
     pub(crate) text_writes: RecordTextWrites<'a>,
     /// The rows whose armed deadlines its submit frame carries, which this staging does not arm: the rows of a cross-shard
     /// share that another shard owns (SHARD-v2 R12).
@@ -554,7 +554,6 @@ fn stage_over(
         meta = meta.fold_control(&section, cut.basis.position())?;
     }
     let mut sections = metadata.sections(floor, &addresses)?;
-    sections.text_erase = text_erase.cloned();
     let mut labels = Vec::new();
     let mut counts_declared = false;
     let mut reindexed = Vec::new();
@@ -681,10 +680,16 @@ fn stage_over(
     }
     use crate::typed::derive::TextPublication;
     let mut authored = TextWriteProjections::new();
+    let mut retiring = TextEraseSources::new();
     let publication = match text_writes {
         RecordTextWrites::Author if before.shard_placement().is_absent() && before.admitted_schemas().schemas()
             .any(|(family, id)| family == TextWriteUpdates::NAME && id == TextWriteUpdates::ID) => {
-            TextPublication::Author(&mut authored)
+            if effects.iter().any(Effect::is_erase) && before.admitted_schemas().schemas()
+                .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
+            {
+                retiring = crate::typed::derive::text_erase::plan(base, &write, effects)?;
+            }
+            TextPublication::Author { writes: &mut authored, erases: &mut retiring }
         }
         RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),
         RecordTextWrites::Author | RecordTextWrites::Carried(None) => TextPublication::Derived,
@@ -695,11 +700,23 @@ fn stage_over(
         RecordTextWrites::Author if !authored.is_empty() => Some(TextWriteUpdates::new(cut, authored)?),
         RecordTextWrites::Author => None,
     };
-    if let Some(evidence) = text_erase {
+    let authored_erase = (!retiring.is_empty()).then(|| before.prepare_text_erase(cut, retiring)).transpose()?;
+    let evidence = text_erase.or(authored_erase.as_ref());
+    if let Some(evidence) = evidence {
+        if text_erase.is_some() && evidence.has_sources() {
+            let planned = crate::typed::derive::text_erase::plan(base, &write, effects)?;
+            if evidence.source_transitions().len() != planned.len() || evidence.source_transitions().iter().any(|(place, edit)| {
+                planned.get(place).is_none_or(|expected| expected.retired != edit.retired)
+            }) {
+                return Err(super::invalid_record());
+            }
+        }
         meta = meta.with_text_erase_corrections(evidence.clone())?;
-    } else {
-        crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta)?;
     }
+    if evidence.is_none_or(TextEraseCorrections::has_sources) {
+        crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta, evidence)?;
+    }
+    sections.text_erase = evidence.cloned();
     let write = write.with_index(index);
     Ok(Staged { write: Arc::new(write), meta: Arc::new(meta), sections })
 }

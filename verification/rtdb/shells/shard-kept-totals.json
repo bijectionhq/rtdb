@@ -127,7 +127,7 @@
       "require": {
         "a head's epoch sets of some places are those it holds at them, each whole (SHARD-v2 ix-stats, R27)": "\\.filter\\(\\|\\(\\(key, place\\), _\\)\\| keep\\(&key\\.table, place\\)\\)\\s*\\.map\\(\\|\\(\\(key, place\\), epochs\\)\\| \\(key\\.clone\\(\\), place\\.clone\\(\\), Arc::clone\\(epochs\\)\\)\\)\\.collect\\(\\)",
         "a handed epoch set replaces the receiver's stale sets at the moved places and only those (SHARD-v2 ix-stats, R27)": "next\\.retain_text_epochs\\(\\|key, place\\| !keep\\(&key\\.table, place\\)\\);",
-        "a handed epoch set is installed only at a moved place (SHARD-v2 ix-stats, R27)": "if keep\\(&key\\.table, place\\) \\{\\s*map\\.insert\\("
+        "a handed epoch set is installed only at a moved place (SHARD-v2 ix-stats, R27)": "if keep\\(&key\\.table, place\\) \\{\\s*next\\.index_mut\\(\\)\\.text_epochs\\.insert\\("
       }
     },
     {

@@ -1,6 +1,6 @@
 //! Numeric text-statistics evidence carried by an ordered erase.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
 use prost::Message;
@@ -25,6 +25,7 @@ pub struct TextEraseCorrections {
     cut: TimedCut,
     places: TextErasePartitions,
     sources: TextEraseSources,
+    covered: BTreeMap<TableRef, BTreeSet<Vec<u8>>>,
 }
 
 impl TextEraseCorrections {
@@ -40,10 +41,14 @@ impl TextEraseCorrections {
                     sample.count <= 0 || sample.from > sample.through || sample.through >= version
                 }) || label.live.corpus.frequencies.keys().any(|term| term.len() != 32)
             })
-        }) || sources.iter().any(|(place, edit)| !places.contains_key(place) || edit.retired.is_empty()) {
+        }) || sources.keys().any(|place| !places.contains_key(place)) {
             return Err(invalid());
         }
-        Ok(Self { cut, places, sources })
+        let mut covered = BTreeMap::<_, BTreeSet<_>>::new();
+        for (key, place) in places.keys() {
+            covered.entry(key.table.clone()).or_default().insert(place.clone());
+        }
+        Ok(Self { cut, places, sources, covered })
     }
 
     pub fn cut(&self) -> TimedCut { self.cut }
@@ -56,6 +61,28 @@ impl TextEraseCorrections {
 
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> {
         self.places.keys().map(|(section, _)| &section.table)
+    }
+
+    pub fn covers_place(&self, table: &TableRef, place: &[u8]) -> bool {
+        self.covered.get(table).is_some_and(|places| places.contains(place))
+    }
+
+    pub fn source_transitions(&self) -> &TextEraseSources { &self.sources }
+
+    pub fn retaining_places(&self, mut keep: impl FnMut(&SectionKey, &[u8]) -> Result<bool>) -> Result<Option<Self>> {
+        let mut places = TextErasePartitions::new();
+        let mut sources = TextEraseSources::new();
+        for ((key, place), labels) in &self.places {
+            if keep(key, place)? {
+                let address = (key.clone(), place.clone());
+                if let Some(edit) = self.sources.get(&address) {
+                    sources.insert(address.clone(), edit.clone());
+                }
+                places.insert(address, labels.clone());
+            }
+        }
+        if places.is_empty() { return Ok(None); }
+        Ok(Some(Self::from_transitions(self.cut, places, sources)?))
     }
 
     pub fn into_transitions(self) -> (TextErasePartitions, TextEraseSources) {

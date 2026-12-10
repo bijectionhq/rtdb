@@ -627,6 +627,74 @@ fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_hist
 }
 
 #[test]
+fn ordered_typed_erase_authors_and_replays_numeric_corrections_without_a_corpus_read() -> Result<()> {
+    use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+    use rtdb_fold_persisted::{persisted::ReadSet, sections::{TextEraseCorrections, TextWriteUpdates}};
+    use rtdb_history::admission::SchemaAdmitted;
+    use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs}};
+    use rtdb_value::{coord::Version, schema::Schema};
+
+    let receipt = receipt(b"key");
+    let erase = Cut { basis: receipt.basis, system_time: receipt.system_time };
+    let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
+    let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+    let meta = DbHead::genesis(receipt.basis.database_id()).advance(before)?
+        .admit_schemas(SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory)?
+        .admit_schemas(SchemaAdmitted::from_single(TextWriteUpdates::NAME, TextWriteUpdates::ID), &inventory)?;
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), meta, &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let table = TableRef::new("app", "docs");
+    let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
+    let place = b"here".to_vec();
+    let id = EntityId::Binary(rtdb_value::place::row_key(&place, b"gone"));
+    let iid = head.snapshot().row_iid(&table, &id, None)?;
+    let mark = EraseMark { time: Timestamp(19), ordinal: 1 };
+    let source = VersionId { iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal };
+    let kept = VersionId { iid: [9; 16], ..source };
+    let sources = [source, kept].into_iter().map(|version| (version, (None, PartitionDelta {
+        corpus: CorpusDelta { documents: 1, length: 3, frequencies: BTreeMap::new() },
+        ..PartitionDelta::default()
+    }))).collect();
+    let mut meta = (*head.meta).clone();
+    meta.install_text_epochs(key.clone(), place.clone(), PlaceEpochs::from_sources(before, None, sources)?);
+    let head = head.with_meta(Arc::new(meta));
+    let record = ResolvedTransact {
+        fingerprint: [9; 32], receipt, metadata: Metadata::default(), receipt_namespace: None,
+        effects: vec![Effect::EraseVersions {
+            table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
+        }],
+        admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(b"key")), adapter_frame: None,
+        receipt_elsewhere: false, foreign_deadlines: Default::default(), appended: None,
+    };
+    let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), |_| {
+        Ok(super::decide::Decision::Append { position: erase.basis.position(), tx: record, cut: erase })
+    })?;
+    let Resolved::Decided(append, _) = resolved else { panic!("erase should need no row reads") };
+    let encoded = append.entry()?;
+    let evidence = encoded.decode_section::<TextEraseCorrections>()?.unwrap();
+    assert_eq!(evidence.source_transitions()[&(key.clone(), place.clone())].retired, BTreeSet::from([source]));
+    let record = TransactionRecord::from_entry(&encoded)?.unwrap();
+    let mut masks = LineageErasures::default();
+    masks.erase_version(&table, iid, mark, erase.system_time);
+    let mut replay = TransactState::new(head.with_lineage_erasures(Arc::new(masks)), memory);
+    assert!(replay.index_reads(&record).is_empty());
+    replay.apply(erase.basis.position(), record)?;
+    let totals = |head: &DbHead, at| {
+        let (_, stats) = head.text_epochs(&key, &place).unwrap().statistics(at, &[]).unwrap();
+        (stats.documents, stats.length)
+    };
+    assert_eq!(totals(append.meta(), Version(2)), (1, 3));
+    assert_eq!(totals(&replay.head().meta, Version(2)), (1, 3));
+    assert_eq!(totals(&replay.head().meta, Version(3)), (1, 3));
+    Ok(())
+}
+
+#[test]
 fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Result<()> {
     use rtdb_fold_persisted::sections::TextEraseCorrections;
     use rtdb_history::admission::SchemaAdmitted;

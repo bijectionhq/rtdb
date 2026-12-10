@@ -23,7 +23,7 @@
       ],
       "require": {
         "transaction staging and replay fold statistics and signed sections together": "let index = crate::typed::derive::derive_write\\(&write, cut\\.basis\\.position\\(\\), histories, base, &mut meta, text_erase, publication\\)\\?;",
-        "the ordered writer carries typed source transitions and replay consumes that evidence": "(?s)let publication = match text_writes \\{.*?TextPublication::Author\\(&mut authored\\).*?RecordTextWrites::Carried\\(Some\\(updates\\)\\) => TextPublication::Replay\\(updates\\),.*?let index = crate::typed::derive::derive_write\\([^;]+, publication\\)\\?;\\s*sections\\.text_writes = match text_writes \\{\\s*RecordTextWrites::Carried\\(updates\\) => updates\\.cloned\\(\\),\\s*RecordTextWrites::Author if !authored\\.is_empty\\(\\) => Some\\(TextWriteUpdates::new\\(cut, authored\\)\\?\\),"
+        "the ordered writer carries typed source transitions and replay consumes that evidence": "(?s)let publication = match text_writes \\{.*?TextPublication::Author \\{ writes: &mut authored, erases: &mut retiring \\}.*?RecordTextWrites::Carried\\(Some\\(updates\\)\\) => TextPublication::Replay\\(updates\\),.*?let index = crate::typed::derive::derive_write\\([^;]+, publication\\)\\?;\\s*sections\\.text_writes = match text_writes \\{\\s*RecordTextWrites::Carried\\(updates\\) => updates\\.cloned\\(\\),\\s*RecordTextWrites::Author if !authored\\.is_empty\\(\\) => Some\\(TextWriteUpdates::new\\(cut, authored\\)\\?\\),"
       }
     },
     {
@@ -56,7 +56,8 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "erasure replaces the affected text corpus before the same stage is installed": "if let Some\\(evidence\\) = text_erase \\{\\s*meta = meta\\.with_text_erase_corrections\\(evidence\\.clone\\(\\)\\)\\?;\\s*\\} else \\{\\s*crate::typed::derive::republish_erased_corpora\\(&write, effects, histories, base, &mut meta\\)\\?;\\s*\\}\\s*let write = write\\.with_index\\(index\\);"
+        "erasure replaces the affected text corpus before the same stage is installed": "(?s)let evidence = text_erase\\.or\\(authored_erase\\.as_ref\\(\\)\\);\\s*if let Some\\(evidence\\) = evidence \\{.*?meta = meta\\.with_text_erase_corrections\\(evidence\\.clone\\(\\)\\)\\?;\\s*\\}\\s*if evidence\\.is_none_or\\(TextEraseCorrections::has_sources\\) \\{\\s*crate::typed::derive::republish_erased_corpora\\(&write, effects, histories, base, &mut meta, evidence\\)\\?;\\s*\\}\\s*sections\\.text_erase = evidence\\.cloned\\(\\);\\s*let write = write\\.with_index\\(index\\);",
+        "the ordered writer authors numeric source evidence and validates the replayed retirement selection": "(?s)retiring = crate::typed::derive::text_erase::plan\\(base, &write, effects\\)\\?;.*?let authored_erase = \\(!retiring\\.is_empty\\(\\)\\)\\.then\\(\\|\\| before\\.prepare_text_erase\\(cut, retiring\\)\\)\\.transpose\\(\\)\\?;.*?if text_erase\\.is_some\\(\\) && evidence\\.has_sources\\(\\) \\{.*?planned\\.get\\(place\\)\\.is_none_or\\(\\|expected\\| expected\\.retired != edit\\.retired\\)"
       }
     },
     {
@@ -64,7 +65,8 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "replacement statistics are rebuilt under complete staged and exact-version erase masks": "(?s)pub\\(crate\\) fn republish_erased_corpora.*?meta\\.clear_text_place_epochs\\(table, &place\\);.*?erasures\\.erase_through\\(&table, iid, EraseMark.*?erasures\\.erase_version\\(table, \\*iid, \\*version, cut\\.system_time\\);.*?let rows = place_after_erase\\(table, &place, write, snapshot, histories\\)\\?;.*?place_corpus\\(defined, &target, &place, cut, rows\\.values\\(\\)\\.cloned\\(\\), &erasures, snapshot, visibility\\.as_ref\\(\\)\\)\\?;\\s*meta\\.install_text_epochs\\(target\\.key, place\\.clone\\(\\), epoch\\);"
+        "replacement statistics are rebuilt under complete staged and exact-version erase masks": "(?s)pub\\(crate\\) fn republish_erased_corpora.*?meta\\.clear_text_place_epochs\\(table, &place\\);.*?erasures\\.erase_through\\(&table, iid, EraseMark.*?erasures\\.erase_version\\(table, \\*iid, \\*version, cut\\.system_time\\);.*?let rows = place_after_erase\\(table, &place, write, snapshot, histories\\)\\?;.*?place_corpus\\(defined, &target, &place, cut, rows\\.values\\(\\)\\.cloned\\(\\), &erasures, snapshot, visibility\\.as_ref\\(\\)\\)\\?;\\s*meta\\.install_text_epochs\\(target\\.key, place\\.clone\\(\\), epoch\\);",
+        "an erase with complete source evidence never clears or rebuilds its typed place": "(?s)pub\\(crate\\) fn republish_erased_corpora.*?if corrected\\.is_some_and\\(\\|evidence\\| evidence\\.covers_place\\(table, &place\\)\\) \\{ continue; \\}.*?meta\\.clear_text_place_epochs\\(table, &place\\);"
       }
     },
     {
@@ -206,7 +208,8 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "transaction evidence owns the complete typed text statistics transition of its named place": "for \\(place, changes\\) in [^\\n]* \\{\\s*if text_erase\\.is_some_and\\(\\|evidence\\| evidence\\.covers\\(&target\\.key, &place\\)\\) \\{ continue; \\}"
+        "transaction evidence owns the complete typed text statistics transition of its named place": "for \\(place, changes\\) in [^\\n]* \\{\\s*if text_erase\\.is_some_and\\(\\|evidence\\| evidence\\.covers\\(&target\\.key, &place\\)\\) \\{ continue; \\}",
+        "same-cut writes at a corrected place join the source evidence before publication": "(?s)if let TextPublication::Author \\{ erases, \\.\\. \\} = &mut text_publication\\s*&& let Some\\(edit\\) = erases\\.get_mut\\(&\\(target\\.key\\.clone\\(\\), place\\.clone\\(\\)\\)\\)\\s*\\{\\s*edit\\.changes = changes;\\s*continue;\\s*\\}"
       }
     },
     {

@@ -22,7 +22,7 @@ use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, S
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_event, derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
-use rtdb_fold_persisted::sections::{TextWriteEdit, TextWriteProjections, TextWriteUpdates};
+use rtdb_fold_persisted::sections::{TextEraseSources, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
 use rtdb_index::section::IndexDelta;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_index::read_token::TokenPayload;
@@ -41,6 +41,8 @@ use rtdb_index::router::CommittedRouter;
 use rtdb_typed::model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, IndexKind, Row, TableDef, TableName, Value};
 
 use crate::index_derive;
+
+pub(crate) mod text_erase;
 
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
@@ -227,7 +229,7 @@ pub(crate) fn key_terms(corpus: &mut rtdb_index::text::epochs::CorpusDelta, snap
 }
 
 pub(crate) enum TextPublication<'a> {
-    Author(&'a mut TextWriteProjections),
+    Author { writes: &'a mut TextWriteProjections, erases: &'a mut TextEraseSources },
     Replay(&'a TextWriteUpdates),
     Derived,
 }
@@ -261,6 +263,12 @@ pub(crate) fn derive_write(
         if replay.is_some() { return Err(crate::transact::invalid_record()); }
         return Ok(delta);
     }
+    let retiring_places: BTreeSet<_> = match &text_publication {
+        TextPublication::Author { erases, .. } => erases.keys().map(|(key, place)| {
+            (key.table.clone(), place.clone())
+        }).collect(),
+        TextPublication::Replay(_) | TextPublication::Derived => BTreeSet::new(),
+    };
     let definitions = definitions(write, histories)?;
     let erasures = snapshot.lineage_erasures();
     let time = write.tx_key().system_time.0;
@@ -319,9 +327,20 @@ pub(crate) fn derive_write(
                 }
                 for (place, changes) in text_source_deltas(at, time, &delta[&target.key], &labels, snapshot, &target.key)? {
                     if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
+                    if let TextPublication::Author { erases, .. } = &mut text_publication
+                        && let Some(edit) = erases.get_mut(&(target.key.clone(), place.clone()))
+                    {
+                        edit.changes = changes;
+                        continue;
+                    }
                     let edit = if meta.current_text_checkpoint(&target.key, &place, visibility_column).is_some() {
                         TextWriteEdit::Advance(changes)
                     } else {
+                        if retiring_places.contains(&(table.clone(), place.clone()))
+                            || text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place))
+                        {
+                            continue;
+                        }
                         let previous = if snapshot.contains_table(table) {
                             histories.place_rows(table, &place)?
                         } else {
@@ -331,8 +350,8 @@ pub(crate) fn derive_write(
                         let sources = place_sources(defined, target, &place, baseline, previous, erasures, snapshot, visibility.as_ref())?;
                         TextWriteEdit::Seed { baseline, sources, changes }
                     };
-                    if let TextPublication::Author(held) = &mut text_publication {
-                        held.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
+                    if let TextPublication::Author { writes, .. } = &mut text_publication {
+                        writes.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
                     }
                     let next = publish_text_edit(meta, &target.key, &place, visibility_column, edit)?;
                     meta.install_text_epochs(target.key.clone(), place, next);
@@ -389,6 +408,7 @@ pub(crate) fn erased_epoch_place(effect: &crate::transact::Effect) -> Option<(&T
 pub(crate) fn republish_erased_corpora(
     write: &StagedWrite, effects: &[crate::transact::Effect], histories: &dyn RowHistories,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
+    corrected: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
 ) -> Result<()> {
     use crate::transact::Effect;
     use rtdb_fold_core::erasure::EraseMark;
@@ -398,7 +418,8 @@ pub(crate) fn republish_erased_corpora(
     let mut held = BTreeSet::new();
     for effect in effects.iter().filter(|effect| effect.is_erase()) {
         if let Some((table, place)) = erased_epoch_place(effect) {
-            if !meta.moved_text_epochs(|epoch_table, at| epoch_table == table && at == place.as_slice()).is_empty() {
+            if corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) { continue; }
+            if meta.text_checkpoints_at(table, &place).next().is_some() {
                 held.insert((table, place.clone()));
             }
             meta.clear_text_place_epochs(table, &place);
@@ -927,8 +948,11 @@ mod tests {
         ])));
         let histories = Histories { definition: definition.clone(), previous: Some(previous.clone()) };
         let mut captured = TextWriteProjections::new();
+        let mut retiring = TextEraseSources::new();
         let mut decided = base.meta.advance(now)?;
-        derive_write(&write, 3, &histories, &base, &mut decided, None, TextPublication::Author(&mut captured))?;
+        derive_write(&write, 3, &histories, &base, &mut decided, None, TextPublication::Author {
+            writes: &mut captured, erases: &mut retiring,
+        })?;
         let encoded = Framed::encode(&TextWriteUpdates::new(now, captured)?)?.into_untyped();
         let evidence = encoded.decode()?;
 

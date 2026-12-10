@@ -241,7 +241,7 @@ impl TransactState {
                 Effect::Delete { id, .. } | Effect::Erase { id, .. } => row_iid(id, None),
                 Effect::EraseIid { iid, .. } | Effect::DeletePlaced { iid, .. } => Some(*iid),
                 // Earlier placed SQL erase records need their before-images for the old checkpoint invalidation.
-                Effect::EraseVersions { iid, .. } if tx.text_erase().is_none() && !class.is_home()
+                Effect::EraseVersions { iid, .. } if tx.text_erase().is_none_or(|evidence| evidence.has_sources()) && !class.is_home()
                     && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
                 | Effect::FamilyErase { .. } | Effect::FoldExpired { .. } => None,
@@ -252,8 +252,7 @@ impl TransactState {
                 sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
             }
         }
-        let erase_statistics = tx.text_erase().is_none()
-            && tx.effects.iter().any(|effect| crate::typed::derive::erased_epoch_place(effect).is_some());
+        let erase_statistics = tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));
         if typed_rows || erase_statistics {
             keys.insert(whole_table(&crate::typed::cells::definitions()));
         }
@@ -356,7 +355,7 @@ impl TransactState {
         let mut keys = BTreeSet::new();
         let text_erase = tx.text_erase();
         for effect in &tx.effects {
-            let (table, place) = if let Some(erased) = derive::erased_epoch_place(effect).filter(|_| text_erase.is_none()) {
+            let (table, place) = if let Some(erased) = derive::erased_epoch_place(effect).filter(|_| needs_legacy_typed_erase(tx, effect)) {
                 erased
             } else {
                 let Some((table, EntityId::Binary(id))) = effect.row_key() else { continue };
@@ -375,8 +374,9 @@ impl TransactState {
             if index_targets(defined, generation, tx.receipt.system_time.0).any(|target| {
                 matches!(target.projection.kind, Kind::Text { .. })
                     && !text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place))
-                    && ((effect.is_erase() && text_erase.is_none())
+                    && (needs_legacy_typed_erase(tx, effect)
                         || (!tx.text_writes().is_some_and(|updates| updates.covers(&target.key, &place))
+                            && !text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place))
                             && self.head.meta.current_text_checkpoint(&target.key, &place, visibility).is_none()))
             }) {
                 let (lo, hi) = derive::epoch_place_range(&place);
@@ -793,13 +793,19 @@ pub(crate) fn prepare(
                 return Ok(Resolved::NeedReads(misses));
             }
             let Staged { write, meta, sections } = staged?;
-            if sections.text_writes.is_some() {
+            if sections.text_writes.is_some() || sections.text_erase.is_some() {
                 tx.appended = Some(sections.clone());
             }
             let record = TransactionRecord::Tx(tx);
             Ok(Resolved::Decided(PreparedAppend { position, record, meta, sections, cut }, write))
         }
     }
+}
+
+fn needs_legacy_typed_erase(tx: &ResolvedTransact, effect: &Effect) -> bool {
+    crate::typed::derive::erased_epoch_place(effect).is_some_and(|(table, place)| {
+        tx.text_erase().is_none_or(|evidence| evidence.has_sources() && !evidence.covers_place(table, &place))
+    })
 }
 
 pub fn read_keys_for_write(

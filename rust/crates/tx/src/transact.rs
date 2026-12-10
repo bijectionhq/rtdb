@@ -661,7 +661,7 @@ impl ResolvedTransact {
     /// owner and a receipt anchored at a moved place moves with it. A transaction whose rows and receipt all lie in
     /// `owns` is unchanged. State of a whole place is refused [`crate::errors::PLACE_SPLIT`] where several shards own it.
     pub fn retaining_places(&self, head: &HeadState, owns: &impl Owns) -> Result<Self> {
-        if self.text_erase().is_some() {
+        if self.text_erase().is_some_and(|evidence| !evidence.has_sources()) {
             return Err(invalid_record());
         }
         let keys = head.snapshot().lineage_keys();
@@ -710,12 +710,14 @@ impl ResolvedTransact {
                 declared.insert(table.clone(), placement.clone());
             }
         }
-        let text_writes = self.text_writes().map(|updates| updates.retaining_places(|key, place| {
+        let keep_text_place = |key: &rtdb_index::section::SectionKey, place: &[u8]| {
             owns.place(crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place))
-        })).transpose()?.flatten();
+        };
+        let text_writes = self.text_writes().map(|updates| updates.retaining_places(keep_text_place)).transpose()?.flatten();
+        let text_erase = self.text_erase().map(|erase| erase.retaining_places(keep_text_place)).transpose()?.flatten();
         // The text section retains only complete places. Other sections are rebuilt over the receiving stream's catalog.
-        let appended = text_writes.map(|updates| MetadataSections {
-            text_writes: Some(updates), routed: true, ..MetadataSections::default()
+        let appended = (text_writes.is_some() || text_erase.is_some()).then_some(MetadataSections {
+            text_erase, text_writes, routed: true, ..MetadataSections::default()
         });
         // The receipt row lies at its anchor's cell: the first cell of its anchor place (SHARD-v2 R57 §3).
         let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());

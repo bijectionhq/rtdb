@@ -11,24 +11,50 @@ use super::DbHead;
 use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::{TextEraseCorrections, TextEraseSources}};
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct TextEpochs(imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>);
+pub(crate) struct TextEpochs {
+    images: imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>,
+    by_place: imbl::OrdMap<(TableRef, Vec<u8>), imbl::OrdSet<SectionKey>>,
+}
 
 impl TextEpochs {
+    fn from_images(images: impl IntoIterator<Item = ((SectionKey, Vec<u8>), Arc<PlaceEpochs>)>) -> Self {
+        let mut out = Self::default();
+        for ((key, place), image) in images {
+            out.insert(key, place, image);
+        }
+        out
+    }
+
+    fn insert(&mut self, key: SectionKey, place: Vec<u8>, set: Arc<PlaceEpochs>) {
+        let locality = (key.table.clone(), place.clone());
+        let mut keys = self.by_place.get(&locality).cloned().unwrap_or_default();
+        keys.insert(key.clone());
+        self.by_place.insert(locality, keys);
+        self.images.insert((key, place), set);
+    }
+
     pub(crate) fn rewind(&mut self, cap: Version) {
-        self.0 = self.0.iter().filter_map(|(key, epochs)| {
+        *self = Self::from_images(self.images.iter().filter_map(|(key, epochs)| {
             epochs.at_restore_cap(cap).map(|epochs| (key.clone(), Arc::new(epochs)))
-        }).collect();
+        }));
     }
 
     pub(crate) fn validate(&self, through: Version) -> Result<()> {
-        self.0.values().try_for_each(|epochs| epochs.validate(through))
+        self.images.values().try_for_each(|epochs| epochs.validate(through))
     }
 }
 
 impl DbHead {
     /// The caller holds this register and the postings under the same authenticated head.
     pub fn text_epochs(&self, key: &SectionKey, place: &[u8]) -> Option<&PlaceEpochs> {
-        self.index.text_epochs.0.get(&(key.clone(), place.to_vec())).map(Arc::as_ref)
+        self.index.text_epochs.images.get(&(key.clone(), place.to_vec())).map(Arc::as_ref)
+    }
+
+    /// The retained projections of one logical place, including the projections no longer maintained.
+    pub fn text_checkpoints_at<'a>(&'a self, table: &TableRef, place: &'a [u8]) -> impl Iterator<Item = (&'a SectionKey, &'a PlaceEpochs)> + 'a {
+        self.index.text_epochs.by_place.get(&(table.clone(), place.to_vec())).into_iter().flatten().map(move |key| {
+            (key, self.text_epochs(key, place).expect("a locality indexes an installed checkpoint"))
+        })
     }
 
     pub fn current_text_checkpoint(
@@ -45,7 +71,7 @@ impl DbHead {
     }
 
     pub fn install_text_epochs(&mut self, key: SectionKey, place: Vec<u8>, epochs: PlaceEpochs) {
-        self.index_mut().text_epochs.0.insert((key, place), Arc::new(epochs));
+        self.index_mut().text_epochs.insert(key, place, Arc::new(epochs));
     }
 
     /// Resolves exact source edits against the ordered predecessor, without opening payload files.
@@ -87,7 +113,7 @@ impl DbHead {
     /// The epoch sets this head holds at the places `keep` holds, each whole and as published (SHARD-v2 ix-stats, R27): what
     /// a handoff of those places carries. Never read per label here; a set moves as one value.
     pub fn moved_text_epochs(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> Vec<(SectionKey, Vec<u8>, Arc<PlaceEpochs>)> {
-        self.index.text_epochs.0.iter().filter(|((key, place), _)| keep(&key.table, place))
+        self.index.text_epochs.images.iter().filter(|((key, place), _)| keep(&key.table, place))
             .map(|((key, place), epochs)| (key.clone(), place.clone(), Arc::clone(epochs))).collect()
     }
 
@@ -101,10 +127,9 @@ impl DbHead {
         }
         let mut next = self.clone();
         next.retain_text_epochs(|key, place| !keep(&key.table, place));
-        let map = &mut next.index_mut().text_epochs.0;
         for (key, place, set) in epochs {
             if keep(&key.table, place) {
-                map.insert((key.clone(), place.clone()), Arc::clone(set));
+                next.index_mut().text_epochs.insert(key.clone(), place.clone(), Arc::clone(set));
             }
         }
         next
@@ -115,13 +140,18 @@ impl DbHead {
     }
 
     pub fn clear_text_place_epochs(&mut self, table: &TableRef, place: &[u8]) {
-        self.retain_text_epochs(|key, held| &key.table != table || held != place);
+        let epochs = &mut self.index_mut().text_epochs;
+        if let Some(keys) = epochs.by_place.remove(&(table.clone(), place.to_vec())) {
+            for key in keys {
+                epochs.images.remove(&(key, place.to_vec()));
+            }
+        }
     }
 
     fn retain_text_epochs(&mut self, mut retain: impl FnMut(&SectionKey, &[u8]) -> bool) {
-        let epochs = &mut self.index_mut().text_epochs.0;
-        *epochs = epochs.iter().filter(|((key, place), _)| retain(key, place))
-            .map(|(key, epochs)| (key.clone(), Arc::clone(epochs))).collect();
+        let epochs = &mut self.index_mut().text_epochs;
+        *epochs = TextEpochs::from_images(epochs.images.iter().filter(|((key, place), _)| retain(key, place))
+            .map(|(key, epochs)| (key.clone(), Arc::clone(epochs))));
     }
 }
 
@@ -152,7 +182,7 @@ impl Schema for TextEpochs {
     ];
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let places: BTreeMap<_, _> = self.0.iter().collect();
+        let places: BTreeMap<_, _> = self.images.iter().collect();
         let partitions_with_source_histories = codec().serialize(&places).map_err(|_| invalid())?;
         Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, ..Default::default() }.encode_to_vec())
     }
@@ -167,7 +197,7 @@ impl Schema for TextEpochs {
         }
         let bytes = snapshot.partitions_with_source_histories;
         let places: BTreeMap<_, _> = codec().with_limit(bytes.len() as u64).deserialize(&bytes).map_err(|_| invalid())?;
-        Ok(Self(places.into_iter().collect()))
+        Ok(Self::from_images(places))
     }
 }
 
@@ -179,9 +209,9 @@ impl TextEpochs {
         { return Err(invalid()); }
         let places: BTreeMap<(SectionKey, Vec<u8>), legacy::Corpus> = codec()
             .with_limit(snapshot.places.len() as u64).deserialize(&snapshot.places).map_err(|_| invalid())?;
-        Ok(Self(places.into_iter().map(|(key, era)| {
+        Ok(Self::from_images(places.into_iter().map(|(key, era)| {
             Ok((key, Arc::new(PlaceEpochs::from_unlabelled(Arc::new(era.upgrade()?)))))
-        }).collect::<Result<_>>()?))
+        }).collect::<Result<Vec<_>>>()?))
     }
 
     fn decode_nonexpiring(bytes: &[u8]) -> Result<Self> {
@@ -191,8 +221,8 @@ impl TextEpochs {
         { return Err(invalid()); }
         let places: BTreeMap<(SectionKey, Vec<u8>), legacy::Labels> = codec()
             .with_limit(snapshot.partitions.len() as u64).deserialize(&snapshot.partitions).map_err(|_| invalid())?;
-        Ok(Self(places.into_iter().map(|(key, images)| Ok((key, Arc::new(images.upgrade()?))))
-            .collect::<Result<_>>()?))
+        Ok(Self::from_images(places.into_iter().map(|(key, images)| Ok((key, Arc::new(images.upgrade()?))))
+            .collect::<Result<Vec<_>>>()?))
     }
 
     fn decode_corpus(bytes: &[u8]) -> Result<Self> {
@@ -202,8 +232,8 @@ impl TextEpochs {
         { return Err(invalid()); }
         let places: BTreeMap<(SectionKey, Vec<u8>), legacy::Place> = codec().with_limit(snapshot.partitions_with_expiry.len() as u64)
             .deserialize(&snapshot.partitions_with_expiry).map_err(|_| invalid())?;
-        Ok(Self(places.into_iter().map(|(key, place)| Ok((key, Arc::new(place.upgrade()?))))
-            .collect::<Result<_>>()?))
+        Ok(Self::from_images(places.into_iter().map(|(key, place)| Ok((key, Arc::new(place.upgrade()?))))
+            .collect::<Result<Vec<_>>>()?))
     }
 
     fn decode_axes(bytes: &[u8]) -> Result<Self> {
@@ -214,7 +244,7 @@ impl TextEpochs {
         let bytes = snapshot.partitions_with_axes;
         let places: BTreeMap<(SectionKey, Vec<u8>), legacy::AxesPlace> = codec()
             .with_limit(bytes.len() as u64).deserialize(&bytes).map_err(|_| invalid())?;
-        Ok(Self(places.into_iter().map(|(key, place)| (key, Arc::new(place.upgrade()))).collect()))
+        Ok(Self::from_images(places.into_iter().map(|(key, place)| (key, Arc::new(place.upgrade())))))
     }
 
     fn decode_sample_clocks(bytes: &[u8]) -> Result<Self> {
@@ -225,7 +255,7 @@ impl TextEpochs {
         let bytes = snapshot.partitions_with_sample_clocks;
         let places: BTreeMap<(SectionKey, Vec<u8>), legacy::SampledPlace> = codec()
             .with_limit(bytes.len() as u64).deserialize(&bytes).map_err(|_| invalid())?;
-        Ok(Self(places.into_iter().map(|(key, place)| (key, Arc::new(place.upgrade()))).collect()))
+        Ok(Self::from_images(places.into_iter().map(|(key, place)| (key, Arc::new(place.upgrade())))))
     }
 }
 
@@ -447,10 +477,10 @@ mod tests {
         let bytes = proto::TextEpochsSnapshot { partitions_with_axes, ..Default::default() }.encode_to_vec();
         let upgraded = TextEpochs::decode_axes(&bytes)?;
         upgraded.validate(at)?;
-        let (_, stats) = upgraded.0[&place].statistics(at, &[]).unwrap();
+        let (_, stats) = upgraded.images[&place].statistics(at, &[]).unwrap();
         assert_eq!((stats.documents, stats.length), (30, 90));
-        assert!(upgraded.0[&place].select(at, 39, Some([None]), &[], 1).unwrap().is_some());
-        assert!(upgraded.0[&place].select(at, 40, Some([None]), &[], 1).unwrap().is_none());
+        assert!(upgraded.images[&place].select(at, 39, Some([None]), &[], 1).unwrap().is_some());
+        assert!(upgraded.images[&place].select(at, 40, Some([None]), &[], 1).unwrap().is_none());
         assert!(TextEpochs::try_decode(&bytes).is_err());
         Ok(())
     }

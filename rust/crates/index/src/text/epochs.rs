@@ -450,6 +450,14 @@ impl PlaceEpochs {
         Ok(next)
     }
 
+    pub fn has_live_source_history(&self) -> bool {
+        self.sources.is_some() && self.images.clock.is_some()
+    }
+
+    pub fn source_versions(&self, iid: [u8; 16]) -> impl Iterator<Item = crate::projection::VersionId> + '_ {
+        self.sources.iter().flat_map(move |sources| sources.versions_of(iid))
+    }
+
     /// Resolves the erased source versions to numeric changes in the original sample intervals.
     pub fn source_erasure(&self, cut: TimedCut, edit: &SourceErase) -> Result<Option<BTreeMap<TextLabel, ErasePartition>>> {
         if cut.basis.version() <= self.through() { return Err(invalid()); }

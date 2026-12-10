@@ -1002,7 +1002,7 @@ class ShellTests(unittest.TestCase):
 
         self.check_rejected_replacements(
             "text-statistics-epoch", "erasure replaces the affected text corpus before the same stage is installed",
-            "crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta)?;",
+            "crate::typed::derive::republish_erased_corpora(&write, effects, histories, base, &mut meta, evidence)?;",
             ("",),
         )
         self.check_rejected_replacements(
@@ -1014,6 +1014,11 @@ class ShellTests(unittest.TestCase):
             "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
             "erasures.erase_version(table, *iid, *version, cut.system_time);",
             ("",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "an erase with complete source evidence never clears or rebuilds its typed place",
+            "if corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) { continue; }",
+            ("", "if corrected.is_some() { continue; }"),
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
@@ -1131,6 +1136,14 @@ class ShellTests(unittest.TestCase):
             ("ordered text source transitions publish at the maintained projection without masked before-images",
              "if replay.is_some_and(|recorded| recorded.len() != consumed.len()) {",
              ("if false {",)),
+            ("the ordered writer authors numeric source evidence and validates the replayed retirement selection",
+             "planned.get(place).is_none_or(|expected| expected.retired != edit.retired)",
+             ("false",)),
+            ("the ordered writer authors numeric source evidence and validates the replayed retirement selection",
+             "before.prepare_text_erase(cut, retiring)",
+             ("Ok(TextEraseCorrections::new(cut, BTreeMap::new())?)",)),
+            ("same-cut writes at a corrected place join the source evidence before publication",
+             "edit.changes = changes;", ("",)),
             ("rare and mixed document frequencies include exactly the admitted posting contributions",
              "if mode.admits(label) { df += 1; }", ("df += 1;",)),
             ("SQL reads rare document frequencies from admitted postings at the pinned place",
@@ -6138,8 +6151,8 @@ class ShellTests(unittest.TestCase):
              'Effect::Place { .. } => owns(Place::Home),'),
             (law10, 'Ok(Self { effects, receipt_elsewhere, appended, ..self.clone() })',
              'Ok(Self { effects, receipt_elsewhere, appended, metadata: Metadata::default(), ..self.clone() })'),
-            (law10, 'text_writes: Some(updates), routed: true, ..MetadataSections::default()',
-             'text_writes: Some(updates), routed: true, ..self.appended.clone().unwrap_or_default()'),
+            (law10, 'text_erase, text_writes, routed: true, ..MetadataSections::default()',
+             'text_erase, text_writes, routed: true, ..self.appended.clone().unwrap_or_default()'),
             ("a retained typed text transition follows complete place ownership and the transaction placement",
              'owns.place(crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place))',
              'Ok(true)'),
@@ -8439,8 +8452,8 @@ class ShellTests(unittest.TestCase):
              (f"        if !self.head.{placed} {{ return Ok(BTreeSet::new()); }}\n"
               "        let registry = cells::definitions();\n        let mut definitions = derive::registry_definitions(",)),
             (f"an owner's prefetch reads the definitions an erase's republish needs, placed or not ({r36})",
-             "let erase_statistics = tx.text_erase().is_none()",
-             (f"let erase_statistics = self.head.{placed}\n            && tx.text_erase().is_none()",)),
+             "let erase_statistics = tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));",
+             (f"let erase_statistics = self.head.{placed} && tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));",)),
             (f"no owner head's own time reaches a pinned read's statistics ({r36})",
              "self.cut.version(), self.time, limit,",
              ("self.cut.version(), head.cut().system_time, limit,",)),
@@ -8529,7 +8542,8 @@ class ShellTests(unittest.TestCase):
             (f"a handed epoch set replaces the receiver's stale sets at the moved places and only those ({stats})",
              "next.retain_text_epochs(|key, place| !keep(&key.table, place));", ("next.retain_text_epochs(|_, place| true);",)),
             (f"a handed epoch set is installed only at a moved place ({stats})",
-             "if keep(&key.table, place) {\n                map.insert(", ("if true {\n                map.insert(",)),
+             "if keep(&key.table, place) {\n                next.index_mut().text_epochs.insert(",
+             ("if true {\n                next.index_mut().text_epochs.insert(",)),
             (f"an adoption publishes the receiver's carries and epoch sets before it appends its Adopted, whoever calls it ({stats})",
              "    receiver.publish_carries(flush, carried).await?;\n    receiver.append_adopted",
              ("    receiver.append_adopted", "    let _ = (flush, carried);\n    receiver.append_adopted")),
