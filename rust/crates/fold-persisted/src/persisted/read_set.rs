@@ -94,6 +94,17 @@ impl CountRange {
     }
 }
 
+#[derive(Clone, Debug)]
+struct ReceiptRead {
+    iid: Iid,
+    events: Vec<StoredEvent>,
+    at: Timestamp,
+}
+
+impl ReceiptRead {
+    fn visible(&self) -> Option<&StructFields<Value>> { visible_at(&self.events, self.at) }
+}
+
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
 #[derive(Clone, Debug)]
 pub struct ReadSet {
@@ -102,7 +113,7 @@ pub struct ReadSet {
     ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     seeks: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
     counts: BTreeMap<(TableRef, CountRange), u64>,
-    receipts: BTreeMap<(rtdb_value::id::Place, Option<[u8; 32]>, Vec<u8>), Option<StructFields<Value>>>,
+    receipts: BTreeMap<(rtdb_value::id::Place, Option<[u8; 32]>, Vec<u8>), ReceiptRead>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     cut_times: BTreeMap<u64, Option<Timestamp>>,
     settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
@@ -242,9 +253,12 @@ impl ReadSet {
             let summed = self.counts.entry((table, range)).or_default();
             *summed = summed.saturating_add(count);
         }
-        for (key, receipt) in other.receipts {
-            let kept = self.receipts.entry(key).or_default();
-            if kept.is_none() { *kept = receipt; }
+        for (key, mut receipt) in other.receipts {
+            self.receipts.entry(key).and_modify(|kept| {
+                if kept.visible().is_none() {
+                    std::mem::swap(kept, &mut receipt);
+                }
+            }).or_insert(receipt);
         }
         for (pos, time) in other.batch_times {
             self.batch_times.entry(pos).or_insert(time);
@@ -265,7 +279,7 @@ impl ReadSet {
 
     /// The receipt row at `anchor` visible at the cut, or `None` where there is none.
     pub fn receipt(&self, anchor: rtdb_value::id::Place, namespace: Option<&[u8; 32]>, key: &[u8]) -> Result<Option<&StructFields<Value>>> {
-        self.receipts.get(&(anchor, namespace.copied(), key.to_vec())).map(Option::as_ref).ok_or_else(miss)
+        self.receipts.get(&(anchor, namespace.copied(), key.to_vec())).map(ReceiptRead::visible).ok_or_else(miss)
     }
 
     pub fn batch_time(&self, pos: u64) -> Result<Option<Timestamp>> {
@@ -435,23 +449,20 @@ impl ReadSet {
         touched
     }
 
-    /// Brings `touched` forward in memory over `staged`, the staged write of every decision above this set's snapshot
-    /// through the speculative head, in position order, masked by the head's `erasures`: a touched point gains every
-    /// event a staged write holds for its entity, and a touched range every event of an entity it already holds.
-    /// Answers the keys it cannot bring forward so, which the caller reads again at the head: every key once a staged
-    /// write changes an index or renews a table, every key of a table a staged write changed whole, a range a staged
-    /// put enters with an entity it does not hold, and every seek, count, receipt and batch or cut time. Each event it
-    /// adds is charged to `admission`.
+    /// Brings a prefetched set forward over the ordered decisions above it, including decisions already acknowledged.
+    /// The caller reads residuals at the new head: counts retain no per-row evidence, a newly nominated identity
+    /// can have older tombstones without a put in the range, and catalog changes can replace the selected history.
     pub fn bring_forward(
-        &mut self, touched: BTreeSet<ReadKey>, staged: &[&crate::live::StagedWrite], erasures: &rtdb_fold_core::erasure::LineageErasures,
-        admission: &mut Admission,
+        &mut self, touched: BTreeSet<ReadKey>, staged: &[&crate::live::StagedWrite], at: Cut,
+        erasures: &rtdb_fold_core::erasure::LineageErasures, admission: &mut Admission,
     ) -> Result<BTreeSet<ReadKey>> {
         if staged.iter().any(|write| !write.index_changes().is_empty() || write.renews_tables()) {
             return Ok(touched);
         }
         let named: BTreeSet<TableRef> = touched.iter().filter_map(|key| match key {
-            ReadKey::Point { table, .. } | ReadKey::Range { table, .. } => Some(table.clone()),
-            _ => None,
+            ReadKey::Point { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } => Some(table.clone()),
+            ReadKey::Receipt { .. } => Some(receipts_table()),
+            ReadKey::Count { .. } | ReadKey::BatchTime { .. } | ReadKey::CutTime { .. } => None,
         }).collect();
         let mut events = BTreeMap::<TableRef, Option<Vec<StoredEvent>>>::new();
         for table in named {
@@ -485,37 +496,42 @@ impl ReadSet {
                     }
                     newest_first(history);
                 }
-                ReadKey::Range { table, lo, hi } => {
-                    let (Some(Some(written)), Some(entries)) = (events.get(table), self.ranges.get(&(table.clone(), lo.clone(), hi.clone()))) else {
+                ReadKey::Range { table, lo, hi } | ReadKey::Seek { table, lo, hi } => {
+                    let is_seek = matches!(&key, ReadKey::Seek { .. });
+                    let entries = if is_seek { &mut self.seeks } else { &mut self.ranges };
+                    let (Some(Some(written)), Some(entries)) = (events.get(table), entries.get_mut(&(table.clone(), lo.clone(), hi.clone()))) else {
                         residual.insert(key);
                         continue;
                     };
-                    let within = |key: &[u8]| key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice());
-                    let enters = written.iter().any(|event| {
-                        !entries.iter().any(|(_, history)| history.iter().any(|held| held.iid == event.iid))
-                            && match &event.operation {
-                                StoredOperation::Put(cells) => cells.get("_id").is_none_or(|id| key_bytes(id).is_none_or(within)),
-                                StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => false,
-                            }
-                    });
-                    if enters {
+                    if !bring_forward_range(entries, written, &self.points, table, lo, hi, is_seek, &mut charge)? {
                         residual.insert(key);
-                        continue;
-                    }
-                    let entries = self.ranges.get_mut(&(table.clone(), lo.clone(), hi.clone())).expect("checked range");
-                    for (_, history) in entries.iter_mut() {
-                        let Some(iid) = history.first().map(|event| event.iid) else { continue };
-                        let before = history.len();
-                        for event in written.iter().filter(|event| event.iid == iid) {
-                            charge.event(event)?;
-                            history.push(event.clone());
-                        }
-                        if history.len() > before {
-                            newest_first(history);
-                        }
                     }
                 }
-                _ => {
+                ReadKey::Receipt { anchor, namespace, key: receipt_key } => {
+                    let (Some(Some(written)), Some(receipt)) =
+                        (events.get(&receipts_table()), self.receipts.get_mut(&(*anchor, *namespace, receipt_key.clone())))
+                    else {
+                        residual.insert(key);
+                        continue;
+                    };
+                    for event in written.iter().filter(|event| event.iid == receipt.iid) {
+                        charge.event(event)?;
+                        receipt.events.push(event.clone());
+                    }
+                    newest_first(&mut receipt.events);
+                    receipt.at = at.system_time;
+                }
+                ReadKey::BatchTime { pos } | ReadKey::CutTime { pos } => {
+                    let times = if matches!(&key, ReadKey::BatchTime { .. }) { &mut self.batch_times } else { &mut self.cut_times };
+                    if let Some(time) = times.get_mut(pos) {
+                        *time = staged.iter().rev().map(|write| write.tx_key())
+                            .find(|batch| u64::try_from(batch.tx_id.0).is_ok_and(|position| position <= *pos))
+                            .map(|batch| batch.system_time).or(*time);
+                    } else {
+                        residual.insert(key);
+                    }
+                }
+                ReadKey::Count { .. } => {
                     residual.insert(key);
                 }
             }
@@ -542,6 +558,52 @@ impl ReadSet {
         self.bytes = self.bytes.saturating_add(fresh.bytes);
         Ok(self)
     }
+}
+
+/// Adds retained events to existing nominations, plus newly nominated entities whose base point history was prefetched.
+fn bring_forward_range(
+    entries: &mut RangeEntries, written: &[StoredEvent], points: &BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
+    table: &TableRef, lo: &[u8], hi: &[u8], is_seek: bool, charge: &mut Charge<'_>,
+) -> Result<bool> {
+    let held: BTreeSet<_> = entries.iter().filter_map(|(_, history)| history.first().map(|event| event.iid)).collect();
+    let mut enters = BTreeMap::new();
+    let range = is_seek.then(|| byte_range(lo, hi)).transpose()?;
+    for event in written {
+        if held.contains(&event.iid) || enters.contains_key(&event.iid) { continue; }
+        let StoredOperation::Put(cells) = &event.operation else { continue; };
+        let Some(id) = cells.get("_id") else { continue; };
+        let nomination = if let Some(range) = &range {
+            let seek = KeySeek { range, reverse: false, wanted: None };
+            seek.nominee(table, id, event.iid)?.map(|(key, _)| EntityId::from_handle_bytes(&key).map(id_bytes)).transpose()?
+        } else {
+            match key_bytes(id) {
+                Some(key) if key >= lo && (hi.is_empty() || key < hi) => Some(key.to_vec()),
+                Some(_) => None,
+                None if lo.is_empty() && hi.is_empty() => Some(event.iid.0.to_vec()),
+                None => return Err(unordered_id(table)),
+            }
+        };
+        let Some(key) = nomination else { continue; };
+        // Points precede ranges and seeks in ReadKey order. A held point already includes this suffix.
+        let Some(history) = points.get(&(table.clone(), event.iid)) else { return Ok(false); };
+        enters.insert(event.iid, (key, history));
+    }
+    for (_, history) in entries.iter_mut() {
+        let Some(iid) = history.first().map(|event| event.iid) else { continue; };
+        for event in written.iter().filter(|event| event.iid == iid) {
+            charge.event(event)?;
+            history.push(event.clone());
+        }
+        newest_first(history);
+    }
+    for (_, (key, history)) in enters {
+        for event in history {
+            charge.event(event)?;
+        }
+        entries.push((key, history.clone()));
+    }
+    entries.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(true)
 }
 
 fn miss() -> Anomaly { Anomaly::from_code(crate::errors::READ_SET_MISS, "The resolve read a key its read set does not hold") }
@@ -619,7 +681,7 @@ pub async fn prefetch(
                 let table = receipts_table();
                 let iid = reader.snapshot.iids(&table).at(*anchor, &anchored_receipt_id(*anchor, *namespace, key));
                 let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
-                set.receipts.insert((*anchor, *namespace, key.clone()), visible_at(&events, at.system_time).cloned());
+                set.receipts.insert((*anchor, *namespace, key.clone()), ReceiptRead { iid, events, at: at.system_time });
             }
             ReadKey::BatchTime { pos } => {
                 let time = reader.batch_time(head, *pos, &mut |event| charge.event(event)).await?;
@@ -1544,6 +1606,9 @@ impl<'a> Reader<'a> {
     }
 
     async fn batch_time(&self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<Timestamp>> {
+        if let Some(time) = self.snapshot.staged_batch_time(pos.min(self.cut.basis.position())) {
+            return Ok(Some(time));
+        }
         let live = head.snapshot().live();
         let flushed = match live.flushed() {
             Some(key) => u64::try_from(key.tx_id.0).map_err(|error| {
@@ -1812,9 +1877,46 @@ mod tests {
 
         let mut timed = read_at(4);
         timed.counts.insert((other.clone(), CountRange::Present { columns: vec!["v".into()], valid_at: None }), 3);
-        timed.receipts.insert((rtdb_value::id::Place::Home, None, b"retry".to_vec()), None);
+        timed.receipts.insert((rtdb_value::id::Place::Home, None, b"retry".to_vec()),
+            ReceiptRead { iid: Iid::MIN, events: Vec::new(), at: Timestamp(4) });
         assert_eq!(timed.touched(4, &[&elsewhere]).len(), 2, "a count and a receipt read at the cut's time move with any write");
         assert!(timed.touched(4, &[]).is_empty());
+    }
+
+    #[test]
+    fn retained_range_and_seek_histories_accept_new_keys_only_with_their_base_point() {
+        let table = TableRef::new("public", "notes");
+        let budget = MemoryBudget::new(1 << 20);
+        let mut admission = Admission::read(&budget).unwrap();
+        let mut charge = Charge { admission: &mut admission, bytes: 0 };
+        let row = put(1, 5, (0, i64::MAX), StructFields::from([("_id".into(), Value::Binary(b"b".to_vec()))]));
+        let tombstone = StoredEvent { operation: StoredOperation::Delete, ..put(1, 4, (0, i64::MAX), StructFields::new()) };
+        let points = BTreeMap::from([((table.clone(), row.iid), vec![row.clone(), tombstone])]);
+        let mut range = Vec::new();
+        assert!(!bring_forward_range(&mut range, std::slice::from_ref(&row), &BTreeMap::new(), &table, b"a", b"c", false, &mut charge).unwrap());
+        assert!(range.is_empty());
+        for is_seek in [false, true] {
+            let mut range = Vec::new();
+            assert!(bring_forward_range(&mut range, std::slice::from_ref(&row), &points, &table, b"a", b"c", is_seek, &mut charge).unwrap());
+            assert_eq!(range, [(b"b".to_vec(), points[&(table.clone(), row.iid)].clone())]);
+        }
+    }
+
+    #[test]
+    fn a_receipt_is_resolved_at_the_new_cut_even_without_another_write_of_its_key() {
+        let budget = MemoryBudget::new(1 << 20);
+        let mut admission = Admission::read(&budget).unwrap();
+        let mut reads = read_at(4);
+        let row = put(1, 1, (0, 5), StructFields::from([("receipt".into(), Value::I64(1))]));
+        let anchor = rtdb_value::id::Place::Home;
+        let key = b"retry";
+        reads.receipts.insert((anchor, None, key.to_vec()), ReceiptRead { iid: row.iid, events: vec![row], at: Timestamp(4) });
+        let at = read_at(5).cut();
+        assert!(reads.receipt(anchor, None, key).unwrap().is_some());
+        let keys = BTreeSet::from([ReadKey::Receipt { anchor, namespace: None, key: key.to_vec() }]);
+        let erasures = rtdb_fold_core::erasure::LineageErasures::none();
+        assert!(reads.bring_forward(keys, &[], at, &erasures, &mut admission).unwrap().is_empty());
+        assert_eq!(reads.receipt(anchor, None, key).unwrap(), None);
     }
 
     #[test]

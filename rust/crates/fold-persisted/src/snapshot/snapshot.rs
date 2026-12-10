@@ -23,6 +23,7 @@ struct VisibleState {
     table_catalog: Arc<TableCatalog>,
     durable: Arc<LiveIndex>,
     layered: BTreeMap<TableRef, Vec<Arc<LiveTable>>>,
+    staged_times: BTreeMap<u64, Timestamp>,
     basis: Option<TransactionKey>,
     system_time_cap: Option<Timestamp>,
     /// The history floor the read law admitted this snapshot above: no cap may lower it below.
@@ -56,6 +57,7 @@ impl Clone for VisibleState {
             table_catalog: Arc::clone(&self.table_catalog),
             durable: Arc::clone(&self.durable),
             layered: self.layered.clone(),
+            staged_times: self.staged_times.clone(),
             basis: self.basis,
             system_time_cap: self.system_time_cap,
             read_floor: self.read_floor,
@@ -100,7 +102,7 @@ impl Snapshot {
         let system_time_cap = basis.map(|key| key.system_time);
         Self {
             visible: Arc::new(VisibleState {
-                trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(),
+                trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: BTreeMap::new(),
                 basis, system_time_cap, read_floor: Timestamp::MIN, lineage_keys, erased: rtdb_fold_core::erasure::LineageErasures::none(), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
             }),
             catalog_publication: None, holds: ReadHolds::default(),
@@ -510,6 +512,10 @@ impl Snapshot {
         Ok(next)
     }
 
+    pub(crate) fn staged_batch_time(&self, pos: u64) -> Option<Timestamp> {
+        self.visible.staged_times.range(..=pos).next_back().map(|(_, time)| *time)
+    }
+
     pub fn with_staged(&self, staged: &[Arc<StagedWrite>]) -> Result<Self> {
         let mut next = self.clone();
         if staged.is_empty() { return Ok(next); }
@@ -524,6 +530,10 @@ impl Snapshot {
                 if write.registers_tables(&visible.table_catalog) {
                     visible.table_catalog = Arc::new(write.register_tables(&visible.table_catalog)?);
                 }
+                let tx = write.tx_key();
+                let position = u64::try_from(tx.tx_id.0)
+                    .map_err(|error| Anomaly::from_code(crate::errors::QUERY_BASIS, error.to_string()))?;
+                visible.staged_times.insert(position, tx.system_time);
                 visible.basis = Some(write.tx_key());
                 visible.system_time_cap = Some(write.tx_key().system_time);
             }

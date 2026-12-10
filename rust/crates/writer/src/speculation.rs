@@ -61,9 +61,15 @@ impl From<Decision> for SpeculationDecision {
     }
 }
 
-/// How many of the latest decisions' footprints the head keeps, acknowledged ones included, so that a read set
-/// prefetched at a recent [`DecisionSnapshot`] can be brought forward ([`SpeculativeHead::written_since`]).
-const KEPT_FOOTPRINTS: usize = 256;
+/// Bounds the suffix a caller can bring forward while keeping decisions available across their acknowledgements.
+const KEPT_DECISIONS: usize = 256;
+const KEPT_DECISION_BYTES: u64 = 8 * 1024 * 1024;
+
+struct WrittenDecision {
+    footprint: ReadFootprint,
+    write: Arc<StagedWrite>,
+    bytes: u64,
+}
 
 /// Which speculative head a [`DecisionSnapshot`] was taken of: the head's generation, which every change other than a
 /// staged decision or its acknowledgement ends, and the position its cut ends at.
@@ -140,8 +146,9 @@ pub(crate) struct SpeculativeHead {
     deadline_index: Option<(rtdb_log::DatabaseLog, rtdb_store::register::RegisterStore)>,
     /// Ends with every change to the head other than a staged decision or its acknowledgement.
     generation: u64,
-    /// What each of the latest decisions wrote, in position order, at most [`KEPT_FOOTPRINTS`] of them.
-    written: VecDeque<Arc<ReadFootprint>>,
+    /// What the latest decisions wrote, in position order, across both sides of the acknowledgement boundary.
+    written: VecDeque<WrittenDecision>,
+    written_bytes: u64,
 }
 
 impl SpeculativeHead {
@@ -161,6 +168,7 @@ impl SpeculativeHead {
             deadline_index: None,
             generation: 0,
             written: VecDeque::new(),
+            written_bytes: 0,
         })
     }
 
@@ -192,6 +200,7 @@ impl SpeculativeHead {
     fn next_generation(&mut self) {
         self.generation += 1;
         self.written.clear();
+        self.written_bytes = 0;
     }
 
     /// The head as a caller may prefetch at it: the speculative head, its position and generation.
@@ -204,28 +213,25 @@ impl SpeculativeHead {
         })
     }
 
-    /// The footprint of every decision staged above `mark`'s position through the head's, in position order: `None`
-    /// when the head is no longer the one `mark` was taken of plus those decisions, because the generation ended or a
-    /// position above `mark` has no footprint kept.
-    pub(crate) fn written_since(&self, mark: SnapshotMark) -> Option<Vec<Arc<ReadFootprint>>> {
+    /// The exact ordered suffix above this snapshot, while it remains in the same generation and within the
+    /// retained window. An acknowledgement does not change the suffix's decisions.
+    fn written_since(&self, mark: SnapshotMark) -> Option<impl Iterator<Item = &WrittenDecision> + Clone> {
         let head = self.predecessor().basis.position();
         if mark.generation != self.generation || mark.position > head {
             return None;
         }
-        let written: Vec<_> = self.written.iter().filter(|write| write.position() > mark.position).cloned().collect();
-        let contiguous = written.iter().zip(mark.position + 1..).all(|(write, expected)| write.position() == expected);
-        let through = mark.position + written.len() as u64;
+        let written = self.written.iter().filter(move |write| write.footprint.position() > mark.position);
+        let contiguous = written.clone().zip(mark.position + 1..)
+            .all(|(write, expected)| write.footprint.position() == expected);
+        let through = mark.position + written.clone().count() as u64;
         (contiguous && through == head).then_some(written)
     }
 
-    /// The staged write of every decision above `mark`'s position through the head's, in position order, while each is
-    /// still staged: `None` where [`Self::written_since`] is, and once one of them was acknowledged, whose rows the
-    /// durable head then holds.
-    pub(crate) fn staged_since(&self, mark: SnapshotMark) -> Option<Vec<Arc<StagedWrite>>> {
-        let written = self.written_since(mark)?;
-        let staged: Vec<_> = self.staged.iter().filter(|(position, _)| *position > mark.position).collect();
-        let contiguous = staged.iter().zip(mark.position + 1..).all(|((position, _), expected)| *position == expected);
-        (contiguous && staged.len() == written.len()).then(|| staged.into_iter().map(|(_, write)| Arc::clone(write)).collect())
+    /// The footprints and events of the same contiguous decisions, including recently acknowledged ones.
+    pub(crate) fn staged_since(&self, mark: SnapshotMark) -> Option<(Vec<&ReadFootprint>, Vec<&StagedWrite>)> {
+        Some(self.written_since(mark)?
+            .map(|decision| (&decision.footprint, decision.write.as_ref()))
+            .unzip())
     }
 
     /// The acknowledged state. Reads and `TxStatus` use only this.
@@ -234,6 +240,17 @@ impl SpeculativeHead {
         self.next_generation();
         &mut self.durable
     }
+    /// Replaces the physical representation of the acknowledged prefix at exactly the cut already folded.
+    pub(crate) fn rebase_acknowledged(&mut self, head: HeadState) -> Result<()> {
+        self.durable.rebase(head)
+    }
+
+    /// A witness advances the clock lower bound without changing the rows read at a snapshot.
+    pub(crate) fn fold_witness(&mut self, lo: Timestamp) -> Result<()> {
+        self.durable.fold_control(|meta| Ok(meta.witnessed(lo)))?;
+        self.update_staged_meta(|meta| Ok(Arc::new(meta.witnessed(lo))))
+    }
+
     /// The durable state, as a shard writer that ended hands it back for disposal (SHARD-v1 §8 step 4).
     pub(crate) fn into_durable(self) -> TransactState { self.durable }
 
@@ -468,10 +485,13 @@ impl SpeculativeHead {
         let footprint = ReadFootprint::of(cut.basis.position(), &write)?;
         let TransactionRecord::Tx(tx) = prepared.into_record();
         self.push_staged(cut.basis.position(), Arc::clone(&write), Arc::clone(&meta), cut);
-        if self.written.len() == KEPT_FOOTPRINTS {
-            self.written.pop_front();
+        let bytes = write.retained_batch_bytes();
+        self.written_bytes = self.written_bytes.saturating_add(bytes);
+        self.written.push_back(WrittenDecision { footprint, write: Arc::clone(&write), bytes });
+        while self.written.len() > KEPT_DECISIONS || self.written_bytes > KEPT_DECISION_BYTES {
+            let removed = self.written.pop_front().expect("a retained decision exceeds the bound");
+            self.written_bytes -= removed.bytes;
         }
-        self.written.push_back(Arc::new(footprint));
         self.deciding.insert(identity.clone(), position);
         self.in_flight.push_back(InFlight { position, key: identity, tx, write, meta, cut });
         Ok(Decision::Append { position, entry })
@@ -802,19 +822,19 @@ mod tests {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let mut head = speculative(&store);
         let mark = head.decision_snapshot().unwrap().mark;
-        assert_eq!(head.written_since(mark).unwrap().len(), 0);
+        assert_eq!(head.written_since(mark).unwrap().count(), 0);
 
         let next = mark.position + 1;
         decide_at(&mut head, &store, Frame::at(Version(next)), &delete(&[1; 16])).await.unwrap();
         decide_at(&mut head, &store, Frame::at(Version(next + 1)), &delete(&[2; 16])).await.unwrap();
         let written = head.written_since(mark).unwrap();
-        assert_eq!(written.iter().map(|write| write.position()).collect::<Vec<_>>(), vec![next, next + 1]);
+        assert_eq!(written.map(|write| write.footprint.position()).collect::<Vec<_>>(), vec![next, next + 1]);
         let later = head.decision_snapshot().unwrap().mark;
         assert_eq!(later.position, next + 1);
-        assert_eq!(head.written_since(later).unwrap().len(), 0);
+        assert_eq!(head.written_since(later).unwrap().count(), 0);
 
         head.acknowledge(next).unwrap();
-        assert_eq!(head.written_since(mark).unwrap().len(), 2, "an acknowledgement keeps the footprints");
+        assert_eq!(head.written_since(mark).unwrap().count(), 2, "an acknowledgement keeps the footprints");
 
         head.withdraw();
         assert!(head.written_since(mark).is_none());
@@ -823,7 +843,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_touched_point_is_brought_forward_in_memory_from_the_staged_write_as_the_head_reads_it() {
-        use rtdb_fold_persisted::persisted::{ReadFootprint, ReadKey, prefetch};
+        use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let mut head = speculative(&store);
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
@@ -837,14 +857,12 @@ mod tests {
         let mut reads = prefetch(&at_snapshot, &storage, &points, at_snapshot.cut(), &mut admission).await.unwrap();
 
         decide_at(&mut head, &store, Frame::at(Version(mark.position + 1)), &delete(&[1; 16])).await.unwrap();
-        let written = head.written_since(mark).unwrap();
-        let written: Vec<&ReadFootprint> = written.iter().map(Arc::as_ref).collect();
+        let (written, staged) = head.staged_since(mark).unwrap();
         let touched = reads.touched(mark.position, &written);
         assert_eq!(touched, points, "the staged delete touches its entity");
-        let staged = head.staged_since(mark).expect("the decision is still staged");
-        let staged: Vec<&StagedWrite> = staged.iter().map(Arc::as_ref).collect();
+        let mut after_ack = reads.clone();
         let (now, _) = head.read_keys_for(&request, None).unwrap();
-        let residual = reads.bring_forward(touched, &staged, now.snapshot().lineage_erasures(), &mut admission).unwrap();
+        let residual = reads.bring_forward(touched, &staged, now.cut(), now.snapshot().lineage_erasures(), &mut admission).unwrap();
         assert!(residual.is_empty(), "a touched point is read nowhere but in memory: {residual:?}");
         let fresh = prefetch(&now, &storage, &points, now.cut(), &mut admission).await.unwrap();
         for key in &points {
@@ -853,8 +871,42 @@ mod tests {
         }
 
         head.acknowledge(mark.position + 1).unwrap();
-        assert!(head.written_since(mark).is_some());
-        assert!(head.staged_since(mark).is_none(), "an acknowledged decision's rows are the durable head's, read there");
+        let durable = head.durable().head().clone();
+        head.fold_witness(now.cut().system_time).unwrap();
+        head.rebase_acknowledged(durable).unwrap();
+        let (written, staged) = head.staged_since(mark).unwrap();
+        let touched = after_ack.touched(mark.position, &written);
+        assert!(after_ack.bring_forward(touched, &staged, now.cut(), now.snapshot().lineage_erasures(), &mut admission).unwrap().is_empty());
+        for key in &points {
+            let ReadKey::Point { table, iid } = key else { unreachable!("filtered to points") };
+            assert_eq!(after_ack.point(table, *iid).unwrap(), fresh.point(table, *iid).unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn staged_and_acknowledged_batch_times_replace_the_snapshot_predecessor() {
+        let store = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+        let mut admission = Admission::read(head.durable().memory()).unwrap();
+        let snapshot = head.decision_snapshot().unwrap();
+        let pos = snapshot.mark.position + 1;
+        let keys = BTreeSet::from([ReadKey::BatchTime { pos }, ReadKey::CutTime { pos }]);
+        let base = prefetch(&snapshot.head, &buffers, &keys, snapshot.head.cut(), &mut admission).await.unwrap();
+        decide_at(&mut head, &store, Frame::at(Version(pos)), &delete(&[1; 16])).await.unwrap();
+        let staged_head = head.decision_snapshot().unwrap().head;
+        let at = staged_head.cut();
+        let fresh = prefetch(&staged_head, &buffers, &keys, at, &mut admission).await.unwrap();
+        assert_eq!(fresh.batch_time(pos).unwrap(), Some(at.system_time));
+        assert_eq!(fresh.cut_time(pos).unwrap(), Some(at.system_time));
+
+        head.acknowledge(pos).unwrap();
+        let (written, staged) = head.staged_since(snapshot.mark).unwrap();
+        let mut reads = base;
+        let touched = reads.touched(snapshot.mark.position, &written);
+        assert!(reads.bring_forward(touched, &staged, at, staged_head.snapshot().lineage_erasures(), &mut admission).unwrap().is_empty());
+        assert_eq!(reads.batch_time(pos).unwrap(), fresh.batch_time(pos).unwrap());
+        assert_eq!(reads.cut_time(pos).unwrap(), fresh.cut_time(pos).unwrap());
     }
 
     #[tokio::test]

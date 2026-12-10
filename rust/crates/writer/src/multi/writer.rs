@@ -24,7 +24,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Admission, Decision as CatalogDecision, PublicationRequest, UnpublishedBudget};
 use rtdb_source_state::{HaltedReason, SourceBinding};
 use rtdb_maintenance::CapRewrite;
-use rtdb_fold_persisted::persisted::{ReadFootprint, ReadKey, ReadSet, prefetch};
+use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use {
@@ -1907,20 +1907,16 @@ async fn first_reads(
     admission: &mut Admission,
 ) -> Result<ReadSet> {
     let cut = head.cut();
-    let Some((Prefetched { mark, mut reads, admission: snapshot_admission }, written)) =
-        prefetched.and_then(|prefetched| pipeline.written_since(prefetched.mark).map(|written| (prefetched, written)))
-    else {
+    let Some(Prefetched { mark, mut reads, admission: snapshot_admission }) = prefetched else {
         return prefetch(head, buffers, &keys, cut, admission).await;
     };
-    let written: Vec<&ReadFootprint> = written.iter().map(Arc::as_ref).collect();
-    let mut stale = reads.touched(mark.position, &written);
+    let Some((written, staged)) = pipeline.staged_since(mark) else {
+        return prefetch(head, buffers, &keys, cut, admission).await;
+    };
+    let touched = reads.touched(mark.position, &written);
     admission.charge(reads.bytes() as u64)?;
     drop(snapshot_admission);
-    if let Some(staged) = pipeline.staged_since(mark) {
-        // A touched point or range is brought forward from the staged writes in memory; only the rest is read again.
-        let staged: Vec<&rtdb_fold_persisted::live::StagedWrite> = staged.iter().map(Arc::as_ref).collect();
-        stale = reads.bring_forward(stale, &staged, head.snapshot().lineage_erasures(), admission)?;
-    }
+    let mut stale = reads.bring_forward(touched, &staged, cut, head.snapshot().lineage_erasures(), admission)?;
     stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));
     let fresh = prefetch(head, buffers, &stale, cut, admission).await?;
     reads.rebase(cut, fresh)
@@ -2370,14 +2366,14 @@ impl Writes<'_> {
             return Ok(Vec::new());
         }
         for anchor in anchors {
-            writer.pipeline.fold_control(|meta| anchor.fold(meta))?;
+            anchor.apply(&mut writer.pipeline)?;
         }
         match writer.pipeline.acknowledge(stream.version(through)?.0) {
             Ok(receipts) => {
                 writer.acknowledged = through;
                 // Catalog records fold only through replay; the pipeline adopts the head that absorbed them.
                 if writer.pipeline.durable().cut() == folded.cut() {
-                    writer.pipeline.durable_mut().rebase(folded)?;
+                    writer.pipeline.rebase_acknowledged(folded)?;
                 }
                 Ok(receipts)
             }
@@ -2506,7 +2502,7 @@ impl Writes<'_> {
                 writer.pipeline.recover_decoded(logical, record)?;
             } else {
                 for anchor in control_anchors(record, sections, logical) {
-                    writer.pipeline.fold_control(|meta| anchor.fold(meta))?;
+                    anchor.apply(&mut writer.pipeline)?;
                 }
             }
             writer.acknowledged = Lsn(position);
@@ -3019,11 +3015,11 @@ enum Anchor {
 }
 
 impl Anchor {
-    fn fold(&self, meta: &rtdb_fold_persisted::history::DbHead) -> Result<rtdb_fold_persisted::history::DbHead> {
+    fn apply(self, pipeline: &mut SpeculativeHead) -> Result<()> {
         match self {
-            Self::Witnessed(lo) => Ok(meta.witnessed(*lo)),
-            Self::Control { section, version } => meta.fold_control(section, *version),
-            Self::Place { record, version } => meta.fold_shard_record(record, *version),
+            Self::Witnessed(lo) => pipeline.fold_witness(lo),
+            Self::Control { section, version } => pipeline.fold_control(|meta| meta.fold_control(&section, version)),
+            Self::Place { record, version } => pipeline.fold_control(|meta| meta.fold_shard_record(&record, version)),
         }
     }
 }
