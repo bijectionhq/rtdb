@@ -170,6 +170,8 @@ Every entry settles its database route or closure projection before the page is 
 The optional name binding uses `route-name/<cell>/<hash-prefix>/<name>`.
 The binding reserves a name across pools and resolves only to a database ID.
 A prepared fork holds its signed birth and reservation without a route.
+Fork and DiscardFork share a decoder for the reserved child, exact parent evidence, filter, feed key and retry key.
+The adapter verifies the parent seal before dispatch and checks the signed child birth before answering Fork.
 Attach claims that reservation for its original principal and retry key, then publishes one route for the child.
 Attach installs a name binding only if the caller supplied a name.
 The adapter passes a typed child, fork retry key, optional name and grants to the placement path, and checks that the returned signed fork birth identifies the same child.

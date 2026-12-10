@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use logkeeper_contract::Lsn;
 use prost::Message;
 use rtdb_cell::records::Db;
-use rtdb_log::writer_seal::VerifiedSeal;
+use rtdb_log::writer_seal::{VerifiedSeal, WriterSeal};
 use tonic::Status;
 
 use crate::protocol::{
@@ -110,6 +110,10 @@ pub(crate) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::Sea
 
 pub(crate) fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Status> {
     let Some(sealed) = sealed else { return Ok(()) };
+    exact_custody_seal(sealed, at).map(|_| ())
+}
+
+pub(crate) fn exact_custody_seal(sealed: &proto::SealEvidence, at: u64) -> Result<WriterSeal, Status> {
     seal_kind(Some(sealed), proto::SealKind::Exact)?;
     let invalid = || internal("adapter receipt seal is not an exact seal of its cut");
     let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
@@ -118,7 +122,7 @@ pub(crate) fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Res
     if !verified.holds(Lsn(at)) {
         return Err(invalid());
     }
-    Ok(())
+    Ok(WriterSeal { genesis, seal: Some(seal) })
 }
 
 pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<Db, Status> {
@@ -128,46 +132,22 @@ pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<Db, Status> {
     Ok(Db(id))
 }
 
-pub(crate) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
-    reserved_uuid(&request.child_database_id)?;
-    require_limit(
-        request.feed_key.len() <= rtdb_log::feed_key::MAX_FEED_KEY,
-        proto::refusal::LimitKind::FeedKeyBytes,
-        rtdb_log::feed_key::MAX_FEED_KEY as u64,
-        "adapter feed key is too long",
-    )?;
-    retry_key(&request.retry_key)?;
-    let cut = request.parent_cut.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires a parent cut"))?;
-    database(&cut.database_id)?;
-    require(cut.database_id != request.child_database_id, "adapter fork requires a distinct child")?;
-    require(request.parent_seal.is_some() && cut.time_micros.is_some(), "adapter fork requires an exact cut and its writer seal")?;
-    if !request.filter.is_empty() {
-        require(
-            request.filter.len() <= rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,
-            "adapter fork filter admits at most 64 entries",
-        )?;
-        crate::cell::lifecycle::fork_filter(&request.filter)
-            .and_then(|filter| rtdb_history::fork_filter::admit_fork_filter(&filter))
-            .map_err(|error| invalid_request_status(error.message.unwrap_or_default()))?;
+pub(crate) fn forked(
+    forked: &crate::cell::lifecycle::ForkedChild,
+    child: Db,
+    parent: Db,
+    cut: rtdb_value::coord::TerminalCut,
+    filtered: bool,
+) -> Result<(), Status> {
+    serving_scope_reply(Some(&forked.scope), child.0.as_bytes())?;
+    if forked.child != child {
+        return Err(internal("adapter fork answered another decision"));
     }
-    custody_seal(request.parent_seal.as_ref(), cut.position)
-        .map_err(|_| invalid_request_status("adapter fork requires an Exact seal with inline genesis"))
-}
-
-pub(crate) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Result<(), Status> {
-    serving_scope_reply(forked.scope.as_ref(), &request.child_database_id)?;
-    if forked.database_id != request.child_database_id || forked.at != request.parent_cut || forked.sealed.is_none()
-    {
-        return Err(internal("adapter fork answered another decision or omitted its seal"));
-    }
-    let cut = request.parent_cut.as_ref().ok_or_else(|| internal("adapter fork omitted the parent cut"))?;
-    custody_seal(forked.sealed.as_ref(), cut.position)?;
-    let evidence = forked.birth.as_ref().ok_or_else(|| internal("adapter fork omitted the sealed child birth"))?;
-    let birth = seal_evidence::verify_fork_birth(evidence).map_err(|_| internal("adapter fork has invalid birth evidence"))?;
+    let birth = seal_evidence::verify_fork_birth(&forked.birth).map_err(|_| internal("adapter fork has invalid birth evidence"))?;
     let point = birth.branch().ok_or_else(|| internal("adapter fork birth evidence has no branch point"))?;
-    if birth.child().0.as_slice() != request.child_database_id.as_ref()
-        || point.cut.basis.database.0.as_slice() != cut.database_id.as_ref() || point.cut.basis.version.0 != cut.position
-        || point.time_micros() != cut.time_micros || point.filter.is_some() != !request.filter.is_empty()
+    if birth.child().0 != *child.0.as_bytes()
+        || point.cut.basis.database.0 != *parent.0.as_bytes() || point.cut.basis.version.0 != cut.position
+        || point.time_micros() != cut.time_micros || point.filter.is_some() != filtered
     {
         return Err(internal("adapter fork birth evidence names another decision"));
     }

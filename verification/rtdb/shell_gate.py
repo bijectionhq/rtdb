@@ -10833,6 +10833,10 @@ class ShellTests(unittest.TestCase):
             "seal-evidence", "a custody seal when present is exact and holds the cut", guard,
             ("if !seal.holds(Lsn(at)) {", guard.replace("!verified.holds(Lsn(at))", "false")),
         )
+        self.check_rejected_replacements(
+            "seal-evidence", "a custody seal when present is exact and holds the cut",
+            "exact_custody_seal(sealed, at).map(|_| ())", ("Ok(())",),
+        )
 
     def test_terminal_recovery_checks_exact_kept_evidence(self):
         checks = (
@@ -11395,13 +11399,20 @@ class ShellTests(unittest.TestCase):
             ("cell admission bounds the entry count",
              "if filter.entries().len() > MAX_FORK_FILTER_ENTRIES {", "if false {"),
             ("hosted fork filter decode bounds the entry count before allocating",
-             "if request.filter.len() > rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES {", "if false {"),
+             "require(entries.len() <= rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,", "require(true,"),
             ("fork preparation requires cell range admission",
              "rtdb_history::fork_filter::admit_fork_filter(filter)?;", ""),
+            ("fork admission constructs the filter before returning the decoded order",
+             "let filter = decode_fork_filter(&request.filter)?;", "let filter = None;"),
             ("fork request and receipt validation bind filter entries to the birth filter digest",
-             "request.filter.len() <= rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES", "true"),
-            ("fork request and receipt validation bind filter entries to the birth filter digest",
-             "point.filter.is_some() != !request.filter.is_empty()", "false"),
+             "point.filter.is_some() != filtered", "false"),
+            ("the fork receipt exposes the birth proof without the filter opening",
+             "Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth })",
+             "Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth: Default::default() })"),
+            ("fork dispatches the decoded filter and renders only the checked public birth",
+             "lifecycle::forked(&forked, child, parent, cut, filtered).map_err(post)?;", ""),
+            ("fork dispatches the decoded filter and renders only the checked public birth",
+             "birth: Some(forked.birth),", "birth: None,"),
         ):
             self.check_rejected_replacements("fork-filter-opening", law, original, (replacement,))
 
@@ -12923,7 +12934,7 @@ class ShellTests(unittest.TestCase):
              "ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),",
              "ReceiptAdmissionStep::Replay(_) => return Err(unavailable()),"),
             ("the adapter renders every fresh or retained typed cell outcome for the requested verb",
-             "let cell_req = LifecycleRequest::Suspend {\n                    name,\n                    pool: self.pool.clone(),\n                    db: scope.database_id,\n                    identity,\n                };\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),",
+             "let cell_req = LifecycleRequest::Suspend {\n                    name,\n                    pool: self.pool.clone(),\n                    db: scope.database_id,\n                    identity,\n                };\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),",
              "let cell_req = LifecycleRequest::Suspend {\n                    name,\n                    pool: self.pool.clone(),\n                    db: scope.database_id,\n                    identity,\n                };\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(_) => Err(unavailable()),"),
             ("a matching resume retry reuses its register decision",
              "ResumeStep::Answer { resume: resume.clone(), successor_epoch: *successor_epoch }",

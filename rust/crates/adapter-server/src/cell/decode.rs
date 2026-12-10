@@ -7,9 +7,9 @@ use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_envelope::PoolCl
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell::{lifecycle::source_declaration::SourceDeclaration, records::{Db, Pool, RoutePosition, ScopeRef}};
 use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly};
-use rtdb_adapter_api::cell::v1 as proto;
 use tonic::Status;
 
+use crate::protocol::proto;
 use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, retry_key}};
 
 fn decode_database_id(bytes: &[u8]) -> Result<DatabaseId, Status> {
@@ -246,6 +246,80 @@ pub(crate) struct DecodedAttach {
     pub(super) fork_retry_key: Bytes,
     pub(super) name: Option<DatabaseName>,
     pub(super) principals: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedFork {
+    pub(crate) child: Db,
+    pub(crate) parent: Db,
+    pub(crate) cut: TerminalCut,
+    pub(crate) filter: Option<rtdb_history::fork_filter::ForkFilter>,
+    pub(crate) mode: Option<proto::LifecycleMode>,
+    pub(super) feed_key: Vec<u8>,
+    pub(super) retry_key: Bytes,
+    pub(super) seal: Vec<u8>,
+}
+
+impl TryFrom<&proto::ForkRequest> for DecodedFork {
+    type Error = Status;
+
+    fn try_from(request: &proto::ForkRequest) -> Result<Self, Status> {
+        use crate::protocol::verbs::lifecycle::{exact_custody_seal, reserved_uuid};
+        let child = reserved_uuid(&request.child_database_id)?;
+        let bound = rtdb_log::feed_key::MAX_FEED_KEY;
+        require_limit(request.feed_key.len() <= bound, proto::refusal::LimitKind::FeedKeyBytes,
+            bound as u64, "adapter feed key is too long")?;
+        retry_key(&request.retry_key)?;
+        let cut = request.parent_cut.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires a parent cut"))?;
+        let parent = Db(uuid::Uuid::from_bytes(decode_database_id(&cut.database_id)?.0));
+        require(parent != child, "adapter fork requires a distinct child")?;
+        let evidence = request.parent_seal.as_ref().filter(|_| cut.time_micros.is_some())
+            .ok_or_else(|| invalid_request_status("adapter fork requires an exact cut and its writer seal"))?;
+        let filter = decode_fork_filter(&request.filter)?;
+        let invalid_seal = || invalid_request_status("adapter fork requires an Exact seal with inline genesis");
+        let seal = exact_custody_seal(evidence, cut.position).map_err(|_| invalid_seal())?
+            .bytes().ok_or_else(invalid_seal)?;
+        Ok(Self {
+            child,
+            parent,
+            cut: TerminalCut { position: cut.position, time_micros: cut.time_micros },
+            filter,
+            mode: proto::LifecycleMode::try_from(request.mode).ok(),
+            feed_key: request.feed_key.to_vec(),
+            retry_key: request.retry_key.clone(),
+            seal,
+        })
+    }
+}
+
+fn decode_fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<Option<rtdb_history::fork_filter::ForkFilter>, Status> {
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    require(entries.len() <= rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES, "adapter fork filter admits at most 64 entries")?;
+    fork_filter(entries).map(Some).map_err(|error| invalid_request_status(error.message.unwrap_or_default()))
+}
+
+/// The fork filter wire entries carry, in canonical sorted order: each a table, a selector and an optional id range.
+fn fork_filter(entries: &[proto::ForkFilterEntry]) -> rtdb_value::error::Result<rtdb_history::fork_filter::ForkFilter> {
+    use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry, ForkIdRange};
+    use rtdb_value::id::TableRef;
+
+    let invalid = |message: &str| Anomaly::from_code(rtdb_history::errors::FORK_RANGE, message.to_owned());
+    let entries = entries
+        .iter()
+        .map(|entry| {
+            let table = entry.table.as_ref().ok_or_else(|| invalid("A fork filter entry must name a table"))?;
+            let selector = super::lifecycle::selector(entry.selector.as_ref()).map_err(invalid)?;
+            let ids = entry
+                .ids
+                .as_ref()
+                .map(|ids| ForkIdRange::new(ids.start.to_vec(), ids.end.as_ref().map(|end| end.to_vec())))
+                .transpose()?;
+            ForkFilterEntry::new(TableRef::new(&table.schema, &table.name), selector, ids)
+        })
+        .collect::<rtdb_value::error::Result<Vec<_>>>()?;
+    ForkFilter::new(entries)
 }
 
 impl TryFrom<proto::AttachRequest> for DecodedAttach {
@@ -521,6 +595,51 @@ mod tests {
         request.name = Some(String::new());
         assert!(matches!(DecodedAttach::try_from(request), Err(PlacementDecodeError::Malformed(status))
             if status.code() == tonic::Code::InvalidArgument));
+    }
+
+    #[test]
+    fn fork_decodes_a_sealed_parent_cut_and_refuses_another_position_or_unbounded_filter() {
+        use crate::protocol::seal_evidence::{seal_evidence, tests::{genesis, seal}};
+        use logkeeper_contract::{Predecessor, Signer, chain_base};
+
+        let signer = Signer::from_seed(&[7; 32]);
+        let genesis = genesis(&signer, 1, Predecessor::Empty);
+        let chain = chain_base(genesis.id());
+        let batch = seal(&signer, &genesis, 0, 3, chain, chain, 3);
+        let mut request = proto::ForkRequest {
+            child_database_id: Bytes::copy_from_slice(&12_u128.to_be_bytes()),
+            parent_cut: Some(proto::Cut {
+                database_id: Bytes::copy_from_slice(&7_u128.to_be_bytes()),
+                position: 2,
+                time_micros: Some(23),
+            }),
+            parent_seal: Some(seal_evidence(&genesis, Some(&batch), proto::SealKind::Exact)),
+            retry_key: Bytes::from_static(&[5; 16]),
+            feed_key: Bytes::from_static(b"fork-feed"),
+            mode: proto::LifecycleMode::ReplayOnly.into(),
+            filter: vec![proto::ForkFilterEntry {
+                table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+                selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(Bytes::from_static(b"p"))) }),
+                ids: None,
+            }],
+        };
+        let decoded = DecodedFork::try_from(&request).unwrap();
+        assert_eq!(decoded.child, Db(uuid::Uuid::from_u128(12)));
+        assert_eq!(decoded.parent, Db(uuid::Uuid::from_u128(7)));
+        assert_eq!(decoded.cut, TerminalCut { position: 2, time_micros: Some(23) });
+        assert_eq!(decoded.mode, Some(proto::LifecycleMode::ReplayOnly));
+        assert_eq!(decoded.retry_key, request.retry_key);
+        assert_eq!(decoded.feed_key, b"fork-feed");
+        assert_eq!(decoded.filter.unwrap().entries().len(), 1);
+        assert_eq!(rtdb_log::writer_seal::WriterSeal::decode(&decoded.seal).unwrap().seal, Some(batch));
+
+        request.parent_cut.as_mut().unwrap().position = 4;
+        assert!(DecodedFork::try_from(&request).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
+        request.parent_cut.as_mut().unwrap().position = 2;
+        request.filter.resize(rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES + 1, request.filter[0].clone());
+        let error = DecodedFork::try_from(&request).unwrap_err();
+        assert_eq!(error.code(), tonic::Code::InvalidArgument);
+        assert_eq!(error.message(), "adapter fork filter admits at most 64 entries");
     }
 
     #[test]

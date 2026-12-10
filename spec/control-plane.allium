@@ -665,6 +665,8 @@ rule RouteIsTheAuthorityForAPool {
 }
 
 rule AttachPublishesAReservedFork {
+    -- Cell.Fork and Cell.DiscardFork decode the child, exact parent cut and verified seal, bounded filter, feed key, and retry key before lifecycle dispatch.
+    -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
     -- A successful reply must prove the fork birth of that child.
     -- Attach claims the fork's original principal and retry key against discard.

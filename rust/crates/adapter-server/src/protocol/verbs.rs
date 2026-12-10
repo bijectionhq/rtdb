@@ -19,7 +19,7 @@ use tonic::Status;
 
 use crate::cell::decode::{
     BindSourceDecodeError, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
-    DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
+    DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
     DecodedReadSuspension, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSuspend, DecodedUnbindSource, PlacementDecodeError,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
@@ -1379,11 +1379,18 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
     use proto::fork_reply::Outcome;
     let verb = Verb::Fork;
     let post = |error| status_after_handoff(verb, error);
-    lifecycle::fork(&request)?;
-    let outcome = match backend.fork(request.clone()).await {
+    let decoded = DecodedFork::try_from(&request)?;
+    let (child, parent, cut, filtered) = (decoded.child, decoded.parent, decoded.cut, decoded.filter.is_some());
+    let outcome = match backend.fork(decoded).await {
         Ok(forked) => {
-            lifecycle::forked(&forked, &request).map_err(post)?;
-            Outcome::Forked(forked)
+            lifecycle::forked(&forked, child, parent, cut, filtered).map_err(post)?;
+            Outcome::Forked(proto::Forked {
+                database_id: request.child_database_id.clone(),
+                at: request.parent_cut,
+                sealed: request.parent_seal,
+                scope: Some(forked.scope),
+                birth: Some(forked.birth),
+            })
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),
     };
@@ -1393,12 +1400,12 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
 pub async fn discard_fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Result<proto::ForkDiscardReply, Status> {
     use proto::fork_discard_reply::Outcome;
     let verb = Verb::DiscardFork;
-    lifecycle::fork(&request)?;
-    if request.mode != proto::LifecycleMode::Order as i32 {
+    let decoded = DecodedFork::try_from(&request)?;
+    if decoded.mode != Some(proto::LifecycleMode::Order) {
         return Err(invalid_request_status("DiscardFork takes the original fork order"));
     }
-    let child = request.child_database_id.clone();
-    let outcome = match backend.discard_fork(request).await {
+    let child = request.child_database_id;
+    let outcome = match backend.discard_fork(decoded).await {
         Ok(discarded) if discarded.database_id == child => Outcome::Discarded(discarded),
         Ok(_) => return Err(internal_status("adapter discarded another child", post_effect(verb))),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(verb, reason, true)),

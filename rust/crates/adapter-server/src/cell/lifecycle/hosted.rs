@@ -26,7 +26,7 @@ use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use super::{Done, Request, custody_seal, fork_evidence, refusal, unavailable};
+use super::{Done, ForkedChild, Request, custody_seal, refusal, unavailable};
 use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, gone};
@@ -133,7 +133,7 @@ impl LifecycleApi {
             source: None,
         };
         match self.desk.admit(caller, &key, now, req).await {
-            Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+            Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
             Err(error) => Err(refusal(&error)),
         }
     }
@@ -166,7 +166,7 @@ impl LifecycleApi {
             scope: DropScope::Ordinary,
         };
         match self.desk.admit(caller, &key, now, req).await {
-            Ok(outcome) => self.render_outcome(&outcome, None, Some(&record)).await.unwrap_or_else(|e| Err(refusal(&e))),
+            Ok(outcome) => self.render_outcome(&outcome, Some(&record)).await.unwrap_or_else(|e| Err(refusal(&e))),
             Err(error) => Err(refusal(&error)),
         }
     }
@@ -176,7 +176,7 @@ impl LifecycleApi {
             Request::Create(req) => {
                 let (_, key) = self.receipt_key(caller, &req.retry_key);
                 match self.placement.create(&key, req.placement).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -202,17 +202,15 @@ impl LifecycleApi {
                     scope: DropScope::Ordinary,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None, Some(&record)).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome, Some(&record)).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
             Request::Fork(req) => {
-                let child = chosen_id(&req.child_database_id).map_err(|e| refusal(&e))?;
-                let parent_db = database_id(req.parent_cut.as_ref().map_or(&[], |c| c.database_id.as_ref()))
-                    .map_err(|e| refusal(&e))?;
+                let child = req.child;
+                let parent_db = req.parent;
                 let parent_name = self.resolve_name_for_db(parent_db).await.map_err(|e| refusal(&e))?;
-                let mode = proto::LifecycleMode::try_from(req.mode)
-                    .map_err(|_| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
+                let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     let read_req = LifecycleReadRequest {
                         name: parent_name,
@@ -228,22 +226,13 @@ impl LifecycleApi {
                                 pool: self.pool.clone(),
                                 cell: self.desk.cell().clone(),
                             };
-                            Ok(Done::Forked(proto::Forked {
-                                database_id: wire(child),
-                                at: req.parent_cut.clone(),
-                                sealed: req.parent_seal.clone(),
-                                scope: Some(scope_proto(&scope)),
-                                birth: Some(birth),
-                            }))
+                            Ok(Done::Forked(ForkedChild { child, scope: scope_proto(&scope), birth }))
                         }
                         Ok(LifecycleReadAnswer::ForkBirth(None)) => Err(Reason::NoDecision(Empty {})),
                         Ok(_) => Err(unavailable()),
                         Err(error) => Err(refusal(&error)),
                     };
                 }
-                let (cut, evidence) = fork_evidence(req.parent_cut.as_ref(), req.parent_seal.as_ref())
-                    .map_err(|e| refusal(&e))?;
-                let filter = fork_filter(&req).map_err(|e| refusal(&e))?;
                 let lo_micros = self.fork_time_lower(caller, &parent_name).await.map_err(|e| refusal(&e))?;
                 let expires_at = lo_micros.div_euclid(1_000).saturating_add(FORK_RESERVATION_MILLIS);
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
@@ -252,33 +241,28 @@ impl LifecycleApi {
                     parent_db,
                     child,
                     pool: self.pool.clone(),
-                    cut: TerminalCut { position: cut.position, time_micros: cut.time_micros },
-                    evidence,
-                    filter,
-                    feed_key: req.feed_key.to_vec(),
+                    cut: req.cut,
+                    evidence: req.seal,
+                    filter: req.filter,
+                    feed_key: req.feed_key,
                     history_window: None,
                     expires_at,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, Some(&req), None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
             Request::DiscardFork(req) => {
-                let child = chosen_id(&req.child_database_id).map_err(|e| refusal(&e))?;
-                let parent = database_id(req.parent_cut.as_ref().map_or(&[], |c| c.database_id.as_ref()))
-                    .map_err(|e| refusal(&e))?;
-                let (cut, _) = fork_evidence(req.parent_cut.as_ref(), req.parent_seal.as_ref())
-                    .map_err(|e| refusal(&e))?;
-                let filter = fork_filter(&req).map_err(|e| refusal(&e))?;
+                let child = req.child;
                 let child_name = DatabaseName::parse(&child.to_string()).map_err(|e| refusal(&e))?;
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
                 let order = fork_discard_order(self.desk.cell(), &self.pool, child, &req.feed_key, &req.retry_key);
                 let target = ForkDiscardTarget {
-                    parent,
-                    cut: TerminalCut { position: cut.position, time_micros: cut.time_micros },
-                    filter,
-                    feed_key: req.feed_key.to_vec(),
+                    parent: req.parent,
+                    cut: req.cut,
+                    filter: req.filter,
+                    feed_key: req.feed_key.clone(),
                 };
                 let cell_req = LifecycleRequest::DiscardFork {
                     child: child_name,
@@ -301,7 +285,7 @@ impl LifecycleApi {
                     principals: req.principals,
                 };
                 match self.placement.attach(request).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -325,7 +309,7 @@ impl LifecycleApi {
                     history_window: None,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -337,7 +321,7 @@ impl LifecycleApi {
                     name, pool: self.pool.clone(), db, source: req.source, cursor: req.cursor,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -347,7 +331,7 @@ impl LifecycleApi {
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
                 let cell_req = LifecycleRequest::UnbindSource { name, pool: self.pool.clone(), db };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -399,7 +383,7 @@ impl LifecycleApi {
                     identity,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -448,7 +432,7 @@ impl LifecycleApi {
                     expected_head: ExpectedHead { position: req.expected.position, version: head_version },
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
+                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
             }
@@ -458,7 +442,6 @@ impl LifecycleApi {
     async fn render_outcome(
         &self,
         outcome: &LifecycleOutcome,
-        fork_request: Option<&proto::ForkRequest>,
         submitted_drop: Option<&DropRecord>,
     ) -> Result<Reply<Done>> {
         let cell = self.desk.cell();
@@ -482,9 +465,6 @@ impl LifecycleApi {
                 })
             }
             LifecycleOutcome::Forked { child, writer_epoch, pool, birth_bytes, .. } => {
-                let Some(request) = fork_request else {
-                    return Err(rtdb_log::seal_pack::malformed());
-                };
                 let scope = ServingScope {
                     r#ref: ScopeRef { database_id: *child, writer_epoch: *writer_epoch },
                     pool: pool.clone(),
@@ -492,13 +472,7 @@ impl LifecycleApi {
                 };
                 let sealed_birth = SealedBirth::decode(birth_bytes)?;
                 let birth = crate::protocol::seal_evidence::fork_birth(&sealed_birth)?;
-                Done::Forked(proto::Forked {
-                    database_id: wire(*child),
-                    at: request.parent_cut.clone(),
-                    sealed: request.parent_seal.clone(),
-                    scope: Some(scope_proto(&scope)),
-                    birth: Some(birth),
-                })
+                Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth })
             }
             LifecycleOutcome::Dropped { database, .. } => {
                 let recorded = self.desk.records().dropped(&self.pool, *database).await?;
@@ -750,18 +724,6 @@ fn fork_discard_order(cell: &Cell, pool: &Pool, child: Db, feed_key: &[u8], retr
     ForkDiscard { reservation, decision }
 }
 
-fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_history::fork_filter::ForkFilter>> {
-    if request.filter.is_empty() {
-        return Ok(None);
-    }
-    if request.filter.len() > rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES {
-        return Err(Anomaly::from_code(rtdb_history::errors::FORK_RANGE, format!("A fork filter admits at most {} entries", rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES)));
-    }
-    let filter = super::fork_filter(&request.filter)?;
-    rtdb_history::fork_filter::admit_fork_filter(&filter)?;
-    Ok(Some(filter))
-}
-
 fn restore_target(request: &proto::RestoreRequest) -> Result<TerminalCut> {
     let scope = request.scope.as_ref().ok_or_else(missing_scope)?;
     let to = request
@@ -943,21 +905,6 @@ fn restore_cut_anchor(exact: &rtdb_history::lineage::restore::RestoredCutSeal) -
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn hosted_fork_filter_decode_rejects_more_than_max_entries_before_construction() {
-        let mut request = proto::ForkRequest::default();
-        request.filter = (0..=rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES)
-            .map(|i| proto::ForkFilterEntry {
-                table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-                selector: Some(proto::Selector {
-                    kind: Some(proto::selector::Kind::Family(vec![b'f', i as u8 + 1].into())),
-                }),
-                ids: None,
-            })
-            .collect();
-        assert_eq!(fork_filter(&request).unwrap_err().code.name, "rtdb/fork-range");
-    }
 
     #[test]
     fn standing_read_maps_suspended_and_serving_cleanly() {

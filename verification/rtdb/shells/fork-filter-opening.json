@@ -101,9 +101,24 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "the fork receipt exposes the birth proof without the filter opening": "let\\s+sealed_birth\\s*=\\s*SealedBirth::decode\\(birth_bytes\\)\\?;\\s*let\\s+birth\\s*=\\s*crate::protocol::seal_evidence::fork_birth\\(&sealed_birth\\)\\?;\\s*Done::Forked\\(proto::Forked\\s*\\{\\s*database_id:\\s*wire\\(\\*child\\),\\s*at:\\s*request\\.parent_cut\\.clone\\(\\),\\s*sealed:\\s*request\\.parent_seal\\.clone\\(\\),\\s*scope:\\s*Some\\(scope_proto\\(&scope\\)\\),\\s*birth:\\s*Some\\(birth\\),\\s*\\}\\)",
-        "the split receipt copies the ordered child digests and explicit source": "fn\\s+terminal_split\\(children:\\s+\\&\\[\\(Db,\\s+\\[u8;\\s+32\\]\\)\\],\\s+source:\\s+Option<TerminalSource>\\)\\s+\\->\\s+proto::TerminalSplit\\s+\\{\\s+proto::TerminalSplit\\s+\\{\\s+children:\\s+children\\s*\\.iter\\(\\)\\s*\\.map\\(\\|\\(db,\\s+digest\\)\\|\\s+proto::SplitChild\\s+\\{\\s+database_id:\\s+wire\\(\\*db\\),\\s+filter_digest:\\s+Bytes::copy_from_slice\\(digest\\),\\s+\\}\\)\\s*\\.collect\\(\\),\\s+source:\\s+source\\.map\\(\\|source\\|\\s+proto::Cut\\s+\\{\\s+database_id:\\s+wire\\(source\\.database\\),\\s+position:\\s+source\\.cut\\.position,\\s+time_micros:\\s+source\\.cut\\.time_micros,\\s+\\}\\),\\s+\\}\\s+\\}",
-        "hosted fork filter decode bounds the entry count before allocating": "if\\s+request\\.filter\\.len\\(\\)\\s+>\\s+rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES\\s+\\{[\\s\\S]*?let\\s+filter\\s+=\\s+super::fork_filter\\(\\&request\\.filter\\)\\?;\\s+rtdb_history::fork_filter::admit_fork_filter\\(\\&filter\\)\\?;"
+        "the fork receipt exposes the birth proof without the filter opening": "let\\s+sealed_birth\\s*=\\s*SealedBirth::decode\\(birth_bytes\\)\\?;\\s*let\\s+birth\\s*=\\s*crate::protocol::seal_evidence::fork_birth\\(&sealed_birth\\)\\?;\\s*Done::Forked\\(ForkedChild\\s*\\{\\s*child:\\s*\\*child,\\s*scope:\\s*scope_proto\\(&scope\\),\\s*birth\\s*\\}\\)",
+        "the split receipt copies the ordered child digests and explicit source": "fn\\s+terminal_split\\(children:\\s+\\&\\[\\(Db,\\s+\\[u8;\\s+32\\]\\)\\],\\s+source:\\s+Option<TerminalSource>\\)\\s+\\->\\s+proto::TerminalSplit\\s+\\{\\s+proto::TerminalSplit\\s+\\{\\s+children:\\s+children\\s*\\.iter\\(\\)\\s*\\.map\\(\\|\\(db,\\s+digest\\)\\|\\s+proto::SplitChild\\s+\\{\\s+database_id:\\s+wire\\(\\*db\\),\\s+filter_digest:\\s+Bytes::copy_from_slice\\(digest\\),\\s+\\}\\)\\s*\\.collect\\(\\),\\s+source:\\s+source\\.map\\(\\|source\\|\\s+proto::Cut\\s+\\{\\s+database_id:\\s+wire\\(source\\.database\\),\\s+position:\\s+source\\.cut\\.position,\\s+time_micros:\\s+source\\.cut\\.time_micros,\\s+\\}\\),\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/decode.rs"
+      ],
+      "require": {
+        "hosted fork filter decode bounds the entry count before allocating": "fn\\s+decode_fork_filter\\([^\\n]*\\n\\s*if entries\\.is_empty\\(\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}\\s*require\\(entries\\.len\\(\\)\\s*<=\\s*rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,[^\\n]*\\)\\?;\\s*fork_filter\\(entries\\)\\.map\\(Some\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "fork dispatches the decoded filter and renders only the checked public birth": "let decoded = DecodedFork::try_from\\(&request\\)\\?;\\s*let \\(child, parent, cut, filtered\\) = \\(decoded\\.child, decoded\\.parent, decoded\\.cut, decoded\\.filter\\.is_some\\(\\)\\);\\s*let outcome = match backend\\.fork\\(decoded\\)\\.await \\{\\s*Ok\\(forked\\) => \\{\\s*lifecycle::forked\\(&forked, child, parent, cut, filtered\\)\\.map_err\\(post\\)\\?;\\s*Outcome::Forked\\(proto::Forked\\s*\\{\\s*database_id:\\s*request\\.child_database_id\\.clone\\(\\),\\s*at:\\s*request\\.parent_cut,\\s*sealed:\\s*request\\.parent_seal,\\s*scope:\\s*Some\\(forked\\.scope\\),\\s*birth:\\s*Some\\(forked\\.birth\\),\\s*\\}\\)"
       }
     },
     {
@@ -166,10 +181,18 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/decode.rs"
+      ],
+      "require": {
+        "fork admission constructs the filter before returning the decoded order": "let filter = decode_fork_filter\\(&request\\.filter\\)\\?;\\s*let invalid_seal[^\\n]*\\n[\\s\\S]*?Ok\\(Self \\{\\s*child,\\s*parent,\\s*cut:\\s*TerminalCut\\s*\\{[^}]*\\},\\s*filter,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/protocol/verbs/lifecycle.rs"
       ],
       "require": {
-        "fork request and receipt validation bind filter entries to the birth filter digest": "if\\s+!request\\.filter\\.is_empty\\(\\)\\s+\\{\\s+require\\(\\s+request\\.filter\\.len\\(\\)\\s+<=\\s+rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,[\\s\\S]*?\\)\\?;\\s+crate::cell::lifecycle::fork_filter\\(\\&request\\.filter\\)[\\s\\S]*?point\\.filter\\.is_some\\(\\)\\s+!=\\s+!request\\.filter\\.is_empty\\(\\)"
+        "fork request and receipt validation bind filter entries to the birth filter digest": "let birth = seal_evidence::verify_fork_birth\\(&forked\\.birth\\)[^\\n]*;\\s*let point = birth\\.branch\\(\\)[^\\n]*;\\s*if birth\\.child\\(\\)\\.0 != \\*child\\.0\\.as_bytes\\(\\)\\s*\\|\\| point\\.cut\\.basis\\.database\\.0 != \\*parent\\.0\\.as_bytes\\(\\) \\|\\| point\\.cut\\.basis\\.version\\.0 != cut\\.position\\s*\\|\\| point\\.time_micros\\(\\) != cut\\.time_micros \\|\\| point\\.filter\\.is_some\\(\\) != filtered"
       }
     },
     {

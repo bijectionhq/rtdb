@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use super::decode::{DecodedAttach, DecodedBindSource, DecodedCreate, DecodedDrop, DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource};
+use super::decode::{DecodedAttach, DecodedBindSource, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource};
 
 use std::sync::Arc;
 
@@ -18,28 +18,6 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use crate::protocol::proto::refusal::Reason;
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, anomaly_refusal};
-
-/// The fork filter wire entries carry, in canonical sorted order: each a table, a selector and an optional id range.
-pub(crate) fn fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_history::fork_filter::ForkFilter> {
-    use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry, ForkIdRange};
-    use rtdb_value::id::TableRef;
-
-    let invalid = |message: &str| Anomaly::from_code(rtdb_history::errors::FORK_RANGE, message.to_owned());
-    let entries = entries
-        .iter()
-        .map(|entry| {
-            let table = entry.table.as_ref().ok_or_else(|| invalid("A fork filter entry must name a table"))?;
-            let selector = selector(entry.selector.as_ref()).map_err(invalid)?;
-            let ids = entry
-                .ids
-                .as_ref()
-                .map(|ids| ForkIdRange::new(ids.start.to_vec(), ids.end.as_ref().map(|end| end.to_vec())))
-                .transpose()?;
-            ForkFilterEntry::new(TableRef::new(&table.schema, &table.name), selector, ids)
-        })
-        .collect::<Result<Vec<_>>>()?;
-    ForkFilter::new(entries)
-}
 
 /// The typed selector a wire selector carries, refusing an absent kind and a place named twice.
 pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Result<rtdb_value::place::Selector, &'static str> {
@@ -89,8 +67,8 @@ pub(crate) enum Verb {
 enum Request {
     Create(DecodedCreate),
     Drop(DecodedDrop),
-    Fork(proto::ForkRequest),
-    DiscardFork(proto::ForkRequest),
+    Fork(DecodedFork),
+    DiscardFork(DecodedFork),
     Attach(DecodedAttach),
     Restore(proto::RestoreRequest),
     BindSource(DecodedBindSource),
@@ -106,7 +84,7 @@ enum Request {
 enum Done {
     Created(proto::Created),
     Dropped(proto::Dropped),
-    Forked(proto::Forked),
+    Forked(ForkedChild),
     ForkDiscarded(proto::ForkDiscarded),
     Restored(proto::RestoreDone),
     SourceBound(proto::SourceBound),
@@ -115,6 +93,13 @@ enum Done {
     Suspended(proto::SuspensionReceipt),
     SuspensionRead(SuspensionRead),
     Resumed(proto::ResumptionReceipt),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ForkedChild {
+    pub(crate) child: rtdb_cell::records::Db,
+    pub(crate) scope: proto::ServingScope,
+    pub(crate) birth: proto::ForkBirthEvidence,
 }
 
 impl Request {
@@ -212,14 +197,14 @@ impl BoundLifecycle {
         }
     }
 
-    pub async fn fork(&self, request: proto::ForkRequest) -> Reply<proto::Forked> {
+    pub(crate) async fn fork(&self, request: DecodedFork) -> Reply<ForkedChild> {
         match self.run(Request::Fork(request)).await? {
             Done::Forked(forked) => Ok(forked),
             _ => Err(unavailable()),
         }
     }
 
-    pub async fn discard_fork(&self, request: proto::ForkRequest) -> Reply<proto::ForkDiscarded> {
+    pub(crate) async fn discard_fork(&self, request: DecodedFork) -> Reply<proto::ForkDiscarded> {
         match self.run(Request::DiscardFork(request)).await? {
             Done::ForkDiscarded(discarded) => Ok(discarded),
             _ => Err(unavailable()),
@@ -394,21 +379,6 @@ pub fn refusal(error: &Anomaly) -> Reason {
         AnomalyCategory::NotFound => crate::protocol::gone(proto::refusal::GoneCause::Unspecified),
         _ => unavailable(),
     }
-}
-
-fn fork_evidence<'a>(cut: Option<&'a proto::Cut>, evidence: Option<&proto::SealEvidence>) -> Result<(&'a proto::Cut, Vec<u8>)> {
-    use crate::protocol::seal_evidence;
-    let invalid = || Anomaly::from_code(rtdb_cell::errors::FORK_EVIDENCE, "A fork requires an exact parent cut and an Exact seal with inline genesis");
-    let cut = cut.filter(|cut| cut.position > 0 && cut.time_micros.is_some()).ok_or_else(invalid)?;
-    let evidence = evidence.filter(|evidence| evidence.kind == proto::SealKind::Exact as i32).ok_or_else(invalid)?;
-    let (genesis, seal) = seal_evidence::decode(evidence, None).map_err(|_| invalid())?;
-    let seal = seal.ok_or_else(invalid)?;
-    let verified = rtdb_log::writer_seal::VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;
-    if !verified.holds(logkeeper_contract::Lsn(cut.position)) {
-        return Err(invalid());
-    }
-    let bytes = rtdb_log::writer_seal::WriterSeal { genesis, seal: Some(seal) }.bytes().ok_or_else(invalid)?;
-    Ok((cut, bytes))
 }
 
 pub fn unavailable() -> Reason {
