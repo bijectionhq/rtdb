@@ -55,6 +55,8 @@ entity ScopedErasePublication {
 -- A definitive refusal or void leaves no ledger entry.
 -- The committed entry uses the grant's time, deadline and complete shard database set.
 -- The entry's exact versions and R28 confirmations come from each granted participant's durable report.
+-- Each R28 confirmation names that participant's database at the granted cut.
+-- The purge receipt includes those owner-specific confirmations directly from the entry.
 
 value ErasedVersion {
     -- One stored version an erase by unit reached, named by its system time and event ordinal in its row's history.

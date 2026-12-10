@@ -8,7 +8,25 @@
         "recovery starts with the live mark and the installed grants": "let marked = marks\\.read\\(database\\)\\.await\\?\\.erase\\.map\\(Version\\);\\s*ScopedEraseLedger::recover\\(database, marked, installed\\)",
         "the lowest grant needs a definite outcome and a committed grant needs every granted report": "let \\(&version, erase\\) = self\\.owed\\.first_key_value\\(\\)\\?;\\s*match erase\\.outcome\\.as_ref\\(\\)\\? \\{[\\s\\S]*?ScopedEraseOutcome::Commit\\(units\\) if erase\\.reports\\.len\\(\\) == erase\\.grant\\.participants\\.len\\(\\)",
         "only the reports of granted participants supply exact evidence": "if !erase\\.grant\\.participants\\.contains\\(&participant\\) \\{[\\s\\S]*?erase\\.decide\\(ScopedEraseOutcome::Commit\\(units\\)\\)\\?;\\s*erase\\.reports\\.entry\\(participant\\)\\.or_insert\\(evidence\\);[\\s\\S]*?versions: reports\\(\\)\\.flat_map\\(\\|report\\| report\\.versions\\.iter\\(\\)\\.cloned\\(\\)\\)\\.collect\\(\\),\\s*kept_totals: reports\\(\\)\\.flat_map\\(\\|report\\| report\\.kept_totals\\.iter\\(\\)\\.cloned\\(\\)\\)\\.collect\\(\\)",
-        "home writes the granted cut and whole shard inventory before arming purge and observing publication": "while let Some\\(ready\\) = owed\\.next_ready\\(\\) \\{[\\s\\S]*?ledger\\.write_with_kept_totals\\([\\s\\S]*?t_e: grant\\.time, erase_by: grant\\.erase_by,[\\s\\S]*?shards: grant\\.shards\\.into_iter\\(\\)\\.collect\\(\\),[\\s\\S]*?\\}, ready\\.kept_totals\\)\\.await\\?;\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;\\s*self\\.arm_scoped_purge\\(\\)\\.await\\?;\\s*if ledger\\.publish_and_mark\\(position\\)\\.await\\? != position \\{[\\s\\S]*?\\}\\s*owed\\.published\\(grant\\.version\\);"
+        "home writes the granted cut and whole shard inventory before arming purge and observing publication": "while let Some\\(ready\\) = owed\\.next_ready\\(\\) \\{[\\s\\S]*?ledger\\.write_with_confirmed_kept_totals\\([\\s\\S]*?t_e: grant\\.time, erase_by: grant\\.erase_by,[\\s\\S]*?shards: grant\\.shards\\.into_values\\(\\)\\.collect\\(\\),[\\s\\S]*?\\}, ready\\.kept_totals\\)\\.await\\?;\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;\\s*self\\.arm_scoped_purge\\(\\)\\.await\\?;\\s*if ledger\\.publish_and_mark\\(position\\)\\.await\\? != position \\{[\\s\\S]*?\\}\\s*owed\\.published\\(grant\\.version\\);",
+        "a participant confirms carries only for its database at the granted cut": "let owner = erase\\.grant\\.shards\\.get\\(&participant\\)\\.copied\\(\\)\\.unwrap_or\\(self\\.database\\);\\s*if evidence\\.kept_totals\\.iter\\(\\)\\.any\\(\\|total\\| total\\.database != \\*owner\\.as_bytes\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "the scoped ledger stores confirmed carries without enlisting unrelated shards": "pub async fn write_with_confirmed_kept_totals\\([\\s\\S]*?owed\\.inflight, BTreeSet::new\\(\\), confirmed_kept_totals,",
+        "the sealed ledger exposes both forms of carry evidence": "self\\.kept_totals\\.iter\\(\\)\\.chain\\(&self\\.confirmed_kept_totals\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/adapter.rs"
+      ],
+      "require": {
+        "the receipt includes the owner confirmations from the sealed ledger": "let family = purge_family\\(&site, position, &entry\\)\\.await\\?;\\s*kept_totals\\.extend\\(entry\\.receipt_kept_totals\\(\\)\\.cloned\\(\\)\\);"
       }
     }
   ]

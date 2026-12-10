@@ -146,7 +146,7 @@ impl DatabaseHandle {
         }
         let mut kept_totals = evidence.kept_totals.clone();
         let family = purge_family(&site, position, &entry).await?;
-        kept_totals.extend(entry.kept_totals);
+        kept_totals.extend(entry.receipt_kept_totals().cloned());
         let Some(members) = family_purged(&site, &family, &mut routers, &mut kept_totals).await? else {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         };
@@ -215,7 +215,7 @@ async fn family_purged(
         if !carries_confirmed(entry, &evidence) { return Ok(None); }
         routers.extend(retired);
         kept_totals.extend(evidence.kept_totals.iter().cloned());
-        kept_totals.extend(entry.kept_totals.iter().cloned());
+        kept_totals.extend(entry.receipt_kept_totals().cloned());
         members.push(MemberPurge::read(site, *member, *at, evidence).await?);
     }
     Ok(Some(members))

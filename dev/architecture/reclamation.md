@@ -63,6 +63,8 @@ The pass processes the committed prefix and keeps its due while any listed prepa
 Home's R56 publication book takes the installed scoped grants and the committed masking mark at recovery.
 It accepts an outcome from the coordinator's installed end or a durable participant report.
 Each committed grant waits for exact version and kept-total evidence from every participant, including empty reports.
+Every R28 confirmation names the reporting participant's database at the granted cut.
+Home seals those confirmations with the entry for the receipt, so the scoped erase owes no follow-up carry confirmations.
 Home assembles that evidence at the granted time and includes every shard database at that cut in the entry.
 It writes the entry, arms its purge and publishes the entry's keys before raising the mark.
 An uncertain grant or an incomplete commit stops the mark, so a later successful transaction's acknowledgement waits even if its own evidence is ready.

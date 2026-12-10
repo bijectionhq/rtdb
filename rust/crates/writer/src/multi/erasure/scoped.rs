@@ -22,7 +22,7 @@ pub struct ScopedEraseGrant {
     pub erase_by: Timestamp,
     pub inflight: EraseInflight,
     pub participants: BTreeSet<ShardId>,
-    pub shards: BTreeSet<Uuid>,
+    pub shards: BTreeMap<ShardId, Uuid>,
     pub source_cursor: Option<rtdb_source_state::Cursor>,
 }
 
@@ -138,6 +138,10 @@ impl ScopedEraseLedger {
         if !erase.grant.participants.contains(&participant) {
             return Err(invalid(version, "A scoped erase report came from outside its durable grant"));
         }
+        let owner = erase.grant.shards.get(&participant).copied().unwrap_or(self.database);
+        if evidence.kept_totals.iter().any(|total| total.database != *owner.as_bytes()) {
+            return Err(invalid(version, "A scoped erase report confirmed a carry under another owner's database"));
+        }
         if erase.reports.get(&participant).is_some_and(|first| first != &evidence) {
             return Err(invalid(version, "Two reports of the same scoped erase copy disagree"));
         }
@@ -208,10 +212,10 @@ impl ErasureView<'_> {
                 .chain(rtdb_unit_store::crypt::lineage::descendants(self.database.store.as_ref(), database).await?)
                 .collect();
             let publication = self.database.flush_read().publications()?.publication();
-            ledger.write_with_kept_totals(publication.store.as_ref(), OwedEntry {
+            ledger.write_with_confirmed_kept_totals(publication.store.as_ref(), OwedEntry {
                 position, t_e: grant.time, erase_by: grant.erase_by,
                 erased: &ready.erased, versions: &ready.versions, units: &ready.units,
-                resolves: &[], scope, shards: grant.shards.into_iter().collect(),
+                resolves: &[], scope, shards: grant.shards.into_values().collect(),
                 source_cursor: grant.source_cursor, inflight: grant.inflight,
             }, ready.kept_totals).await?;
             self.arm_after_erase(position).await?;
@@ -251,7 +255,7 @@ mod tests {
             version: Version(at), time: Timestamp(at as i64), erase_by: Timestamp(100),
             inflight: EraseInflight::DEFAULT,
             participants: BTreeSet::from([ShardId(1), ShardId(2)]),
-            shards: BTreeSet::from([Uuid::from_u128(11), Uuid::from_u128(12), Uuid::from_u128(13)]),
+            shards: BTreeMap::from([(ShardId(1), Uuid::from_u128(11)), (ShardId(2), Uuid::from_u128(12)), (ShardId(3), Uuid::from_u128(13))]),
             source_cursor: None,
         }
     }
@@ -316,5 +320,19 @@ mod tests {
         assert!(book.report_commit(Version(5), ShardId(1), units(), changed).is_err());
         book.report_commit(Version(5), ShardId(2), units(), empty).unwrap();
         assert!(book.next_ready().unwrap().erased.is_empty());
+    }
+
+    #[test]
+    fn scoped_erase_validates_and_keeps_each_participants_owned_confirmations() {
+        let mut book = ScopedEraseLedger::recover(Uuid::nil(), None, [grant(5)]).unwrap();
+        let total = KeptTotalIdentity {
+            database: *Uuid::from_u128(12).as_bytes(), table: TableRef::new("public", "t"),
+            index: "total".into(), generation: 1, projection: [3; 32],
+        };
+        let evidence = ScopedEraseEvidence { kept_totals: BTreeSet::from([total.clone()]), ..Default::default() };
+        assert!(book.report_commit(Version(5), ShardId(1), units(), evidence.clone()).is_err());
+        book.report_commit(Version(5), ShardId(1), units(), ScopedEraseEvidence::default()).unwrap();
+        book.report_commit(Version(5), ShardId(2), units(), evidence).unwrap();
+        assert_eq!(book.next_ready().unwrap().kept_totals, BTreeSet::from([total]));
     }
 }

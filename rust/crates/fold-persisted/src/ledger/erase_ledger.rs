@@ -100,6 +100,10 @@ pub struct Entry {
     /// Identities of payload-free carries applied with this erase by its owner.
     #[serde(default)]
     pub kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+    /// Owner-specific R28 confirmations from the durable copies of a scoped erase.
+    /// These confirmations already name the owner that applied each carry.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
 }
 
 impl Entry {
@@ -130,6 +134,10 @@ impl Entry {
 
     pub fn inflight(&self) -> Result<EraseInflight> {
         EraseInflight::recorded(Duration::from_micros(self.inflight_micros))
+    }
+
+    pub fn receipt_kept_totals(&self) -> impl Iterator<Item = &rtdb_index::kept_total::KeptTotalIdentity> {
+        self.kept_totals.iter().chain(&self.confirmed_kept_totals)
     }
 }
 
@@ -506,7 +514,7 @@ async fn write(
 ) -> Result<()> {
     write_entry(
         sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, resolves, scope, &[],
-        source_cursor, inflight, BTreeSet::new(),
+        source_cursor, inflight, BTreeSet::new(), BTreeSet::new(),
     ).await
 }
 
@@ -517,6 +525,7 @@ async fn write_entry(
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
     resolves: &[([u8; 16], u64)], scope: &[Uuid], shards: &[Uuid], source_cursor: Option<Cursor>, inflight: EraseInflight,
     kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+    confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
 ) -> Result<()> {
     type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>);
     let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
@@ -548,7 +557,10 @@ async fn write_entry(
     let units = units.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
     let resolves = resolves.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
     let shards = shards.iter().copied().collect::<BTreeSet<_>>().into_iter().map(|database| *database.as_bytes()).collect();
-    ciborium::into_writer(&Entry { tables, t_e, erase_by, scope, source_cursor, inflight_micros, units, resolves, shards, kept_totals }, &mut bytes).map_err(corrupt)?;
+    ciborium::into_writer(&Entry {
+        tables, t_e, erase_by, scope, source_cursor, inflight_micros, units, resolves, shards,
+        kept_totals, confirmed_kept_totals,
+    }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
         Ok(()) | Err(rtdb_blob::error::Error::ConflictingObject(_)) => Ok(()),
@@ -616,7 +628,18 @@ impl EraseLedger {
     ) -> Result<()> {
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
-            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, kept_totals,
+            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, kept_totals, BTreeSet::new(),
+        ).await
+    }
+
+    /// Seals each participant's owner-specific confirmations, leaving no unconfirmed carry duties.
+    pub async fn write_with_confirmed_kept_totals(
+        &self, sealing: &UnitStore, owed: OwedEntry<'_>,
+        confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+    ) -> Result<()> {
+        write_entry(
+            sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
+            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, BTreeSet::new(), confirmed_kept_totals,
         ).await
     }
 
@@ -900,6 +923,7 @@ mod tests {
             source_cursor: None, inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(),
             shards: Vec::new(),
             kept_totals: BTreeSet::new(),
+            confirmed_kept_totals: BTreeSet::new(),
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
@@ -991,6 +1015,28 @@ mod tests {
         assert_eq!(subjects.of(&TableRef::new("public", "docs")), Some(&BTreeMap::from([(Iid([3; 16]), 2)])));
         assert_eq!(standing.units, vec![[9; 32]], "the entry names each closed unit once, by digest");
         assert_eq!(standing.shards(), vec![shard_database], "the entry names each shard stream's database once");
+        assert!(standing.confirmed_kept_totals.is_empty());
+    }
+
+    #[tokio::test]
+    async fn scoped_erase_kept_totals_round_trip_under_the_confirming_owner() {
+        let (_raw, units) = sealed_store().await;
+        let (issuer, participant, unrelated) = (Uuid::from_u128(50), Uuid::from_u128(51), Uuid::from_u128(52));
+        let (_, sealing) = sealing_handle(&units, issuer).await;
+        let ledger = EraseLedger::new(Arc::clone(&units), units.as_ref().clone(), "test".into(), issuer, None);
+        let confirmation = rtdb_index::kept_total::KeptTotalIdentity {
+            database: *participant.as_bytes(), table: TableRef::new("public", "t"),
+            index: "total".into(), generation: 1, projection: [3; 32],
+        };
+        ledger.write_with_confirmed_kept_totals(sealing.as_ref(), OwedEntry {
+            position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
+            units: &[[9; 32]], resolves: &[], scope: vec![issuer], shards: vec![participant, unrelated],
+            source_cursor: None, inflight: EraseInflight::DEFAULT,
+        }, BTreeSet::from([confirmation.clone()])).await.unwrap();
+        ledger.publish_and_mark(9).await.unwrap();
+        let standing = entry(units.as_ref(), "test", issuer, 9).await.unwrap();
+        assert!(standing.kept_totals.is_empty());
+        assert_eq!(standing.receipt_kept_totals().cloned().collect::<Vec<_>>(), vec![confirmation]);
     }
 
     #[tokio::test]

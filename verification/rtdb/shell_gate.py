@@ -2439,12 +2439,14 @@ class ShellTests(unittest.TestCase):
              "ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::new(), versions };"),
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
              "versions: owed.versions(),", "versions: &[],"),
-            ("predicate-erasure", "the one ledger writer writes every owed field into the entry",
-             "owed.erased, owed.versions,", "owed.erased, &[],"),
             ("placed-row-keys", "a placed delete never masks",
              "Effect::EraseVersions { .. } | Effect::FamilyErase { .. } => true,", "Effect::FamilyErase { .. } => true,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_rejected_replacements(
+            "predicate-erasure", "the one ledger writer writes every owed field into the entry",
+            "owed.erased, owed.versions,", ("owed.erased, &[],",), occurrences=2,
+        )
 
     def test_reopened_reads_cannot_drop_the_admitted_mask(self):
         apply = "read(&head.make_resident(tables).await?, None, cut)"
@@ -3963,7 +3965,8 @@ class ShellTests(unittest.TestCase):
             ("a unit is closed once its marker holds a version at the decision's head or in its own writes",
              "if self.view.head.snapshot().lineage_erasures().closes(&digest) {", "if false {"),
             ("an erase ledger entry names each unit its erase closed by digest alone (R5b)",
-             "inflight_micros, units, resolves, shards, kept_totals }", "inflight_micros, units: Vec::new(), resolves, shards, kept_totals }"),
+             "inflight_micros, units, resolves, shards,\n        kept_totals, confirmed_kept_totals,",
+             "inflight_micros, units: Vec::new(), resolves, shards,\n        kept_totals, confirmed_kept_totals,"),
             ("a family member's read of its chain's ledgers closes every unit their entries name (R5b)",
              "entry.read_into(&mut erased, *db, position, &subjects)?;", "let _ = (&entry, &subjects);"),
             ("a remask past a moved ancestor's mark closes the units its new entries name (R5b)",
@@ -4175,10 +4178,21 @@ class ShellTests(unittest.TestCase):
             ("only the reports of granted participants supply exact evidence",
              "reports().flat_map(|report| report.versions.iter().cloned()).collect()",
              "Vec::new()"),
+            ("a participant confirms carries only for its database at the granted cut",
+             "total.database != *owner.as_bytes()", "false"),
+            ("the scoped ledger stores confirmed carries without enlisting unrelated shards",
+             "owed.inflight, BTreeSet::new(), confirmed_kept_totals,",
+             "owed.inflight, confirmed_kept_totals, BTreeSet::new(),"),
+            ("the sealed ledger exposes both forms of carry evidence",
+             "self.kept_totals.iter().chain(&self.confirmed_kept_totals)",
+             "self.kept_totals.iter()"),
+            ("the receipt includes the owner confirmations from the sealed ledger",
+             "let family = purge_family(&site, position, &entry).await?;\n        kept_totals.extend(entry.receipt_kept_totals().cloned());",
+             "let family = purge_family(&site, position, &entry).await?;\n        kept_totals.extend(entry.kept_totals.iter().cloned());"),
             ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
              "t_e: grant.time", "t_e: Timestamp(0)"),
             ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
-             "shards: grant.shards.into_iter().collect()", "shards: Vec::new()"),
+             "shards: grant.shards.into_values().collect()", "shards: Vec::new()"),
             ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
              "self.arm_scoped_purge().await?;", ""),
             ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
