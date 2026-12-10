@@ -14,7 +14,7 @@
         "rust/crates/shard/src/writer/expiry.rs"
       ],
       "require": {
-        "a shard owns a typed place when its placement map at the cut names the shard its owner (SHARD-v2 R11)": "owned\\.owner_at\\(locator\\.place\\(table,\\s*name\\),\\s*basis\\)\\.is_ok_and\\(\\|owner\\|\\s*owner\\.shard\\s*==\\s*shard\\)",
+        "a shard owns a typed place when its placement map at the cut names the shard its sole owner (SHARD-v2 R11, R57)": "owned\\.sole_owner_at\\(locator\\.place\\(table,\\s*name\\),\\s*basis\\)\\s*\\.is_ok_and\\(\\|owner\\|\\s*owner\\.is_some_and\\(\\|owner\\|\\s*owner\\.shard\\s*==\\s*shard\\)\\)",
         "a page is decided as an ordinary write at the grant the shard takes, never at a clock (SHARD-v2 R11, \u00a76)": "self\\.run\\(&\\[ShardRequest::Plain\\(write\\)\\]\\)\\.await\\.remove\\(0\\)\\?",
         "a page is anchored at the place of its entries, so the shard that owns it runs it (SHARD-v2 R11)": "write\\.anchor\\s*=\\s*anchor;",
         "a shard arms the earliest future expiry among its own places, found by a complete pass at the head and placement it holds (SHARD-v2 R11)": "Work::Armed\\s*\\{\\s*basis,\\s*placement,\\s*next_expiry:\\s*scan\\.next_expiry\\s*\\}"

@@ -98,7 +98,7 @@
       ],
       "require": {
         "the receiving seat checks the anchor owner node and epoch before admitting": "if owner\\.shard == self\\.shard && owner\\.epoch == Some\\(self\\.seat_epoch\\) && placement\\.is_seated\\(self\\.shard, node\\.as_str\\(\\)\\)",
-        "the edge redirects from an explicit Moved using its placement": "let SeatReply::Moved \\{ placement \\} = first else \\{ return Ok\\(first\\); \\};\\s*let owner = placement\\.owner\\(place\\);"
+        "the edge redirects from an explicit Moved using its placement": "let SeatReply::Moved \\{ placement \\} = first else \\{ return Ok\\(first\\); \\};\\s*let owner = placement\\.owner\\(cell\\);"
       }
     },
     {
@@ -173,7 +173,7 @@
         "rust/crates/host/src/seat_requests.rs"
       ],
       "require": {
-        "request-aware ingress uses the seat router and the authenticated dial": "self\\.ingress\\.forward_by_hint\\(pool, database, place,[\\s\\S]*?self\\.dialer\\.forward_seat\\(&member, database, seat, place, request,"
+        "request-aware ingress uses the seat router and the authenticated dial": "self\\.ingress\\.forward_by_hint\\(pool, database, place\\.anchor_cell\\(\\),[\\s\\S]*?self\\.dialer\\.forward_seat\\(&member, database, seat, place, request,"
       }
     }
   ]

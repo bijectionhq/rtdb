@@ -5,7 +5,7 @@
         "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
-        "a cross-shard transaction names as participants only the shards owning a place it writes, never one it only reads": "let\\s+mut\\s+shards:\\s+BTreeSet<ShardId>\\s+=\\s+row_places\\(\\&ready\\.transact,\\s+self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s+\\.map\\(\\|place\\|\\s+placement\\.owner\\(place\\)\\.shard\\)\\.collect\\(\\);"
+        "a cross-shard transaction names as participants only the shards owning a cell it writes, never one it only reads": "let\\s+mut\\s+shards:\\s+BTreeSet<ShardId>\\s+=\\s+row_cells\\(\\&ready\\.transact,\\s+self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s+\\.map\\(\\|cell\\|\\s+placement\\.owner\\(cell\\)\\.shard\\)\\.collect\\(\\);"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/tx/src/typed/spread.rs"
       ],
       "require": {
-        "a typed submission's owners are those of the places it writes and its anchor's, never of the places its guards read": "let\\s+mut\\s+owners:\\s+BTreeSet<ShardId>\\s+=\\s+self\\.places\\.iter\\(\\)\\.map\\(\\|place\\|\\s+placement\\.owner\\(\\*place\\)\\.shard\\)\\.collect\\(\\);"
+        "a typed submission's owners are those of the cells it writes and its anchor's, never of the places its guards read": "let\\s+mut\\s+owners:\\s+BTreeSet<ShardId>\\s+=\\s+self\\.cells\\.iter\\(\\)\\.map\\(\\|cell\\|\\s+placement\\.owner\\(\\*cell\\)\\.shard\\)\\.collect\\(\\);"
       }
     },
     {

@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a Place range boundary is a whole 64-bit cell, and a Prefixes range is the cells its prefixes name (SHARD-v2 R57 \u00a71, \u00a72)": "Self::Prefixes \\{ start, end \\} => Some\\(\\(u64::from\\(start\\) << 32, end\\.map_or\\(TOP, \\|end\\| u128::from\\(end\\) << 32\\)\\)\\),\\s*Self::Cells \\{ start, end \\} => Some\\(\\(start, end\\.map_or\\(TOP, u128::from\\)\\)\\)",
+        "a Place range is read whole from its big-endian bytes, a prefix as four and a cell as eight": "start: u32::from_be_bytes\\(\\*start\\),\\s*end: end\\.map\\(u32::from_be_bytes\\),\\s*\\},\\s*PlaceRange::Cells \\{ start, end \\} => Self::Cells \\{\\s*start: u64::from_be_bytes\\(\\*start\\),\\s*end: end\\.map\\(u64::from_be_bytes\\)",
+        "a Place of no cell is refused": "if u128::from\\(start\\) >= end \\{\\s*return Err\\(invalid\\(\\\"A Place names an empty cell range\\\"\\)\\)"
+      },
+      "forbid": {
+        "no Place range boundary is masked, shifted or truncated by the fold that carves the map": "\\bfn\\s+place\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\b(?:start|end)\\s*(?:<<|>>|&(?!&))|\\bfn\\s+place\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\b(?:start|end)\\.(?:rotate_left|rotate_right|wrapping_\\w+)\\(|\\bfn\\s+place\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\b(?:start|end)\\s+as\\s+u(?:8|16|32)\\b"
+      }
+    }
+  ]
+}

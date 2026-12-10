@@ -167,11 +167,12 @@ rule DurableIntentPrecedesRemotePlacement {
 }
 
 rule SeatedNodeAnswersMovedForAStaleHint {
-    -- A request forwarded by seat hint is admitted only where home's placement gives its place to the hinted shard at the hinted seat epoch, seats that shard on this node, and this node runs its writer at that epoch.
+    -- A request forwarded by seat hint is admitted only where home's placement gives its cell (the anchor's first cell) to the hinted shard at the hinted seat epoch, seats that shard on this node, and this node runs its writer at that epoch.
+    -- A node that holds only some cells of a place answers Moved for the others (SHARD-v2 R57 §2).
     -- Any other answer is Moved with the placement; the edge resends once to the owner it names, and a second Moved is the answer.
     -- A seat peer reply carries placement privately; when redirect is exhausted the client receives the typed shard-moved conflict.
-    when: ForwardedByHint(node, shard, seat_epoch, place, placement, running_epoch)
-    requires: placement.owner(place).shard = shard and placement.owner(place).epoch = seat_epoch and placement.seat(shard) = node and running_epoch = seat_epoch
+    when: ForwardedByHint(node, shard, seat_epoch, cell, placement, running_epoch)
+    requires: placement.owner(cell).shard = shard and placement.owner(cell).epoch = seat_epoch and placement.seat(shard) = node and running_epoch = seat_epoch
 
     ensures:
         admitted
@@ -246,21 +247,42 @@ invariant CompleteShardRootsForRootOfRoots {
         img.image_complete implies img.cut.version.value >= 0
 }
 
--- PENDING: R57 is not implemented; no Rust enforces it and no proof binds it.
--- It is stated here so the placement and failover work has a law to meet (SHARD-v2 R57, round-57 review).
+-- SHARD-v2 R57 §1, §4: ownership is decided by a cell, `iid[0..4] || iid[4..8]` read as one 64-bit number; a place is `2^32` cells and Home has none.
+-- A slice is a maximal run of one place's cells with one owner and has no id; the placement map is an interval map over the cell space.
+-- Rust enforces it in `shard_placement.rs` (the carved map and `owners_at`), `shard/tiling.rs` and the `cell-owner`, `cell-tiling` and `cell-aligned` shells.
 invariant CellNeverOwnedByTwoShardsAtOneCut {
-    -- PENDING (SHARD-v2 R57): a cell is never owned by two shards at one cut.
-    -- At every cut the placement map names exactly one owner for each place, so a split, a merge, a transfer and a seat failover never leave a cell with two owners or none.
+    -- A cell is never owned by two shards at one cut.
+    -- At every cut the placement map names exactly one owner for each cell, so a split, a merge, a transfer and a seat failover never leave a cell with two owners or none.
     for placement in PlacementAtCut:
         for cell in placement.cells:
             placement.owner_count[cell] = 1
 }
 
--- PENDING: the entity backing CellNeverOwnedByTwoShardsAtOneCut, abstract until R57 is implemented.
+invariant OwnersTileTheCellSpaceAtThePinnedCut {
+    -- SHARD-v2 R57 §4: each owner's signed answer (Coverage, a witness, a pinned read) names its cell ranges at the cut, home naming its gap ranges.
+    -- The union tiles the cell space the read covers with no gap and no overlap, judged against owners_at at the pinned cut; a cut below the trail floor refuses placement-trimmed, and any other fault refuses incomplete.
+    for read in OwnerReads:
+        read.tiles_cell_space
+}
+
+invariant SlicesPerPlaceAreBoundedInThePlacementTrail {
+    -- SHARD-v2 R57 §7: a place is cut into at most MAX_SLICES_PER_PLACE slices, validated as each Place folds and as a snapshot decodes, never read from configuration.
+    for placement in PlacementAtCut:
+        for place in placement.places:
+            placement.slices[place] <= placement.max_slices_per_place
+}
+
 entity PlacementAtCut {
     cut: history/Cut
     cells: Set<String>
+    places: Set<String>
     owner_count: Map<String, Integer>
+    slices: Map<String, Integer>
+    max_slices_per_place: Integer
+}
+
+entity OwnerReads {
+    tiles_cell_space: Boolean
 }
 
 -- SHARD-v2 R59: the database's quota U is one escrowed bound whose maximum is the absolute limit, never a static share per owner.

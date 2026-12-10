@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "the owner of a row is asked by its cell (SHARD-v2 R57 \u00a72)": "pub fn owner\\(&self, cell: Cell\\) -> Owner \\{",
+        "the owner of a row at a cut is asked by its cell": "pub fn owner_at\\(&self, cell: Cell, at: u64\\) -> Result<Owner> \\{",
+        "the owners of a place at a cut are each with the cells they hold": "pub fn owners_at\\(&self, place: Place, at: u64\\) -> Result<Vec<\\(CellRange, Owner\\)>> \\{",
+        "the sole owner of a place at a cut is none where it is split": "pub fn sole_owner_at\\(&self, place: Place, at: u64\\) -> Result<Option<Owner>> \\{"
+      },
+      "forbid": {
+        "no owner or owner_at is asked of a Place: there is no per-place owner": "\\bfn\\s+owner(?:_at)?\\s*\\(\\s*&self,\\s*place\\s*:\\s*(?:rtdb_value::id::)?Place\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/**/*.rs",
+        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/database/src/**/*.rs",
+        "rust/crates/host/src/**/*.rs",
+        "rust/crates/edge/src/**/*.rs",
+        "rust/crates/shard/src/writer.rs",
+        "rust/crates/shard/src/writer/**/*.rs",
+        "rust/crates/shard/src/read.rs",
+        "rust/crates/shard/src/pinned.rs",
+        "rust/crates/shard/src/ranked.rs",
+        "rust/crates/shard/src/witness.rs",
+        "rust/crates/shard/src/plane.rs",
+        "rust/crates/shard/src/claims.rs",
+        "rust/crates/shard/src/topology.rs",
+        "rust/crates/shard/src/home.rs"
+      ],
+      "forbid": {
+        "no production site asks a Place for its owner: a row asks by its cell, a place by owners_at or sole_owner_at": "\\.owner(?:_at)?\\(\\s*(?:rtdb_value::id::)?Place::"
+      }
+    }
+  ]
+}

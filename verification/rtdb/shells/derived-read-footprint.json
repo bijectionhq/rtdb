@@ -141,7 +141,7 @@
       ],
       "require": {
         "each place belongs to the part of the shard that owns it at the pinned cut (SHARD-v2 ix-guard)": "Ok\\(owner\\) => owner\\.shard == shard,",
-        "places route by owner_at at the cut's own version": "self\\.owner_at\\(locate\\(&table, place\\), version\\)",
+        "places route by their sole owner at the cut's own version": "self\\.placement\\.require_sole_owner_at\\(locate\\(&table,\\s*place\\),\\s*version\\.0\\)",
         "every owning shard's part is read at the head the cut published for it": "for part in cut\\.parts\\(\\) \\{",
         "an owner that cannot be named at the cut refuses the read instead of dropping its place": "if let Some\\(error\\) = refused\\.into_inner\\(\\)",
         "the parts are judged together at the cut's version": "judge_witness_parts\\(witness, parts, version, now\\)"

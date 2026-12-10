@@ -66,6 +66,26 @@ Home appends `Prepare`, creates the database empty and appends `Stream`, and onl
 A split that crashed or aborted before its `Place` therefore leaves an empty database, and no history is lost when it is disposed of.
 A database home prepared for a shard no `Place` names is driven to its disposal receipt by home's collection from the `Prepare` record alone, as a merged shard's is; a later `Prepare` or `Stream` of another database for the shard retires the earlier one, and a split that finds the shard streamed but unplaced gives that empty stream back before starting over.
 
+## Ownership by cell (SHARD-v2 R57 §1 to §4)
+
+A row's owner is decided by its cell, `iid[0..4] || iid[4..8]` read as one 64-bit number: its place, then the first four bytes of its own keyed digest.
+No iid byte changes, so the iid derivation, N = 1 and every row already written are what they were.
+A place is `2^32` cells and `Place::Home` has none, so Home cannot be split; a slice is a maximal run of one place's cells with one owner and has no id, and the placement map is an interval map over the 64-bit cell space.
+A range has one canonical encoding: `(p, 2^32)` is written `(p + 1, 0)`, and an old `Prefixes` record means `prefix || 0x00000000`.
+`PlaceRange::Cells` is the additive record variant that names a boundary inside a place.
+
+The placement map answers by cell and by place: `owner_at(cell, cut)` for a row, `owners_at(place, cut)` for the cells each owner holds, and `sole_owner_at(place, cut)` for a place that was never split.
+There is no per-place owner.
+A request anchored at a place is routed by the first cell of that place and coordinates only; its rows decide its participants by their own cells.
+A site whose rule has no per-owner form yet asks `require_sole_owner_at` and fails closed with the retryable `rtdb.shard/place-split`; the sites are marked `R57-L2` (aggregates, routers) and `R57-L3` (handoff, claims, holds).
+A place is cut into at most `MAX_SLICES_PER_PLACE` slices, a bound of the fold itself: it is validated as each `Place` folds and as a snapshot decodes, so a replay under another configuration never refuses a `Place` that has already folded.
+A derived entry (an index entry, a deadline slot, a held copy, a witness row) lies at its base row's cell through the one placer (`tx::typed::placer`), and a derived row that has an iid of its own builds it with the base row's `iid[0..8]`.
+Within a place its iid carries 96 bits of identity, as a base row's does: the 32 bits of coordinate it shares with its base row and 64 bits of its own digest, so a pair of derived rows collides with probability `2^-96`, the odds of two base rows of one place colliding on their 96 bits.
+
+Each owner's signed answer to a read that conjoins owners (Coverage, a witness, a pinned read) names its cell ranges at the pinned cut, and `shard/tiling.rs` checks that the union tiles the cell space the read covers with no gap and no overlap, judged against `owners_at` at that cut.
+Home names its gap ranges, so table-level Coverage tiles all `2^64` cells; below the trail floor the check refuses `placement-trimmed`, and any other fault refuses `incomplete`.
+A seat hint carries `Cells` ranges and covers a cell; a node that holds only some cells of a place answers `Moved` for the others, and a hint recorded before its `Place` stays a superset of the giver's cells until the `Place` folds.
+
 ## Shard row deadlines and expiry (SHARD-v2 R11, R12)
 
 A deadline edit participates in typed placement through its row's table and key.

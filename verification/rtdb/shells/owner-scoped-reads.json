@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "the owners of a place over a window are its owner at the window's start and at every Place inside it (SHARD-v2 R58)": "let\\s+mut\\s+owners\\s+=\\s+std::collections::BTreeSet::from\\(\\[self\\.owner_at\\(place,\\s+start\\)\\?\\.shard\\]\\);\\s+for\\s+step\\s+in\\s+self\\.trail\\.0\\.iter\\(\\)\\.filter\\(\\|step\\|\\s+start\\s+<\\s+step\\.version\\s+&&\\s+step\\.version\\s+<=\\s+through\\)\\s+\\{\\s+owners\\.insert\\(self\\.owner_at\\(place,\\s+step\\.version\\)\\?\\.shard\\);"
+        "the owners of a place over a window are its owners at the window's start and at every Place inside it (SHARD-v2 R58)": "let\\s+mut\\s+owners\\s+=\\s+self\\.owner_shards_at\\(place,\\s+start\\)\\?;\\s+for\\s+step\\s+in\\s+self\\.trail\\.0\\.iter\\(\\)\\.filter\\(\\|step\\|\\s+start\\s+<\\s+step\\.version\\s+&&\\s+step\\.version\\s+<=\\s+through\\)\\s+\\{\\s+owners\\.extend\\(self\\.owner_shards_at\\(place,\\s+step\\.version\\)\\?\\);"
       }
     },
     {

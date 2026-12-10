@@ -5,7 +5,7 @@
         "rust/crates/shard/src/writer.rs"
       ],
       "require": {
-        "a shard routes only the work whose anchor the placement map gives it": "let\\s+owner\\s*=\\s*placement\\.owner\\(request\\.anchor\\);\\s*if\\s+owner\\.shard\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s+Err\\(moved\\(placement\\.version\\(\\),\\s*owner\\.shard\\)\\);\\s*\\}"
+        "a shard routes only the work whose anchor's first cell the placement map gives it": "let\\s*anchor\\s*=\\s*request\\.anchor\\.anchor_cell\\(\\);[\\s\\S]{0,400}?let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\);\\s*if\\s*owner\\.shard\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*owner\\.shard\\)\\);\\s*\\}"
       }
     },
     {
@@ -23,8 +23,9 @@
       ],
       "require": {
         "a tail holding a transaction at or below the head is refused before anything is applied": "let\\s+applied\\s*=\\s*self\\.applied_through\\(\\);\\s*if\\s+frames\\.iter\\(\\)\\.any\\(\\|frame\\|\\s*frame\\.version\\s*<=\\s*applied\\s*\\&\\&\\s*holds_transaction\\(\\&frame\\.sections\\)\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SHARD_TAIL_BELOW_HEAD,",
-        "each adopted transaction is restricted to the moved places and those the receiver owned": "let\\s+owns\\s*=\\s*\\|place:\\s*Place\\|\\s*moved\\.iter\\(\\)\\.any\\(\\|range\\|\\s*range\\.holds\\(place\\)\\)\\s*\\|\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*self\\.shard;\\s*let\\s+record\\s*=\\s*TransactionRecord::Tx\\(tx\\.retaining_places_and_routers\\(\\&head,\\s*owns,\\s*self\\.typed_places\\)\\?\\);",
-        "Adopted is appended once per Place": "if\\s+self\\.adopted\\(place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;\\s*let\\s+floor\\s*=\\s*\\(self\\.clock\\)\\(\\);[\\s\\S]*?if\\s+let\\s+Some\\(bound\\)\\s*=\\s*\\&bound\\s*\\{\\s*self\\.note_frame\\(bound\\.through,\\s*bound\\.lsn\\);\\s*self\\.adopted\\.insert\\(place\\.0\\);\\s*(?://[^\\n]*\\s*)?self\\.invalidate_expiry\\(\\);\\s*\\}"
+        "each adopted transaction is restricted to the moved cells and those the receiver owned": "let\\s+owns\\s*=\\s*OwnedOrMoved\\s*\\{\\s*moved:\\s*&moved,\\s*owned:\\s*OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*self\\.shard\\s*\\}\\s*\\};\\s*let\\s+record\\s*=\\s*TransactionRecord::Tx\\(tx\\.retaining_places_and_routers\\(&head,\\s*&owns,\\s*self\\.typed_places\\)\\?\\);",
+        "Adopted is appended once per Place": "if\\s+self\\.adopted\\(place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;\\s*let\\s+floor\\s*=\\s*\\(self\\.clock\\)\\(\\);[\\s\\S]*?if\\s+let\\s+Some\\(bound\\)\\s*=\\s*\\&bound\\s*\\{\\s*self\\.note_frame\\(bound\\.through,\\s*bound\\.lsn\\);\\s*self\\.adopted\\.insert\\(place\\.0\\);\\s*(?://[^\\n]*\\s*)?self\\.invalidate_expiry\\(\\);\\s*\\}",
+        "an adopted row is kept at a cell inside a moved range or one the receiver owns": "fn\\s+cell\\(&self,\\s*cell:\\s*RowCell\\)\\s*->\\s*bool\\s*\\{\\s*self\\.moved\\.iter\\(\\)\\.any\\(\\|range\\|\\s*range\\.holds\\(cell\\)\\)\\s*\\|\\|\\s*self\\.owned\\.cell\\(cell\\)\\s*\\}"
       }
     },
     {

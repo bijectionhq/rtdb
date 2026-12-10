@@ -17,7 +17,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a held copy is retained where its source place lies, as a router row is retained where its generation's place lies (SHARD-v2 R33)": "let logical = \\|effect: &Effect\\| router_place\\(effect\\)\\.or_else\\(\\|\\| hold_place\\(effect\\)\\)\\.or_else\\(\\|\\| carry_place\\(effect\\)\\);\\s*let mut retained = self\\.retaining_places\\(head, &owns\\)\\?;\\s*retained\\.effects\\.retain\\(\\|effect\\| logical\\(effect\\)\\.is_none\\(\\)\\);\\s*retained\\.effects\\.extend\\(self\\.effects\\.iter\\(\\)\\s*\\.filter\\(\\|effect\\| logical\\(effect\\)\\.is_some_and\\(\\|\\(table, place\\)\\| owns\\(places\\(head, &table, &place\\)\\)\\)\\)\\.cloned\\(\\)\\);",
+        "a held copy is retained where its source place lies, as a router row is retained where its generation's place lies (SHARD-v2 R33)": "let logical = \\|effect: &Effect\\| router_place\\(effect\\)\\.or_else\\(\\|\\| hold_place\\(effect\\)\\)\\.or_else\\(\\|\\| carry_place\\(effect\\)\\);\\s*let mut retained = self\\.retaining_places\\(head, owns\\)\\?;\\s*retained\\.effects\\.retain\\(\\|effect\\| logical\\(effect\\)\\.is_none\\(\\)\\);\\s*for effect in &self\\.effects \\{\\s*(?://[^\\n]*\\n\\s*)*if let Some\\(\\(table, place\\)\\) = logical\\(effect\\) && owns\\.place\\(places\\(head, &table, &place\\)\\)\\? \\{\\s*retained\\.effects\\.push\\(effect\\.clone\\(\\)\\);",
         "a kept-total carry is retained where its row's logical place lies, as a router row is (SHARD-v2 ix-guard, R28)": "\\.or_else\\(\\|\\| carry_place\\(effect\\)\\);"
       }
     },
@@ -28,7 +28,7 @@
       "require": {
         "only a copy in sys.held names a hold place (SHARD-v2 R33)": "if \\*table != held_table\\(\\)\\.table\\.table_ref\\(\\) \\{\\s*return None;\\s*\\}",
         "a held copy's place is its source_place column (SHARD-v2 R33)": "Some\\(Value::Binary\\(place\\)\\) => Some\\(\\(source, place\\.clone\\(\\)\\)\\),",
-        "the owners of the held copies are the owners of their source places at the grant (SHARD-v2 R33)": "\\.map\\(\\|\\(table,\\s*place\\)\\|\\s*Ok\\(placement\\.owner_at\\(places\\.place\\(\\&table,\\s*\\&place\\),\\s*grant\\.0\\)\\?\\.shard\\)\\)",
+        "the owners of the held copies are the owners of their source places at the grant (SHARD-v2 R33)": "\\.map\\(\\|\\(table,\\s*place\\)\\|\\s*Ok\\(placement\\.require_sole_owner_at\\(places\\.place\\(\\&table,\\s*\\&place\\),\\s*grant\\.0\\)\\?\\.shard\\)\\)",
         "a hold whose source place another shard than the deciding one owns at the grant is refused as a global mixed with placed writes (SHARD-v2 R33, §5)": "if\\s*hold_owners\\(effects,\\s*placement,\\s*grant,\\s*places\\)\\?\\.iter\\(\\)\\.any\\(\\|owner\\|\\s*\\*owner\\s*!=\\s*deciding\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(\\s*crate::errors::GLOBAL_MIXED,"
       }
     },

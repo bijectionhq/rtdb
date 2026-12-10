@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor, keeping an earlier mark": "let\\s+receipt_elsewhere\\s*=\\s*self\\.receipt_elsewhere\\s*\\|\\|\\s*!owns\\(self\\.anchor\\(\\)\\);\\s*(?://[^\\n]*\\n\\s*)*Ok\\(Self\\s*\\{\\s*effects,\\s*receipt_elsewhere,\\s*appended:\\s*None,\\s*\\.\\.self\\.clone\\(\\)\\s*\\}\\)",
+        "retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor's first cell, keeping an earlier mark": "let\\s+receipt_elsewhere\\s*=\\s*self\\.receipt_elsewhere\\s*\\|\\|\\s*!owns\\.cell\\(self\\.anchor\\(\\)\\.anchor_cell\\(\\)\\);\\s*(?://[^\\n]*\\n\\s*)*Ok\\(Self\\s*\\{\\s*effects,\\s*receipt_elsewhere,\\s*appended:\\s*None,\\s*\\.\\.self\\.clone\\(\\)\\s*\\}\\)",
         "a transaction's anchor is its request's, else Home": "pub\\s+fn\\s+anchor\\(&self\\)\\s*->\\s*Place\\s*\\{\\s*self\\.request\\.as_ref\\(\\)\\.map_or\\(Place::Home,\\s*CanonicalRequest::anchor\\)\\s*\\}",
         "a later mark never clears an earlier one": "pub\\s+fn\\s+with_receipt_elsewhere\\(mut\\s+self,\\s*elsewhere:\\s*bool\\)\\s*->\\s*Self\\s*\\{\\s*self\\.receipt_elsewhere\\s*=\\s*self\\.receipt_elsewhere\\s*\\|\\|\\s*elsewhere;"
       }
@@ -39,7 +39,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay of an Adopted tail restricts each transaction to the places home owns by the placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*\\|at\\|\\s*placement\\.owner\\(at\\)\\.shard\\s*==\\s*ShardId::HOME,\\s*crate::typed::placer::declared_place\\)\\?;\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
+        "a replay of an Adopted tail restricts each transaction to the cells home owns by the placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*&crate::transact::OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*ShardId::HOME\\s*\\},\\s*crate::typed::placer::declared_place\\)\\?;\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
       }
     },
     {
@@ -47,7 +47,7 @@
         "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
-        "a live receiver restricts each adopted transaction to the places it owns by the placement at the fold": "let\\s+own\\s*=\\s*self\\.shard;\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*\\|place:\\s*Place\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*own,\\s*self\\.typed_places\\)\\?;\\s*self\\.pipeline\\.durable_mut\\(\\)\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
+        "a live receiver restricts each adopted transaction to the cells it owns by the placement at the fold": "let\\s+own\\s*=\\s*self\\.shard;\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*&OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*own\\s*\\},\\s*self\\.typed_places\\)\\?;\\s*self\\.pipeline\\.durable_mut\\(\\)\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
       }
     },
     {

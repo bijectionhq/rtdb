@@ -212,7 +212,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "a captured prefix range comes from the same historical map as point ownership": "fn prefix_ranges_at\\([^\\n]*\\n\\s*let ranges = self\\.step_at\\(at\\)\\?\\.map_or\\(&self\\.ranges, \\|step\\| &step\\.ranges\\);"
+        "a captured cell range comes from the same historical map as point ownership": "fn cell_ranges_at\\([^\\n]*\\n\\s*let ranges = self\\.step_at\\(at\\)\\?\\.map_or\\(&self\\.ranges, \\|step\\| &step\\.ranges\\);"
       }
     }
   ]

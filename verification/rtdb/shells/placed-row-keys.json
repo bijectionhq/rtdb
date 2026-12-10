@@ -91,7 +91,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a share keeps a placed delete where its iid's prefix lies, a home table's at Home": "Effect::EraseIid\\s+\\{\\s+table,\\s+iid,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::DeletePlaced\\s+\\{\\s+table,\\s+iid,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseVersions\\s+\\{\\s+table,\\s+iid,\\s+\\.\\.\\s+\\}\\s+=>\\s+owns\\(if\\s+class\\(table\\)\\.is_home\\(\\)\\s+\\{\\s+Place::Home\\s+\\}\\s+else\\s+\\{\\s+let\\s+mut\\s+place\\s+=\\s+\\[0;\\s+4\\];\\s+place\\.copy_from_slice\\(&iid\\.0\\[\\.\\.4\\]\\);\\s+Place::At\\(place\\)\\s+\\}\\),",
+        "a share keeps a placed delete where its iid's cell lies, a home table's at Home": "Effect::EraseIid\\s+\\{\\s+table,\\s+iid,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::DeletePlaced\\s+\\{\\s+table,\\s+iid,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::EraseVersions\\s+\\{\\s+table,\\s+iid,\\s+\\.\\.\\s+\\}\\s+=>\\s+owns\\.cell\\(if\\s+class\\(table\\)\\.is_home\\(\\)\\s+\\{\\s+RowCell::Home\\s+\\}\\s+else\\s+\\{\\s+RowCell::At\\(iid\\.cell\\(\\)\\)\\s+\\}\\),",
         "a placed delete's row is a row the transaction writes": "Effect::Delete\\s+\\{\\s+table,\\s+id,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Effect::DeletePlaced\\s+\\{\\s+table,\\s+id,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(Ok\\(\\(table\\.clone\\(\\),\\s+id\\.clone\\(\\)\\)\\)\\),"
       }
     },
@@ -108,10 +108,10 @@
         "rust/crates/shard/src/writer.rs"
       ],
       "require": {
-        "a DeletePlaced is routed to the place of its row's iid at its locality value": "RowEffect::DeletePlaced\\s+\\{\\s+table,\\s+rows,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+iids\\s+=\\s+rows_of\\(table\\);\\s+if\\s+!iids\\.class\\(\\)\\.is_home\\(\\)\\s+\\{\\s+places\\.extend\\(rows\\.iter\\(\\)\\.filter_map\\(\\|row\\|\\s+iids\\.of\\(&row\\.id,\\s+Some\\(&row\\.locality\\)\\)\\)\\.map\\(\\|iid\\|\\s+prefix_of\\(&iid\\)\\)\\);",
+        "a DeletePlaced is routed to the cell of its row's iid at its locality value": "RowEffect::DeletePlaced\\s+\\{\\s+table,\\s+rows,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+iids\\s+=\\s+rows_of\\(table\\);\\s+if\\s+!iids\\.class\\(\\)\\.is_home\\(\\)\\s+\\{\\s+cells\\.extend\\(rows\\.iter\\(\\)\\.filter_map\\(\\|row\\|\\s+iids\\.cell\\(&row\\.id,\\s+Some\\(&row\\.locality\\)\\)\\)\\);",
         "a placed delete is row work, not home's alone": "pub\\(super\\)\\s+fn\\s+home_only\\(request:\\s+&GuardedWrite\\)\\s+->\\s+bool\\s+\\{\\s+request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\s+&&\\s+request\\.anchor\\.is_home\\(\\)\\)\\s+\\|\\|\\s+!request\\.then\\.catalog\\.is_empty\\(\\)\\s+\\|\\|\\s+!request\\.otherwise\\.catalog\\.is_empty\\(\\)\\s+\\}",
         "a placed delete never gates a grant": "fn\\s+may_gate\\(request:\\s+&GuardedWrite\\)\\s+->\\s+bool\\s+\\{\\s+request\\.adapter\\.is_some\\(\\)\\s+\\|\\|\\s+!request\\.then\\.catalog\\.is_empty\\(\\)\\s+\\|\\|\\s+!request\\.otherwise\\.catalog\\.is_empty\\(\\)\\s+\\|\\|\\s+request\\.then\\.rows\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\.rows\\)\\s+\\.any\\(\\|effect\\|\\s+!matches!\\(effect,\\s+RowEffect::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+RowEffect::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+RowEffect::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)",
-        "a write deciding alone is refused for a row at a place another shard owns": "if\\s+let\\s+Some\\(place\\)\\s+=\\s+misplaced_row\\(request,\\s+self\\.head\\(\\),\\s+self\\.shard\\)\\s+\\{\\s+return\\s+Err\\(misrouted\\("
+        "a write deciding alone is refused for a row at a cell another shard owns": "if\\s+let\\s+Some\\(cell\\)\\s+=\\s+misplaced_row\\(request,\\s+self\\.head\\(\\),\\s+self\\.shard\\)\\s+\\{\\s+return\\s+Err\\(misrouted\\("
       }
     },
     {
@@ -161,8 +161,8 @@
         "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
-        "a cross-shard transaction's participants are this writer and every row place's owner, once one lies elsewhere": "let\\s+mut\\s+shards:\\s+BTreeSet<ShardId>\\s+=\\s+row_places\\(&ready\\.transact,\\s+self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s+\\.map\\(\\|place\\|\\s+placement\\.owner\\(place\\)\\.shard\\)\\.collect\\(\\);\\s+if\\s+shards\\.iter\\(\\)\\.all\\(\\|shard\\|\\s+\\*shard\\s+==\\s+self\\.shard\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+shards\\.insert\\(self\\.shard\\);\\s+Some\\(shards\\)",
-        "each shard's share is the decision retained to its places, and no share is written while a writing shard is no participant": "let\\s+share\\s+=\\s+tx\\.retaining_places_and_routers\\(&head,\\s+\\|place\\|\\s+placement\\.owner\\(place\\)\\.shard\\s+==\\s+shard,\\s+self\\.typed_places\\)\\?;[\\s\\S]*?if\\s+!participants\\.contains\\(&shard\\)\\s+\\{\\s+missed\\.insert\\(shard\\);\\s+continue;\\s+\\}\\s+shares\\.push\\(Share\\s+\\{\\s+shard,\\s+payload:\\s+TransactionRecord::Tx\\(share\\)\\.encode\\(\\)\\?\\.to_vec\\(\\)\\s+\\}\\);\\s+\\}\\s+if\\s+!missed\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(Decided::Missed\\(missed\\)\\);\\s+\\}"
+        "a cross-shard transaction's participants are this writer and every row cell's owner, once one lies elsewhere": "let\\s+mut\\s+shards:\\s+BTreeSet<ShardId>\\s+=\\s+row_cells\\(&ready\\.transact,\\s+self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s+\\.map\\(\\|cell\\|\\s+placement\\.owner\\(cell\\)\\.shard\\)\\.collect\\(\\);\\s+if\\s+shards\\.iter\\(\\)\\.all\\(\\|shard\\|\\s+\\*shard\\s+==\\s+self\\.shard\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+shards\\.insert\\(self\\.shard\\);\\s+Some\\(shards\\)",
+        "each shard's share is the decision retained to its cells, and no share is written while a writing shard is no participant": "let\\s+share\\s+=\\s+tx\\.retaining_places_and_routers\\(&head,\\s+&rtdb_tx::transact::OwnedBy\\s+\\{\\s+placement:\\s+&placement,\\s+shard\\s+\\},\\s+self\\.typed_places\\)\\?;[\\s\\S]*?if\\s+!participants\\.contains\\(&shard\\)\\s+\\{\\s+missed\\.insert\\(shard\\);\\s+continue;\\s+\\}\\s+shares\\.push\\(Share\\s+\\{\\s+shard,\\s+payload:\\s+TransactionRecord::Tx\\(share\\)\\.encode\\(\\)\\?\\.to_vec\\(\\)\\s+\\}\\);\\s+\\}\\s+if\\s+!missed\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(Decided::Missed\\(missed\\)\\);\\s+\\}"
       }
     },
     {

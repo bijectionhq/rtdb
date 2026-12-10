@@ -20,8 +20,8 @@
         "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
-        "a tail a receiver adopts keeps a router generation where its logical place lies (SHARD-v2 ix-routers I3)": "tx\\.retaining_places_and_routers\\(&head,\\s*owns,\\s*self\\.typed_places\\)",
-        "a copied tail folds a router generation by its logical place (SHARD-v2 ix-routers I3)": "placement\\.owner\\(place\\)\\.shard == own,\\s*self\\.typed_places\\)"
+        "a tail a receiver adopts keeps a router generation where its logical place lies (SHARD-v2 ix-routers I3)": "tx\\.retaining_places_and_routers\\(&head,\\s*&owns,\\s*self\\.typed_places\\)",
+        "a copied tail folds a router generation by its logical place (SHARD-v2 ix-routers I3)": "OwnedBy \\{ placement: &placement, shard: own \\},\\s*self\\.typed_places\\)"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a router lifecycle row is kept where its scope's place lies, never at home (SHARD-v2 ix-routers I3)": "logical\\(effect\\)\\.is_some_and\\(\\|\\(table, place\\)\\| owns\\(places\\(head, &table, &place\\)\\)\\)",
+        "a router lifecycle row is kept where its scope's place lies, never at home (SHARD-v2 ix-routers I3)": "if let Some\\(\\(table, place\\)\\) = logical\\(effect\\) && owns\\.place\\(places\\(head, &table, &place\\)\\)\\?",
         "the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)": "retained\\.effects\\.retain\\(\\|effect\\| logical\\(effect\\)\\.is_none\\(\\)\\);"
       }
     },
@@ -38,7 +38,7 @@
         "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
-        "a router change goes to the shard that owns its place at home's placement map (SHARD-v2 ix-routers I3)": "let owner = self\\.home\\.placement\\(\\)\\.owner\\(located\\)\\.shard;",
+        "a router change goes to the shard that owns its place at home's placement map (SHARD-v2 ix-routers I3)": "let owner = self\\.home\\.placement\\(\\)\\.require_sole_owner\\(located\\)\\?\\.shard;",
         "a router change locates its place as the shard writers locate typed places (SHARD-v2 ix-routers I3)": "\\.typed_place\\(&table, &place\\);",
         "every shard that owns a range, and home, retires the copy it holds (SHARD-v2 ix-routers I3)": "\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.collect\\(\\);\\s*shards\\.insert\\(ShardId::HOME\\);",
         "each shard retires in its own stream (SHARD-v2 ix-routers I3)": "let retired = writer\\.retire_routers\\(erased_at,\\s*models\\)\\.await\\?;",
@@ -96,7 +96,7 @@
         "rust/crates/shard/src/ranked.rs"
       ],
       "require": {
-        "a ranked read routes each place to the shard that owned it at the read's cut (SHARD-v2 ix-routers I4)": "routed\\.entry\\(self\\.owner_at\\(locate\\(&key\\.table,\\s*name\\),\\s*at\\)\\?\\.shard\\)",
+        "a ranked read routes each place to the shard that owned it at the read's cut (SHARD-v2 ix-routers I4)": "routed\\.entry\\(self\\.placement\\.require_sole_owner_at\\(locate\\(&key\\.table,\\s*name\\),\\s*at\\.0\\)\\?\\.shard\\)",
         "a ranked read pins every owning shard under one cut (SHARD-v2 ix-routers I4)": "self\\.pin_cut\\(&routed\\.keys\\(\\)\\.copied\\(\\)\\.collect\\(\\),\\s*at\\)",
         "the ranked read holds its cut until it is dropped (SHARD-v2 ix-routers I4)": "Ok\\(RankedCut \\{ cut,\\s*time,\\s*parts \\}\\)",
         "both phases count the row versions the reader admitted (SHARD-v2 ix-routers I4)": "\\.with_admitted_versions\\(admitted\\.get\\(shard\\)\\)"

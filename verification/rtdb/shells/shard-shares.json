@@ -5,13 +5,13 @@
         "rust/crates/fold-persisted/src/read/partition_share.rs"
       ],
       "require": {
-        "the prefix space ends at 2^32": "const\\s+TOP:\\s*u64\\s*=\\s*1\\s*<<\\s*32;",
+        "the cell space ends at 2^64": "const\\s+TOP:\\s*u128\\s*=\\s*1\\s*<<\\s*64;",
         "a partition reads a Home table only where its share holds home, and a placed table only in its range": "Self::Whole\\s*=>\\s*Some\\(None\\),\\s*Self::Shard\\s*\\{\\s*home,\\s*\\.\\.\\s*\\}\\s*if\\s+class\\.is_home\\(\\)\\s*=>\\s*home\\.then_some\\(None\\),\\s*Self::Shard\\s*\\{\\s*placed,\\s*\\.\\.\\s*\\}\\s*=>\\s*placed\\.map\\(Some\\),",
-        "the other shards' ranges are every prefix range of a shard other than home": "let mut ranges = placement\\.prefix_ranges_at\\(cut\\)\\?\\.peekable\\(\\);",
-        "a shard other than home is read as one share per prefix range it owns": "if shard != ShardId::HOME \\{\\s*return Ok\\(ranges\\.filter\\(\\|\\(_, _, owner\\)\\| \\*owner == shard\\)\\s*\\.map\\(\\|\\(start, end, _\\)\\| Self::prefixes\\(start, end\\)\\)\\.collect\\(\\)\\);\\s*\\}",
+        "the other shards' ranges are every cell range of a shard other than home": "let mut ranges = placement\\.cell_ranges_at\\(cut\\)\\?\\.peekable\\(\\);",
+        "a shard other than home is read as one share per cell range it owns": "if shard != ShardId::HOME \\{\\s*return Ok\\(ranges\\.filter\\(\\|\\(_, _, owner\\)\\| \\*owner == shard\\)\\s*\\.map\\(\\|\\(start, end, _\\)\\| Self::cells\\(start, end\\)\\)\\.collect\\(\\)\\);\\s*\\}",
         "home alone is read whole": "if ranges\\.peek\\(\\)\\.is_none\\(\\) \\{\\s*return Ok\\(vec!\\[Self::Whole\\]\\);\\s*\\}",
-        "home's placed shares are the gaps the other shards' sorted ranges leave, then the Home share": "let mut gaps = Vec::new\\(\\);\\s*let mut next = 0;\\s*for \\(start, end, _\\) in ranges \\{\\s*if next < start \\{\\s*gaps\\.push\\(Self::prefixes\\(next, start\\)\\);\\s*\\}\\s*next = next\\.max\\(end\\);\\s*\\}\\s*if next < TOP \\{\\s*gaps\\.push\\(Self::prefixes\\(next, TOP\\)\\);\\s*\\}\\s*gaps\\.push\\(Self::Shard \\{ placed: None, home: true \\}\\);\\s*Ok\\(gaps\\)",
-        "a prefix share runs from its first prefix's lowest iid to its last prefix's highest": "let\\s+iid\\s*=\\s*\\|prefix:\\s*u64,\\s*fill:\\s*u8\\|\\s*\\{\\s*let\\s+mut\\s+bytes\\s*=\\s*\\[fill;\\s*16\\];\\s*bytes\\[\\.\\.4\\]\\.copy_from_slice\\(&\\(prefix\\s+as\\s+u32\\)\\.to_be_bytes\\(\\)\\);\\s*Iid\\(bytes\\)\\s*\\};\\s*Self::Shard\\s*\\{\\s*placed:\\s*Some\\(\\(iid\\(start,\\s*0\\),\\s*iid\\(end\\s*-\\s*1,\\s*0xff\\)\\)\\),\\s*home:\\s*false\\s*\\}"
+        "home's placed shares are the gaps the other shards' sorted ranges leave, then the Home share": "let mut gaps = Vec::new\\(\\);\\s*let mut next = 0u128;\\s*for \\(start, end, _\\) in ranges \\{\\s*if next < u128::from\\(start\\) \\{\\s*gaps\\.push\\(Self::cells\\(next as u64, u128::from\\(start\\)\\)\\);\\s*\\}\\s*next = next\\.max\\(end\\);\\s*\\}\\s*if next < TOP \\{\\s*gaps\\.push\\(Self::cells\\(next as u64, TOP\\)\\);\\s*\\}\\s*gaps\\.push\\(Self::Shard \\{ placed: None, home: true \\}\\);\\s*Ok\\(gaps\\)",
+        "a cell share runs from its first cell's lowest iid to its last cell's highest": "let\\s+iid\\s*=\\s*\\|cell:\\s*u64,\\s*fill:\\s*u8\\|\\s*\\{\\s*let\\s+mut\\s+bytes\\s*=\\s*\\[fill;\\s*16\\];\\s*bytes\\[\\.\\.8\\]\\.copy_from_slice\\(&cell\\.to_be_bytes\\(\\)\\);\\s*Iid\\(bytes\\)\\s*\\};\\s*Self::Shard\\s*\\{\\s*placed:\\s*Some\\(\\(iid\\(start,\\s*0\\),\\s*iid\\(\\(end\\s*-\\s*1\\)\\s*as\\s*u64,\\s*0xff\\)\\)\\),\\s*home:\\s*false\\s*\\}"
       }
     },
     {

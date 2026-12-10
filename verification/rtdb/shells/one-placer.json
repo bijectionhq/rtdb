@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/placer.rs"
+      ],
+      "require": {
+        "a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 \u00a71)": "Place::At\\(_\\) => Cell::in_place\\(place, coordinate_of\\(keys, table, key\\)\\),",
+        "a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]": "u32::from_be_bytes\\(\\[digest\\.0\\[0\\], digest\\.0\\[1\\], digest\\.0\\[2\\], digest\\.0\\[3\\]\\]\\)",
+        "the locator's cell is the placer's cell of the place it locates": "cell_in\\(self\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, self\\.place\\(table, name\\), key\\)",
+        "a declared row's cell is the placer's cell of its declared place": "cell_in\\(head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, declared_place\\(head, table, name\\), key\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/cell.rs"
+      ],
+      "require": {
+        "a derived row's iid is its base row's first eight iid bytes then eight bytes of its own digest, so its cell is its base row's": "bytes\\[\\.\\.8\\]\\.copy_from_slice\\(&base\\.0\\[\\.\\.8\\]\\);\\s*bytes\\[8\\.\\.\\]\\.copy_from_slice\\(&digest\\[\\.\\.8\\]\\);",
+        "a placed row's cell is its iid's first eight bytes read big-endian": "bytes\\.copy_from_slice\\(&self\\.0\\[\\.\\.8\\]\\);\\s*u64::from_be_bytes\\(bytes\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/spread.rs",
+        "rust/crates/tx/src/typed/hold_places.rs",
+        "rust/crates/tx/src/log_entry.rs",
+        "rust/crates/tx/src/transact.rs",
+        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/database/src/**/*.rs",
+        "rust/crates/shard/src/**/*.rs"
+      ],
+      "forbid": {
+        "the coordinate of a row is derived in the one placer alone: no other site hashes a cell of its own": "\\bcoordinate_of\\("
+      }
+    }
+  ]
+}

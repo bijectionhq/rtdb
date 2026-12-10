@@ -44,7 +44,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a touch belongs to the owner of its place at the touch's version (SHARD-v2 typed reads)": "Ok\\(reads\\.owner_at\\(place,\\s+rtdb_value::coord::Version\\(touch\\.at\\)\\)\\?\\.shard\\s+==\\s+shard\\)",
+        "a touch belongs to the owner of its place at the touch's version (SHARD-v2 typed reads)": "Ok\\(reads\\.owner_at\\(cell,\\s+rtdb_value::coord::Version\\(touch\\.at\\)\\)\\?\\.shard\\s+==\\s+shard\\)",
         "the feed passes no version above the one every shard is complete through, home's Mark (V5', SHARD-v2 typed reads)": "\\&home_head,\\s+\\&owners,\\s+scoped\\.then_some\\(\\&line\\s+as\\s+\\&dyn\\s+crate::feeds::LineClock\\),\\s+\\&self\\.storage,\\s+request,\\s+through_all\\.version\\.0,\\s+owns,"
       }
     },

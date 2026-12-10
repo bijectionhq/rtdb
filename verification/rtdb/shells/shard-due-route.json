@@ -65,7 +65,7 @@
         "rust/crates/shard/src/read.rs"
       ],
       "require": {
-        "home's writer resolves the owner of the row's place from its placement at its head, through owner_at (SHARD-v2 R4)": "let owner = self\\.owner_at\\(place,\\s*Version\\(self\\.placement\\.version\\(\\)\\)\\)\\?;"
+        "home's writer resolves the owner of the row's cell from its placement at its head, through owner_at (SHARD-v2 R4)": "let owner = self\\.owner_at\\(cell,\\s*Version\\(self\\.placement\\.version\\(\\)\\)\\)\\?;"
       }
     },
     {

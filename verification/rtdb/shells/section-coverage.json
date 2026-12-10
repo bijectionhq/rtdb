@@ -56,11 +56,11 @@
       ],
       "require": {
         "a placed table's section coverage is asked of every owner at the pinned basis (SHARD-v2 ix-guard)": "ReadKey::Coverage \\{ table, \\.\\. \\} if placed\\(table\\) => owners\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),",
-        "a home table's section coverage is asked of home": "\\| ReadKey::Coverage \\{ \\.\\. \\} =>\\s*vec!\\[placement\\.owner\\(rtdb_value::id::Place::Home\\)\\.shard\\],",
+        "a home table's section coverage is asked of home": "\\| ReadKey::Coverage \\{ \\.\\. \\} =>\\s*vec!\\[placement\\.owner\\(rtdb_value::cell::Cell::Home\\)\\.shard\\],",
         "the owners of a placed table are every shard owning a range, home and the deciding shard": "placement\\.shards\\(\\)\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.chain\\(\\[ShardId::HOME, own\\]\\)",
         "the owners a coverage read is sent to are counted before it is read": "let owed = owners_owed\\(&split\\);",
         "an owner that did not answer is never omitted: the read refuses incomplete": "if answered != \\*owners \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE",
-        "every owner is counted before the round is used by a decision": "require_every_owner\\(&round, &owed\\)\\?;\\s*let set = match reads\\.take\\(\\)"
+        "every owner is counted before the round is used by a decision": "require_every_owner\\(&round, &owed\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*if !coverage\\.is_empty\\(\\) \\{(?:(?!let set = )[\\s\\S])*?\\}\\s*let set = match reads\\.take\\(\\)"
       }
     },
     {

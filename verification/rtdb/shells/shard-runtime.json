@@ -17,7 +17,7 @@
         "rust/crates/shard/src/writer.rs"
       ],
       "require": {
-        "a writer answers Moved before applying a request its own map gives another shard, or a home-only one off home": "let\\s*owner\\s*=\\s*placement\\.owner\\(request\\.anchor\\);\\s*if\\s*owner\\.shard\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*owner\\.shard\\)\\);\\s*\\}\\s*if\\s*self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*home_only\\(request\\)\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*ShardId::HOME\\)\\);"
+        "a writer answers Moved before applying a request its own map gives another shard by its anchor's first cell, or a home-only one off home": "let\\s*anchor\\s*=\\s*request\\.anchor\\.anchor_cell\\(\\);[\\s\\S]{0,400}?let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\);\\s*if\\s*owner\\.shard\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*owner\\.shard\\)\\);\\s*\\}\\s*if\\s*self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*home_only\\(request\\)\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*ShardId::HOME\\)\\);"
       }
     },
     {

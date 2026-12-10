@@ -49,7 +49,7 @@
         "rust/crates/database/src/placement.rs"
       ],
       "require": {
-        "an unbounded read touches home and every shard holding a range, a bounded read each place's owner": "pub\\s+fn\\s+read_shards\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*BTreeSet<ShardId>\\s*\\{\\s*match\\s+places\\s*\\{\\s*None\\s*=>\\s*std::iter::once\\(ShardId::HOME\\)\\s*\\.chain\\(self\\.ranges\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s*!self\\.ranges\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\)\\s*\\.collect\\(\\),\\s*Some\\(places\\)\\s*if\\s+places\\.is_empty\\(\\)\\s*=>\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\),\\s*Some\\(places\\)\\s*=>\\s*places\\.iter\\(\\)\\.map\\(\\|&place\\|\\s*self\\.ranges\\.owner\\(place\\)\\.shard\\)\\.collect\\(\\),\\s*\\}"
+        "an unbounded read touches home and every shard holding a range, a bounded read every owner of each place": "pub\\s+fn\\s+read_shards\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*BTreeSet<ShardId>\\s*\\{\\s*match\\s+places\\s*\\{\\s*None\\s*=>\\s*std::iter::once\\(ShardId::HOME\\)\\s*\\.chain\\(self\\.ranges\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s*!self\\.ranges\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\)\\s*\\.collect\\(\\),\\s*Some\\(places\\)\\s*if\\s+places\\.is_empty\\(\\)\\s*=>\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\),\\s*(?://[^\\n]*\\n\\s*)?Some\\(places\\)\\s*=>\\s*places\\.iter\\(\\)\\.flat_map\\(\\|&place\\|\\s*self\\.ranges\\.owner_shards\\(place\\)\\)\\.collect\\(\\),\\s*\\}"
       }
     },
     {
