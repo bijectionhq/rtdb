@@ -16,7 +16,8 @@ use rtdb_value::logical::LogicalType;
 use rtdb_value::value::Value;
 use tokio::sync::OnceCell;
 use tonic::Status;
-use super::error::{arrow, invalid, status};
+use rtdb_grpc::status::{arrow, invalid};
+use rtdb_wire::grpc::anomaly as status;
 
 mod dictionary;
 
@@ -786,7 +787,7 @@ mod tests {
             arguments(&owned, &short).err().unwrap(),
         ] {
             assert_eq!(error.code(), tonic::Code::InvalidArgument);
-            let anomaly = crate::error::decode_status_anomaly(&error).unwrap();
+            let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
             assert_eq!(anomaly.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
         }
         assert_eq!(short.peak_bytes(), 0);
@@ -858,7 +859,7 @@ mod tests {
         assert!(bound.query_types(&memory).await.is_ok());
         let error = bound.validated_query_types(&memory).await.unwrap_err();
 
-        let anomaly = crate::error::decode_status_anomaly(&error).unwrap();
+        let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
         assert_eq!(anomaly.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
     }
 
@@ -1124,7 +1125,7 @@ mod tests {
         let error = decoder.decode(data).err().unwrap();
 
         assert_eq!(error.code(), tonic::Code::InvalidArgument);
-        let anomaly = crate::error::decode_status_anomaly(&error).unwrap();
+        let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
         assert_eq!(anomaly.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
     }
 

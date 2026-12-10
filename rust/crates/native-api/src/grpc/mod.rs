@@ -7,7 +7,14 @@
 //! An unassembled service is absent (`None`) and answers with typed `UNIMPLEMENTED`
 //! carrying `rtdb-error-bin` (Amendment 9).
 
-pub mod changes;
+pub fn cursor_expired() -> tonic::Status {
+    rtdb_wire::grpc::anomaly(Anomaly::from_code(
+        rtdb_session::errors::CURSOR_EXPIRED,
+        "Resume from a fresh query",
+    ))
+}
+
+mod changes;
 pub mod client;
 pub(crate) mod frames;
 pub mod query;
@@ -123,7 +130,7 @@ where
                 Box::pin(async move { flight_sql.call(req).await })
             }
             Some(None) | None => Box::pin(async move {
-                let status = crate::error::anomaly(Anomaly::from_code(
+                let status = rtdb_wire::grpc::anomaly(Anomaly::from_code(
                     crate::errors::SERVICE_ABSENT,
                     "Requested gRPC service is not assembled on this listener",
                 ));

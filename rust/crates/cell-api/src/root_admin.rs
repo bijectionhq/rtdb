@@ -135,7 +135,7 @@ impl Service<http::Request<Body>> for RootAdminService {
                 })
             }
             _ => Box::pin(async move {
-                let status = rtdb_native_api::error::anomaly(rtdb_value::error::Anomaly::from_code(
+                let status = rtdb_wire::grpc::anomaly(rtdb_value::error::Anomaly::from_code(
                     rtdb_value::error::Code::new("rtdb.cell-api/unimplemented", rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported)),
                     "Unknown grant-root admin RPC method",
                 ));
@@ -229,7 +229,7 @@ impl OperatorRootAdmin {
 }
 
 fn refusal(status: Status) -> rtdb_value::error::Anomaly {
-    rtdb_native_api::error::decode_status_anomaly(&status)
+    rtdb_wire::grpc::decode_status_anomaly(&status)
         .unwrap_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::ROOT_ADMIN, status.message().to_owned()))
 }
 

@@ -137,8 +137,8 @@
       "require": {
         "an rtdb.v1 query finishes opening its first batch before constructing the response stream": "(?s)async fn v1_query\\b(?:(?!\\n    \\}).)*?let \\(opened, first\\) = self\\.open_first_batch\\(&call, request\\)\\.await(?:(?!\\n    \\}).)*?let stream: Output<proto::QueryFrame> = Box::pin",
         "each first-batch attempt opens its own view and reads from that view": "(?s)async fn open_first_batch\\b(?:(?!\\n    \\}).)*?loop \\{\\s*let attempt = async \\{\\s*let mut opened = self\\.open_v1_query\\(call, request\\.clone\\(\\)\\)\\.await\\?;\\s*let first = opened\\.cursor\\.next_batch\\(\\)\\.await",
-        "each data batch takes the opened cursor grant before its egress handoff": "(?s)for item in data \\{(?:(?!\\n                \\}).)*?let grant = cursor\\.delivery_grant\\(\\)\\.await\\.map_err\\(error::anomaly\\)\\?;\\s*service\\.check_target_delivery\\(&call, &target, page\\.basis,.*?\\)\\.await\\?;\\s*call\\.handoff\\(grant, cutoff\\.clone\\(\\)\\)\\.map_err\\(error::map_status\\)\\?;\\s*yield item;",
-        "only a restartable error retries before the first batch and the retry count is bounded": "(?s)let mut restarts = ReadRestarts::default\\(\\);.*?match attempt \\{\\s*Err\\(status\\) => match error::decode_status_anomaly\\(&status\\) \\{\\s*Some\\(decoded\\) => match restarts\\.retry\\(decoded\\) \\{\\s*Ok\\(\\(\\)\\) => continue,\\s*Err\\(final_err\\) => return Err\\(error::anomaly\\(final_err\\)\\),\\s*\\},\\s*None => return Err\\(status\\),\\s*\\},\\s*opened => return opened,"
+        "each data batch takes the opened cursor grant before its egress handoff": "(?s)for item in data \\{(?:(?!\\n                \\}).)*?let grant = cursor\\.delivery_grant\\(\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;\\s*service\\.check_target_delivery\\(&call, &target, page\\.basis,.*?\\)\\.await\\?;\\s*call\\.handoff\\(grant, cutoff\\.clone\\(\\)\\)\\.map_err\\(status::map_status\\)\\?;\\s*yield item;",
+        "only a restartable error retries before the first batch and the retry count is bounded": "(?s)let mut restarts = ReadRestarts::default\\(\\);.*?match attempt \\{\\s*Err\\(status\\) => match rtdb_wire::grpc::decode_status_anomaly\\(&status\\) \\{\\s*Some\\(decoded\\) => match restarts\\.retry\\(decoded\\) \\{\\s*Ok\\(\\(\\)\\) => continue,\\s*Err\\(final_err\\) => return Err\\(rtdb_wire::grpc::anomaly\\(final_err\\)\\),\\s*\\},\\s*None => return Err\\(status\\),\\s*\\},\\s*opened => return opened,"
       },
       "forbid": {
         "an rtdb.v1 query reopens the view inside the response stream": "(?s)let stream: Output<proto::QueryFrame> = Box::pin\\(async_stream::try_stream! \\{(?:(?!\\n        \\}\\);).)*?\\b(?:open_first_batch|open_v1_query)\\("
@@ -183,7 +183,7 @@
         "rust/crates/native-api/src/grpc/session_service.rs"
       ],
       "require": {
-        "rtdb.v1 passes transactions and receipt reads through session admission": "(?s)let database = self\\.wire_attachment\\(call, right\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, right\\)\\?;.*?let receipt = admitted\\.transact\\(transaction\\)\\.await\\.map_err\\(error::anomaly\\)\\?;.*?let database = self\\.wire_attachment\\(call, Right::Write\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, Right::Write\\)\\?;\\s*match admitted\\.tx_status\\(request\\.key, anchor\\)\\.await"
+        "rtdb.v1 passes transactions and receipt reads through session admission": "(?s)let database = self\\.wire_attachment\\(call, right\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, right\\)\\?;.*?let receipt = admitted\\.transact\\(transaction\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;.*?let database = self\\.wire_attachment\\(call, Right::Write\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, Right::Write\\)\\?;\\s*match admitted\\.tx_status\\(request\\.key, anchor\\)\\.await"
       }
     },
     {
@@ -217,7 +217,7 @@
         "rust/crates/native-api/src/grpc/session_service.rs"
       ],
       "require": {
-        "an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session": "check_key\\(\\&request\\.key\\)\\?;\\s*let\\s+anchor\\s*=\\s*transact::status_anchor\\(\\&mut\\s+request,\\s*call\\.memory\\(\\)\\)\\?;\\s*let\\s+database\\s*=\\s*self\\.wire_attachment\\(call,\\s*Right::Write\\)\\.await\\?;\\s*let\\s+admitted\\s*=\\s*self\\.admit_attached\\(call,\\s*\\&database,\\s*Right::Write\\)\\?;\\s*match\\s+admitted\\.tx_status\\(request\\.key,\\s*anchor\\)\\.await\\.map_err\\(error::anomaly\\)\\?\\s*\\{"
+        "an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session": "check_key\\(\\&request\\.key\\)\\?;\\s*let\\s+anchor\\s*=\\s*transact::status_anchor\\(\\&mut\\s+request,\\s*call\\.memory\\(\\)\\)\\?;\\s*let\\s+database\\s*=\\s*self\\.wire_attachment\\(call,\\s*Right::Write\\)\\.await\\?;\\s*let\\s+admitted\\s*=\\s*self\\.admit_attached\\(call,\\s*\\&database,\\s*Right::Write\\)\\?;\\s*match\\s+admitted\\.tx_status\\(request\\.key,\\s*anchor\\)\\.await\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?\\s*\\{"
       }
     },
     {

@@ -1,5 +1,6 @@
 //! Session-backed `rtdb.v1` change-feed delivery.
 
+use rtdb_grpc::status;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use arrow_array::{
@@ -23,7 +24,7 @@ use rtdb_value::{
 use tonic::{Response, Status};
 
 use crate::{
-    error::{self, cursor_expired},
+    grpc::cursor_expired,
     flight::wire,
     grpc::session_service::{MAX_CHANGE_GROUPS, MAX_WAIT, NativeCall, NativeService, Output, changes_ipc},
     v1 as proto,
@@ -53,7 +54,7 @@ impl NativeService {
         let (page, images, context, initial, headers, cutoff) = async {
             let admitted = self.admit_attached(&call, &database, Right::Read)?;
             if observe_positions && admitted.scope().is_some() {
-                return Err(error::unsupported(APPLIED_POSITIONS));
+                return Err(status::unsupported(APPLIED_POSITIONS));
             }
             let database_id = admitted.scope().map_or_else(
                 || database.database_id(),
@@ -73,16 +74,16 @@ impl NativeService {
                 || !(1..=MAX_CHANGE_GROUPS).contains(&request.limit)
                 || after.zip(until).is_some_and(|(after, until)| until < after)
             {
-                return Err(error::incorrect("Invalid Changes interval, limit or wait"));
+                return Err(status::incorrect("Invalid Changes interval, limit or wait"));
             }
             let order = match proto::Order::try_from(request.order)
-                .map_err(|_| error::incorrect("Unknown change order"))?
+                .map_err(|_| status::incorrect("Unknown change order"))?
             {
                 proto::Order::Ascending => ChangeOrder::Ascending,
                 proto::Order::Descending => ChangeOrder::Descending,
             };
             let images = match proto::Images::try_from(request.images)
-                .map_err(|_| error::incorrect("Unknown change images"))?
+                .map_err(|_| status::incorrect("Unknown change images"))?
             {
                 proto::Images::None => ChangeImages::None,
                 proto::Images::Keys => ChangeImages::Keys,
@@ -91,7 +92,7 @@ impl NativeService {
                 proto::Images::Both => ChangeImages::Both,
             };
             if progress_only && images != ChangeImages::None {
-                return Err(error::incorrect("Progress-only Changes requires IMAGES_NONE"));
+                return Err(status::incorrect("Progress-only Changes requires IMAGES_NONE"));
             }
             let change = Changes {
                 tables,
@@ -102,12 +103,12 @@ impl NativeService {
                 limit: request.limit as usize,
                 wait,
             };
-            let (page, context) = admitted.changes(change, call.memory()).await.map_err(error::anomaly)?;
+            let (page, context) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;
             self.check_attachment(&call, &database)?;
-            let initial = context.delivery_grant().await.map_err(error::anomaly)?;
+            let initial = context.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
             let (headers, cutoff) = call
                 .delivery_headers(&initial, true)
-                .map_err(error::map_status)?;
+                .map_err(status::map_status)?;
             Ok((page, images, context, initial, headers, cutoff))
         }
         .await?;
@@ -120,11 +121,11 @@ impl NativeService {
         let service = self.clone();
         let memory = Arc::clone(call.memory());
         let stream: Output<proto::ChangesFrame> = Box::pin(async_stream::try_stream! {
-            let mut encoder = wire::Encoder::new(&schema, &memory).map_err(error::map_status)?;
-            let schema_frame = changes_ipc(wire::schema_data(&schema, &memory).map_err(error::map_status)?, &memory)?;
+            let mut encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
+            let schema_frame = changes_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
             service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
             service.check_attachment(&call, &database)?;
-            call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;
+            call.handoff(initial, cutoff.clone()).map_err(status::map_status)?;
             yield schema_frame;
             let database_id = page.through.database_id();
             if let Some(mark) = page.restored {
@@ -166,20 +167,20 @@ impl NativeService {
                         columns.push(Arc::new(UInt64Array::from(vec![group.cut.basis.position()])));
                     }
                     let batch = RecordBatch::try_new(Arc::clone(&schema), columns)
-                        .map_err(|error| error::map_status(Status::internal(error.to_string())))?;
-                    for frame in encoder.batch(&batch, &memory).map_err(error::map_status)? {
-                        let grant = context.delivery_grant().await.map_err(error::anomaly)?;
+                        .map_err(|error| status::map_status(Status::internal(error.to_string())))?;
+                    for frame in encoder.batch(&batch, &memory).map_err(status::map_status)? {
+                        let grant = context.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
                         service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
                         service.check_attachment(&call, &database)?;
-                        call.handoff(grant, cutoff.clone()).map_err(error::map_status)?;
+                        call.handoff(grant, cutoff.clone()).map_err(status::map_status)?;
                         yield changes_ipc(frame, &memory)?;
                     }
                 }
             }
-            let grant = context.delivery_grant().await.map_err(error::anomaly)?;
+            let grant = context.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
             service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;
             service.check_attachment(&call, &database)?;
-            call.handoff(grant, cutoff.clone()).map_err(error::map_status)?;
+            call.handoff(grant, cutoff.clone()).map_err(status::map_status)?;
             yield proto::ChangesFrame {
                 frame: Some(proto::changes_frame::Frame::Trailer(proto::ChangesTrailer {
                     through: Some(page.through.into()),
@@ -238,53 +239,53 @@ fn write_values<'a>(
 ) -> Result<bytes::Bytes, Status> {
     let values = values.into_iter().collect::<Vec<_>>();
     let workspace = values.iter().try_fold(0, |size, (name, value)| {
-        let bytes = value.retained_bytes().map_err(error::anomaly)?;
-        let field = wire::add(name.len(), bytes).map_err(error::map_status)?;
-        wire::add(size, field).map_err(error::map_status)
+        let bytes = value.retained_bytes().map_err(rtdb_wire::grpc::anomaly)?;
+        let field = wire::add(name.len(), bytes).map_err(status::map_status)?;
+        wire::add(size, field).map_err(status::map_status)
     })?;
     let _workspace = memory
-        .reserve(wire::mul(workspace, 4).map_err(error::map_status)?)
-        .map_err(error::anomaly)?;
+        .reserve(wire::mul(workspace, 4).map_err(status::map_status)?)
+        .map_err(rtdb_wire::grpc::anomaly)?;
     let (fields, columns) = values
         .into_iter()
         .map(|(name, value)| {
             let ty = value.logical_type();
             Ok((
-                rtdb_columnar::to_field(name, &ty).map_err(error::anomaly)?,
-                rtdb_columnar::build_array_refs(&ty, &[value]).map_err(error::anomaly)?,
+                rtdb_columnar::to_field(name, &ty).map_err(rtdb_wire::grpc::anomaly)?,
+                rtdb_columnar::build_array_refs(&ty, &[value]).map_err(rtdb_wire::grpc::anomaly)?,
             ))
         })
         .collect::<Result<Vec<_>, Status>>()?
         .into_iter()
         .unzip::<_, _, Vec<_>, Vec<_>>();
     let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
-        .map_err(|error| error::map_status(Status::internal(error.to_string())))?;
+        .map_err(|error| status::map_status(Status::internal(error.to_string())))?;
     let size = wire::add(
-        wire::mul(batch.get_array_memory_size(), 4).map_err(error::map_status)?,
-        wire::schema_bound(batch.schema().as_ref()).map_err(error::map_status)?,
+        wire::mul(batch.get_array_memory_size(), 4).map_err(status::map_status)?,
+        wire::schema_bound(batch.schema().as_ref()).map_err(status::map_status)?,
     )
-    .map_err(error::map_status)?;
-    let charge = memory.reserve(size).map_err(error::anomaly)?;
+    .map_err(status::map_status)?;
+    let charge = memory.reserve(size).map_err(rtdb_wire::grpc::anomaly)?;
     let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch))
-        .map_err(error::anomaly)?;
+        .map_err(rtdb_wire::grpc::anomaly)?;
     Ok(wire::retain(bytes, charge))
 }
 
 fn tables(names: &[String]) -> Result<BTreeSet<TableRef>, Status> {
     if !(1..=16).contains(&names.len()) {
-        return Err(error::incorrect("Changes requires one to sixteen distinct tables"));
+        return Err(status::incorrect("Changes requires one to sixteen distinct tables"));
     }
     let tables = names
         .iter()
         .map(|name| {
             if name.len() > 512 {
-                return Err(error::incorrect("Table name is too long"));
+                return Err(status::incorrect("Table name is too long"));
             }
-            TableRef::parse(name).map_err(error::anomaly)
+            TableRef::parse(name).map_err(rtdb_wire::grpc::anomaly)
         })
         .collect::<Result<BTreeSet<_>, _>>()?;
     if names.len() != tables.len() {
-        return Err(error::incorrect("Changes requires one to sixteen distinct tables"));
+        return Err(status::incorrect("Changes requires one to sixteen distinct tables"));
     }
     Ok(tables)
 }
@@ -313,7 +314,7 @@ fn time_value(time: Timestamp) -> Value {
 }
 
 fn batch_error(error: ArrowError) -> Status {
-    error::map_status(Status::internal(error.to_string()))
+    status::map_status(Status::internal(error.to_string()))
 }
 
 fn singleton_binary_array(values: Buffer) -> Result<BinaryArray, ArrowError> {

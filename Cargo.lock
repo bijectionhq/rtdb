@@ -4621,6 +4621,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-effects",
  "rtdb-format",
+ "rtdb-grpc",
  "rtdb-native-api",
  "rtdb-observe",
  "rtdb-session",
@@ -4758,6 +4759,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-grpc"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "rtdb-value",
+ "rtdb-wire",
+ "tonic",
+]
+
+[[package]]
 name = "rtdb-history"
 version = "0.1.0"
 dependencies = [
@@ -4862,6 +4873,7 @@ dependencies = [
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-vector",
+ "rtdb-wire",
  "rtdb-writer",
  "rtdb-xtdb-wire",
  "rustls",
@@ -5092,6 +5104,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-effects",
  "rtdb-format",
+ "rtdb-grpc",
  "rtdb-history",
  "rtdb-keys",
  "rtdb-plan",
@@ -5992,6 +6005,7 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-value",
  "serde_json",
+ "tonic",
 ]
 
 [[package]]

@@ -7,7 +7,7 @@ use arrow_flight::sql::{TableDefinitionOptions, TableExistsOption, TableNotExist
 use rtdb_value::error::{Anomaly, Code, Kind, UnsupportedKind};
 use tonic::Status;
 
-use rtdb_native_api::flight::error::status;
+use rtdb_wire::grpc::anomaly as status;
 
 pub const UNSUPPORTED_INGEST_MODE: Code = Code::new(
     "rtdb.flight-sql/unsupported-ingest-mode",

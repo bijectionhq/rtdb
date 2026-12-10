@@ -11,7 +11,8 @@ use rtdb_value::{error::Anomaly, logical::LogicalType};
 use rtdb_value::instant_text::Instant;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tonic::{Response, Status};
-use rtdb_native_api::flight::error::{cancelled, invalid, status};
+use rtdb_grpc::status::{cancelled, invalid};
+use rtdb_wire::grpc::anomaly as status;
 use rtdb_native_api::flight::wire;
 use crate::{service::{Call, Output, Service, query_ticket}, state::ConnectionResource, ticket::{Cut, Inspection, QueryRun, Ticket, TicketBasis, invalid_ticket}};
 

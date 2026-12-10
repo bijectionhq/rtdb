@@ -95,6 +95,7 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-wire = { workspace = true, features = ["grpc"] }
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-flight = { version = "=58.4.1", features = ["flight-sql"] }

@@ -1,5 +1,6 @@
 //! Session-backed `rtdb.v1` query execution and streaming delivery.
 
+use rtdb_grpc::status;
 use std::sync::Arc;
 
 use arrow_buffer::Buffer;
@@ -26,7 +27,7 @@ use tonic::{Response, Status};
 
 use crate::{
     capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF},
-    error::{self, cursor_expired},
+    grpc::cursor_expired,
     flight::wire,
     grpc::{
         replica::ExactReplicaAttachment,
@@ -100,7 +101,7 @@ impl NativeService {
         request: &proto::QueryRequest,
         now: Timestamp,
     ) -> Result<AdmittedQuery, Status> {
-        admitted.query(at, &request.sql, request.track, now).await.map_err(error::anomaly)
+        admitted.query(at, &request.sql, request.track, now).await.map_err(rtdb_wire::grpc::anomaly)
     }
 
     pub async fn v1_query(
@@ -114,17 +115,17 @@ impl NativeService {
             QueryTarget::Catalog(_) => call.memory().clone(),
             QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
         };
-        let schema = wire::plan_schema(cursor.schema(), &memory).map_err(error::map_status)?;
-        let initial = cursor.delivery_grant().await.map_err(error::anomaly)?;
+        let schema = wire::plan_schema(cursor.schema(), &memory).map_err(status::map_status)?;
+        let initial = cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
         let (headers, cutoff) = call
             .delivery_headers(&initial, true)
-            .map_err(error::map_status)?;
+            .map_err(status::map_status)?;
         let service = self.clone();
         let stream: Output<proto::QueryFrame> = Box::pin(async_stream::try_stream! {
-            let mut encoder = wire::Encoder::new(&schema, &memory).map_err(error::map_status)?;
-            let schema_frame = query_ipc(wire::schema_data(&schema, &memory).map_err(error::map_status)?, &memory)?;
+            let mut encoder = wire::Encoder::new(&schema, &memory).map_err(status::map_status)?;
+            let schema_frame = query_ipc(wire::schema_data(&schema, &memory).map_err(status::map_status)?, &memory)?;
             service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
-            call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;
+            call.handoff(initial, cutoff.clone()).map_err(status::map_status)?;
             yield schema_frame;
             let mut skip = page.offset;
             let mut remaining = limit;
@@ -141,9 +142,9 @@ impl NativeService {
                     remaining -= take;
                     sent += take;
                     let data = if take == 0 { Vec::new() } else {
-                        let slice = batch.slice(discard as usize, take as usize).map_err(error::anomaly)?;
-                        let declared = rtdb_columnar::conform_batch(slice, &schema, &memory).map_err(error::anomaly)?;
-                        encoder.declared_batch(&declared, &memory).map_err(error::map_status)?
+                        let slice = batch.slice(discard as usize, take as usize).map_err(rtdb_wire::grpc::anomaly)?;
+                        let declared = rtdb_columnar::conform_batch(slice, &schema, &memory).map_err(rtdb_wire::grpc::anomaly)?;
+                        encoder.declared_batch(&declared, &memory).map_err(status::map_status)?
                             .into_iter().map(|frame| query_ipc(frame, &memory)).collect::<Result<Vec<_>, Status>>()?
                     };
                     Ok((data, rows > take))
@@ -151,31 +152,31 @@ impl NativeService {
                 let encoded = match first.take() {
                     Some(batch) => {
                         let encoded = batch.as_ref().map(encode).transpose()?;
-                        cursor.delivery_grant().await.map_err(error::anomaly)?;
+                        cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
                         encoded
                     }
-                    None => cursor.encode_next_batch(encode).await.map_err(|lost| error::anomaly(after_delivery(lost)))?.transpose()?,
+                    None => cursor.encode_next_batch(encode).await.map_err(|lost| rtdb_wire::grpc::anomaly(after_delivery(lost)))?.transpose()?,
                 };
                 let Some((data, more)) = encoded else { break; };
                 for item in data {
-                    if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
-                    let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
+                    if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
+                    let grant = cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
                     service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
-                    call.handoff(grant, cutoff.clone()).map_err(error::map_status)?;
+                    call.handoff(grant, cutoff.clone()).map_err(status::map_status)?;
                     yield item;
                 }
                 if more {
-                    let next = PageToken { offset: page.offset.checked_add(sent).ok_or_else(|| error::incorrect("Page offset overflow"))?, ..page };
-                    let issuer = issuer.as_ref().ok_or_else(|| error::unsupported("query.page"))?;
-                    trailer_msg.next = Some(issuer.seal_page_in(&next, labels.as_ref(), service.page_token_expiry()).await.map_err(error::anomaly)?);
+                    let next = PageToken { offset: page.offset.checked_add(sent).ok_or_else(|| status::incorrect("Page offset overflow"))?, ..page };
+                    let issuer = issuer.as_ref().ok_or_else(|| status::unsupported("query.page"))?;
+                    trailer_msg.next = Some(issuer.seal_page_in(&next, labels.as_ref(), service.page_token_expiry()).await.map_err(rtdb_wire::grpc::anomaly)?);
                     break;
                 }
             }
             if skip != 0 { Err(cursor_expired())?; }
-            if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
-            let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
+            if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(rtdb_wire::grpc::anomaly)?; }
+            let grant = cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
             service.check_target_delivery(&call, &target, page.basis, key_generation, inflight.as_ref()).await?;
-            call.handoff(grant, cutoff).map_err(error::map_status)?;
+            call.handoff(grant, cutoff).map_err(status::map_status)?;
             yield proto::QueryFrame { frame: Some(proto::query_frame::Frame::Trailer(trailer_msg)) };
         });
         let mut response = Response::new(stream);
@@ -194,14 +195,14 @@ impl NativeService {
         loop {
             let attempt = async {
                 let mut opened = self.open_v1_query(call, request.clone()).await?;
-                let first = opened.cursor.next_batch().await.map_err(error::anomaly)?;
+                let first = opened.cursor.next_batch().await.map_err(rtdb_wire::grpc::anomaly)?;
                 Ok::<_, Status>((opened, first))
             }.await;
             match attempt {
-                Err(status) => match error::decode_status_anomaly(&status) {
+                Err(status) => match rtdb_wire::grpc::decode_status_anomaly(&status) {
                     Some(decoded) => match restarts.retry(decoded) {
                         Ok(()) => continue,
-                        Err(final_err) => return Err(error::anomaly(final_err)),
+                        Err(final_err) => return Err(rtdb_wire::grpc::anomaly(final_err)),
                     },
                     None => return Err(status),
                 },
@@ -218,7 +219,7 @@ impl NativeService {
                 if Arc::ptr_eq(&current.read, &replica.read) && current.instance == replica.instance {
                     Ok(())
                 } else {
-                    Err(error::map_status(placement_changed()))
+                    Err(status::map_status(placement_changed()))
                 }
             }
         }
@@ -236,15 +237,15 @@ impl NativeService {
             QueryTarget::Catalog(database) => {
                 self.check_query_delivery(call, database, basis, generation).await?;
                 if let Some(inflight) = inflight {
-                    database.serving().query().check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
+                    database.serving().query().check_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 }
                 self.check_attachment(call, database)
             }
             QueryTarget::ExactReplica(replica) => {
                 self.check_target_attachment(call, target)?;
-                replica.read.check_read_delivery(generation, &call.cancellation).await.map_err(error::anomaly)?;
+                replica.read.check_read_delivery(generation, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 if let Some(inflight) = inflight {
-                    replica.read.check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
+                    replica.read.check_erased_since(inflight, &call.cancellation).await.map_err(rtdb_wire::grpc::anomaly)?;
                 }
                 self.check_target_attachment(call, target)
             }
@@ -266,7 +267,7 @@ impl NativeService {
         self.admit_attached(call, database, Right::Read)?
             .check_query_delivery(basis, generation)
             .await
-            .map_err(error::anomaly)
+            .map_err(rtdb_wire::grpc::anomaly)
     }
 
     async fn open_exact_replica_query(
@@ -278,13 +279,13 @@ impl NativeService {
         let source = request
             .source
             .as_ref()
-            .ok_or_else(|| error::incorrect("Query requires a Source"))?;
+            .ok_or_else(|| status::incorrect("Query requires a Source"))?;
         let layer = proto::Layer::try_from(source.layer)
-            .map_err(|_| error::incorrect("Unknown source layer"))?;
+            .map_err(|_| status::incorrect("Unknown source layer"))?;
         require_main_source(layer)?;
         let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
         if source.at.is_some() && selection.is_none() {
-            return Err(error::incorrect("Empty At selector"));
+            return Err(status::incorrect("Empty At selector"));
         }
         if !matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
             || request.track
@@ -294,12 +295,12 @@ impl NativeService {
             || request.verify_ranked_artefacts
             || request.ranked_ivf.is_some()
         {
-            return Err(error::unsupported("query.exact-read"));
+            return Err(status::unsupported("query.exact-read"));
         }
         call.caller
             .principal
             .authorize_right(&call.database, Right::Read)
-            .map_err(error::anomaly)?;
+            .map_err(rtdb_wire::grpc::anomaly)?;
         let authority = if request.page.is_some() {
             Some(replica.read.read_tokens())
         } else {
@@ -311,7 +312,7 @@ impl NativeService {
                 (u64::from(page.limit), page.after.as_slice())
             }
             Some(_) => {
-                return Err(error::incorrect("Query page limit is outside Capabilities limits"));
+                return Err(status::incorrect("Query page limit is outside Capabilities limits"));
             }
             None => (u64::MAX, &[][..]),
         };
@@ -320,13 +321,13 @@ impl NativeService {
                 let (page, issuer) = authority
                     .resume_page_in(after, None, self.node().now())
                     .await
-                    .map_err(error::anomaly)?;
+                    .map_err(rtdb_wire::grpc::anomaly)?;
                 if page.request != request_hash {
-                    return Err(error::incorrect("Continuation belongs to a different query"));
+                    return Err(status::incorrect("Continuation belongs to a different query"));
                 }
                 (Some(page), Some(issuer))
             }
-            Some(authority) => (None, Some(authority.issuer().await.map_err(error::anomaly)?)),
+            Some(authority) => (None, Some(authority.issuer().await.map_err(rtdb_wire::grpc::anomaly)?)),
             None => (None, None),
         };
         let now = self.node().now();
@@ -336,7 +337,7 @@ impl NativeService {
             .read
             .admit_sql(at, &call.database, &request.sql, now, &call.cancellation)
             .await
-            .map_err(error::anomaly)?;
+            .map_err(rtdb_wire::grpc::anomaly)?;
         let cut = read_cut.system_time;
         let clock = if exact { cut } else { clock };
         let inflight = InflightBasis::of(&read);
@@ -350,12 +351,12 @@ impl NativeService {
             self.node().wire_observation(replica.cpu.as_ref()),
             &call.cancellation,
         )
-        .map_err(error::anomaly)?;
+        .map_err(rtdb_wire::grpc::anomaly)?;
         let parameters = request
             .params_ipc
             .map(|bytes| {
                 decode_query_arguments(Buffer::from(call.retain_request_bytes(bytes)), context.memory())
-                    .map_err(error::anomaly)
+                    .map_err(rtdb_wire::grpc::anomaly)
             })
             .transpose()?;
         let types = parameters.as_ref().map_or(&[][..], ArgumentBatch::types);
@@ -363,11 +364,11 @@ impl NativeService {
         let prepared = self
             .plans
             .prepare(scope, &request.sql, &context, types, None)
-            .map_err(error::anomaly)?;
+            .map_err(rtdb_wire::grpc::anomaly)?;
         let (cursor, _) = context
             .execute_query(&prepared, parameters.as_ref(), false)
             .await
-            .map_err(error::anomaly)?;
+            .map_err(rtdb_wire::grpc::anomaly)?;
         let page = PageToken {
             basis: read_cut.basis,
             clock,
@@ -406,16 +407,16 @@ impl NativeService {
         let source = request
             .source
             .as_ref()
-            .ok_or_else(|| error::incorrect("Query requires a Source"))?;
+            .ok_or_else(|| status::incorrect("Query requires a Source"))?;
         let layer = proto::Layer::try_from(source.layer)
-            .map_err(|_| error::incorrect("Unknown source layer"))?;
+            .map_err(|_| status::incorrect("Unknown source layer"))?;
         require_main_source(layer)?;
         let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
         if source.at.is_some() && selection.is_none() {
-            return Err(error::incorrect("Empty At selector"));
+            return Err(status::incorrect("Empty At selector"));
         }
         if request.scoped_hold.is_some() {
-            return Err(error::unsupported("row-visibility.exact-hold"));
+            return Err(status::unsupported("row-visibility.exact-hold"));
         }
         let database = self.wire_database(call, layer, Right::Read).await?;
         let admitted = self.admit_attached(call, &database, Right::Read)?;
@@ -424,16 +425,16 @@ impl NativeService {
                 || !matches!(selection, Some(Selection::Exactly(_)))
                 || admitted.scope().is_some())
         {
-            return Err(error::unsupported(CLEAR_RANK_INPUT));
+            return Err(status::unsupported(CLEAR_RANK_INPUT));
         }
         if request.verify_ranked_artefacts {
-            return Err(error::unsupported(RANKED_ARTEFACT_READINESS));
+            return Err(status::unsupported(RANKED_ARTEFACT_READINESS));
         }
         if request.ranked_ivf.is_some() {
-            return Err(error::unsupported(RANKED_IVF));
+            return Err(status::unsupported(RANKED_IVF));
         }
         if request.observe_applied_position && admitted.scope().is_some() {
-            return Err(error::unsupported(APPLIED_POSITION));
+            return Err(status::unsupported(APPLIED_POSITION));
         }
         let authority = if request.track || request.page.is_some() {
             Some(database.read_tokens())
@@ -450,7 +451,7 @@ impl NativeService {
                 (u64::from(page.limit), page.after.as_slice())
             }
             Some(_) => {
-                return Err(error::incorrect("Query page limit is outside Capabilities limits"));
+                return Err(status::incorrect("Query page limit is outside Capabilities limits"));
             }
             None => (u64::MAX, &[][..]),
         };
@@ -463,13 +464,13 @@ impl NativeService {
                         self.node().now(),
                     )
                     .await
-                    .map_err(error::anomaly)?;
+                    .map_err(rtdb_wire::grpc::anomaly)?;
                 if page.request != request_hash {
-                    return Err(error::incorrect("Continuation belongs to a different query"));
+                    return Err(status::incorrect("Continuation belongs to a different query"));
                 }
                 (Some(page), Some(issuer))
             }
-            Some(authority) => (None, Some(authority.issuer().await.map_err(error::anomaly)?)),
+            Some(authority) => (None, Some(authority.issuer().await.map_err(rtdb_wire::grpc::anomaly)?)),
             None => (None, None),
         };
         let now = self.node().now();
@@ -492,13 +493,13 @@ impl NativeService {
                 self.node().wire_observation(None),
                 &call.cancellation,
             )
-            .map_err(error::anomaly)?;
+            .map_err(rtdb_wire::grpc::anomaly)?;
             (context, clock)
         } else {
             let clock = if exact { cut } else { clock };
             shared_plans = Some(self.node().shared_plans().clone());
             if matches!(call.caller.principal.labels_on(&call.database), LabelCoverage::Only(_)) {
-                return Err(error::unsupported(ROW_VISIBILITY));
+                return Err(status::unsupported(ROW_VISIBILITY));
             }
             let context = call
                 .cancellation
@@ -510,9 +511,9 @@ impl NativeService {
                     &call.cancellation,
                 ))
                 .await
-                .ok_or_else(crate::flight::error::cancelled)
-                .map_err(error::map_status)?
-                .map_err(error::anomaly)?;
+                .ok_or_else(status::cancelled)
+                .map_err(status::map_status)?
+                .map_err(rtdb_wire::grpc::anomaly)?;
             self.check_attachment(call, &database)?;
             (context, clock)
         };
@@ -526,29 +527,29 @@ impl NativeService {
             .params_ipc
             .map(|bytes| {
                 decode_query_arguments(Buffer::from(call.retain_request_bytes(bytes)), context.memory())
-                    .map_err(error::anomaly)
+                    .map_err(rtdb_wire::grpc::anomaly)
             })
             .transpose()?;
         let types = parameters.as_ref().map_or(&[][..], ArgumentBatch::types);
         let prepared = self
             .plans
             .prepare(scope, &request.sql, &context, types, shared_plans.as_ref())
-            .map_err(error::anomaly)?;
+            .map_err(rtdb_wire::grpc::anomaly)?;
         let (cursor, footprint) = context
             .execute_query(&prepared, parameters.as_ref(), request.track)
             .await
-            .map_err(error::anomaly)?;
+            .map_err(rtdb_wire::grpc::anomaly)?;
         let claim = if admitted.scope().is_some() && request.track {
-            let claim = view_claim.ok_or_else(|| error::unsupported("query.track"))?;
+            let claim = view_claim.ok_or_else(|| status::unsupported("query.track"))?;
             Some(proto::Claim { value: claim.into_bytes() })
         } else if request.track {
-            let issuer = issuer.as_ref().ok_or_else(|| error::unsupported("query.track"))?;
+            let issuer = issuer.as_ref().ok_or_else(|| status::unsupported("query.track"))?;
             let evidence = ClaimEvidence {
                 basis: page.basis,
                 footprint,
                 binding: rtdb_keys::claims::ClaimBinding::Unbound,
             };
-            let claim = issuer.seal_claim(&evidence).await.map_err(error::anomaly)?;
+            let claim = issuer.seal_claim(&evidence).await.map_err(rtdb_wire::grpc::anomaly)?;
             Some(proto::Claim { value: claim.into_bytes() })
         } else {
             None
@@ -582,7 +583,7 @@ fn applied_at(
     continuation: Option<PageToken>,
     now: Timestamp,
 ) -> Result<(ReadSelector, Timestamp, u64), Status> {
-    let read_basis = |basis: &proto::Basis| Basis::from_bytes(&basis.value).map_err(error::anomaly);
+    let read_basis = |basis: &proto::Basis| Basis::from_bytes(&basis.value).map_err(rtdb_wire::grpc::anomaly);
     Ok(match continuation {
         Some(page) => (ReadSelector::exact(page.basis), page.clock, page.offset),
         None => match selection {

@@ -291,7 +291,7 @@ async fn a_query_ticket_one_nanosecond_ahead_of_the_indexed_head_is_refused() {
     let request = client.request(Ticket { ticket: run.as_any().encode_to_vec().into() });
     let error = client.client.do_get(request).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
-    assert_eq!(rtdb_native_api::error::decode_status_anomaly(&error).unwrap().kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+    assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
     assert_eq!(integer(&client.redeem(&info).await[0], 0, 0), 1);
     running.stop().await;
 }
@@ -934,7 +934,7 @@ fn assert_initial_sql_diagnostic(error: &Status, diagnostic: &str) {
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
     let prefix = format!("Errors parsing SQL statement:\n  - line 1:0 {diagnostic} expecting ");
     assert!(error.message().starts_with(&prefix), "{}", error.message());
-    let detail = rtdb_native_api::error::decode_status_anomaly(error).unwrap();
+    let detail = rtdb_wire::grpc::decode_status_anomaly(error).unwrap();
     assert_eq!(detail.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
     assert_eq!(detail.code, detail.kind.code(), "no code name crosses the wire");
     assert_eq!(detail.message.as_deref(), Some(error.message()));
@@ -1016,7 +1016,7 @@ async fn get_schema_reports_a_later_statement_under_the_direct_grammar() {
     let error = client.client.get_schema(request).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
     assert_eq!(error.message(), "Errors parsing SQL statement:\n  - line 1:10 mismatched input 'SELEC' expecting <EOF>");
-    let detail = rtdb_native_api::error::decode_status_anomaly(&error).unwrap();
+    let detail = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
     assert_eq!((detail.kind.clone(), detail.message.as_deref()), (rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid), Some(error.message())));
     assert!(detail.context.is_empty());
     running.stop().await;
@@ -1049,7 +1049,7 @@ async fn commented_controls_set_and_report_the_flight_session_timezone() {
     let request = client.request(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
     let error = client.client.get_flight_info(request).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
-    assert_eq!(rtdb_native_api::error::decode_status_anomaly(&error).unwrap().kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+    assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
     assert_eq!(timezone(&client.query(show).await), "UTC");
     running.stop().await;
 }
@@ -1059,7 +1059,7 @@ async fn write_transaction_rejects_queries_and_sql_transaction_control_names_the
     let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;
     let tx = client.begin().await; client.update("INSERT INTO docs (_id) VALUES (1)", Some(tx.clone())).await;
     let request = client.request(FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT 1".into(), transaction_id: Some(tx.clone()) }.as_any().encode_to_vec()));
-    let error = client.client.get_flight_info(request).await.unwrap_err(); assert_eq!(error.code(), tonic::Code::InvalidArgument); assert!(rtdb_native_api::error::decode_status_anomaly(&error).is_some());
+    let error = client.client.get_flight_info(request).await.unwrap_err(); assert_eq!(error.code(), tonic::Code::InvalidArgument); assert!(rtdb_wire::grpc::decode_status_anomaly(&error).is_some());
     client.end(tx, false).await.unwrap();
     let request = client.request(FlightDescriptor::new_cmd(CommandStatementQuery { query: "BEGIN".into(), transaction_id: None }.as_any().encode_to_vec()));
     let error = client.client.get_flight_info(request).await.unwrap_err(); assert!(error.message().contains("transaction API")); running.stop().await;
@@ -1087,7 +1087,7 @@ async fn custom_commit_returns_the_aborted_outcome_before_the_transaction_error(
     assert_eq!(outcome["error"]["category"], "conflict");
     let error = stream.message().await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::Aborted);
-    let anomaly = rtdb_native_api::error::decode_status_anomaly(&error).unwrap();
+    let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
     assert!(outcome["error"]["code"].is_string(), "{outcome}");
     assert_eq!(outcome["error"]["message"].as_str(), anomaly.message.as_deref());
     assert_eq!(client.end(tx, false).await.unwrap_err().code(), tonic::Code::NotFound);
@@ -1113,7 +1113,7 @@ async fn update_routes_return_the_adbc_not_an_update_anomaly_for_queries() {
             Err(error) => error,
         };
         assert_eq!((error.code(), error.message()), (tonic::Code::InvalidArgument, "not an update"));
-        assert_eq!(rtdb_native_api::error::decode_status_anomaly(&error).unwrap().kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
     }
     running.stop().await;
 }
@@ -1310,7 +1310,7 @@ async fn prepared_get_schema_returns_empty_for_updates_and_rejects_tx_control_sq
         let error = client.action("CreatePreparedStatement", prepare.as_any().encode_to_vec().into()).await.unwrap_err();
         assert_eq!(error.code(), tonic::Code::InvalidArgument, "prepare {sql}");
         assert!(error.message().contains("BeginTransaction"), "prepare {sql}: {}", error.message());
-        assert_eq!(rtdb_native_api::error::decode_status_anomaly(&error).unwrap().kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid), "prepare {sql}");
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid), "prepare {sql}");
 
         let adhoc = client.request(FlightDescriptor::new_cmd(
             CommandStatementQuery { query: sql.into(), transaction_id: None }.as_any().encode_to_vec(),

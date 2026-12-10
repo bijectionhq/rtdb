@@ -18,7 +18,8 @@ use rtdb_value::id::TableRef;
 use tonic::{Response, Status};
 
 use crate::service::{Call, Output, Service};
-use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
+use rtdb_grpc::status::{arrow, cancelled, flight_unsupported as unsupported};
+use rtdb_wire::grpc::anomaly as status;
 use rtdb_native_api::flight::wire;
 
 fn catalogs_schema() -> Schema {

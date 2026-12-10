@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use uuid::Uuid;
 
-use rtdb_native_api::flight::error::status;
+use rtdb_wire::grpc::anomaly as status;
 use crate::state::{ConnectionResource, placement_changed};
 
 /// The node's pool-scoped session-state keyring (its `SessionHost`'s), which seals Flight SQL tickets, and the key

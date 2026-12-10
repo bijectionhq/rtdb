@@ -218,7 +218,7 @@ fn rejected_grant_root_survives_ingress_and_typed_status_rendering() {
         .with_rejected_grant_root(root);
     let status = rtdb_session::admission::login::auth_error(error);
     assert_eq!(status.code(), Code::Unauthenticated);
-    assert_eq!(rtdb_native_api::error::decode_status_anomaly(&status).unwrap().rejected_grant_root(), Some(root));
+    assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&status).unwrap().rejected_grant_root(), Some(root));
     let status = status_from_external(status, RefusalEffect::NotApplied);
     assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::Unauthorized(refusal::Unauthorized {
         root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None,
@@ -345,7 +345,7 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
 
     // Anomaly metadata carried in an external status is decoded into the exact typed Reason.
     let limit = Anomaly::from_code(ROW_DEADLINE_LIMIT, "at capacity");
-    let raw_anomaly = rtdb_native_api::flight::error::status(limit);
+    let raw_anomaly = rtdb_wire::grpc::anomaly(limit);
     let wrapped_anomaly = status_from_external(raw_anomaly, RefusalEffect::NotApplied);
     let decoded = decode_status_refusal(&wrapped_anomaly).expect("anomaly status decodes");
     assert_eq!(

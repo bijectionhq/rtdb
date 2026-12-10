@@ -1,0 +1,18 @@
+[package]
+name = "rtdb-grpc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rtdb-value.workspace = true
+rtdb-wire = { workspace = true, features = ["grpc"] }
+tonic = { version = "=0.14.5", default-features = false }
+
+[dev-dependencies]
+prost.workspace = true
+
+[lints]
+workspace = true

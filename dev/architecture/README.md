@@ -222,9 +222,11 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 9. Protocols
 
-**Crates.** `rtdb-adapter-api`, `rtdb-cell-api`, `rtdb-data-api`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
+**Crates.** `rtdb-adapter-api`, `rtdb-cell-api`, `rtdb-data-api`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
 
-**Owns.** Flight SQL, pgwire, `rtdb-data-api` and `rtdb-cell-api` translate wire requests and responses at session and cell ports.
+**Owns.** `rtdb-grpc` owns the shared gRPC Status rendering helpers.
+`rtdb-wire` owns the conversion between a typed anomaly and its gRPC status metadata.
+Flight SQL, pgwire, `rtdb-data-api` and `rtdb-cell-api` translate wire requests and responses at session and cell ports.
 `rtdb-data-api` serves the `rtdb.data.v1` tonic gRPC protocol strictly through `rtdb-session` ports.
 `rtdb-cell-api` serves the `rtdb.cell.v1` tonic gRPC protocol and the deployment administration of `rtdb.admin.v1` strictly through `rtdb-cell` ports with constructor-injected collaborators.
 `rtdb-adapter-api` owns the generated `rtdb.data.v1` and `rtdb.cell.v1` messages, publishes the `rtdb.admin.v1` messages, and owns the gRPC clients of all three (`DataClient`, `CellClient`, `AdminClient`) and their path tables; no client depends on a server crate.

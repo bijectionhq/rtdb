@@ -7,6 +7,7 @@
 //! database this node does not write is read on an enrolled exact replica ([`ExactReplicaResolver`]). Every answer frame
 //! is handed to the connection's answer egress under its delivery grant.
 
+use rtdb_grpc::status;
 use std::{
     collections::VecDeque,
     convert::Infallible,
@@ -45,7 +46,6 @@ use tower::Service;
 use uuid::Uuid;
 
 use crate::{
-    error,
     flight::wire,
     grpc::{
         frames, native_capabilities, native_paths,
@@ -82,11 +82,11 @@ impl NativeCall {
     /// The call `admitted` makes on `database`, charging its `request_bytes` request to the call's memory scope.
     fn new(admitted: admission::Admitted, database: String, request_bytes: usize, node: &Node) -> Result<Self, Status> {
         if database.is_empty() {
-            return Err(error::incorrect("An rtdb.v1 request names its database"));
+            return Err(status::incorrect("An rtdb.v1 request names its database"));
         }
         let reservation = admitted.memory()
             .reserve(request_bytes.saturating_mul(32).saturating_add(512))
-            .map_err(error::anomaly)?;
+            .map_err(rtdb_wire::grpc::anomaly)?;
         let caller = Arc::new(Caller {
             owner: CallerOwner::Authenticated(Uuid::new_v4()),
             principal: Arc::clone(admitted.principal()),
@@ -138,7 +138,7 @@ impl NativeCall {
 
     /// Hands one answer frame to the connection's answer egress under `grant` and, on a routed call, `cutoff`.
     pub fn handoff(&self, grant: DeliveryGrant, cutoff: Option<DeliveryCutoff>) -> Result<(), Status> {
-        self.admitted.connection().egress.admit(grant, cutoff).map_err(error::anomaly)
+        self.admitted.connection().egress.admit(grant, cutoff).map_err(rtdb_wire::grpc::anomaly)
     }
 
     /// Runs `work` until the call is cancelled.
@@ -242,8 +242,8 @@ impl NativeService {
                 database.validate_index_spec(kind, table, name, columns, partition_columns, options)
             },
         )?;
-        let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(error::anomaly)?;
-        let receipt = admitted.transact(transaction).await.map_err(error::anomaly)?;
+        let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(rtdb_wire::grpc::anomaly)?;
+        let receipt = admitted.transact(transaction).await.map_err(rtdb_wire::grpc::anomaly)?;
         Ok(transact::receipt(receipt))
     }
 
@@ -256,7 +256,7 @@ impl NativeService {
         let anchor = transact::status_anchor(&mut request, call.memory())?;
         let database = self.wire_attachment(call, Right::Write).await?;
         let admitted = self.admit_attached(call, &database, Right::Write)?;
-        match admitted.tx_status(request.key, anchor).await.map_err(error::anomaly)? {
+        match admitted.tx_status(request.key, anchor).await.map_err(rtdb_wire::grpc::anomaly)? {
             AdmittedStatus::Unscoped(receipt) | AdmittedStatus::Labelled(receipt) => Ok(transact::receipt(receipt)),
         }
     }
@@ -282,9 +282,9 @@ impl NativeService {
         right: Right,
     ) -> Result<Arc<Database>, Status> {
         if call.caller.principal.capability().is_none() {
-            call.caller.principal.authorize_right(&call.database, right).map_err(error::anomaly)?;
+            call.caller.principal.authorize_right(&call.database, right).map_err(rtdb_wire::grpc::anomaly)?;
         }
-        let database = self.node().catalog().database(&call.database).map_err(error::anomaly)?;
+        let database = self.node().catalog().database(&call.database).map_err(rtdb_wire::grpc::anomaly)?;
         self.admit_attached(call, &database, right)?;
         Ok(database)
     }
@@ -296,12 +296,12 @@ impl NativeService {
         right: Right,
     ) -> Result<Admitted<'a>, Status> {
         rtdb_session::admit(&call.caller, database, right, self.node(), &call.cancellation)
-            .map_err(error::anomaly)
+            .map_err(rtdb_wire::grpc::anomaly)
     }
 
     pub(crate) fn check_attachment(&self, call: &NativeCall, database: &Arc<Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.caller.principal, database, self.node(), &call.cancellation)
-            .map_err(error::anomaly)
+            .map_err(rtdb_wire::grpc::anomaly)
     }
 
     /// The exact replica enrolled under the database `call` names; a replica no longer enrolled has moved.
@@ -309,7 +309,7 @@ impl NativeService {
         self.exact_replicas
             .as_ref()
             .and_then(|resolver| resolver.resolve(&call.database))
-            .ok_or_else(|| error::map_status(placement_changed()))
+            .ok_or_else(|| status::map_status(placement_changed()))
     }
 
     fn call(&self, admitted: admission::Admitted, database: String, request_bytes: usize) -> Result<NativeCall, Status> {
@@ -378,13 +378,13 @@ impl AdmittedRoutes for NativeService {
     }
 
     fn refusal(status: Status) -> Status {
-        error::map_status(status)
+        status::map_status(status)
     }
 }
 
 /// The answer to a path this service does not serve.
 pub(crate) fn unimplemented() -> http::Response<Body> {
-    error::anomaly(Anomaly::from_code(
+    rtdb_wire::grpc::anomaly(Anomaly::from_code(
         crate::errors::UNIMPLEMENTED,
         "Unknown rtdb.v1.Rtdb method",
     ))

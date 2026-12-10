@@ -37,7 +37,7 @@ rtdb-source-state.workspace = true
 rtdb-trust.workspace = true
 rtdb-tx.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
-rtdb-wire.workspace = true
+rtdb-wire = { workspace = true, features = ["grpc"] }
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true

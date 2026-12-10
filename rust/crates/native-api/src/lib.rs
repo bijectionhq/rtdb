@@ -6,7 +6,6 @@ pub use rtdb_wire::{admin, error as error_v1, error_codec, gateway, session as s
 pub mod deployment;
 pub mod grant_roots;
 
-pub mod error;
 pub mod grpc;
 pub mod transact;
 

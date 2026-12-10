@@ -1,10 +1,10 @@
+use rtdb_grpc::status;
 use std::fmt;
 
 use bytes::Bytes;
 use prost::Message;
 use tonic::Status;
 
-use crate::error;
 use crate::admin::v1 as proto;
 
 /// CreateDeployment and DeleteDeployment once admitted: the cell's lifecycle create and drop, which the control plane
@@ -42,7 +42,7 @@ pub trait DeploymentAdminAuthority<P: ?Sized>: std::fmt::Debug + Send + Sync {
 }
 
 pub fn decode_admin_body<M: Message + Default>(bytes: Bytes) -> Result<M, Status> {
-    M::decode(bytes).map_err(|_| error::incorrect("Invalid deployment administration request"))
+    M::decode(bytes).map_err(|_| status::incorrect("Invalid deployment administration request"))
 }
 
 pub fn deployment_id(bytes: &[u8]) -> Result<[u8; 16], Status> {
@@ -50,7 +50,7 @@ pub fn deployment_id(bytes: &[u8]) -> Result<[u8; 16], Status> {
         .ok()
         .filter(|database_id| !database_id.is_nil())
         .map(uuid::Uuid::into_bytes)
-        .ok_or_else(|| error::incorrect("A nonzero deployment id UUID is required"))
+        .ok_or_else(|| status::incorrect("A nonzero deployment id UUID is required"))
 }
 
 #[cfg(test)]

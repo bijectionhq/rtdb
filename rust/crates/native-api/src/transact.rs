@@ -1,3 +1,4 @@
+use rtdb_grpc::status;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader};
@@ -11,7 +12,7 @@ use {
 };
 use tonic::Status;
 
-use crate::{error, v1 as proto};
+use crate::v1 as proto;
 
 pub type IndexSpecValidator<'a> = &'a dyn Fn(
     &KindId,
@@ -64,7 +65,7 @@ pub fn status_anchor(request: &mut proto::TxStatusRequest, memory: &Arc<MemoryBu
 }
 
 fn decode_anchor(anchor: proto::Anchor, memory: &Arc<MemoryBudget>) -> Result<Anchor, Status> {
-    let locality = anchor.locality.ok_or_else(|| error::incorrect("An anchor needs a locality value"))?;
+    let locality = anchor.locality.ok_or_else(|| status::incorrect("An anchor needs a locality value"))?;
     Ok(Anchor { group: anchor.group, locality: entity(Some(locality), memory)? })
 }
 
@@ -74,7 +75,7 @@ fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard
     Ok(
         match guard
             .guard
-            .ok_or_else(|| error::incorrect("Missing guard"))?
+            .ok_or_else(|| status::incorrect("Missing guard"))?
         {
             WireGuard::Unchanged(claim) => Guard::Unchanged(Claim::from_bytes(claim.value)),
             WireGuard::Version(version) => Guard::Version {
@@ -83,7 +84,7 @@ fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard
                 valid_at: version.valid_at_micros.map(Timestamp),
                 expect: match version
                     .expect
-                    .ok_or_else(|| error::incorrect("Version needs an expectation"))?
+                    .ok_or_else(|| status::incorrect("Version needs an expectation"))?
                 {
                     Expect::Absent(_) => Version::Absent,
                     Expect::Present(_) => Version::Present,
@@ -106,7 +107,7 @@ fn decode_guard(guard: proto::Guard, memory: &Arc<MemoryBudget>) -> Result<Guard
                     n: count.n,
                 },
                 when: match proto::When::try_from(count.when)
-                    .map_err(|_| error::incorrect("Invalid count phase"))?
+                    .map_err(|_| status::incorrect("Invalid count phase"))?
                 {
                     proto::When::Before => When::Before,
                     proto::When::After => When::After,
@@ -128,7 +129,7 @@ fn decode_branch(ops: Vec<proto::Op>, memory: &Arc<MemoryBudget>, validate_spec:
 
 fn decode_op(op: proto::Op, branch: &mut Branch, memory: &Arc<MemoryBudget>, validate_spec: IndexSpecValidator<'_>) -> Result<(), Status> {
     use proto::op::Op as WireOp;
-    let row = match op.op.ok_or_else(|| error::incorrect("Missing operation"))? {
+    let row = match op.op.ok_or_else(|| status::incorrect("Missing operation"))? {
         WireOp::Put(put) => RowWrite::Put {
             table: table(&put.table)?,
             rows: put
@@ -158,7 +159,7 @@ fn decode_op(op: proto::Op, branch: &mut Branch, memory: &Arc<MemoryBudget>, val
         WireOp::Declare(declare) => {
             let table = table(&declare.table)?;
             let change = declaration(&table, declare.change, memory, validate_spec)?;
-            return branch.declare(table, change).map_err(error::anomaly);
+            return branch.declare(table, change).map_err(rtdb_wire::grpc::anomaly);
         }
     };
     branch.write(row);
@@ -173,38 +174,38 @@ fn declaration(
 ) -> Result<Declaration, Status> {
     use proto::declare::Change;
     Ok(
-        match change.ok_or_else(|| error::incorrect("Missing declaration"))? {
+        match change.ok_or_else(|| status::incorrect("Missing declaration"))? {
             Change::Schema(schema) => {
                 let size = schema
                     .arrow_schema_ipc
                     .len()
                     .checked_mul(8)
-                    .ok_or_else(|| error::incorrect("Arrow schema exceeds addressable memory"))?;
-                let _charge = memory.reserve(size).map_err(error::anomaly)?;
+                    .ok_or_else(|| status::incorrect("Arrow schema exceeds addressable memory"))?;
+                let _charge = memory.reserve(size).map_err(rtdb_wire::grpc::anomaly)?;
                 let schema = rtdb_format::ipc::read_schema_message(&schema.arrow_schema_ipc)
-                    .map_err(error::anomaly)?;
+                    .map_err(rtdb_wire::grpc::anomaly)?;
                 let columns = schema
                     .fields()
                     .iter()
                     .map(|field| {
                         Ok((
                             field.name().clone(),
-                            rtdb_columnar::from_field(field).map_err(error::anomaly)?,
+                            rtdb_columnar::from_field(field).map_err(rtdb_wire::grpc::anomaly)?,
                         ))
                     })
                     .collect::<Result<rtdb_value::ordered::StructFields<_>, Status>>()?;
                 if columns.len() != schema.fields().len() {
-                    return Err(error::incorrect("Duplicate column in schema"));
+                    return Err(status::incorrect("Duplicate column in schema"));
                 }
                 Declaration::Schema(columns)
             }
             Change::Index(index) => {
                 use proto::{IndexKind, index::Options};
-                let kind = IndexKind::try_from(index.kind).map_err(|_| error::unsupported("declare.index.kind"))?;
+                let kind = IndexKind::try_from(index.kind).map_err(|_| status::unsupported("declare.index.kind"))?;
                 let (kind_id, options) = match (kind, index.options) {
                     (IndexKind::Ordered, None) => {
                         let mut columns = index.columns.into_iter();
-                        let column = columns.next().ok_or_else(|| error::incorrect("Ordered index needs a column"))?;
+                        let column = columns.next().ok_or_else(|| status::incorrect("Ordered index needs a column"))?;
                         return Ok(Declaration::Index { name: index.name, column, additional_columns: columns.collect() });
                     }
                     (IndexKind::Search, Some(Options::Search(options))) => (
@@ -223,11 +224,11 @@ fn declaration(
                             ("recall".into(), Value::F64(options.recall)),
                         ]),
                     ),
-                    (IndexKind::Unspecified, _) => return Err(error::unsupported("declare.index.kind")),
-                    _ => return Err(error::incorrect("Index kind and options must agree; the vector method is ivf")),
+                    (IndexKind::Unspecified, _) => return Err(status::unsupported("declare.index.kind")),
+                    _ => return Err(status::incorrect("Index kind and options must agree; the vector method is ivf")),
                 };
                 let spec = validate_spec(&kind_id, table, &index.name, &index.columns, &[], &options)
-                    .map_err(error::anomaly)?;
+                    .map_err(rtdb_wire::grpc::anomaly)?;
                 Declaration::SideIndex {
                     name: index.name,
                     kind: kind_id,
@@ -240,7 +241,7 @@ fn declaration(
             Change::Constraint(constraint) => {
                 use proto::constraint::Change as ConstraintChange;
                 if !constraint.expression.is_empty() {
-                    return Err(error::unsupported("declare.constraint.expression"));
+                    return Err(status::unsupported("declare.constraint.expression"));
                 }
                 let range = match constraint.change {
                     Some(ConstraintChange::CountRange(count)) => Some(CountRange {
@@ -262,7 +263,7 @@ fn declaration(
                             n: count.n,
                         },
                     }),
-                    None => return Err(error::incorrect("Constraint needs a count range or an explicit drop")),
+                    None => return Err(status::incorrect("Constraint needs a count range or an explicit drop")),
                 };
                 Declaration::Constraint { name: constraint.name, range }
             }
@@ -273,7 +274,7 @@ fn declaration(
             Change::History(value) => match proto::HistoryAccess::try_from(value) {
                 Ok(proto::HistoryAccess::Current) => Declaration::History(HistoryAccess::Current),
                 Ok(proto::HistoryAccess::Archive) => Declaration::History(HistoryAccess::Archive),
-                _ => return Err(error::incorrect("History access requires Current or Archive")),
+                _ => return Err(status::incorrect("History access requires Current or Archive")),
             },
         },
     )
@@ -288,7 +289,7 @@ fn decode_row(row: proto::Row, memory: &Arc<MemoryBudget>) -> Result<Row, Status
         Some(ValidTime::new(
             put_valid_bound(from, Timestamp::MIN, memory)?,
             put_valid_bound(to, Timestamp::MAX, memory)?,
-        ).map_err(error::anomaly)?)
+        ).map_err(rtdb_wire::grpc::anomaly)?)
     } else { None };
     let cells = fields
         .into_iter()
@@ -322,22 +323,22 @@ fn valid_bound(value: Value) -> Result<Timestamp, Status> {
             } else {
                 value.checked_mul(1_000_000 / per_second)
             };
-            micros.map(Timestamp).ok_or_else(|| error::incorrect("The valid-time bound is out of range"))
+            micros.map(Timestamp).ok_or_else(|| status::incorrect("The valid-time bound is out of range"))
         }
-        _ => Err(error::incorrect("Valid-time bounds require signed microseconds or a zoned timestamp")),
+        _ => Err(status::incorrect("Valid-time bounds require signed microseconds or a zoned timestamp")),
     }
 }
 
 fn interval(valid: proto::Interval) -> Result<ValidTime, Status> {
     let bound = |instant, offset, default| match (instant, offset) {
-        (Some(_), Some(_)) => Err(error::incorrect("A bound cannot be both literal and transaction-relative")),
+        (Some(_), Some(_)) => Err(status::incorrect("A bound cannot be both literal and transaction-relative")),
         (None, Some(offset)) => Ok(ValidTimeBound::TransactionMicros(offset)),
         (instant, None) => Ok(ValidTimeBound::Instant(instant.map_or(default, Timestamp))),
     };
     ValidTime::new(
         bound(valid.from_micros, valid.from_tx_offset_micros, Timestamp::MIN)?,
         bound(valid.to_micros, valid.to_tx_offset_micros, Timestamp::MAX)?,
-    ).map_err(error::anomaly)
+    ).map_err(rtdb_wire::grpc::anomaly)
 }
 
 fn cell(cell: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Cell, Status> {
@@ -345,11 +346,11 @@ fn cell(cell: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Cell, Status> {
     Ok(
         match cell
             .value
-            .ok_or_else(|| error::incorrect("Missing cell value"))?
+            .ok_or_else(|| status::incorrect("Missing cell value"))?
         {
             WireValue::TxTime(_) => Cell::TxTime,
             WireValue::TxBasis(_) => Cell::TxBasis,
-            WireValue::TxTimeOffsetMicros(_) => return Err(error::incorrect("A transaction offset can only be used as a valid-time bound")),
+            WireValue::TxTimeOffsetMicros(_) => return Err(status::incorrect("A transaction offset can only be used as a valid-time bound")),
             WireValue::ArrowIpc(bytes) => Cell::Value(read_ipc_cell(&bytes, memory, scalar_value)?),
         },
     )
@@ -358,56 +359,56 @@ fn cell(cell: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Cell, Status> {
 fn read_ipc_cell<T>(
     bytes: &[u8], memory: &Arc<MemoryBudget>, read: impl FnOnce(ArrowCell<'_>) -> Result<T, Status>,
 ) -> Result<T, Status> {
-    let stream = rtdb_format::ipc::OwnedStream::read(bytes, memory).map_err(error::anomaly)?;
+    let stream = rtdb_format::ipc::OwnedStream::read(bytes, memory).map_err(rtdb_wire::grpc::anomaly)?;
     let [batch] = stream.pages() else {
-        return Err(error::incorrect("A scalar cell needs one Arrow batch"));
+        return Err(status::incorrect("A scalar cell needs one Arrow batch"));
     };
     let batch = batch.as_record_batch();
     if batch.num_rows() != 1 || batch.num_columns() != 1 {
-        return Err(error::incorrect("A scalar cell needs one Arrow row and column"));
+        return Err(status::incorrect("A scalar cell needs one Arrow row and column"));
     }
     read(ArrowCell { field: batch.schema_ref().field(0), array: batch.column(0).as_ref(), row: 0 })
 }
 
 fn scalar_value(cell: ArrowCell<'_>) -> Result<Value, Status> {
-    rtdb_columnar::read_value(cell.field, cell.array, cell.row).map_err(error::anomaly)
+    rtdb_columnar::read_value(cell.field, cell.array, cell.row).map_err(rtdb_wire::grpc::anomaly)
 }
 
 fn literal(cell_value: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Value, Status> {
     match cell(cell_value, memory)? {
         Cell::Value(value) => Ok(value),
-        Cell::TxTime | Cell::TxBasis => Err(error::incorrect("Expected a literal cell")),
+        Cell::TxTime | Cell::TxBasis => Err(status::incorrect("Expected a literal cell")),
     }
 }
 
 fn entity(id: Option<proto::Cell>, memory: &Arc<MemoryBudget>) -> Result<EntityId, Status> {
-    let id = id.ok_or_else(|| error::incorrect("Missing entity ID"))?;
+    let id = id.ok_or_else(|| status::incorrect("Missing entity ID"))?;
     if let Some(proto::cell::Value::ArrowIpc(bytes)) = &id.value {
         return read_ipc_cell(bytes, memory, |cell| {
-            let reader = ColumnReader::new(cell.field).map_err(error::anomaly)?;
+            let reader = ColumnReader::new(cell.field).map_err(rtdb_wire::grpc::anomaly)?;
             if let Ok(Some(id)) = reader.read_entity_id(cell.array, cell.row) {
                 return Ok(id.into_owned());
             }
-            reader.read(cell.array, cell.row).map_err(error::anomaly)?.entity_id().map_err(error::anomaly)
+            reader.read(cell.array, cell.row).map_err(rtdb_wire::grpc::anomaly)?.entity_id().map_err(rtdb_wire::grpc::anomaly)
         });
     }
-    literal(id, memory)?.entity_id().map_err(error::anomaly)
+    literal(id, memory)?.entity_id().map_err(rtdb_wire::grpc::anomaly)
 }
 
 fn bound_bytes(bound: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>, Status> {
     match literal(bound, memory)? {
         Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => Ok(bytes),
         Value::Utf8(value) => Ok(value.into_bytes()),
-        _ => Err(error::incorrect("A count bound must be binary or text")),
+        _ => Err(status::incorrect("A count bound must be binary or text")),
     }
 }
 
 fn table(name: &str) -> Result<TableRef, Status> {
-    TableRef::parse(name).map_err(error::anomaly)
+    TableRef::parse(name).map_err(rtdb_wire::grpc::anomaly)
 }
 
 fn basis(basis: proto::Basis) -> Result<Basis, Status> {
-    Basis::from_bytes(&basis.value).map_err(error::anomaly)
+    Basis::from_bytes(&basis.value).map_err(rtdb_wire::grpc::anomaly)
 }
 
 pub fn receipt(receipt: NativeReceipt) -> proto::Receipt {
@@ -424,7 +425,7 @@ pub fn receipt(receipt: NativeReceipt) -> proto::Receipt {
                     .map(|index| u32::try_from(index).expect("guard index fits in the wire frame"))
                     .collect(),
             }),
-            NativeOutcome::Refused(anomaly) => Outcome::Refused(error::detail(anomaly)),
+            NativeOutcome::Refused(anomaly) => Outcome::Refused(rtdb_wire::grpc::detail(anomaly)),
         }),
         replayed: receipt.replayed,
         erasure: receipt.unreadable_by.map(|time| proto::Erasure { unreadable_by_micros: time.0 }),
@@ -447,7 +448,7 @@ pub fn check_key(key: &[u8]) -> Result<(), Status> {
     if (MIN_KEY_BYTES..=MAX_KEY_BYTES).contains(&key.len()) {
         Ok(())
     } else {
-        Err(error::incorrect("Key must contain 16 to 64 bytes"))
+        Err(status::incorrect("Key must contain 16 to 64 bytes"))
     }
 }
 
@@ -456,7 +457,7 @@ pub fn require_main_source(layer: proto::Layer) -> Result<(), Status> {
     if layer == proto::Layer::Merged {
         Ok(())
     } else {
-        Err(error::anomaly(rtdb_value::error::Anomaly::from_code(crate::errors::BRANCHES_RETIRED, "Named branches have been retired; only the merged layer is supported")))
+        Err(rtdb_wire::grpc::anomaly(rtdb_value::error::Anomaly::from_code(crate::errors::BRANCHES_RETIRED, "Named branches have been retired; only the merged layer is supported")))
     }
 }
 
@@ -497,7 +498,7 @@ mod tests {
             Arc::new(Int16Array::from(vec![None])),
         ] {
             let wire = wire(invalid);
-            let baseline = literal(wire.clone(), &memory).unwrap().entity_id().map_err(error::anomaly).unwrap_err();
+            let baseline = literal(wire.clone(), &memory).unwrap().entity_id().map_err(rtdb_wire::grpc::anomaly).unwrap_err();
             let refused = entity(Some(wire), &memory).unwrap_err();
             assert_eq!((refused.code(), refused.message(), refused.details()),
                 (baseline.code(), baseline.message(), baseline.details()));

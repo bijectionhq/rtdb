@@ -14,7 +14,8 @@ use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
-use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
+use rtdb_grpc::status::{arrow, cancelled, flight_unsupported as unsupported};
+use rtdb_wire::grpc::anomaly as status;
 use rtdb_native_api::flight::wire;
 use rtdb_session::admission::{ServiceAdmission, chain::ChainAdmission, login};
 use rtdb_session::connection::{Caller, CallerOwner};
@@ -153,7 +154,7 @@ impl Service {
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
-            .map_err(rtdb_native_api::error::anomaly)
+            .map_err(rtdb_wire::grpc::anomaly)
     }
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.0.node.memory() }
     /// The largest request message the transport decodes.

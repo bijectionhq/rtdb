@@ -82,6 +82,7 @@ rtdb-xtdb-wire = { path = "rust/crates/xtdb-wire" }
 rtdb-host = { path = "rust/crates/host" }
 rtdb-cloud-identity = { path = "rust/crates/cloud-identity" }
 rtdb-metrics = { path = "rust/crates/metrics" }
+rtdb-grpc = { path = "rust/crates/grpc" }
 rtdb-native-api = { path = "rust/crates/native-api" }
 rtdb-flight-sql = { path = "rust/crates/flight-sql" }
 rtdb-tls = { path = "rust/crates/tls" }

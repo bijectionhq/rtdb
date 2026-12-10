@@ -265,7 +265,7 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
 /// `rtdb-error-bin` metadata while attaching the encoded typed [`Refusal`] in status details.
 pub fn status_from_anomaly(error: Anomaly, effect: RefusalEffect) -> Status {
     let reason = reason_for_anomaly(&error);
-    let base = rtdb_native_api::flight::error::status(error);
+    let base = rtdb_wire::grpc::anomaly(error);
     status_with_metadata(
         base.code(),
         base.message().to_owned(),
@@ -282,7 +282,7 @@ pub fn status_from_external(error: Status, effect: RefusalEffect) -> Status {
     if decode_status_refusal(&error).is_some() {
         return error;
     }
-    let reason = rtdb_native_api::error::decode_status_anomaly(&error)
+    let reason = rtdb_wire::grpc::decode_status_anomaly(&error)
         .map(|anomaly| reason_for_anomaly(&anomaly))
         .unwrap_or_else(|| reason_for_code(error.code()));
     status_with_metadata(
@@ -299,7 +299,7 @@ pub(crate) fn status_after_handoff(verb: Verb, error: Status) -> Status {
         return status_from_external(error, RefusalEffect::NotApplied);
     }
     let refusal = decode_status_refusal(&error).unwrap_or_else(|| {
-        let reason = rtdb_native_api::error::decode_status_anomaly(&error)
+        let reason = rtdb_wire::grpc::decode_status_anomaly(&error)
             .map(|anomaly| reason_for_anomaly(&anomaly))
             .unwrap_or_else(|| reason_for_code(error.code()));
         Refusal::for_verb(verb, reason, true)

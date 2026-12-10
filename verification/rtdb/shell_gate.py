@@ -4807,7 +4807,7 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (read, "match admitted.tx_status(request.key, anchor).await", "match database.tx_status(request.key, anchor).await"),
             (read, "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let database",
-             "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let _place = self.host.node().catalog().database(&call.database).map_err(error::anomaly)?;\n        let database"),
+             "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let _place = self.host.node().catalog().database(&call.database).map_err(rtdb_wire::grpc::anomaly)?;\n        let database"),
             ("decoding a receipt anchor reads no database",
              "request.anchor.take().map(|anchor| decode_anchor(anchor, memory)).transpose()",
              "request.anchor.take().map(|anchor| decode_anchor(anchor, memory)).transpose().and_then(resolve_place)"),
@@ -7539,13 +7539,13 @@ class ShellTests(unittest.TestCase):
         law = "rtdb.v1 re-checks attachment and delivery before emitting change-feed frames"
         self.check_rejected_replacements(
             "change-feed", law,
-            "let (page, context) = admitted.changes(change, call.memory()).await.map_err(error::anomaly)?;\n            self.check_attachment(&call, &database)?;",
-            ("let (page, context) = admitted.changes(change, call.memory()).await.map_err(error::anomaly)?;",),
+            "let (page, context) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;\n            self.check_attachment(&call, &database)?;",
+            ("let (page, context) = admitted.changes(change, call.memory()).await.map_err(rtdb_wire::grpc::anomaly)?;",),
         )
         self.check_rejected_replacements(
             "change-feed", law,
-            "service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;\n            service.check_attachment(&call, &database)?;\n            call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;\n            yield schema_frame;",
-            ("call.handoff(initial, cutoff.clone()).map_err(error::map_status)?;\n            yield schema_frame;",),
+            "service.check_query_delivery(&call, &database, page.through, page.key_generation).await?;\n            service.check_attachment(&call, &database)?;\n            call.handoff(initial, cutoff.clone()).map_err(status::map_status)?;\n            yield schema_frame;",
+            ("call.handoff(initial, cutoff.clone()).map_err(status::map_status)?;\n            yield schema_frame;",),
         )
 
     def test_rtdb_v1_query_cannot_open_its_view_inside_the_response_stream(self):

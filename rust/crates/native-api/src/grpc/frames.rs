@@ -4,6 +4,7 @@
 //! Each frame holds one encapsulated Arrow IPC stream message, so the `arrow_ipc` frames of one reply concatenate to an
 //! Arrow IPC stream: the schema first, then dictionary and record batches.
 
+use rtdb_grpc::status;
 use std::sync::Arc;
 
 use arrow_flight::FlightData;
@@ -11,7 +12,7 @@ use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use tonic::Status;
 
-use crate::{error, flight::wire};
+use crate::flight::wire;
 
 /// The marker that opens every encapsulated Arrow IPC stream message.
 const CONTINUATION: [u8; 4] = [0xff; 4];
@@ -22,8 +23,8 @@ pub(crate) fn encapsulate(frame: FlightData, memory: &Arc<MemoryBudget>) -> Resu
     let metadata = wire::mul(frame.data_header.len().div_ceil(8), 8)?;
     let prefix = wire::add(CONTINUATION.len() + 4, metadata)?;
     let length = wire::add(prefix, frame.data_body.len())?;
-    let declared = i32::try_from(metadata).map_err(|_| error::incorrect("Arrow IPC metadata exceeds its length field"))?;
-    let charge = memory.reserve(length).map_err(error::anomaly)?;
+    let declared = i32::try_from(metadata).map_err(|_| status::incorrect("Arrow IPC metadata exceeds its length field"))?;
+    let charge = memory.reserve(length).map_err(rtdb_wire::grpc::anomaly)?;
     let mut bytes = Vec::with_capacity(length);
     bytes.extend_from_slice(&CONTINUATION);
     bytes.extend_from_slice(&declared.to_le_bytes());
