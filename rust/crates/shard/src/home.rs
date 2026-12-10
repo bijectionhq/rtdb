@@ -61,6 +61,7 @@ use super::port::{
 };
 use super::xacts::{Owed, Predicted, XactEnd, XactLedger};
 
+mod cursor_holds;
 mod failover;
 mod mark;
 mod own;
@@ -70,6 +71,7 @@ mod times;
 
 pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
 pub use own::{LEASE_MICROS, LEASE_VERSIONS, SHARD_LEASE_DUE};
+pub use cursor_holds::Standing;
 pub use read_leases::{READ_LEASE_MAX, READ_LEASE_TTL};
 
 /// Home's runtime for one database: shard 0, the owner of `HOME` and of every global record.
@@ -138,6 +140,8 @@ struct HomeState {
     marks: mark::MarkLedger,
     /// The retention leases of pinned cuts over owners their reader cannot pin in memory (SHARD-v2 ix-interface 2, A21).
     read_leases: read_leases::ReadLeases,
+    /// The retention change-feed cursors hold across every owner ([`Home::hold_cursor`], SHARD-v2 R62).
+    cursors: cursor_holds::CursorHolds,
     /// The parent of the database's quota `U`, the blocks the owners hold (SHARD-v2 R59).
     quota: quota::Quota,
     /// The system time of each timed grant on the one version line: the time of a pinned cut (SHARD-v2 ix-interface 2, R36).
@@ -642,6 +646,7 @@ impl Home {
                 own: own::OwnStreams { unknown_through, ..Default::default() },
                 marks: mark::MarkLedger::resumed(Version(meta_mark_w)),
                 read_leases: read_leases::ReadLeases::default(),
+                cursors: cursor_holds::CursorHolds::default(),
                 quota: quota::Quota::new(resumed.then(std::time::Instant::now)),
                 times: times::VersionTimes::default(),
                 registry: failover::Registry::seeded(awaiting),
@@ -1226,6 +1231,18 @@ impl Home {
     /// is open. `None` where it coordinates none.
     pub fn xact_floor(&self, shard: ShardId) -> Option<Version> { self.lock().xacts.open_floor(shard) }
 
+    /// The cut of the one version line this home certifies under its current tenure (SHARD-v2 R49): the newest version it has granted,
+    /// read **first**, then covered by a durable Mark. Every decision acknowledged before the call was granted a version at or below
+    /// the one read, whichever owner decided it, so a read at the answered cut sees every prior acknowledged decision across the owners.
+    /// The Mark is an append to home's log: a home whose tenure ended cannot append it, so a deposed home never certifies a cut. A
+    /// caller arriving while a Mark is in flight shares it when its `w` reaches that caller's version and otherwise waits for the next
+    /// ([`Home::mark_through`] coalesces), so one round serves every caller of a batch.
+    pub async fn certified_cut(self: &Arc<Self>) -> Result<Version> {
+        let granted = self.lock().sequencer.last();
+        self.mark_through(granted).await?;
+        Ok(granted)
+    }
+
     /// The system time of the version line at `cut` (SHARD-v2 ix-interface 2, R36): the time home granted the last timed version at
     /// or below it, the one time every pinned read at `cut` takes whatever owners it touches. `None` where home's ledger does not
     /// reach back to `cut` (a cut below the oldest grant it keeps, or home resumed after it).
@@ -1238,7 +1255,13 @@ impl Home {
     /// The lowest version a live read lease holds on `shard` (SHARD-v2 ix-interface 2, A21): a pinned cut whose reader cannot pin
     /// the shard in memory holds its retention here. The shard's seat keeps its own log (`trim_due`) while one is held, and a
     /// history floor raise is clamped to it ([`Home::read_floors`]). A lease that lapsed holds nothing. `None` where none is live.
-    pub fn read_floor(&self, shard: ShardId) -> Option<Version> { self.lock().read_leases.floor(shard, std::time::Instant::now()) }
+    ///
+    /// A live change-feed cursor hold clamps every shard too ([`Home::hold_cursor`], SHARD-v2 R62): the lower of the two.
+    pub fn read_floor(&self, shard: ShardId) -> Option<Version> {
+        let lo = self.log.witnessed_lower();
+        let state = self.lock();
+        [state.read_leases.floor(shard, std::time::Instant::now()), state.cursors.floor(lo)].into_iter().flatten().min()
+    }
 
     /// [`ShardPort::take_read_lease`] as of `now`: the lease clock is an argument, so a test lets a lease lapse without waiting for
     /// its whole ttl. Only liveness reads it, never what a cut reads.
@@ -1263,7 +1286,53 @@ impl Home {
     }
 
     /// The lowest version a live read lease holds on each shard that has one ([`Home::read_floor`]).
-    pub fn read_floors(&self) -> BTreeMap<ShardId, Version> { self.lock().read_leases.floors(std::time::Instant::now()) }
+    /// A live cursor hold ([`Home::hold_cursor`]) is a floor on every shard the placement names, home included, whatever leases say.
+    pub fn read_floors(&self) -> BTreeMap<ShardId, Version> {
+        let lo = self.log.witnessed_lower();
+        let state = self.lock();
+        let mut floors = state.read_leases.floors(std::time::Instant::now());
+        if let Some(cursor) = state.cursors.floor(lo) {
+            for shard in state.meta.shard_placement().shards().chain(std::iter::once(ShardId::HOME)) {
+                let held = floors.entry(shard).or_insert(cursor);
+                *held = (*held).min(cursor);
+            }
+        }
+        floors
+    }
+
+    /// Holds a change-feed cursor's retention on every shard (SHARD-v2 R62) from `after`, under the writer's enrollment record at
+    /// `enrollment`, until `window` ends: the writer's ordered pin record admitted the enrollment, and this is what makes every
+    /// owner keep the history it names ([`Home::read_floors`]), the owners the cursor's position has had and will have alike.
+    /// A repeat of the enrollment changes nothing.
+    pub fn hold_cursor(&self, name: &str, enrollment: Version, after: Version, window: rtdb_history::history_pin::CursorPinWindow) -> Result<()> {
+        let lo = self.log.witnessed_lower();
+        self.lock().cursors.hold(name, enrollment, after, window, lo)
+    }
+
+    /// Moves the cursor hold of `name` up to `after`, which the writer acknowledged in order, never down, and answers the cut it holds
+    /// ([`CursorHolds::advance`](cursor_holds::CursorHolds)). Refused [`CUT_RETIRED`](rtdb_writer::errors::CUT_RETIRED) once the hold's
+    /// fixed deadline passed on the keepers' clock.
+    pub fn advance_cursor(&self, name: &str, enrollment: Version, after: Version) -> Result<Version> {
+        let lo = self.log.witnessed_lower();
+        self.lock().cursors.advance(name, enrollment, after, lo)
+    }
+
+    /// Ends the cursor hold of `name`.
+    pub fn release_cursor(&self, name: &str) { self.lock().cursors.release(name); }
+
+    /// Where the cursor hold of `name` stands on the keepers' clock: the typed pre-lapse signal ([`Standing::Warn`]) and its deadline,
+    /// answered with no feed event, so an idle consumer is warned too.
+    pub fn cursor_standing(&self, name: &str) -> Standing {
+        let lo = self.log.witnessed_lower();
+        self.lock().cursors.standing(name, lo)
+    }
+
+    /// The lowest cut a live cursor hold keeps on every shard, `None` while none is live: the bound the evidence of what each shard
+    /// collected never claims past ([`Sharded::collection_evidence`](super::Sharded::collection_evidence)).
+    pub fn cursor_floor(&self) -> Option<Version> {
+        let lo = self.log.witnessed_lower();
+        self.lock().cursors.floor(lo)
+    }
 
     /// Whether `shard` is complete through `v` (V5): no version at or below `v` it was granted is still unwritten and
     /// unreleased, so every frame it will write at or below `v` is in home's log.
@@ -2134,6 +2203,11 @@ impl ShardPort for Home {
     async fn escrow(&self, ask: EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.escrow_at(ask, std::time::Instant::now()) }
 
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { Ok(Home::cut_time(self, cut)) }
+
+    async fn certify_cut(&self) -> Result<Version> {
+        let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reader asked for a certified cut"))?;
+        home.certified_cut().await
+    }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
         let state = self.lock();

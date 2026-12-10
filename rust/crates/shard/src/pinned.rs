@@ -19,11 +19,12 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{coord::Version, error::Result, id::Place, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 
-use rtdb_value::index_key::KeyRange;
+use rtdb_value::{id::TableRef, index_key::KeyRange};
 
-use rtdb_index::section::SectionKey;
+use rtdb_index::{section::{ScanDirection, SectionKey}, witness::WitnessEvidence};
+use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use super::index_read::{IndexSections, SectionSource};
 use super::read::{ShardReader, ShardReads, not_running};
 use super::read_lease::ReadLease;
@@ -226,5 +227,73 @@ impl ShardReads {
             shards.insert(ShardId::HOME);
         }
         self.pin_cut(&shards, at).await
+    }
+
+    /// The witness's own authenticated cut against the authoritative retention floor and the version line's time at the pinned
+    /// `cut` (SHARD-v2 R41): minted below the floor its history is gone, and minted after the line's time at the cut it is not this
+    /// line's (the line's time never moves back). Both refuse as an invalid read witness, as the unsharded evaluator refuses it.
+    pub(crate) async fn require_witness_cut(
+        &self, cut: &PinnedCut, source: &SectionSource, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
+    ) -> Result<()> {
+        use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
+        let minted = witness.cut();
+        let line = cut.time(source).await?;
+        if self.require_not_retired(minted.basis.version()).is_err() || minted.system_time > line {
+            return Err(DerivedReadToken::invalid());
+        }
+        Ok(())
+    }
+
+    /// The pinned cut a witness is judged at (SHARD-v2 R41/R43): **one** cut holding the owners of the witness's data places and the
+    /// owner of its membership group, at one version and one line time.
+    ///
+    /// - The membership group's owners are pinned first and held while the data owners are discovered: the members the group's
+    ///   signed section names at `at` are located under the data table, so a member that was granted after the witness was issued, and
+    ///   had no data then, still has its owner in the cut. An empty data result still holds the membership owner.
+    /// - Every place's owners are every shard that owned it at the witness's cut or at any version up to `at`
+    ///   ([`ShardPlacement::owners_between`](rtdb_fold_persisted::history::ShardPlacement::owners_between)): movement and failover use
+    ///   the same rule, and the two dependencies are both covered by it.
+    /// - A witness that names no place reads the whole data table, so every owner of it is held.
+    /// - The cut is opened once the discovered owners are known, and the discovery cut is dropped only after it: both took their
+    ///   line time from the same version line, which is checked equal, never assumed.
+    pub async fn pin_cut_for_witness(
+        &self, source: &SectionSource, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
+        locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), at: Version,
+    ) -> Result<PinnedCut> {
+        let since = witness.cut().basis.position().min(at.0);
+        let predicate = witness.selection().predicate();
+        let data = predicate.table.table_ref();
+        let owners_of = |table: &TableRef, name: &[u8]| self.placement.owners_between(locate(table, name), since, at.0);
+        let mut shards = BTreeSet::new();
+        if predicate.places.is_empty() {
+            shards.extend(self.every_shard());
+        }
+        for name in &predicate.places {
+            shards.extend(owners_of(&data, name)?);
+        }
+        let Some(membership) = witness.footprint().membership() else {
+            if shards.is_empty() {
+                shards.insert(ShardId::HOME);
+            }
+            return self.pin_cut(&shards, at).await;
+        };
+        let group = owners_of(&membership.section.table, &membership.place)?;
+        let discovery = self.pin_cut(&group, at).await?;
+        for part in discovery.parts() {
+            let sections = part.index(source, &membership.section, &membership.range).await?;
+            let read = sections.read();
+            for entry in read.entries(&membership.range, ScanDirection::Forward) {
+                if let Some(member) = membership.member(&entry.key) {
+                    shards.extend(owners_of(&data, &member)?);
+                }
+            }
+        }
+        shards.extend(group);
+        let cut = self.pin_cut(&shards, at).await?;
+        if discovery.time(source).await? != cut.time(source).await? {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The membership group and the data owners were pinned at different line times"));
+        }
+        drop(discovery);
+        Ok(cut)
     }
 }

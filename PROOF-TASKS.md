@@ -2716,3 +2716,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: a row, slot and index entry move to exactly one of giver and receiver by the cell of the base row, and no place aggregate moves with a slice; adopting twice or crashing between steps leaves one owner per cell; `join` keeps the map canonical and `owners_at` still tiles each place.
 - maps-to: SHARD-v2 R57 §3, §5, §6, §7; `verification/rtdb/shells/{slice-handoff,cell-owner,shard-placement}.json`.
 - mutation-controls: `slice-handoff.json` mutants in `test_a_range_inside_a_place_is_handed_off_per_row_and_per_entry_and_guarded_at_every_owner`.
+
+## SHARD-v2 R41/R43/R49/R62 read-side needs: one cut for a witness's owners, the certified cut, cursor holds
+
+- status: todo
+- cause: a witness over places and a membership group on several owners is judged on one pinned cut by one merge of every owner's part (live and ordered), a database of shards certifies a cut under home's tenure (one Mark covering the newest grant), and a change-feed cursor hold clamps every owner's floor and `collected_before` until its fixed deadline.
+- files: `rust/crates/shard/src/witness.rs`, `rust/crates/shard/src/pinned.rs`, `rust/crates/shard/src/writer/cross.rs`, `rust/crates/shard/src/certified.rs`, `rust/crates/shard/src/home.rs`, `rust/crates/shard/src/home/cursor_holds.rs`, `rust/crates/shard/src/change_scan.rs`, `rust/crates/tx/src/transact.rs` (`OwnerJudgment`).
+- obligation: (1) a witnessed guard's verdict at version v equals the merge of every owner's parts at v-1 (membership owner included, even with no data and no share) judged once, and equals the unsharded verdict at N = 1; (2) a certified version is at or above every decision acknowledged before the call, and only the current home tenure can answer it; (3) the cursor floor is the minimum of live holds, monotone under acknowledgement, never renewed, and `collected_before` never exceeds it; (4) a merged change page never contains an event above the position an unfinished owner reached.
+- maps-to: SHARD-v2 R41, R43, R49, R61, R62; `verification/rtdb/shells/{witness-owners,certified-cut,cursor-hold,change-scan}.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_witness_is_judged_over_every_owner_of_its_data_and_membership_under_one_cut`, `::test_a_certified_cut_is_one_round_of_home_s_tenure_pinned_at_its_exact_version`, `::test_a_cursor_hold_clamps_every_owner_until_its_fixed_deadline`, `::test_an_owner_scan_stops_inside_a_commit_and_a_merge_never_outruns_an_owner`.

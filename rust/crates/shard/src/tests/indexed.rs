@@ -736,3 +736,96 @@ async fn a_sql_index_read_at_a_cut_uses_the_cut_s_declaration_and_not_the_head_s
     at_head.sort();
     assert_eq!(at_head, ["docs_body", "docs_title"], "the head sees both; the cut's read is not the head's");
 }
+
+// ---- SHARD-v2 R41/R43 (needs-reads): one cut for a witness's data and membership owners, the ordered guard's parts ----
+
+/// A witness over places `alpha` (shard 1's) and `home`, minted at `cut`. Fixtures are guesses (unrun).
+fn witness_over_both(
+    home: &ShardWriter, cut: rtdb_value::coord::TimedCut,
+) -> rtdb_index::witness::WitnessEvidence<rtdb_typed::filter::WitnessSelection, rtdb_typed::summary_witness::SummaryWitness> {
+    use rtdb_index::{footprint::Footprint, witness::{DerivedFootprint, WitnessEvidence}};
+    use rtdb_typed::filter::{ValidSelect, WitnessSelection};
+    use rtdb_value::{index_key::{ordered_place, prefix_range}, labels::ReaderScope};
+    let key = section_key(&parts_definition(), "by_part", generation_of(home.head())).unwrap();
+    let (alpha, here) = (b"alpha".to_vec(), b"home".to_vec());
+    let footprint = DerivedFootprint::new(
+        std::collections::BTreeMap::from([(key, BTreeSet::from([alpha.clone(), here.clone()]))]),
+        Footprint::keys(vec![prefix_range(ordered_place(&alpha)), prefix_range(ordered_place(&here))]),
+    );
+    let selection = WitnessSelection {
+        table: parts_table(), places: BTreeSet::from([alpha, here]), families: BTreeSet::new(), valid: ValidSelect::All,
+    };
+    let incarnation = home.head().meta.incarnation_at(cut.basis.position());
+    WitnessEvidence::new(cut, incarnation, &ReaderScope::Unrestricted, selection, footprint, Timestamp(1))
+}
+
+/// R41: the witness's own cut is checked against the retention floor and the line's time before any owner is read, and the cut it
+/// is judged at holds every owner of the places it names (R57 §4 tiling), so no owner is left out silently.
+#[tokio::test]
+async fn a_witness_is_judged_on_a_cut_holding_every_owner_of_its_places_and_one_minted_in_the_lines_future_is_refused() {
+    use rtdb_value::labels::ReaderScope;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let minted = write_parts(&mut home).await;
+    let cut = home.head().cut();
+    let witness = witness_over_both(&home, cut);
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+    let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
+    let reads = reads_of(&database, [home.reader(), one.reader()]);
+
+    let pinned = reads.pin_cut_for_witness(&source, &witness, &ranked_places, minted).await.unwrap();
+    assert_eq!(pinned.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)], "the witness's places hold both owners on the one cut");
+    assert!(reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, &ranked_places).await.is_ok());
+
+    // A cut that leaves shard 1 out leaves a gap in the cells of `alpha`'s place: refused incomplete, never answered short.
+    let home_only = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), minted).await.unwrap();
+    let short = reads.live_witness(&home_only, &source, &witness, &ReaderScope::Unrestricted, &ranked_places).await.unwrap_err();
+    assert_eq!(short.code, rtdb_writer::errors::INCOMPLETE);
+
+    // A witness minted after the line's time at the cut is not this line's.
+    let future = rtdb_value::coord::TimedCut { basis: cut.basis, system_time: Timestamp(cut.system_time.0 + 1_000_000_000) };
+    let witness = witness_over_both(&home, future);
+    let refused = reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, &ranked_places).await.unwrap_err();
+    assert!(refused.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)));
+}
+
+/// R43: every owner's ordered part is collected through the predecessor in `Use::Unchanged` and all parts are judged once.
+#[tokio::test]
+async fn an_ordered_witnessed_guard_judges_every_owners_part_once_and_names_the_first_change() {
+    use rtdb_tx::transact::judge_unchanged_witness_parts;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let minted = write_parts(&mut home).await;
+    let witness = witness_over_both(&home, home.head().cut());
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+    let buffers = buffers_of(&database);
+    let placement = database.home.placement();
+    let scope = rtdb_value::labels::ReaderScope::Unrestricted;
+
+    async fn parts(
+        placement: &rtdb_fold_persisted::history::ShardPlacement, home: &ShardWriter, one: &ShardWriter,
+        buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
+        witness: &rtdb_index::witness::WitnessEvidence<rtdb_typed::filter::WitnessSelection, rtdb_typed::summary_witness::SummaryWitness>,
+        scope: &rtdb_value::labels::ReaderScope, before: Version,
+    ) -> Vec<rtdb_tx::transact::WitnessPart> {
+        let mut parts = Vec::new();
+        for (shard, head) in [(ShardId::HOME, home.head()), (ShardId(1), one.head())] {
+            parts.push(crate::witness::ordered_witness_part(placement, shard, head, buffers, witness, scope, before, &ranked_places).await.unwrap());
+        }
+        parts
+    }
+
+    let before = parts(&placement, &home, &one, &buffers, &witness, &scope, minted).await;
+    assert_eq!(judge_unchanged_witness_parts(&witness, before, minted).unwrap(), None, "nothing changed since the witness on either owner");
+
+    let request = typed(&home, 4, vec![put_at(b"home", b"r1", b"c")]);
+    let reply = home.run(std::slice::from_ref(&request)).await;
+    let on_home = Version(version(&reply[0]));
+    one.catch_up().await.unwrap();
+    let after = parts(&placement, &home, &one, &buffers, &witness, &scope, on_home).await;
+    assert_eq!(judge_unchanged_witness_parts(&witness, after, on_home).unwrap(), Some(on_home), "the first change of any owner's part is the guard's conflict");
+}

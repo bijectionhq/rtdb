@@ -28,6 +28,8 @@
 //! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
 
 mod catalog_flush;
+mod certified;
+mod change_scan;
 mod collection_evidence;
 mod claims;
 mod exact;
@@ -79,7 +81,7 @@ mod writer_tests;
 
 use std::sync::Arc;
 
-pub use home::{ATTACH_TTL, Attached, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SHARD_LEASE_DUE};
+pub use home::{ATTACH_TTL, Attached, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SHARD_LEASE_DUE, Standing};
 pub use own_log::{
     MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
@@ -118,6 +120,8 @@ pub use read::{
     FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads, DeadlineOwner,
     fresh_across, retired_below,
 };
+pub use certified::CertifiedRounds;
+pub use change_scan::{EventAddress, EventPosition, MergedPage, OwnerPage, PageLimits, ScanEvent, merge as merge_change_pages, scan_owner as scan_change_owner};
 pub use pinned::{PinnedCut, PinnedShard};
 pub use ranked::{OwnerStatistics, RankedCut, observed_epochs};
 pub use read_lease::ReadLease;

@@ -26,6 +26,7 @@ pub use adapter_resolve::{
     ADAPTER_RECEIPT_RETENTION, Owns, OwnsTablePlace, WitnessPart, adapter_receipt_retention, judge_unchanged_witness_parts,
     judge_witness_parts, live_witness, witness_part, witness_part_for_tables,
 };
+pub use rtdb_index::footprint::Use;
 mod candidate;
 mod outcome;
 pub(crate) mod decide;
@@ -83,8 +84,21 @@ pub struct AdapterSubmission {
     /// the received seals and exclude this request-local evidence.
     pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>>>,
     pub(crate) answers: std::collections::BTreeMap<Vec<u8>, Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
+    /// Witnessed guards already judged over every owner's part at the ordered predecessor (SHARD-v2 R43), which the
+    /// decision takes in place of evaluating the witness at its own head. Request-local, excluded from canonical bytes.
+    pub(crate) owner_judgments: std::collections::BTreeMap<Vec<u8>, OwnerJudgment>,
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
     pub(crate) closed_ancestors: bool,
+}
+
+/// What the owners of a placed database judged of one witnessed guard at the decision's ordered predecessor: the first
+/// version that changed what the witness read, or that it cannot be judged there (SHARD-v2 R43).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnerJudgment {
+    /// Some owner's evidence is missing, retired or not the witness's: the guard refuses as an invalid read witness.
+    Invalid,
+    /// Every owner's part was merged and judged once: the first conflicting version, and the earliest row expiry observed.
+    Checked { first: Option<rtdb_value::coord::Version>, expiry: Option<Timestamp> },
 }
 
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
@@ -167,7 +181,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, submit, publication_manifest, publication_intent, publication_settlement: None, visibility,
-                witnesses: Default::default(), answers: Default::default(), closed_ancestors: false,
+                witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), closed_ancestors: false,
             }),
             request_digest: None,
             request_memory: None, anchor: Default::default(),
@@ -202,6 +216,26 @@ impl GuardedWrite {
                     _ => {}
                 }
             }
+        }
+        self
+    }
+
+    /// The witnessed guards of this request that opened to a witness, by their seal: the evidence a placed database's owners
+    /// each read their part of (SHARD-v2 R43). Empty for a request with no witnessed guard.
+    pub fn opened_witnesses(&self) -> impl Iterator<Item = (&[u8], &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)> {
+        self.adapter.iter().flat_map(|adapter| adapter.witnesses.iter())
+            .filter_map(|(sealed, opened)| opened.as_ref().ok().map(|witness| (sealed.as_slice(), witness)))
+    }
+
+    /// The reader scope the request's decision reads under, `None` for a request with no adapter submission.
+    pub fn read_scope(&self) -> Option<&rtdb_value::labels::ReaderScope> {
+        self.adapter.as_ref().map(|adapter| adapter.visibility.read_scope())
+    }
+
+    /// Records the owners' judgment of the witnessed guard `sealed`, which the decision takes as the guard's answer.
+    pub fn with_owner_judgment(mut self, sealed: Vec<u8>, judgment: OwnerJudgment) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.owner_judgments.insert(sealed, judgment);
         }
         self
     }

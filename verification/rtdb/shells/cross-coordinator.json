@@ -58,7 +58,7 @@
         "rust/crates/shard/src/writer.rs"
       ],
       "require": {
-        "a single-shard decision with peers reads every other shard at v − 1 too": "let\\s+peers\\s*=\\s*cross::peer_context\\(self\\.peers\\.as_ref\\(\\),\\s*\\&self\\.port,\\s*self\\.shard,\\s*grant\\.version,\\s*grant\\.time\\.ok\\(\\),\\s*memory\\);\\s*let\\s+decided\\s*=\\s*cross::resolve_across\\(\\&mut\\s+self\\.pipeline,\\s*\\&buffers,\\s*peers,\\s*self\\.shard,\\s*request,\\s*\\&mut\\s+admission,",
+        "a single-shard decision with peers reads every other shard at v − 1 too": "let\\s+peers\\s*=\\s*cross::peer_context\\(self\\.peers\\.as_ref\\(\\),\\s*\\&self\\.port,\\s*self\\.shard,\\s*grant\\.version,\\s*grant\\.time\\.ok\\(\\),\\s*memory\\);[\\s\\S]*?let\\s+decided\\s*=\\s*cross::resolve_across\\(\\&mut\\s+self\\.pipeline,\\s*\\&buffers,\\s*peers,\\s*self\\.shard,\\s*request,\\s*\\&mut\\s+admission,",
         "a write on several shards is a cross-shard transaction that the writes queued before it share the append of": "match\\s+self\\.cross_participants\\(\\&ready,\\s*\\&claimed\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*Some\\(participants\\)\\s*=>\\s*\\{\\s*let\\s*neighbours\\s*=\\s*std::mem::take\\(\\&mut\\s+batch\\);\\s*replies\\.extend\\(self\\.transact_cross_after\\(\\&neighbours,\\s*\\&ready,\\s*participants\\)\\.await\\);\\s*\\}"
       }
     },

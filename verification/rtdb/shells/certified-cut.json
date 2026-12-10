@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/certified.rs"
+      ],
+      "require": {
+        "a certification round starts only once the round before it ended (SHARD-v2 R49)": "let _turn = self\\.running\\.lock\\(\\)\\.await;",
+        "the round leaves the forming slot as it starts, so a later caller forms the next round and never joins one that began before it arrived": "if forming\\.as_ref\\(\\)\\.is_some_and\\(\\|formed\\| Arc::ptr_eq\\(formed, &round\\)\\) \\{\\s*\\*forming = None;",
+        "a follower pins the owner parts at the certified version, never at a head": "let at = rounds\\.certify\\(self\\)\\.await\\?;\\s*let cut = self\\.pin_cut_for\\(places, at\\)\\.await\\?;",
+        "every part is admitted through the family closure its placement folded": "require_resolved_in\\(masks, part\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home.rs"
+      ],
+      "require": {
+        "home reads its newest granted version first and answers it only once a durable Mark under its tenure covers it (SHARD-v2 R49)": "let granted = self\\.lock\\(\\)\\.sequencer\\.last\\(\\);\\s*self\\.mark_through\\(granted\\)\\.await\\?;\\s*Ok\\(granted\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/port.rs"
+      ],
+      "require": {
+        "a port that cannot reach home's tenure certifies nothing": "async fn certify_cut\\(&self\\) -> Result<Version> \\{\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED"
+      }
+    }
+  ]
+}

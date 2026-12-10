@@ -17,7 +17,7 @@
         "rust/crates/shard/src/home.rs"
       ],
       "require": {
-        "home answers a shard's read floor from the live read leases": "pub fn read_floor\\(&self, shard: ShardId\\) -> Option<Version> \\{ self\\.lock\\(\\)\\.read_leases\\.floor\\(shard, std::time::Instant::now\\(\\)\\) \\}",
+        "home answers a shard's read floor from the live read leases (and, lower, from the cursor holds of SHARD-v2 R62)": "pub fn read_floor\\(&self, shard: ShardId\\) -> Option<Version> \\{\\s*let lo = self\\.log\\.witnessed_lower\\(\\);\\s*let state = self\\.lock\\(\\);\\s*\\[state\\.read_leases\\.floor\\(shard, std::time::Instant::now\\(\\)\\), state\\.cursors\\.floor\\(lo\\)\\]",
         "a renewal is home's, and refused when lapsed": "self\\.lock\\(\\)\\.read_leases\\.renew\\(id, std::time::Instant::now\\(\\)\\)"
       }
     },

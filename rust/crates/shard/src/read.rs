@@ -298,6 +298,9 @@ impl ShardReader {
     /// The system time of the version line at `cut`, as home answers it through this reader's port ([`ShardPort::cut_time`]).
     pub async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.port.cut_time(cut).await }
 
+    /// A cut of the version line home certifies under its current tenure, through this reader's port ([`ShardPort::certify_cut`]).
+    pub async fn certify_cut(&self) -> Result<Version> { self.port.certify_cut().await }
+
     /// The lowest system time a pinned reader holds on this shard ([`ShardProgress::pinned_floor_time`]).
     pub fn pinned_floor_time(&self) -> Option<Timestamp> { self.progress.pinned_floor_time() }
 

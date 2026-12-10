@@ -797,8 +797,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "places route by their sole owner at the cut's own version",
-            "self.placement.require_sole_owner_at(locate(&table, place), version.0)",
-            ("self.placement.require_sole_owner_at(locate(&table, place), u64::MAX)", "self.placement.require_sole_owner_at(locate(&table, place), 0)"),
+            "placement.require_sole_owner_at(locate(table, place), version.0)",
+            ("placement.require_sole_owner_at(locate(table, place), u64::MAX)", "placement.require_sole_owner_at(locate(table, place), 0)"),
         )
         self.check_rejected_replacements(
             shell, "every owning shard's part is read at the head the cut published for it",
@@ -4590,8 +4590,8 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
         self.check_rejected_replacements(
-            shell, "home answers a shard's read floor from the live read leases",
-            "self.lock().read_leases.floor(shard, std::time::Instant::now())", ("self.lock().xacts.open_floor(shard)", "None"))
+            shell, "home answers a shard's read floor from the live read leases (and, lower, from the cursor holds of SHARD-v2 R62)",
+            "state.read_leases.floor(shard, std::time::Instant::now())", ("state.xacts.open_floor(shard)", "None"))
         self.check_rejected_replacements(
             shell, "a renewal is home's, and refused when lapsed",
             "self.lock().read_leases.renew(id, std::time::Instant::now())", ("Ok(ReadLeaseGrant { id, ttl: READ_LEASE_TTL })",))
@@ -5605,6 +5605,146 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             shell, "the owners asked a placed table's Coverage are the answers the tiling judges",
             "let coverage = coverage_owners(&head, &split);", ("let coverage = BTreeSet::new();",))
+
+    def test_a_certified_cut_is_one_round_of_home_s_tenure_pinned_at_its_exact_version(self):
+        shell = "certified-cut"
+        self.check_rejected_replacements(
+            shell, "a certification round starts only once the round before it ended (SHARD-v2 R49)",
+            "let _turn = self.running.lock().await;", ("let _turn = ();", ""))
+        self.check_rejected_replacements(
+            shell, "the round leaves the forming slot as it starts, so a later caller forms the next round and never joins one that began before it arrived",
+            "                if forming.as_ref().is_some_and(|formed| Arc::ptr_eq(formed, &round)) {\n                    *forming = None;\n                }",
+            ("                if forming.as_ref().is_some_and(|formed| Arc::ptr_eq(formed, &round)) {\n                    *forming = Some(Arc::clone(&round));\n                }",
+             "                let _ = &round;"))
+        self.check_rejected_replacements(
+            shell, "a follower pins the owner parts at the certified version, never at a head",
+            "let at = rounds.certify(self).await?;\n        let cut = self.pin_cut_for(places, at).await?;",
+            ("let at = Version(0);\n        let cut = self.pin_cut_for(places, at).await?;",
+             "let at = rounds.certify(self).await?;\n        let cut = self.pin_cut_for(&BTreeSet::new(), at).await?;"))
+        self.check_rejected_replacements(
+            shell, "every part is admitted through the family closure its placement folded",
+            "require_resolved_in(masks, part.head().meta.shard_placement())?;", ("let _ = (masks, part);",))
+        self.check_rejected_replacements(
+            shell, "home reads its newest granted version first and answers it only once a durable Mark under its tenure covers it (SHARD-v2 R49)",
+            "let granted = self.lock().sequencer.last();\n        self.mark_through(granted).await?;\n        Ok(granted)",
+            ("let granted = self.lock().sequencer.last();\n        Ok(granted)",
+             "self.mark_through(Version(0)).await?;\n        let granted = self.lock().sequencer.last();\n        Ok(granted)"))
+        self.check_rejected_replacements(
+            shell, "a port that cannot reach home's tenure certifies nothing",
+            "async fn certify_cut(&self) -> Result<Version> {\n        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,",
+            ("async fn certify_cut(&self) -> Result<Version> {\n        Ok(Version(0)) // (",))
+
+    def test_a_witness_is_judged_over_every_owner_of_its_data_and_membership_under_one_cut(self):
+        shell = "witness-owners"
+        for law, original, mutants in (
+            ("the membership group's owners are pinned first and held while the data owners are discovered (SHARD-v2 R43)",
+             "let discovery = self.pin_cut(&group, at).await?;", ("let discovery = self.pin_cut(&BTreeSet::new(), at).await?;",)),
+            ("the data owners are discovered from the members the group names at the cut",
+             "shards.extend(owners_of(&data, &member)?);", ("let _ = (&data, &member);",)),
+            ("a place's owners are every shard that owned it from the witness's cut to the pinned one, movement and failover alike",
+             "self.placement.owners_between(locate(table, name), since, at.0)",
+             ("self.placement.owners_between(locate(table, name), at.0, at.0)", "self.placement.owner_shards_at(locate(table, name), 0)")),
+            ("the membership owner is in the one cut even where no data owner is",
+             "shards.extend(group);\n        let cut = self.pin_cut(&shards, at).await?;", ("let cut = self.pin_cut(&shards, at).await?;",)),
+            ("both phases take one line time, checked and never assumed",
+             "if discovery.time(source).await? != cut.time(source).await? {", ("if false {",)),
+            ("the witness's own cut is checked against the retention floor and the line's time",
+             "if self.require_not_retired(minted.basis.version()).is_err() || minted.system_time > line {",
+             ("if minted.system_time > line {", "if self.require_not_retired(minted.basis.version()).is_err() {")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("every owner's live part is collected with the table-aware predicate (SHARD-v2 R41)",
+             "witness_part_for_tables(part.head(), source.storage(), witness, scope, Use::Live, &owns)",
+             ("witness_part_for_tables(part.head(), source.storage(), witness, scope, Use::Unchanged, &owns)",)),
+            ("the owners the cut holds tile every place the witness names",
+             "self.require_cut_tiles(cut, &named_places(witness, locate))?;", ("",)),
+            ("an ordered guard's part is collected in the unchanged mode with the same predicate",
+             "witness_part_for_tables(head, buffers, witness, scope, Use::Unchanged, &owns)",
+             ("witness_part_for_tables(head, buffers, witness, scope, Use::Live, &owns)",)),
+            ("a place is routed under the table it is named in",
+             "placement.require_sole_owner_at(locate(table, place), version.0)",
+             ("placement.require_sole_owner_at(locate(&data_table(), place), version.0)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "the single-table collection entry point is gone from the shard caller (SHARD-v2 R41)",
+            "let owns = owns_at(&self.placement, shard, version, locate, &refused);",
+            ("let owns = owns_at(&self.placement, shard, version, locate, &refused);\n            let _single = rtdb_tx::transact::witness_part(part.head(), source.storage(), witness, scope, now, &|_| true);",))
+        for law, original, mutants in (
+            ("every owner of the database, home and a read-only membership owner included, supplies a part",
+             ".chain([ShardId::HOME, own]).collect();\n    let mut heads = vec![(own, head.clone())];",
+             (".chain([own]).collect();\n    let mut heads = vec![(own, head.clone())];", ".collect();\n    let mut heads = vec![(own, head.clone())];")),
+            ("an owner that cannot be read refuses, never reads as no change",
+             "let Some(peers) = peers else {\n            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,",
+             ("let Some(peers) = peers else {\n            continue; // (",)),
+            ("the parts of one witness are judged once, through the ordered predecessor",
+             "match judge_unchanged_witness_parts(witness, parts, before) {",
+             ("match judge_unchanged_witness_parts(witness, parts, Version(u64::MAX)) {", "match Ok::<Option<Version>, Anomaly>(None) {")),
+            ("every owner's part is read at the predecessor in the unchanged mode",
+             "for (shard, owner_head) in &heads {", ("for (shard, owner_head) in heads.iter().take(1) {",)),
+            ("a cross-shard decision judges its witnessed guards before the branch",
+             "judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places)",
+             ("async { Ok::<Option<GuardedWrite>, Anomaly>(None) }",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_rejected_replacements(
+            shell, "a granted decision judges its witnessed guards over every owner before the branch",
+            "cross::judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places)",
+            ("async { Ok::<Option<GuardedWrite>, Anomaly>(None) }",))
+        self.check_rejected_replacements(
+            shell, "the decision takes the owners' judgment of a witnessed guard in place of its own head's",
+            "Some(Ok(_)) if request.owner_judgments.contains_key(sealed) =>", ("Some(Ok(_)) if false =>",))
+
+    def test_a_cursor_hold_clamps_every_owner_until_its_fixed_deadline(self):
+        shell = "cursor-hold"
+        for law, original, mutants in (
+            ("a cursor hold only moves up (SHARD-v2 R62)",
+             "hold.after = hold.after.max(after);", ("hold.after = after;", "hold.after = hold.after.min(after);")),
+            ("a lapsed or foreign enrollment is refused cut-retired",
+             ".ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, \"The cursor pin has lapsed\"))?;",
+             (".ok_or_else(|| Anomaly::from_code(crate::errors::INCOMPLETE, \"The cursor pin has lapsed\"))?;",)),
+            ("only a live hold clamps, on the keepers' witnessed lower bound",
+             ".filter(|hold| lo < hold.window.expires).map(|hold| hold.after).min()",
+             (".map(|hold| hold.after).min()", ".filter(|hold| lo < hold.window.expires).map(|hold| hold.after).max()")),
+            ("the pre-lapse signal is a function of the keepers' clock alone",
+             "Some(hold) if lo >= hold.window.warn_at => Standing::Warn { expires: hold.window.expires },",
+             ("Some(hold) if false => Standing::Warn { expires: hold.window.expires },",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "an acknowledgement never renews the fixed deadline",
+            "        hold.after = hold.after.max(after);",
+            ("        hold.after = hold.after.max(after);\n        hold.window = CursorPinWindow::from_expiry(Timestamp(lo.0 + 1));",))
+        for law, original, mutants in (
+            ("a shard's read floor is the lower of its leases and the cursor holds",
+             "[state.read_leases.floor(shard, std::time::Instant::now()), state.cursors.floor(lo)].into_iter().flatten().min()",
+             ("state.read_leases.floor(shard, std::time::Instant::now())",)),
+            ("a live cursor hold is a floor on every shard the placement names, home included",
+             "for shard in state.meta.shard_placement().shards().chain(std::iter::once(ShardId::HOME)) {",
+             ("for shard in [ShardId::HOME] {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_rejected_replacements(
+            shell, "what a shard certifies as collected never passes a live cursor hold",
+            "collected_before.min(Lsn(cursor.0))", ("collected_before",))
+
+    def test_an_owner_scan_stops_inside_a_commit_and_a_merge_never_outruns_an_owner(self):
+        shell = "change-scan"
+        for law, original, mutants in (
+            ("a page resumes strictly after the last event it returned, inside a commit as at its edge (SHARD-v2 R61)",
+             "if after.is_some_and(|after| position <= after) {", ("if after.is_some_and(|after| position < after) {", "if false {")),
+            ("an owner reports an event only where it owns the event's cell at the pinned cut",
+             "placement.owner_at(address.cell, cut.0)?.shard == shard", ("placement.owner_at(address.cell, u64::MAX)?.shard == shard", "true")),
+            ("a page always holds an event if the owner has one",
+             "if !page.events.is_empty() && (page.events.len() >= limits.events", ("if (page.events.len() >= limits.events",)),
+            ("a merged page ends at the least position an unfinished owner reached",
+             "let bound = pages.iter().filter(|page| !page.exhausted).filter_map(|page| page.through).min();",
+             ("let bound = None::<EventPosition>;", "let bound = pages.iter().filter(|page| !page.exhausted).filter_map(|page| page.through).max();")),
+            ("no event above the bound is merged",
+             "if bound.is_none_or(|bound| event.address.position <= bound) {", ("if true {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_no_site_asks_a_place_for_its_owner(self):
         shell = "no-place-owner"

@@ -355,6 +355,8 @@ impl Sharded {
             let Some(placement_epoch) = placement.epoch(shard) else { continue };
             let view = self.storage_view(&placement, shard).await;
             if let Some(collected_before) = super::collection_evidence::home_line(&view, raised) {
+                // A live cursor hold keeps history at and above its cut on every owner (SHARD-v2 R62): nothing is certified collected past it.
+                let collected_before = self.home.cursor_floor().map_or(collected_before, |cursor| collected_before.min(Lsn(cursor.0)));
                 evidence.push(rtdb_writer::reclaim::ShardEvidence { shard, placement_epoch, collected_before });
             }
         }

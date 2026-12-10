@@ -170,7 +170,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
             publication_manifest: None, publication_intent: None, publication_settlement: None,
-            witnesses: Default::default(), answers: Default::default(), closed_ancestors: false, submit: Submit {
+            witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), closed_ancestors: false, submit: Submit {
             database_id: [3; 32], retry_key: vec![5; 16], guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec() }],
             alternative: None, within: None,

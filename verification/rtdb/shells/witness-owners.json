@@ -1,0 +1,59 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/pinned.rs"
+      ],
+      "require": {
+        "the membership group's owners are pinned first and held while the data owners are discovered (SHARD-v2 R43)": "let discovery = self\\.pin_cut\\(&group, at\\)\\.await\\?;",
+        "the data owners are discovered from the members the group names at the cut": "if let Some\\(member\\) = membership\\.member\\(&entry\\.key\\) \\{\\s*shards\\.extend\\(owners_of\\(&data, &member\\)\\?\\);",
+        "a place's owners are every shard that owned it from the witness's cut to the pinned one, movement and failover alike": "self\\.placement\\.owners_between\\(locate\\(table, name\\), since, at\\.0\\)",
+        "the membership owner is in the one cut even where no data owner is": "shards\\.extend\\(group\\);\\s*let cut = self\\.pin_cut\\(&shards, at\\)\\.await\\?;",
+        "both phases take one line time, checked and never assumed": "if discovery\\.time\\(source\\)\\.await\\? != cut\\.time\\(source\\)\\.await\\? \\{",
+        "the witness's own cut is checked against the retention floor and the line's time": "if self\\.require_not_retired\\(minted\\.basis\\.version\\(\\)\\)\\.is_err\\(\\) \\|\\| minted\\.system_time > line \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/witness.rs"
+      ],
+      "require": {
+        "every owner's live part is collected with the table-aware predicate (SHARD-v2 R41)": "witness_part_for_tables\\(part\\.head\\(\\), source\\.storage\\(\\), witness, scope, Use::Live, &owns\\)",
+        "the owners the cut holds tile every place the witness names": "self\\.require_cut_tiles\\(cut, &named_places\\(witness, locate\\)\\)\\?;",
+        "an ordered guard's part is collected in the unchanged mode with the same predicate": "witness_part_for_tables\\(head, buffers, witness, scope, Use::Unchanged, &owns\\)",
+        "a place is routed under the table it is named in": "placement\\.require_sole_owner_at\\(locate\\(table, place\\), version\\.0\\)"
+      },
+      "forbid": {
+        "the single-table collection entry point is gone from the shard caller (SHARD-v2 R41)": "\\bwitness_part\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "every owner of the database, home and a read-only membership owner included, supplies a part": "\\.chain\\(\\[ShardId::HOME, own\\]\\)\\.collect\\(\\);\\s*let mut heads = vec!\\[\\(own, head\\.clone\\(\\)\\)\\];",
+        "an owner that cannot be read refuses, never reads as no change": "let Some\\(peers\\) = peers else \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE",
+        "the parts of one witness are judged once, through the ordered predecessor": "match judge_unchanged_witness_parts\\(witness, parts, before\\) \\{",
+        "every owner's part is read at the predecessor in the unchanged mode": "for \\(shard, owner_head\\) in &heads \\{",
+        "a cross-shard decision judges its witnessed guards before the branch": "judge_witnessed\\(&mut self\\.pipeline, &buffers, peers\\.as_ref\\(\\), self\\.shard, request, self\\.typed_places\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a granted decision judges its witnessed guards over every owner before the branch": "cross::judge_witnessed\\(&mut self\\.pipeline, &buffers, peers\\.as_ref\\(\\), self\\.shard, request, self\\.typed_places\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "the decision takes the owners' judgment of a witnessed guard in place of its own head's": "Some\\(Ok\\(_\\)\\) if request\\.owner_judgments\\.contains_key\\(sealed\\) =>"
+      }
+    }
+  ]
+}

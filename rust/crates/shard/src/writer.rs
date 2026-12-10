@@ -703,6 +703,17 @@ impl ShardWriter {
             }
             let memory = Arc::clone(self.pipeline.durable().memory());
             let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
+            // SHARD-v2 R43: a witnessed guard is judged once over every owner's part at the ordered predecessor before the branch.
+            let judged = match cross::judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places).await {
+                Ok(judged) => judged,
+                Err(error) => {
+                    released.push(grant.version);
+                    released.extend(grant.terminal);
+                    planned[index] = Some(Planned::Reply(Err(error)));
+                    continue;
+                }
+            };
+            let request: &GuardedWrite = judged.as_ref().unwrap_or(request);
             let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission,
                 |pipeline, reads: &ReadSet| {
                     let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));

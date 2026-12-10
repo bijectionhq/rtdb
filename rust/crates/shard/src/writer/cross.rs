@@ -267,6 +267,73 @@ pub(in crate) fn require_every_owner(round: &ReadSet, owed: &BTreeMap<ReadKey, u
     Ok(())
 }
 
+/// The witnessed guards of `request` judged over every owner at the ordered predecessor (SHARD-v2 R43), `None` where the request
+/// has none or the database has no placement (N = 1: the decision evaluates the witness at its own head, as today).
+///
+/// Every owner of the database, a membership owner that receives no share and writes nothing included, supplies its part of each
+/// witness read at the decision's predecessor `before` in `Use::Unchanged`, over the places it owns there, each routed under its own
+/// table ([`crate::witness::ordered_witness_part`]); all the parts of one witness are judged **once**
+/// ([`rtdb_tx::transact::judge_unchanged_witness_parts`]) before the decision picks a branch. An owner whose evidence cannot be
+/// collected (no peer to read it through, a state below the retention floor) refuses: missing or retired evidence never reads as
+/// no change. The judgments are carried on a copy of the request, which the decision takes as the guard's answer in place of
+/// evaluating the witness at its own head, so it neither judges owners separately nor advances the observed version line through
+/// the data owners alone.
+pub(super) async fn judge_witnessed(
+    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>, own: ShardId, request: &GuardedWrite,
+    typed_places: rtdb_tx::typed::placer::TypedPlaces,
+) -> Result<Option<GuardedWrite>> {
+    use rtdb_tx::transact::{OwnerJudgment, judge_unchanged_witness_parts};
+    let witnessed: Vec<_> = request.opened_witnesses().collect();
+    if witnessed.is_empty() {
+        return Ok(None);
+    }
+    let head = pipeline.read_head(request)?;
+    let placement = head.meta.shard_placement().clone();
+    if placement.is_absent() {
+        return Ok(None);
+    }
+    let before = peers.map_or_else(|| head.cut().basis.version(), |peers| peers.before);
+    let owners: BTreeSet<ShardId> = placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME, own]).collect();
+    let mut heads = vec![(own, head.clone())];
+    for shard in owners.iter().copied().filter(|shard| *shard != own) {
+        let Some(peers) = peers else {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A witnessed guard of a placed database needs every owner's part and has no peers to read them through")
+                .with_context("shard", shard.0.into()));
+        };
+        let (state, _) = peers.state_at(shard, buffers).await?;
+        heads.push((shard, state.head().clone()));
+    }
+    let locator = rtdb_tx::typed::placer::Locator::new(&head, typed_places);
+    let locate = |table: &rtdb_value::id::TableRef, name: &[u8]| locator.place(table, name);
+    let unrestricted = rtdb_value::labels::ReaderScope::Unrestricted;
+    let scope = request.read_scope().unwrap_or(&unrestricted);
+    let invalid = rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness);
+    let mut judged = request.clone();
+    for (sealed, witness) in witnessed {
+        let mut parts = Vec::with_capacity(heads.len());
+        let mut unreadable = false;
+        for (shard, owner_head) in &heads {
+            match super::super::witness::ordered_witness_part(&placement, *shard, owner_head, buffers, witness, scope, before, &locate).await {
+                Ok(part) => parts.push(part),
+                Err(error) if error.is(&invalid) => unreadable = true,
+                Err(error) => return Err(error),
+            }
+        }
+        let judgment = if unreadable {
+            OwnerJudgment::Invalid
+        } else {
+            let expiry = parts.iter().filter_map(rtdb_tx::transact::WitnessPart::expiry).min();
+            match judge_unchanged_witness_parts(witness, parts, before) {
+                Ok(first) => OwnerJudgment::Checked { first, expiry },
+                Err(error) if error.is(&invalid) => OwnerJudgment::Invalid,
+                Err(error) => return Err(error),
+            }
+        };
+        judged = judged.with_owner_judgment(sealed.to_vec(), judgment);
+    }
+    Ok(Some(judged))
+}
+
 /// Today's read rounds (`resolve_rounds`), each round's keys read where they lie (§6.3 step 3): this shard's own at its
 /// head, every other shard's exactly at the version below the decision's ([`PeerContext`]). Without peers, and at
 /// N = 1, it is `resolve_rounds` itself.
@@ -818,6 +885,15 @@ impl ShardWriter {
         let claims: &dyn ClaimVerifier = opened;
         let memory = Arc::clone(self.pipeline.durable().memory());
         let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
+        // SHARD-v2 R43: a witnessed guard is judged once over every owner's part at the ordered predecessor, a read-only membership
+        // owner's included, before the decision picks a branch.
+        let judged = match judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places).await {
+            Ok(judged) => judged,
+            Err(error) => {
+                return Ok(Decided::Answered(Err(error)));
+            }
+        };
+        let request: &GuardedWrite = judged.as_ref().unwrap_or(request);
         let frame = grant.frame();
         let floor = floor.max(grant.witnessed_lo);
         // As a single shard's decision: `not_before` is judged on the keepers' witnessed lower bound (Pass E-window).

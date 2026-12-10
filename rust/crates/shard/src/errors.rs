@@ -16,6 +16,8 @@ pub const DEADLINE_HOLDER_UNADOPTED: Code = Code::new("rtdb.shard/deadline-holde
 /// after every snapshot the handoff took, so the receiver's slots were never the giver's final ones. The handoff is run again.
 pub const HANDOFF_SLOTS_RACED: Code = Code::new("rtdb.shard/handoff-slots-raced", Kind::Busy(BusyKind::Busy));
 /// A split derived the id of a shard database that was disposed of already: one id never names two incarnations.
+/// A cursor pin was enrolled under a name another enrollment still holds (SHARD-v2 R62): one name holds one enrollment at a time.
+pub const CURSOR_CONFLICT: Code = Code::new(rtdb_value::error::PIN_CONFLICT, Kind::Incorrect(IncorrectKind::HoldConflict));
 pub const DATABASE_DISPOSED: Code = Code::new("rtdb.shard/database-disposed", Kind::Conflict(ConflictKind::Conflict));
 /// A head that kept moving through every attempt to dispose of a shard database. It is not the log's `HEAD_MOVED`, whose
 /// leaf carries the head a caller re-reads and retries from: disposal already re-read it each attempt and gave up.

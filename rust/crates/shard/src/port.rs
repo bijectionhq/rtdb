@@ -421,6 +421,15 @@ pub trait ShardPort: Send + Sync {
         Ok(None)
     }
 
+    /// A cut of the one version line that home certifies under its current tenure (SHARD-v2 R49): every decision home acknowledged before
+    /// this call lies at or below the version answered, whichever owner decided it. The answer is the newest version home granted when the
+    /// call began, returned only after a durable Mark covering it was appended, an append only the current home tenure can make. Callers
+    /// that arrive while a Mark is in flight share it when it covers their version: one round serves a batch ([`Home::certified_cut`]).
+    /// A port that cannot reach home's tenure refuses [`SHARD_UNSUPPORTED`], and a read that needs the cut is then refused.
+    async fn certify_cut(&self) -> Result<Version> {
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port certifies no cut"))
+    }
+
     /// Reopens `shard`'s stream after a submission whose outcome its writer does not know, or whose versions home
     /// released (SHARD-v1 §3, V9), as today's writer re-reads the log after an `Unknown`: home fences `(shard, epoch)`
     /// with a `Place`, so nothing of the old epoch lands after it (home's own stream needs no fence, home being the one

@@ -261,6 +261,11 @@ impl ViewPredecessor {
             if let adapter::Guard::Witnessed { sealed } = guard {
                 if predecessor.witnesses.contains_key(sealed) { continue; }
                 let result = match request.witnesses.get(sealed) {
+                    // Judged over every owner's part at the ordered predecessor, as a placed database's writer collected them (SHARD-v2 R43).
+                    Some(Ok(_)) if request.owner_judgments.contains_key(sealed) => match request.owner_judgments[sealed] {
+                        super::OwnerJudgment::Invalid => WitnessCheck::Invalid,
+                        super::OwnerJudgment::Checked { first, expiry } => WitnessCheck::Checked { first, expiry },
+                    },
                     Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope())?,
                     Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
@@ -440,6 +445,12 @@ pub struct WitnessPart {
     summary_slices: Vec<SignedEntry>,
     /// A change the part observed that is not a signed commit (a definition, an erase, a restore): the witness is stale.
     conflict: Option<Version>,
+}
+
+impl WitnessPart {
+    /// The earliest row expiry the part observed at its captured cut, `None` where it saw a conflict: a part that conflicted
+    /// invalidates the witness, so no expiry of it is judged.
+    pub fn expiry(&self) -> Option<Timestamp> { if self.conflict.is_some() { None } else { self.expiry } }
 }
 
 enum WitnessCheck {

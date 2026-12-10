@@ -1,0 +1,35 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/home/cursor_holds.rs"
+      ],
+      "require": {
+        "a cursor hold only moves up (SHARD-v2 R62)": "hold\\.after = hold\\.after\\.max\\(after\\);",
+        "a lapsed or foreign enrollment is refused cut-retired": "\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_writer::errors::CUT_RETIRED, \\\"The cursor pin has lapsed\\\"\\)\\)\\?;",
+        "only a live hold clamps, on the keepers' witnessed lower bound": "\\.filter\\(\\|hold\\| lo < hold\\.window\\.expires\\)\\.map\\(\\|hold\\| hold\\.after\\)\\.min\\(\\)",
+        "the pre-lapse signal is a function of the keepers' clock alone": "Some\\(hold\\) if lo >= hold\\.window\\.warn_at => Standing::Warn \\{ expires: hold\\.window\\.expires \\},"
+      },
+      "forbid": {
+        "an acknowledgement never renews the fixed deadline": "hold\\.window\\s*=[^=]"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home.rs"
+      ],
+      "require": {
+        "a shard's read floor is the lower of its leases and the cursor holds": "\\[state\\.read_leases\\.floor\\(shard, std::time::Instant::now\\(\\)\\), state\\.cursors\\.floor\\(lo\\)\\]\\.into_iter\\(\\)\\.flatten\\(\\)\\.min\\(\\)",
+        "a live cursor hold is a floor on every shard the placement names, home included": "for shard in state\\.meta\\.shard_placement\\(\\)\\.shards\\(\\)\\.chain\\(std::iter::once\\(ShardId::HOME\\)\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "what a shard certifies as collected never passes a live cursor hold": "collected_before\\.min\\(Lsn\\(cursor\\.0\\)\\)"
+      }
+    }
+  ]
+}
