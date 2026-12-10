@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "require": {
+        "placed and local answers both seal the combined observation at the captured cut": "(?s)let mut page = typed_read_page\\(cut, &read, evidence, &witnesses, &tokens\\)\\.await\\?;\\s*for \\(\\(query, answer\\), wire\\) in answer_queries\\.into_iter\\(\\)\\.zip\\(&read\\.answers\\)\\.zip\\(&mut page\\.answers\\).*?RecordedAnswer::capture\\(read\\.cut, read\\.incarnation, &scope, &query, answer\\).*?wire\\.recorded_answer = tokens\\.seal_answer\\(&recorded\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/typed/src/recorded_answer.rs"],
       "require": {
         "answer guards seal and open only replayable selections": "(?s)pub fn can_record.*?query\\.section_after\\.is_none\\(\\) && !query\\.predicate\\.every_place\\(\\).*?Self::can_record\\(query\\) && match \\(query\\.predicate\\.membership\\(\\), footprint\\.membership\\(\\)\\).*?\\(Some\\(membership\\), Some\\(dependency\\)\\) =>.*?Some\\(&dependency\\.range\\),\\s*_ => false,.*?if !Self::admits_dependency\\(query, &footprint\\) \\{ return Ok\\(None\\); \\}.*?if self\\.query\\.predicate\\.membership\\(\\)\\.is_some\\(\\) \\|\\| matches!\\(self\\.query\\.shape, Shape::Total \\{ \\.\\. \\}\\) \\{ return Ok\\(None\\); \\}.*?pub fn decode.*?if !Self::admits_dependency\\(&answer\\.query, answer\\.witness\\.footprint\\(\\)\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}"

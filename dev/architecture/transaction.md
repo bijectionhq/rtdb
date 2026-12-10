@@ -53,6 +53,8 @@ Ordering applies that overlay at the assigned time, so both a retracted key and 
 An admitted staged addition can expire between reading and ordering even when the footprint has seen no committed write.
 When an ordinary place or family read has no signed footprint or that footprint exceeds the seal bound even after widening, the writer checks the selected places' and families' change and expiry evidence.
 An indexed place-set observation preserves its signed membership dependency through footprint widening.
+The adapter also seals observations from a placed read at its pinned cut.
+The order point judges the owner witness parts together and re-evaluates flagged complete answers against the same predecessor.
 The embedded ordering port derives reservation footprints from the common guards of a conflicting attempt.
 For a sealed guard, it checks the observed cut and reader scope and reuses the authenticated dependency against candidate writes.
 The serving reservation boundary maps a lapsed turn to the existing terminal `Expired` refusal without a mutation index.

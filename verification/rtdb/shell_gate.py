@@ -14247,6 +14247,9 @@ class ShellTests(unittest.TestCase):
     def test_answer_guard_rejects_unsealed_evidence_and_unconditional_conflicts(self):
         shell = "answer-guard"
         for law, original, replacement in (
+            ("placed and local answers both seal the combined observation at the captured cut",
+             "let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;\n        for",
+             "let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;\n        if read.local_sections { for"),
             ("the recorder authenticates the answer-purpose seal before decoding evidence",
              "tokens::open_read_token::<rtdb_index::read_token::AnswerReadToken>(database, keys, sealed).await",
              "Ok(sealed)"),

@@ -394,15 +394,13 @@ impl ReadCall {
             }
         }
         let mut page = typed_read_page(cut, &read, evidence, &witnesses, &tokens).await?;
-        if read.local_sections {
-            for ((query, answer), wire) in answer_queries.into_iter().zip(&read.answers).zip(&mut page.answers) {
-                let Some(query) = query else { continue; };
-                let recorded = RecordedAnswer::capture(read.cut, read.incarnation, &scope, &query, answer)
-                    .map_err(|error| refusal_of(&error))?;
-                if let Some(recorded) = recorded {
-                    wire.recorded_answer = tokens.seal_answer(&recorded).await.map_err(|error| refusal_of(&error))?
-                        .unwrap_or_default().into();
-                }
+        for ((query, answer), wire) in answer_queries.into_iter().zip(&read.answers).zip(&mut page.answers) {
+            let Some(query) = query else { continue; };
+            let recorded = RecordedAnswer::capture(read.cut, read.incarnation, &scope, &query, answer)
+                .map_err(|error| refusal_of(&error))?;
+            if let Some(recorded) = recorded {
+                wire.recorded_answer = tokens.seal_answer(&recorded).await.map_err(|error| refusal_of(&error))?
+                    .unwrap_or_default().into();
             }
         }
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page)]));
@@ -1189,6 +1187,78 @@ mod tests {
 
         fn typed_changes() -> proto::ChangesOpen {
             proto::ChangesOpen { database_id: to_wire(TENANT), ..Default::default() }
+        }
+
+        #[tokio::test]
+        async fn a_count_answer_from_two_owners_can_guard_a_later_submit() {
+            use rtdb_database::DatabaseHandle;
+            use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+            use rtdb_shard::WriterShards;
+            use rtdb_typed::{model::{PlaceBy, TableDef, TableName}, submit as typed};
+
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+            cell.create(DATABASE).await;
+            let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+                ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+            }));
+            let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
+            raw.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+            raw.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+                start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+            }]).await.unwrap();
+            let epoch = raw.adapter_writer().await.unwrap().epoch;
+            let table = TableName::new("public", "rows").unwrap();
+            let send = |retry, ops, guard: Option<typed::Guard>| {
+                let raw = Arc::clone(&raw);
+                async move {
+                    let request = typed::Submit {
+                        database_id: rtdb_value::coord::LogId::of(TENANT).bytes(),
+                        retry_key: vec![retry; 16], guards: guard.into_iter().collect(), ops,
+                        alternative: None, within: None,
+                    };
+                    raw.adapter_submit(
+                        epoch, [7; 32], request, typed::SubmitSeal::ReceiptOnly, None, ReaderScope::Unrestricted.for_decision(),
+                    ).await.unwrap()
+                }
+            };
+            send(1, vec![typed::Mutation::Define(TableDef {
+                table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false,
+                expires: false, place_by: Some(PlaceBy::place()),
+            })], None).await;
+            let head = raw.confirmed_head().await.unwrap();
+            let placement = head.meta.shard_placement();
+            let by_owner: std::collections::BTreeMap<_, _> = (0..256).map(|id| format!("place-{id}").into_bytes())
+                .map(|name| {
+                    let key = rtdb_value::place::row_key(&name, b"row");
+                    let cell = rtdb_tx::typed::placer::declared_cell(&head, &table.table_ref(), &key);
+                    (placement.owner(cell).shard, name)
+                }).collect();
+            let home = by_owner[&ShardId::HOME].clone();
+            let remote = by_owner[&ShardId(1)].clone();
+            let put = |place| typed::Mutation::Put {
+                table: table.clone(),
+                row: typed::PutRow {
+                    id: b"row".to_vec(), place, units: Default::default(), valid_from: None, valid_to: None,
+                    expires: None, columns: Default::default(),
+                },
+            };
+            send(2, vec![put(home.clone())], None).await;
+            raw.flush().await.unwrap();
+            let writer = Arc::new(PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
+            let mut request = typed_read();
+            request.queries[0].predicate.as_mut().unwrap().places = vec![home.clone().into(), remote.clone().into()];
+            let mut replies = reading(&writer, epoch).await.checked_read(request).await.unwrap().chunks;
+            let page = replies.next().await.unwrap().unwrap();
+            let sealed = page.answers[0].recorded_answer.to_vec();
+            assert!(!sealed.is_empty());
+            let guard = || Some(typed::Guard::Answer { sealed: sealed.clone() });
+            let delete = typed::Mutation::Delete { table: table.clone(), place: home.clone(), id: b"row".to_vec() };
+            send(3, vec![delete, put(remote)], None).await;
+            let (stable, _) = send(4, Vec::new(), guard()).await;
+            assert!(matches!(stable.adapter, Some(typed::Evidence::Validated { .. })));
+            send(5, vec![put(home)], None).await;
+            let (stale, _) = send(6, Vec::new(), guard()).await;
+            assert_eq!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 })));
         }
 
         #[tokio::test]

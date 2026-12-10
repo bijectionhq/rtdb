@@ -123,6 +123,8 @@ rule CommitTransaction {
 }
 
 -- A complete row, count or group answer can carry an authenticated observation for an answer guard.
+-- A placed read may issue that observation from the combined answer at its pinned cut.
+-- At ordering, every owner contributes its witness part at the same predecessor, and any required re-evaluation uses that cut.
 -- Ordering authenticates the observation against the retained cut and effective read scope.
 -- The signed dependency determines which observations can have changed, including expiry before the assigned time.
 -- Without a signed section, use the admitted change and expiry evidence for the selected places and families.
