@@ -11,6 +11,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::{
     SystemColumn,
     derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
+    ordered_index_key::{Atom, KeyCodec},
 };
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex};
 use rtdb_query_scan::side_index::{
@@ -26,7 +27,6 @@ use rtdb_value::{
 };
 
 use crate::{
-    key::{Atom, KeyCodec},
     section::{
         OrderedReceipt, build_packed_ordered_section, extract_event_atoms,
         scan_ordered_section,

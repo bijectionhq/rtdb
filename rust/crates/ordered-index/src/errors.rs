@@ -10,10 +10,6 @@ pub const CORRUPT_FILE: Code = Code::new(
     "rtdb.ordered-index/corrupt-file",
     Kind::Fault(FaultKind::CorruptObject),
 );
-pub const FORMAT: Code = Code::new(
-    "rtdb.ordered-index/format",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const INVALID_CLAIM: Code = Code::new(
     "rtdb.ordered-index/invalid-claim",
     Kind::Incorrect(IncorrectKind::Invalid),

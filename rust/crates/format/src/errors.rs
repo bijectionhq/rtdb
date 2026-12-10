@@ -184,3 +184,8 @@ pub const NEGATIVE_POSITION: Code = Code::new(
     "rtdb.format/negative-position",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+
+pub const ORDERED_INDEX_KEY: Code = Code::new(
+    "rtdb.ordered-index/format",
+    Kind::Fault(FaultKind::Internal),
+);

@@ -8,7 +8,6 @@
 
 #[allow(dead_code)]
 mod domain;
-pub mod key;
 pub mod plugin;
 #[allow(dead_code)]
 mod replay_coverage;
@@ -17,9 +16,6 @@ pub mod section;
 mod seek;
 pub mod errors;
 
-use rtdb_value::error::Anomaly;
-
-pub use key::{Atom, AtomRef, Family, KeyCodec, Scalar};
 pub use plugin::{
     ClaimBoundValue, ClaimOp, DESCRIPTOR as ORDERED_DESCRIPTOR, ORDERED_FORMAT, ORDERED_KIND,
     OrderedClaimPayload, OrderedClaimProvider, OrderedDerivedBuilder, OrderedReader,
@@ -29,7 +25,3 @@ pub use section::{
     ORDERED_FORMAT_VERSION, OrderedReceipt, OrderedSectionEntry,
     build_packed_ordered_section, lower_bound_entry, scan_ordered_section,
 };
-
-pub(crate) fn format_error(error: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::FORMAT, error.to_string())
-}

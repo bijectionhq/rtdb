@@ -16,6 +16,7 @@ pub mod table_keys;
 #[cfg(test)]
 pub mod memory_trie;
 pub mod metadata;
+pub mod ordered_index_key;
 pub mod page_directory;
 pub mod run_index;
 mod statistics;

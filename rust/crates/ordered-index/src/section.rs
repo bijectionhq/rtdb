@@ -18,14 +18,13 @@ use rtdb_format::{
     batch::EventBatch,
     cow_page::{RootRef, Row},
     event::EventRef,
+    ordered_index_key::{Atom, AtomRef, KeyCodec, Scalar},
 };
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
     time::{EventOp, TemporalBounds},
 };
-
-use crate::key::{Atom, AtomRef, KeyCodec, Scalar};
 
 /// The single persisted ordered-index format: per-owner unresolved key-sorted packed `CowTree`.
 pub const ORDERED_FORMAT_VERSION: u32 = 16;

@@ -11,7 +11,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field, TimeUnit as ArrowTimeUnit, UnionMode};
 use rtdb_value::{
-    error::Result,
+    error::{Anomaly, Result},
     id::{Iid, TableRef},
     logical::{LogicalType, ScalarType, TimeUnit},
     order::{DecimalCoeff, OrderKey, OwnedOrderKey, TotalF64},
@@ -20,7 +20,9 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use super::format_error;
+fn format_error(error: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(crate::errors::ORDERED_INDEX_KEY, error.to_string())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Scalar<Text, Binary> {
@@ -591,6 +593,8 @@ mod tests {
             Scalar::Integer(i128::MAX),
             Scalar::FloatOrder(float_order(-10.5)),
             Scalar::FloatOrder(float_order(2.25)),
+            Scalar::Decimal128(38, 17, -100),
+            Scalar::Decimal128(38, 17, 100),
             Scalar::Text("a".into()),
             Scalar::Text("a\0b".into()),
             Scalar::Text("ab".into()),
