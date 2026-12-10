@@ -8,6 +8,8 @@ publish = false
 description = "RTDB deployment assembly: the configuration document, the real providers of each deployment and the IAM policy"
 
 [dependencies]
+rtdb-budget.workspace = true
+rtdb-outbound.workspace = true
 aws-config = "=1.13.0"
 aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-s3.workspace = true
@@ -43,7 +45,6 @@ tracing.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-rtdb-budget.workspace = true
 rtdb-keys.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

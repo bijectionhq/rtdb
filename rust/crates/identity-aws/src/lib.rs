@@ -30,6 +30,7 @@ use rtdb_value::error::{Anomaly, Code, Result};
 use rustls::pki_types::CertificateDer;
 
 use rtdb_effects::WallClock;
+use rtdb_outbound::{HttpClient, Infrastructure, NonZeroTimeout};
 use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
     issuance::CertificateAuthority};
 
@@ -161,34 +162,34 @@ fn certificate_from_parts(leaf: Option<&str>, chain: Option<&str>) -> Result<Cer
 /// The node's port: posts a CSR to the issuance function URL, signed with
 /// the task role's credentials so the function learns the caller's role.
 pub struct FunctionUrlPort {
-    url: String,
+    url: url::Url,
     region: String,
     credentials: SharedCredentialsProvider,
-    http: reqwest::Client,
+    http: HttpClient<Infrastructure>,
     trust: Trust,
     wall: Arc<dyn WallClock>,
 }
 
 impl FunctionUrlPort {
     pub fn new(
-        url: impl Into<String>,
+        url: &str,
         region: impl Into<String>,
         credentials: SharedCredentialsProvider,
         trust: Trust,
         wall: Arc<dyn WallClock>,
-    ) -> Self {
-        Self {
-            url: url.into(),
-            region: region.into(),
-            credentials,
-            http: reqwest::Client::new(),
-            trust,
-            wall,
+        http: HttpClient<Infrastructure>,
+    ) -> Result<Self> {
+        let url = url::Url::parse(url).map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
+        if url.scheme() != "https" || url.host_str().is_none() || url.fragment().is_some()
+            || !url.username().is_empty() || url.password().is_some()
+        {
+            return Err(unavailable(crate::errors::ISSUANCE, "Issuance requires an HTTPS URL without userinfo or a fragment"));
         }
+        Ok(Self { url, region: region.into(), credentials, http, trust, wall })
     }
 
     /// Credentials from the ECS task role, through the default chain.
-    pub async fn from_environment(url: impl Into<String>, trust: Trust, wall: Arc<dyn WallClock>) -> Result<Arc<Self>> {
+    pub async fn from_environment(url: &str, trust: Trust, wall: Arc<dyn WallClock>, http: HttpClient<Infrastructure>) -> Result<Arc<Self>> {
         let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
         let region = config
             .region()
@@ -197,7 +198,7 @@ impl FunctionUrlPort {
         let credentials = config
             .credentials_provider()
             .ok_or_else(|| unavailable(crate::errors::ISSUANCE, "no AWS credentials configured"))?;
-        Ok(Arc::new(Self::new(url, region, credentials, trust, wall)))
+        Ok(Arc::new(Self::new(url, region, credentials, trust, wall, http)?))
     }
 
     async fn request(&self, key: &NodeKey) -> Result<Certificate> {
@@ -229,19 +230,17 @@ impl FunctionUrlPort {
         let (instructions, _) = sign(signable, &params)
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?
             .into_parts();
-        let mut request = self.http.post(&self.url).body(body.clone());
+        let mut request = http::Request::post(self.url.as_str());
         for (name, value) in headers.iter().copied().chain(instructions.headers()) {
             request = request.header(name, value);
         }
-        let response = request
-            .send()
-            .await
+        let request = request.body(body.into())
+            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
+        let response = self.http.stream(request, NonZeroTimeout::from_secs(30)?,
+            std::num::NonZeroUsize::new(1 << 20).unwrap()).await
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let status = response.status();
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
+        let bytes = response.bytes().await.map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         if status.as_u16() == 403 {
             return Err(Anomaly::from_code(rtdb_identity::errors::ISSUANCE_REFUSED, String::from_utf8_lossy(&bytes).into_owned()));
         }
@@ -272,6 +271,54 @@ impl IdentityPort for FunctionUrlPort {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn issuance_posts_its_signed_request_over_pinned_https() {
+        use std::time::Duration;
+        use aws_credential_types::Credentials;
+        use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+        use rtdb_net::{Acceptance, NetAddress, Network, TcpNetwork};
+        use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let mut ca_params = CertificateParams::default();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_key = KeyPair::generate().unwrap();
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca_params, ca_key);
+        let key = KeyPair::generate().unwrap();
+        let leaf = CertificateParams::new(vec!["127.0.0.1".into()]).unwrap().signed_by(&key, &issuer).unwrap();
+        let server_config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions().unwrap().with_no_client_auth()
+            .with_single_cert(vec![leaf.der().clone()], PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()))).unwrap();
+        let acceptance = Acceptance::Tls(Arc::new(server_config));
+        let network = Arc::new(TcpNetwork::new(rtdb_effects::system::monotonic()));
+        let mut listener = network.bind(NetAddress::Tcp("127.0.0.1:0".parse().unwrap())).await.unwrap();
+        let url = format!("https://{}/issue", listener.local_addr());
+        let anchors = rtdb_outbound::TrustAnchors::new(vec![ca.der().as_ref().to_vec()]).unwrap();
+        let endpoint = rtdb_outbound::InfrastructureEndpoint::new(&url, Some(anchors)).unwrap();
+        let http = HttpClient::new(Infrastructure::new(network, vec![endpoint], None).unwrap(),
+            rtdb_budget::memory::MemoryBudget::new(1 << 20));
+        let trust = Trust::new(&[ca.der().clone()], Arc::new(rtdb_identity::UrnSubjectCodec::rtdb())).unwrap();
+        let creds = SharedCredentialsProvider::new(Credentials::new("access", "secret", None, None, "test"));
+        let port = FunctionUrlPort::new(&url, "us-east-1", creds, trust, rtdb_effects::system::wall(), http).unwrap();
+        let server = async {
+            let mut stream = listener.accept().await.unwrap().secure_server(&acceptance, Duration::from_secs(5)).await.unwrap();
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") { head.push(stream.read_u8().await.unwrap()); }
+            let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+            assert!(head.starts_with("post /issue http/1.1\r\n"));
+            assert!(head.contains("authorization: aws4-hmac-sha256 credential=access/"));
+            let length = head.lines().find_map(|line| line.strip_prefix("content-length: ")).unwrap().parse().unwrap();
+            stream.read_exact(&mut vec![0; length]).await.unwrap();
+            stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 6\r\nConnection: close\r\n\r\ndenied").await.unwrap();
+        };
+        let node_key = NodeKey::generate().unwrap();
+        let (response, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(port.obtain(&node_key), server)
+        }).await.unwrap();
+        assert_eq!(response.err().unwrap().code, rtdb_identity::errors::ISSUANCE_REFUSED);
+    }
 
     #[test]
     fn private_ca_refuses_a_missing_certificate_part() {

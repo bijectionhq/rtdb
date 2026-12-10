@@ -7,7 +7,7 @@ const CLOUD: &str = "\
 deployment:
   cloud:
     trust: trust.pem
-    identity: {issued: {url: 'https://issuer.example'}}
+    identity: {issued: {url: 'https://issuer.example', caCertificate: pinned-ca}}
     registers: {bucket: registers}
     keepers: {zones: [use1-az1, use1-az2], quietMs: 10000}
     domain: pool
@@ -51,7 +51,7 @@ const LOCAL_NODE: &str = "  node: {peer: '127.0.0.1:3001', cache: /var/lib/rtdb/
 fn a_cloud_document_names_its_media_and_its_node() {
     let config = Config::decode(CLOUD).unwrap();
     let Deployment::Cloud(cloud) = &config.deployment else { panic!("a cloud deployment") };
-    assert_eq!(cloud.identity, IdentitySource::Issued { url: "https://issuer.example".into() });
+    assert_eq!(cloud.identity, IdentitySource::Issued { url: "https://issuer.example".into(), ca_certificate: "pinned-ca".into() });
     assert_eq!(cloud.objects, CloudObjects::S3(crate::deployment::S3Location { bucket: "data".into(), prefix: Some("cells/one".into()) }));
     assert_eq!(cloud.keys.kms_key_arn.region(), "eu-north-1");
     assert_eq!(cloud.keys.replica_kms_key_arn.region(), "eu-west-1");
@@ -151,7 +151,7 @@ fn a_local_cell_lives_under_absolute_directories_on_loopback() {
     assert_eq!(Config::decode(&advertised).unwrap_err().code, crate::errors::INVALID_CONFIG);
     let issued = local(LOCAL_NODE).replace(
         "identity: {certificate: /var/lib/rtdb/node.pem, privateKey: /var/lib/rtdb/node.key}",
-        "identity: {issued: {url: 'https://issuer.example'}}",
+        "identity: {issued: {url: 'https://issuer.example', caCertificate: pinned-ca}}",
     );
     assert_eq!(Config::decode(&issued).unwrap_err().code, crate::errors::INVALID_CONFIG, "a local cell holds a pre-issued identity");
 }

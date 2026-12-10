@@ -187,8 +187,13 @@ pub async fn open_identity(trust: &Path, source: &IdentitySource, effects: &Effe
     let wall = Arc::clone(effects.wall());
     let monotonic = Arc::clone(effects.monotonic());
     match source {
-        IdentitySource::Issued { url } => {
-            let port = rtdb_identity_aws::FunctionUrlPort::from_environment(url, trust.clone(), Arc::clone(&wall)).await?;
+        IdentitySource::Issued { url, ca_certificate } => {
+            let anchors = rtdb_outbound::TrustAnchors::from_pem(ca_certificate.as_bytes())?;
+            let network = Arc::new(TcpNetwork::new(Arc::clone(&monotonic)));
+            let endpoint = rtdb_outbound::InfrastructureEndpoint::new(url, Some(anchors))?;
+            let grant = rtdb_outbound::Infrastructure::new(network, vec![endpoint], None)?;
+            let http = rtdb_outbound::HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(2 << 20));
+            let port = rtdb_identity_aws::FunctionUrlPort::from_environment(url, trust.clone(), Arc::clone(&wall), http).await?;
             let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
             let identity = NodeIdentity::obtain(port.as_ref(), trust, now).await?;
             let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), wall, monotonic);

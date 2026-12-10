@@ -45,6 +45,7 @@ impl MetricsExporter {
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         entropy: Arc<dyn Entropy>,
+        network: Arc<dyn rtdb_net::Network>,
     ) -> Result<Option<(MetricExportHandle, Self)>> {
         if modules.is_empty() { return Ok(None); }
         let reservation = memory.reserve(modules.len().checked_mul(4096).and_then(|size| size.checked_add(4096)).ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
@@ -52,7 +53,9 @@ impl MetricsExporter {
         let mut publishers = Vec::with_capacity(modules.len());
         for module in modules {
             let value: Arc<dyn MetricPublisher> = match module {
-                ModuleSettings::AzureMonitor { connection_string } => Arc::new(azure::Azure::open(connection_string.expose(), Arc::clone(&memory))?),
+                ModuleSettings::AzureMonitor { connection_string, ca_anchors } => Arc::new(azure::Azure::open(
+                    connection_string.expose(), Arc::clone(&memory), network.clone(), ca_anchors.clone(),
+                )?),
                 ModuleSettings::CloudWatch { namespace } => {
                     #[cfg(feature = "cloudwatch")]
                     { Arc::new(cloudwatch::CloudWatch::open(namespace, Arc::clone(&memory)).await?) }
@@ -173,6 +176,7 @@ mod tests {
                 &[ModuleSettings::CloudWatch { namespace: "fixture".into() }],
                 registry, memory,
                 Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
+                Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic()))),
             ).await;
             assert!(matches!(result, Err(error) if error.code.name == "rtdb.metrics/cloudwatch-not-compiled"));
         });

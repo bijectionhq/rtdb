@@ -50,8 +50,12 @@ async fn production_composition_binds_drives_and_joins_all_listeners() {
     let (server, driver) = open(config).await.unwrap();
     let addresses = server.addresses().clone();
     let task = tokio::spawn(driver.run());
-    let response = reqwest::get(format!("http://{}/healthz/ready", addresses.health.unwrap())).await.unwrap();
-    assert_eq!(response.status(), 200);
+    let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
+    let mut health = rtdb_net::Network::dial(&network, &addresses.health.unwrap().into(), Duration::from_secs(2)).await.unwrap();
+    tokio::io::AsyncWriteExt::write_all(&mut health, b"GET /healthz/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await.unwrap();
+    let mut response = Vec::new();
+    tokio::io::AsyncReadExt::read_to_end(&mut health, &mut response).await.unwrap();
+    assert!(response.starts_with(b"HTTP/1.1 200"));
     let idle = TcpStream::connect(addresses.pgwire.unwrap()).await.unwrap();
     let read_only = TcpStream::connect(addresses.read_only_pgwire.unwrap()).await.unwrap();
     server.shutdown();

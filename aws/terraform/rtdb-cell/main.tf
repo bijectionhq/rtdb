@@ -45,7 +45,7 @@ locals {
     deployment:
       cloud:
         trust: trust.pem
-        identity: {issued: {url: '${local.identity_url}'}}
+        identity: {issued: {url: ${jsonencode(local.identity_url)}, caCertificate: ${jsonencode(var.issuer_https_ca_pem)}}}
         registers: {bucket: ${aws_s3_bucket.registers.bucket}}
         keepers:
           zones: [${join(", ", local.keeper_zones)}]

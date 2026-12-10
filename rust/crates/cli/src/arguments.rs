@@ -25,7 +25,7 @@ Usage: rtdb --build-info\n\
        rtdb iam-policy cell|pool\n\n\
 `run` runs the process its configuration document names: a node, worker, read follower, ingress (the edge) or control\n\
 process, on the deployment the same document names, cloud or local. The document is YAML:\n\
-  deployment: {cloud: {trust, identity: {issued: {url}} | {certificate: {certificate, privateKey}}, registers: {bucket,\n\
+  deployment: {cloud: {trust, identity: {issued: {url, caCertificate}} | {certificate: {certificate, privateKey}}, registers: {bucket,\n\
     prefix}, keepers: {zones, quietMs}, domain, objects: {s3 | azure | gcs: ...}, keys: {primaryBucket, replicaBucket,\n\
     kmsKeyArn, replicaKmsKeyArn}, metrics: {namespace}}}\n\
     or {local: {directory, trust, identity: {certificate, privateKey}, keepers, domain, keys: {directory}}}\n\
@@ -37,7 +37,7 @@ A node's, a worker's and a follower's `engine` mapping holds their serving-engin
 loopback; only they take --ready-file (written once the process serves) and --parent-stdin (stop when stdin closes).\n\
 A node places segments on the keepers that advertise themselves under hint/<cell>/ in the registers; keepers.quietMs is\n\
 the keepers' writer silence q, and keepers.zones the cell's keeper zones, where a node reads their hints.\n\
-OPERATOR is --trust FILE and either --identity-url URL (the issuance function) or --certificate FILE --private-key FILE\n\
+OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the issuance function and its pinned CA bundle) or --certificate FILE --private-key FILE\n\
 (a PKCS#8 DER key; the certificate is not renewed).\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
@@ -62,7 +62,7 @@ A node terminates client TLS on its client port (default 6432, on the IP of its 
 certificate. The edge holds no certificate: it reads the SNI of each client's ClientHello and splices the TCP stream to\n\
 a node's client port. pgwire clients use direct TLS (sslnegotiation=direct); Flight SQL clients use ALPN h2.\n";
 
-const OPERATOR_FLAGS: &[&str] = &["trust", "identity-url", "certificate", "private-key"];
+const OPERATOR_FLAGS: &[&str] = &["trust", "identity-url", "identity-ca", "certificate", "private-key"];
 
 pub(crate) struct Arguments { flags: BTreeMap<String, Option<String>> }
 
@@ -133,7 +133,10 @@ impl Arguments {
     pub(crate) fn operator(&self) -> Result<(PathBuf, IdentitySource)> {
         let trust = PathBuf::from(self.required("trust")?);
         let source = match self.optional("identity-url") {
-            Some(url) => IdentitySource::Issued { url: url.to_owned() },
+            Some(url) => IdentitySource::Issued {
+                url: url.to_owned(),
+                ca_certificate: std::fs::read_to_string(self.required("identity-ca")?).map_err(io)?,
+            },
             None => IdentitySource::Certificate(CertificateFiles {
                 certificate: self.required("certificate")?.into(),
                 private_key: self.required("private-key")?.into(),
@@ -191,8 +194,11 @@ mod tests {
 
     #[test]
     fn an_operator_names_its_own_identity() {
-        let (trust, source) = parsed("drain", &["--trust", "/t.pem", "--identity-url", "https://issuer", "--node", "a:1"]).unwrap().operator().unwrap();
-        assert_eq!((trust, source), (PathBuf::from("/t.pem"), IdentitySource::Issued { url: "https://issuer".into() }));
+        let ca_file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let (trust, source) = parsed("drain", &["--trust", "/t.pem", "--identity-url", "https://issuer", "--identity-ca", ca_file, "--node", "a:1"]).unwrap().operator().unwrap();
+        assert_eq!((trust, source), (PathBuf::from("/t.pem"), IdentitySource::Issued {
+            url: "https://issuer".into(), ca_certificate: include_str!("../Cargo.toml").into(),
+        }));
         let fixed = parsed("move", &["--trust", "/t.pem", "--certificate", "/c.pem", "--private-key", "/k.der"]).unwrap().operator().unwrap().1;
         assert_eq!(fixed, IdentitySource::Certificate(CertificateFiles { certificate: "/c.pem".into(), private_key: "/k.der".into() }));
         assert!(parsed("move", &["--trust", "/t.pem"]).unwrap().operator().is_err());

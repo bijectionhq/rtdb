@@ -91,7 +91,7 @@ pub struct Local {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub enum IdentitySource {
     /// Issued, and renewed for the process's life, by the cell's issuance function at `url`.
-    Issued { url: String },
+    Issued { url: String, #[serde(rename = "caCertificate")] ca_certificate: String },
     /// A certificate that is never renewed: its standing turns `Expiring` one lead before `not_after`.
     Certificate(CertificateFiles),
 }

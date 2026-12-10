@@ -36,7 +36,7 @@
   "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},
   "peerCache": {"enabled": true, "timeout": true},
   "modules": [{"$tags": {
-    "!AzureMonitor": {"connectionString": true}
+    "!AzureMonitor": {"connectionString": true, "caCertificate": true}
   }}],
   "nodeId": true,
   "query": {"spillLimitBytes": true},
@@ -52,6 +52,6 @@
     "ssl": {"certificate": true, "privateKey": true}
   },
   "tracer": {
-    "enabled": true, "endpoint": true, "serviceName": true, "queryTracing": true, "transactionTracing": true
+    "enabled": true, "endpoint": true, "caCertificate": true, "serviceName": true, "queryTracing": true, "transactionTracing": true
   }
 }

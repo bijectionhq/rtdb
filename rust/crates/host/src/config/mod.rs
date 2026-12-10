@@ -61,7 +61,7 @@ pub struct SearchSettings { pub enabled: bool, pub threads: usize }
 #[derive(Clone, Debug)]
 pub struct GarbageSettings { pub enabled: bool }
 #[derive(Clone, Debug)]
-pub struct TracingSettings { pub enabled: bool, pub endpoint: String, pub service_name: String, pub query_tracing: bool, pub transaction_tracing: bool }
+pub struct TracingSettings { pub enabled: bool, pub endpoint: String, pub ca_anchors: Option<rtdb_outbound::TrustAnchors>, pub service_name: String, pub query_tracing: bool, pub transaction_tracing: bool }
 /// Physical erasure enrolment for fresh Default primaries; both are off unless configured.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DefaultErasureSettings {
@@ -86,7 +86,7 @@ impl KeyVaultSettings {
     }
 }
 #[derive(Clone, Debug)]
-pub enum ModuleSettings { CloudWatch { namespace: String }, AzureMonitor { connection_string: Secret } }
+pub enum ModuleSettings { CloudWatch { namespace: String }, AzureMonitor { connection_string: Secret, ca_anchors: Option<rtdb_outbound::TrustAnchors> } }
 
 #[derive(Clone)]
 pub struct NodeConfiguration {
@@ -441,15 +441,21 @@ fn search(value: Option<Yaml>) -> Result<SearchSettings> {
 fn tracing(value: Option<Yaml>) -> Result<TracingSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "tracer")?;
     let result = TracingSettings { enabled: fields.boolean("enabled")?.unwrap_or(false), endpoint: fields.string("endpoint")?.unwrap_or_else(|| "http://localhost:4318/v1/traces".into()),
-        service_name: fields.string("serviceName")?.unwrap_or_else(|| "rtdb".into()), query_tracing: fields.boolean("queryTracing")?.unwrap_or(true), transaction_tracing: fields.boolean("transactionTracing")?.unwrap_or(true) };
+        ca_anchors: outbound_anchors(&mut fields)?, service_name: fields.string("serviceName")?.unwrap_or_else(|| "rtdb".into()), query_tracing: fields.boolean("queryTracing")?.unwrap_or(true), transaction_tracing: fields.boolean("transactionTracing")?.unwrap_or(true) };
     fields.finish()?;
     Ok(result)
+}
+fn outbound_anchors(fields: &mut YamlFields) -> Result<Option<rtdb_outbound::TrustAnchors>> {
+    fields.nullable_string("caCertificate")?.map(|pem| {
+        if pem.len() > 64 * 1024 { return Err(invalid("caCertificate must be a PEM bundle up to 64 KiB")); }
+        rtdb_outbound::TrustAnchors::from_pem(pem.as_bytes())
+    }).transpose()
 }
 fn module(value: Yaml) -> Result<ModuleSettings> {
     let (tag, mut fields) = YamlFields::tagged(value, "module")?;
     let result = match tag.as_str() {
         "!CloudWatch" => ModuleSettings::CloudWatch { namespace: fields.string("namespace")?.unwrap_or_else(|| "rtdb.metrics".into()) },
-        "!AzureMonitor" => ModuleSettings::AzureMonitor { connection_string: Secret::new(fields.required_string("connectionString")?) },
+        "!AzureMonitor" => ModuleSettings::AzureMonitor { connection_string: Secret::new(fields.required_string("connectionString")?), ca_anchors: outbound_anchors(&mut fields)? },
         _ => return Err(invalid(format!("Unknown module configuration tag '{tag}'"))),
     };
     fields.finish()?;

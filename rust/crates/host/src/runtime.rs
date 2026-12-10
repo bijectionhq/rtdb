@@ -125,6 +125,7 @@ impl ServerDriver {
             Arc::clone(effects.monotonic()),
             Arc::clone(effects.wall()),
             Arc::clone(effects.entropy()),
+            Arc::new(network.clone()),
         ).await?;
         let tracing = if config.tracing.enabled {
             match crate::tracing::TraceExporter::open(
@@ -133,6 +134,7 @@ impl ServerDriver {
                 Arc::clone(effects.monotonic()),
                 Arc::clone(effects.wall()),
                 Arc::clone(effects.entropy()),
+                Arc::new(network.clone()),
             ) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!("Failed to create tracer; tracing is disabled: {error}"); None } }
         } else { None };
         let tracer = tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_observe::Tracer>);

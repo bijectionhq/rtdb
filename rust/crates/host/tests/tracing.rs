@@ -33,11 +33,12 @@ async fn capture(response_body: Vec<u8>) -> (std::net::SocketAddr, tokio::task::
 async fn configured_otlp_endpoint_receives_charged_spans_before_shutdown_returns() {
     let (address, server) = capture(Vec::new()).await;
     let memory = MemoryBudget::new(16 * 1024 * 1024);
-    let settings = TracingSettings { enabled: true, endpoint: format!("http://{address}/v1/traces"), service_name: "configured-native".into(), query_tracing: true, transaction_tracing: false };
+    let settings = TracingSettings { enabled: true, endpoint: format!("http://{address}/v1/traces"), ca_anchors: None, service_name: "configured-native".into(), query_tracing: true, transaction_tracing: false };
     let effects = rtdb_effects::system::effects();
     let (handle, exporter) = TraceExporter::open(
         &settings, Arc::clone(&memory),
         Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
+        Arc::new(rtdb_net::TcpNetwork::new(Arc::clone(effects.monotonic()))),
     ).unwrap();
     drop(handle.recorder().start(None, "rtdb.query", &[("query.text", TraceValue::Text("SELECT 42"))]).unwrap());
     handle.close(); exporter.run().await;
@@ -60,11 +61,12 @@ async fn otlp_partial_rejection_is_counted_without_retrying_accepted_http_reques
     });
     let (address, server) = capture(body).await;
     let memory = MemoryBudget::new(16 * 1024 * 1024);
-    let settings = TracingSettings { enabled: true, endpoint: format!("http://{address}/v1/traces"), service_name: "test".into(), query_tracing: true, transaction_tracing: true };
+    let settings = TracingSettings { enabled: true, endpoint: format!("http://{address}/v1/traces"), ca_anchors: None, service_name: "test".into(), query_tracing: true, transaction_tracing: true };
     let effects = rtdb_effects::system::effects();
     let (handle, exporter) = TraceExporter::open(
         &settings, memory,
         Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
+        Arc::new(rtdb_net::TcpNetwork::new(Arc::clone(effects.monotonic()))),
     ).unwrap();
     drop(handle.recorder().start(None, "rejected", &[]).unwrap()); handle.close(); exporter.run().await; server.await.unwrap();
     assert_eq!(handle.recorder().stats().failed, 1); assert_eq!(handle.recorder().stats().exported, 0);

@@ -1,17 +1,22 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc, time::Duration};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::CatalogMetric;
+use rtdb_net::Network;
+use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, InfrastructureEndpoint, NonZeroTimeout, TrustAnchors};
 use rtdb_value::error::{Anomaly, Result};
 use serde_json::{Value, json};
 use super::{MetricPublisher, points::{Destination, Point, Points}};
 
-pub(super) struct Azure { client: reqwest::Client, endpoint: url::Url, key: String, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
+const MAX_RESPONSE: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
+
+pub(super) struct Azure { client: HttpClient<Infrastructure>, endpoint: url::Url, key: String, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
 impl Azure {
-    pub fn open(connection: &str, memory: Arc<MemoryBudget>) -> Result<Self> {
+    pub fn open(connection: &str, memory: Arc<MemoryBudget>, network: Arc<dyn Network>, anchors: Option<TrustAnchors>) -> Result<Self> {
         if connection.encode_utf16().count() > 4096 { return Err(invalid("Application Insights connection string exceeds 4096 characters")); }
         let reservation = memory.reserve(65_536 + connection.len() * 32)?;
         let (key, endpoint) = connection_parts(connection)?;
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none()).build().map_err(|_| invalid("Could not initialize Azure Monitor HTTP client"))?;
+        let origin = InfrastructureEndpoint::new(endpoint.as_str(), anchors)?;
+        let client = HttpClient::new(Infrastructure::new(network, vec![origin], None)?, Arc::clone(&memory));
         Ok(Self { client, key, endpoint, memory, _reservation: reservation })
     }
     async fn send(&self, points: &[Point], timestamp: i64) -> Result<()> {
@@ -19,13 +24,16 @@ impl Azure {
         let mut rejected = 0usize;
         for attempt in 0..4 {
             let payload = payload(points, &selected, &self.key, timestamp, &self.memory)?;
-            let response = self.client.post(self.endpoint.clone()).header("content-type", "application/x-json-stream").body(payload).send().await;
+            let request = http::Request::post(self.endpoint.as_str()).header("content-type", "application/x-json-stream")
+                .body(payload).map_err(|_| invalid("Azure Monitor request could not be constructed"))?;
+            let response = self.client.stream(request, NonZeroTimeout::from_secs(10)?, MAX_RESPONSE).await;
             let mut delay = Duration::from_millis(1000u64 << attempt);
             match response {
-                Ok(mut response) => {
+                Ok(response) => {
                     let status = response.status().as_u16();
+                    if let Some(seconds) = response.headers().get("retry-after").and_then(|value| value.to_str().ok()).and_then(|value| value.parse::<u64>().ok()) { delay = Duration::from_secs(seconds); }
                     if status == 206 {
-                        let (report, _response_charge) = read_response(&mut response, &self.memory).await?;
+                        let (report, _response_charge) = read_response(response, &self.memory).await?;
                         let errors = report.get("errors").and_then(Value::as_array).ok_or_else(|| invalid("Azure Monitor partial response has no error list"))?;
                         let mut retry = Vec::with_capacity(selected.len());
                         let mut seen = BTreeSet::new();
@@ -43,9 +51,7 @@ impl Azure {
                     } else if (200..300).contains(&status) {
                         return if rejected == 0 { Ok(()) } else { Err(invalid(format!("Azure Monitor rejected {rejected} metric(s)"))) };
                     } else if !retryable(status) { return Err(invalid(format!("Azure Monitor returned HTTP {status}"))); }
-                    if let Some(seconds) = response.headers().get("retry-after").and_then(|value| value.to_str().ok()).and_then(|value| value.parse::<u64>().ok()) { delay = Duration::from_secs(seconds); }
                 }
-                Err(error) if error.is_builder() => return Err(invalid("Azure Monitor request could not be constructed")),
                 Err(_) => (),
             }
             if attempt < 3 { tokio::time::sleep(delay).await; }
@@ -110,16 +116,10 @@ fn payload(points: &[Point], selected: &[usize], key: &str, timestamp: i64, memo
     }
     Ok(bytes::Bytes::from_owner(Payload { bytes, _reservation: reservation }))
 }
-async fn read_response(response: &mut reqwest::Response, memory: &Arc<MemoryBudget>) -> Result<(Value, Arc<MemoryReservation>)> {
-    const MAX: usize = 65_536;
-    let reservation = memory.reserve(MAX * 32)?;
-    if response.content_length().is_some_and(|length| length > MAX as u64) { return Err(invalid("Azure Monitor response exceeds its byte limit")); }
-    let mut bytes = Vec::with_capacity(MAX);
-    while let Some(chunk) = response.chunk().await.map_err(|_| invalid("Could not read Azure Monitor response"))? {
-        if chunk.len() > MAX - bytes.len() { return Err(invalid("Azure Monitor response exceeds its byte limit")); }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok((serde_json::from_slice(&bytes).map_err(|_| invalid("Azure Monitor returned invalid JSON"))?, reservation))
+async fn read_response(response: HttpStream, memory: &Arc<MemoryBudget>) -> Result<(Value, Arc<MemoryReservation>)> {
+    let reservation = memory.reserve(MAX_RESPONSE.get() * 32)?;
+    let value = response.json().await.map_err(|_| invalid("Azure Monitor returned invalid JSON"))?;
+    Ok((value, reservation))
 }
 fn retryable(status: u16) -> bool { matches!(status, 408 | 429 | 439 | 500 | 502 | 503 | 504) }
 fn response_code(error: &Value) -> Result<u16> { error.get("statusCode").and_then(Value::as_u64).and_then(|code| u16::try_from(code).ok()).filter(|code| (100..=599).contains(code)).ok_or_else(|| invalid("Azure Monitor partial response has an invalid HTTP status")) }
@@ -156,7 +156,7 @@ mod tests {
             assert_eq!(retried[0]["data"]["baseData"]["metrics"][0]["name"], "second");
         };
         let memory = MemoryBudget::new(1 << 24);
-        let publisher = Azure::open(&endpoint, Arc::clone(&memory)).unwrap();
+        let publisher = Azure::open(&endpoint, Arc::clone(&memory), Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic())), None).unwrap();
         let metrics = [CatalogMetric::Gauge { name: "first".into(), tags: BTreeMap::new(), unit: None, value: 1.0 }, CatalogMetric::Gauge { name: "second".into(), tags: BTreeMap::new(), unit: None, value: 2.0 }];
         let (result, ()) = tokio::join!(publisher.publish(&metrics, 0), server); result.unwrap();
         drop(publisher); assert_eq!(memory.used_bytes(), 0);

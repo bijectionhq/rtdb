@@ -28,20 +28,26 @@ async fn health_listener_routes_real_requests_and_joins_idle_connections() {
     let config = HealthConfig { drain_timeout: Duration::from_millis(100), ..Default::default() };
     let (health, driver) = HealthDriver::bind(config, node.clone(), Arc::new(Fixtures), &CancellationToken::new()).await.unwrap();
     let task = tokio::spawn(driver.run());
-    let client = reqwest::Client::new();
     let base = format!("http://{}", health.address());
+    let endpoint = rtdb_outbound::InfrastructureEndpoint::new(&base, None).unwrap();
+    let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+    let grant = rtdb_outbound::Infrastructure::new(network, vec![endpoint], None).unwrap();
+    let client = rtdb_outbound::HttpClient::new(grant, MemoryBudget::new(1 << 20));
+    let send = |method, path: &str| client.stream(
+        http::Request::builder().method(method).uri(format!("{base}/{path}")).body(bytes::Bytes::new()).unwrap(),
+        rtdb_outbound::NonZeroTimeout::from_secs(2).unwrap(), std::num::NonZeroUsize::new(1 << 20).unwrap(),
+    );
     for (path, body) in [("ready", "Ready."), ("alive", "Alive."), ("started", "Started.")] {
-        let response = client.get(format!("{base}/healthz/{path}")).send().await.unwrap();
+        let response = send(http::Method::GET, &format!("healthz/{path}")).await.unwrap();
         assert_eq!(response.status(), 200);
         assert_eq!(response.text().await.unwrap(), body);
     }
-    let response = client.get(format!("{base}/metrics")).send().await.unwrap();
+    let response = send(http::Method::GET, "metrics").await.unwrap();
     assert_eq!(response.headers()["content-type"], "text/plain; version=0.0.4");
     assert!(response.text().await.unwrap().contains("query_error_total 3"));
-    assert_eq!(client.get(format!("{base}/system/finish-block")).send().await.unwrap().status(), 405);
-    let response = client.post(format!("{base}/system/finish-block?db=absent")).send().await.unwrap();
-    assert_eq!(response.status(), 500);
-    assert_eq!(client.get(format!("{base}/missing")).send().await.unwrap().status(), 404);
+    assert_eq!(send(http::Method::GET, "system/finish-block").await.unwrap().status(), 405);
+    assert_eq!(send(http::Method::POST, "system/finish-block?db=absent").await.unwrap().status(), 500);
+    assert_eq!(send(http::Method::GET, "missing").await.unwrap().status(), 404);
     let idle = tokio::net::TcpStream::connect(health.address()).await.unwrap();
     health.shutdown();
     tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();

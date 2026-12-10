@@ -59,7 +59,7 @@ LOWER_LAYERS = {
 USES = {
     'fold-persisted': 'fold-core',
     'identity': 'tls',
-    'identity-aws': 'identity',
+    'identity-aws': 'identity net outbound',
     'log': 'blob store',
     'outbound': 'net tls',
     'store': 'blob',

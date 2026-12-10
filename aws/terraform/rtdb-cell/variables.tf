@@ -115,6 +115,16 @@ variable "issuer" {
   }
 }
 
+variable "issuer_https_ca_pem" {
+  description = "The pinned PEM trust anchor bundle for the HTTPS issuance function URL. This is separate from the cell's node-certificate CA."
+  type        = string
+  nullable    = false
+  validation {
+    condition     = can(regex("-----BEGIN CERTIFICATE-----", var.issuer_https_ca_pem))
+    error_message = "Supply the PEM trust anchors for the HTTPS issuance function URL."
+  }
+}
+
 variable "issuer_log_retention_days" {
   description = "Retention, in days, of the issuance function's log group, when this module creates the function."
   type        = number

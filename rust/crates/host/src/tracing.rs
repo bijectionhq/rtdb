@@ -1,8 +1,10 @@
-use std::sync::Arc;
+use std::{num::NonZeroUsize, sync::Arc};
 use std::time::Duration;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::{Entropy, Monotonic, WallClock};
 use rtdb_metrics::{TraceReceiver, TraceRecord, TraceRecorder};
+use rtdb_net::Network;
+use rtdb_outbound::{HttpClient, Infrastructure, InfrastructureEndpoint, NonZeroTimeout};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -15,7 +17,7 @@ impl TraceExportHandle {
 }
 pub struct TraceExporter {
     monotonic: Arc<dyn Monotonic>,
-    handle: TraceExportHandle, receiver: TraceReceiver, client: reqwest::Client,
+    handle: TraceExportHandle, receiver: TraceReceiver, client: HttpClient<Infrastructure>,
     endpoint: url::Url, service: String, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation>,
 }
 impl TraceExporter {
@@ -26,11 +28,13 @@ impl TraceExporter {
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         entropy: Arc<dyn Entropy>,
+        network: Arc<dyn Network>,
     ) -> Result<(TraceExportHandle, Self)> {
         let reservation = memory.reserve(settings.endpoint.len().checked_add(settings.service_name.len()).and_then(|bytes| bytes.checked_mul(8)).and_then(|bytes| bytes.checked_add(65_536)).ok_or_else(size_error)?)?;
         let endpoint = url::Url::parse(&settings.endpoint).map_err(|_| invalid("Invalid OTLP endpoint"))?;
         if !matches!(endpoint.scheme(), "http" | "https") || endpoint.host_str().is_none() { return Err(invalid("OTLP endpoint must be an HTTP or HTTPS URL")); }
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).redirect(reqwest::redirect::Policy::none()).build().map_err(|_| invalid("Failed to initialize OTLP HTTP client"))?;
+        let origin = InfrastructureEndpoint::new(endpoint.as_str(), settings.ca_anchors.clone())?;
+        let client = HttpClient::new(Infrastructure::new(network, vec![origin], None)?, Arc::clone(&memory));
         let (recorder, receiver) = TraceRecorder::new(Arc::clone(&memory), 1024, settings.query_tracing, settings.transaction_tracing, Arc::clone(&monotonic), wall, entropy)?;
         let handle = TraceExportHandle { recorder, drain: CancellationToken::new() };
         Ok((handle.clone(), Self { handle, receiver, client, endpoint, monotonic, service: settings.service_name.clone(), memory, _reservation: reservation }))
@@ -64,20 +68,18 @@ impl TraceExporter {
         let deadline = self.monotonic.now().saturating_add(Duration::from_secs(10));
         let work = async {
             for attempt in 0..5 {
-                let response = self.client.post(self.endpoint.clone()).header("content-type", rtdb_metrics::OTLP_PROTOBUF_CONTENT_TYPE).body(payload.clone()).send().await;
+                const MAX_RESPONSE: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
+                let request = http::Request::post(self.endpoint.as_str())
+                    .header("content-type", rtdb_metrics::OTLP_PROTOBUF_CONTENT_TYPE).body(payload.clone())
+                    .map_err(|_| invalid("OTLP request could not be constructed"))?;
+                let response = self.client.stream(request, NonZeroTimeout::from_secs(10)?, MAX_RESPONSE).await;
                 let mut delay = Duration::from_millis(1000u64 << attempt);
                 match response {
-                    Ok(mut response) => {
+                    Ok(response) => {
                         let status = response.status();
                         if status.is_success() {
-                            const MAX_RESPONSE: usize = 65_536;
-                            if response.content_length().is_some_and(|bytes| bytes > MAX_RESPONSE as u64) { return Err(invalid("OTLP response exceeds its byte limit")); }
-                            let _reservation = self.memory.reserve(MAX_RESPONSE * 32)?;
-                            let mut body = Vec::with_capacity(MAX_RESPONSE);
-                            while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
-                                if chunk.len() > MAX_RESPONSE - body.len() { return Err(invalid("OTLP response exceeds its byte limit")); }
-                                body.extend_from_slice(&chunk);
-                            }
+                            let _reservation = self.memory.reserve(MAX_RESPONSE.get() * 32)?;
+                            let body = response.bytes().await.map_err(|_| unavailable())?;
                             if body.is_empty() { return Ok(()); }
                             let response = rtdb_metrics::decode_trace_response(&body).map_err(|_| invalid("OTLP endpoint returned invalid protobuf"))?;
                             if let Some(partial) = response.partial_success {
@@ -89,7 +91,6 @@ impl TraceExporter {
                         if ![429, 502, 503, 504].contains(&status.as_u16()) { return Err(invalid(format!("OTLP endpoint returned HTTP {}", status.as_u16()))); }
                         if let Some(seconds) = response.headers().get("retry-after").and_then(|value| value.to_str().ok()).and_then(|value| value.parse::<u64>().ok()) { delay = Duration::from_secs(seconds); }
                     }
-                    Err(error) if error.is_builder() => return Err(invalid("OTLP request could not be constructed")),
                     Err(_) => (),
                 }
                 if attempt == 4 { return Err(unavailable()); }

@@ -86,7 +86,7 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, create-only `UploadIntent` / `settle_intent`, plaintext delivery, unit names, and the persisted reclaim ledger (`reclaim_ledger`).
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
 `rtdb-identity` owns certificate identity.
-`rtdb-identity-aws` implements AWS attestation, certificate issuance and the signed function URL client.
+`rtdb-identity-aws` implements AWS attestation, certificate issuance and the signed function URL client over `rtdb-outbound`.
 `rtdb-tls` decodes PEM key material, the runtime's only key format, and validates certificate paths.
 `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision, and TLS handshakes over TCP and memory streams.
 The `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS.

@@ -92,7 +92,6 @@ url.workspace = true
 tokio-rustls = "=0.26.6"
 zeroize.workspace = true
 futures.workspace = true
-reqwest = { version = "=0.13.4", default-features = false, features = ["rustls"] }
 fs2.workspace = true
 tracing.workspace = true
 rtdb-crypto.workspace = true
