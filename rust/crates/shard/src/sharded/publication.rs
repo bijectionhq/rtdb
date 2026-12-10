@@ -268,23 +268,28 @@ impl Sharded {
         let request = ground.directory().prepare_publish_across(
             &holdings, id, manifest, tail.as_ref(), within, visibility.clone(), home.snapshot(),
         ).await?;
-        // R56 seam: a Publish that erases by unit carries the erase as its `Xact.scoped`, under a scoped grant home has not yet
-        // granted any coordinator; it is refused before any owner is held.
-        if !crate::staging::scoped_erase_units(&request).is_empty() {
+        // SHARD-v2 §5.1 K1, K4-K6 (R56): a Publish whose terminal part erases by unit is one scoped erase `Xact`, the erase and the
+        // parts' writes atomic at its one grant: its coordinator freezes the units, takes the scoped grant over their family, every
+        // settling owner and every owner its rows land at, and puts the units' closure in every share, with each owner's
+        // settlement and the removal of the other staged parts that carry a closed unit (`prepare_publish_across`). Only a
+        // database switched to the scoped erase has one; before its switch-over such a Publish is refused before any owner is held.
+        let scoped = !crate::staging::scoped_erase_units(&request).is_empty();
+        if scoped && !home.meta.shard_placement().scopes_erasure() {
             return Err(Anomaly::from_code(crate::errors::PUBLISH_SCOPED_ERASE,
-                "A Publish that erases by unit carries a scoped erase, which no coordinator is granted yet"));
+                "A Publish that erases by unit needs its database switched to the scoped erase"));
         }
         // The pages of every owner's settlement are opened by the share that installs them: their keyring is published first.
         ground.pages.finish().await?;
         // The owners the decision involves: every owner its rows land at, and every owner that settles. A publication all of
         // whose parts and rows lie at home is home's own decision, settled at home's view as at N = 1. An owner seated on another
         // node is a participant like any: its settlement was built over its durable head, and the coordinator judges it at that
-        // owner's `v - 1` and installs it by the owner's copy of the `Xact`.
+        // owner's `v - 1` and installs it by the owner's copy of the `Xact`. A scoped erase is always the coordinator's `Xact`,
+        // every settlement judged and installed in its owner's share, wherever the parts lie.
         let placement = home.meta.shard_placement();
         let settling: BTreeSet<ShardId> = request.owner_settlements().map(|owners| owners.keys().copied().collect()).unwrap_or_default();
         let involved: BTreeSet<ShardId> = crate::writer::row_cells(&request, &home).into_iter()
             .map(|cell| placement.owner(cell).shard).chain(settling.iter().copied()).collect();
-        let request = if involved.iter().all(|shard| *shard == ShardId::HOME) {
+        let request = if !scoped && involved.iter().all(|shard| *shard == ShardId::HOME) {
             for (shard, settlement) in request.owner_settlements().into_iter().flatten() {
                 crate::staging::judge_owner_settlement(&self.writers[shard].head().clone(), settlement, request.reader_scope_token())?;
             }

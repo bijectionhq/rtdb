@@ -376,6 +376,11 @@ impl WriterCore {
             state.retry_publication(reads, &key, intent)
         }).await?;
         if let Some(receipt) = retry {
+            // A database of shards answers a retry of a Publish that erased by unit once the masking mark passed its scoped
+            // erase, as it answered the first time (SHARD-v2 §5.1 K8).
+            if self.is_sharded() && receipt.erasure.is_some() {
+                return self.plane().ledger_erase(self, receipt).await;
+            }
             self.erasure_work().finish_owed_erasure().await?;
             self.retire_staged_payload_keys().await?;
             return Ok(receipt);
@@ -390,7 +395,12 @@ impl WriterCore {
                 _ => None,
             };
             let op = crate::publication::PublicationOp::Publish { id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry };
+            // A Publish whose terminal part erased by unit committed one scoped erase `Xact`: it is acknowledged only once its ledger
+            // entry is written and the masking mark passed it, in version order (SHARD-v2 §5.1 K7, K8).
             return match self.plane().publication(self, ground, op).await? {
+                crate::publication::PublicationAnswer::Published(receipt) if receipt.erasure.is_some() => {
+                    self.plane().ledger_erase(self, receipt).await
+                }
                 crate::publication::PublicationAnswer::Published(receipt) => Ok(receipt),
                 _ => Err(misanswered()),
             };

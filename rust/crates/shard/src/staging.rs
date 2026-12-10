@@ -91,8 +91,8 @@ fn require_clearance(staged: &BTreeSet<Option<ReaderScopeToken>>, clearance: Opt
 }
 
 /// The units a Publish's decision would close by an erase by unit, by digest, in either arm (SHARD-v2 R56 §5.1): what its
-/// `Xact` carries as `Xact.scoped` once the coordinator is granted a scoped erase. Staged parts never carry an erase (a Stage
-/// refuses one), so only the Publish's terminal part can. Empty for every Publish today's runtime commits.
+/// `Xact` carries as `Xact.scoped` under its scoped grant (the coordinator's `transact_scoped`). Staged parts never carry an
+/// erase (a Stage refuses one), so only the Publish's terminal part can.
 pub(crate) fn scoped_erase_units(request: &rtdb_tx::transact::GuardedWrite) -> Vec<[u8; 32]> {
     let Some((_, submit)) = request.adapter_submit() else { return Vec::new() };
     let arms = submit.ops.iter().chain(submit.alternative.iter().flat_map(|alternative| alternative.on_false.iter()));

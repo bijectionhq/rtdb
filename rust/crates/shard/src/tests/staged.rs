@@ -240,3 +240,52 @@ async fn k9_a_part_whose_unit_closed_after_staging_is_refused_at_publish() {
     let refused = stage_protected(&mut two, &ground, &id, &far, b"r3", 3, &unit).await.unwrap_err();
     assert_eq!(refused.erased_unit(), Some(digest.as_slice()), "a closed unit attaches to no new place");
 }
+
+/// SHARD-v2 §5.1 K1, K4-K6 (R56), R37: a Publish whose terminal part erases the unit `U` by unit is one scoped erase `Xact`: its
+/// parts at both owners install at the one grant with the erase, the `Xact` carries `scoped` naming `U`, every owner folds `U`'s
+/// closure there, and another publication's part carrying `U` is discarded in its owner's settlement at that same grant.
+/// Guessed fixtures: the terminal erase op (permit as the k1_k6 fixture's), and the two writers' peers from the `placed` fixture.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publish_carrying_a_scoped_erase_installs_its_parts_closes_the_unit_and_discards_its_staged_parts_at_one_grant() {
+    let (database, mut home, mut two) = defined().await;
+    super::placed::register_units(&mut home, &mut two).await;
+    home.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
+    two.catch_up().await.unwrap();
+    let (ground, id) = (ground(), publication(&home));
+    let other = PublicationId { key: vec![8; 16], ..id.clone() };
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
+    let unit = super::placed::unit_anchored_at(&two, ShardId::HOME);
+    let digest = rtdb_value::unit_digest::UnitDigest::of(&unit).0;
+    // Another publication's part carries the unit at shard 2; this publication's parts carry none.
+    stage_protected(&mut two, &ground, &other, &far, b"r9", 9, &unit).await.unwrap();
+    stage(&mut two, &ground, &id, &far, b"r1", 1).await;
+    home.catch_up().await.unwrap();
+    stage(&mut home, &ground, &id, &near, b"r2", 2).await;
+    two.catch_up().await.unwrap();
+
+    let held = holdings(&ground, &id, &[(ShardId::HOME, &home), (ShardId(2), &two)]).await;
+    let manifest = manifest_across(&held).unwrap().expect("both owners hold parts");
+    let erase = adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.clone()].into(), permit: [1; 32], hold: None });
+    let tail = Part::new(Vec::new(), vec![erase], None).unwrap();
+    let request = ground.directory().prepare_publish_across(
+        &held, &id, manifest, Some(&tail), None, DecisionVisibility::unrestricted(), home.head().snapshot(),
+    ).await.unwrap();
+    assert_eq!(crate::staging::scoped_erase_units(&request), vec![digest]);
+    let settlements = request.owner_settlements().unwrap();
+    assert!(settlements[&ShardId(2)].edit.next.charged_bytes() < held[&ShardId(2)].root.charged_bytes(),
+        "shard 2's settlement releases its part and discards the other publication's");
+
+    let receipt = home.run(&[ShardRequest::Plain(request)]).await.remove(0).expect("the Publish and its erase commit");
+    assert!(applied(receipt.adapter.as_ref().unwrap()));
+    assert!(super::executor::cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
+        ShardRecord::Xact { outcome: rtdb_format::log_record::shard::XactOutcome::Commit, scoped: Some(scope), .. }
+            if scope.units == vec![digest])), "one scoped Xact carries the Publish and its erase");
+    assert!(database.home.uncommitted_globals().is_empty(), "the erase gates no grant");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(written_at(&two, &far, b"r1").await && written_at(&home, &near, b"r2").await, "both parts installed at the grant");
+    assert!(two.head().meta.shard_placement().is_unit_erased(&digest), "shard 2 folded the closure with its share");
+    assert_eq!(two.head().meta.staging_root(), &StagingRoot::EMPTY, "the other publication's part carrying the unit is discarded");
+    assert_eq!(home.head().meta.staging_root(), &StagingRoot::EMPTY);
+}

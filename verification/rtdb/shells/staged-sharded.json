@@ -31,7 +31,8 @@
         "a Stage of an abandoned publication is refused at every owner while one retains its receipt (SHARD-v2 R37)": "if directory\\.retains_abandonment\\(meta\\.staging_root\\(\\), id, meta\\.witnessed_lo\\(\\)\\)\\.await\\? \\{\\s*return Err",
         "a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)": "if \\*shard != custodian && directory\\.held_part\\(meta\\.staging_root\\(\\), id, &key\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Err",
         "a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)": "Some\\(edit\\) => \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_edits\\(vec!\\[\\(custodian, edit\\)\\], buffers\\)\\.await\\?;",
-        "a Publish that erases by unit is refused before any owner is held until its Xact carries the scoped erase (SHARD-v2 R56 §5.1)": "if !crate::staging::scoped_erase_units\\(&request\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PUBLISH_SCOPED_ERASE",
+        "a Publish that erases by unit is refused before any owner is held until its database scopes its erases (SHARD-v2 R56 §5.1, §6)": "let scoped = !crate::staging::scoped_erase_units\\(&request\\)\\.is_empty\\(\\);\\s*if scoped && !home\\.meta\\.shard_placement\\(\\)\\.scopes_erasure\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PUBLISH_SCOPED_ERASE",
+        "a Publish that erases by unit is always the coordinator's scoped Xact, never settled at home's view alone (SHARD-v2 R56 K1, K5, K6)": "let request = if !scoped && involved\\.iter\\(\\)\\.all\\(\\|shard\\| \\*shard == ShardId::HOME\\) \\{",
         "a protected part's units attach at their anchors before it lands, and its fold set is captured at its custodian after (SHARD-v2 R56 K3, K9, X12)": "Some\\(protected\\) => \\{\\s*self\\.attach_staged\\(key\\.cell, protected\\)\\.await\\?;\\s*self\\.heads\\(buffers\\)\\.await\\?\\s*\\}[\\s\\S]*?let head = heads\\.get\\(&custodian\\)[\\s\\S]*?PreparedStagePart::at_attach_grant\\(part, placement, protected\\.database_mark, protected\\.lineage\\)\\?[\\s\\S]*?directory\\.stage\\(head\\.meta\\.staging_root\\(\\), id, key, expected, prepared,",
         "a protected part is refused where its custodian holds a closure of one of its units (SHARD-v2 R56 K2, K9)": "placement\\.is_unit_erased\\(&digest\\) \\|\\| closed\\.closes\\(&digest\\)\\s*\\}\\) \\{\\s*return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\);",
         "a protected part registers every cell its rows write and the cell it is staged at (SHARD-v2 R56 K3, X12)": "if !self\\.home\\.placement\\(\\)\\.registers_units\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?protected\\.registrations\\.iter\\(\\)\\.map\\(\\|\\(unit, cell\\)\\| Attach \\{ unit: unit\\.0, cell: \\*cell \\}\\)\\.collect\\(\\);\\s*attaches\\.extend\\(protected\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| Attach \\{ unit: UnitDigest::of\\(unit\\)\\.0, cell: at \\}\\)\\);\\s*let commit = AnchorCommit::Stage \\{",
@@ -52,7 +53,9 @@
         "rust/crates/shard/src/writer/scoped.rs"
       ],
       "require": {
-        "a Stage's attach holds the owner of every cell it marks (SHARD-v2 R56 K3, R37)": "if let AnchorCommit::Stage \\{ attaches \\} = &commit \\{\\s*owners\\.extend\\(attaches\\.iter\\(\\)\\.map\\(\\|attach\\| placement\\.owner\\(attach\\.cell\\)\\.shard\\)\\);\\s*\\}"
+        "a Stage's attach holds the owner of every cell it marks (SHARD-v2 R56 K3, R37)": "if let AnchorCommit::Stage \\{ attaches \\} = &commit \\{\\s*owners\\.extend\\(attaches\\.iter\\(\\)\\.map\\(\\|attach\\| placement\\.owner\\(attach\\.cell\\)\\.shard\\)\\);\\s*\\}",
+        "a scoped Publish holds every owner that settles a part or a discard (SHARD-v2 R56 K5, K6, R37)": "participants\\.extend\\(ready\\.transact\\.owner_settlements\\(\\)\\.into_iter\\(\\)\\.flat_map\\(\\|settlements\\| settlements\\.keys\\(\\)\\.copied\\(\\)\\)\\);\\s*self\\.transact_cross_from\\(cross::CrossWork::Scoped",
+        "a scoped erase's participant with no share of its own settles no staged part (SHARD-v2 R56 K6, R37)": "None => base\\.retaining_places\\(self\\.head\\(\\), &OwnedBy \\{ placement: &placement, shard \\}\\)\\?\\.with_owner_staging\\(None\\),"
       }
     },
     {
@@ -93,7 +96,8 @@
       ],
       "require": {
         "an address two owners hold must be the same leaf on both (SHARD-v2 R37, R57 §7)": "Some\\(held\\) if held != part => return Err\\(moved\\(\\)\\),",
-        "a Publish across owners binds the whole manifest of every holding (SHARD-v2 R37)": "if whole\\.is_empty\\(\\) \\|\\| manifest\\(&whole\\) != expected \\{ return Err\\(moved\\(\\)\\); \\}"
+        "a Publish across owners binds the whole manifest of every holding (SHARD-v2 R37)": "if whole\\.is_empty\\(\\) \\|\\| manifest\\(&whole\\) != expected \\{ return Err\\(moved\\(\\)\\); \\}",
+        "a Publish that erases by unit discards, in each owner's settlement, every other staged part carrying a unit it closes (SHARD-v2 R56 K6)": "let closed: BTreeSet<UnitDigest> = submit\\.erased_units\\(\\)\\.iter\\(\\)\\.map\\(\\|unit\\| UnitDigest::of\\(unit\\)\\)\\.collect\\(\\);\\s*if !closed\\.is_empty\\(\\) \\{\\s*for \\(shard, holding\\) in holdings \\{\\s*let held = settlements\\.get\\(shard\\)\\.map_or\\(&holding\\.root, \\|settlement: &OwnerSettlement\\| &settlement\\.edit\\.next\\)\\.clone\\(\\);\\s*let Some\\(removal\\) = self\\.discard_closed_units\\(&held, &closed\\)\\.await\\? else \\{ continue \\};\\s*match settlements\\.get_mut\\(shard\\) \\{\\s*Some\\(settlement\\) => settlement\\.edit\\.next = removal\\.edit\\.next,\\s*None => \\{"
       }
     },
     {
@@ -101,7 +105,8 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "a database of shards stages through its running runtime; one whose runtime has not started refuses (SHARD-v2 R37)": "if !self\\.is_sharded\\(\\) && self\\.options\\.shards\\.get\\(\\) != 1 \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED"
+        "a database of shards stages through its running runtime; one whose runtime has not started refuses (SHARD-v2 R37)": "if !self\\.is_sharded\\(\\) && self\\.options\\.shards\\.get\\(\\) != 1 \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED",
+        "a sharded Publish that erased by unit, and its retry, answer only once the masking mark passed its erase (SHARD-v2 R56 K7, K8)": "if self\\.is_sharded\\(\\) && receipt\\.erasure\\.is_some\\(\\) \\{\\s*return self\\.plane\\(\\)\\.ledger_erase\\(self, receipt\\)\\.await;\\s*\\}[\\s\\S]*?crate::publication::PublicationAnswer::Published\\(receipt\\) if receipt\\.erasure\\.is_some\\(\\) => \\{\\s*self\\.plane\\(\\)\\.ledger_erase\\(self, receipt\\)\\.await\\s*\\}"
       }
     }
   ]
