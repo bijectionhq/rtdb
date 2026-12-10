@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(read): bound shared family masks by the committed ledger mark` (er-mask, R52). Built: no. Run `cargo test --locked -p rtdb-fold-persisted --lib ledger::erase_ledger`.
+
 - `feat(storage): publish unit filters with data segments` (er-mask, R53). Built: no. Run `cargo test --locked -p rtdb-fold-persisted --lib segment_unit_filter`, `cargo test --locked -p rtdb-writer --lib flush_cut`, and `cargo test --locked -p rtdb-maintenance --lib merge::tests`.
 
 - `feat(typed): expose and fire embedded row deadlines` (r-memory). Built: no. Run `cargo test --locked -p rtdb-typed --lib memory_fired_deadlines` and `cargo check --locked -p rtdb-typed --target wasm32-wasip1`.

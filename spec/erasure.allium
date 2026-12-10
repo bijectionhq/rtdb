@@ -225,6 +225,9 @@ rule ErasedUnitsStayClosed {
     -- succeeds, and a unit any of them names is closed for its decisions as its marker is.
     -- The order is: the erase commits with its markers, so the root's own later decisions refuse the unit; its writer
     -- writes the ledger entry; it raises its masking mark past the entry; only then is the erase acknowledged.
+    -- For a shared mask reader, the observed masking mark is the commit boundary of the ledger prefix.
+    -- An entry listed beyond that mark supplies no mask, and a missing marked entry refuses admission.
+    -- Concurrent refreshes of one ledger cannot replace its cached prefix with a shorter one.
     -- A crash anywhere before the acknowledgement leaves the entry owed, and the restarted writer writes it and raises
     -- the mark before it acknowledges the erase or opens writes.
     -- Before deciding a write, every database whose chain holds another ledger reads that ledger's masking mark

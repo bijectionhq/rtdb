@@ -218,3 +218,10 @@ It searches vectors exactly because it has no learned router.
 
 The typed change feed uses the same predecessor-image fold and interest projection in hosted and embedded reads.
 The adapter codec places readable before and put images in one Arrow stream per table and references them by index within a commit group.
+
+## The masking mark
+
+The shared erase-ledger reader bounds each admission by the masking mark it observed for that ledger.
+The mark commits the mask prefix even when storage already lists a later prepared entry.
+If the marked entry is missing, admission refuses.
+Concurrent refreshes of the same ledger can only advance the cached prefix.

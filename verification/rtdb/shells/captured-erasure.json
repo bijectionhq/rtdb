@@ -28,6 +28,9 @@
       ],
       "require": {
         "a ledger page records each subject's erase ordinal": "struct\\s+Page\\s+\\{\\s+subjects:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+u64\\)>,\\s+versions:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+i64,\\s+u64\\)>,\\s+\\}",
+        "masking reads reject both a prepared suffix and a missing marked entry": "positions\\.truncate\\(positions\\.partition_point\\(\\|position\\| \\*position <= through\\)\\);\\s*if positions\\.last\\(\\) != Some\\(&through\\) \\{\\s*return Err",
+        "both fresh capture and remasking use the marked ledger prefix": "Some\\(mark\\) => listed_through\\(store, domain, \\*db, \\*mark\\)\\.await\\?,[\\s\\S]*?for position in listed_through\\(store, domain, db, mark\\)\\.await\\?\\.into_iter\\(\\)",
+        "an older refresh cannot replace a newer cached ledger prefix": "read\\.retain\\(\\|db, \\(newest, _\\)\\| cache\\.ledgers\\.get\\(db\\)\\.is_none_or\\(\\|\\(current, _\\)\\| \\*newest > \\*current\\)\\);[\\s\\S]*?cache\\.ledgers\\.extend\\(read\\);",
         "a subject erased twice in one transaction keeps its later ordinal": "let\\s+latest\\s+=\\s+by_table\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.0\\.entry\\(\\*iid\\)\\.or_insert\\(\\*ordinal\\);\\s+\\*latest\\s+=\\s+\\(\\*latest\\)\\.max\\(\\*ordinal\\);"
       }
     },

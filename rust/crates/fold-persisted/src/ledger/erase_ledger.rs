@@ -360,6 +360,17 @@ pub async fn listed(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Vec
     Ok(listed)
 }
 
+/// Entries committed through the mark this read observed. A later prepared entry can already be listed.
+async fn listed_through(store: &UnitStore, domain: &str, issuer: Uuid, mark: MaskingMark) -> Result<Vec<u64>> {
+    let Some(through) = mark.erase else { return Ok(Vec::new()) };
+    let mut positions = listed(store, domain, issuer).await?;
+    positions.truncate(positions.partition_point(|position| *position <= through));
+    if positions.last() != Some(&through) {
+        return Err(corrupt(format!("The erase ledger of {issuer} is missing the entry at its masking mark {through}")));
+    }
+    Ok(positions)
+}
+
 pub async fn entry(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Entry> {
     let bytes = store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await?;
     ciborium::from_reader(bytes.as_ref()).map_err(corrupt)
@@ -680,8 +691,11 @@ impl ErasureReader {
         let mut read = BTreeMap::new();
         for db in chain {
             let cached = cached_newest.get(db).copied();
-            if cached.is_some_and(|cached| masked.get(db).is_some_and(|mark| mark.erase <= cached)) { continue; }
-            let positions = listed(store, domain, *db).await?;
+            let positions = match masked.get(db) {
+                Some(mark) if cached.is_some_and(|cached| mark.erase <= cached) => continue,
+                Some(mark) => listed_through(store, domain, *db, *mark).await?,
+                None => listed(store, domain, *db).await?,
+            };
             let newest = positions.last().copied();
             if cached.is_some_and(|cached| cached == newest) { continue; }
             let mut erased = LineageErasures::default();
@@ -696,6 +710,7 @@ impl ErasureReader {
         // Nothing changes until every ledger is read and the whole fits, so that `mark` never names an entry whose
         // erases `current` does not hold.
         let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        read.retain(|db, (newest, _)| cache.ledgers.get(db).is_none_or(|(current, _)| *newest > *current));
         let dropped = cache.ledgers.keys().any(|db| !chain.contains(db));
         if let Some(current) = &cache.current && read.is_empty() && !dropped {
             return Ok(Arc::clone(current));
@@ -735,7 +750,7 @@ impl ErasureReader {
             let mark = marks.fresh(db).await?;
             if mark.erase > *newest {
                 moved = true;
-                for position in listed(store, domain, db).await?.into_iter().filter(|position| Some(*position) > *newest) {
+                for position in listed_through(store, domain, db, mark).await?.into_iter().filter(|position| Some(*position) > *newest) {
                     let (entry, subjects) = subjects(store, domain, db, position).await?;
                     entry.read_into(&mut delta, db, position, &subjects);
                     within(delta.subjects(), limit)?;
@@ -1065,6 +1080,34 @@ mod tests {
         marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
         let raised = member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
         assert!(raised.closes(&gone), "once the mark is raised, ahead of the acknowledgement, the member refuses the unit");
+    }
+
+    #[tokio::test]
+    async fn family_mask_admission_stops_at_the_observed_mark_even_with_a_prepared_suffix() {
+        let store = rtdb_unit_store::memory::writer();
+        let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+        let (root, fork) = (Uuid::from_u128(83), Uuid::from_u128(84));
+        let (committed, prepared) = ([1; 32], [2; 32]);
+        let member = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
+        let limit = 1024 * SUBJECT_BYTES;
+        let before = member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap();
+        let held = member.read_mark().unwrap();
+        for (position, digest) in [(6, committed), (9, prepared)] {
+            write(store.as_ref(), "test", root, position, Timestamp(10), Timestamp(90), &[], &[], &[digest], &[], &[root, fork], None, EraseInflight::default())
+                .await.unwrap();
+        }
+        marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
+
+        for masks in [member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap(),
+            member.remasked(&held, &before, limit).await.unwrap().unwrap()] {
+            assert!(masks.closes(&committed));
+            assert!(!masks.closes(&prepared));
+        }
+        marks.advance(root, MaskingMark { erase: Some(9) }).await.unwrap();
+        assert!(member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap().closes(&prepared));
+        marks.advance(root, MaskingMark { erase: Some(10) }).await.unwrap();
+        assert!(member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.is_err());
     }
 
     /// R5c: every other member of the family owes the root's erase by unit a resolution of its own history until its own

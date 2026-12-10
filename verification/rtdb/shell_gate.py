@@ -450,6 +450,25 @@ class ShellTests(unittest.TestCase):
                     self.assertTrue(failures, (law, replacement))
                     self.assertIn(f"{shell}: forbidden {law}", failures[0])
 
+    def test_captured_family_mask_only_advances_across_committed_ledger_entries(self):
+        shell = "captured-erasure"
+        for law, original, mutant in (
+            ("masking reads reject both a prepared suffix and a missing marked entry",
+             "positions.truncate(positions.partition_point(|position| *position <= through));", ""),
+            ("masking reads reject both a prepared suffix and a missing marked entry",
+             "if positions.last() != Some(&through) {", "if false {"),
+            ("both fresh capture and remasking use the marked ledger prefix",
+             "Some(mark) => listed_through(store, domain, *db, *mark).await?,",
+             "Some(_) => listed(store, domain, *db).await?,"),
+            ("both fresh capture and remasking use the marked ledger prefix",
+             "for position in listed_through(store, domain, db, mark).await?.into_iter()",
+             "for position in listed(store, domain, db).await?.into_iter()"),
+            ("an older refresh cannot replace a newer cached ledger prefix",
+             "read.retain(|db, (newest, _)| cache.ledgers.get(db).is_none_or(|(current, _)| *newest > *current));",
+             ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_segment_unit_filters_cannot_omit_rows_or_claim_unproved_absence(self):
         shell = "segment-unit-filter"
         for law, original, mutant in (
@@ -10031,6 +10050,7 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             ("let mark = marks.fresh(db).await?;", "let mark = marks.leased(db).await?;"),
             ("if mark.erase > *newest {\n                moved = true;", "if false {\n                moved = true;"),
+            ("for position in listed_through(store, domain, db, mark).await?.into_iter()", "for position in listed(store, domain, db).await?.into_iter()"),
             ("if db == self.own { continue; }", "let _ = db;"),
         ):
             self.check_rejected_replacements(shell, remask_law, original, (replacement,))
