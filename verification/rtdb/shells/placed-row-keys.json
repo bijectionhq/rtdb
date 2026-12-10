@@ -127,7 +127,7 @@
         "rust/crates/resolve/src/resolver/transaction_sql.rs"
       ],
       "require": {
-        "an update's put stages its moves at the column of the field its rows were read at": "RowKind::Put\\s+\\{\\s+read_at\\s+\\}\\s+=>\\s+read_at\\.map\\(\\|read_at\\|\\s+input\\.schema\\(\\)\\.fields\\(\\)\\.iter\\(\\)\\.position\\(\\|field\\|\\s+field\\.id\\s+==\\s+read_at\\)[\\s\\S]*?mutation_encoding::stage_put\\(&mut\\s+self\\.writes\\.buffer,\\s+&table\\.table,\\s+&rows,\\s+&batch,\\s+read_at,\\s+memory\\)"
+        "an update's put stages its moves at the column of the field its rows were read at": "RowKind::Put\\s+\\{\\s+read_at\\s+\\}\\s+=>\\s+read_at\\.map\\(\\|read_at\\|\\s+input\\.schema\\(\\)\\.fields\\(\\)\\.iter\\(\\)\\.position\\(\\|field\\|\\s+field\\.id\\s+==\\s+read_at\\)[\\s\\S]*?mutation_encoding::stage_put\\(&mut\\s+self\\.writes\\.buffer,\\s+&table\\.table,\\s+&rows,\\s+mutation,\\s+read_at,\\s+memory\\)"
       }
     },
     {
@@ -136,7 +136,7 @@
       ],
       "require": {
         "an update that may move a column-placed row takes the row-by-row path": "if\\s+self\\.writes\\.row_iids\\(table\\)\\.locality_column\\(\\)\\.is_some\\(\\)\\s+&&\\s+update\\s+\\{\\s+return\\s+Ok\\(ArgumentTable::Unsupported\\);\\s+\\}",
-        "the batched path is told whether the put is an update's": "if\\s+let\\s+Lowered::Rows\\(RowWrite\\s+\\{\\s+table,\\s+input,\\s+kind:\\s+RowKind::Put\\s+\\{\\s+read_at\\s+\\}\\s+\\}\\)\\s+=\\s+&lowered[\\s\\S]*?\\.try_argument_table\\(\\s+&table\\.table,\\s+input\\.as_ref\\(\\),\\s+read_at\\.is_some\\(\\),"
+        "the batched path is told whether the put is an update's": "if\\s+let\\s+Lowered::Rows\\(RowWrite\\s+\\{\\s+table,\\s+input,\\s+kind:\\s+RowKind::Put\\s+\\{\\s+read_at\\s+\\},\\s+returning:\\s+None\\s+\\}\\)\\s+=\\s+&lowered[\\s\\S]*?\\.try_argument_table\\(\\s+&table\\.table,\\s+input\\.as_ref\\(\\),\\s+read_at\\.is_some\\(\\),"
       }
     },
     {
@@ -144,7 +144,7 @@
         "rust/crates/resolve/src/lower/dml.rs"
       ],
       "require": {
-        "an update's put keeps the iid each row was read at": "let\\s+\\(input,\\s+read_at\\)\\s+=\\s+update_put\\(updated\\)\\?;\\s+rows\\(table,\\s+input,\\s+RowKind::Put\\s+\\{\\s+read_at\\s+\\}\\)[\\s\\S]*?fn\\s+put\\(input:\\s+Arc<Relation>\\)\\s+->\\s+Result<Arc<Relation>>\\s+\\{\\s+let\\s+\\(put,\\s+_\\)\\s+=\\s+put_columns\\(input,\\s+false\\)\\?;[\\s\\S]*?fn\\s+update_put\\(input:\\s+Arc<Relation>\\)\\s+->\\s+Result<\\(Arc<Relation>,\\s+Option<ColumnId>\\)>\\s+\\{\\s+put_columns\\(input,\\s+true\\)\\s+\\}[\\s\\S]*?let\\s+read_at\\s+=\\s+match\\s+find\\(\\\"_iid\\\"\\)\\.filter\\(\\|_\\|\\s+read_at\\)\\s+\\{\\s+Some\\(iid\\)\\s+=>\\s+\\{\\s+let\\s+field\\s+=\\s+allocator\\.field\\(\\\"read_at\\\",\\s+None,\\s+iid\\.data_type\\(\\)\\)\\?;\\s+let\\s+id\\s+=\\s+field\\.id;\\s+expressions\\.push\\(NamedExpr\\s+\\{\\s+field,\\s+expr:\\s+iid\\s+\\}\\);\\s+Some\\(id\\)"
+        "an update's put keeps the iid each row was read at": "Dml::Insert\\s+\\{ table, input, returning \\}\\s+=>\\s+\\{[\\s\\S]*?let \\(input, _\\) = put_columns\\(input, false, returning\\.as_ref\\(\\)\\)\\?;\\s+rows\\(table, input, RowKind::Put \\{ read_at: None \\}, returning\\.map\\(\\|output\\| output\\.schema\\)\\)\\s+\\}\\s+Dml::Update\\s+\\{ table, input, returning, \\.\\. \\}\\s+=>\\s+\\{\\s+let \\(input, read_at\\) = put_columns\\(input, true, returning\\.as_ref\\(\\)\\)\\?;\\s+rows\\(table, input, RowKind::Put \\{ read_at \\}, returning\\.map\\(\\|output\\| output\\.schema\\)\\)\\s+\\}[\\s\\S]*?let\\s+read_at\\s+=\\s+match\\s+find\\(\\\"_iid\\\"\\)\\.filter\\(\\|_\\|\\s+read_at\\)\\s+\\{\\s+Some\\(iid\\)\\s+=>\\s+\\{\\s+let\\s+field\\s+=\\s+allocator\\.field\\(\\\"read_at\\\",\\s+None,\\s+iid\\.data_type\\(\\)\\)\\?;\\s+let\\s+id\\s+=\\s+field\\.id;\\s+expressions\\.push\\(NamedExpr\\s+\\{\\s+field,\\s+expr:\\s+iid\\s+\\}\\);\\s+Some\\(id\\)"
       }
     },
     {

@@ -5059,13 +5059,13 @@ class ShellTests(unittest.TestCase):
              "            return Ok(ArgumentTable::Unsupported);\n        }\n\n        let memory",
              "        }\n\n        let memory"),
             ("an update's put keeps the iid each row was read at",
-             "put_columns(input, true)", "put_columns(input, false)"),
+             "put_columns(input, true, returning.as_ref())", "put_columns(input, false, returning.as_ref())"),
             ("an update's put keeps the iid each row was read at",
-             "rows(table, input, RowKind::Put { read_at })", "rows(table, input, RowKind::Put { read_at: None })"),
+             "rows(table, input, RowKind::Put { read_at }, returning.map", "rows(table, input, RowKind::Put { read_at: None }, returning.map"),
             ("the batched path is told whether the put is an update's",
              "                        read_at.is_some(),", "                        false,"),
             ("an update's put stages its moves at the column of the field its rows were read at",
-             "&batch, read_at, memory)?", "&batch, None, memory)?"),
+             "mutation, read_at, memory)?", "mutation, None, memory)?"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -5768,14 +5768,14 @@ class ShellTests(unittest.TestCase):
 
     def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
         safety = "if !lineage.has_live_children() && lineage.edges.is_empty() {"
-        absent = "Disposal::Absent => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),"
+        absent = "Disposal::Absent if !lineage::exists(store, db_id).await? => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),"
         self.check_rejected_replacements(
             "lost-roots", "a released loss enters disposal only after its children and edges leave",
             safety, (safety.replace("&&", "||"),),
         )
         self.check_rejected_replacements(
             "lost-roots", "a collected loss cannot restart the release",
-            absent, ("Disposal::Absent => {},\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),",),
+            absent, ("Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),",),
         )
 
     def test_loss_collection_requires_the_marker_under_either_head_observation(self):
@@ -5783,6 +5783,9 @@ class ShellTests(unittest.TestCase):
             ("a fresh lost head waits on the release marker",
              "} else if lost {\n            return Ok(Collected::default());\n        }",
              "}"),
+            ("a fresh lost head waits on the release marker",
+             "return match self.release_lost(lost).await {",
+             "return match Ok(Collected::default()) {"),
             ("the retirement snapshot settles ordinary records before final retirement",
              "self.settle_records(&mut family, db, records, keep_upload_tags).await?",
              "self.settle_records(&mut family, db, collection.retirements(db).await?, keep_upload_tags).await?"),
