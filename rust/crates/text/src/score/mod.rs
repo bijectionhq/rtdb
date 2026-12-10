@@ -105,6 +105,26 @@ mod tests {
     }
 
     #[test]
+    fn typed_corpus_and_sql_scoring_are_bit_identical_for_the_same_statistics() {
+        use super::stability::TextStatistics;
+        use super::weights::contribution;
+
+        let query = Query::parse("common rare");
+        let corpus = Corpus {
+            documents: 73, tokens: 1095,
+            frequencies: BTreeMap::from([("common".into(), 69), ("rare".into(), 7)]),
+        };
+        let text = TextStatistics { documents: 73, length: 1095, frequencies: vec![69, 7] };
+        let scorer = Scorer::new(query, Statistics::Corpus(&corpus));
+        for (frequencies, length) in [([1, 0], 1), ([0, 5], 30), ([7, 2], 42), ([8, 24], 536)] {
+            let from_postings: f64 = frequencies.iter().copied().enumerate().map(|(term, tf)| {
+                contribution(text.idf(term).unwrap(), Some(text.average()), tf, length)
+            }).sum();
+            assert_eq!(scorer.score(&frequencies, length).to_bits(), from_postings.to_bits());
+        }
+    }
+
+    #[test]
     fn streaming_and_arrow_scores_are_the_same_binary64() {
         let query = Query::parse(r#"paid "a a b" "a b" ος"#);
         let corpus = Corpus {

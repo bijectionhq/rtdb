@@ -46,12 +46,13 @@ const LENGTHS: [u32; 256] = [
     536_870_936, 603_979_800, 671_088_664, 738_197_528, 805_306_392, 872_415_256, 939_524_120, 1_006_632_984, 1_073_741_848, 1_207_959_576, 1_342_177_304, 1_476_395_032, 1_610_612_760, 1_744_830_488, 1_879_048_216, 2_013_265_944,
 ];
 
-fn inverse_frequency(documents: u64, frequency: u64) -> f64 {
-    let (documents, frequency) = (documents as f64, frequency as f64);
-    (1.0 + (documents - frequency + 0.5) / (frequency + 0.5)).ln()
+/// BM25's inverse document frequency for one corpus term.
+pub fn idf(documents: i128, frequency: i128) -> f64 {
+    (1.0 + ((documents - frequency) as f64 + 0.5) / (frequency as f64 + 0.5)).ln()
 }
 
-fn rounded_term_score(frequency: u32, length: u32, average: Option<f64>, idf: f64) -> f64 {
+/// One term's contribution, with unit normalization when no corpus average is supplied.
+pub fn contribution(idf: f64, average: Option<f64>, frequency: u32, length: u32) -> f64 {
     let (frequency, length) = (f64::from(frequency), f64::from(length));
     let norm = average.filter(|average| *average > 0.0).map_or(1.0, |average| 1.0 - B + B * length / average);
     idf * frequency * (K1 + 1.0) / (frequency + K1 * norm)
@@ -73,7 +74,7 @@ impl Weights {
         let average = corpus.filter(|corpus| corpus.documents > 0 && corpus.tokens > 0)
             .map(|corpus| corpus.tokens as f64 / corpus.documents as f64);
         let idfs = terms.iter().map(|term| {
-            corpus.and_then(|corpus| corpus.frequencies.get(term).map(|&frequency| inverse_frequency(corpus.documents, frequency))).unwrap_or(1.0)
+            corpus.and_then(|corpus| corpus.frequencies.get(term).map(|&frequency| idf(i128::from(corpus.documents), i128::from(frequency)))).unwrap_or(1.0)
         }).collect();
         Self { average, idfs }
     }
@@ -93,7 +94,7 @@ impl Weights {
 
     /// The contribution of one term at its index in query-term order.
     pub fn term_score(&self, term: usize, frequency: u32, length: u32) -> f64 {
-        if frequency == 0 { 0.0 } else { rounded_term_score(frequency, length, self.average, self.idfs[term]) }
+        if frequency == 0 { 0.0 } else { contribution(self.idfs[term], self.average, frequency, length) }
     }
 
     /// Whether every weight is in the domain of the window bound.
@@ -108,7 +109,7 @@ impl Weights {
     pub fn term_bound(&self, term: usize, maximum_frequency: u32, minimum_length: u32) -> f64 {
         let idf = self.idfs[term];
         if idf == 0.0 || maximum_frequency == 0 { return 0.0; }
-        rounded_term_score(maximum_frequency, minimum_length, self.average, idf) * (1.0 + 16.0 * f64::EPSILON)
+        contribution(idf, self.average, maximum_frequency, minimum_length) * (1.0 + 16.0 * f64::EPSILON)
     }
 }
 

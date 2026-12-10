@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::weights::{contribution, idf};
+
 /// Exact signed corpus totals. Frequencies follow the read's query term order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextStatistics {
@@ -20,25 +22,7 @@ impl TextStatistics {
         if self.documents == 0 { 0.0 } else { self.length as f64 / self.documents as f64 }
     }
 
-    pub fn idf(&self, term: usize) -> Option<f64> {
-        let frequency = self.frequencies[term];
-        (frequency > 0).then(|| idf(self.documents, frequency))
-    }
-}
-
-fn idf(documents: i128, frequency: i128) -> f64 {
-    (1.0 + ((documents - frequency).max(0) as f64 + 0.5) / (frequency as f64 + 0.5)).ln()
-}
-
-/// The scorer and the interval calculation evaluate the same monotone factors.
-pub fn bm25(idf: f64, average: f64, frequency: f64, length: f64) -> f64 {
-    const K1: f64 = 1.2;
-    const B: f64 = 0.75;
-    let norm = 1.0 - B + B * length / average;
-    idf * frequency * (K1 + 1.0) / (frequency + K1 * norm)
-}
-
-/// A candidate's scoring inputs in query term order. A zero frequency contributes no score.
+    pub /// A candidate's scoring inputs in query term order. A zero frequency contributes no score.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextCandidate {
     pub length: u32,
@@ -123,11 +107,9 @@ impl TextBounds {
         let mut upper = 0.0;
         for &(term, frequency) in &candidate.frequencies {
             let band = self.frequencies.get(term)?;
-            let frequency = f64::from(frequency);
-            let length = f64::from(candidate.length);
-            let lowest_idf = if band.min == 0 { 0.0 } else { idf(self.documents.min, band.max) };
-            lower += bm25(lowest_idf, *average.start(), frequency, length);
-            upper += bm25(idf(self.documents.max, band.min.max(1)), *average.end(), frequency, length);
+            let lowest_idf = if band.min == 0 { 0.0 } else { idf(self.documents.min.max(band.max), band.max) };
+            lower += contribution(lowest_idf, Some(*average.start()), frequency, candidate.length);
+            upper += contribution(idf(self.documents.max, band.min.max(1)), Some(*average.end()), frequency, candidate.length);
         }
         Some((lower, upper))
     }

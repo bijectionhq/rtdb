@@ -12,7 +12,7 @@ use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place},
     place::row_key,
 };
-use rtdb_text::score::stability::{TextCandidate, TextStability, TextStatistics, bm25};
+use rtdb_text::score::{stability::{TextCandidate, TextStability, TextStatistics}, weights::contribution};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
@@ -213,7 +213,7 @@ impl<'a> TextRead<'a> {
                 if !self.covered.matches(&id, fields).ok_or_else(corrupt_posting)? { continue; }
                 let (score, candidate) = scores.entry((id, place, entry.version))
                     .or_insert_with(|| (0.0, TextCandidate { length, frequencies: Vec::new() }));
-                *score += bm25(idf, average, f64::from(frequency), f64::from(length));
+                *score += contribution(idf, Some(average), frequency, length);
                 candidate.frequencies.push((index, frequency));
             }
         }
@@ -229,7 +229,7 @@ impl<'a> TextRead<'a> {
             hits.extend(corpus.added.into_iter().filter_map(|StagedDocument { row, length, terms }| {
                 if !self.covered.matches_row(row) { return None; }
                 let score: f64 = terms.iter().copied().filter_map(|(index, frequency)| {
-                    corpus.idfs[index].map(|idf| bm25(idf, average, f64::from(frequency), f64::from(length)))
+                    corpus.idfs[index].map(|idf| contribution(idf, Some(average), frequency, length))
                 }).sum();
                 (score > 0.0).then(|| Hit {
                     document: Document::Staged(row), id: row.id.clone(), place: row.place.clone(), score: F64(score),
