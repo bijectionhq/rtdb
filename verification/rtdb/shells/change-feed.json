@@ -71,7 +71,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "a cursor pin open requires the same write right as a named hold": "if open\\.cursor_pin_id\\.is_some\\(\\) \\{\\s*self\\.admit\\(&admitted, &open\\.database, Right::Write\\)\\?;"
+        "a cursor pin open requires the same write right as a named hold": "if open\\.cursor_pin_id\\.is_some\\(\\) \\{\\s*self\\.admit\\(&admitted, &open\\.database, Right::Write\\)\\?;\\s*\\}\\s*let _charged = charge\\(admitted\\.memory\\(\\), first\\.encoded_len\\(\\), 32\\)\\?;\\s*let open = DecodedChangesOpen::try_from\\(open\\)\\?;\\s*let \\(call, held\\) = match self\\.at_writer\\(&admitted, &open\\.name, None\\)\\.await\\?"
       }
     },
     {

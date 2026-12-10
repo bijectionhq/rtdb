@@ -5,6 +5,7 @@ use std::{collections::BTreeSet, num::NonZeroU64, time::Duration};
 use bytes::Bytes;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
+use rtdb_typed::changes::ChangeLimits;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
 use tonic::Status;
 
@@ -96,6 +97,43 @@ pub(crate) struct DecodedSealedRead {
     pub(crate) at: u64,
     pub(crate) queries: Vec<DecodedQuery>,
     pub(crate) report_work: bool,
+}
+
+/// One admitted live change feed's routing, starting position and page requirements.
+pub struct DecodedChangesOpen {
+    pub(crate) name: String,
+    pub(crate) database: DatabaseId,
+    pub(crate) starting: proto::ChangeCursor,
+    pub(crate) limit_groups: u32,
+    pub(crate) event_limits: Option<ChangeLimits>,
+    pub(crate) seal: Option<proto::SealKind>,
+    pub(crate) cursor_pin_id: Option<u64>,
+}
+
+impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
+    type Error = Status;
+
+    fn try_from(open: &proto::ChangesOpen) -> std::result::Result<Self, Status> {
+        let database = database(&open.database_id)?;
+        let event = open.event_pages.as_ref().and_then(|options| options.after.clone());
+        if let Some(after) = &event {
+            require(open.after != 0 && after.event_key.len() == 32, "invalid event cursor")?;
+        }
+        let seal = open.seal_evidence();
+        require(seal == proto::SealKind::Covering || open.require_seal_evidence,
+            "an exact adapter seal is asked for with the seal evidence")?;
+        Ok(Self {
+            name: open.database.clone(),
+            database,
+            starting: proto::ChangeCursor { position: open.after, event },
+            limit_groups: open.limit_groups,
+            event_limits: open.event_pages.as_ref().map(|options| ChangeLimits {
+                groups: 0, events: options.limit_events, bytes: options.limit_bytes,
+            }),
+            seal: open.require_seal_evidence.then_some(seal),
+            cursor_pin_id: open.cursor_pin_id,
+        })
+    }
 }
 
 pub(crate) struct DecodedRead {
@@ -316,6 +354,40 @@ fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changes_open_binds_the_partial_cursor_limits_and_page_seal() {
+        let event = proto::ChangeEventPosition { event_key: Bytes::from_static(&[8; 32]), interest: 9 };
+        let mut open = proto::ChangesOpen {
+            database: "orders".into(),
+            database_id: Bytes::from_static(&[6; 16]),
+            after: 12,
+            limit_groups: 3,
+            event_pages: Some(proto::ChangePageOptions {
+                after: Some(event.clone()), limit_events: 9, limit_bytes: 4096,
+            }),
+            cursor_pin_id: Some(0),
+            require_seal_evidence: true,
+            seal_evidence: proto::SealKind::Exact.into(),
+        };
+        let admitted = DecodedChangesOpen::try_from(&open).unwrap();
+        assert_eq!(admitted.name, "orders");
+        assert_eq!(admitted.database, DatabaseId([6; 16]));
+        assert_eq!(admitted.starting, proto::ChangeCursor { position: 12, event: Some(event) });
+        assert_eq!(admitted.limit_groups, 3);
+        assert_eq!(admitted.event_limits, Some(ChangeLimits { groups: 0, events: 9, bytes: 4096 }));
+        assert_eq!(admitted.cursor_pin_id, Some(0));
+        assert_eq!(admitted.seal, Some(proto::SealKind::Exact));
+
+        open.after = 0;
+        assert!(DecodedChangesOpen::try_from(&open).is_err());
+        open.after = 12;
+        open.event_pages.as_mut().unwrap().after.as_mut().unwrap().event_key = Bytes::from_static(&[8; 31]);
+        assert!(DecodedChangesOpen::try_from(&open).is_err());
+        open.event_pages = None;
+        open.require_seal_evidence = false;
+        assert!(DecodedChangesOpen::try_from(&open).is_err());
+    }
 
     #[test]
     fn live_read_decodes_scope_evidence_and_wait_from_one_selector() {

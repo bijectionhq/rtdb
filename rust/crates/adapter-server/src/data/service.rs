@@ -57,7 +57,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use super::decode::DecodedRead;
+use super::decode::{DecodedChangesOpen, DecodedRead};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -706,20 +706,21 @@ impl DataService {
         else {
             return Ok(Response::new(futures::stream::empty().boxed()));
         };
-        let Some(Command::Open(open)) = first.command.clone() else {
+        let Some(Command::Open(open)) = first.command.as_ref() else {
             return Err(invalid_request_status("A change feed is opened by its first command"));
         };
         if open.cursor_pin_id.is_some() {
             self.admit(&admitted, &open.database, Right::Write)?;
         }
         let _charged = charge(admitted.memory(), first.encoded_len(), 32)?;
-        let (call, held) = match self.at_writer(&admitted, &open.database, None).await? {
+        let open = DecodedChangesOpen::try_from(open)?;
+        let (call, held) = match self.at_writer(&admitted, &open.name, None).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => return self.relay_changes(admitted, peer, metadata, first, commands).await,
         };
         let pool = self.ingress().map(|ingress| ingress.pool().to_owned());
         let floors = match &self.0.routes {
-            DataRoutes::Pool(routes) => Some((Arc::clone(&routes.heads), open.database_id.clone())),
+            DataRoutes::Pool(routes) => Some((Arc::clone(&routes.heads), to_wire(open.database))),
             DataRoutes::Catalog => None,
         };
         let port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool, floors);
@@ -727,7 +728,7 @@ impl DataService {
         let reading = port.database().clone();
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
         let memory = verbs::change_feed_memory(admitted.memory());
-        let mut replies = verbs::change_feed(bound, open, Arc::new(port), commands, memory)?;
+        let mut replies = verbs::change_feed(bound, open, Arc::new(port), commands, memory);
         let service = self.clone();
         let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
             let _held = held;

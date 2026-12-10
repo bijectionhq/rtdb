@@ -12320,6 +12320,9 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("a cursor pin open requires the same write right as a named hold",
              "self.admit(&admitted, &open.database, Right::Write)?;", "self.admit(&admitted, &open.database, Right::Read)?;"),
+            ("a cursor pin open requires the same write right as a named hold",
+             "let open = DecodedChangesOpen::try_from(open)?;",
+             "let open = DecodedChangesOpen::try_from(&proto::ChangesOpen::default())?;"),
             ("a hosted cursor pin advances only on a valid acknowledgement through delivered coverage",
              "|| !cursor_covers(&delivered, &cursor)", ""),
             ("a hosted cursor pin advances only on a valid acknowledgement through delivered coverage",

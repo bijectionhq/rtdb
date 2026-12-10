@@ -39,7 +39,7 @@ pub struct TypedChangesRead<'a, A> {
     pub through: Option<u64>,
     pub limit_groups: u32,
     pub after_event: Option<&'a proto::ChangeEventPosition>,
-    pub event_pages: Option<&'a proto::ChangePageOptions>,
+    pub event_pages: Option<ChangeLimits>,
 }
 
 /// The typed change page `read` selects from `source`, each interest's events read as its own label scope reads them,
@@ -182,7 +182,7 @@ pub async fn project_typed_changes<A>(
         through = last;
     }
     let (groups, last, through_event) = match read.event_pages {
-        Some(options) => bounded_groups(groups, &tables, options, through)?,
+        Some(limits) => bounded_groups(groups, &tables, limits, through)?,
         None => {
             let groups = groups.into_iter().map(|(at, events)| encode_group(at, events, &tables)).collect::<Outcome<Vec<_>>>()?;
             (groups, through, None)
@@ -211,9 +211,8 @@ fn delivery_position(event: &InterestChange) -> (&[u8], u64) {
 
 fn bounded_groups(
     groups: BTreeMap<u64, Vec<InterestChange>>, tables: &BTreeMap<TableName, Defined>,
-    options: &proto::ChangePageOptions, through: u64,
+    limits: ChangeLimits, through: u64,
 ) -> Outcome<(Vec<proto::RowChangeGroup>, u64, Option<proto::ChangeEventPosition>)> {
-    let limits = ChangeLimits { groups: 0, events: options.limit_events, bytes: options.limit_bytes };
     let mut remaining_events = limits.event_limit();
     let mut remaining_bytes = limits.byte_limit();
     let mut page: Vec<proto::RowChangeGroup> = Vec::new();
@@ -604,8 +603,8 @@ mod tests {
         interests.register(2, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
         let source = Labelled(Mutex::default(), 3);
         let database = DatabaseId([1; 16]);
-        let limits = proto::ChangePageOptions { limit_events: 1, ..Default::default() };
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(&limits) };
+        let limits = ChangeLimits { events: 1, ..Default::default() };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
         let RowChangeResponse::Page(first) = project_typed_changes(&source, database, read).await.unwrap()
             else { panic!("first fragment") };
         let first_event = &first.groups[0].events[0];
@@ -614,8 +613,8 @@ mod tests {
         assert_eq!(after.event_key, first_event.writer_receipt.as_ref().unwrap().event_key);
 
         let bytes = prost::encoding::message::encoded_len(3, &first.groups[0]) as u32;
-        let limits = proto::ChangePageOptions { limit_bytes: bytes, ..Default::default() };
-        let resume = TypedChangesRead { interests: &interests, after: 1, through: Some(1), limit_groups: 0, after_event: Some(after), event_pages: Some(&limits) };
+        let limits = ChangeLimits { bytes: bytes, ..Default::default() };
+        let resume = TypedChangesRead { interests: &interests, after: 1, through: Some(1), limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
         let RowChangeResponse::Page(next) = project_typed_changes(&source, database, resume).await.unwrap()
             else { panic!("resumed fragment") };
         assert_eq!(next.after_event.as_ref(), Some(after));
@@ -637,10 +636,10 @@ mod tests {
             interests.register(id, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
         }
         interests.register(3, selection("items", &[b"elsewhere"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
-        let limits = proto::ChangePageOptions { limit_events: 1, ..Default::default() };
+        let limits = ChangeLimits { events: 1, ..Default::default() };
         let database = DatabaseId([1; 16]);
         let first = Recording(Mutex::default(), vec![touch(1, AdapterChange::Delete, true)], Vec::new());
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(&limits) };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
         let RowChangeResponse::Page(first) = project_typed_changes(&first, database, read).await.unwrap()
             else { panic!("expected first page") };
 
@@ -649,7 +648,7 @@ mod tests {
             touch(2, AdapterChange::ErasedImage, false),
         ], Vec::new());
         let after = first.through_event.as_ref().unwrap();
-        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(&limits) };
+        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
         let RowChangeResponse::Page(next) = project_typed_changes(&erased, database, read).await.unwrap()
             else { panic!("expected resumed page") };
         let [event] = next.groups[0].events.as_slice() else { panic!("expected only the second delivery") };
@@ -673,15 +672,15 @@ mod tests {
             table: TableRef::new("public", "items"),
         };
         let source = Recording(Mutex::default(), Vec::new(), vec![marker]);
-        let limits = proto::ChangePageOptions { limit_events: 1, ..Default::default() };
+        let limits = ChangeLimits { events: 1, ..Default::default() };
         let db = DatabaseId([1; 16]);
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(&limits) };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
         let RowChangeResponse::Page(first) = project_typed_changes(&source, db, read).await.unwrap()
             else { panic!("expected first page") };
         let after = first.through_event.as_ref().unwrap();
         assert_eq!((after.event_key.as_ref(), after.interest), (&[7; 32][..], 1));
 
-        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(&limits) };
+        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(limits) };
         let RowChangeResponse::Page(second) = project_typed_changes(&source, db, read).await.unwrap()
             else { panic!("expected second page") };
         let [event] = second.groups[0].events.as_slice() else { panic!("expected the second interest only") };

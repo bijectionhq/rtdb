@@ -497,7 +497,7 @@ impl ReadCall {
         } else {
             let read = TypedChangesRead {
                 interests: request.interests, after: request.after, through: None, limit_groups: request.open.limit_groups,
-                after_event: request.after_event, event_pages: request.open.event_pages.as_ref(),
+                after_event: request.after_event, event_pages: request.open.event_limits,
             };
             let source = AttachedChanges { attachment: self.attachment(), database, cancellation: &self.cancellation };
             project_typed_changes(&source, database, read).await?
@@ -507,10 +507,10 @@ impl ReadCall {
             pause.hold().await;
         }
         let RowChangeResponse::Page(mut page) = polled else { return Ok(polled) };
-        if request.open.require_seal_evidence {
+        if let Some(kind) = request.open.seal {
             let incomplete = || Reason::IncompleteHistory(proto::Empty {});
             let through = page.through.clone().ok_or_else(incomplete)?;
-            page.sealed = match request.open.seal_evidence() {
+            page.sealed = match kind {
                 proto::SealKind::Covering => tip_evidence(self.attachment(), &self.cancellation).await,
                 proto::SealKind::Exact => Some(self.exact_evidence(&through).await?),
             };
@@ -1288,8 +1288,10 @@ mod tests {
             ReadRequest { queries: vec![count], ..read() }
         }
 
-        fn typed_changes() -> proto::ChangesOpen {
-            proto::ChangesOpen { database_id: to_wire(TENANT), ..Default::default() }
+        fn typed_changes() -> crate::data::decode::DecodedChangesOpen {
+            crate::data::decode::DecodedChangesOpen::try_from(&proto::ChangesOpen {
+                database_id: to_wire(TENANT), ..Default::default()
+            }).unwrap()
         }
 
         #[tokio::test]

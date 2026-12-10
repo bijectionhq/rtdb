@@ -25,7 +25,7 @@ use crate::cell::decode::{
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::data::decode::{
-    DecodedCensusRequest, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
+    DecodedCensusRequest, DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     SealedChangeRange, SealedReadDecodeError,
 };
 use rtdb_effects::WallTime;
@@ -276,7 +276,7 @@ pub struct FeedRead<'a, A> {
     pub interests: &'a InterestIndex<A>,
     pub after: u64,
     pub after_event: Option<&'a proto::ChangeEventPosition>,
-    pub open: &'a proto::ChangesOpen,
+    pub open: &'a DecodedChangesOpen,
 }
 
 impl<A> Clone for FeedRead<'_, A> {
@@ -408,11 +408,11 @@ fn cursor_covers(through: &proto::ChangeCursor, after: &proto::ChangeCursor) -> 
 /// footprint authority, including a nonzero boundary found when registering an interest.
 pub fn change_feed<P: ChangeFeedPort>(
     bound: DatabaseId,
-    open: proto::ChangesOpen,
+    open: DecodedChangesOpen,
     port: Arc<P>,
     commands: impl Stream<Item = Result<proto::ChangesCommand, Status>> + Send + 'static,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
-) -> Result<BoxStream<'static, Result<proto::ChangesReply, Status>>, Status> {
+) -> BoxStream<'static, Result<proto::ChangesReply, Status>> {
     use proto::{changes_command::Command, changes_reply::Outcome as Reply};
 
     enum Step {
@@ -427,8 +427,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         Warning,
         Feed(Option<Result<proto::ChangesReply, Status>>),
     }
-    data::change_open(&open)?;
-    let database_id = open.database_id.clone();
+    let database_id = to_wire(open.database);
     let reply = move |outcome| proto::ChangesReply { database_id: database_id.clone(), outcome: Some(outcome) };
     let refused = |reason| Reply::Refusal(proto::Refusal::for_verb(Verb::Changes, reason, true));
     let ended = |id, reason| Reply::Ended(proto::InterestEnded {
@@ -437,15 +436,12 @@ pub fn change_feed<P: ChangeFeedPort>(
     let interest_refused = |id, reason| Reply::InterestRefused(proto::InterestRefused {
         id, refusal: Some(proto::Refusal::for_verb(Verb::Changes, reason, true)),
     });
-    Ok(async_stream::try_stream! {
-        if let Err(rebound) = admit(bound, &open.database_id) {
+    async_stream::try_stream! {
+        if let Err(rebound) = admit(bound, &open.database.0) {
             yield reply(refused(rebound));
             return;
         }
-        let starting = proto::ChangeCursor {
-            position: open.after,
-            event: open.event_pages.as_ref().and_then(|options| options.after.clone()),
-        };
+        let starting = open.starting.clone();
         let mut warning = None;
         let monotonic = port.monotonic();
         let grant = if let Some(id) = open.cursor_pin_id {
@@ -494,7 +490,7 @@ pub fn change_feed<P: ChangeFeedPort>(
             }
         };
         if let Some(baseline) = &retained {
-            directory::retained_floor_reply(&open.database_id, baseline)?;
+            directory::retained_floor_reply(&open.database.0, baseline)?;
         }
         let mut collection_update = port.retained_floor_advanced(retained.as_ref().map_or(0, |floor| floor.collected_before));
         let mut floor_seen = floors.as_ref().and_then(|floors| floors.database_floor.as_ref()).map_or(0, |cut| cut.position);
@@ -559,7 +555,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             .ok_or_else(|| invalid_request_status("A cursor acknowledgement requires a pinned feed"))?;
                         let delivered = proto::ChangeCursor { position, event: after_event.clone() };
                         let partial_ok = cursor.event.as_ref().is_none_or(|event| {
-                            open.event_pages.is_some() && cursor.position != 0 && event.event_key.len() == 32
+                            open.event_limits.is_some() && cursor.position != 0 && event.event_key.len() == 32
                         });
                         if !partial_ok || !cursor_covers(&cursor, &acknowledged) || !cursor_covers(&delivered, &cursor) {
                             Err(invalid_request_status("A cursor acknowledgement must advance through delivered coverage"))?;
@@ -594,7 +590,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                     floor_seen = raised;
                     match port.floors().await {
                         Ok(Some(mut next)) => {
-                            directory::restorable_floors_reply(&open.database_id, &next)?;
+                            directory::restorable_floors_reply(&open.database.0, &next)?;
                             let rose = floors.as_ref().is_some_and(|previous| floors_rose(previous, &next));
                             floors = Some(next.clone());
                             let delivered = if rose { port.floors_for(&mut next, &interests).await } else { Vec::new() };
@@ -612,7 +608,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                     }
                 }
                 Step::RetainedFloorAdvanced(Ok(mut next)) => {
-                    directory::retained_floor_reply(&open.database_id, &next)?;
+                    directory::retained_floor_reply(&open.database.0, &next)?;
                     let seen = retained.as_ref().map_or(0, |floor| floor.collected_before);
                     collection_update = port.retained_floor_advanced(seen.max(next.collected_before));
                     if next.collected_before > seen {
@@ -706,7 +702,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 Delivery::Feed(None) => break,
             }
         }
-    }.boxed())
+    }.boxed()
 }
 
 /// The authority a registration or renewal names, refused `LimitExceeded{CAPABILITY_CHAIN_BYTES}` past the chain's

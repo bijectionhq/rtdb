@@ -1,5 +1,5 @@
 //! The checks of the data verbs (`rtdb.data.v1`): a submit's envelope and operations, a read's queries and pages, a
-//! change feed's open and pages, a handoff's cut and an erase status's id, and the receipts they answer with.
+//! change feed's pages, a handoff's cut and an erase status's id, and the receipts they answer with.
 
 use rtdb_adapter_api::status::invalid_request_status;
 use std::collections::BTreeSet;
@@ -9,6 +9,7 @@ use prost::Message;
 use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
+use crate::data::decode::DecodedChangesOpen;
 use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence,
     status::{internal_status, limit_exceeded_status},
@@ -241,17 +242,6 @@ pub(crate) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), 
     Ok(())
 }
 
-pub(crate) fn change_open(open: &proto::ChangesOpen) -> Result<(), Status> {
-    database(&open.database_id)?;
-    if let Some(after) = open.event_pages.as_ref().and_then(|options| options.after.as_ref()) {
-        require(open.after != 0 && after.event_key.len() == 32, "invalid event cursor")?;
-    }
-    require(
-        open.seal_evidence() == proto::SealKind::Covering || open.require_seal_evidence,
-        "an exact adapter seal is asked for with the seal evidence",
-    )
-}
-
 pub(crate) fn handoff(request: &proto::HandoffRequest) -> Result<(), Status> {
     database(&request.database_id)
 }
@@ -314,7 +304,7 @@ pub(crate) fn read_refusal(
 /// A live feed's page after `after`: it begins at the feed's position, ends at or above it, carries the seal the open
 /// asked for and no other, and its events name the interests live when it was read.
 pub(crate) fn change_page<A>(
-    page: &proto::RowChangePage, open: &proto::ChangesOpen, after: u64,
+    page: &proto::RowChangePage, open: &DecodedChangesOpen, after: u64,
     after_event: Option<&proto::ChangeEventPosition>, interests: &InterestIndex<A>,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter changes page");
@@ -322,16 +312,14 @@ pub(crate) fn change_page<A>(
     let through = cut.position;
     if page.after != after
         || page.after_event.as_ref() != after_event
-        || cut.database_id != open.database_id
+        || cut.database_id.as_ref() != open.database.0
         || through < page.after
         || (open.limit_groups != 0 && page.groups.len() > open.limit_groups as usize)
-        || (page.sealed.is_some() && !open.require_seal_evidence)
+        || (page.sealed.is_some() && open.seal.is_none())
     {
         return Err(invalid());
     }
-    if let Some(options) = &open.event_pages {
-        use rtdb_typed::changes::ChangeLimits;
-        let limits = ChangeLimits { groups: 0, events: options.limit_events, bytes: options.limit_bytes };
+    if let Some(limits) = open.event_limits {
         let (events, bytes) = page.groups.iter().fold((0usize, 0usize), |(events, bytes), group| {
             (events.saturating_add(group.events.len()), bytes.saturating_add(prost::encoding::message::encoded_len(3, group)))
         });
@@ -342,10 +330,10 @@ pub(crate) fn change_page<A>(
         return Err(invalid());
     }
     sealed(page.sealed.as_ref(), through)?;
-    if open.require_seal_evidence {
-        seal_kind(page.sealed.as_ref(), open.seal_evidence())?;
+    if let Some(kind) = open.seal {
+        seal_kind(page.sealed.as_ref(), kind)?;
     }
-    change_groups(page, interests, through, open.event_pages.is_some())
+    change_groups(page, interests, through, open.event_limits.is_some())
 }
 
 pub(crate) fn raise_floor(request: &proto::RaiseFloorRequest) -> Result<(), Status> {

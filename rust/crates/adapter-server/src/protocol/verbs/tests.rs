@@ -1241,7 +1241,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
             event: Some(proto::row_event::Event::Touched(proto::Empty {})),
             before: Vec::new(),
             writer_receipt: Some(proto::ChangeWriterReceipt {
-                commit: Some(proto::Cut { database_id: read.open.database_id.clone(), position: head, time_micros: None }),
+                commit: Some(proto::Cut { database_id: to_wire(read.open.database), position: head, time_micros: None }),
                 event_key: Bytes::from_static(&[7; 32]),
             }),
         }).collect::<Vec<_>>();
@@ -1349,7 +1349,8 @@ fn feed_open(after: u64) -> proto::ChangesOpen {
 /// A feed on `backend` opened by `open`, its interests charged to a budget of `memory` bytes.
 fn open_feed(backend: &FeedBackend, open: proto::ChangesOpen, memory: usize) -> (FeedCommands, FeedReplies) {
     let (commands, received) = futures::channel::mpsc::unbounded();
-    let replies = verbs::change_feed(BOUND, open, Arc::new(backend.clone()), received, rtdb_budget::memory::MemoryBudget::new(memory)).unwrap();
+    let open = DecodedChangesOpen::try_from(&open).unwrap();
+    let replies = verbs::change_feed(BOUND, open, Arc::new(backend.clone()), received, rtdb_budget::memory::MemoryBudget::new(memory));
     (commands, replies)
 }
 
@@ -1751,7 +1752,7 @@ async fn adapter_hold_without_an_until_is_out_of_window() {
 
 #[test]
 fn adapter_feed_reply_rejects_mismatched_change_coverage() {
-    let open = feed_open(4);
+    let open = DecodedChangesOpen::try_from(&feed_open(4)).unwrap();
     let interests = SealedInterests::decode(&[proto::Interest { id: 7, target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ReaderScope::Unrestricted);
     let mut page = proto::RowChangePage {
         after: 4,
