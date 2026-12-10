@@ -143,8 +143,32 @@ impl XactLedger {
     /// its `Xact` is at `v + 1` of the coordinator's own stream, and the coordinator's trim keeps it. A transaction closes
     /// once every participant copied it, so a participant whose copy is durable, or whose root covers `v`, no longer holds
     /// it. `None` where nothing it coordinates is open.
+    ///
+    /// Liveness: the floor advances within one failover time, a detection interval ([`Home::await_stalled`]) plus the
+    /// successor's start, once a silent shard's seat is reassigned. The decision is home's (X7: the installed end of a dead
+    /// coordinator, read at its fence, [`XactLedger::installed`]); the copy is owed to the successor, which home grants
+    /// nothing until it landed ([`XactLedger::holds`], X6 before it serves); and the landing closes the transaction.
     pub(super) fn open_floor(&self, coordinator: ShardId) -> Option<Version> {
         self.open.iter().find(|(_, open)| open.coordinator == coordinator).map(|(v, _)| *v)
+    }
+
+    /// Who an open transaction waits on, as `(shard, v)` (SHARD-v2 §4 X9 liveness): for a decided one, each participant
+    /// whose copy is not durable; for an undecided one, each participant that has not acknowledged its hold, or, once all
+    /// did, its coordinator, whose `Xact` is not durable. A shard that stays in this set across a detection interval is
+    /// silent, and its seat is failed over ([`Home::await_stalled`](super::Home::await_stalled)): the successor applies X6
+    /// and the copy lands.
+    pub(super) fn waiting_on(&self) -> BTreeSet<(ShardId, Version)> {
+        let mut waiting = BTreeSet::new();
+        for (v, open) in &self.open {
+            if open.end.is_some() {
+                waiting.extend(open.participants.iter().filter(|shard| !open.copied.contains(shard)).map(|&shard| (shard, *v)));
+            } else if open.participants.iter().any(|shard| !open.acked.contains(shard)) {
+                waiting.extend(open.participants.iter().filter(|shard| !open.acked.contains(shard)).map(|&shard| (shard, *v)));
+            } else {
+                waiting.insert((open.coordinator, *v));
+            }
+        }
+        waiting
     }
 
     /// The coordinators of the transactions the ledger has not decided.

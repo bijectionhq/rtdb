@@ -164,6 +164,31 @@ impl Home {
         }
     }
 
+    /// The shards, other than home, that write their own log and that an open cross-shard transaction waits on (X9 liveness,
+    /// `XactLedger::waiting_on`) as `(shard, v)`.
+    fn waited_on(&self) -> BTreeSet<(ShardId, Version)> {
+        let state = self.lock();
+        state.xacts.waiting_on().into_iter()
+            .filter(|(shard, _)| *shard != ShardId::HOME && state.meta.shard_placement().stream_of(*shard).is_some()).collect()
+    }
+
+    /// The bound on the X9 floor (SHARD-v2 §4 X9, §7): waits `detection` and answers the shards some open cross-shard
+    /// transaction has waited on throughout it, an unacknowledged hold, an `Xact` not durable or a copy not landed. The
+    /// caller fails each over (`fail_over_stalled`); the successor
+    /// applies X6 before it serves, the copy lands, and [`Home::xact_floor`] advances. So a transaction closes within
+    /// one detection interval plus the failover (the head CAS, the fence, the successor's start) of its participant's
+    /// seat being lost. Nothing here decides an outcome: the installed end does (X7).
+    pub async fn await_stalled(&self, detection: Duration) -> Vec<ShardId> {
+        let before = self.waited_on();
+        if before.is_empty() {
+            return Vec::new();
+        }
+        tokio::time::sleep(detection).await;
+        let after = self.waited_on();
+        let stalled: BTreeSet<ShardId> = before.intersection(&after).map(|(shard, _)| *shard).collect();
+        stalled.into_iter().collect()
+    }
+
     /// The shards that have not registered this home's epoch, nor been failed over.
     pub fn unregistered(&self) -> Vec<ShardId> { self.lock().registry.awaiting() }
 
@@ -196,15 +221,22 @@ impl Home {
             let mut state = self.lock();
             let epoch = state.meta.shard_placement().epoch(shard);
             let mut released = Vec::new();
+            let mut copies = Vec::new();
             if let Some(mail) = state.own.mail.get_mut(&shard) {
                 mail.retain(|batch| {
-                    let stale_beacon = Some(batch.epoch) != epoch
-                        && batch.frames.iter().all(|frame| matches!(frame.record, Record::Beacon));
-                    if stale_beacon {
+                    // SHARD-v2 §4 X6, X9: a copy the dead seat was owed is owed again under the successor's epoch at once,
+                    // not after the successor's port finds it refused: the X9 floor advances within the failover.
+                    let stale = Some(batch.epoch) != epoch && batch.frames.iter()
+                        .all(|frame| matches!(frame.record, Record::Beacon | Record::Shard(rtdb_format::log_record::shard::ShardRecord::Copy { .. })));
+                    if stale {
                         released.extend(batch.frames.iter().map(|frame| frame.version));
+                        copies.extend(batch.frames.iter().map(|frame| frame.record.clone()));
                     }
-                    !stale_beacon
+                    !stale
                 });
+            }
+            for record in &copies {
+                state.xacts.refused(shard, record, None);
             }
             released
         };

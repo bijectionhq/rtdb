@@ -39,6 +39,7 @@ mod stage2;
 mod stage2b;
 mod sweep;
 mod topology;
+mod x9_live;
 
 const HOME_EPOCH: WriterEpoch = WriterEpoch(7);
 

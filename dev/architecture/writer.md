@@ -69,3 +69,15 @@ A database home prepared for a shard no `Place` names is driven to its disposal 
 ## Shard row deadlines and expiry (SHARD-v2 R11, R12)
 
 A shard's append settles the row-deadline edits of its frames atomically with them: `SegmentHomeLog::append` sends a frame that edits deadlines in its group with its neighbours, through the same `DeadlineWriter::append` as the unsharded writer (SHARD-v2 R16): each keeper append reserves the index roots its frames decide, folded in position order over the earlier appends' roots, and settles them once it is durable, so a later frame sees an earlier frame's arms and cancellations and a failed suffix leaves the roots of the durable prefix. The frame is the shard's own transaction, a participant's `Copy` or the coordinator's `Xact` share, each holding the rows its shard owns alone. A removal ends the row's slots and fired slots in the same append, and the receipt's `cancelled_deadlines` names them: the decision reads the folded deadline table on every shard. Each shard sweeps expiry over the places it owns at its cut (`shard/writer/expiry.rs`), arms its own next due, and begins another inspection when the placement map changes, a receiver adopts places, or a successor takes the seat. The sweep page is an ordinary typed write decided at the shard's grant; its arming clock is a timer and never a decision input.
+
+## The X9 trim floor advances within one failover (SHARD-v2 §4 X6, X8, X9, §7)
+
+A coordinator keeps `Xact(v)` until every participant's copy is durable, so a participant whose node is gone for good holds every shard trim, home's included, and with it R1's `collected_before`, until its seat is reassigned.
+The floor is fail-safe, and it is bounded: it advances within one failover time, a detection interval plus the successor's start, once a silent shard's seat is reassigned.
+Home finds the silent shard (`Home::await_stalled`): the shards an open transaction has waited on throughout one detection interval, an unacknowledged hold, a coordinator whose `Xact` is not durable, or a copy not landed.
+`fail_over_stalled` fails each over from its seat, through the one failover keyed by epoch (`fail_over_remote`, the seat-epoch fence, the seat intent, the reconciler that starts the successor).
+The fence installs the dead coordinator's end and home reads its stream through it (X7): an `Xact` at or below the end commits, any other open transaction of the fenced epoch is voided.
+The successor registers (`successor_registered`), which owes again, under its own epoch, every copy the dead seat was owed.
+Home grants the successor nothing while it owes it a frame or holds it for an open transaction, so the copy (the `Xact` share, a `Refuse` or a `Void` copy) lands before the successor serves (X6).
+The landing closes the transaction and `Home::xact_floor` advances.
+No timeout decides an outcome; the detection interval only decides when to fail a seat over.

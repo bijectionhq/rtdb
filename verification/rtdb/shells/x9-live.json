@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/seated.rs"
+      ],
+      "require": {
+        "a seated shard's start replays its stream and catches up on what home owes it before its writer is handed to the task that serves (SHARD-v2 §4 X6, X9)": "writer\\.replay_stream\\(&above,\\s*globals,\\s*globals_through\\)\\.await\\?;\\s*writer\\.catch_up\\(\\)\\.await\\?;[\\s\\S]*?Ok\\(RunningShard::spawn_flushing\\(writer,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home/failover.rs"
+      ],
+      "require": {
+        "a successor's registration owes again, under its own epoch, the copies its dead seat was owed, so the X9 floor advances within the failover (SHARD-v2 §4 X6, X9)": "Record::Beacon\\s*\\|\\s*Record::Shard\\(rtdb_format::log_record::shard::ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\);[\\s\\S]*?copies\\.extend\\([\\s\\S]*?state\\.xacts\\.refused\\(shard,\\s*record,\\s*None\\);\\s*\\}\\s*released\\s*\\};[\\s\\S]*?self\\.release\\(shard,\\s*&released\\);",
+        "the stall detector answers only the shards an open transaction waited on throughout a whole detection interval (SHARD-v2 §4 X9, §7)": "let\\s+before\\s*=\\s*self\\.waited_on\\(\\);[\\s\\S]*?tokio::time::sleep\\(detection\\)\\.await;\\s*let\\s+after\\s*=\\s*self\\.waited_on\\(\\);\\s*let\\s+stalled:\\s*BTreeSet<ShardId>\\s*=\\s*before\\.intersection\\(&after\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+      ],
+      "require": {
+        "a stalled shard is failed over from its seat, through the one failover keyed by epoch (SHARD-v2 §4 X9, §7)": "for\\s+shard\\s+in\\s+home\\.await_stalled\\(detection\\)\\.await\\s*\\{[\\s\\S]*?fail_over_remote\\(home,\\s*databases,\\s*seat\\.database,\\s*shard,\\s*epoch,\\s*nodes,\\s*&seat\\.node,\\s*seating\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/xacts.rs"
+      ],
+      "require": {
+        "an open transaction waits on its unacknowledged participants, then on its coordinator's Xact, then on each copy not durable (SHARD-v2 §4 X9)": "if\\s+open\\.end\\.is_some\\(\\)\\s*\\{\\s*waiting\\.extend\\(open\\.participants\\.iter\\(\\)\\.filter\\(\\|shard\\|\\s*!open\\.copied\\.contains\\(shard\\)\\)[\\s\\S]*?else\\s+if\\s+open\\.participants\\.iter\\(\\)\\.any\\(\\|shard\\|\\s*!open\\.acked\\.contains\\(shard\\)\\)\\s*\\{[\\s\\S]*?else\\s*\\{\\s*waiting\\.insert\\(\\(open\\.coordinator,\\s*\\*v\\)\\);"
+      }
+    }
+  ]
+}

@@ -10,7 +10,7 @@
         "V9': a frame of a transaction the new home voided is void (SHARD-v2 §7 condition 5)": "self\\.xacts\\.end\\(Version\\(\\*v\\)\\)\\s*==\\s*Some\\(XactEnd::Void\\)",
         "V9': home grants nothing while some shard has not registered": "pub\\(super\\)\\s*fn\\s*holds\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*!self\\.awaiting\\.is_empty\\(\\)\\s*\\}",
         "V9': a shard registers by being taken out of the awaiting set, and a grant waiting on the registry wakes": "let\\s*registered\\s*=\\s*self\\.lock\\(\\)\\.registry\\.register\\(shard\\);\\s*if\\s*registered\\s*\\{\\s*self\\.globals_committed\\.send_modify",
-        "V9': a successor drops the beacon owed under its dead seat's epoch, is owed a fresh one, and registers after it": "let\\s*stale_beacon\\s*=\\s*Some\\(batch\\.epoch\\)\\s*!=\\s*epoch[\\s\\S]*?self\\.release\\(shard,\\s*&released\\);[\\s\\S]*?self\\.owe_beacon\\(&mut\\s*state,\\s*shard\\)\\?;[\\s\\S]*?self\\.registered\\(shard\\);",
+        "V9': a successor drops the beacon owed under its dead seat's epoch, is owed a fresh one, and registers after it": "let\\s*stale\\s*=\\s*Some\\(batch\\.epoch\\)\\s*!=\\s*epoch[\\s\\S]*?self\\.release\\(shard,\\s*&released\\);[\\s\\S]*?self\\.owe_beacon\\(&mut\\s*state,\\s*shard\\)\\?;[\\s\\S]*?self\\.registered\\(shard\\);",
         "V9': a straggler is the shard still awaited after one detection interval, never decided by a clock otherwise": "tokio::time::timeout\\(detection,\\s*wait\\)\\.await\\s*\\{\\s*Ok\\(done\\)\\s*=>\\s*done\\.map\\(\\|\\(\\)\\|\\s*Vec::new\\(\\)\\),\\s*Err\\(_\\)\\s*=>\\s*Ok\\(self\\.unregistered\\(\\)\\)"
       }
     },

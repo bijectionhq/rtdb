@@ -5807,6 +5807,39 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_x9_floor_advances_within_one_failover_of_a_silent_shard(self):
+        shell = "x9-live"
+        start = "a seated shard's start replays its stream and catches up on what home owes it before its writer is handed to the task that serves (SHARD-v2 §4 X6, X9)"
+        self.check_rejected_replacements(
+            shell, start, "    writer.replay_stream(&above, globals, globals_through).await?;\n    writer.catch_up().await?;\n",
+            ("    writer.replay_stream(&above, globals, globals_through).await?;\n",
+             "    writer.catch_up().await?;\n    writer.replay_stream(&above, globals, globals_through).await?;\n"))
+        self.check_rejected_replacements(
+            shell, start, "Ok(RunningShard::spawn_flushing(writer, home, seat.database, Some(Flushing {",
+            ("Ok(RunningShard::spawn(writer, home, seat.database, Some(Flushing {",))
+        reowed = "a successor's registration owes again, under its own epoch, the copies its dead seat was owed, so the X9 floor advances within the failover (SHARD-v2 §4 X6, X9)"
+        for original, mutant in (
+            ("state.xacts.refused(shard, record, None);", "let _ = record;"),
+            ("Record::Beacon | Record::Shard(rtdb_format::log_record::shard::ShardRecord::Copy { .. })", "Record::Beacon"),
+            ("copies.extend(batch.frames.iter().map(|frame| frame.record.clone()));", ""),
+        ):
+            self.check_rejected_replacements(shell, reowed, original, (mutant,))
+        detector = "the stall detector answers only the shards an open transaction waited on throughout a whole detection interval (SHARD-v2 §4 X9, §7)"
+        for original, mutant in (
+            ("tokio::time::sleep(detection).await;", ""),
+            ("before.intersection(&after)", "after.intersection(&after)"),
+        ):
+            self.check_rejected_replacements(shell, detector, original, (mutant,))
+        self.check_rejected_replacements(
+            shell, "a stalled shard is failed over from its seat, through the one failover keyed by epoch (SHARD-v2 §4 X9, §7)",
+            "for shard in home.await_stalled(detection).await {", ("for shard in Vec::<ShardId>::new() {",))
+        waits = "an open transaction waits on its unacknowledged participants, then on its coordinator's Xact, then on each copy not durable (SHARD-v2 §4 X9)"
+        for original, mutant in (
+            ("waiting.insert((open.coordinator, *v));", "let _ = v;"),
+            ("} else if open.participants.iter().any(|shard| !open.acked.contains(shard)) {", "} else if false {"),
+        ):
+            self.check_rejected_replacements(shell, waits, original, (mutant,))
+
     def test_a_move_s_participant_hold_serialises_writes_at_the_old_place(self):
         shell = "xact-hold"
         for law, original, replacement in (

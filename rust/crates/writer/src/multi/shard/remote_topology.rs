@@ -454,3 +454,27 @@ pub async fn complete_registration(
     }
     Ok(failed)
 }
+
+/// Fails over every shard an open cross-shard transaction has waited on for a whole `detection` interval (SHARD-v2 §4 X9,
+/// §7): a participant whose hold or copy does not land, or a coordinator whose `Xact` does not. This is what keeps the X9
+/// trim floor ([`Home::xact_floor`]) from stalling for good when a participant's node is gone: the failover seats a
+/// successor ([`fail_over_remote`]), whose first grant waits on what home owes it, so it applies X6 (reads the
+/// coordinator's stream through its installed end, which home's fence reads, and writes its copy, or a `Void` copy)
+/// before it serves, and the floor advances. The bound: one detection interval plus one failover, once the seat is lost.
+/// A shard that has no seat in `seats` is refused; a repeated round fails nobody twice ([`fail_over_remote`] is keyed by epoch).
+pub async fn fail_over_stalled(
+    home: &Arc<Home>, databases: &dyn ShardDatabases, detection: Duration, nodes: &[String], seats: &BTreeMap<ShardId, Seat>,
+    seating: Option<Seating<'_>>,
+) -> Result<Vec<FailedOver>> {
+    let mut failed = Vec::new();
+    for shard in home.await_stalled(detection).await {
+        let Some(seat) = seats.get(&shard) else {
+            return Err(invalid("A stalled shard has no seat to fail over"));
+        };
+        let Some(epoch) = home.placement().epoch(shard) else {
+            return Err(invalid("A stalled shard holds no epoch"));
+        };
+        failed.push(fail_over_remote(home, databases, seat.database, shard, epoch, nodes, &seat.node, seating).await?);
+    }
+    Ok(failed)
+}
