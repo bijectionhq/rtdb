@@ -44,7 +44,6 @@ tracing.workspace = true
 rtdb-seal.workspace = true
 arrow-ipc.workspace = true
 rtdb-read-tiers.workspace = true
-rtdb-unit-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
