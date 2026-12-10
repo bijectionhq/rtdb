@@ -752,12 +752,15 @@ message ParkedHead {
   }
 }
 
-// The lifecycle actions Create, Drop, Fork and Restore are served by the
-// control plane. Each is
-// idempotent under a 16- to 64-byte retry key scoped to the authenticated principal.
+// The hosted pool listener admits database lifecycle actions under a current
+// TLS-key-bound assignment capability covering the cell.
+// Recover admits Create, Restore and Drop. Shape or Recover admits Fork,
+// DiscardFork and Attach. Shape admits the range-split form of SealTerminal.
+// Ordered actions use a 16- to 64-byte retry key scoped to the grant subject.
 // An identical retry returns the original outcome until the key expires.
 
-// Create. Seals the database's singleton birth batch under name
+// Create. Control chooses an Open pool of the requested pool_class.
+// The selected pool seals the database's singleton birth batch under name
 // and returns its immutable signed birth evidence alongside its serving scope.
 
 message CreateRequest {

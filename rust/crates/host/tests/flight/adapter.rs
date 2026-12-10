@@ -940,9 +940,7 @@ async fn deployments_are_administered_through_a_real_lifecycle_desk_over_the_adm
 }
 
 #[tokio::test]
-async fn a_cell_create_reaches_a_real_lifecycle_desk_under_the_callers_principal() {
-    use rtdb_cell::lifecycle::desk::{LifecycleAct, LifecycleVerb};
-
+async fn a_configured_account_alone_cannot_reach_the_public_cell_lifecycle_desk() {
     let (lifecycle, access, pool) = pool_desk::lifecycle();
     let running = Running::start_with_grpc(
         Some("secret"),
@@ -952,37 +950,17 @@ async fn a_cell_create_reaches_a_real_lifecycle_desk_under_the_callers_principal
         &["tenant"],
     )
     .await;
-    let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
-    let create = proto::CreateRequest { name: "ledger".into(), pool_class: "tenant".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), ..Default::default() };
-    let mut invalid = create.clone();
-    invalid.source = Some(proto::SourceSpec {
-        kind: "postgres".into(), credential: "inventory".into(), mapper: Bytes::from_static(b"{"), ..Default::default()
-    });
-    let reply = client.client.create(client.request(invalid.clone())).await.unwrap().into_inner();
-    assert_eq!(reply.database_id, create.database_id);
-    assert!(matches!(reply.outcome, Some(proto::create_reply::Outcome::Refusal(refusal))
-        if matches!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(_)))));
-    invalid.class = -1;
-    let status = client.client.create(client.request(invalid)).await.unwrap_err();
-    assert_eq!(status.code(), Code::InvalidArgument);
+    let create = proto::CreateRequest {
+        name: "ledger".into(), pool_class: "tenant".into(), retry_key: vec![7; 16].into(),
+        database_id: Bytes::from_static(&TENANT.0), ..Default::default()
+    };
+    for credentials in [Some("xtdb:secret"), None] {
+        let mut client = Cell::connect(&running.server, credentials).await;
+        let refusal = client.client.create(client.request(create.clone())).await.unwrap_err();
+        assert_eq!(refusal.code(), Code::Unauthenticated);
+    }
+    assert!(access.0.lock().unwrap().is_empty());
     assert!(pool.acts.lock().unwrap().is_empty());
-
-    let request = client.request(create.clone());
-    let outcome = client.client.create(request).await.unwrap().into_inner().outcome.unwrap();
-    let proto::create_reply::Outcome::Created(created) = outcome.clone() else { panic!("expected Created: {outcome:?}") };
-    assert_eq!(created.database_id, Bytes::from_static(&TENANT.0));
-    assert_eq!(created.scope, Some(proto::ServingScope::placed(proto::ScopeRef { database_id: Bytes::from_static(&TENANT.0), writer_epoch: 1 }, "p", "c")));
-    assert!(created.birth.is_some(), "the create answers its sealed birth");
-    assert_eq!(*access.0.lock().unwrap(), [("xtdb".to_owned(), "ledger".to_owned(), LifecycleVerb::Create)]);
-
-    let replayed = client.client.create(client.request(create.clone())).await.unwrap().into_inner().outcome.unwrap();
-    assert_eq!(replayed, proto::create_reply::Outcome::Created(created), "a retried create replays its receipt");
-    assert!(matches!(pool.acts.lock().unwrap().as_slice(), [LifecycleAct::Create { .. }]), "the replay dispatches nothing");
-
-    let mut anonymous = Cell::connect(&running.server, None).await;
-    let refused = anonymous.client.create(anonymous.request(create)).await.unwrap_err();
-    assert_eq!(refused.code(), Code::Unauthenticated, "the lifecycle requires a named principal");
-    assert_eq!(pool.acts.lock().unwrap().len(), 1);
     running.stop().await;
 }
 

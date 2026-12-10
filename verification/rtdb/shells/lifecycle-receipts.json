@@ -2,6 +2,23 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle.rs"
+      ],
+      "require": {
+        "hosted database lifecycle binds only a capability admitted on its pool": "pub fn bind\\(&self, principal: &rtdb_auth::Principal\\) -> Option<BoundLifecycle> \\{\\s*let capability = principal\\.capability\\(\\)\\?;\\s*if capability\\.pool\\(\\)\\.as_str\\(\\) != self\\.pool\\.as_str\\(\\) \\{\\s*return None;\\s*\\}\\s*Some\\(BoundLifecycle \\{\\s*api: Arc::clone\\(&self\\.api\\),\\s*caller: CallerScope::Pool \\{ principal: assigned_principal\\(capability\\), pool: self\\.pool\\.clone\\(\\) \\},\\s*capability: capability\\.clone\\(\\)",
+        "hosted database lifecycle checks the verb in trust before dispatch": "Self::SealTerminal\\(request\\) if !request\\.evidence\\.split_children\\.is_empty\\(\\) => Verb::Split,\\s*Self::SealTerminal\\(_\\) => Verb::SealTerminal,[\\s\\S]*?Verb::Create => AccessVerb::Create,[\\s\\S]*?Verb::Split => AccessVerb::Split,\\s*Verb::SealTerminal \\| Verb::BindSource[^\\{]*\\{\\s*return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\);\\s*\\}[\\s\\S]*?match self\\.capability\\.admits_lifecycle\\(needed, self\\.wall\\.now\\(\\)\\) \\{\\s*Ok\\(true\\) => Ok\\(\\(\\)\\),\\s*Ok\\(false\\) => Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\),[\\s\\S]*?async fn run\\(&self, request: Request\\) -> Reply<Done> \\{\\s*self\\.admit\\(request\\.verb\\(\\)\\)\\?;\\s*self\\.api\\.dispatch\\(&self\\.caller, request\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/trust_roots.rs"
+      ],
+      "require": {
+        "database lifecycle needs a current cell covering assignment leaf and the verb access": "pub fn admits_lifecycle\\(&self, verb: AccessVerb, now: WallTime\\) -> Result<bool> \\{\\s*self\\.check\\(now\\)\\?;\\s*Ok\\(matches!\\(self\\.leaf\\.coverage, Coverage::Cell\\) && self\\.leaf\\.access\\.is_some_and\\(\\|access\\| access\\.admits\\(verb\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/cell/service.rs"
       ],
       "require": {

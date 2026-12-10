@@ -19,6 +19,7 @@ enum Right {
     read_heads
     read_footprint
     admin_lifecycle
+    retire_pool
     admin_erasure
     source_bind
 }
@@ -215,14 +216,31 @@ rule AccessAdmitsItsVerbs {
     -- An assigned leaf's access narrows its rights per verb.
     -- Read admits reads and feeds, Write admits appends under the writer epoch and handoff, Shape admits feeds of the assigned interval, forks and the terminal seal that splits a range, and Recover admits lifecycle Create, Fork, Restore and Drop.
     -- Drop under Recover replaces every static lifecycle principal a pool member held for disposal: a retired branch or Child, a Copy's abandoned copy and a managed placement's database.
-    -- Lifecycle verbs need the leaf's coverage to be the cell; every other lifecycle verb is refused to an assigned chain.
+    -- Hosted database lifecycle verbs need a current assignment leaf covering the cell.
+    -- Fork access also admits Attach and DiscardFork under that subject's original retry namespace.
+    -- Shape's terminal authority applies to a range split.
     when: AssignedCallRequested(leaf, verb)
     requires: (verb == "read" and leaf.access.contains(read))
         or (verb == "feed" and (leaf.access.contains(read) or leaf.access.contains(shape)))
         or (verb == "write" and leaf.access.contains(write))
-        or (verb == "split" and leaf.access.contains(shape))
-        or (verb == "fork" and (leaf.access.contains(shape) or leaf.access.contains(recover)))
-        or ((verb == "create" or verb == "restore" or verb == "drop") and leaf.access.contains(recover))
+        or (leaf.coverage == "cell" and (
+            (verb == "split" and leaf.access.contains(shape))
+            or ((verb == "fork" or verb == "attach" or verb == "discard_fork")
+                and (leaf.access.contains(shape) or leaf.access.contains(recover)))
+            or ((verb == "create" or verb == "restore" or verb == "drop") and leaf.access.contains(recover))
+        ))
+
+    ensures:
+        leaf.admitted = true
+}
+
+rule RetirePoolCapabilityRequiresItsOwnRight {
+    -- The hosted pool listener and control both check the TLS-key-bound client's grant.
+    -- An assignment leaf requires Recover and the express retire-pool right.
+    when: PoolRetirementCapabilityChecked(leaf, client_key, now)
+    requires: leaf.coverage == "cell" and leaf.subject_key == client_key and now < leaf.expires_at
+        and leaf.rights.contains(retire_pool)
+        and (leaf.access == null or leaf.access.contains(recover))
 
     ensures:
         leaf.admitted = true

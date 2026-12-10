@@ -427,7 +427,12 @@ entity PoolFeedShardHorizon {
 -- The pool feed, feed position and head replay are bound to no writer epoch, and naming one is refused Forbidden.
 -- A watch session is the bidirectional WatchSession call: it needs a keyed client certificate on a direct connection, binds no writer epoch, and refuses a pool-feed selection naming one InvalidRequest.
 -- The pool feed is a watch-session subscription; PoolWatch is one poll of it.
--- The lifecycle actions require a named principal; a capability admits only grant roots, under any grant of its pool, and the other directory reads but the restore chain, and the watch session, under its read right.
+-- GrantRoots is public.
+-- Any capability of the cell admits PoolEnvelope.
+-- The capability's Read right admits the other directory reads except RestoreChain, and admits WatchSession.
+-- Hosted database lifecycle actions bind a TLS-keyed assignment capability admitted on that listener.
+-- The desk records the request and its retry under the grant subject key.
+-- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
 -- The drop record binds the caller label and the decoded writer epoch.
 
@@ -704,7 +709,8 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- Malformed frames fail before dispatch.
     -- An invalid name or source declaration is a Create refusal subject to lifecycle authority.
     -- The signed birth in a successful reply must bind the admitted database and feed key.
-    -- Hosted Create supplies a pool class and chooses an eligible Open pool by bounded-load rendezvous on the database id.
+    -- Hosted Create requires cell-covering Recover access and supplies a pool class.
+    -- The control desk chooses an eligible Open pool by bounded-load rendezvous on the database id.
     -- A pool advertises its immutable provisioned class and must have fresh membership and enough free capacity to take placement.
     -- The birth reservation records the chosen pool and the exact request before dispatching the birth.
     -- A replay reads that reservation and settles the same pool receipt.

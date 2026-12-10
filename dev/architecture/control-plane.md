@@ -189,6 +189,13 @@ A hosted pool publishes the placement class from its deployment declaration.
 A client Create supplies that pool class and its planned database ID.
 Control chooses among Open pools of the class using weighted rendezvous on the ID.
 Placement admits fresh pool views with at least fifteen percent of their eligible node capacity free and uses the free capacity as the weight.
+The hosted `rtdb.cell.v1.Cell/Create` RPC admits a TLS-key-bound assignment capability with cell coverage and Recover access.
+The node sends the decoded placement request and retry identity to the control lifecycle desk, which chooses an Open pool of the requested class.
+The ingress pool can belong to a different class from the chosen pool.
+The assignment leaf's subject key scopes retries regardless of accompanying account credentials.
+The same capability admission serves Drop and Restore with Recover, Fork, DiscardFork and Attach with Shape or Recover, and SealTerminal with Shape for range splits.
+Attach uses the original fork reservation and publishes the child by database ID, with a name binding when requested.
+An account credential carries no authority for the public cell lifecycle RPCs.
 Control pins the selected pool in the database's birth reservation before dispatch, so a replay uses the same pool.
 The cell-wide name reservation precedes the birth and keeps concurrent Creates from starting conflicting named databases.
 A pool can close incoming admission with BeginDrain while retaining the ability to move databases out and dispose of old routes.

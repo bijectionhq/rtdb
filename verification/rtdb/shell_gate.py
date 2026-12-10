@@ -460,6 +460,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("lifecycle-receipts", law, original, (replacement,))
 
+    def test_hosted_database_lifecycle_uses_bound_assignment_authority(self):
+        for law, original, replacement in (
+            ("hosted database lifecycle binds only a capability admitted on its pool",
+             "let capability = principal.capability()?;", "let capability = capability_or_account(principal)?;"),
+            ("hosted database lifecycle checks the verb in trust before dispatch",
+             "self.admit(request.verb())?;", ""),
+            ("hosted database lifecycle checks the verb in trust before dispatch",
+             "Self::SealTerminal(_) => Verb::SealTerminal,", "Self::SealTerminal(_) => Verb::Split,"),
+            ("database lifecycle needs a current cell covering assignment leaf and the verb access",
+             "matches!(self.leaf.coverage, Coverage::Cell) && self.leaf.access.is_some_and(|access| access.admits(verb))",
+             "self.leaf.access.is_some_and(|access| access.admits(verb))"),
+        ):
+            self.check_rejected_replacements("lifecycle-receipts", law, original, (replacement,))
+
     def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None,
                                     control_id=None, occurrences=1):
         manifest = manifest or RULES / f"{shell}.json"

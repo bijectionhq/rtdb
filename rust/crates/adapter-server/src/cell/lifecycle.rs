@@ -57,6 +57,7 @@ pub(crate) enum Verb {
     BindSource,
     UnbindSource,
     SealTerminal,
+    Split,
     Suspend,
     ReadSuspension,
     Resume,
@@ -113,6 +114,7 @@ impl Request {
             Self::Restore(_) => Verb::Restore,
             Self::BindSource(_) => Verb::BindSource,
             Self::UnbindSource(_) => Verb::UnbindSource,
+            Self::SealTerminal(request) if !request.evidence.split_children.is_empty() => Verb::Split,
             Self::SealTerminal(_) => Verb::SealTerminal,
             Self::Suspend(_) => Verb::Suspend,
             Self::ReadSuspension(_) => Verb::ReadSuspension,
@@ -121,55 +123,40 @@ impl Request {
     }
 }
 
-/// What admitted a lifecycle caller.
-enum LifecycleAuthority {
-    /// A named account: every verb, as the pool's grants decide.
-    Account,
-    /// A chain under the pool's assignment root with pool coverage: Recover admits Create, Fork, Restore and Drop, and
-    /// Shape admits Fork and the terminal seal that splits a range. Every other verb is refused.
-    Assigned { capability: AdmittedCapability, wall: Arc<dyn WallClock> },
+/// The principal an assigned chain's lifecycle requests and retry keys are recorded under: its subject key.
+fn assigned_principal(capability: &AdmittedCapability) -> String {
+    format!("assigned:{}", rtdb_value::ordered_hex::hex_bytes(&capability.subject_key()))
 }
 
-impl LifecycleAuthority {
+/// [`PoolLifecycle`] for a caller bound to its admitted grant and the serving pool.
+pub struct BoundLifecycle {
+    api: Arc<LifecycleApi>,
+    caller: CallerScope,
+    capability: AdmittedCapability,
+    wall: Arc<dyn WallClock>,
+}
+
+impl BoundLifecycle {
     fn admit(&self, verb: Verb) -> Reply<()> {
-        let Self::Assigned { capability, wall } = self else { return Ok(()) };
         let needed = match verb {
             Verb::Create => AccessVerb::Create,
             Verb::Fork | Verb::DiscardFork | Verb::Attach => AccessVerb::Fork,
             Verb::Restore => AccessVerb::Restore,
             Verb::Drop => AccessVerb::Drop,
-            Verb::SealTerminal => AccessVerb::Split,
-            Verb::BindSource | Verb::UnbindSource | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
+            Verb::Split => AccessVerb::Split,
+            Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
                 return Err(Reason::Forbidden(Empty {}));
             }
         };
-        match capability.admits_lifecycle(needed, wall.now()) {
+        match self.capability.admits_lifecycle(needed, self.wall.now()) {
             Ok(true) => Ok(()),
-            Ok(false) | Err(_) => Err(Reason::Forbidden(Empty {})),
+            Ok(false) => Err(Reason::Forbidden(Empty {})),
+            Err(error) => Err(refusal(&error)),
         }
-    }
-}
-
-/// The principal an assigned chain's lifecycle requests and retry keys are recorded under: its subject key.
-fn assigned_principal(capability: &AdmittedCapability) -> String {
-    let key: String = capability.subject_key().iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("assigned:{key}")
-}
-
-/// [`PoolLifecycle`] for one authorized caller.
-pub struct BoundLifecycle {
-    api: Arc<LifecycleApi>,
-    caller: CallerScope,
-    authority: LifecycleAuthority,
-}
-
-impl BoundLifecycle {
-    fn new(api: Arc<LifecycleApi>, caller: CallerScope, authority: LifecycleAuthority) -> Self {
-        Self { api, caller, authority }
     }
 
     async fn run(&self, request: Request) -> Reply<Done> {
-        self.authority.admit(request.verb())?;
+        self.admit(request.verb())?;
         self.api.dispatch(&self.caller, request).await
     }
 }
@@ -184,7 +171,7 @@ impl BoundLifecycle {
     }
 
     pub(crate) fn refuse_decoding(&self, verb: Verb, error: &Anomaly) -> Reason {
-        match self.authority.admit(verb) {
+        match self.admit(verb) {
             Ok(()) => refusal(error),
             Err(reason) => reason,
         }
@@ -268,7 +255,7 @@ impl BoundLifecycle {
     }
 }
 
-/// Binds authenticated Flight callers to the [`LifecycleDesk`] serving this node's pool.
+/// Binds authenticated cell lifecycle callers to the [`LifecycleDesk`] serving this node's pool.
 pub struct PoolLifecycle {
     api: Arc<LifecycleApi>,
     pool: Pool,
@@ -288,21 +275,18 @@ impl std::fmt::Debug for PoolLifecycle {
 }
 
 impl PoolLifecycle {
-    /// The lifecycle actions for `principal`, forwarded to the control plane: an assigned chain of this pool under its
-    /// own access, or a named account; any other principal has none.
+    /// Binds the capability admitted on this listener.
     pub fn bind(&self, principal: &rtdb_auth::Principal) -> Option<BoundLifecycle> {
-        // An assigned chain admits only the lifecycle verbs its access does, whoever bears it.
-        if let Some(capability) = principal.capability().filter(|capability| capability.access().is_some()) {
-            if capability.pool().as_str() != self.pool.as_str() {
-                return None;
-            }
-            let caller = CallerScope::Pool { principal: assigned_principal(capability), pool: self.pool.clone() };
-            let authority = LifecycleAuthority::Assigned { capability: capability.clone(), wall: Arc::clone(&self.wall) };
-            return Some(BoundLifecycle::new(Arc::clone(&self.api), caller, authority));
+        let capability = principal.capability()?;
+        if capability.pool().as_str() != self.pool.as_str() {
+            return None;
         }
-        let user = principal.user_id().filter(|user| !user.is_empty())?;
-        let caller = CallerScope::Pool { principal: user.to_owned(), pool: self.pool.clone() };
-        Some(BoundLifecycle::new(Arc::clone(&self.api), caller, LifecycleAuthority::Account))
+        Some(BoundLifecycle {
+            api: Arc::clone(&self.api),
+            caller: CallerScope::Pool { principal: assigned_principal(capability), pool: self.pool.clone() },
+            capability: capability.clone(),
+            wall: Arc::clone(&self.wall),
+        })
     }
 }
 

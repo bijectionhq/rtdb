@@ -55,7 +55,7 @@ type Replies<T> = BoxStream<'static, Result<T, Status>>;
 /// The cell routes one node serves; an absent route's calls are refused `Unsupported`.
 #[derive(Clone, Default)]
 pub struct CellRoutes {
-    /// The lifecycle actions, forwarded to the control plane under the caller's named principal.
+    /// Database lifecycle actions under the admitted assignment grant.
     pub lifecycle: Option<Arc<PoolLifecycle>>,
     /// The directory reads and the watch session.
     pub heads: Option<Arc<NodeHeads>>,
@@ -133,10 +133,8 @@ fn lifecycle_effect(verb: Verb) -> RefusalEffect {
     if verb.is_mutating() { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
 }
 
-/// What a capability principal may call on the cell: the pool envelope under any grant of its cell, the
-/// directory reads and the watch session under its read right, and nothing else (no lifecycle action and no restore
-/// chain). A configured principal is authorized by the routes. The listener admission has already refused a relayed connection, and a watch
-/// session on anything but a direct keyed one.
+/// The directory and watch entry points use Read except for the pool envelope, which any capability of the cell may
+/// read. Configured principals are authorized by the directory routes.
 fn capability_admits(admitted: &Admitted, verb: Verb) -> Result<(), Status> {
     let Some(capability) = admitted.principal().capability() else { return Ok(()) };
     match verb {
@@ -159,7 +157,6 @@ macro_rules! lifecycle {
         $(#[$doc])*
         async fn $name(&self, request: Request<$request>) -> Result<Response<$reply>, Status> {
             let admitted = Admitted::of(&request)?;
-            capability_admits(&admitted, Verb::$verb)?;
             let body = request.into_inner();
             let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
             let backend = self.lifecycle(&admitted)?;
@@ -176,11 +173,11 @@ impl CellService {
         Ok(route.bind(Arc::clone(admitted.principal()), writer_epoch))
     }
 
-    /// The lifecycle backend for the call's principal, which must be a named one.
+    /// The lifecycle backend bound to the capability admitted on this listener.
     fn lifecycle(&self, admitted: &Admitted) -> Result<BoundLifecycle, Status> {
         let route = self.0.routes.lifecycle.as_ref()
             .ok_or_else(|| unsupported_status("cell.lifecycle", "The cell lifecycle is not served on this listener"))?;
-        route.bind(admitted.principal()).ok_or_else(|| unauthorized_status("The cell lifecycle requires a named principal"))
+        route.bind(admitted.principal()).ok_or_else(|| unauthorized_status("The cell lifecycle requires a capability"))
     }
 
     /// The heads of up to 1024 databases, read from their directory head registers.
