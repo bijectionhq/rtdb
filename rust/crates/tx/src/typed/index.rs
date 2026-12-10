@@ -399,7 +399,7 @@ pub fn aggregate_index<'a>(
     let label_constraint = if let Some((name, labels)) = labels {
         let column = def.column(name)?;
         // Visibility reads the stored cell; an older version's virtual backfill is not authority.
-        if column.backfill.as_ref().is_some_and(|value| !value.is_null()) { return None; }
+        if !column.has_stored_label_key() { return None; }
         let value = match column.ty {
             ColumnType::Binary => Value::Binary,
             ColumnType::Id => Value::Id,

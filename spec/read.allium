@@ -169,6 +169,7 @@ entity TypedRead {
     -- A total names a declared summarized ordered projection and one group tuple.
     -- The predicate selects places and valid time, and the total reads only those groups' signed index summaries.
     -- Its exact result is the count of live valid slices and one signed integer sum per declared column.
+    -- A total group that fixes the stored visibility label is summarized directly when admitted and is empty when refused by scope.
     -- A total requires a committed view.
     -- An entry names exactly a version visible at the cut; the query applies its whole filter to the rows read, so its
     -- answer is the one a seek of every row at its places gives.

@@ -359,7 +359,7 @@ pub(crate) async fn read_typed_at(
                 Shape::Total { index, group } => {
                     let (answer, footprint) = total_answer(
                         &captured, cut, defined, &query.predicate, index, group, &members, &derivation, &mut admission,
-                        access, visible,
+                        access, visibility.map(|column| column.column.as_str()), visible,
                     ).await?;
                     section_answers.insert(number, (answer, Some(footprint)));
                 }
@@ -1104,14 +1104,26 @@ fn ranking_digest(ranked: &[Hit<'_>]) -> [u8; 32] {
 async fn total_answer(
     captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, predicate: &rtdb_tx::typed::filter::Predicate,
     name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, derivation: &TypedDerivation, budget: &mut ReadBudget,
-    access: RowAccess<'_>, visible: impl Fn(&StructFields<Value>) -> bool + Copy,
+    access: RowAccess<'_>, label_column: Option<&str>, visible: impl Fn(&StructFields<Value>) -> bool + Copy,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
-    let Some(IndexKind::Total { sums, .. }) = defined.def.index(name).map(|index| &index.kind) else {
+    let Some(IndexKind::Total { group_by, sums }) = defined.def.index(name).map(|index| &index.kind) else {
         return Err(invalid_predicate("No total projection"));
     };
-    let ranges: Vec<_> = section_places(predicate, members).iter()
-        .map(|place| index::ordered_prefix(place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable")))
-        .collect::<Result<_>>()?;
+    let grouped_label = label_column.filter(|name| defined.def.column(name).is_some_and(|column| column.has_stored_label_key()))
+        .and_then(|name| group_by.iter().position(|field| field == name))
+        .map(|index| match &group[index] {
+            TypedValue::Binary(bytes) | TypedValue::Id(bytes) => Some(bytes.as_slice()),
+            _ => None,
+        });
+    let mut ranges = Vec::new();
+    if grouped_label.is_none_or(|label| access.admits(label)) {
+        for place in section_places(predicate, members) {
+            let range = index::ordered_prefix(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
+            budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
+            ranges.push(range);
+        }
+        ranges.sort_unstable();
+    }
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No total projection"))?;
     let Some((first, last)) = ranges.first().zip(ranges.last()) else {
@@ -1119,7 +1131,7 @@ async fn total_answer(
     };
     let sections = captured.index_sections(&key, &(first.0.clone(), last.1.clone()), derivation, budget).await?;
     let read = sections.read();
-    let admitted = if matches!(access, RowAccess::Labels(_)) {
+    let admitted = if matches!(access, RowAccess::Labels(_)) && grouped_label.is_none() {
         let rows = rtdb_tx::typed::total::group_rows(&read, &ranges, predicate.valid, cut.system_time.0, group.len())?;
         Some(admitted_versions(captured, cut, defined, rows, budget, visible).await?)
     } else {

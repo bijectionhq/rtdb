@@ -2358,6 +2358,10 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
         kind: IndexKind::Total { group_by: vec!["text".into()], sums: vec!["amount".into()] },
     });
     def.indexes.push(IndexDef {
+        name: "total_by_text_label".into(),
+        kind: IndexKind::Total { group_by: vec!["text".into(), "label".into()], sums: vec!["amount".into()] },
+    });
+    def.indexes.push(IndexDef {
         name: "search".into(),
         kind: IndexKind::Text { column: "text".into(), analyzer: "english_stop".to_owned().try_into().unwrap(), filter_fields: Vec::new() },
     });
@@ -2406,6 +2410,19 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
                 scope != &ReaderScope::PublicOnly);
             assert_eq!(page.work.get(&notes().table_ref()).map(|work| work.ordered_versions),
                 (scope == &ReaderScope::Unrestricted).then_some(0));
+        }
+        let grouped = |label| notes_query(Shape::Total {
+            index: "total_by_text_label".into(), group: vec![Value::Utf8("picked".into()), Value::Binary(vec![label])],
+        });
+        let (page, _) = driver.adapter_read(
+            vec![grouped(1), grouped(2)], Some(cut.position()), NoEvidence, &scoped, &cancel,
+        ).await.unwrap();
+        assert_eq!(page.answers[0].answer, Answer::Total { count: 1, sums: vec![scoped_sum] });
+        assert_eq!(page.answers[1].answer, Answer::Total { count: 0, sums: vec![0] });
+        for (answer, expected) in page.answers.iter().zip([1, 0]) {
+            let mut ranges = 0;
+            answer.section_footprint.as_ref().unwrap().derived.as_ref().unwrap().visit_ranges(|_, _| ranges += 1);
+            assert_eq!(ranges, expected);
         }
     }
     let mut search = notes_query(Shape::Text {

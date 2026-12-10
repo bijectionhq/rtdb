@@ -239,6 +239,14 @@ pub struct ColumnDef {
     pub backfill: Option<Value>,
 }
 
+impl ColumnDef {
+    /// An ordered key for this column can carry the version's stored visibility label.
+    pub fn has_stored_label_key(&self) -> bool {
+        matches!(self.ty, ColumnType::Binary | ColumnType::Id)
+            && self.backfill.as_ref().is_none_or(Value::is_null)
+    }
+}
+
 /// The analyzer named by a typed text declaration, including its stop-word policy.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]

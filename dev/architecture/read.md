@@ -52,6 +52,9 @@ Rounding occurs at each addition, so a floating sum cannot use a signed block su
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.
+A label-scoped total can use those summaries directly when the group includes the stored visibility label.
+The requested label admits the entire range or makes the group empty.
+If the group lacks the stored label, the reader admits each named version under the same visibility rule as a row read.
 `Answer.total` returns the count and exact signed 128-bit sums in the declared measure order.
 The page returns each queried table's definition at the cut.
 A ranked page contains at most 128 hits and carries the query's whole-place footprint even when empty.
