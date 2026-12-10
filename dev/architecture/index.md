@@ -118,6 +118,9 @@ The same views supply the postings, and the ranker orders the results across par
 
 The passive `index::witness` matcher consumes a complete authorized commit of signed entries.
 A candidate change must meet its key range and residual.
+Vector pages record the flat candidate ranges and their section identity.
+Section-served counts, groups and totals record their signed ranges, including when those ranges contain no entries.
+Fuse keeps independent text and vector dependencies and feeds both from the same commit, so one projection cannot satisfy a range witnessed under another.
 Text corpus changes fold independently of the hit predicate, with assertions and retractions summed across the commit before the verdict.
 For a live witness, the BM25 corner bounds certify the current prefix order and its separation from outsiders.
 Successive commits update the witness's corpus totals, and an evaluation after a wake centers a new witness at the new cut.

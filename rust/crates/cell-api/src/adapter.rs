@@ -410,6 +410,7 @@ mod tests {
                 },
                 served: VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 0 },
             },
+            summary_footprint: None,
         };
         let Some(proto::answer::Answer::Nearest(wire)) = answer_to_wire(&answer).unwrap().answer else {
             panic!("expected nearest answer");

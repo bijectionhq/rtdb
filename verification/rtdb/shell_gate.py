@@ -450,6 +450,13 @@ class ShellTests(unittest.TestCase):
                     self.assertTrue(failures, (law, replacement))
                     self.assertIn(f"{shell}: forbidden {law}", failures[0])
 
+    def test_fusion_cannot_drop_one_projections_dependencies(self):
+        self.check_rejected_replacements(
+            "derived-read-footprint", "fusion carries the witnessed dependencies of both component reads",
+            ".map(|(text, vector)| text.combine(vector));",
+            (".map(|(text, _)| text);", ".map(|(_, vector)| vector);"),
+        )
+
     def test_terminal_row_deadline_retirement_preserves_only_the_frozen_fired_index(self):
         retire = "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };"
         self.check_rejected_replacements(

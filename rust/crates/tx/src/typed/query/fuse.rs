@@ -39,10 +39,12 @@ impl Query {
 
     pub fn fuse_rank<R: Clone>(
         &self, cut: TimedCut, generation: [u8; 32],
-        text_page: RankedPage<(Row, R)>, vector_page: RankedPage<(Row, R)>, served: VectorServed,
+        mut text_page: RankedPage<(Row, R)>, mut vector_page: RankedPage<(Row, R)>, served: VectorServed,
     ) -> Result<Answer<(Row, R)>, String> {
         let Shape::Fuse { text, vector, project, limit, after } = &self.shape else { unreachable!() };
         const RANK_OFFSET: f64 = 60.0;
+        let derived = text_page.footprint.derived.take().zip(vector_page.footprint.derived.take())
+            .map(|(text, vector)| text.combine(vector));
         let mut candidates = BTreeMap::new();
         for page in [text_page, vector_page] {
             for (position, ((row, extra), _)) in page.rows.into_iter().enumerate() {
@@ -59,6 +61,8 @@ impl Query {
         for (row, extra, score) in candidates.into_values() {
             window.add(&row, &extra, F64(score));
         }
-        Ok(Answer::Fused { page: window.finish(), served })
+        let mut page = window.finish();
+        page.footprint.derived = derived;
+        Ok(Answer::Fused { page, served })
     }
 }

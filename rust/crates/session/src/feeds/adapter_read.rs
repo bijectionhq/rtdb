@@ -42,9 +42,10 @@ use rtdb_tx::typed::{
     index::{self, Index, ReadSeek},
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
     filter::Keyset,
-    query::{AggregateFold, Answer, Query, Shape, VectorCandidates, VectorStatistics, effective_limit},
+    query::{AggregateFold, Answer, Query, ReadFootprint, Shape, VectorCandidates, VectorStatistics, effective_limit},
     ranked_sections::RankedSectionsAtPlace,
     text::{Document, Hit, TextRead},
+    witness::DerivedFootprint,
 };
 use rtdb_format::place::{family_of, row_key, split_key};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, ordered::StructFields, time::Interval, value::Value, coord::Cut as Basis};
@@ -72,6 +73,8 @@ pub struct AdapterWork {
 pub struct TypedAnswer {
     pub def: TableDef,
     pub answer: Answer<AdapterRow>,
+    /// The signed ranges used by an index-served aggregate.
+    pub summary_footprint: Option<ReadFootprint>,
 }
 
 /// The answer of each query at one cut, with the census register in force there, and when asked for, the SHA-256 of
@@ -205,11 +208,11 @@ pub(crate) async fn read_typed_at(
                 match &query.shape {
                     Shape::Text { .. } => {
                         let window = query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32]).map_err(invalid_predicate)?;
-                        section_answers.insert(number, Answer::Ranked(window.finish()));
+                        section_answers.insert(number, (Answer::Ranked(window.finish()), None));
                     }
                     Shape::Vector { .. } => {
                         let (_, ranking) = query.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32]).map_err(invalid_predicate)?;
-                        section_answers.insert(number, ranking.finish());
+                        section_answers.insert(number, (ranking.finish(), None));
                     }
                     Shape::Fuse { .. } => {
                         let (text, vector) = query.fuse_components();
@@ -217,13 +220,13 @@ pub(crate) async fn read_typed_at(
                         let (_, ranking) = vector.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32]).map_err(invalid_predicate)?;
                         let Answer::Nearest { page, served } = ranking.finish() else { unreachable!() };
                         let answer = query.fuse_rank(cut, [0; 32], empty, page, served).map_err(invalid_predicate)?;
-                        section_answers.insert(number, answer);
+                        section_answers.insert(number, (answer, None));
                     }
                     Shape::Total { index, .. } => {
                         let Some(IndexKind::Total { sums, .. }) = defined.def.index(index).map(|index| &index.kind) else {
                             return Err(invalid_predicate("No total projection"));
                         };
-                        section_answers.insert(number, Answer::Total { count: 0, sums: vec![0; sums.len()] });
+                        section_answers.insert(number, (Answer::Total { count: 0, sums: vec![0; sums.len()] }, None));
                     }
                     _ => {}
                 }
@@ -250,19 +253,21 @@ pub(crate) async fn read_typed_at(
         }
         for &(number, query) in &selected {
             if let Some(plan) = ordered_queries.get(&number) {
-                let answer = match plan {
+                let result = match plan {
                     OrderedQuery::Rows(plan) => {
                         let (answer, cost) = ordered_answer(&captured, cut, defined, query, plan, &derivation, &mut admission).await?;
                         pages = pages.saturating_add(cost.ordered_pages);
                         versions = versions.saturating_add(cost.ordered_versions);
-                        answer
+                        (answer, None)
                     }
                     OrderedQuery::Aggregate { name, columns } => {
                         let places = section_places(&query.predicate, &members);
-                        aggregate_answer(&captured, defined, query, name, columns, &places, &derivation, &mut admission).await?
+                        let (answer, footprint) =
+                            aggregate_answer(&captured, defined, query, name, columns, &places, &derivation, &mut admission).await?;
+                        (answer, Some(footprint))
                     }
                 };
-                section_answers.insert(number, answer);
+                section_answers.insert(number, result);
                 continue;
             }
             match &query.shape {
@@ -272,7 +277,7 @@ pub(crate) async fn read_typed_at(
                         &[(&captured, places)], cut, defined, query, &derivation, &mut admission, access, visible,
                         &plans[number].1,
                     ).await?;
-                    section_answers.insert(number, answer);
+                    section_answers.insert(number, (answer, None));
                     pages = pages.saturating_add(cost.ordered_pages);
                     versions = versions.saturating_add(cost.ordered_versions);
                 }
@@ -281,7 +286,7 @@ pub(crate) async fn read_typed_at(
                     let (answer, cost) = vector_answer(
                         &captured, cut, defined, query, &places, &derivation, &mut admission, visible, &plans[number].1,
                     ).await?;
-                    section_answers.insert(number, answer);
+                    section_answers.insert(number, (answer, None));
                     pages = pages.saturating_add(cost.ordered_pages);
                     versions = versions.saturating_add(cost.ordered_versions);
                 }
@@ -290,16 +295,16 @@ pub(crate) async fn read_typed_at(
                     let (answer, cost) = fuse_answer(
                         &captured, cut, defined, query, &places, &derivation, &mut admission, access, visible, &plans[number].1,
                     ).await?;
-                    section_answers.insert(number, answer);
+                    section_answers.insert(number, (answer, None));
                     pages = pages.saturating_add(cost.ordered_pages);
                     versions = versions.saturating_add(cost.ordered_versions);
                 }
                 Shape::Total { index, group } => {
-                    let answer = total_answer(
+                    let (answer, footprint) = total_answer(
                         &captured, cut, defined, &query.predicate, index, group, &members, &derivation, &mut admission,
                         access, visible,
                     ).await?;
-                    section_answers.insert(number, answer);
+                    section_answers.insert(number, (answer, Some(footprint)));
                 }
                 _ => {}
             }
@@ -379,21 +384,22 @@ pub(crate) async fn read_typed_at(
     }
     let answers = queries.iter().enumerate().map(|(number, query)| {
         let def = &definitions[&query.predicate.table].def;
-        let answer = if let Some(answer) = section_answers.remove(&number) {
-            answer
+        let (answer, summary_footprint) = if let Some(result) = section_answers.remove(&number) {
+            result
         } else {
             let (window, additions) = &mut plans[number];
             let committed = rows[&query.predicate.table].iter()
                 .filter(|(row, _)| query.staged.is_empty() || !query.staged.edits(&row.key()))
                 .map(|(row, origin)| (row, origin));
             let staged = additions.iter().map(|&row| (row, &AdapterOrigin::Staged));
-            if let Some(window) = window.take() {
+            let answer = if let Some(window) = window.take() {
                 query.answer_ranked_rows(def, committed, staged, window).map_err(invalid_predicate)?
             } else {
                 query.answer(def, committed.chain(staged))
-            }
+            };
+            (answer, None)
         };
-        Ok(TypedAnswer { def: def.clone(), answer })
+        Ok(TypedAnswer { def: def.clone(), answer, summary_footprint })
     }).collect::<Result<Vec<_>>>()?;
     Ok(AdapterRows { cut, register, answers, frame_digest: None, exact_seal: None, work, memory: Arc::new(admission) })
 }
@@ -421,7 +427,7 @@ enum OrderedQuery<'a> {
 async fn aggregate_answer(
     captured: &OrderedRanges<'_>, defined: &Defined, query: &Query, name: &str, columns: &[String], places: &BTreeSet<Vec<u8>>,
     derivation: &TypedDerivation, budget: &mut ReadBudget,
-) -> Result<Answer<AdapterRow>> {
+) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let mut groups = match &query.shape {
         Shape::Aggregate { group_by, measures } => Some(AggregateFold::new(&defined.def, group_by, measures)),
         Shape::Count => None,
@@ -430,10 +436,10 @@ async fn aggregate_answer(
     let mut ranges = if query.predicate.every_place() { vec![index::whole_range()] }
         else { places.iter().map(|place| index::place_entries(place)).collect::<Vec<_>>() };
     ranges.sort_unstable();
+    let table = defined.def.table.table_ref();
+    let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
     let mut count = 0u64;
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
-        let table = defined.def.table.table_ref();
-        let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
         let sections = captured.index_sections(&key, &(first.0.clone(), last.1.clone()), derivation, budget).await?;
         let read = sections.read();
         if groups.is_none() && query.predicate.filter.is_none() {
@@ -454,10 +460,15 @@ async fn aggregate_answer(
             }
         }
     }
-    Ok(match groups {
+    let answer = match groups {
         Some(groups) => Answer::Groups(groups.finish()),
         None => Answer::Count(count),
-    })
+    };
+    Ok((answer, range_footprint(&query.predicate, key, ranges)))
+}
+
+fn range_footprint(predicate: &rtdb_tx::typed::filter::Predicate, key: SectionKey, ranges: Vec<KeyRange>) -> ReadFootprint {
+    ReadFootprint { derived: Some(DerivedFootprint::ranges(key, ranges)), ..predicate.into() }
 }
 
 /// One range's next ordered entry. Each heap merges either ascending suffixes or descending suffixes.
@@ -587,7 +598,9 @@ async fn vector_answer(
             }
         }
     }
-    Ok((ranking.finish(), work))
+    let Answer::Nearest { mut page, served } = ranking.finish() else { unreachable!() };
+    page.footprint = range_footprint(&query.predicate, key, ranges);
+    Ok((Answer::Nearest { page, served }, work))
 }
 
 async fn fuse_answer(
@@ -737,18 +750,18 @@ async fn total_answer(
     captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, predicate: &rtdb_tx::typed::filter::Predicate,
     name: &str, group: &[TypedValue], members: &BTreeSet<Vec<u8>>, derivation: &TypedDerivation, budget: &mut ReadBudget,
     access: RowAccess<'_>, visible: impl Fn(&StructFields<Value>) -> bool + Copy,
-) -> Result<Answer<AdapterRow>> {
+) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let Some(IndexKind::Total { sums, .. }) = defined.def.index(name).map(|index| &index.kind) else {
         return Err(invalid_predicate("No total projection"));
     };
     let ranges: Vec<_> = section_places(predicate, members).iter()
         .map(|place| index::ordered_prefix(place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable")))
         .collect::<Result<_>>()?;
-    let Some((first, last)) = ranges.first().zip(ranges.last()) else {
-        return Ok(Answer::Total { count: 0, sums: vec![0; sums.len()] });
-    };
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No total projection"))?;
+    let Some((first, last)) = ranges.first().zip(ranges.last()) else {
+        return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, range_footprint(predicate, key, ranges)));
+    };
     let sections = captured.index_sections(&key, &(first.0.clone(), last.1.clone()), derivation, budget).await?;
     let read = sections.read();
     let admitted = if matches!(access, RowAccess::Labels(_)) {
@@ -757,7 +770,10 @@ async fn total_answer(
     } else {
         None
     };
-    rtdb_tx::typed::total::answer(&read.with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len())
+    let answer = rtdb_tx::typed::total::answer(
+        &read.with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(),
+    )?;
+    Ok((answer, range_footprint(predicate, key, ranges)))
 }
 
 /// Resolves only the rows named by the selected index ranges, using the same visibility as a typed row read.

@@ -113,7 +113,9 @@ entity TypedRead {
     -- A staged edit replaces the committed timeline at its selected key for this query alone.
     -- Staged additions obey the captured visibility declaration, valid selector and expiration at the cut.
     -- Ranked pages contain at most 128 rows and carry the whole-place footprint of the query even when empty.
-    -- The internal text footprint also records the document and posting ranges of the section generations that served it.
+    -- The internal text footprint records the document and posting ranges of the section generations that served it.
+    -- A section-served nearest or aggregate answer also records its signed key ranges and their section generation, including for empty results.
+    -- A fused answer keeps the dependencies of both component reads under their respective projections.
     -- Its initial stability box uses the admitted corpus and candidate order from those same sections, even when no row matches.
     -- A ranked continuation binds the ordering position to the same query and overlay and pins the exact retained cut before routing.
     -- Text resumption requires the same section generation and candidate ranking after erasure and reader admission.

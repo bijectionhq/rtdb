@@ -1528,6 +1528,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
     for (cut, winner) in [(first.basis, b"a"), (later.basis, b"d")] {
         let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
         let Answer::Nearest { page, served } = &page.answers[0].answer else { panic!("expected vector hits") };
+        assert!(page.footprint.derived.is_some());
         assert_eq!(page.rows[0].0.0.id.as_slice(), winner);
         assert_eq!(page.rows[0].1, F64(0.0));
         assert_eq!(served.mode, Nearness::Approximate { recall: F64(0.9) });
@@ -1591,6 +1592,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     });
     let (read, _) = driver.adapter_read(vec![query.clone()], Some(both.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
     let Answer::Fused { page, served } = &read.answers[0].answer else { panic!("expected fused hits") };
+    assert!(page.footprint.derived.is_some());
     assert!(served.exact);
     assert_eq!(page.rows[0].0.0.id.as_slice(), b"a");
     assert!((page.rows[0].1.0 - (1.0 / 61.0 + 1.0 / 62.0)).abs() < 1e-12);
@@ -1943,6 +1945,8 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
         ] {
             let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, scope, &cancel).await.unwrap();
             assert_eq!(page.answers[0].answer, Answer::Total { count, sums: vec![sum] });
+            assert_eq!(page.answers[0].summary_footprint.as_ref().and_then(|footprint| footprint.derived.as_ref()).is_some(),
+                scope != &ReaderScope::PublicOnly);
             assert_eq!(page.work.get(&notes().table_ref()).map(|work| work.ordered_versions),
                 (scope == &ReaderScope::Unrestricted).then_some(0));
         }

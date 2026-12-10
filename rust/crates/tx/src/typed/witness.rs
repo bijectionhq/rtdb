@@ -9,26 +9,50 @@ use rtdb_fold_core::index::{
 use rtdb_fold_persisted::index::{IndexDelta, SectionKey};
 use rtdb_format::index_key::split_ordered_place;
 
-/// All places whose entries a read witnessed, grouped by the section generation that served them.
+/// The signed-section dependencies of one read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DerivedFootprint {
-    places: BTreeMap<SectionKey, BTreeSet<Vec<u8>>>,
+    projections: Vec<ProjectionFootprint>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ProjectionFootprint {
+    sections: Sections,
     keys: Footprint,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Sections {
+    /// The ranges themselves delimit the selection of places.
+    OrderedRanges(SectionKey),
+    /// Each partition contributes only its own places to the combined statistics.
+    Partitioned(BTreeMap<SectionKey, BTreeSet<Vec<u8>>>),
 }
 
 impl DerivedFootprint {
     pub fn new(places: BTreeMap<SectionKey, BTreeSet<Vec<u8>>>, keys: Footprint) -> Self {
-        Self { places, keys }
+        Self { projections: vec![ProjectionFootprint { sections: Sections::Partitioned(places), keys }] }
+    }
+
+    pub fn ranges(section: SectionKey, ranges: Vec<rtdb_format::index_key::KeyRange>) -> Self {
+        Self { projections: vec![ProjectionFootprint {
+            sections: Sections::OrderedRanges(section), keys: Footprint::keys(ranges),
+        }] }
+    }
+
+    pub fn combine(mut self, other: Self) -> Self {
+        self.projections.extend(other.projections);
+        self
     }
 
     pub fn matcher(&self, use_as: Use) -> DerivedMatcher<'_> {
-        DerivedMatcher { places: &self.places, keys: self.keys.matcher(use_as) }
+        DerivedMatcher { projections: self.projections.iter()
+            .map(|part| (&part.sections, part.keys.matcher(use_as))).collect() }
     }
 }
 
 pub struct DerivedMatcher<'a> {
-    places: &'a BTreeMap<SectionKey, BTreeSet<Vec<u8>>>,
-    keys: Matcher<'a>,
+    projections: Vec<(&'a Sections, Matcher<'a>)>,
 }
 
 impl DerivedMatcher<'_> {
@@ -39,14 +63,28 @@ impl DerivedMatcher<'_> {
         writes: &IndexDelta,
         invalidated: bool,
         mut admitted: impl FnMut(&SignedEntry) -> bool,
-        residual: impl FnMut(&SignedEntry) -> bool,
+        mut residual: impl FnMut(&SignedEntry) -> bool,
     ) -> Effect {
-        let entries = self.places.iter().filter_map(|(key, places)| Some((places, writes.get(key)?)))
-            .flat_map(|(places, entries)| entries.iter().filter(move |entry| {
-                split_ordered_place(&entry.key).is_some_and(|(place, _)| places.contains(&place))
-            }))
-            .filter(|entry| admitted(entry));
-        self.keys.commit(entries, invalidated, residual)
+        if invalidated { return Effect::Recheck; }
+        let mut effect = Effect::Stable;
+        for (sections, matcher) in &mut self.projections {
+            let result = match sections {
+                Sections::OrderedRanges(section) => {
+                    let entries = writes.get(section).into_iter().flatten().filter(|entry| admitted(entry));
+                    matcher.commit(entries, false, &mut residual)
+                }
+                Sections::Partitioned(places) => {
+                    let entries = places.iter().filter_map(|(key, places)| Some((places, writes.get(key)?)))
+                        .flat_map(|(places, entries)| entries.iter().filter(move |entry| {
+                            split_ordered_place(&entry.key).is_some_and(|(place, _)| places.contains(&place))
+                        }))
+                        .filter(|entry| admitted(entry));
+                    matcher.commit(entries, false, &mut residual)
+                }
+            };
+            if result == Effect::Recheck { effect = result; }
+        }
+        effect
     }
 }
 
@@ -77,6 +115,27 @@ mod tests {
             assert_eq!(matcher.commit(&misses, false, |_| true, |_| true), Effect::Stable);
             assert_eq!(matcher.commit(&hits, false, |_| false, |_| true), Effect::Stable);
             assert_eq!(matcher.commit(&hits, false, |_| true, |_| true), Effect::Recheck);
+        }
+    }
+
+    #[test]
+    fn a_fused_witness_keeps_each_projections_own_ranges() {
+        let text = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
+        let vector = SectionKey { identity: [2; 32], ..text.clone() };
+        let text_range = prefix_range(ordered_place(b"text-place"));
+        let vector_range = prefix_range(ordered_place(b"vector-place"));
+        let footprint = DerivedFootprint::ranges(text.clone(), vec![text_range])
+            .combine(DerivedFootprint::ranges(vector.clone(), vec![vector_range]));
+        let entry = |place: &[u8]| SignedEntry {
+            key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: 1, ordinal: 0 },
+            at: 2, time: 2, sign: Sign::Plus, payload: vec![], summary: Summary::default(),
+        };
+        let crossed = BTreeMap::from([(text.clone(), vec![entry(b"vector-place")]), (vector.clone(), vec![entry(b"text-place")])]);
+        let mut matcher = footprint.matcher(Use::Unchanged);
+        assert_eq!(matcher.commit(&crossed, false, |_| true, |_| true), Effect::Stable);
+        for (key, place) in [(text, b"text-place".as_slice()), (vector, b"vector-place".as_slice())] {
+            let matching = BTreeMap::from([(key, vec![entry(place)])]);
+            assert_eq!(matcher.commit(&matching, false, |_| true, |_| true), Effect::Recheck);
         }
     }
 }
