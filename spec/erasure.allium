@@ -320,6 +320,7 @@ rule EveryMemberResolvesTheFamilyErase {
     -- home's resolution.
     -- The member's resolution is purged, and so its erase, only once every shard's database is covered by the erase job.
     -- A shard named by the erase that left placement requires its final disposal receipt and a keeper witness past the receipt's key lease deadline.
+    -- So does every retired owner database not yet collected that the durable placement of the issuer or of any family member names (SHARD-v2 R53): the family window settles over that complete owner inventory, read from newest roots without waking any member or reading any resolution.
     -- The retired log contributes its certified terminal position.
     when: FamilyEraseRead(member)
     requires: member.unresolved_family_erase

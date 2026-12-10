@@ -274,3 +274,67 @@ async fn an_erase_by_unit_over_a_placed_table_is_covered_in_every_owner() {
         assert!(evidence.covered.contains_key(shard), "shard database {shard} is covered, so the member's purge can reach Purged: {evidence:?}");
     }
 }
+
+/// SHARD-v2 R53 (unrun; fixtures follow the merged-shard test and are guesses): a shard merged away before an erase is not
+/// named by that erase's entry, yet its retired log, not yet collected, may hold the erased unit's versions. The family window
+/// settles over the complete owner inventory the durable placement names, so the later erase also waits for the retired
+/// database's settled disposal, and no member is woken to name it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_erase_after_a_merge_waits_for_the_retired_owner_database_it_does_not_name() {
+    use rtdb_unit_store::reclaim_ledger::{CollectionKey, DisposalSettled};
+
+    const LATER: &[u8] = b"tenant/later";
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+        start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+    }]).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
+    for (retry, time, ops) in [
+        (1, 105, vec![define_placed()]),
+        (2, 110, vec![put(b"first", b"placed", UNIT), put(b"second", b"placed", LATER)]),
+        (3, 120, vec![erase(UNIT)]),
+    ] {
+        clock.store(time, Ordering::SeqCst);
+        writer.adapter_submit(epoch, [4; 32], submit(retry, ops), adapter::SubmitSeal::ReceiptOnly, None,
+            rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        writer.flush().await.unwrap();
+    }
+    let listed = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.storage().units(), "test", DATABASE).await.unwrap();
+    let first = fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, listed[0]).await;
+    let [retired] = first.shards().try_into().expect("the first erase named the one placed shard");
+    writer.merge_shard(ShardId(1)).await.unwrap();
+    writer.flush().await.unwrap();
+
+    clock.store(130, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], submit(4, vec![erase(LATER)]), adapter::SubmitSeal::ReceiptOnly, None,
+        rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    writer.flush().await.unwrap();
+    let listed = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.storage().units(), "test", DATABASE).await.unwrap();
+    let position = *listed.last().unwrap();
+    let later = fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, position).await;
+    assert!(later.shards().is_empty(), "the erase after the merge names no shard database");
+
+    let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.storage().units(), "test");
+    cell.set_keeper_interval(4_000_000, 4_000_001);
+    let pending = cell.collector().run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(pending.code.name, rtdb_log::errors::LOG_UNAVAILABLE.name, "the retired owner database is in the inventory");
+    assert!(!progress.covered(DATABASE, position).await.unwrap().contains_key(&retired));
+
+    let logkeeper_contract::Head::End { end, .. } = cell.logs().observer(retired).head().await.unwrap().value
+        else { panic!("merging closed the shard log") };
+    let settled = DisposalSettled { end: end.0, lease_deadline: rtdb_log::WitnessedDeadline::from_micros(4_000_000) };
+    let key = CollectionKey::DisposalSettled { database: retired }.encode().unwrap();
+    cell.store().create(&key, serde_json::to_vec(&settled).unwrap().into()).await.unwrap();
+    cell.collector().run_erasures(DATABASE).await.unwrap();
+    assert_eq!(progress.covered(DATABASE, position).await.unwrap().get(&retired), Some(&end.0),
+        "the later erase covers the retired log through its terminal position");
+}

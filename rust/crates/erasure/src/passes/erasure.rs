@@ -573,7 +573,16 @@ impl Collector {
         let (mut failed, mut unfinished): (Vec<(u64, Timestamp)>, Vec<(u64, Timestamp)>) = (Vec::new(), Vec::new());
         let mut behind: Vec<(u64, Timestamp)> = Vec::new();
         let mut retired_pending: Vec<(u64, Timestamp)> = Vec::new();
-        let placed: BTreeSet<Uuid> = own_meta.shard_placement().own_streams().map(|(_, stream)| stream.database()).collect();
+        let placed: BTreeSet<Uuid> = own_meta.shard_placement().owner_databases().current;
+        // SHARD-v2 R53: the family window settles over the complete owner inventory, read from each member's newest durable
+        // root: every retired owner database of the issuer or of any member, not yet collected, may still hold an erased unit's
+        // versions in its log, so the purge waits for its settled disposal. Nothing is woken, and no resolution record is read.
+        let mut owners = own_meta.shard_placement().owner_databases();
+        for member in members.iter().filter(|member| member.database != issuer) {
+            if let Some(meta) = member.catalog.head_image()? {
+                owners.extend(&meta.shard_placement().owner_databases());
+            }
+        }
         let mut incidents = Vec::new();
         for (index, &position) in positions.iter().enumerate() {
             let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice()].concat();
@@ -629,8 +638,9 @@ impl Collector {
                 outcome.audit = Some(audit);
             }
             if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
-                let retired = entry.shards().into_iter().filter(|shard| !placed.contains(shard));
-                if let Some(retired) = self.settled_retired_shards(retired).await? {
+                let retired: BTreeSet<Uuid> = entry.shards().into_iter().filter(|shard| !placed.contains(shard))
+                    .chain(owners.retired.iter().copied()).collect();
+                if let Some(retired) = self.settled_retired_shards(retired.into_iter()).await? {
                     // The purge receipt dates each settled surface from this record.
                     let at_micros = self.time.bounded().await.ok().map(|now| now.upper().0);
                     crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)

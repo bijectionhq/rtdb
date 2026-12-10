@@ -20,7 +20,8 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "a shard no longer placed needs disposal settlement as well as an audited object rewrite": "if outcome\\.audit\\.as_ref\\(\\)\\.is_none_or\\(EraseAudit::passed\\) \\{\\s*let retired = entry\\.shards\\(\\)\\.into_iter\\(\\)\\.filter\\(\\|shard\\| !placed\\.contains\\(shard\\)\\);\\s*if let Some\\(retired\\) = self\\.settled_retired_shards\\(retired\\)\\.await\\? \\{[\\s\\S]*?record_coverage\\(marking\\.as_ref\\(\\), &domain, &erased, &members, &outcome\\.reached, &retired\\)\\.await\\?;\\s*\\} else \\{\\s*retired_pending\\.push\\(\\(position, entry\\.erase_by\\)\\);",
+        "a shard no longer placed, and every retired owner database of the family, needs disposal settlement as well as an audited object rewrite (SHARD-v2 R53)": "if outcome\\.audit\\.as_ref\\(\\)\\.is_none_or\\(EraseAudit::passed\\) \\{\\s*let retired: BTreeSet<Uuid> = entry\\.shards\\(\\)\\.into_iter\\(\\)\\.filter\\(\\|shard\\| !placed\\.contains\\(shard\\)\\)\\s*\\.chain\\(owners\\.retired\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\);\\s*if let Some\\(retired\\) = self\\.settled_retired_shards\\(retired\\.into_iter\\(\\)\\)\\.await\\? \\{[\\s\\S]*?record_coverage\\(marking\\.as_ref\\(\\), &domain, &erased, &members, &outcome\\.reached, &retired\\)\\.await\\?;\\s*\\} else \\{\\s*retired_pending\\.push\\(\\(position, entry\\.erase_by\\)\\);",
+        "the family window's owner inventory joins every member's durable placement, waking nothing (SHARD-v2 R53)": "let mut owners = own_meta\\.shard_placement\\(\\)\\.owner_databases\\(\\);\\s*for member in members\\.iter\\(\\)\\.filter\\(\\|member\\| member\\.database != issuer\\) \\{\\s*if let Some\\(meta\\) = member\\.catalog\\.head_image\\(\\)\\? \\{\\s*owners\\.extend\\(&meta\\.shard_placement\\(\\)\\.owner_databases\\(\\)\\);",
         "retired shard storage requires its disposal receipt and a keeper witness past the key lease": "for database in retired \\{\\s*let Some\\(receipt\\) = records\\.disposal_settled\\(database\\)\\.await\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let now = self\\.time\\.bounded\\(\\)\\.await\\?;[\\s\\S]*?\\(receipt\\.lease_deadline\\.judge\\(now\\) == Verdict::Past\\)\\.then_some\\(\\(database, receipt\\.end\\)\\)"
       }
     },
@@ -39,6 +40,14 @@
       ],
       "require": {
         "a shard member's keys and successor scopes are those of the database whose keyring published it (SHARD-v2 R5c)": "lineage_keys\\(member\\.keys\\)[\\s\\S]*?follows\\(member\\.keys,\\s*&member\\.chain\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "the owner inventory names every current owner database and every retired one not yet collected (SHARD-v2 R53)": "let current: BTreeSet<uuid::Uuid> = self\\.own_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| stream\\.database\\(\\)\\)\\.collect\\(\\);\\s*let retired = self\\.retired\\(\\)\\.map\\(\\|\\(_, database\\)\\| database\\)\\.filter\\(\\|database\\| !current\\.contains\\(database\\)\\)\\.collect\\(\\);"
       }
     }
   ]

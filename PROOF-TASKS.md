@@ -2814,3 +2814,13 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (1) the judge's outcome for a writer the bound is above is independent of the bound's rows beyond what the batch itself supplies: it never refuses on fit, and the refusal type carries no fit bit for it; (2) conservation `Σ(spent + headroom) + free = max + debt` holds across `overdraw`; (3) while `debt > 0` no block spends headroom locally (every lease at the owing cut is lapsed), so a cleared spend is refused exactly when `Σ spent + delta > max`; (4) only the selected arm's writes reach the bounds judge.
 - maps-to: SHARD-v2 R59, R45, R39; `verification/rtdb/shells/{bound-judge,escrow-bounds}.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_the_writers_clearance_decides_whether_a_bound_refuses_or_owes_and_no_fit_bit_reaches_a_writer_it_is_above`.
+
+
+## SHARD-v2 R53 the family window settles over the complete owner inventory
+
+- status: todo
+- cause: the erase pass required a settled disposal only for a shard the erase's own entry named that later left placement; a retired owner database merged away before the erase, or one of a family member, could still hold the unit in its log while the receipt settled.
+- files: `rust/crates/fold-persisted/src/history/shard_placement.rs` (`ShardPlacement::owner_databases`, `OwnerDatabases::extend`), `rust/crates/erasure/src/passes/erasure.rs` (the erase pass's `owners` inventory and its retired settlement).
+- obligation: (1) the inventory names every database an owner's stream lives in now and every retired one not yet collected, each in one set; (2) the erase at a position settles only once every retired database of the inventory joined over the issuer and every family member's newest root has its disposal settled past its key lease, with no member woken and no resolution record read; (3) N = 1 unchanged (an empty inventory).
+- maps-to: SHARD-v2 R53, R1; `verification/rtdb/shells/erase-shards.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_the_erase_job_plans_every_shard_database_of_a_sharded_member`.

@@ -245,6 +245,25 @@ impl PartialEq for PlacementTrail {
 
 impl Eq for PlacementTrail {}
 
+/// The databases of a placed database's owners, as its durable placement names them (SHARD-v2 R53,
+/// [`ShardPlacement::owner_databases`]): `current`, each holding an owner's own stream now, and `retired`, each having held
+/// one and not yet collected. A database is in one of the two at most.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnerDatabases {
+    pub current: BTreeSet<uuid::Uuid>,
+    pub retired: BTreeSet<uuid::Uuid>,
+}
+
+impl OwnerDatabases {
+    /// The inventory of a whole fork family: `other`'s owners joined with these; a database current in either is current.
+    pub fn extend(&mut self, other: &Self) {
+        self.current.extend(other.current.iter().copied());
+        self.retired.extend(other.retired.iter().copied());
+        let current = &self.current;
+        self.retired.retain(|database| !current.contains(database));
+    }
+}
+
 /// A shard's own database (SHARD-v1 §9, stage 2): its Logkeeper database id, and the version of home's record that
 /// named it, above which the shard's versions lie in that database.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -299,6 +318,16 @@ impl ShardPlacement {
 
     pub fn retired_of(&self, shard: ShardId) -> impl Iterator<Item = uuid::Uuid> + '_ {
         self.retired.get(&shard.0).into_iter().flatten().map(|database| uuid::Uuid::from_bytes(*database))
+    }
+
+    /// The complete owner inventory this map holds (SHARD-v2 R53): every database whose own stream an owner writes now, and
+    /// every database that held one and is not yet collected. A family's purge settles over it from durable placement
+    /// alone, so no owner is woken, and no member's resolution record is read, to name the databases that may hold an
+    /// erased unit's versions in their files or logs. Home's stream lives in the database's own log, which is not listed.
+    pub fn owner_databases(&self) -> OwnerDatabases {
+        let current: BTreeSet<uuid::Uuid> = self.own_streams().map(|(_, stream)| stream.database()).collect();
+        let retired = self.retired().map(|(_, database)| database).filter(|database| !current.contains(database)).collect();
+        OwnerDatabases { current, retired }
     }
 
     /// The node that holds `shard`'s writer seat, as its newest `Place` recorded it; `None` for home, for a shard that
@@ -1322,6 +1351,30 @@ mod tests {
         assert_eq!(placement.retired_of(ShardId(2)).count(), 2, "a Stream of another database orphans the prepared one");
         assert_eq!(placement.prepare(ShardId::HOME, [1; 16], 10).unwrap_err().code.name, PLACEMENT_INVALID);
         assert_eq!(placement.stream(ShardId::HOME, [1; 16], 10).unwrap_err().code.name, PLACEMENT_INVALID);
+    }
+
+    /// SHARD-v2 R53: the owner inventory names every database an owner writes now and every one that held a stream and is not
+    /// yet collected, from the map alone; a family's inventory joins its members', a database current anywhere being current.
+    #[test]
+    fn the_owner_inventory_names_every_current_and_retired_owner_database() {
+        let id = uuid::Uuid::from_bytes;
+        let mut placement = ShardPlacement::default();
+        assert_eq!(placement.owner_databases(), OwnerDatabases::default(), "a database of one shard has no owner database");
+        placement.prepare(ShardId(1), [9; 16], 3).unwrap();
+        placement.stream(ShardId(1), [9; 16], 4).unwrap();
+        placement.prepare(ShardId(2), [5; 16], 5).unwrap();
+        placement.stream(ShardId(2), [4; 16], 6).unwrap();
+        placement.stream(ShardId(1), [0; 16], 9).unwrap();
+        let owners = placement.owner_databases();
+        assert_eq!(owners.current, BTreeSet::from([id([4; 16])]));
+        assert_eq!(owners.retired, BTreeSet::from([id([9; 16]), id([5; 16])]), "a merged stream and an orphaned prepare are retired");
+        let decoded = ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
+        assert_eq!(decoded.owner_databases(), owners, "the inventory is durable");
+
+        let mut family = owners.clone();
+        family.extend(&OwnerDatabases { current: BTreeSet::from([id([9; 16]), id([3; 16])]), retired: BTreeSet::from([id([4; 16])]) });
+        assert_eq!(family.current, BTreeSet::from([id([4; 16]), id([9; 16]), id([3; 16])]));
+        assert_eq!(family.retired, BTreeSet::from([id([5; 16])]), "a database current in a member is never settled as retired");
     }
 
     fn seated(shard: u32, epoch: u64, seat: Option<&str>) -> ShardRecord {
