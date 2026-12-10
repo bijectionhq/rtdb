@@ -20,7 +20,7 @@
         "rust/crates/writer/src/multi/sequencer.rs"
       ],
       "require": {
-        "home's sequencer grants from its last version's successor": "pub\\(super\\)\\s*fn\\s*home\\(home_epoch:\\s*WriterEpoch,\\s*last:\\s*Version\\)\\s*\\->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*last,\\s*shard:\\s*ShardId::HOME,\\s*epoch:\\s*home_epoch\\.0,\\s*home_epoch\\s*\\}\\s*\\}[\\s\\S]*?let\\s*mut\\s*version\\s*=\\s*Version\\(self\\.last\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\.max\\(stream\\.version\\(after\\.next_lsn\\)\\?\\);"
+        "home's sequencer grants from its last version's successor": "pub\\s*fn\\s*home\\(home_epoch:\\s*WriterEpoch,\\s*last:\\s*Version\\)\\s*\\->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*last,\\s*shard:\\s*ShardId::HOME,\\s*epoch:\\s*home_epoch\\.0,\\s*home_epoch\\s*\\}\\s*\\}[\\s\\S]*?let\\s*mut\\s*version\\s*=\\s*Version\\(self\\.last\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\.max\\(stream\\.version\\(after\\.next_lsn\\)\\?\\);"
       }
     },
     {

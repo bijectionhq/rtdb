@@ -4394,6 +4394,10 @@ class ShellTests(unittest.TestCase):
             ("a grant's frame carries its versions and its time",
              "Frame::at(self.version).granted(self.time)",
              "Frame::at(self.version)"),
+            ("a grant's last version is its terminal's, else its own",
+             "self.terminal.unwrap_or(self.version)", "self.version"),
+            ("a grant's last version is its terminal's, else its own",
+             "self.terminal.unwrap_or(self.version)", "self.terminal.expect(\"a terminal version\")"),
             ("resuming sets the last version",
              "self.last = last;",
              "let _ = last;"),
@@ -4935,11 +4939,11 @@ class ShellTests(unittest.TestCase):
             ("every staged decision records what it wrote",
              "        self.written.push_back(WrittenDecision { footprint, write: Arc::clone(&write), bytes });\n", ""),
             ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
-             "    pub(crate) fn withdraw(&mut self) -> Vec<TxKey> {\n        self.next_generation();\n",
-             "    pub(crate) fn withdraw(&mut self) -> Vec<TxKey> {\n"),
+             "    pub fn withdraw(&mut self) -> Vec<TxKey> {\n        self.next_generation();\n",
+             "    pub fn withdraw(&mut self) -> Vec<TxKey> {\n"),
             ("a withdrawal, a recovered or folded record, new lineage erasures and any other change to the durable head end the snapshot generation",
-             "    pub(crate) fn durable_mut(&mut self) -> &mut TransactState {\n        self.next_generation();\n",
-             "    pub(crate) fn durable_mut(&mut self) -> &mut TransactState {\n"),
+             "    pub fn durable_mut(&mut self) -> &mut TransactState {\n        self.next_generation();\n",
+             "    pub fn durable_mut(&mut self) -> &mut TransactState {\n"),
             ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
              "if range.valid_at().is_none() || written.iter()", "if written.iter()"),
             ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
@@ -12662,8 +12666,12 @@ class ShellTests(unittest.TestCase):
             ("        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint, observed: floor },\n",
              "        TimeReq::Hint { hint, .. } => TimeReq::Hint { hint, observed: floor },\n"
              "        TimeReq::Explicit { requested, .. } => TimeReq::Explicit { requested, observed: floor },\n"),
-            ("    pub(super) time: TimeReq,\n", "    pub(super) time: TimeReq,\n    pub(super) lead: Option<u64>,\n"),
-            ("    pub time: TimeReq,\n", "    pub time: TimeReq,\n    pub lead: Option<u64>,\n"),
+            ("    pub time: TimeReq,\n    /// The admitted window the transaction's instant must fall in (R55)",
+             "    pub time: TimeReq,\n    pub(super) lead: Option<u64>,\n"
+             "    /// The admitted window the transaction's instant must fall in (R55)"),
+            ("    pub time: TimeReq,\n    /// The admitted window the transaction's instant must fall in (SHARD-v2 §6, R55)",
+             "    pub time: TimeReq,\n    pub lead: Option<u64>,\n"
+             "    /// The admitted window the transaction's instant must fall in (SHARD-v2 §6, R55)"),
         ):
             self.check_forbidden_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(

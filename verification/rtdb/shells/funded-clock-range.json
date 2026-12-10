@@ -29,10 +29,10 @@
         "a transaction with a terminal takes the framed slots": "if\\s+terminal\\s+\\{\\s+Self::Framed\\s+\\}\\s+else\\s+\\{\\s+Self::One\\s+\\}",
         "a grant's observation is replaced by its batch's floor": "TimeReq::Observed\\(_\\)\\s+=>\\s+TimeReq::Observed\\(floor\\),\\s+TimeReq::Hint\\s+\\{\\s+hint,\\s+\\.\\.\\s+\\}\\s+=>\\s+TimeReq::Hint\\s+\\{\\s+hint,\\s+observed:\\s+floor\\s+\\},",
         "the owner of every global record has no ceiling": "Self::Owner\\s+\\|\\s+Self::Shard\\s+\\{\\s+uncommitted:\\s+None\\s+\\}\\s+=>\\s+None,",
-        "a grant's last version is its terminal's, else its own": "pub\\(super\\)\\s+fn\\s+last\\(self\\)\\s+->\\s+Version\\s+\\{\\s+self\\.terminal\\.unwrap_or\\(self\\.version\\)\\s+\\}",
+        "a grant's last version is its terminal's, else its own": "pub\\s+fn\\s+last\\(self\\)\\s+->\\s+Version\\s+\\{\\s+self\\.terminal\\.unwrap_or\\(self\\.version\\)\\s+\\}",
         "a grant's frame carries its versions and its time": "Frame::at\\(self\\.version\\)\\.granted\\(self\\.time\\)",
-        "taking a grant raises the last version to the grant's last": "pub\\(super\\)\\s+fn\\s+took\\(&mut\\s+self,\\s+last:\\s+Version\\)\\s+\\{\\s+self\\.last\\s+=\\s+self\\.last\\.max\\(last\\);\\s+\\}",
-        "resuming sets the last version": "pub\\(super\\)\\s+fn\\s+resume\\(&mut\\s+self,\\s+last:\\s+Version\\)\\s+\\{\\s+self\\.last\\s+=\\s+last;\\s+\\}"
+        "taking a grant raises the last version to the grant's last": "pub\\s+fn\\s+took\\(&mut\\s+self,\\s+last:\\s+Version\\)\\s+\\{\\s+self\\.last\\s+=\\s+self\\.last\\.max\\(last\\);\\s+\\}",
+        "resuming sets the last version": "pub\\s+fn\\s+resume\\(&mut\\s+self,\\s+last:\\s+Version\\)\\s+\\{\\s+self\\.last\\s+=\\s+last;\\s+\\}"
       }
     },
     {
@@ -43,7 +43,7 @@
         "the home writer's grant follows its pipeline's applied predecessor": "let\\s+predecessor\\s+=\\s+self\\.pipeline\\.predecessor\\(\\);\\s+let\\s+after\\s+=\\s+Predecessor\\s+\\{\\s+next_lsn:\\s+self\\.next,\\s+time:\\s+\\(predecessor\\.basis\\.position\\(\\)\\s+>\\s+0\\)\\.then_some\\(predecessor\\.system_time\\),\\s+\\};",
         "the home writer grants one request at the owner's gate": "self\\.sequencer\\.grant\\(stream,\\s+after,\\s+GlobalGate::Owner,\\s+&\\[request\\]\\)\\?\\.pop\\(\\)",
         "a record that is not a decision takes the next log position": "fn\\s+reserve\\(&mut\\s+self\\)\\s+->\\s+Result<Lsn>\\s+\\{\\s+let\\s+at\\s+=\\s+self\\.next;\\s+self\\.next\\s+=\\s+next\\(at\\)\\?;\\s+Ok\\(at\\)\\s+\\}",
-        "a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor": "fn\\s+grant_witnessed\\(&self,\\s+stream:\\s+FrameCoordinates,\\s+witnessed:\\s+&rtdb_log::Witnessed\\)\\s+->\\s+Result<Grant>\\s+\\{\\s+let\\s+version\\s+=\\s+stream\\.version\\(self\\.next\\)\\?;\\s+if\\s+version\\s+<=\\s+self\\.sequencer\\.last\\(\\)\\s+\\{[\\s\\S]*?Ok\\(Grant\\s+\\{\\s+version,\\s+terminal:\\s+None,\\s+time:\\s+self\\.pipeline\\.assign_witnessed_time\\(witnessed\\),\\s+shard:",
+        "a witnessed grant starts strictly above the last taken version at the next log position and assigns time after the pipeline predecessor": "fn\\s+grant_witnessed\\(&self,\\s+stream:\\s+FrameCoordinates,\\s+witnessed:\\s+&rtdb_log::Witnessed\\)\\s+->\\s+Result<Grant>\\s+\\{\\s+let\\s+version\\s+=\\s+stream\\.version\\(self\\.next\\)\\?;\\s+if\\s+version\\s+<=\\s+self\\.sequencer\\.last\\(\\)\\s+\\{[\\s\\S]*?Ok\\(Grant\\s+\\{\\s+version,\\s+terminal:\\s+None,\\s+time:\\s+self\\.pipeline\\.assign_witnessed_time\\(witnessed\\),\\s+fit:\\s+rtdb_tx::time_window::WindowFit::Inside,\\s+shard:",
         "an appended decision takes its grant at the next log position and moves past its last": "if\\s+\\*position\\s+!=\\s+grant\\.version\\.0\\s+\\{[\\s\\S]*?stream\\.check_aligned\\(self\\.next,\\s+grant\\.version\\)\\?;\\s+self\\.sequencer\\.took\\(grant\\.last\\(\\)\\);\\s+self\\.next\\s+=\\s+next\\(stream\\.own_lsn\\(grant\\.last\\(\\)\\)\\?\\)\\?;"
       }
     },
