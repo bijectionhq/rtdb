@@ -310,6 +310,8 @@ async fn window_results_work_in_outer_filters_aggregate_inputs_and_wildcards() {
     assert_eq!(query("SELECT v FROM (SELECT v,ROW_NUMBER() OVER(ORDER BY v DESC) AS rn FROM (VALUES (1),(3),(2)) AS t(v)) AS q WHERE rn=2").await.unwrap().1, [vec![V::I64(2)]]);
     assert_eq!(query("SELECT LEAD(SUM(v)) OVER(ORDER BY p) AS next_sum FROM (VALUES (1,10),(1,20),(2,40)) AS t(p,v) GROUP BY p").await.unwrap().1,
         [vec![V::I64(40)],vec![V::Null]]);
+    assert_eq!(query("SELECT p,ROW_NUMBER() OVER(ORDER BY SUM(v) DESC) AS rn FROM (VALUES (1,10),(1,20),(2,40)) AS t(p,v) GROUP BY p ORDER BY p").await.unwrap().1,
+        [vec![V::I64(1),V::I64(2)],vec![V::I64(2),V::I64(1)]]);
     let (schema, rows) = query("SELECT *,ROW_NUMBER() OVER() AS rn FROM (VALUES (7)) AS t(v)").await.unwrap();
     assert_eq!(schema.fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["v","rn"]);
     assert_eq!(rows, [vec![V::I64(7),V::I64(1)]]);
