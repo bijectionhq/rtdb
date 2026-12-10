@@ -206,6 +206,8 @@ rule ReadTotal {
 -- The R51 numeric fold subtracts each erased contribution over the covered interval of original samples on the named axis.
 -- Underflow anywhere in that interval refuses the correction without publishing a partial change.
 -- The numeric fold shares the other partitions, folds the signed live transition at the erase cut, and persists the corrected sample values and original clocks.
+-- Owner correction evidence binds the database, ordered version, and clock of the erase and names the corrected projection, place, and label partitions.
+-- An owner refuses evidence for another cut or a missing local place checkpoint.
 -- A restore keeps the original clocks of surviving axis samples and records the new clock when it seeds the live image.
 -- Pre-clock checkpoints supply only the versions of their original samples.
 -- A handoff carries the same place keys to its receiving owner.

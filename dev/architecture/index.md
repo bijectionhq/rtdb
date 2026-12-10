@@ -302,6 +302,8 @@ The R51 numeric fold applies each subtraction to one axis and an inclusive inter
 Each interval updates at most two paths in a persistent radix tree, and the subtree minimum detects underflow before publishing a change.
 The signed live transition then uses the ordinary drift and denominator rules.
 The checkpoint encodes the corrected sample values and their original clocks in version order under the existing wire format.
+The `rtdb.fold.TextEraseCorrections` owner section carries sample intervals and the signed live and deadline deltas at a specified erase cut.
+The correction port checks the database, version and clock against the applying head and resolves only the named projection and place checkpoints.
 Restore, snapshot reopen and place handoff carry those clocks with the corresponding values.
 Pre-clock checkpoints preserve their existing sample versions and leave their clocks unknown.
 Label identifiers and frequency axes use private lineage-keyed digests.

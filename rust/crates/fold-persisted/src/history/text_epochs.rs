@@ -8,7 +8,7 @@ use rtdb_index::{section::SectionKey, text::epochs::{PlaceEpochs, legacy}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, schema::{Ancestor, Schema, SchemaId}};
 
 use super::DbHead;
-use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}};
+use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::TextEraseCorrections};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TextEpochs(imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>);
@@ -46,6 +46,21 @@ impl DbHead {
 
     pub fn install_text_epochs(&mut self, key: SectionKey, place: Vec<u8>, epochs: PlaceEpochs) {
         self.index_mut().text_epochs.0.insert((key, place), Arc::new(epochs));
+    }
+
+    /// Applies evidence authenticated by the ordered erase at this cut.
+    /// The caller supplies the complete signed transition for the affected places.
+    pub fn with_text_erase_corrections(&self, evidence: TextEraseCorrections) -> Result<Self> {
+        let cut = evidence.cut();
+        if cut != self.head() { return Err(invalid()); }
+        let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
+        let mut next = self.clone();
+        for ((key, place), labels) in evidence.partitions() {
+            let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
+            let epochs = previous.apply_erasure(cut, labels, floor)?;
+            next.install_text_epochs(key, place, epochs);
+        }
+        Ok(next)
     }
 
     /// The epoch sets this head holds at the places `keep` holds, each whole and as published (SHARD-v2 ix-stats, R27): what
@@ -253,6 +268,49 @@ mod tests {
         let updates = || BTreeMap::from([(None, PartitionDelta { corpus: delta(), ..PartitionDelta::default() })]);
         assert!(before.apply(Version(12), 299, updates(), Version(0)).is_err());
         assert!(before.apply(Version(12), 300, updates(), Version(0)).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn text_statistics_erase_evidence_round_trips_and_folds_at_its_bound_cut() -> Result<()> {
+        use rtdb_index::text::epochs::{ErasePartition, SampleSubtraction, StatisticsAxis};
+        use rtdb_value::schema::Framed;
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let before = cut(10, 100);
+        let erase = cut(11, 150);
+        let mut head = DbHead::genesis([1; 16]).advance(before)?;
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let place = b"here".to_vec();
+        let foreign = b"there".to_vec();
+        let initial = PlaceEpochs::from_partitions(before, None, BTreeMap::from([(None, PartitionDelta {
+            corpus: CorpusDelta { documents: 10, length: 20, frequencies: BTreeMap::new() },
+            expiries: BTreeMap::new(),
+        })]))?;
+        head.install_text_epochs(key.clone(), place.clone(), initial.clone());
+        head.install_text_epochs(key.clone(), foreign.clone(), initial);
+        let published = |axis, count| SampleSubtraction {
+            axis, from: before.basis.version(), through: before.basis.version(), count,
+        };
+        let places = BTreeMap::from([((key.clone(), place.clone()), BTreeMap::from([(None, ErasePartition {
+            published: vec![published(StatisticsAxis::Documents, 1), published(StatisticsAxis::Length, 2)],
+            live: PartitionDelta {
+                corpus: CorpusDelta { documents: -1, length: -2, frequencies: BTreeMap::new() },
+                expiries: BTreeMap::new(),
+            },
+        })]))]);
+        let evidence = TextEraseCorrections::new(erase, places)?;
+        let section = Framed::encode(&evidence)?.into_untyped();
+        let decoded: TextEraseCorrections = section.decode()?;
+        assert_eq!(decoded, evidence);
+        assert!(head.with_text_erase_corrections(decoded.clone()).is_err());
+        let erased = head.advance(erase)?.with_text_erase_corrections(decoded.clone())?;
+        assert!(erased.with_text_erase_corrections(decoded).is_err());
+        let reopened = DbHead::restore(&erased.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let stats = |place: &[u8]| reopened.text_epochs(&key, place).unwrap()
+            .statistics(before.basis.version(), &[]).unwrap().1;
+        assert_eq!((stats(&place).documents, stats(&place).length), (9, 18));
+        assert_eq!((stats(&foreign).documents, stats(&foreign).length), (10, 20));
         Ok(())
     }
 

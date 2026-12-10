@@ -113,7 +113,7 @@ fn axis_values(documents: i128, length: i128, terms: impl IntoIterator<Item = ([
 
 pub type TextEpochs = BTreeMap<(crate::section::SectionKey, Vec<u8>), EpochSelection>;
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartitionDelta {
     pub corpus: CorpusDelta,
     pub expiries: BTreeMap<i64, i128>,
@@ -133,7 +133,7 @@ impl PartitionDelta {
 }
 
 /// One published counter to which an erased contribution belonged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StatisticsAxis {
     Documents,
     Length,
@@ -141,7 +141,7 @@ pub enum StatisticsAxis {
 }
 
 /// Subtracts a contribution from publications sampled in an inclusive interval of original cuts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SampleSubtraction {
     pub axis: StatisticsAxis,
     pub from: Version,
@@ -150,7 +150,7 @@ pub struct SampleSubtraction {
 }
 
 /// The numeric correction of one label partition and its signed live transition.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErasePartition {
     pub published: Vec<SampleSubtraction>,
     pub live: PartitionDelta,

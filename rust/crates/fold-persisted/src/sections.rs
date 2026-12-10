@@ -2,8 +2,10 @@
 
 pub mod catalog;
 pub mod rows;
+mod text_erase;
 pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FlushCut, Removed, RootPublish, SketchesDropped};
 pub use rows::TxBatch;
+pub use text_erase::{TextEraseCorrections, TextErasePartitions};
 
 use std::collections::BTreeSet;
 

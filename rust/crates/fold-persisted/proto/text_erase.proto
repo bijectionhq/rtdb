@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// An owner's numeric text-statistics evidence within the ordered erase record.
+// The covered partitions contain lineage-keyed axis and label identities.
+message TextEraseCorrections {
+  optional bytes database = 1;
+  optional uint64 version = 2;
+  optional sint64 clock = 3;
+  bytes partitions = 4;
+}

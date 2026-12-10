@@ -1050,6 +1050,18 @@ class ShellTests(unittest.TestCase):
             ("sample tree serialization and lookup preserve each effective value at its original clock",
              "visit(self.first, Sampled { clock: sample.clock, value: sample.value.subtract(removed) });",
              ("visit(self.first, *sample);", "visit(self.first, Sampled { clock: None, value: sample.value.subtract(removed) });")),
+            ("erase evidence is bound to the applying timed cut and its named place checkpoints",
+             "if cut != self.head() { return Err(invalid()); }",
+             ("", "if cut.basis != self.head().basis { return Err(invalid()); }")),
+            ("erase evidence is bound to the applying timed cut and its named place checkpoints",
+             "let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;",
+             ("let previous = self.text_epochs(&key, b\"\").ok_or_else(invalid)?;",)),
+            ("ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes",
+             "sample.count <= 0 || sample.from > sample.through || sample.through >= version",
+             ("sample.count == 0", "sample.count <= 0 || sample.from > sample.through")),
+            ("ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes",
+             "if codec().serialize(&places).map_err(|_| invalid())? != evidence.partitions {",
+             ("if false {",)),
             ("the authenticated checkpoint persists the sampled axis values across reopen",
              "let bytes = snapshot.partitions_with_sample_clocks;",
              ("let bytes = snapshot.partitions_with_axes;",)),
@@ -1125,8 +1137,9 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "staged text projections publish from the maintained generation at apply and replay",
-            "let mut indexes: Vec<_> = index_targets(defined, generation).collect();",
-            ("let mut indexes: Vec<_> = active_targets(defined, generation).collect();",),
+            "let mut indexes: Vec<_> = index_targets(defined, generation, time).collect();",
+            ("let mut indexes: Vec<_> = active_targets(defined, generation, time).collect();",
+             "let mut indexes: Vec<_> = index_targets(defined, generation, i64::MIN).collect();"),
         )
         self.check_rejected_replacements(
             shell, "the text witness observes signed slices current at the applying commit",

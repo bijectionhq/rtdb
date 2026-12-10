@@ -11,7 +11,7 @@ use super::stability::CountBand;
 pub const STATISTICS_DIVISOR: i128 = 64;
 
 /// The signed document and term deltas of one complete authorized commit.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CorpusDelta {
     pub documents: i128,
     pub length: i128,

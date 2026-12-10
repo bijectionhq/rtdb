@@ -102,7 +102,7 @@
       ],
       "require": {
         "each sign uses the visibility of the version that produced it": "(?s)labels\\.get\\(&entry\\.version\\).*?partitions\\.entry\\(\\*label\\)\\.or_default\\(\\)\\.push\\(entry\\);.*?for \\(label, entries\\) in partitions \\{\\s*for \\(place, corpus\\) in signed_corpus_delta\\(at, time, entries\\)\\?",
-        "staged text projections publish from the maintained generation at apply and replay": "(?s)let mut indexes: Vec<_> = index_targets\\(defined, generation\\)\\.collect\\(\\);.*?for target in indexes\\.iter\\(\\)\\.filter\\(\\|target\\| matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\)\\) \\{.*?labelled_corpus_deltas\\(at, time, &delta\\[&target\\.key\\], &labels\\)\\?.*?meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place, next\\);",
+        "staged text projections publish from the maintained generation at apply and replay": "(?s)let mut indexes: Vec<_> = index_targets\\(defined, generation, time\\)\\.collect\\(\\);.*?for target in indexes\\.iter\\(\\)\\.filter\\(\\|target\\| matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\)\\) \\{.*?labelled_corpus_deltas\\(at, time, &delta\\[&target\\.key\\], &labels\\)\\?.*?meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place, next\\);",
         "the text witness observes signed slices current at the applying commit": "(?s)let current_text = matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\) && !defined\\.def\\.valid_time;.*?if current_text \\{ slice\\.from <= entry\\.time && entry\\.time < slice\\.to \\}.*?ValidSlice::split\\(&entry\\.key\\)\\.is_some_and\\(\\|\\(_, slice\\)\\| valid_at_commit\\(slice\\)\\)"
       }
     },
@@ -170,6 +170,22 @@
       "require": {
         "sample subtraction checks the subtree minimum and charges a wholly covered subtree once": "(?s)if amount > minimum \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let mut next = node\\.as_ref\\(\\)\\.clone\\(\\);\\s*next\\.minimum = Some\\(minimum - amount\\);\\s*next\\.removed \\+= amount;.*?if samples\\.contains\\(&node\\.first\\) && samples\\.contains\\(&node\\.last\\) \\{ return Self::less\\(node, amount\\); \\}",
         "sample tree serialization and lookup preserve each effective value at its original clock": "(?s)\\(self\\.first, Sampled \\{ clock: sample\\.clock, value: sample\\.value\\.subtract\\(removed\\) \\}\\).*?visit\\(self\\.first, Sampled \\{ clock: sample\\.clock, value: sample\\.value\\.subtract\\(removed\\) \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "require": {
+        "erase evidence is bound to the applying timed cut and its named place checkpoints": "(?s)pub fn with_text_erase_corrections\\(.*?let cut = evidence\\.cut\\(\\);\\s*if cut != self\\.head\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}.*?for \\(\\(key, place\\), labels\\) in evidence\\.partitions\\(\\) \\{\\s*let previous = self\\.text_epochs\\(&key, &place\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let epochs = previous\\.apply_erasure\\(cut, labels, floor\\)\\?;\\s*next\\.install_text_epochs\\(key, place, epochs\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/sections/text_erase.rs"
+      ],
+      "require": {
+        "ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes": "(?s)sample\\.count <= 0 \\|\\| sample\\.from > sample\\.through \\|\\| sample\\.through >= version.*?if codec\\(\\)\\.serialize\\(&places\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\? != evidence\\.partitions \\{\\s*return Err\\(invalid\\(\\)\\);"
       }
     }
   ]
