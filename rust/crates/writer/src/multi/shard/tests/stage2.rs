@@ -245,7 +245,7 @@ async fn merging_a_moved_shard_into_home_copies_its_tail_and_disposes_of_its_dat
     let mut one = database.writer_on(ShardId(1), 1, Arc::clone(port) as Arc<dyn ShardPort>).await;
     let written = version(&one.transact(&[delete(b"a", ONE)]).await[0]);
 
-    let merged = merge_own_into_home(&database.home, port, databases.as_ref(), one, &mut home, None, u64::MAX).await.unwrap();
+    let merged = merge_own_into_home(&database.home, port, databases.as_ref(), one, &mut home, None, u64::MAX, None).await.unwrap();
     assert_eq!(home.applied_through(), Version(written), "home's state holds the moved shard's tail");
     assert!(home.adopted(merged.handoff.place));
     assert_eq!(database.home.route(ONE).shard, ShardId::HOME);

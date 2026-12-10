@@ -2633,3 +2633,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: extend the V8 handoff statement (`ShardedOrder.tla`, the adopted-replay laws) so the receiver's kept-count map restricted to the moved places equals the giver's at the `Place`, whether the giver's counts come from its root or its tail, and a repeat of the handoff changes nothing (keyed by the `Place` version).
 - maps-to: SHARD-v2 ix-guard R28, SHARD-v1 V8; `verification/rtdb/shells/shard-kept-totals.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_kept_total_carry_moves_with_its_place_from_the_givers_head_not_its_tail_alone` (the carry read from the tail alone, the stale copy kept, an unmoved place carried, no carry before `Adopted`, the repeat not idempotent).
+
+## SHARD-v2 R28: a handed carry is durable before the receiver's Adopted (v2-carry-durable)
+
+- status: todo
+- cause: a split's receiver root, listed in the root of roots, and a merge's home root hold the folded kept-total counts before `Adopted` is appended (`ShardWriter::publish_carries`, `Sharded::split`, `finish_merge_own`, `merge_remote`), and the giver's database is disposed of only after.
+- files: `rust/crates/writer/src/multi/shard/sharded.rs` (`split`), `rust/crates/writer/src/multi/shard/own_log.rs` (`stage_adoption`, `finish_merge_own`), `rust/crates/writer/src/multi/shard/remote_topology.rs` (`merge_remote`), `rust/crates/writer/src/multi/shard/writer/adoption.rs` (`publish_carries`).
+- obligation: in the V8 handoff statement, an `Adopted` in a receiver's log implies the receiver's newest listed root holds the kept counts of the moved places equal to the giver's at the `Place`, and a disposal of the giver implies the same.
+- maps-to: SHARD-v2 ix-guard R28, SHARD-v1 V8; `verification/rtdb/shells/shard-kept-totals.json`, `copied-tail.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_kept_total_carry_moves_with_its_place_from_the_givers_head_and_is_durable_before_adopted` (publish dropped, published after `Adopted`, the dispose gate removed, no flush passed, `adopt_own` used for a split).

@@ -3452,7 +3452,8 @@ class ShellTests(unittest.TestCase):
             ("a tail over U is refused before anything is adopted",
              "let tail = copied_within(&frames, unpublished)?;", "let tail = crate::multi::shard::copied(&frames)?;"),
             ("a merge ends the stream once, only while the map still names it",
-             "let mut adopted = None;\n    if home.placement().stream_of(giver).is_some() {", "let mut adopted = None;\n    if true {"),
+             "let mut adopted = None;\n    // An `Adopted` a replay finds is one whose carries were published first (see `finish_merge_own`).\n    let mut carries_durable = true;\n    if home.placement().stream_of(giver).is_some() {",
+             "let mut adopted = None;\n    // An `Adopted` a replay finds is one whose carries were published first (see `finish_merge_own`).\n    let mut carries_durable = true;\n    if true {"),
             ("a database already gone is disposed of",
              "Err(error) if super::is_database_gone(&error) => {}", "Err(error) if false => {}"),
         ):
@@ -4709,8 +4710,8 @@ class ShellTests(unittest.TestCase):
              '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;\n        let base = self.writers.get(&giver).ok_or_else(|| invalid("giver"))?.head().clone();'),
             (law8, '.with_catalog_id(catalog_id(self.database, receiver))\n            .with_places(Some(places))?\n            .with_shard_roots(Vec::new())?;\n        let base = base.with_catalog(Arc::new(catalog));\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let parts = self.own_parts(',
              '.with_catalog_id(catalog_id(self.database, giver))\n            .with_places(Some(places))?\n            .with_shard_roots(Vec::new())?;\n        let base = base.with_catalog(Arc::new(catalog));\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts('),
-            (law9, '&handoff, &mut writer, frontier, self.limits.unpublished_bytes).await?;',
-             '&handoff, &mut writer, handoff.place, self.limits.unpublished_bytes).await?;'),
+            (law9, '&handoff, &mut writer, frontier, self.limits.unpublished_bytes,',
+             '&handoff, &mut writer, handoff.place, self.limits.unpublished_bytes,'),
             (law10, '        if giver != ShardId::HOME {\n            self.flush_shard(giver).await?;\n        }\n        self.publish().await?;\n        Ok(handoff)',
              '        self.publish().await?;\n        Ok(handoff)'),
             (law11, 'parks_as_one(&self.home, home_writer)?;',
@@ -5336,9 +5337,10 @@ class ShellTests(unittest.TestCase):
              "Version(0), handoff.place"),
             ("the giver's database is disposed of only after its Adopted and Stream nil are durable",
              "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n"
-             "    databases.dispose(port.database()).await?;",
+             "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID,\n            \"The giver's database is disposed of only once the carries it handed home are durable\"));\n    }\n    databases.dispose(port.database()).await?;",
              "    databases.dispose(port.database()).await?;\n"
-             "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;"),
+             "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n"
+             "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID,\n            \"The giver's database is disposed of only once the carries it handed home are durable\"));\n    }\n"),
             ("a failover takes the own database over before home's fence",
              "let log = databases.take_over(database).await?;", "let log = databases.open(database).await?;"),
             ("only a prepared database no Stream names is disposed of",
@@ -6359,8 +6361,9 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
-    def test_a_kept_total_carry_moves_with_its_place_from_the_givers_head_not_its_tail_alone(self):
+    def test_a_kept_total_carry_moves_with_its_place_from_the_givers_head_and_is_durable_before_adopted(self):
         shell = "shard-kept-totals"
+        durable = "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n"
         for law, original, mutants in (
             ("a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)",
              "let carries = giver.meta.moved_carries(|at| moved.holds_carry(at));", ("let carries = Default::default();",)),
@@ -6371,8 +6374,13 @@ class ShellTests(unittest.TestCase):
              "self.require_placed()?;\n        let moved = MovedPlaces::new(places, self.typed_places);\n        let carries",
              ("let moved = MovedPlaces::new(places, self.typed_places);\n        let carries",)),
             ("a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)",
-             "if head.meta.moved_carries(|at| moved.holds_carry(at)) == carries {\n            return Ok(());\n        }",
+             "if head.meta.moved_carries(|at| moved.holds_carry(at)) == carries {\n            return Ok(carried);\n        }",
              ("",)),
+            ("carries are made durable by flushing the writer, only when the handoff carried some (SHARD-v2 ix-guard, R28, V8)",
+             "flush.flush(self, through).await?;", ("let _ = through;",)),
+            ("carries are made durable by flushing the writer, only when the handoff carried some (SHARD-v2 ix-guard, R28, V8)",
+             "let Some(flush) = flush.filter(|_| carried) else { return Ok(true) };",
+             ("let Some(flush) = flush else { return Ok(true) };", "let Some(flush) = flush.filter(|_| false) else { return Ok(true) };")),
             ("a head's carries of some places are its kept counts at those places (SHARD-v2 ix-guard, R28, V8)",
              ".filter(|((_, place, _), _)| keep(place))\n            .map(|(key, rows)| (key.clone(), *rows)).collect()",
              (".map(|(key, rows)| (key.clone(), *rows)).collect()",)),
@@ -6381,21 +6389,38 @@ class ShellTests(unittest.TestCase):
             ("a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)",
              "if keep(&key.1) && *rows != 0 {", ("if *rows != 0 {",)),
             ("a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "    receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;\n", ("",)),
-            ("a merge into home carries the giver's kept totals from its head before home's Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "        home_writer.carry_kept_totals(giver.head(), handoff.place, &handoff.places)?;\n", ("",)),
-            ("a merge driven from home carries the giver's kept totals from its followed head before home's Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "            home_writer.carry_kept_totals(&followed, handoff.place, &handoff.places)?;\n", ("",)),
+             "    let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;\n", ("    let carried = false;\n",)),
+            ("a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
+             "        carries_durable = home_writer.publish_carries(flush, carried).await?;\n", ("",)),
+            ("a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
+             "        carries_durable = home_writer.publish_carries(flush, carried).await?;\n        let root = giver_root.as_ref().map(|root| root.root.digest);\n        home_writer.append_adopted(handoff.place, shard, root, tail).await?\n",
+             ("        let root = giver_root.as_ref().map(|root| root.root.digest);\n        let adopted = home_writer.append_adopted(handoff.place, shard, root, tail).await?;\n        carries_durable = home_writer.publish_carries(flush, carried).await?;\n        adopted\n",)),
+            ("a merged giver is disposed of only once the carries are durable, beside its re-admission (SHARD-v2 ix-guard, R28, V8)",
+             durable, ("    {\n",)),
+            ("a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
+             "            carries_durable = home_writer.publish_carries(flush, carried).await?;\n", ("",)),
+            ("a merge driven from home disposes of the giver only once the carries are durable (SHARD-v2 ix-guard, R28, V8)",
+             "    if !carries_durable {\n", ("    if false {\n",)),
             ("a receiver on another node carries from the giver's head it is handed (SHARD-v2 ix-guard, R28, V8)",
              "adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished)",
              ("adopt_tail(complete, home_log, giver_log, &HeadState::default(), handoff, receiver, frontier, unpublished)",)),
             ("a split's giver hands its head, not its log tail, to the receiver's adoption (SHARD-v2 ix-guard, R28, V8)",
              "&giver_head, &handoff, &mut writer", ("&base, &handoff, &mut writer",)),
+            ("a split's receiver root, listed in the root of roots, holds the carries before its Adopted is appended (SHARD-v2 ix-guard, R28, V8)",
+             "            self.flush_shard(receiver).await?;\n            self.publish().await?;\n        }\n", ("        }\n",)),
+            ("a split's receiver root, listed in the root of roots, holds the carries before its Adopted is appended (SHARD-v2 ix-guard, R28, V8)",
+             "            self.publish().await?;\n        }\n        let writer", ("            self.flush_shard(receiver).await?;\n        }\n        let writer",)),
+            ("a split's receiver root, listed in the root of roots, holds the carries before its Adopted is appended (SHARD-v2 ix-guard, R28, V8)",
+             "        if carried {\n", ("        if false {\n",)),
+            ("a merge into home flushes through the catalog flush before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
+             "root, unpublished, Some(&self.flush))", ("root, unpublished, None)",)),
+            ("a merge driven from home flushes through the catalog flush before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
+             "unpublished, Some(&sharded.flush))", ("unpublished, None)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
-            shell, "a handoff never carries slots and adopts without carrying the kept totals, the tail alone (SHARD-v2 ix-guard, R28, V8)",
-            "    receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;\n", ("",))
+            shell, "a split appends Adopted only through the staged path that publishes the carries first, never adopt_own (SHARD-v2 ix-guard, R28, V8)",
+            "        let (tail, carried) = stage_adoption(", ("        let (tail, carried) = adopt_own(",))
 
     def test_a_row_deadline_slot_moves_with_its_place_and_a_missing_one_is_a_fault(self):
         shell = "shard-slots-move"

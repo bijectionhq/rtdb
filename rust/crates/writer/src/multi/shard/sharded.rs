@@ -38,10 +38,11 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, ti
 
 use super::super::{Parked, WriterCore, flush::Publications};
 use super::lane::{Job, Lane, Queue, Reply, Routes};
+use super::own_log::stage_adoption;
 use super::runtime::ShardFactory;
 use super::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SegmentHomeLog, ShardDatabases, ShardFlush,
-    ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, UnpublishedGate, adopt_own, child_catalog,
+    ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, UnpublishedGate, child_catalog,
     appended_split, merged_at, dispose_prepared, fail_over_own, merge_own_into_home, own_tail, parks_as_one, prepare_own, restore,
     roots_for_fork, split_remote, split_seated, merge_remote, DatabaseHeads, HomeView, StreamTail,
 };
@@ -470,7 +471,7 @@ impl Sharded {
     /// Splits `places`, which `giver` owns, off to the new shard `receiver`, which gets a database of its own (SHARD-v2 §2,
     /// SHARD-v1 §9): the giver flushes, home appends `Prepare`, creates the receiver's database born empty and names it in
     /// `Stream` (step 1), then appends the `Place`; the receiver is built over the giver's state at its root, adopts
-    /// the giver's tail through the `Place` into its own log as a copied `Adopted` of at most `U` bytes ([`adopt_own`]),
+    /// the giver's tail through the `Place` into its own log as a copied `Adopted` of at most `U` bytes ([`stage_adoption`]),
     /// and flushes; the giver flushes again, and home publishes the root of roots listing both. Answers the handoff;
     /// the receiver's database is its port's ([`Sharded::own_port`]).
     pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
@@ -518,10 +519,22 @@ impl Sharded {
         };
         // The giver's carries come from its head, root and tail alike (SHARD-v2 ix-guard, R28).
         let giver_head = self.writers.get(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?.head().clone();
-        adopt_own(&self.home, self.log.as_ref(), giver_log.as_ref(), &giver_head, &handoff, &mut writer, frontier, self.limits.unpublished_bytes).await?;
+        let complete = self.home.complete_through(handoff.giver, handoff.place);
+        let (tail, carried) = stage_adoption(
+            complete, self.log.as_ref(), giver_log.as_ref(), &giver_head, &handoff, &mut writer, frontier, self.limits.unpublished_bytes,
+        ).await?;
         self.writers.insert(receiver, writer);
         self.own_ports.insert(receiver, port);
         self.born.insert(receiver, handoff.place);
+        if carried {
+            // The receiver's root, listed in the root of roots, holds the carries before its `Adopted` is appended: an `Adopted`
+            // a replay finds is one whose carries it finds too, however far the giver's log or head has moved since
+            // (SHARD-v2 ix-guard, R28).
+            self.flush_shard(receiver).await?;
+            self.publish().await?;
+        }
+        let writer = self.writers.get_mut(&receiver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
+        writer.append_adopted(handoff.place, handoff.giver, None, tail).await?;
         self.flush_shard(receiver).await?;
         if giver != ShardId::HOME {
             self.flush_shard(giver).await?;
@@ -858,7 +871,7 @@ impl Sharded {
         // The giver's places fold into home's by `Place`, its tail copied, and its database is disposed of.
         let port = self.own_ports.remove(&shard).ok_or_else(|| invalid("No database of its own holds the shard's stream"))?;
         let unpublished = self.limits.unpublished_bytes;
-        let merged = merge_own_into_home(&self.home, &port, self.own.as_ref(), giver, home_writer, root, unpublished).await?;
+        let merged = merge_own_into_home(&self.home, &port, self.own.as_ref(), giver, home_writer, root, unpublished, Some(&self.flush)).await?;
         self.publish().await?;
         Ok(merged)
     }
@@ -1537,7 +1550,7 @@ impl WriterCore {
         let heads = DatabaseHeads::new(Arc::clone(&sharded.own), view, memory, buffers);
         let (home, log, own, unpublished) = (Arc::clone(&sharded.home), Arc::clone(&sharded.log), Arc::clone(&sharded.own), sharded.limits.unpublished_bytes);
         let home_writer = sharded.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let merged = merge_remote(&home, log.as_ref(), home_writer, own.as_ref(), &heads, shard, database, unpublished).await?;
+        let merged = merge_remote(&home, log.as_ref(), home_writer, own.as_ref(), &heads, shard, database, unpublished, Some(&sharded.flush)).await?;
         sharded.roots.remove(&shard);
         sharded.born.remove(&shard);
         sharded.gates().remove(&shard);

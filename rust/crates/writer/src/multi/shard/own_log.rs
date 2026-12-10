@@ -27,7 +27,7 @@ use super::home_log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog};
 use super::home_side::{BatchGranted, CallKey, HomeSide, LocalHome, Report, SubmitAnswer, is_peer_lost};
 use super::port::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk};
 use super::xacts::XactEnd;
-use super::{FailedOver, Home, Merged, ShardWriter, StreamTail, give_back, retire, successor_node};
+use super::{FailedOver, Home, Merged, ShardFlush, ShardWriter, StreamTail, give_back, retire, successor_node};
 
 /// Creates, takes over and disposes of the shards' own Logkeeper databases (SHARD-v1 §9 stage 2).
 #[async_trait::async_trait]
@@ -578,6 +578,19 @@ pub(super) async fn adopt_tail(
     complete: bool, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &super::Handoff,
     receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
 ) -> Result<Option<Bound>> {
+    let (tail, _) = stage_adoption(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished).await?;
+    receiver.append_adopted(handoff.place, handoff.giver, None, tail).await
+}
+
+/// Everything of an adoption before the receiver's `Adopted` (SHARD-v1 §9 step 2, SHARD-v2 R12, R28): the giver's tail
+/// applied, its deadline slots and its kept-total carries folded in. Answers the copied tail the `Adopted` carries, and
+/// whether the moved places hold carries. The caller that owns the receiver's flush publishes the receiver's root, listed
+/// in the root of roots, before it appends `Adopted` ([`ShardWriter::publish_carries`], `Sharded::split`): an `Adopted` a
+/// replay finds is then one whose carries it finds too, since nothing a replay rebuilds holds the giver's head.
+pub(super) async fn stage_adoption(
+    complete: bool, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &super::Handoff,
+    receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
+) -> Result<(rtdb_format::log_record::shard::AdoptedTail, bool)> {
     if !complete {
         return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,
             "The giver holds a version below the Place it has not written; adopt once it is complete"));
@@ -599,8 +612,8 @@ pub(super) async fn adopt_tail(
     receiver.carry_slots(giver_log, &handoff.places).await?;
     // So do its kept-total carries, read from the giver's head, root and tail, never from the tail alone: an erase the
     // giver's log was trimmed past leaves no frame to replay (SHARD-v2 ix-guard, R28).
-    receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;
-    receiver.append_adopted(handoff.place, handoff.giver, None, tail).await
+    let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;
+    Ok((tail, carried))
 }
 
 /// `shard`'s committed frames in `(after, through]`, read from `log`, the log its stream lives in: its own database's,
@@ -619,6 +632,7 @@ pub async fn own_tail(log: &dyn HomeLog, shard: ShardId, after: Version, through
 pub async fn merge_own_into_home(
     home: &Arc<Home>, port: &OwnLogPort, databases: &dyn ShardDatabases, mut giver: ShardWriter,
     home_writer: &mut ShardWriter, giver_root: Option<rtdb_fold_persisted::catalog::ShardRoot>, unpublished: u64,
+    flush: Option<&dyn ShardFlush>,
 ) -> Result<Merged> {
     let shard = giver.shard();
     let own = home.placement().stream_of(shard)
@@ -627,7 +641,7 @@ pub async fn merge_own_into_home(
         return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "A merge moves a shard's own stream into home's"));
     }
     let handoff = give_back(home, &mut giver, home_writer).await?;
-    finish_merge_own(home, port, databases, giver, home_writer, giver_root, unpublished, handoff).await
+    finish_merge_own(home, port, databases, giver, home_writer, giver_root, unpublished, handoff, flush).await
 }
 
 /// The merge's steps after the `Place` (SHARD-v1 §8 steps 2 to 5, SHARD-v2 §2), each skipped once durably done: the tail is
@@ -638,6 +652,7 @@ pub async fn merge_own_into_home(
 pub(super) async fn finish_merge_own(
     home: &Arc<Home>, port: &OwnLogPort, databases: &dyn ShardDatabases, giver: ShardWriter, home_writer: &mut ShardWriter,
     giver_root: Option<rtdb_fold_persisted::catalog::ShardRoot>, unpublished: u64, handoff: super::Handoff,
+    flush: Option<&dyn ShardFlush>,
 ) -> Result<Merged> {
     use rtdb_format::log_record::{Record, shard::ShardRecord};
     let shard = giver.shard();
@@ -645,6 +660,8 @@ pub(super) async fn finish_merge_own(
         return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,
             "The giver holds a version below the Place it has not written; merge once it is complete"));
     }
+    // An `Adopted` a replay finds is one whose carries were published first, so a merge repeated past it has them durable.
+    let mut carries_durable = home_writer.adopted(handoff.place);
     let adopted = if home_writer.adopted(handoff.place) {
         None
     } else {
@@ -654,7 +671,9 @@ pub(super) async fn finish_merge_own(
         home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
         // The giver's deadline slots come back with its places, before home adopts them (SHARD-v2 R12, V8).
         home_writer.carry_slots(port.log().as_ref(), &handoff.places).await?;
-        home_writer.carry_kept_totals(giver.head(), handoff.place, &handoff.places)?;
+        let carried = home_writer.carry_kept_totals(giver.head(), handoff.place, &handoff.places)?;
+        // The carries reach home's root, published, before the `Adopted` that a replay would otherwise find without them.
+        carries_durable = home_writer.publish_carries(flush, carried).await?;
         let root = giver_root.as_ref().map(|root| root.root.digest);
         home_writer.append_adopted(handoff.place, shard, root, tail).await?
     };
@@ -664,6 +683,11 @@ pub(super) async fn finish_merge_own(
     home_writer.readmit_merged(handoff.place, at, giver.head()).await?;
     let ended = retire(giver, home_writer)?;
     home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;
+    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.
+    if !carries_durable {
+        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID,
+            "The giver's database is disposed of only once the carries it handed home are durable"));
+    }
     databases.dispose(port.database()).await?;
     Ok(Merged { handoff, adopted, ended })
 }

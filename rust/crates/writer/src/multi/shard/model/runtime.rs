@@ -1077,7 +1077,7 @@ impl Runtime {
             return;
         };
         let merged = merge_own_into_home(
-            &self.home, &port, self.databases.as_ref(), giving.writer, &mut home.writer, None, UNPUBLISHED,
+            &self.home, &port, self.databases.as_ref(), giving.writer, &mut home.writer, None, UNPUBLISHED, None,
         ).await;
         self.slots.insert(ShardId::HOME, home);
         match merged {

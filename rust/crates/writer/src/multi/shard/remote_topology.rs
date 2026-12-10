@@ -277,7 +277,7 @@ pub struct RemoteMerged {
 /// answers the same `Place`.
 pub async fn merge_remote(
     home: &Arc<Home>, home_log: &dyn StreamTail, home_writer: &mut ShardWriter, databases: &dyn ShardDatabases,
-    heads: &dyn ParticipantHeads, giver: ShardId, database: Uuid, unpublished: u64,
+    heads: &dyn ParticipantHeads, giver: ShardId, database: Uuid, unpublished: u64, flush: Option<&dyn super::ShardFlush>,
 ) -> Result<RemoteMerged> {
     if home_writer.shard() != ShardId::HOME {
         return Err(invalid("A merge moves a shard's own stream into home's"));
@@ -289,6 +289,8 @@ pub async fn merge_remote(
     }
     let handoff = give_back_remote(home, home_log, giver).await?;
     let mut adopted = None;
+    // An `Adopted` a replay finds is one whose carries were published first (see `finish_merge_own`).
+    let mut carries_durable = true;
     if home.placement().stream_of(giver).is_some() {
         if !home.complete_through(giver, handoff.place) {
             return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,
@@ -306,7 +308,9 @@ pub async fn merge_remote(
             home_writer.carry_slots(log.as_ref(), &handoff.places).await?;
             // The giver's head, read as a follower reads it, holds its carries whether or not its log still holds the erase.
             let followed = heads.durable_head(giver).await?.head;
-            home_writer.carry_kept_totals(&followed, handoff.place, &handoff.places)?;
+            let carried = home_writer.carry_kept_totals(&followed, handoff.place, &handoff.places)?;
+            // The carries reach home's root, published, before the `Adopted` that a replay would otherwise find without them.
+            carries_durable = home_writer.publish_carries(flush, carried).await?;
             let root = listed.as_ref().map(|root| root.root.digest);
             adopted = home_writer.append_adopted(handoff.place, giver, root, tail).await?;
         }
@@ -319,6 +323,10 @@ pub async fn merge_remote(
         }
         drop_shard_root(home_writer, giver)?;
         home.begin_global(Record::Shard(ShardRecord::Stream { shard: giver, database: Uuid::nil() }))?.commit().await?;
+    }
+    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.
+    if !carries_durable {
+        return Err(invalid("The giver's database is disposed of only once the carries it handed home are durable"));
     }
     match databases.dispose(database).await {
         Ok(()) => {}

@@ -16,7 +16,7 @@
         "rust/crates/writer/src/multi/shard/sharded.rs"
       ],
       "require": {
-        "a split's receiver is built and adopts only after the Place is appended (SHARD-v2 §2)": "let\\s+handoff\\s*=\\s*split_seated\\([^;]*\\)\\.await\\?;[\\s\\S]*?adopt_own\\(",
+        "a split's receiver is built and adopts only after the Place is appended (SHARD-v2 §2)": "let\\s+handoff\\s*=\\s*split_seated\\([^;]*\\)\\.await\\?;[\\s\\S]*?stage_adoption\\(",
         "a database home prepared for a shard no Place names is driven to its disposal receipt by home's collection, from the Prepare record (SHARD-v2 §2)": "for\\s+\\(shard,\\s*prepared\\)\\s+in\\s+self\\.home\\.placement\\(\\)\\.unplaced\\(\\)\\s*\\{\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.own\\.drive_disposal\\(prepared\\.database\\(\\),\\s*reclaim\\)\\.await",
         "a split that crashed after its Stream and before its Place gives the empty receiver's stream back before starting over (SHARD-v2 §2)": "if\\s+self\\.home\\.placement\\(\\)\\.epoch\\(receiver\\)\\.is_none\\(\\)\\s*&&\\s*self\\.home\\.placement\\(\\)\\.stream_of\\(receiver\\)\\.is_some\\(\\)\\s*\\{[\\s\\S]*?database:\\s*uuid::Uuid::nil\\(\\)"
       }

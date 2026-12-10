@@ -211,19 +211,33 @@ impl ShardWriter {
     /// that `Place` is adopted it does nothing, and run again before it, it finds the same counts and changes none. The
     /// receiver holds nothing before its `Place` ([`Self::require_placed`]). The counts reach the receiver's own root with
     /// its next flush, as the census it rebases at the split does.
-    pub(crate) fn carry_kept_totals(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<()> {
+    pub(crate) fn carry_kept_totals(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         if self.adopted(place) {
-            return Ok(());
+            return Ok(false);
         }
         self.require_placed()?;
         let moved = MovedPlaces::new(places, self.typed_places);
         let carries = giver.meta.moved_carries(|at| moved.holds_carry(at));
         let head = self.pipeline.durable().head().clone();
+        let carried = !carries.is_empty();
         if head.meta.moved_carries(|at| moved.holds_carry(at)) == carries {
-            return Ok(());
+            return Ok(carried);
         }
         let meta = head.meta.with_handed_carries(|at| moved.holds_carry(at), &carries)?;
-        self.rebase(head.with_meta(Arc::new(meta)))
+        self.rebase(head.with_meta(Arc::new(meta)))?;
+        Ok(carried)
+    }
+
+    /// Makes the carries [`Self::carry_kept_totals`] folded into this writer's head durable before its `Adopted` (SHARD-v2
+    /// ix-guard, R28): the writer flushes, so its root holds the folded counts, and the caller lists that root in the root of
+    /// roots, so a replay that finds the `Adopted` finds the carries with it. A handoff that carried nothing, or a caller
+    /// that holds no flush (an in-memory database, whose state is no more durable than its head), publishes nothing. A
+    /// repeat flushes the same head and publishes the same root. Answers whether the carries are durable.
+    pub(crate) async fn publish_carries(&mut self, flush: Option<&dyn super::super::flush::ShardFlush>, carried: bool) -> Result<bool> {
+        let Some(flush) = flush.filter(|_| carried) else { return Ok(true) };
+        let through = self.applied_through();
+        flush.flush(self, through).await?;
+        Ok(true)
     }
 
     /// Refuses [`TOPOLOGY_INVALID`](crate::multi::shard::errors::TOPOLOGY_INVALID) unless the `Place` that names this shard

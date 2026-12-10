@@ -365,7 +365,7 @@ async fn a_remote_shard_is_merged_into_home_once_and_a_repeat_finds_each_step_do
     let heads = EmptyHeads { head: parts_on(&loopback.database, giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).durable.head().clone() };
     let log = loopback.database.log.as_ref();
 
-    let merged = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX).await.unwrap();
+    let merged = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX, None).await.unwrap();
     assert_eq!(home.applied_through(), Version(written), "home's state holds the giver's tail");
     assert!(home.adopted(merged.handoff.place));
     assert!(merged.adopted.is_some());
@@ -375,7 +375,7 @@ async fn a_remote_shard_is_merged_into_home_once_and_a_repeat_finds_each_step_do
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Stream { shard, database } if *shard == giver && database.is_nil())), 1);
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Adopted { from, .. } if *from == giver)), 1);
 
-    let again = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX).await.unwrap();
+    let again = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX, None).await.unwrap();
     assert_eq!(again.handoff, merged.handoff, "a repeat answers the same Place");
     assert!(again.adopted.is_none(), "and adopts nothing again");
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == ShardId::HOME)), 1);
@@ -395,7 +395,7 @@ async fn a_merge_before_the_giver_is_complete_is_refused_and_finishes_when_asked
     let heads = EmptyHeads { head: parts_on(&loopback.database, giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).durable.head().clone() };
     let log = loopback.database.log.as_ref();
 
-    let refused = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX).await.unwrap_err();
+    let refused = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX, None).await.unwrap_err();
     assert_eq!(refused.code.name, crate::multi::shard::errors::GIVER_INCOMPLETE.name);
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Adopted { .. })), 0);
     assert!(loopback.databases.live(loopback.database_of(1)), "nothing is disposed of while the giver is incomplete");
@@ -403,7 +403,7 @@ async fn a_merge_before_the_giver_is_complete_is_refused_and_finishes_when_asked
     ports[&giver].submit(FrameBatch {
         terms: Default::default(), shard: giver, epoch: 1, home_epoch: HOME_EPOCH, released: vec![owed], frames: Vec::new(),
     }).await.unwrap();
-    let merged = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX).await.unwrap();
+    let merged = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX, None).await.unwrap();
     assert_eq!(loopback.count_in_home(|record| matches!(record, ShardRecord::Place { shard, .. } if *shard == ShardId::HOME)), 1, "one Place for both calls");
     assert!(!loopback.databases.live(loopback.database_of(1)));
     assert!(merged.handoff.place >= owed);
@@ -477,7 +477,7 @@ async fn a_remote_merge_crashed_between_the_adopt_and_the_readmission_readmits_w
     home.append_adopted(handoff.place, giver, None, tail).await.unwrap().unwrap();
     assert!(home.adopted(handoff.place) && !home.readmitted(handoff.place), "the crash point: adopted, not re-admitted");
 
-    let merged = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX).await.unwrap();
+    let merged = merge_remote(&loopback.database.home, log, &mut home, &*loopback.shards(), &heads, giver, loopback.database_of(1), u64::MAX, None).await.unwrap();
     assert!(home.readmitted(handoff.place), "the repeat re-admits the giver's files");
     assert!(merged.adopted.is_none());
     assert_eq!(home.applied_through(), Version(written));

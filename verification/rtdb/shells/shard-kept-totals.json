@@ -47,8 +47,9 @@
       "require": {
         "a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)": "let carries = giver\\.meta\\.moved_carries\\(\\|at\\| moved\\.holds_carry\\(at\\)\\);",
         "the receiver's carries of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 ix-guard, R28, V8)": "let meta = head\\.meta\\.with_handed_carries\\(\\|at\\| moved\\.holds_carry\\(at\\), &carries\\)\\?;\\s*self\\.rebase\\(head\\.with_meta\\(Arc::new\\(meta\\)\\)\\)",
-        "a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)": "if self\\.adopted\\(place\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;\\s*let moved = MovedPlaces::new\\(places, self\\.typed_places\\);\\s*let carries",
-        "a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)": "if head\\.meta\\.moved_carries\\(\\|at\\| moved\\.holds_carry\\(at\\)\\) == carries \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}"
+        "a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)": "if self\\.adopted\\(place\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;\\s*let moved = MovedPlaces::new\\(places, self\\.typed_places\\);\\s*let carries",
+        "a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)": "if head\\.meta\\.moved_carries\\(\\|at\\| moved\\.holds_carry\\(at\\)\\) == carries \\{\\s*return Ok\\(carried\\);\\s*\\}",
+        "carries are made durable by flushing the writer, only when the handoff carried some (SHARD-v2 ix-guard, R28, V8)": "let Some\\(flush\\) = flush\\.filter\\(\\|_\\| carried\\) else \\{ return Ok\\(true\\) \\};\\s*let through = self\\.applied_through\\(\\);\\s*flush\\.flush\\(self, through\\)\\.await\\?;"
       }
     },
     {
@@ -61,24 +62,29 @@
     {
       "paths": ["rust/crates/writer/src/multi/shard/own_log.rs"],
       "require": {
-        "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)": "receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*receiver\\.append_adopted",
-        "a merge into home carries the giver's kept totals from its head before home's Adopted (SHARD-v2 ix-guard, R28, V8)": "home_writer\\.carry_kept_totals\\(giver\\.head\\(\\), handoff\\.place, &handoff\\.places\\)\\?;"
-      },
-      "forbid": {
-        "a handoff never carries slots and adopts without carrying the kept totals, the tail alone (SHARD-v2 ix-guard, R28, V8)": "carry_slots\\([^;]*;(?:\\s*//[^\\n]*)*\\s*\\w+\\.append_adopted"
+        "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*Ok\\(\\(tail, carried\\)\\)",
+        "a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = home_writer\\.carry_kept_totals\\(giver\\.head\\(\\), handoff\\.place, &handoff\\.places\\)\\?;\\s*(?://[^\\n]*\\s*)*carries_durable = home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*let root = [^;]*;\\s*home_writer\\.append_adopted\\(",
+        "a merged giver is disposed of only once the carries are durable, beside its re-admission (SHARD-v2 ix-guard, R28, V8)": "home_writer\\.readmit_merged\\([^;]*;[\\s\\S]*?(?://[^\\n]*\\s*)*if !carries_durable \\{[^}]*\\}\\s*databases\\.dispose\\(port\\.database\\(\\)\\)\\.await\\?;"
       }
     },
     {
       "paths": ["rust/crates/writer/src/multi/shard/remote_topology.rs"],
       "require": {
-        "a merge driven from home carries the giver's kept totals from its followed head before home's Adopted (SHARD-v2 ix-guard, R28, V8)": "let followed = heads\\.durable_head\\(giver\\)\\.await\\?\\.head;\\s*home_writer\\.carry_kept_totals\\(&followed, handoff\\.place, &handoff\\.places\\)\\?;",
+        "a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let followed = heads\\.durable_head\\(giver\\)\\.await\\?\\.head;\\s*let carried = home_writer\\.carry_kept_totals\\(&followed, handoff\\.place, &handoff\\.places\\)\\?;\\s*(?://[^\\n]*\\s*)*carries_durable = home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*let root = [^;]*;\\s*adopted = home_writer\\.append_adopted\\(",
+        "a merge driven from home disposes of the giver only once the carries are durable (SHARD-v2 ix-guard, R28, V8)": "if !carries_durable \\{[^}]*\\}\\s*match databases\\.dispose\\(database\\)\\.await",
         "a receiver on another node carries from the giver's head it is handed (SHARD-v2 ix-guard, R28, V8)": "adopt_tail\\(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished\\)"
       }
     },
     {
       "paths": ["rust/crates/writer/src/multi/shard/sharded.rs"],
       "require": {
-        "a split's giver hands its head, not its log tail, to the receiver's adoption (SHARD-v2 ix-guard, R28, V8)": "\\.head\\(\\)\\.clone\\(\\);\\s*adopt_own\\(&self\\.home, self\\.log\\.as_ref\\(\\), giver_log\\.as_ref\\(\\), &giver_head, &handoff,"
+        "a split's giver hands its head, not its log tail, to the receiver's adoption (SHARD-v2 ix-guard, R28, V8)": "\\.head\\(\\)\\.clone\\(\\);\\s*let complete = self\\.home\\.complete_through\\(handoff\\.giver, handoff\\.place\\);\\s*let \\(tail, carried\\) = stage_adoption\\(\\s*complete, self\\.log\\.as_ref\\(\\), giver_log\\.as_ref\\(\\), &giver_head,",
+        "a split's receiver root, listed in the root of roots, holds the carries before its Adopted is appended (SHARD-v2 ix-guard, R28, V8)": "if carried \\{\\s*(?://[^\\n]*\\s*)*self\\.flush_shard\\(receiver\\)\\.await\\?;\\s*self\\.publish\\(\\)\\.await\\?;\\s*\\}\\s*let writer = self\\.writers\\.get_mut\\(&receiver\\)[^;]*;\\s*writer\\.append_adopted\\(",
+        "a merge into home flushes through the catalog flush before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "merge_own_into_home\\(&self\\.home, &port, self\\.own\\.as_ref\\(\\), giver, home_writer, root, unpublished, Some\\(&self\\.flush\\)\\)",
+        "a merge driven from home flushes through the catalog flush before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "merge_remote\\(&home, log\\.as_ref\\(\\), home_writer, own\\.as_ref\\(\\), &heads, shard, database, unpublished, Some\\(&sharded\\.flush\\)\\)"
+      },
+      "forbid": {
+        "a split appends Adopted only through the staged path that publishes the carries first, never adopt_own (SHARD-v2 ix-guard, R28, V8)": "\\badopt_own\\("
       }
     }
   ]

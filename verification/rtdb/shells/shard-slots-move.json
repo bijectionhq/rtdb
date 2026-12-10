@@ -5,8 +5,8 @@
         "rust/crates/writer/src/multi/shard/own_log.rs"
       ],
       "require": {
-        "a split's receiver carries the moved places' deadline slots into its own database before its Adopted (SHARD-v2 R12, SHARD-v1 V8)": "receiver\\.carry_slots\\(giver_log,\\s*&handoff\\.places\\)\\.await\\?;(?:\\s*//[^\\n]*|\\s*let\\s+followed[^;]*;|\\s*(?:receiver|home_writer)\\.carry_kept_totals\\([^;]*;)*\\s*receiver\\.append_adopted\\(",
-        "a merge into home carries the giver's deadline slots before home's Adopted (SHARD-v2 R12, V8)": "home_writer\\.carry_slots\\(port\\.log\\(\\)\\.as_ref\\(\\),\\s*&handoff\\.places\\)\\.await\\?;(?:\\s*//[^\\n]*|\\s*let\\s+followed[^;]*;|\\s*(?:receiver|home_writer)\\.carry_kept_totals\\([^;]*;)*\\s*let\\s+root\\s*=",
+        "a split's receiver carries the moved places' deadline slots into its own database before its Adopted (SHARD-v2 R12, SHARD-v1 V8)": "receiver\\.carry_slots\\(giver_log,\\s*&handoff\\.places\\)\\.await\\?;(?:\\s*//[^\\n]*|\\s*let\\s+followed[^;]*;|\\s*(?:let\\s+carried\\s*=\\s*)?(?:receiver|home_writer)\\.carry_kept_totals\\([^;]*;|\\s*carries_durable\\s*=[^;]*;)*\\s*Ok\\(\\(tail,\\s*carried\\)\\)",
+        "a merge into home carries the giver's deadline slots before home's Adopted (SHARD-v2 R12, V8)": "home_writer\\.carry_slots\\(port\\.log\\(\\)\\.as_ref\\(\\),\\s*&handoff\\.places\\)\\.await\\?;(?:\\s*//[^\\n]*|\\s*let\\s+followed[^;]*;|\\s*(?:let\\s+carried\\s*=\\s*)?(?:receiver|home_writer)\\.carry_kept_totals\\([^;]*;|\\s*carries_durable\\s*=[^;]*;)*\\s*let\\s+root\\s*=",
         "a receiver's port holds the moved slots in the database it appends to (SHARD-v2 R12, V8)": "async fn adopt_slots\\(&self,[^{]*\\{\\s*self\\.log\\(\\)\\.adopt_slots\\(moved,\\s*slots\\)\\.await"
       }
     },
@@ -15,7 +15,7 @@
         "rust/crates/writer/src/multi/shard/remote_topology.rs"
       ],
       "require": {
-        "a merge driven from home carries the giver's slots, read from its taken-over database, before home's Adopted (SHARD-v2 R12, V8)": "home_writer\\.carry_slots\\(log\\.as_ref\\(\\),\\s*&handoff\\.places\\)\\.await\\?;(?:\\s*//[^\\n]*|\\s*let\\s+followed[^;]*;|\\s*(?:receiver|home_writer)\\.carry_kept_totals\\([^;]*;)*\\s*let\\s+root\\s*="
+        "a merge driven from home carries the giver's slots, read from its taken-over database, before home's Adopted (SHARD-v2 R12, V8)": "home_writer\\.carry_slots\\(log\\.as_ref\\(\\),\\s*&handoff\\.places\\)\\.await\\?;(?:\\s*//[^\\n]*|\\s*let\\s+followed[^;]*;|\\s*(?:let\\s+carried\\s*=\\s*)?(?:receiver|home_writer)\\.carry_kept_totals\\([^;]*;|\\s*carries_durable\\s*=[^;]*;)*\\s*let\\s+root\\s*="
       }
     },
     {

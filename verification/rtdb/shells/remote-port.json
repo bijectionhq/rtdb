@@ -53,7 +53,7 @@
         "a merge waits for the giver to be complete through the Place": "if !home\\.complete_through\\(giver, handoff\\.place\\) \\{",
         "a merge fences the giver's seat before it reads its tail": "let log = databases\\.take_over\\(database\\)\\.await\\?;\\s*let listed",
         "a tail over U is refused before anything is adopted": "copied_within\\(&frames, unpublished\\)\\?;\\s*home_writer\\.note_census_before",
-        "a merge ends the stream once, only while the map still names it": "let mut adopted = None;\\s*if home\\.placement\\(\\)\\.stream_of\\(giver\\)\\.is_some\\(\\) \\{",
+        "a merge ends the stream once, only while the map still names it": "let mut adopted = None;\\s*(?://[^\\n]*\\s*)*let mut carries_durable = true;\\s*if home\\.placement\\(\\)\\.stream_of\\(giver\\)\\.is_some\\(\\) \\{",
         "a database already gone is disposed of": "Err\\(error\\) if super::is_database_gone\\(&error\\) => \\{\\}"
       },
       "forbid": {
