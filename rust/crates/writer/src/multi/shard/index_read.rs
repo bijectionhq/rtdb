@@ -44,18 +44,19 @@ impl SectionSource {
     /// The storage the files of a pinned shard's segments are read through.
     pub fn storage(&self) -> &Arc<BufferPool> { &self.storage }
 
+    /// The system time of `cut` as `head` records it: the head's own when it stands at the cut, else the batch time recorded
+    /// at the version. Never a later head's time (SHARD-v2 ix-cut, R36).
+    pub async fn cut_time(&self, head: &HeadState, cut: Version) -> Result<rtdb_value::timestamp::Timestamp> {
+        let current = head.cut();
+        if current.basis.position() == cut.0 { return Ok(current.system_time); }
+        Ok(rtdb_fold_persisted::persisted::recorded_time(head, &self.storage, cut.0).await?.unwrap_or(rtdb_value::timestamp::Timestamp::MIN))
+    }
+
     /// The definitions of `head` as they stood at `cut` (SHARD-v2 ix-cut): the typed registry, each table's generation
     /// and the committed routers read at the cut and its system time, not at the head's own cut. A definition a later
     /// version changed never reaches the derivation.
     pub async fn maintained_at(&self, head: &HeadState, cut: Version) -> Result<Maintained> {
-        let current = head.cut();
-        let at = if current.basis.position() == cut.0 {
-            current
-        } else {
-            let system_time = rtdb_fold_persisted::persisted::recorded_time(head, &self.storage, cut.0).await?
-                .unwrap_or(rtdb_value::timestamp::Timestamp::MIN);
-            TimedCut { basis: Basis::new(current.basis.database_id(), cut.0), system_time }
-        };
+        let at = TimedCut { basis: Basis::new(head.cut().basis.database_id(), cut.0), system_time: self.cut_time(head, cut).await? };
         TypedProjections.maintained_at(head, &self.storage, at).await
     }
 

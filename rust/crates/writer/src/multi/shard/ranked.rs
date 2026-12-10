@@ -29,7 +29,7 @@ use rtdb_typed::index::section::{SectionKey, WideSummary};
 use super::index_read::{IndexSections, SectionSource};
 use super::pinned::{PinnedCut, PinnedShard};
 use rtdb_typed::text::epochs::{EpochSelection, PartitionBudget, PartitionLimit, PublishedStatistics, TextEpochs};
-use rtdb_value::labels::RowAccess;
+use rtdb_value::{labels::RowAccess, timestamp::Timestamp};
 use super::read::ShardReads;
 
 /// One shard's part of a ranked read: its sections of the key over the range at the cut, and the places it serves.
@@ -64,6 +64,8 @@ pub fn observed_epochs(published: &[OwnerStatistics]) -> TextEpochs {
 /// A ranked read's snapshot: the pinned cut over the shards that owned its places at the cut, and each one's sections.
 pub struct RankedCut {
     cut: PinnedCut,
+    /// The cut's system time, the greatest any owner records at the version: expiry and visibility are judged at it, never at an owner head's later time.
+    time: Timestamp,
     parts: BTreeMap<ShardId, RankedPart>,
 }
 
@@ -108,9 +110,8 @@ impl RankedCut {
     /// head is read by the one function a single database's read sums through
     /// ([`rtdb_fold_persisted::read::published_text_statistics`]), at the cut's version: a label epoch another owner holds
     /// is never consulted. `limit` is what the whole read has left of its place-label epochs, so the cap spans owners.
-    /// `None` where the owner holds no statistics for the place (the reader sums the exact sections instead). The owner's own
-    /// system time is the clock that decides a due expiry and the visibility declaration, which can only send a read to the
-    /// exact summary: it is never earlier than the cut's.
+    /// `None` where the owner holds no statistics for the place (the reader sums the exact sections instead). The cut's system time ([`RankedCut`]'s
+    /// `time`), never an owner head's, decides a due expiry and the visibility declaration, so two reads at one cut agree.
     pub fn text_statistics(
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, limit: usize,
     ) -> std::result::Result<Option<(ShardId, PublishedStatistics)>, PartitionLimit> {
@@ -118,7 +119,7 @@ impl RankedCut {
         let Some(head) = self.cut.part(*shard).map(PinnedShard::head) else { return Ok(None) };
         let erasures = rtdb_fold_persisted::read::masks(head);
         let published = rtdb_fold_persisted::read::published_text_statistics(
-            head, &erasures, key, place, terms, access, self.cut.version(), head.cut().system_time, limit,
+            head, &erasures, key, place, terms, access, self.cut.version(), self.time, limit,
         )?;
         Ok(published.map(|published| (*shard, published)))
     }
@@ -185,10 +186,12 @@ impl ShardReads {
         }
         let cut = self.pin_cut(&routed.keys().copied().collect(), at).await?;
         let mut parts = BTreeMap::new();
+        let mut time = Timestamp::MIN;
         for (shard, places) in routed {
             let part = cut.part(shard).ok_or_else(|| super::read::not_running(shard))?;
+            time = time.max(source.cut_time(part.head(), at).await?);
             parts.insert(shard, RankedPart { sections: part.index(source, key, range).await?, places });
         }
-        Ok(RankedCut { cut, parts })
+        Ok(RankedCut { cut, time, parts })
     }
 }

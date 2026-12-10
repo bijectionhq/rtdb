@@ -28,12 +28,14 @@
       ],
       "require": {
         "a place's statistics are read from the owner the cut routed it to, at the cut's version (SHARD-v2 ix-stats, R36)": "self\\.cut\\.part\\(\\*shard\\)\\.map\\(PinnedShard::head\\)",
-        "an owner's partitions are admitted and summed by the one function a single database's read uses (SHARD-v2 ix-stats, R36)": "rtdb_fold_persisted::read::published_text_statistics\\(\\s*head, &erasures, key, place, terms, access, self\\.cut\\.version\\(\\), head\\.cut\\(\\)\\.system_time, limit,\\s*\\)\\?",
+        "an owner's partitions are admitted and summed by the one function a single database's read uses (SHARD-v2 ix-stats, R36)": "rtdb_fold_persisted::read::published_text_statistics\\(\\s*head, &erasures, key, place, terms, access, self\\.cut\\.version\\(\\), self\\.time, limit,\\s*\\)\\?",
         "one partition budget spans every owner of the read (SHARD-v2 ix-stats, R36)": "let mut budget = PartitionBudget::new\\(access, places\\.len\\(\\)\\)\\?;(?s:.*?)self\\.text_statistics\\(key, place, terms, access, budget\\.remaining\\(\\)\\)\\?",
         "each place charges the epochs it admitted to the read's budget (SHARD-v2 ix-stats, R36)": "budget\\.spend\\(&local\\.epochs\\);",
+        "a pinned read judges expiry and visibility at the cut's system time, never an owner head's (SHARD-v2 ix-stats, R36)": "time = time\\.max\\(source\\.cut_time\\(part\\.head\\(\\), at\\)\\.await\\?\\);",
         "a sealed witness records each owner part's label-epoch observation (SHARD-v2 ix-guard, R26; R36)": "published\\.iter\\(\\)\\.map\\(OwnerStatistics::observation\\)\\.collect\\(\\)"
       },
       "forbid": {
+        "no owner head's own time reaches a pinned read's statistics (SHARD-v2 ix-stats, R36)": "head\\.cut\\(\\)\\.system_time",
         "the shard layer never reads a label or sums epochs itself (SHARD-v2 ix-stats, R36)": "text_statistics_label|text_statistics_term|\\.select\\("
       }
     },

@@ -583,3 +583,37 @@ async fn a_witness_is_invalidated_by_an_admitted_label_epoch_change_on_either_ow
     assert!(matches!(judged(&[("alpha", 9)]).await, LiveWitness::Stable { .. }), "a hidden label changed on shard 1");
     assert!(matches!(judged(&[("home", 9)]).await, LiveWitness::Stable { .. }), "a hidden label changed on home");
 }
+
+/// SHARD-v2 ix-stats (R36): a pinned read depends on the cut alone. A document of home's place expires after the cut but
+/// before home's head: the read at the cut judges expiry at the cut's system time, so the document still counts as live,
+/// and every owner answers the same whichever is read first.
+#[tokio::test]
+async fn a_pinned_read_judges_expiry_at_the_cut_whatever_time_an_owner_head_has_reached() {
+    use rtdb_typed::text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs};
+    use rtdb_value::labels::RowAccess;
+
+    let mut owners = Owners::open().await;
+    let cut_time = owners.home.head().cut().system_time;
+    let expires = cut_time.0 + 1;
+    let label = Some(label_of(owners.home.head(), 1));
+    let corpus = CorpusDelta { documents: 40, length: 400, frequencies: Default::default() };
+    let held = PlaceEpochs::from_partitions(
+        Version(1), None, std::collections::BTreeMap::from([(label, PartitionDelta { corpus, expiries: [(expires, 1)].into() })]),
+    ).unwrap();
+    install(&mut owners.home, &owners.key, b"home", held);
+    let request = typed(&owners.home, 4, vec![put_at(b"home", b"r1", b"c")]);
+    owners.home.run(std::slice::from_ref(&request)).await;
+    owners.one.catch_up().await.unwrap();
+    assert!(owners.home.head().cut().system_time.0 >= expires, "home's head is past the expiry; the cut is not");
+
+    let cut = owners.cut(owners.at).await;
+    let admitted = labels([1]);
+    let access = RowAccess::Labels(&admitted);
+    let documents = |place: &[u8]| cut.text_statistics(&owners.key, place, &[], access, 64).unwrap()
+        .map(|(shard, published)| (shard, published.statistics.documents));
+    let (alpha_first, home_second) = (documents(b"alpha"), documents(b"home"));
+    let (home_first, alpha_second) = (documents(b"home"), documents(b"alpha"));
+    assert_eq!(home_first, Some((ShardId::HOME, 40)), "the document is live at the cut, though home's head is past its expiry");
+    assert_eq!(alpha_first, Some((ShardId(1), 30)));
+    assert_eq!((alpha_first, home_second), (alpha_second, home_first), "the answer does not depend on which owner is read first");
+}
