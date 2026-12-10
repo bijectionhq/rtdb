@@ -585,20 +585,16 @@ impl MemoryDatabase {
                     .is_some_and(|row| valid.admits(&row.valid) && live_at.is_none_or(|time| row.live_at(time.0))
                         && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
             };
-            let writes = if use_as == Use::Live {
-                witness.footprint().with_kept_counts(&entry.delta, selection.valid.section_window(), |section, place, time| {
+            let matched = if let Some(clock) = &mut clock {
+                let mut writes = entry.delta.clone();
+                for (section, entries) in &mut writes { entries.retain(|entry| admitted(section, entry)); }
+                let writes = witness.footprint().with_kept_counts(&writes, selection.valid.section_window(), |section, place, time| {
                     if !rtdb_index::total::admits_carry(access, label.is_some_and(|label| label.column == crate::model::PLACE), place) { return None; }
                     entry.state.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
-                })?
-            } else {
-                std::borrow::Cow::Borrowed(&entry.delta)
-            };
-            let matched = if let Some(clock) = &mut clock {
-                let mut writes = writes.into_owned();
-                for (section, entries) in &mut writes { entries.retain(|entry| admitted(section, entry)); }
+                })?.into_owned();
                 clock.commit(self.timed_cut(at, &entry.state).system_time, writes, invalidated, &mut matcher)
             } else {
-                matcher.commit(&writes, invalidated, admitted, |_| true)
+                matcher.commit(&entry.delta, invalidated, admitted, |_| true)
             };
             if matched == Effect::Recheck {
                 return Ok(Some(Version(at)));
@@ -611,31 +607,48 @@ impl MemoryDatabase {
     }
 
     fn summary_clock(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, scope: &ReaderScope) -> Option<SummaryClock> {
-        let section = witness.footprint().fixed_summary_section()?;
+        let footprint = witness.footprint();
+        let section = footprint.summary_section()?;
         let selection = witness.selection();
         let table = basis.tables.get(&selection.table)?;
-        if !table.def.def.expires { return None; }
         let target = index_targets(&table.def, table.generation).find(|target| target.key == *section)?;
         let access = scope.for_table(table.visibility.is_some());
-        let predicate = selection.predicate();
+        let label = table.visibility.as_ref().map(|label| label.column.as_str());
         let cut = witness.cut();
-        let start = witness.footprint().total_time().map_or(cut.system_time, |time| time.frame.live_at);
+        let time = footprint.total_time();
+        let start = time.map_or(cut.system_time, |time| time.frame.live_at);
+        let moving = time.is_some_and(|time| time.frame.moving_valid_time);
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
-        let mut expirations = Vec::new();
-        let expiring: BTreeSet<_> = basis.expiries.iter().filter_map(|(expiry, table, key)| {
-            (*expiry > start.0 && table == &selection.table).then_some(key)
-        }).collect();
-        for key in expiring {
+        let mut slices = Vec::new();
+        let keys: BTreeSet<_> = if moving {
+            footprint.summary_places().flat_map(|place| {
+                let (from, to) = crate::seek::place_rows(&place);
+                table.rows.range(from..to).map(|(key, _)| key)
+            }).collect()
+        } else {
+            basis.expiries.iter().filter_map(|(expiry, table, key)| {
+                (*expiry > start.0 && table == &selection.table).then_some(key)
+            }).collect()
+        };
+        for key in keys {
             let Some(events) = table.rows.get(key) else { continue; };
             for (row, _) in table.visible(events, |event| event.erased(&erased)) {
-                if predicate.admits_place(&row.place) && row.live_at(start.0)
-                    && access.admits(table.visibility.as_ref().and_then(|label| row.visibility_label(&label.column)))
-                {
-                    crate::index_projection::summary_expiry(&target, row, cut.basis.position(), &mut expirations);
+                if row.live_at(start.0) && access.admits(label.and_then(|column| row.visibility_label(column))) {
+                    crate::index_projection::summary_slice(&target, row, cut, &mut slices);
                 }
             }
         }
-        witness.footprint().summary_clock(start, selection.valid.section_window(), expirations)
+        if moving {
+            let places: BTreeSet<_> = footprint.summary_places().collect();
+            for place in places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(crate::model::PLACE), place)) {
+                let lo = (section.clone(), place.clone(), Timestamp::MIN);
+                let hi = (section.clone(), place.clone(), cut.system_time);
+                for ((_, _, time), count) in basis.kept_counts.range(lo..=hi) {
+                    slices.extend(footprint.kept_summary_entries(&place, cut.basis.version(), *time, *count));
+                }
+            }
+        }
+        footprint.summary_clock(cut, selection.valid.section_window(), slices)
     }
 }
 
@@ -1940,6 +1953,40 @@ mod tests {
             assert_eq!(db.cut(), cut);
             assert_eq!(db.witness_changes(&registration, &scope, Timestamp(10)).unwrap(), Some(Version(cut.basis.position())));
         }
+    }
+
+    #[test]
+    fn a_moving_total_witness_nets_handoffs_before_waking() {
+        use crate::query::TotalFrame;
+
+        let scope = ReaderScope::Unrestricted;
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.valid_time = true;
+        def.indexes = vec![IndexDef { name: "total".into(), kind: IndexKind::Total {
+            group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
+            on_expire: Default::default(),
+        } }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let slice = |id, from, to| {
+            let Mutation::Put { table, mut row } = put(id, "fox", b"subject") else { unreachable!() };
+            row.valid_from = Some(crate::submit::Instant::At(from));
+            row.valid_to = Some(crate::submit::Instant::At(to));
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 2, vec![slice(1, 2, 8), slice(2, 8, 12)]);
+        let mut query = text();
+        query.predicate.valid = ValidSelect::At(3);
+        query.shape = Shape::Total { index: "total".into(), group: Vec::new(), frame: Some(TotalFrame {
+            live_at: Timestamp(5), moving_valid_time: true,
+        }) };
+        let before = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(5))).unwrap();
+        assert_eq!(before.result.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
+        let registration = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        assert_eq!(db.witness_changes(&registration, &scope, Timestamp(10)).unwrap(), None);
+        apply(&mut db, 14, vec![slice(3, 12, 16)]);
+        assert_eq!(db.witness_changes(&registration, &scope, Timestamp(14)).unwrap(), None);
+        assert_eq!(db.witness_changes(&registration, &scope, Timestamp(18)).unwrap(), Some(db.cut().basis.version()));
     }
 
     #[test]

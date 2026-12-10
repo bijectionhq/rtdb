@@ -151,7 +151,9 @@ The live matcher combines all admitted signs in each commit before comparing its
 Counts compare their net change, totals compare the returned count and sums under the declared overflow policy, and grouped summaries fold signed multiplicities of covered inputs through the query's aggregate evaluator.
 When expiry removal transfers an event into a kept count, the live total judges the admitted count and its signed retractions in the same commit.
 For a fixed valid window, the live evaluator starts with the admitted expirations at the sealed cut and updates those boundaries as signed commits replace their contributions.
-Every expiration at an instant joins the writes at that instant before the comparison.
+A moving total also seeds admissions and removals from the selected version slices and kept counts at the sealed cut.
+It projects the valid boundaries through the frame's clock offset and cancels future transitions when signed writes retract their contributions.
+Every boundary at an instant joins the writes at that instant before the comparison.
 The feed can check a clock boundary that leaves the value equal and keep the interest registered.
 The summary arithmetic uses its exact captured ranges, while partial aggregate pages keep their page frontier dependency.
 `WitnessInvalidated` names the observation cut and consumes the interest, allowing the client to read again and register a replacement under the same id.

@@ -907,11 +907,18 @@ class ShellTests(unittest.TestCase):
     def test_a_live_summary_compares_the_net_clock_and_commit(self):
         fixed = "a fixed-window clock nets expirations at a commit with the signed writes before comparing"
         merged = "all owners' summary expirations and commits reach the same live clock fold"
+        moving = "a moving valid instant schedules both signed ends on the frame clock"
+        seed = "moving totals seed only owned visible slices and retained kept counts at their captured cut"
         for law, original, mutants in (
-            (fixed, "time.0 < expires", ("time.0 <= expires",)),
+            (moving, "clock_at_valid_boundary(self.start.0, valid_at, slice.from)", ("None",)),
+            (moving, "clock_at_valid_boundary(self.start.0, valid_at, slice.to)", ("None",)),
+            (seed, ".summary_places().filter(|place| owned(place))", (".summary_places()",)),
+            (seed, "event.system_from <= at.system_time", ("true",)),
+            (seed, "meta.kept_count_timeline(section, place, at.system_time)", ("meta.kept_count_timeline(section, place, view.cut.system_time)",)),
+            (fixed, "end <= time || admission.is_some_and(|from| end <= from)", ("end < time || admission.is_some_and(|from| end <= from)",)),
             (fixed, "inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };", ("inverse.sign = entry.sign;",)),
             (fixed, "entries.extend(self.pending.remove(&time).into_iter().flatten());", ("self.pending.remove(&time);",)),
-            (merged, "summary_expirations.extend(part.summary_expirations);", ("drop(part.summary_expirations);",)),
+            (merged, "summary_slices.extend(part.summary_slices);", ("drop(part.summary_slices);",)),
             (merged, "clock.advance(now, &mut matcher) == Matched::Recheck", ("false",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)

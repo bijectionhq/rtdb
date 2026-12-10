@@ -65,9 +65,13 @@ impl DbHead {
     pub fn kept_erased_total(
         &self, section: &SectionKey, place: &[u8], through: Timestamp, valid_until: Timestamp,
     ) -> Result<rtdb_index::total::KeptTotal> {
+        rtdb_index::total::kept_total(self.kept_count_timeline(section, place, through), valid_until)
+    }
+
+    pub fn kept_count_timeline(&self, section: &SectionKey, place: &[u8], through: Timestamp) -> impl Iterator<Item = (Timestamp, u64)> + '_ {
         let lo = (section.clone(), place.to_vec(), Timestamp::MIN);
         let hi = (section.clone(), place.to_vec(), through);
-        rtdb_index::total::kept_total(self.index.erasure.kept_counts.range(lo..=hi).map(|((_, _, at), count)| (*at, *count)), valid_until)
+        self.index.erasure.kept_counts.range(lo..=hi).map(|((_, _, at), count)| (*at, *count))
     }
 
     /// The count that transferred to the carry at this commit's exact system time.

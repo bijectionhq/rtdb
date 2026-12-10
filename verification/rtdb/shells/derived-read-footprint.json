@@ -20,7 +20,7 @@
         "rust/crates/index/src/witness.rs"
       ],
       "require": {
-        "a selected kept count joins its own commit once inside the valid window": "(?s)if entry\\.time >= valid_until \\|\\| !projection\\.keys\\.contains_candidate\\(&key\\)\\s*\\|\\| !observed\\.insert\\(\\(place\\.clone\\(\\), entry\\.time\\)\\).*?kept_at\\(section, &place, Timestamp\\(entry\\.time\\)\\).*?at: entry\\.at, time: entry\\.time, sign: Sign::Plus,"
+        "a selected kept count joins its own commit once inside the valid window": "(?s)self\\.total_time\\.filter\\(\\|time\\| time\\.frame\\.moving_valid_time\\)\\.map_or\\(valid\\.to, \\|_\\| i64::MAX\\).*?if entry\\.time >= valid_until \\|\\| !projection\\.keys\\.contains_candidate\\(&key\\)\\s*\\|\\| !observed\\.insert\\(\\(place\\.clone\\(\\), entry\\.time\\)\\).*?kept_at\\(section, &place, Timestamp\\(entry\\.time\\)\\).*?\\.extend\\(self\\.kept_summary_entries\\(&place, Version\\(entry\\.at\\), Timestamp\\(entry\\.time\\), count\\)\\);.*?key: key\\.clone\\(\\), version, at: at\\.0, time: time\\.0, sign: Sign::Plus,"
       }
     },
     {
@@ -80,7 +80,8 @@
       ],
       "require": {
         "the live evaluator consumes the same ordered evidence with the live matcher": "(?s)witness_part_at\\(view, &definitions\\(view\\)\\?, witness, scope, Use::Live, None\\).*?judge_witness_parts\\(witness, vec!\\[part\\], head\\.cut\\(\\)\\.basis\\.version\\(\\), now\\)",
-        "all owners' summary expirations and commits reach the same live clock fold": "(?s)summary_expirations\\.extend\\(part\\.summary_expirations\\);\\s*\\}.*?\\.summary_clock\\(start, witness\\.selection\\(\\)\\.valid\\.section_window\\(\\), summary_expirations\\).*?clock\\.commit\\(time, writes, new_member, &mut matcher\\) == Matched::Recheck.*?clock\\.advance\\(now, &mut matcher\\) == Matched::Recheck"
+        "all owners' summary expirations and commits reach the same live clock fold": "(?s)summary_slices\\.extend\\(part\\.summary_slices\\);\\s*\\}.*?\\.summary_clock\\(witness\\.cut\\(\\), witness\\.selection\\(\\)\\.valid\\.section_window\\(\\), summary_slices\\).*?clock\\.commit\\(time, writes, new_member, &mut matcher\\) == Matched::Recheck.*?clock\\.advance\\(now, &mut matcher\\) == Matched::Recheck",
+        "moving totals seed only owned visible slices and retained kept counts at their captured cut": "(?s)summary_places\\(\\)\\.filter\\(\\|place\\| owned\\(place\\)\\).*?event\\.system_from <= at\\.system_time.*?access\\.admits\\(label\\.and_then\\(\\|column\\| row\\.visibility_label\\(column\\)\\)\\).*?summary_slice\\(&target, row, at, &mut summary_slices\\);.*?meta\\.kept_count_timeline\\(section, place, at\\.system_time\\).*?summary_slices\\.extend\\(witness\\.footprint\\(\\)\\.kept_summary_entries\\(place, at\\.basis\\.version\\(\\), time, count\\)\\);"
       }
     },
     {
@@ -88,7 +89,8 @@
         "rust/crates/index/src/witness.rs"
       ],
       "require": {
-        "a fixed-window clock nets expirations at a commit with the signed writes before comparing": "(?s)pub fn commit<A: SummaryMatch>\\(&mut self, time: Timestamp, mut writes: IndexDelta, invalidated: bool, matcher: &mut DerivedMatcher<A>\\).*?self\\.advance\\(Timestamp\\(before\\), matcher\\) == Effect::Recheck.*?!entry\\.outside_valid_window\\(self\\.valid\\) && entry\\.expiry\\(\\)\\.is_none_or\\(\\|expires\\| time\\.0 < expires\\).*?inverse\\.sign = match entry\\.sign \\{ Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus \\};.*?entries\\.extend\\(self\\.pending\\.remove\\(&time\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\);\\s*matcher\\.commit\\(&writes, invalidated,"
+        "a fixed-window clock nets expirations at a commit with the signed writes before comparing": "(?s)SummaryWindow::Fixed\\(window\\) => \\{\\s*if bounds\\.is_some_and\\(\\|\\(slice, _\\)\\| slice\\.within\\(window\\) == 0\\) \\{ return false; \\}.*?end <= time \\|\\| admission\\.is_some_and\\(\\|from\\| end <= from\\).*?inverse\\.sign = match entry\\.sign \\{ Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus \\};.*?pub fn commit<A: SummaryMatch>\\(&mut self, time: Timestamp, mut writes: IndexDelta, invalidated: bool, matcher: &mut DerivedMatcher<A>\\).*?self\\.advance\\(Timestamp\\(before\\), matcher\\) == Effect::Recheck.*?entries\\.retain\\(\\|entry\\| self\\.schedule\\(entry, time\\)\\);\\s*entries\\.extend\\(self\\.pending\\.remove\\(&time\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\);\\s*matcher\\.commit\\(&writes, invalidated,",
+        "a moving valid instant schedules both signed ends on the frame clock": "(?s)SummaryWindow::Moving\\(valid_at\\) => \\{.*?clock_at_valid_boundary\\(self\\.start\\.0, valid_at, slice\\.from\\).*?clock_at_valid_boundary\\(self\\.start\\.0, valid_at, slice\\.to\\).*?valid_end\\.into_iter\\(\\)\\.chain\\(expiry\\)\\.min\\(\\).*?self\\.pending\\.entry\\(at\\)\\.or_default\\(\\)\\.push\\(entry\\.clone\\(\\)\\);.*?self\\.pending\\.entry\\(at\\)\\.or_default\\(\\)\\.push\\(inverse\\);"
       }
     },
     {

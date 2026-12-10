@@ -174,7 +174,8 @@ entity TypedRead {
     -- An equal count, total or grouped result stays quiet across that commit, including a clamped sum that stays at its bound or an extremum unaffected by replacement.
     -- For a total that folds expiry, ordered removal and its admitted kept count contribute to the same commit, so the transfer alone stays quiet.
     -- For a fixed valid window the live summary combines expirations at the same instant, including the signed writes ordered at that instant.
-    -- An earlier retraction cancels the future expiration of that contribution.
+    -- For a moving valid instant the live total also combines the admissions and removals of visible valid slices and the admissions of kept counts at that instant.
+    -- An earlier retraction cancels the future transitions of that contribution.
     -- Independently proven structural invalidations still apply, and a partial aggregate page keeps its frontier dependency.
     -- The invalidation carries the observation cut and consumes the registration, so the client reads and registers a replacement.
     -- The invalidation exposes no row, score or posting data.
@@ -810,4 +811,5 @@ surface ReadSurface {
 -- A signed total admits committed versions at the recorded cut and evaluates their expiry at its frame time.
 -- An omitted total frame uses the cut's system time as its evaluation time.
 -- A moving valid instant advances by the elapsed frame time and preserves its offset from that frame.
--- A total's authenticated witness binds its frame and the first clock boundary that can change its answer, even when the recorded cut is unchanged.
+-- A total's authenticated witness binds its frame.
+-- Each clock comparison folds the selected signed evidence at the projected valid boundary, even when the recorded cut is unchanged.

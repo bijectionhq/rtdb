@@ -435,7 +435,7 @@ pub struct WitnessPart {
     router: Option<Version>,
     epoch: Option<Version>,
     expiry: Option<Timestamp>,
-    summary_expirations: Vec<SignedEntry>,
+    summary_slices: Vec<SignedEntry>,
     /// A change the part observed that is not a signed commit (a definition, an erase, a restore): the witness is stale.
     conflict: Option<Version>,
 }
@@ -538,7 +538,7 @@ fn witness_part_at(
     let registry = cells::definitions();
     let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
     let stale = |conflict: Version| Ok(Some(WitnessPart {
-        commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_expirations: Vec::new(), conflict: Some(conflict),
+        commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), conflict: Some(conflict),
     }));
     let conflict = Version(latest);
     let Some(defined) = definitions.get(&predicate.table) else { return stale(conflict); };
@@ -641,16 +641,38 @@ fn witness_part_at(
         corpus_expiry = corpus_expiry.into_iter().chain(epochs.earliest_expiry(selected, Version(latest)).map(Timestamp)).min();
         epochs.first_change(selected, Version(since), Version(latest.max(since)))
     });
-    let summary = (use_as == Use::Live).then(|| witness.footprint().fixed_summary_section()).flatten();
-    let mut summary_expirations = Vec::new();
+    let summary = (use_as == Use::Live).then(|| witness.footprint().summary_section()).flatten();
+    let mut summary_slices = Vec::new();
     let expiry = if let Some(section) = summary {
-        if !data_empty && defined.def.expires && let Some(target) = rtdb_typed::index_projection::index_targets(defined, generation)
-            .find(|target| target.key == *section)
-        {
-            let live_at = witness.footprint().total_time().map_or(at.system_time, |time| time.frame.live_at);
-            for row in expiring_rows(view, defined, admitted_places, at.system_time, live_at)? {
+        if !data_empty && let Some(target) = rtdb_typed::index_projection::index_targets(defined, generation).find(|target| target.key == *section) {
+            let time = witness.footprint().total_time();
+            let live_at = time.map_or(at.system_time, |time| time.frame.live_at);
+            let moving = time.is_some_and(|time| time.frame.moving_valid_time);
+            let rows = if moving {
+                let mut rows = Vec::new();
+                let places: BTreeSet<_> = witness.footprint().summary_places().filter(|place| owned(place)).collect();
+                let ranges = places.iter().map(|place| index::place_rows(place));
+                for (id, events) in seeks(view, &table, ranges)?.into_iter().flatten() {
+                    let history = unmasked(view, &table, events);
+                    rows.extend(cells::visible_rows(defined, id, history.iter().filter(|event| event.system_from <= at.system_time))?);
+                }
+                rows
+            } else if defined.def.expires {
+                expiring_rows(view, defined, admitted_places, at.system_time, live_at)?
+            } else {
+                Vec::new()
+            };
+            for row in rows {
                 if owned(&row.place) && access.admits(label.and_then(|column| row.visibility_label(column))) {
-                    rtdb_typed::index_projection::summary_expiry(&target, row, latest, &mut summary_expirations);
+                    rtdb_typed::index_projection::summary_slice(&target, row, at, &mut summary_slices);
+                }
+            }
+            if moving {
+                let places: BTreeSet<_> = witness.footprint().summary_places().collect();
+                for place in places.iter().filter(|place| owned(place) && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place)) {
+                    for (time, count) in meta.kept_count_timeline(section, place, at.system_time) {
+                        summary_slices.extend(witness.footprint().kept_summary_entries(place, at.basis.version(), time, count));
+                    }
                 }
             }
         }
@@ -672,7 +694,7 @@ fn witness_part_at(
         None
     };
     let expiry = expiry.into_iter().chain(corpus_expiry).min();
-    Ok(Some(WitnessPart { commits, router, epoch, expiry, summary_expirations, conflict: None }))
+    Ok(Some(WitnessPart { commits, router, epoch, expiry, summary_slices, conflict: None }))
 }
 
 fn history_erased_since<'a>(
@@ -761,7 +783,7 @@ pub fn judge_witness_parts(
     }
     let mut merged: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)> = BTreeMap::new();
     let (mut router, mut epoch, mut expiry) = (None, None, None);
-    let mut summary_expirations = Vec::new();
+    let mut summary_slices = Vec::new();
     for part in parts {
         for (position, (writes, new_member)) in part.commits.into_iter().filter(|(position, _)| *position <= through.0) {
             let slot = merged.entry(position).or_default();
@@ -773,10 +795,9 @@ pub fn judge_witness_parts(
         router = router.into_iter().chain(part.router.filter(|version| *version <= through)).min();
         epoch = epoch.into_iter().chain(part.epoch.filter(|version| *version <= through)).min();
         expiry = expiry.into_iter().chain(part.expiry).min();
-        summary_expirations.extend(part.summary_expirations);
+        summary_slices.extend(part.summary_slices);
     }
-    let start = witness.footprint().total_time().map_or(witness.cut().system_time, |time| time.frame.live_at);
-    if let Some(mut clock) = witness.footprint().summary_clock(start, witness.selection().valid.section_window(), summary_expirations) {
+    if let Some(mut clock) = witness.footprint().summary_clock(witness.cut(), witness.selection().valid.section_window(), summary_slices) {
         let mut matcher = witness.footprint().matcher(Use::Live);
         for (_, (writes, new_member)) in merged {
             if let Some(time) = writes.values().flatten().next().map(|entry| Timestamp(entry.time))
@@ -1797,7 +1818,7 @@ mod tests {
             (at, (BTreeMap::from([(key.clone(), vec![entry])]), false))
         };
         let part = |commits: Vec<(u64, (IndexDelta, bool))>| WitnessPart {
-            commits: commits.into_iter().collect(), router: None, epoch: None, expiry: None, summary_expirations: Vec::new(), conflict: None,
+            commits: commits.into_iter().collect(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), conflict: None,
         };
         let judge = |parts: Vec<WitnessPart>, through: u64| judge_witness_parts(&witness, parts, Version(through), Timestamp(70));
         let invalidated = |judged: Result<crate::transact::LiveWitness>| matches!(judged, Ok(crate::transact::LiveWitness::Invalidated));

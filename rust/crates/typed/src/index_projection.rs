@@ -213,10 +213,9 @@ pub fn router_target<'a>(defined: &'a Defined, router: &'a CommittedRouter) -> R
 }
 
 /// Seed a live summary's clock with one visible slice from its captured cut.
-pub fn summary_expiry(target: &IndexTarget<'_, ColumnDef>, row: Row, at: u64, entries: &mut Vec<SignedEntry>) {
-    let Some(expires) = row.expires else { return; };
-    if matches!(target.projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })) { return; }
+pub fn summary_slice(target: &IndexTarget<'_, ColumnDef>, row: Row, cut: rtdb_value::coord::TimedCut, entries: &mut Vec<SignedEntry>) {
     let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
-    let image = Image { row, version: VersionId { iid: [0; 16], system_from: expires, ordinal: 0 } };
-    signed(target, (at, expires), &image, Sign::Minus, &[slice], true, entries);
+    let time = cut.system_time.0;
+    let image = Image { row, version: VersionId { iid: [0; 16], system_from: time, ordinal: 0 } };
+    signed(target, (cut.basis.position(), time), &image, Sign::Plus, &[slice], true, entries);
 }

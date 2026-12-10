@@ -247,12 +247,11 @@ impl<A: Clone> DerivedFootprint<A> {
 
     pub fn total_time(&self) -> Option<TotalTime> { self.total_time }
 
-    pub fn fixed_summary_section(&self) -> Option<&SectionKey> {
-        self.fixed_summary_projection().map(|(section, _)| section)
+    pub fn summary_section(&self) -> Option<&SectionKey> {
+        self.summary_projection().map(|(section, _)| section)
     }
 
-    fn fixed_summary_projection(&self) -> Option<(&SectionKey, &Arc<Footprint>)> {
-        if self.total_time.is_some_and(|time| time.frame.moving_valid_time) { return None; }
+    fn summary_projection(&self) -> Option<(&SectionKey, &Arc<Footprint>)> {
         self.projections.iter().find_map(|projection| match projection.sections.as_ref() {
             Sections::Summary(section, _) => Some((section, &projection.keys)),
             _ => None,
@@ -260,10 +259,11 @@ impl<A: Clone> DerivedFootprint<A> {
     }
 
     pub fn summary_clock(
-        &self, start: Timestamp, valid: ValidSlice, expirations: impl IntoIterator<Item = SignedEntry>,
+        &self, cut: TimedCut, valid: ValidSlice, slices: impl IntoIterator<Item = SignedEntry>,
     ) -> Option<SummaryClock> {
-        let (section, keys) = self.fixed_summary_projection()?;
-        Some(SummaryClock::new(section.clone(), Arc::clone(keys), start, valid, expirations))
+        let (section, keys) = self.summary_projection()?;
+        let frame = self.total_time.map_or(TotalFrame { live_at: cut.system_time, moving_valid_time: false }, |time| time.frame);
+        Some(SummaryClock::new(section.clone(), Arc::clone(keys), frame, valid, slices))
     }
 
     /// Pair an ordered transfer to a kept count with its signed row retractions.
@@ -273,7 +273,7 @@ impl<A: Clone> DerivedFootprint<A> {
         mut kept_at: impl FnMut(&SectionKey, &[u8], Timestamp) -> Option<u64>,
     ) -> Result<Cow<'a, IndexDelta>> where A: SummaryMatch {
         let mut combined = Cow::Borrowed(writes);
-        let valid_until = valid.to;
+        let valid_until = self.total_time.filter(|time| time.frame.moving_valid_time).map_or(valid.to, |_| i64::MAX);
         for projection in &self.projections {
             let Sections::Summary(section, summary) = projection.sections.as_ref() else { continue; };
             if !summary.receives_kept_counts() { continue; }
@@ -287,14 +287,29 @@ impl<A: Clone> DerivedFootprint<A> {
                     continue;
                 }
                 let Some(count) = kept_at(section, &place, Timestamp(entry.time)) else { continue; };
-                let rows = i64::try_from(count).map_err(|_| DerivedReadToken::invalid())?;
-                combined.to_mut().entry(section.clone()).or_default().push(SignedEntry {
-                    key, version: entry.version, at: entry.at, time: entry.time, sign: Sign::Plus,
-                    payload: Vec::new(), summary: Summary { rows, ..Summary::default() },
-                });
+                combined.to_mut().entry(section.clone()).or_default()
+                    .extend(self.kept_summary_entries(&place, Version(entry.at), Timestamp(entry.time), count));
             }
         }
         Ok(combined)
+    }
+
+    /// Kept counts have a valid start at their commit time and no expiry or removal.
+    pub fn kept_summary_entries(&self, place: &[u8], at: Version, time: Timestamp, count: u64) -> impl Iterator<Item = SignedEntry> {
+        let key = ordered_place(place);
+        let version = crate::index::projection::VersionId { iid: [0; 16], system_from: time.0, ordinal: 0 };
+        let limit = i64::MAX as u64;
+        let (full, rest) = (count / limit, count % limit);
+        std::iter::repeat_n(i64::MAX, full as usize).chain((rest != 0).then_some(rest as i64))
+            .map(move |rows| SignedEntry {
+                key: key.clone(), version, at: at.0, time: time.0, sign: Sign::Plus,
+                payload: Vec::new(), summary: Summary { rows, ..Summary::default() },
+            })
+    }
+
+    pub fn summary_places(&self) -> impl Iterator<Item = Vec<u8>> {
+        self.summary_projection().into_iter().flat_map(|(_, keys)| keys.ranges())
+            .filter_map(|(lo, _)| split_ordered_place(lo).map(|(place, _)| place))
     }
 
     /// This footprint recording the label epochs a read summed, per section and place (SHARD-v2 ix-guard, R26). A read
@@ -374,28 +389,69 @@ pub struct DerivedMatcher<A> {
     projections: Vec<(Arc<Sections<A>>, MatchRule<A>, Arc<TextEpochs>)>,
 }
 
-/// Passive clock fold for a live summary with a fixed valid window.
-/// Each expiration and each ordered write changes the same signed accumulator.
+/// Passive clock fold for the live summary at one captured cut.
 pub struct SummaryClock {
     section: SectionKey,
     keys: Arc<Footprint>,
     start: Timestamp,
-    valid: ValidSlice,
+    valid: SummaryWindow,
     pending: BTreeMap<Timestamp, Vec<SignedEntry>>,
+}
+
+#[derive(Clone, Copy)]
+enum SummaryWindow {
+    Fixed(ValidSlice),
+    Moving(i64),
 }
 
 impl SummaryClock {
     fn new(
-        section: SectionKey, keys: Arc<Footprint>, start: Timestamp, valid: ValidSlice,
-        expirations: impl IntoIterator<Item = SignedEntry>,
+        section: SectionKey, keys: Arc<Footprint>, frame: TotalFrame, valid: ValidSlice,
+        slices: impl IntoIterator<Item = SignedEntry>,
     ) -> Self {
-        let mut pending = BTreeMap::<_, Vec<_>>::new();
-        for entry in expirations.into_iter().filter(|entry| keys.contains_candidate(&entry.key) && !entry.outside_valid_window(valid)) {
-            if let Some(expiry) = entry.expiry().map(Timestamp).filter(|expiry| *expiry > start) {
-                pending.entry(expiry).or_default().push(entry);
-            }
+        let valid = if frame.moving_valid_time { SummaryWindow::Moving(valid.from) } else { SummaryWindow::Fixed(valid) };
+        let mut clock = Self { section, keys, start: frame.live_at, valid, pending: BTreeMap::new() };
+        for entry in slices {
+            clock.schedule(&entry, clock.start);
         }
-        Self { section, keys, start, valid, pending }
+        clock
+    }
+
+    /// Add the remaining temporal transitions of this signed contribution.
+    /// At a commit the return value also says whether the contribution is visible immediately.
+    fn schedule(&mut self, entry: &SignedEntry, time: Timestamp) -> bool {
+        use crate::section::clock_at_valid_boundary;
+
+        if !self.keys.contains_candidate(&entry.key) { return false; }
+        let bounds = entry.temporal_bounds();
+        let (admission, removal) = match self.valid {
+            SummaryWindow::Fixed(window) => {
+                if bounds.is_some_and(|(slice, _)| slice.within(window) == 0) { return false; }
+                (None, bounds.and_then(|(_, expires)| (expires < i64::MAX).then_some(Timestamp(expires))))
+            }
+            SummaryWindow::Moving(valid_at) => {
+                let (slice, expires) = bounds.unwrap_or((ValidSlice { from: entry.time, to: i64::MAX }, i64::MAX));
+                if slice.to <= valid_at { return false; }
+                let admission = clock_at_valid_boundary(self.start.0, valid_at, slice.from).map(Timestamp);
+                if slice.from > valid_at && admission.is_none() { return false; }
+                let valid_end = clock_at_valid_boundary(self.start.0, valid_at, slice.to).map(Timestamp);
+                let expiry = (expires < i64::MAX).then_some(Timestamp(expires));
+                (admission, valid_end.into_iter().chain(expiry).min())
+            }
+        };
+        if removal.is_some_and(|end| end <= time || admission.is_some_and(|from| end <= from)) {
+            return false;
+        }
+        let future = admission.filter(|at| *at > time);
+        if let Some(at) = future {
+            self.pending.entry(at).or_default().push(entry.clone());
+        }
+        if let Some(at) = removal {
+            let mut inverse = entry.clone();
+            inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };
+            self.pending.entry(at).or_default().push(inverse);
+        }
+        future.is_none()
     }
 
     pub fn next(&self) -> Option<Timestamp> { self.pending.first_key_value().map(|(when, _)| *when) }
@@ -417,15 +473,7 @@ impl SummaryClock {
             return Effect::Recheck;
         }
         let entries = writes.entry(self.section.clone()).or_default();
-        entries.retain(|entry| self.keys.contains_candidate(&entry.key)
-            && !entry.outside_valid_window(self.valid) && entry.expiry().is_none_or(|expires| time.0 < expires));
-        for entry in entries.iter() {
-            if let Some(expires) = entry.expiry() {
-                let mut inverse = entry.clone();
-                inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };
-                self.pending.entry(Timestamp(expires)).or_default().push(inverse);
-            }
-        }
+        entries.retain(|entry| self.schedule(entry, time));
         entries.extend(self.pending.remove(&time).into_iter().flatten());
         matcher.commit(&writes, invalidated, |_, _| true, |_| true)
     }

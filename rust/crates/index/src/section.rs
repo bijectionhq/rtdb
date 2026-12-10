@@ -102,13 +102,7 @@ pub struct SignedEntry {
 }
 
 impl SignedEntry {
-    pub(crate) fn expiry(&self) -> Option<i64> {
-        temporal_bounds(self).map(|(_, expiry)| expiry).filter(|expiry| *expiry < i64::MAX)
-    }
-
-    pub(crate) fn outside_valid_window(&self, window: ValidSlice) -> bool {
-        temporal_bounds(self).is_some_and(|(slice, _)| slice.within(window) == 0)
-    }
+    pub(crate) fn temporal_bounds(&self) -> Option<(ValidSlice, i64)> { temporal_bounds(self) }
 
     /// The entry's contribution to a summary: its summary, negated for a retraction.
     pub fn signed_summary(&self) -> WideSummary {
@@ -144,7 +138,7 @@ impl ValidSlice {
 
     pub fn width(self) -> i128 { (i128::from(self.to) - i128::from(self.from)).max(0) }
 
-    fn within(self, window: Self) -> i128 {
+    pub(crate) fn within(self, window: Self) -> i128 {
         Self { from: self.from.max(window.from), to: self.to.min(window.to) }.width()
     }
 }
