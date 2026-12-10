@@ -36,8 +36,13 @@
         "rust/crates/writer/src/multi/shard/own_db.rs"
       ],
       "require": {
-        "a shard database whose head is gone is erased, and one that ended is not yet (SHARD-v2 R1)": "Err\\(Refusal::NotFound\\)\\s+=>\\s+Ok\\(OwnStorage::Gone\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(log_anomaly\\(error\\)\\),\\s+Ok\\(head\\)\\s+if\\s+matches!\\(head\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Err\\(ended\\(\\)\\),",
-        "a shard database's collected position is the one its head certifies": "RetainedHistory::from_head\\(&head\\)\\s+\\.map\\(\\|history\\|\\s+OwnStorage::Collected\\(history\\.collected_before\\)\\)"
+        "a shard database's collected position is the one its head certifies": "RetainedHistory::from_head\\(&head\\)\\s+\\.map\\(\\|history\\|\\s+OwnStorage::Collected\\(history\\.collected_before\\)\\)",
+        "a shard database is gone only on RTDB's settled disposal records, never on a NotFound head (SHARD-v2 R1)": "Err\\(Refusal::NotFound\\)\\s+=>\\s+self\\.gone_if_settled\\(&log,\\s+database\\)\\.await,[\\s\\S]*?Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+self\\.gone_if_settled\\(&log,\\s+database\\)\\.await,",
+        "disposal settles only with no tombstone, no root, no final retirement and every segment drop settled past its lease deadline (SHARD-v2 R1)": "records\\.is_disposed\\(database\\)\\.await\\?\\s+\\|\\|\\s+records\\.has_final_retirement\\(database\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(false\\);[\\s\\S]*?roots_prefix_key\\(database\\)\\?[\\s\\S]*?\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(false\\);[\\s\\S]*?retirements\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(false\\);[\\s\\S]*?SegmentRetirementState::Settled\\(until\\)\\s+=>\\s+until\\.judge\\(now\\)\\s+==\\s+rtdb_log::Verdict::Past,\\s+SegmentRetirementState::Pending\\s+=>\\s+false,"
+      },
+      "forbid": {
+        "a NotFound head is never Gone by itself (SHARD-v2 R1)": "NotFound\\)\\s+=>\\s+Ok\\(OwnStorage::Gone\\)",
+        "a disposal that is not settled in the records is never Gone (SHARD-v2 R1)": "if\\s+true\\s+\\{\\s+Ok\\(OwnStorage::Gone\\)"
       }
     },
     {

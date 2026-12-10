@@ -233,6 +233,62 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
     assert_eq!(read().await.collected_before, raised.floor.position);
 }
 
+/// SHARD-v2 R1 at N > 1, end to end at the erasure level (unrun): a floor raised across a merge certifies
+/// `collected_before` only once home and every shard, the retired giver's database included, has settled. A retired
+/// database that is unreadable (a `NotFound` head) without a settled disposal in RTDB's records keeps the receipt pending.
+#[tokio::test]
+async fn a_sharded_floor_receipt_settles_only_after_every_shard_and_every_retired_database_settled() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_log::restorable_floor::RetainedHistory;
+    use rtdb_value::id::Place;
+
+    let places = || vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+    let write = |key: u8, place: Place| rtdb_tx::transact::GuardedWrite { anchor: place, ..put(key, i64::from(key), "raised over") };
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let giver = uuid::Uuid::new_v4();
+    writer.split_shard(ShardId::HOME, ShardId(1), places(), giver, None).await.unwrap();
+    cell.at(1_000_000);
+    writer.shard_transact(&write(1, Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    // The merge retires the giver's database; a second split gives the shard another one.
+    writer.merge_shard(ShardId(1)).await.unwrap();
+    let successor = uuid::Uuid::new_v4();
+    writer.split_shard(ShardId::HOME, ShardId(1), places(), successor, None).await.unwrap();
+    for key in 2..=4u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        writer.shard_transact(&write(key, if key % 2 == 0 { Place::At([0x50, 0, 0, 0]) } else { Place::Home })).await.unwrap();
+    }
+    writer.shard_flush().await.unwrap();
+    let head = writer.shard_transact(&write(5, Place::Home)).await.unwrap();
+    let raised = writer.raise_floor(head.basis.position()).await.unwrap();
+
+    let log = cell.logs.observer(DATABASE);
+    let read = || async { RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap() };
+    let evidence = writer.sharded().unwrap().collection_evidence().await;
+    assert!(evidence.is_empty(), "the retired giver's disposal has not settled: its shard shows nothing, even once its database reads NotFound");
+
+    // Every pass runs well past the key leases. The receipt stays pending while one retired database is unsettled.
+    for at in [120_000_000, 180_000_000] {
+        cell.at(at);
+        writer.flush_read().collect().await.unwrap();
+    }
+    assert_eq!(read().await.collected_before, 0, "an unsettled retired database keeps the floor receipt pending");
+
+    // The disposal of the giver's database runs to its end, tombstone last, and the shard shows its collection.
+    for _ in 0..8 {
+        let progress = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_disposed(giver).await.unwrap();
+        if progress == rtdb_erasure::DisposalProgress::Gone { break; }
+        cell.at(240_000_000);
+    }
+    for at in [300_000_000, 360_000_000, 420_000_000] {
+        cell.at(at);
+        writer.flush_read().collect().await.unwrap();
+    }
+    assert_eq!(read().await.collected_before, raised.floor.position, "home and every shard settled: the receipt certifies the raise");
+}
+
 #[tokio::test]
 async fn a_raise_advances_the_restorable_floor_once() {
     let cell = Cell::new();

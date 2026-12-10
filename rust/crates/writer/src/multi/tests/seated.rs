@@ -3484,7 +3484,7 @@ async fn each_shard_reports_its_collected_prefix_at_its_placement_epoch_once_a_f
     let mut writer = wake(&cell, &handle, cold).await;
     writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
     writer.start_shards().await.unwrap();
-    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), uuid::Uuid::new_v4(), None).await.unwrap();
     writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
     let high = writer.shard_transact(&placed_put(2, 2, "high", Place::Home)).await.unwrap();
     writer.shard_flush().await.unwrap();

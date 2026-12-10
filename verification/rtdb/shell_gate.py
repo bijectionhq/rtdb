@@ -3563,9 +3563,31 @@ class ShellTests(unittest.TestCase):
             "retired: self.retired.iter().flat_map(",
             ("retired: Vec::new().into_iter().flat_map(",))
         self.check_rejected_replacements(
-            shell, "a shard database whose head is gone is erased, and one that ended is not yet (SHARD-v2 R1)",
-            "Ok(head) if matches!(head.value, Head::End { .. }) => Err(ended()),",
+            shell, "a shard database is gone only on RTDB's settled disposal records, never on a NotFound head (SHARD-v2 R1)",
+            "Err(Refusal::NotFound) => self.gone_if_settled(&log, database).await,",
+            ("Err(Refusal::NotFound) => Ok(OwnStorage::Gone),",))
+        self.check_forbidden_replacements(
+            shell, "a NotFound head is never Gone by itself (SHARD-v2 R1)",
+            "Err(Refusal::NotFound) => self.gone_if_settled(&log, database).await,",
+            ("Err(Refusal::NotFound) => Ok(OwnStorage::Gone),",))
+        self.check_rejected_replacements(
+            shell, "a shard database is gone only on RTDB's settled disposal records, never on a NotFound head (SHARD-v2 R1)",
+            "Ok(head) if matches!(head.value, Head::End { .. }) => self.gone_if_settled(&log, database).await,",
             ("Ok(head) if matches!(head.value, Head::End { .. }) => Ok(OwnStorage::Gone),",))
+        self.check_forbidden_replacements(
+            shell, "a disposal that is not settled in the records is never Gone (SHARD-v2 R1)",
+            "if self.disposal_settled(log, database).await? {",
+            ("if true {",))
+        for original, mutant in (
+            ("records.is_disposed(database).await? || records.has_final_retirement(database).await? {", "records.is_disposed(database).await? && records.has_final_retirement(database).await? {"),
+            ("if !self.store.list(Some(&roots)).await?.is_empty() {", "if false {"),
+            ("if retirements.is_empty() {", "if false {"),
+            ("SegmentRetirementState::Pending => false,", "SegmentRetirementState::Pending => true,"),
+            ("until.judge(now) == rtdb_log::Verdict::Past,", "until.judge(now) != rtdb_log::Verdict::Future,"),
+        ):
+            self.check_rejected_replacements(
+                shell, "disposal settles only with no tombstone, no root, no final retirement and every segment drop settled past its lease deadline (SHARD-v2 R1)",
+                original, (mutant,))
         self.check_rejected_replacements(
             shell, "a shard database's collected position is the one its head certifies",
             "OwnStorage::Collected(history.collected_before)",
