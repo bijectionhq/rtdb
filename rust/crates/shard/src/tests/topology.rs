@@ -1488,3 +1488,126 @@ async fn a_partial_text_handoff_keeps_the_receiver_s_own_partial_and_absorbs_the
     assert_eq!(partials(&two), absorbed, "a replay sets the absorbed partial again, never adds it twice");
     drop(giver_log);
 }
+
+/// A port that passes everything to `port` and holds `ground` as its database's staging pages (SHARD-v2 R37).
+struct Grounded {
+    port: Arc<dyn ShardPort>,
+    ground: crate::StagingGround,
+}
+
+#[async_trait::async_trait]
+impl ShardPort for Grounded {
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.port.grant(ask).await }
+
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.port.submit(batch).await }
+
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> { self.port.grant_xact(ask).await }
+
+    async fn xact_ready(&self, v: Version) -> Result<()> { self.port.xact_ready(v).await }
+
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.port.xact_end(v).await }
+
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.port.forwarded(shard, after, globals_after).await
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        self.port.stream_round(shard, epoch, home_epoch).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
+
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        self.port.reopen(shard, epoch, home_epoch, after, owed).await
+    }
+
+    fn staging_ground(&self) -> Option<crate::StagingGround> { Some(self.ground.clone()) }
+}
+
+/// SHARD-v2 R37, R57 §7 (c1cba72496), end to end through a split: the staged parts whose cells lie in the moved range travel
+/// with it. The receiver reads them from the giver's sealed staging root into its own, with their stock, before its `Adopted`;
+/// the parts that stay are not copied; asked again nothing changes; the giver retires what moved once the receiver adopted, and
+/// the stock of the two shards adds up to the giver's before the split. A receiver whose database holds no staging pages
+/// refuses the split rather than leaving the giver's parts behind. GUESSED fixtures (unrun): `Directory::stage` is `pub` only
+/// so this builds the giver's root; the table is declared on both heads' snapshots; places are found by search so one part's
+/// cell lies in `0x40..0x60` and the other's outside it.
+#[tokio::test]
+async fn a_split_moves_the_staged_parts_of_the_moved_cells_and_the_giver_retires_them_after_adopted() {
+    use rtdb_fold_persisted::{cow_tree::PackedPageStore, history::StagingRoot};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::{model::TableName, submit::Mutation};
+    use rtdb_value::{coord::LogId, id::{KEY_PLACE_COLUMN, PlacementClass}};
+    use rtdb_writer::publication::Directory;
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+
+    // Both shards know the table, placed by its key's place, so the receiver can authenticate a part's cell span under its catalog.
+    let table = TableName::new("app", "counter").unwrap();
+    let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+    let declared = [(table.table_ref(), class.clone())].into();
+    let declare = |head: &HeadState| head.with_declared_placements(&declared).unwrap();
+    let head = declare(one.head());
+    one.rebase(head.clone()).unwrap();
+
+    // One part at a cell inside the moved range and one outside it.
+    let keys = head.snapshot().lineage_keys();
+    let cell_of = |place: &[u8]| {
+        let at = rtdb_tx::typed::placer::place_in(keys, &class, place);
+        rtdb_tx::typed::placer::cell_in(keys, &table.table_ref(), at, &rtdb_value::place::row_key(place, b"row"))
+    };
+    let place_where = |inside: bool| -> Vec<u8> {
+        (0u32..).map(|n| format!("place-{n}").into_bytes())
+            .find(|place| ((cell_of(place).number().unwrap() >> 56) as u8 >= 0x40 && (cell_of(place).number().unwrap() >> 56) as u8 < 0x60) == inside)
+            .unwrap()
+    };
+    let (inside, outside) = (place_where(true), place_where(false));
+    let pages = Arc::new(PackedPageStore::default());
+    let memory = MemoryBudget::new(1 << 22);
+    let directory = Directory::new(pages.as_ref(), &memory);
+    let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+    let stage = |root: StagingRoot, place: Vec<u8>, name: u8| {
+        let (directory, id, table, cell) = (&directory, &id, table.clone(), cell_of(&place));
+        async move {
+            let part = Part::new(Vec::new(), vec![Mutation::Delete { table, place, id: b"row".to_vec() }], None).unwrap();
+            let address = PartKey { cell: PartCell::at(cell), name: vec![name] };
+            directory.stage(&root, id, address, None, part, 1 << 20, None).await.unwrap().1.unwrap().next
+        }
+    };
+    let moving = stage(StagingRoot::EMPTY, inside.clone(), 1).await;
+    let giver_root = stage(moving.clone(), outside.clone(), 2).await;
+    assert!(moving.charged_bytes() > 0 && giver_root.charged_bytes() > moving.charged_bytes(), "each part is charged");
+    let meta = one.head().meta.with_handed_staging(&StagingRoot::EMPTY, giver_root.clone()).unwrap();
+    one.rebase(one.head().clone().with_meta(Arc::new(meta))).unwrap();
+    let places = [prefixes(0x40, 0x60)];
+
+    // A receiver whose port holds no staging pages refuses the split: the giver's parts must not be left behind.
+    let handoff = split(&database.home, &mut one, ShardId(2), places.to_vec()).await.unwrap();
+    let mut bare = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
+    bare.rebase(declare(bare.head())).unwrap();
+    let refused = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut bare, Version(0), ROOMY, None)
+        .await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::SHARD_UNSUPPORTED, "no staging ground: the handoff is refused before Adopted");
+    assert_eq!(bare.head().meta.staging_root(), &StagingRoot::EMPTY, "nothing was installed");
+
+    // With a ground the moved part arrives, whole and charged, and the one outside the range does not.
+    let mut two_parts = parts(&database, ShardId(2), 1).await;
+    let ground = crate::StagingGround { pages: Arc::clone(&pages) as Arc<_>, memory: Arc::clone(&memory), limit: 1 << 20 };
+    two_parts.port = Arc::new(Grounded { port: Arc::clone(&two_parts.port), ground });
+    let mut two = ShardWriter::new(two_parts).unwrap().with_typed_places(slot_places);
+    two.rebase(declare(two.head())).unwrap();
+    assert_eq!(two.head().meta.staging_root(), &StagingRoot::EMPTY, "the receiver holds no staged part before the handoff");
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
+    assert_eq!(two.head().meta.staging_root().charged_bytes(), moving.charged_bytes(), "the receiver holds the moved part's stock, and only it");
+    assert_eq!(one.head().meta.staging_root(), &giver_root, "the giver keeps everything until the receiver's Adopted is durable");
+    assert!(!two.carry_staged_parts(one.head(), handoff.place, &places).await.unwrap(), "once adopted, the handoff edits nothing again");
+
+    // The giver retires what moved, once; the stock of both adds up to what the giver held.
+    assert!(one.retire_staged_parts(&places).await.unwrap(), "the giver retires the wholly moved part");
+    assert_eq!(one.head().meta.staging_root().charged_bytes() + two.head().meta.staging_root().charged_bytes(), giver_root.charged_bytes());
+    assert!(one.head().meta.staging_root().charged_bytes() > 0, "the part outside the range stays with the giver");
+    assert!(!one.retire_staged_parts(&places).await.unwrap(), "repeated, the giver finds none left");
+    drop(giver_log);
+}

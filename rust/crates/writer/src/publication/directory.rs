@@ -42,7 +42,7 @@ impl<'a> Directory<'a> {
         Self { pages, memory }
     }
 
-    pub(crate) async fn stage(
+    pub async fn stage(
         &self, root: &StagingRoot, id: &PublicationId, address: PartKey, expected: Option<Digest>, body: Part, limit: u64,
         witnessed_lo: Option<Timestamp>,
     ) -> Result<(StagedPart, Option<StagingRootEdit>)> {
