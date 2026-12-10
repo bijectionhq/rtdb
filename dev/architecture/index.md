@@ -84,6 +84,7 @@ Point-in-valid-time statistics sum signed contributions directly, while an inter
 The text ranker takes one repaired section view per partition of the selected places at the admitted cut.
 It sums document counts, lengths and per-term document frequencies across those views before scoring any matching posting.
 The same views supply the postings, and the ranker orders the results across partitions using the combined corpus.
+The ranker subtracts the indexed contributions at edited keys and uses the projection's document analysis for the admitted staged replacements.
 The reader point-reads each candidate on the partition that supplied it, checks the row filter, and returns the projected rows in score order.
 Text pages stop after at most 128 hits and resume strictly after the last delivered hit, breaking score ties by id, place, version and valid-time start.
 The cursor pins the cut and section generation and binds the candidate ranking before row projection.

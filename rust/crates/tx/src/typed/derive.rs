@@ -734,7 +734,8 @@ mod tests {
         let entries = derive_rows(&defined, 0, events).unwrap().into_values().next().unwrap();
         let sections = [Section::new(entries)];
         let mask = EraseMask::default();
-        let staged = Staged::new(vec![document(b"d", b"annex", "owl owl owl")], vec![(b"home".to_vec(), b"b".to_vec())]).unwrap();
+        let added = document(b"d", b"annex", "owl owl owl");
+        let staged = Staged::new(vec![added.clone()], vec![(b"home".to_vec(), b"b".to_vec())]).unwrap();
         let text = TextRead::new(analyzer, "fox", &ValidSelect::All, 10);
         let home = [b"home".to_vec()].into();
         let annex = [b"annex".to_vec()].into();
@@ -746,6 +747,17 @@ mod tests {
         assert_eq!(hits[0].id.as_slice(), b"a");
         let score = 2.0_f64.ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 2.0));
         assert!((hits[0].score.0 - score).abs() < 1e-12);
+
+        let committed = derive_rows(&defined, 0, vec![put(1, 1, &document(b"a", b"home", "fox")), put(4, 1, &added)])
+            .unwrap().into_values().next().unwrap();
+        let committed = [Section::new(committed)];
+        let no_edits = Staged::default();
+        let materialized = text.rank(&[
+            (&text.ranges(&home), IndexRead::new(&committed, 1, &mask)),
+            (&text.ranges(&annex), IndexRead::new(&committed, 1, &mask)),
+        ], &no_edits, no_edits.additions(10), "part").unwrap();
+        assert_eq!(hits.iter().map(|hit| (&hit.id, hit.score)).collect::<Vec<_>>(),
+            materialized.iter().map(|hit| (&hit.id, hit.score)).collect::<Vec<_>>());
     }
 
     #[test]

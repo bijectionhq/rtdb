@@ -207,14 +207,9 @@ impl Projection {
                 entries.push((keyed(&body), filters, self.contribution(row, 0)));
             }
             Kind::Text { column, analyzer } => {
-                let mut frequencies: BTreeMap<String, u32> = BTreeMap::new();
-                let mut length: u32 = 0;
-                if let FieldValue::Utf8(text) = row.field(column) {
-                    analyzer.visit_tokens(text, |token| {
-                        *frequencies.entry(token.to_owned()).or_default() += 1;
-                        length = length.saturating_add(1);
-                    });
-                }
+                let field = row.field(column);
+                let text = match &field { FieldValue::Utf8(text) => text, _ => "" };
+                let (length, frequencies) = analyze_document(*analyzer, text);
                 entries.push((keyed(&[TEXT_DOCUMENT]), filters.clone(), self.contribution(row, i64::from(length))));
                 for (term, frequency) in frequencies {
                     let mut body = vec![TEXT_TERM];
@@ -279,6 +274,18 @@ impl Projection {
         }
         Ok(())
     }
+}
+
+/// The document length and term frequencies shared by stored and staged text versions.
+pub fn analyze_document(analyzer: Analyzer, text: &str) -> (u32, BTreeMap<String, u32>) {
+    let mut frequencies = BTreeMap::<String, u32>::new();
+    let mut length = 0u32;
+    analyzer.visit_tokens(text, |token| {
+        let frequency = frequencies.entry(token.to_owned()).or_default();
+        *frequency = frequency.saturating_add(1);
+        length = length.saturating_add(1);
+    });
+    (length, frequencies)
 }
 
 /// The data-independent one-bit code of a vector: one bit per component, set where the component is positive, packed

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_core::index::{
-    projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId},
+    projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document},
     section::{IndexRead, SignedEntry, Summary, ValidSlice},
 };
 use rtdb_format::{
@@ -138,18 +138,13 @@ impl<'a> TextRead<'a> {
         if self.terms.is_empty() { return Ok(Vec::new()); }
         let mut frequencies = vec![0i128; self.terms.len()];
         let added: Vec<_> = additions.filter(|row| self.valid.admits(&row.valid)).map(|row| {
-            let (mut length, mut terms) = (0u32, BTreeMap::<usize, u32>::new());
-            if let Some(Value::Utf8(text)) = row.columns.get(column) {
-                self.analyzer.0.visit_tokens(text, |term| {
-                    length += 1;
-                    if let Ok(index) = self.terms.binary_search_by(|wanted| wanted.name.as_str().cmp(term)) {
-                        *terms.entry(index).or_default() += 1;
-                    }
-                });
-            }
-            for &index in terms.keys() {
+            let document = match row.columns.get(column) { Some(Value::Utf8(text)) => text.as_str(), _ => "" };
+            let (length, document_terms) = analyze_document(self.analyzer.0, document);
+            let terms: Vec<_> = self.terms.iter().enumerate().filter_map(|(index, term)| {
+                let frequency = *document_terms.get(&term.name)?;
                 frequencies[index] += 1;
-            }
+                Some((index, frequency))
+            }).collect();
             (row, length, terms)
         }).collect();
         let mut documents = added.len() as i128;

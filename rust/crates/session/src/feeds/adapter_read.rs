@@ -358,7 +358,7 @@ pub(crate) async fn read_typed_at(
             if let Some(window) = window.take() {
                 query.answer_ranked_rows(def, committed, staged, window).map_err(invalid_predicate)?
             } else {
-                query.answer(committed.chain(staged))
+                query.answer(def, committed.chain(staged))
             }
         };
         Ok(TypedAnswer { def: def.clone(), answer })
