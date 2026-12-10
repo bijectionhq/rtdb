@@ -215,12 +215,7 @@ impl keyhome::KeyBucket for RecoveryBucket {
     }
 }
 
-#[tokio::test]
-async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
-    use std::sync::atomic::Ordering;
-    use rtdb_keys::keyrings::{KeyringRegions, PublicationKeys, UnitKeyrings};
-    use rtdb_keys::names::LineageId;
-
+async fn keyrings_with_interruptible_recovery() -> (Arc<rtdb_keys::keyrings::UnitKeyrings>, Arc<RecoveryBucket>) {
     let recovery = Arc::new(RecoveryBucket {
         objects: keyhome::MemoryKeyBucket::new("recovery"),
         refuse_writes: std::sync::atomic::AtomicBool::new(false),
@@ -229,7 +224,17 @@ async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
     let lineages = Arc::new(keyhome::LineageSecrets::with_clock(Arc::new(home), kms, clock.clone()));
-    let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock));
+    let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::with_clock(lineages, clock));
+    (keyrings, recovery)
+}
+
+#[tokio::test]
+async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
+    use std::sync::atomic::Ordering;
+    use rtdb_keys::keyrings::{KeyringRegions, PublicationKeys};
+    use rtdb_keys::names::LineageId;
+
+    let (keyrings, recovery) = keyrings_with_interruptible_recovery().await;
     let (cell, _) = fixture_with_keyrings(Arc::clone(&keyrings));
     cell.create(DATABASE).await;
     let object = ObjectKey::new(format!("~objects/{}/expired-archive", DATABASE.simple())).unwrap();
@@ -251,6 +256,49 @@ async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
     assert_eq!(reclamation.puncture_then_delete(&mut restarted, DATABASE, &object, Some(seal)).await.unwrap(), Some(seal));
     assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Retired);
     assert!(!cell.raw.holds(&object).await);
+}
+
+#[tokio::test]
+async fn a_collection_pass_keeps_the_retirement_record_until_recovery_has_the_keyring_tombstone() {
+    use std::sync::atomic::Ordering;
+    use rtdb_keys::{keyrings::{KeyringRegions, PublicationKeys}, names::LineageId};
+
+    let (keyrings, recovery) = keyrings_with_interruptible_recovery().await;
+    let (cell, store) = fixture_with_keyrings(Arc::clone(&keyrings));
+    cell.create(DATABASE).await;
+    let object = ObjectKey::new(format!("~objects/{}/retired", DATABASE.simple())).unwrap();
+    let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([1; 16]));
+    let seal = publication.assign(&object).await.unwrap().seal;
+    publication.publish().await.unwrap();
+
+    let collection = CollectionRecords::new(store.as_ref());
+    let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
+    collection.write_retirement(DATABASE, &record).await.unwrap();
+    let records = collection.retirements(DATABASE).await.unwrap();
+    let [(record_key, _)] = records.as_slice() else { panic!("expected one retirement record") };
+    super::retirement_seals::seals(store.as_ref(), record_key, async { Ok(vec![(object.clone(), seal)]) })
+        .await.unwrap();
+    assert!(!cell.raw.holds(&object).await);
+
+    recovery.refuse_writes.store(true, Ordering::SeqCst);
+    assert!(keyrings.retire(seal.ring()).await.is_err());
+    assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), None);
+    assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Behind);
+
+    let log = cell.observer(DATABASE);
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    let error = reclamation.collect_db(&log).await.unwrap_err();
+    assert_eq!(error.code, rtdb_blob::error::REMOTE);
+    assert_eq!(collection.retirements(DATABASE).await.unwrap().len(), 1);
+    let retained = super::retirement_seals::seals(store.as_ref(), record_key, async {
+        panic!("collection must keep the original seal while recovery is behind");
+    }).await.unwrap();
+    assert_eq!(retained, [(object, seal)]);
+
+    recovery.refuse_writes.store(false, Ordering::SeqCst);
+    assert_eq!(reclamation.collect_db(&log).await.unwrap().pending, 0);
+    assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Retired);
+    assert!(collection.retirements(DATABASE).await.unwrap().is_empty());
 }
 
 #[tokio::test]
