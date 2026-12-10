@@ -23,7 +23,8 @@ use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
 pub use adapter_resolve::{
-    ADAPTER_RECEIPT_RETENTION, Owns, WitnessPart, adapter_receipt_retention, judge_witness_parts, live_witness, witness_part,
+    ADAPTER_RECEIPT_RETENTION, Owns, OwnsTablePlace, WitnessPart, adapter_receipt_retention, judge_witness_parts,
+    live_witness, witness_part, witness_part_for_tables,
 };
 mod candidate;
 mod outcome;

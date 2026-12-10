@@ -106,6 +106,8 @@ An index-served answer binds the membership section, group range and generation 
 The live matcher and `Guard.witnessed` invalidate when the net membership of any member changes, including when a member joins an otherwise empty data range.
 On an indexed place-set read, writes at other family members stay outside the data footprint until a membership change.
 The current evaluator serves this operand on a single owner and refuses when the membership and data evidence would need independent shard routes.
+The transaction collector takes the ownership predicate of one pinned part under each section's table.
+It filters the data line before joining any membership commits, so a membership owner can report a grant even if it owns none of the selected data places.
 An expiry matches the same keys and statistics as a signed withdrawal.
 Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, whole-table selections and text interval reads of valid-time tables.
 The typed adapter codec preserves `Answer.recorded_answer` as opaque bytes that callers can pass into `Guard.answer`.

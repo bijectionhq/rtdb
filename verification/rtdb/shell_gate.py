@@ -750,12 +750,16 @@ class ShellTests(unittest.TestCase):
     def test_an_indexed_family_depends_on_its_admitted_membership_group(self):
         read = "an indexed family reads its membership section under the same read scope and binds it to the data footprint"
         commits = "indexed membership changes join the complete data commit and supersede synthetic new family members"
+        routing = "only the membership table owner contributes its group after the data route is filtered"
         for law, original, mutants in (
             (read, "footprint.derived = Some(data.with_membership(membership));", ("footprint.derived = Some(data);",)),
             (read, "keys.insert(key);\n            }\n        }\n        Some(admitted_versions(captured, defined, keys, None, budget).await?)", ("keys.insert(key);\n            }\n        }\n        Some(BTreeSet::new())",)),
             (read, "read.with_admitted_versions(admitted.as_ref()).entries(&dependency.range", ("read.with_admitted_versions(None).entries(&dependency.range",)),
             (commits, "commits.entry(position).or_default().extend(writes);", ("let _ = (position, writes);",)),
             (commits, "!predicate.families.is_empty() && membership.is_none() &&", ("!predicate.families.is_empty() &&",)),
+            (routing, "owns(&membership.section.table, &membership.place)", ("owns(&table, &membership.place)", "true")),
+            (routing, "owns(&table, place)", ("true",)),
+            (routing, "keys.retain(|key| rtdb_value::place::split_key(key).is_none_or(|(place, _)| owned(place)));", ("",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 

@@ -427,6 +427,9 @@ impl Predecessor for ViewPredecessor {
 /// `None` reads every place, the unsharded evaluation.
 pub type Owns<'a> = &'a (dyn Fn(&[u8]) -> bool + Send + Sync);
 
+/// An owner's logical places at the judging cut, routed under each place's own table.
+pub type OwnsTablePlace<'a> = &'a (dyn Fn(&TableRef, &[u8]) -> bool + Send + Sync);
+
 /// One owner's observation of a witness since its cut: the complete signed commits that touched the places it owns, with
 /// whether each wrote a new family member, router and epoch changes, and expiration evidence at the captured cut.
 /// [`judge_witness_parts`] folds the complete version line and the captured expirations from every owner together.
@@ -520,10 +523,9 @@ fn answer_changed(
 /// its own, so the cut is judged by the caller's pinned cut ([`judge_witness_parts`]).
 fn witness_part_at(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: Option<Owns<'_>>,
+    scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: Option<OwnsTablePlace<'_>>,
 ) -> Result<Option<WitnessPart>> {
     let part = owns.is_some();
-    let owned = |place: &[u8]| owns.is_none_or(|owns| owns(place));
     let head = view.cut;
     let at = witness.cut();
     let membership = witness.footprint().membership();
@@ -532,7 +534,7 @@ fn witness_part_at(
     let latest = head.basis.position();
     let incarnation = meta.incarnation_at(latest);
     let context = witness.check_context(head.basis.database_id(), incarnation, scope);
-    if context.is_err() || (part && membership.is_some())
+    if context.is_err()
         || (!part && since > latest) || meta.raised_floor().is_some_and(|floor| since < floor.position)
         || rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()
         || meta.check_not_undone(since).is_err() || (!part && !meta.shard_placement().is_absent())
@@ -557,6 +559,7 @@ fn witness_part_at(
         return Ok(None);
     }
     let table = predicate.table.table_ref();
+    let owned = |place: &[u8]| owns.is_none_or(|owns| owns(&table, place));
     let registry = cells::definitions();
     let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
     let stale = |conflict: Version| Ok(Some(WitnessPart {
@@ -593,7 +596,8 @@ fn witness_part_at(
     });
     let admitted_places = selected.as_ref().unwrap_or(&predicate);
     let data_empty = selected.as_ref().is_some_and(|selection| selection.places.is_empty());
-    let keys = if data_empty { BTreeSet::new() } else { changed_rows(view, &predicate.table, admitted_places, Version(since))? };
+    let mut keys = if data_empty { BTreeSet::new() } else { changed_rows(view, &predicate.table, admitted_places, Version(since))? };
+    keys.retain(|key| rtdb_value::place::split_key(key).is_none_or(|(place, _)| owned(place)));
     let histories = points(view, &table, keys)?;
     if history_erased_since(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at.system_time)? {
         return stale(conflict);
@@ -622,12 +626,6 @@ fn witness_part_at(
             }
         }
     }
-    if let Some(membership) = membership {
-        let Some(changes) = membership_commits(view, definitions, witness, membership, scope)? else { return stale(conflict); };
-        for (position, writes) in changes {
-            commits.entry(position).or_default().extend(writes);
-        }
-    }
     if part {
         // An entry whose place another shard owns at the cut is that owner's to report; one whose place cannot be read
         // from its key stays, so a part never hides a change.
@@ -638,6 +636,14 @@ fn witness_part_at(
             writes.retain(|_, entries| !entries.is_empty());
         }
         commits.retain(|_, writes| !writes.is_empty());
+    }
+    if let Some(membership) = membership.filter(|membership| {
+        owns.is_none_or(|owns| owns(&membership.section.table, &membership.place))
+    }) {
+        let Some(changes) = membership_commits(view, definitions, witness, membership, scope)? else { return stale(conflict); };
+        for (position, writes) in changes {
+            commits.entry(position).or_default().extend(writes);
+        }
     }
     let commits = commits.into_iter().map(|(position, writes)| {
         let new_member = !predicate.families.is_empty() && membership.is_none() && writes.values().flatten().any(|entry| {
@@ -775,10 +781,23 @@ pub async fn witness_part(
     head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     scope: &rtdb_value::labels::ReaderScope, _now: Timestamp, owns: Owns<'_>,
 ) -> Result<WitnessPart> {
+    if witness.footprint().membership().is_some() {
+        use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
+        return Err(DerivedReadToken::invalid());
+    }
+    witness_part_for_tables(head, buffers, witness, scope, Use::Live, &|_, place| owns(place)).await
+}
+
+/// Collects one owner's evidence for a live or ordered judgment.
+/// The caller checks the common cut and supplies ownership for both data and membership at that cut.
+pub async fn witness_part_for_tables(
+    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
+    scope: &rtdb_value::labels::ReaderScope, use_as: Use, owns: OwnsTablePlace<'_>,
+) -> Result<WitnessPart> {
     let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
     let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
         super::receipts::lookup_view(set, head, |view| {
-            witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, Some(owns))
+            witness_part_at(view, &definitions(view)?, witness, scope, use_as, Some(owns))
         })
     }).await?;
     part.ok_or_else(|| {
@@ -1809,6 +1828,38 @@ mod tests {
     use super::*;
 
     fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
+
+    #[test]
+    fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
+        use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, Summary}, witness::{DerivedFootprint, MembershipRange}};
+        use rtdb_typed::filter::ValidSelect;
+        use rtdb_value::index_key::{ordered_place, prefix_range};
+
+        let data = SectionKey { table: table().table_ref(), identity: [4; 32], generation: 1 };
+        let section = SectionKey { table: TableRef::new("app", "grants"), identity: [5; 32], generation: 1 };
+        let place = b"cleared".to_vec();
+        let range = prefix_range(ordered_place(&place));
+        let key = [range.0.as_slice(), ordered_place(b"family\0new").as_slice()].concat();
+        let membership = MembershipRange { section: section.clone(), range, place, family: b"family".to_vec() };
+        let footprint = DerivedFootprint::ranges(data, vec![prefix_range(ordered_place(b"family\0existing"))])
+            .with_membership(membership);
+        let cut = Cut { basis: Basis::new([1; 16], 5), system_time: Timestamp(50) };
+        let selection = WitnessSelection {
+            table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"family".to_vec()]), valid: ValidSelect::All,
+        };
+        let witness = WitnessEvidence::new(cut, 0, &rtdb_value::labels::ReaderScope::Unrestricted, selection, footprint, Timestamp(50));
+        let grant = SignedEntry {
+            key, version: VersionId { iid: [1; 16], system_from: 60, ordinal: 0 },
+            at: 6, time: 60, sign: Sign::Plus, payload: Vec::new(), summary: Summary { rows: 1, ..Summary::default() },
+        };
+        let part = |commits| WitnessPart {
+            commits, router: None, epoch: None, expiry: None, summary_slices: Vec::new(), conflict: None,
+        };
+        let empty = part(BTreeMap::new());
+        let membership = part(BTreeMap::from([(6, (IndexDelta::from([(section, vec![grant])]), false))]));
+        assert!(matches!(judge_witness_parts(&witness, vec![empty, membership], Version(6), Timestamp(60)).unwrap(),
+            super::super::LiveWitness::Invalidated));
+    }
 
     /// SHARD-v2 ix-guard: the parts of a witness that spans two owners are judged by one matcher at one cut. A commit on
     /// either owner's place invalidates it, a commit above the cut or on a place outside the footprint does not, and a
