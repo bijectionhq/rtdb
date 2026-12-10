@@ -303,10 +303,13 @@ fn put_at(place: &[u8], id: &[u8], part: &[u8]) -> adapter::Mutation {
     adapter::Mutation::Put { table, row }
 }
 
-/// SHARD-v2 ix-guard (R26): a sealed read witness over places on two shards is judged under one pinned cut. Each place is
-/// the part of the shard that owns it at the cut, so a commit on a place another shard owns is that owner's to report; a
-/// commit on a place a part owns invalidates the witness; and a part that holds frames above the cut reads only what the
-/// cut reads, so a later commit leaves a cut below it stable.
+/// Every place of the read is shard 1's at the cut.
+fn all_on_one(_: &[u8]) -> Place { ONE }
+
+/// SHARD-v2 ix-guard (R26): a sealed read witness over places on two shards is judged under one pinned cut. A commit on a
+/// place a part owns at the cut invalidates the witness, and a cut below it reads only what the cut reads, whatever the
+/// parts hold above it. A commit on a place another shard owns at the cut is that owner's to report: where the witness's
+/// places belong to shard 1, home's head holding a later commit on them does not invalidate it.
 #[tokio::test]
 async fn a_witness_over_places_on_two_shards_is_judged_under_one_cut_and_each_owner_reports_its_own_places() {
     use rtdb_tx::transact::LiveWitness;
@@ -337,25 +340,23 @@ async fn a_witness_over_places_on_two_shards_is_judged_under_one_cut_and_each_ow
     let places = BTreeSet::from([ONE, Place::Home]);
     let reads = reads_of(&database, [home.reader(), one.reader()]);
     let (reads, places, source, witness) = (&reads, &places, &source, &witness);
-    let judge = |at: Version| async move {
-        let pinned = reads.pin_cut_for(&places, at).await.unwrap();
+    let judge = |at: Version, locate: fn(&[u8]) -> Place| async move {
+        let pinned = reads.pin_cut_for(places, at).await.unwrap();
         assert_eq!(pinned.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)], "both owners are parts of the one cut");
-        reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, Timestamp(1), ranked_places).await.unwrap()
+        reads.live_witness(&pinned, source, witness, &ReaderScope::Unrestricted, Timestamp(1), locate).await.unwrap()
     };
-    assert!(matches!(judge(minted).await, LiveWitness::Stable { expiry: None }), "nothing changed on either owner");
-
-    // A commit on `alpha`, which shard 1 owns at the cut, is shard 1's to report: home's part does not take it.
-    let request = typed(&home, 4, vec![put_at(b"alpha", b"r2", b"a")]);
-    let reply = home.run(std::slice::from_ref(&request)).await;
-    let on_alpha = Version(version(&reply[0]));
-    one.catch_up().await.unwrap();
-    assert!(matches!(judge(on_alpha).await, LiveWitness::Stable { .. }), "home's part leaves out the place shard 1 owns at the cut");
+    assert!(matches!(judge(minted, ranked_places).await, LiveWitness::Stable { expiry: None }), "nothing changed on either owner");
 
     // A commit on home's own place invalidates the witness from its version on, and no cut below it.
-    let request = typed(&home, 5, vec![put_at(b"home", b"r1", b"c")]);
+    let request = typed(&home, 4, vec![put_at(b"home", b"r1", b"c")]);
     let reply = home.run(std::slice::from_ref(&request)).await;
     let on_home = Version(version(&reply[0]));
     one.catch_up().await.unwrap();
-    assert!(matches!(judge(on_home).await, LiveWitness::Invalidated), "a change on either owner's place invalidates it");
-    assert!(matches!(judge(on_alpha).await, LiveWitness::Stable { .. }), "a cut below the change reads what the cut reads, whatever the parts hold above it");
+    assert!(matches!(judge(on_home, ranked_places).await, LiveWitness::Invalidated), "a change on an owner's place invalidates it");
+    assert!(matches!(judge(minted, ranked_places).await, LiveWitness::Stable { .. }),
+        "a cut below the change reads what the cut reads, whatever the parts hold above it");
+
+    // Where shard 1 owns every place of the witness at the cut, home's later commit on them is not home's to report.
+    assert!(matches!(judge(on_home, all_on_one).await, LiveWitness::Stable { .. }),
+        "a part reports only the places its shard owns at the cut");
 }
