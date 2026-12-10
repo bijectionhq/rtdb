@@ -153,7 +153,11 @@ rule RebuildSectionsAtPruning {
 
 rule RankTextAtCut {
     -- I4, round 27 converged 8 and E6: document count and length and each query term's document frequency are exact at the cut over the selected places.
-    -- The projection's analyzer, including its stop-word policy, derives documents and postings and analyzes the probe.
+    -- The projection's analyzer, including its stop-word policy, derives documents and postings and analyzes the probe under the shared text grammar.
+    -- Wildcard and fuzzy operands expand against admitted postings and staged documents under the read work bound.
+    -- Boolean and phrase matching use the admitted row's analyzed text as a residual.
+    -- Queries that can match with no operand present also seek the admitted document entries.
+    -- Only positive concrete terms contribute to BM25, including expansions, and each concrete term contributes once.
     -- A partial supersede or delete retracts only the predecessor's affected valid-time slice.
     -- Statistics and postings apply the same valid selector, expiry and erasure mask.
     -- Governed versions outside the reader's scope contribute neither statistics nor postings.
@@ -181,6 +185,8 @@ rule MatchDerivedCommit {
     -- E5: a text live witness compares accumulated signed corpus changes to its centered bounds on document count, average length and each query term's frequency.
     -- If the read has no candidate, corpus drift alone cannot change it; a candidate write still wakes it.
     -- The scorer and the bounds use the same BM25 factors.
+    -- A pattern witness includes the term-key ranges in which a matching token may appear, even if the dictionary initially has no expansion.
+    -- When absence alone can match, the document-key range is also a candidate dependency.
     -- A mutation may use the numeric score, so unchanged guards the exact corpus statistics.
     when: DerivedCommitMatched(invalidated, candidate_change, live, outside_box, statistics_changed, recheck)
 

@@ -14,7 +14,7 @@ fn require(condition: bool, message: impl Into<String>) -> Result<()> {
     if condition { Ok(()) } else { Err(invalid(message)) }
 }
 
-const MAX_CLAUSES: usize = 64;
+pub(super) const MAX_CLAUSES: usize = 64;
 const MAX_DEPTH: usize = 16;
 const MAX_PATTERN_CHARS: usize = 64;
 

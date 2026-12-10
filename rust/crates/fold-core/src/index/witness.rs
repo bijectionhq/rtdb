@@ -21,10 +21,14 @@ impl Footprint {
     }
 
     /// Each frequency axis consists of the same term's posting ranges across all selected partitions.
-    pub fn text(documents: Vec<KeyRange>, terms: Vec<Vec<KeyRange>>, stability: TextStability) -> Self {
+    /// Additional candidates admit new pattern terms and matches supported by document entries.
+    pub fn text(
+        documents: Vec<KeyRange>, terms: Vec<Vec<KeyRange>>, mut candidates: Vec<KeyRange>, stability: TextStability,
+    ) -> Self {
         assert_eq!(terms.len(), stability.center().frequencies.len());
+        candidates.extend(terms.iter().flatten().cloned());
         Self {
-            candidates: union(terms.iter().flatten().cloned().collect()),
+            candidates: union(candidates),
             text: Some(TextFootprint { documents: union(documents), terms: terms.into_iter().map(union).collect(), stability }),
         }
     }
@@ -154,6 +158,7 @@ mod tests {
         Arc::new(Footprint::text(
             vec![prefix_range(b"documents/".to_vec())],
             vec![vec![prefix_range(b"postings/query/".to_vec())]],
+            Vec::new(),
             TextStability::centered(center, &[strong, weak], 1),
         ))
     }
@@ -199,6 +204,7 @@ mod tests {
         let footprint = Arc::new(Footprint::text(
             vec![prefix_range(b"documents/".to_vec())],
             vec![vec![prefix_range(b"postings/query/".to_vec())]],
+            Vec::new(),
             TextStability::centered(center, &[], 0),
         ));
         let mut live = footprint.matcher(Use::Live);

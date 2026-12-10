@@ -914,6 +914,8 @@ message Query {
   }
   message Text {
     string index = 1;
+    // Uses the index analyzer with AND, OR, NOT, phrases in double quotes, * and ? wildcards, and ~, ~1 and ~2 fuzzy terms.
+    // Adjacency means AND, and parentheses group expressions.
     string query = 2;
     Projection project = 3;
     // At most 128 hits. Zero selects 128.

@@ -41,6 +41,33 @@ impl Query {
 
     pub fn has_patterns(&self) -> bool { !self.syntax.patterns.is_empty() }
 
+    pub fn literal_terms(&self) -> impl Iterator<Item = (&str, bool)> {
+        self.terms().iter().enumerate()
+            .filter(|(index, _)| !self.syntax.patterns.iter().any(|(pattern, _)| pattern == index))
+            .map(|(index, term)| (term.as_str(), self.scores_term(index)))
+    }
+
+    /// The dictionary prefixes that can introduce a matching token.
+    pub fn pattern_prefixes(&self) -> impl Iterator<Item = &str> {
+        self.syntax.patterns.iter().map(|(index, pattern)| match pattern {
+            syntax::Pattern::Wildcard(_) => self.terms()[*index].split(['*', '?']).next().unwrap_or_default(),
+            syntax::Pattern::Fuzzy(..) => "",
+        })
+    }
+
+    /// Whether a token matches a pattern and, if so, contributes to the score.
+    pub fn pattern_match(&self, token: &str) -> Option<bool> {
+        self.syntax.patterns.iter().filter(|(_, pattern)| pattern.matches(token))
+            .map(|(term, _)| self.scores_term(*term)).reduce(|left, right| left || right)
+    }
+
+    /// Whether rows with no posting for any operand are candidate matches.
+    pub fn matches_without_terms(&self) -> bool {
+        self.syntax.expr.as_ref().is_some_and(|expr| {
+            expr.matches(&[0; syntax::MAX_CLAUSES], &[false; syntax::MAX_CLAUSES])
+        })
+    }
+
     /// The SQL posting intersection can answer exact conjunctions and phrases.
     pub fn supports_postings_intersection(&self) -> bool {
         !self.has_patterns() && self.syntax.expr.as_ref().is_none_or(syntax::Expr::requires_all_terms)
@@ -63,9 +90,8 @@ impl Query {
     }
 
     pub(crate) fn scores_token(&self, token: &str) -> bool {
-        let mut scores = false;
-        self.operands(token, self.exact_operand(token), |term| scores |= self.scores_term(term));
-        scores
+        self.exact_operand(token).is_some_and(|term| self.scores_term(term))
+            || self.pattern_match(token).unwrap_or_default()
     }
 
     pub fn term_frequencies(&self, text: &str) -> Vec<u32> {

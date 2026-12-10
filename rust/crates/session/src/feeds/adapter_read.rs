@@ -913,7 +913,7 @@ async fn text_answer(
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
     let Shape::Text { index: name, query: terms, .. } = &query.shape else { unreachable!() };
     let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
-    let text = TextRead::new(*analyzer, terms, &query.predicate.valid, cut.system_time.0)
+    let mut text = TextRead::new(*analyzer, terms, &query.predicate.valid, cut.system_time.0)?
         .with_filter(filter_fields, query.predicate.filter.as_ref());
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let table = defined.def.table.table_ref();
@@ -924,7 +924,7 @@ async fn text_answer(
         let ranges = text.ranges(places);
         let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
         let Some(range) = ranges.section_range() else {
-            empty.push((key, ranges));
+            empty.push((key, places));
             continue;
         };
         identities.insert((key.generation, key.identity));
@@ -935,12 +935,13 @@ async fn text_answer(
         } else {
             None
         };
-        inputs.push((*captured, places, ranges, sections, admitted, key));
+        inputs.push((*captured, places, sections, admitted, key));
     }
-    let sources: Vec<_> = inputs.iter().enumerate().flat_map(|(partition, (_, places, _, sections, admitted, _))| {
+    let sources: Vec<_> = inputs.iter().enumerate().flat_map(|(partition, (_, places, sections, admitted, _))| {
         let sections = sections.read().with_admitted_versions(admitted.as_ref());
         places.iter().map(move |place| (partition, RankedSectionsAtPlace { place, sections }))
     }).collect();
+    text.expand(sources.iter().map(|(_, source)| source), additions.iter().copied(), column, |bytes| budget.charge(bytes))?;
     let local = sources.iter().map(|(_, source)| text.statistics(source, &query.staged));
     let corpus = text.combine_statistics(local, additions.iter().copied(), column);
     let mut hits = Vec::new();
@@ -969,13 +970,13 @@ async fn text_answer(
         }
         let mut passing = BTreeMap::<_, Vec<_>>::new();
         for (partition, keys) in keys {
-            let (captured, _, _, _, _, _) = &inputs[partition];
+            let (captured, _, _, _, _) = &inputs[partition];
             let found = seek_ranges(captured, &table, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
             work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
             work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
             for (id, events) in found.entries.into_iter().flatten() {
                 for (version, row) in row_versions(captured, cut, defined, &id, &events, visible).await? {
-                    if query.predicate.matches(&row.0) {
+                    if query.predicate.matches(&row.0) && text.matches_row(&row.0, column) {
                         passing.entry((partition, version)).or_default().push(row);
                     }
                 }
@@ -995,7 +996,8 @@ async fn text_answer(
     }
     let mut page = window.finish();
     page.footprint.derived = Some(ranked.footprint(
-        inputs.iter().map(|(_, _, ranges, _, _, key)| (key, ranges)).chain(empty.iter().map(|(key, ranges)| (key, ranges))),
+        inputs.iter().map(|(_, places, _, _, key)| (key, text.ranges(places)))
+            .chain(empty.iter().map(|(key, places)| (key, text.ranges(places)))),
         certified_prefix,
     ));
     Ok((Answer::Ranked(page), work))

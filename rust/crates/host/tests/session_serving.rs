@@ -1415,6 +1415,76 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
 }
 
 #[tokio::test]
+async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::Mutation,
+        typed::{
+            model::{IndexDef, IndexKind, Row, ValidTime, Value},
+            query::{Answer, Projection, Shape, Staged},
+        },
+    };
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.indexes.push(IndexDef {
+        name: "by_text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+    });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    submit_typed!(&writer, epoch, 1, vec![
+        note_write(b"phrase", Some("red boat")),
+        note_write(b"reversed", Some("boat red")),
+        note_write(b"fuzzy", Some("boar")),
+        note_write(b"wildcard", Some("foxes paid")),
+        note_write(b"excluded", Some("boar paid")),
+        note_write(b"blank", Some("")),
+    ]);
+
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let scope = rtdb_value::labels::ReaderScope::Unrestricted;
+    let probe = |query: &str| notes_query(Shape::Text {
+        index: "by_text".into(), query: query.into(), project: Projection::All, limit: 0, after: None,
+    });
+    let mut pattern = probe(r#"fox* OR ("red boat" OR boat~1) AND NOT paid"#);
+    pattern.staged = Staged::new(vec![Row {
+        id: b"staged".to_vec(), place: b"public".to_vec(), units: BTreeSet::new(),
+        valid: ValidTime::ALWAYS, expires: None,
+        columns: [("text".into(), Value::Utf8("foxtrot".into()))].into(),
+    }], vec![]).unwrap();
+    let (read, _) = driver.adapter_read(
+        vec![pattern, probe(r#""red boat" AND NOT paid"#), probe("NOT paid")],
+        None, NoEvidence, &scope, &cancel,
+    ).await.unwrap();
+    for (answer, expected) in read.answers.iter().zip([
+        &["fuzzy", "phrase", "reversed", "staged", "wildcard"][..],
+        &["phrase"][..],
+        &["blank", "fuzzy", "phrase", "reversed"][..],
+    ]) {
+        let Answer::Ranked(page) = &answer.answer else { panic!("expected text hits") };
+        let mut ids: Vec<_> = page.rows.iter().map(|((row, _), _)| row.id.as_slice()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, expected.iter().map(|id| id.as_bytes()).collect::<Vec<_>>());
+    }
+    let Answer::Ranked(negated) = &read.answers[2].answer else { unreachable!() };
+    assert!(negated.rows.iter().all(|(_, score)| score.0 == 0.0));
+
+    let refused = driver.adapter_read(vec![probe("fox AND")], None, NoEvidence, &scope, &cancel).await;
+    let Err(error) = refused else { panic!("expected an invalid query refusal") };
+    assert_eq!(error.code, rtdb_text::errors::INVALID_SEARCH_QUERY);
+}
+
+#[tokio::test]
 async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_tx::{

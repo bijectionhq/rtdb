@@ -9,10 +9,13 @@ use rtdb_fold_core::index::{
 };
 use rtdb_fold_core::index::section::SectionKey;
 use rtdb_value::{
-    index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place},
+    index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place, successor},
     place::row_key,
 };
-use rtdb_text::score::{stability::{TextCandidate, TextStability, TextStatistics}, weights::contribution};
+use rtdb_text::{
+    query::Query,
+    score::{stability::{TextCandidate, TextStability, TextStatistics}, weights::contribution},
+};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
@@ -24,7 +27,7 @@ use super::{
     witness::DerivedFootprint,
 };
 
-/// One corpus document named by the query's postings, with its score at the read cut.
+/// One text candidate with its score at the read cut.
 pub struct Hit<'r> {
     pub document: Document<'r>,
     pub id: Vec<u8>,
@@ -37,6 +40,7 @@ struct StagedDocument<'r> {
     row: &'r Row,
     length: u32,
     terms: Vec<(usize, u32)>,
+    matched: bool,
 }
 
 /// One corpus for every place's scoring phase, including admitted staged additions exactly once.
@@ -53,22 +57,30 @@ pub struct RankedText<'r> {
 
 impl RankedText<'_> {
     /// Certify the order through the lookahead, including any candidates skipped by a residual row check.
-    pub fn footprint<'a>(self, partitions: impl Iterator<Item = (&'a SectionKey, &'a TextRanges<'a>)>, prefix: usize) -> DerivedFootprint {
+    pub fn footprint<'a>(
+        self, partitions: impl Iterator<Item = (&'a SectionKey, TextRanges<'a>)>, prefix: usize,
+    ) -> DerivedFootprint {
+        let mut candidates = Vec::new();
         let mut documents = Vec::new();
         let mut terms = vec![Vec::new(); self.statistics.frequencies.len()];
         let mut places = BTreeMap::<_, BTreeSet<_>>::new();
         for (key, ranges) in partitions {
             places.entry(key.clone()).or_default().extend(ranges.places.iter().cloned());
-            documents.extend_from_slice(&ranges.documents);
-            for (term, posting) in terms.iter_mut().zip(&ranges.postings) {
-                term.extend_from_slice(posting);
+            candidates.extend(ranges.dictionary);
+            if ranges.include_documents {
+                candidates.extend_from_slice(&ranges.documents);
+            }
+            documents.extend(ranges.documents);
+            for (term, posting) in terms.iter_mut().zip(ranges.postings) {
+                term.extend(posting);
             }
         }
-        let footprint = if terms.is_empty() {
+        let footprint = if terms.is_empty() && candidates.is_empty() {
             Footprint::keys(Vec::new())
         } else {
-            let candidates: Vec<_> = self.hits.into_iter().map(|hit| hit.candidate).collect();
-            Footprint::text(documents, terms, TextStability::centered(self.statistics, &candidates, prefix))
+            let hits: Vec<_> = self.hits.into_iter().map(|hit| hit.candidate).collect();
+            let stability = TextStability::centered(self.statistics, &hits, prefix);
+            Footprint::text(documents, terms, candidates, stability)
         };
         DerivedFootprint::new(places, footprint)
     }
@@ -93,12 +105,23 @@ impl Document<'_> {
 struct Term {
     name: String,
     prefix: Vec<u8>,
+    scoring: bool,
+}
+
+impl Term {
+    fn new(name: String, scoring: bool) -> Self {
+        let mut prefix = vec![TEXT_TERM];
+        ordered_bytes(name.as_bytes(), &mut prefix);
+        Self { name, prefix, scoring }
+    }
 }
 
 /// A query's terms, valid selector and expiry instant are shared across its pinned partitions.
 pub struct TextRead<'a> {
     terms: Vec<Term>,
-    analyzer: TextAnalyzer,
+    query: Query,
+    dictionary: Vec<Vec<u8>>,
+    include_documents: bool,
     valid: ValidSelect,
     window: ValidSlice,
     now: i64,
@@ -110,20 +133,97 @@ pub struct TextRanges<'p> {
     places: &'p BTreeSet<Vec<u8>>,
     documents: Vec<KeyRange>,
     postings: Vec<Vec<KeyRange>>,
+    dictionary: Vec<KeyRange>,
+    include_documents: bool,
 }
 
 impl<'a> TextRead<'a> {
-    pub fn new(analyzer: TextAnalyzer, query: &str, valid: &ValidSelect, now: i64) -> Self {
-        let terms: BTreeSet<_> = analyzer.0.tokens(query).into_iter().collect();
-        let terms = terms.into_iter().map(|name| {
+    pub fn new(analyzer: TextAnalyzer, text: &str, valid: &ValidSelect, now: i64) -> Result<Self> {
+        let query = Query::analyzed(analyzer.0, text)?;
+        let terms = query.literal_terms().map(|(name, scoring)| Term::new(name.to_owned(), scoring)).collect();
+        let include_documents = query.matches_without_terms();
+        let mut dictionary = Vec::<Vec<u8>>::new();
+        let prefixes: BTreeSet<_> = query.pattern_prefixes().collect();
+        for token in prefixes {
             let mut prefix = vec![TEXT_TERM];
-            ordered_bytes(name.as_bytes(), &mut prefix);
-            Term { name, prefix }
-        }).collect();
-        Self {
-            terms, analyzer, valid: *valid, window: valid.section_window(), now,
-            covered: CoveredFilter::new(&[], None),
+            ordered_bytes(token.as_bytes(), &mut prefix);
+            prefix.truncate(prefix.len() - 2);
+            if dictionary.last().is_none_or(|parent| !prefix.starts_with(parent)) {
+                dictionary.push(prefix);
+            }
         }
+        Ok(Self {
+            terms, query, dictionary, include_documents, valid: *valid, window: valid.section_window(), now,
+            covered: CoveredFilter::new(&[], None),
+        })
+    }
+
+    /// Expand against admitted terms at the pinned cut and admitted staged documents.
+    /// The caller charges each inspected dictionary term and the expanded posting ranges against the read budget.
+    pub fn expand<'s, 'r, S: RankedSectionSource + 's>(
+        &mut self, sources: impl IntoIterator<Item = &'s S>, additions: impl Iterator<Item = &'r Row>,
+        column: &str, mut charge: impl FnMut(u64) -> Result<()>,
+    ) -> Result<()> {
+        if self.dictionary.is_empty() { return Ok(()); }
+
+        let mut terms: BTreeMap<_, _> = self.query.literal_terms().map(|(name, scoring)| (name.to_owned(), scoring)).collect();
+        let mut places = 0u64;
+        let mut place_bytes = 0u64;
+        for source in sources {
+            let place = ordered_place(source.place());
+            places += 1;
+            place_bytes += place.len() as u64;
+            let posting_prefix = [place.as_slice(), &[TEXT_TERM]].concat();
+            let read = source.sections();
+            for dictionary in &self.dictionary {
+                let mut range = prefix_range([place.as_slice(), dictionary].concat());
+                while let Some(entry) = read.scan_valid(&range, self.window, self.now).next() {
+                    let rest = entry.key.strip_prefix(posting_prefix.as_slice()).ok_or_else(corrupt_posting)?;
+                    let (token, rest) = split_ordered_place(rest).ok_or_else(corrupt_posting)?;
+                    let token = String::from_utf8(token).map_err(|_| corrupt_posting())?;
+                    charge((std::mem::size_of::<Term>() + token.len()) as u64)?;
+                    self.add_expansion(&mut terms, &token);
+                    range.0 = successor(&entry.key[..entry.key.len() - rest.len()]);
+                    if range.0 >= range.1 { break; }
+                }
+            }
+        }
+        for row in additions.filter(|row| self.valid.admits(&row.valid)) {
+            if let Some(Value::Utf8(text)) = row.columns.get(column) {
+                let mut admitted = Ok(());
+                self.query.analyzer().visit_tokens(text, |token| {
+                    if admitted.is_ok() {
+                        admitted = charge((std::mem::size_of::<Term>() + token.len()) as u64);
+                        if admitted.is_ok() {
+                            self.add_expansion(&mut terms, token);
+                        }
+                    }
+                });
+                admitted?;
+            }
+        }
+        let terms: Vec<_> = terms.into_iter().map(|(term, scoring)| Term::new(term, scoring)).collect();
+        for term in &terms {
+            let ends = 2 * term.prefix.len() as u64;
+            charge(places.saturating_mul(ends + std::mem::size_of::<KeyRange>() as u64)
+                .saturating_add(place_bytes.saturating_mul(2)))?;
+        }
+        self.terms = terms;
+        Ok(())
+    }
+
+    fn add_expansion(&self, terms: &mut BTreeMap<String, bool>, token: &str) {
+        if let Some(scoring) = self.query.pattern_match(token) {
+            if let Some(existing) = terms.get_mut(token) {
+                *existing |= scoring;
+            } else {
+                terms.insert(token.to_owned(), scoring);
+            }
+        }
+    }
+
+    pub fn matches_row(&self, row: &Row, column: &str) -> bool {
+        matches!(row.columns.get(column), Some(Value::Utf8(text)) if self.query.matches_text(text))
     }
 
     pub fn with_filter(mut self, fields: &'a [String], filter: Option<&'a Filter>) -> Self {
@@ -133,20 +233,17 @@ impl<'a> TextRead<'a> {
 
     pub fn ranges<'p>(&self, places: &'p BTreeSet<Vec<u8>>) -> TextRanges<'p> {
         let prefixes: Vec<_> = places.iter().map(|place| ordered_place(place)).collect();
-        let documents = ranges(&prefixes, &[TEXT_DOCUMENT]);
+        let documents = if self.query.is_empty() { Vec::new() } else { ranges(&prefixes, &[TEXT_DOCUMENT]) };
         let postings = self.terms.iter().map(|term| ranges(&prefixes, &term.prefix)).collect();
-        TextRanges { places, documents, postings }
+        let dictionary = self.dictionary.iter().flat_map(|prefix| ranges(&prefixes, prefix)).collect();
+        TextRanges { places, documents, postings, dictionary, include_documents: self.include_documents }
     }
 
     /// The indexed documents whose row visibility can affect the statistics at this cut.
     pub fn document_rows(&self, ranges: &TextRanges<'_>, read: &IndexRead<'_>) -> Result<BTreeSet<Vec<u8>>> {
         ranges.documents.iter().flat_map(|range| read.scan_valid(range, self.window, self.now)).map(|entry| {
-            let row = || {
-                let (place, rest) = split_ordered_place(sliced_entry_key(&entry.key)?)?;
-                let (id, rest) = split_ordered_place(rest.strip_prefix(&[TEXT_DOCUMENT])?)?;
-                rest.is_empty().then(|| row_key(&place, &id))
-            };
-            row().ok_or_else(|| Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A text section has an invalid document entry"))
+            let (place, id) = document_key(entry)?;
+            Ok(row_key(&place, &id))
         }).collect()
     }
 
@@ -181,7 +278,7 @@ impl<'a> TextRead<'a> {
         }
         let added = additions.filter(|row| self.valid.admits(&row.valid)).map(|row| {
             let document = match row.columns.get(column) { Some(Value::Utf8(text)) => text.as_str(), _ => "" };
-            let (length, document_terms) = analyze_document(self.analyzer.0, document);
+            let (length, document_terms) = analyze_document(self.query.analyzer(), document);
             statistics.documents += 1;
             statistics.length += i128::from(length);
             let terms = self.terms.iter().enumerate().filter_map(|(index, term)| {
@@ -189,9 +286,11 @@ impl<'a> TextRead<'a> {
                 statistics.frequencies[index] += 1;
                 Some((index, frequency))
             }).collect();
-            StagedDocument { row, length, terms }
+            StagedDocument { row, length, terms, matched: self.matches_row(row, column) }
         }).collect();
-        let idfs = (0..self.terms.len()).map(|term| statistics.idf(term)).collect();
+        let idfs = self.terms.iter().enumerate().map(|(index, term)| {
+            if term.scoring { statistics.idf(index) } else { None }
+        }).collect();
         TextCorpus { statistics, idfs, added }
     }
 
@@ -199,13 +298,21 @@ impl<'a> TextRead<'a> {
     pub fn score<'r>(
         &self, source: &impl RankedSectionSource, corpus: &TextCorpus<'r>, staged: &Staged, partition: usize,
     ) -> Result<Vec<Hit<'r>>> {
-        if corpus.statistics.documents == 0 || corpus.statistics.length == 0 { return Ok(Vec::new()); }
         let average = corpus.statistics.average();
         let prefix = ordered_place(source.place());
         let read = source.sections();
         let mut scores = BTreeMap::<(Vec<u8>, Vec<u8>, VersionId), (f64, TextCandidate)>::new();
+        if self.include_documents {
+            let range = prefix_range([prefix.as_slice(), &[TEXT_DOCUMENT]].concat());
+            for entry in read.scan_valid(&range, self.window, self.now) {
+                let (place, id) = document_key(entry)?;
+                if staged.edits(&row_key(&place, &id)) { continue; }
+                if !self.covered.matches(&id, &entry.payload).ok_or_else(corrupt_document)? { continue; }
+                let length = u32::try_from(entry.summary.length).map_err(|_| corrupt_document())?;
+                scores.insert((id, place, entry.version), (0.0, TextCandidate { length, frequencies: Vec::new() }));
+            }
+        }
         for (index, (term, &idf)) in self.terms.iter().zip(&corpus.idfs).enumerate() {
-            let Some(idf) = idf else { continue };
             let range = prefix_range([prefix.as_slice(), term.prefix.as_slice()].concat());
             for entry in read.scan_valid(&range, self.window, self.now) {
                 let Posting { place, id, frequency, length, fields } = posting(entry)?;
@@ -213,8 +320,10 @@ impl<'a> TextRead<'a> {
                 if !self.covered.matches(&id, fields).ok_or_else(corrupt_posting)? { continue; }
                 let (score, candidate) = scores.entry((id, place, entry.version))
                     .or_insert_with(|| (0.0, TextCandidate { length, frequencies: Vec::new() }));
-                *score += contribution(idf, Some(average), frequency, length);
-                candidate.frequencies.push((index, frequency));
+                if let Some(idf) = idf {
+                    *score += contribution(idf, Some(average), frequency, length);
+                    candidate.frequencies.push((index, frequency));
+                }
             }
         }
         Ok(scores.into_iter().map(|((id, place, version), (score, candidate))| {
@@ -224,19 +333,20 @@ impl<'a> TextRead<'a> {
 
     /// Add scored staged documents once and order all hits for paging and the stability witness.
     pub fn finish<'r>(&self, corpus: TextCorpus<'r>, mut hits: Vec<Hit<'r>>) -> RankedText<'r> {
-        if corpus.statistics.length != 0 {
-            let average = corpus.statistics.average();
-            hits.extend(corpus.added.into_iter().filter_map(|StagedDocument { row, length, terms }| {
-                if !self.covered.matches_row(row) { return None; }
-                let score: f64 = terms.iter().copied().filter_map(|(index, frequency)| {
-                    corpus.idfs[index].map(|idf| contribution(idf, Some(average), frequency, length))
-                }).sum();
-                (score > 0.0).then(|| Hit {
-                    document: Document::Staged(row), id: row.id.clone(), place: row.place.clone(), score: F64(score),
-                    candidate: TextCandidate { length, frequencies: terms },
-                })
-            }));
-        }
+        let average = corpus.statistics.average();
+        hits.extend(corpus.added.into_iter().filter_map(|StagedDocument { row, length, mut terms, matched }| {
+            if !matched || !self.covered.matches_row(row) { return None; }
+            let mut score = 0.0;
+            terms.retain(|&(index, frequency)| {
+                let Some(idf) = corpus.idfs[index] else { return false; };
+                score += contribution(idf, Some(average), frequency, length);
+                true
+            });
+            Some(Hit {
+                document: Document::Staged(row), id: row.id.clone(), place: row.place.clone(), score: F64(score),
+                candidate: TextCandidate { length, frequencies: terms },
+            })
+        }));
         hits.sort_unstable_by(|left, right| {
             right.score.cmp(&left.score).then_with(|| left.id.cmp(&right.id)).then_with(|| left.place.cmp(&right.place))
                 .then_with(|| left.document.version_order().cmp(&right.document.version_order()))
@@ -267,7 +377,8 @@ impl TextRead<'_> {
 impl TextRanges<'_> {
     pub fn section_range(&self) -> Option<KeyRange> {
         let lo = self.documents.first()?.0.clone();
-        let hi = self.postings.iter().filter_map(|ranges| ranges.last().map(|(_, hi)| hi)).max()?.clone();
+        let hi = self.documents.iter().chain(self.postings.iter().flatten()).chain(&self.dictionary)
+            .map(|(_, hi)| hi).max()?.clone();
         Some((lo, hi))
     }
 }
@@ -276,6 +387,19 @@ fn ranges(prefixes: &[Vec<u8>], suffix: &[u8]) -> Vec<KeyRange> {
     let mut ranges: Vec<_> = prefixes.iter().map(|prefix| prefix_range([prefix.as_slice(), suffix].concat())).collect();
     ranges.sort_unstable();
     ranges
+}
+
+fn corrupt_document() -> Anomaly {
+    Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A text section has an invalid document entry")
+}
+
+fn document_key(entry: &SignedEntry) -> Result<(Vec<u8>, Vec<u8>)> {
+    let decode = || {
+        let (place, rest) = split_ordered_place(sliced_entry_key(&entry.key)?)?;
+        let (id, rest) = split_ordered_place(rest.strip_prefix(&[TEXT_DOCUMENT])?)?;
+        rest.is_empty().then_some((place, id))
+    };
+    decode().ok_or_else(corrupt_document)
 }
 
 fn corrupt_posting() -> Anomaly {
