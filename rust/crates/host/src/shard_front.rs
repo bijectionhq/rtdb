@@ -23,9 +23,10 @@ use std::{collections::BTreeMap, io, sync::{Arc, Mutex, OnceLock}};
 use rtdb_cell::peer::{Answer, Dialer, Request, Transport};
 use rtdb_edge::relay::{ShardPorts, ShardSession};
 use rtdb_identity::{Certified, PoolRole};
-use rtdb_shard_api::{CallerRole, Dial, Duplex, ShardId, serve_connection};
+use rtdb_cell::shard_node::HomeDial;
+use rtdb_shard_api::{CallerRole, Dial, Duplex, ShardId, remote_home, serve_connection};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
-use rtdb_writer::shard::{HomeEndpoint, ShardServing};
+use rtdb_writer::shard::{HomeEndpoint, HomeSide, ShardServing};
 
 use crate::errors::{SHARD_FRONT_FORBIDDEN, SHARD_FRONT_NO_HOME};
 
@@ -178,6 +179,47 @@ impl Dial for PeerDial {
             return Err(io::Error::other("The node did not admit this peer to the home of the database"));
         }
         Ok(Box::new(stream))
+    }
+}
+
+/// A shard writer's dial to the home of its database, re-resolved at every dial: home moves, and a dial asks the node that
+/// writes the database now, never one that would wake it (a parked home wakes through the front on the first dial that
+/// reaches a node, [`ShardWake`]).
+struct RoutedDial {
+    agent: std::sync::Weak<rtdb_cell::agent::Agent>,
+    dialer: Dialer,
+    db_id: DatabaseId,
+    shard: ShardId,
+}
+
+#[async_trait::async_trait]
+impl Dial for RoutedDial {
+    async fn dial(&self) -> io::Result<Box<dyn Duplex>> {
+        let agent = self.agent.upgrade().ok_or_else(|| io::Error::other("The pool node is stopping"))?;
+        let addr = agent.mover().home_route(self.db_id).await.map_err(|error| io::Error::other(error.to_string()))?
+            .and_then(|home| home.addr)
+            .ok_or_else(|| io::Error::other("No node advertises the home of the database"))?;
+        PeerDial::new(self.dialer.clone(), addr, self.db_id, Some(self.shard)).dial().await
+    }
+}
+
+/// How many times a lost call to home is repeated, with its key, before it is the caller's error.
+const HOME_ATTEMPTS: usize = 5;
+
+/// The dials of this node's shard writers to the homes of their databases ([`HomeDial`]).
+pub(crate) struct PeerHome {
+    agent: std::sync::Weak<rtdb_cell::agent::Agent>,
+    dialer: Dialer,
+}
+
+impl PeerHome {
+    pub(crate) fn new(agent: std::sync::Weak<rtdb_cell::agent::Agent>, dialer: Dialer) -> Self { Self { agent, dialer } }
+}
+
+impl HomeDial for PeerHome {
+    fn home_of(&self, database: uuid::Uuid, shard: ShardId) -> Arc<dyn HomeSide> {
+        let dial = RoutedDial { agent: self.agent.clone(), dialer: self.dialer.clone(), db_id: DatabaseId::from_uuid(database), shard };
+        remote_home(Arc::new(dial), HOME_ATTEMPTS)
     }
 }
 

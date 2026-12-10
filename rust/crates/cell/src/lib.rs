@@ -58,6 +58,7 @@ pub mod handoff;
 pub mod pool_envelope;
 pub mod pool_feed;
 pub mod seal_history;
+pub mod shard_node;
 pub mod standing;
 pub mod lifecycle;
 pub mod log_registers;

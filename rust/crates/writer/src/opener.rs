@@ -283,6 +283,20 @@ impl DatabaseOpener {
         self.open(db_id).await.map(|core| core.seated_factory())
     }
 
+    /// The own databases of `db_id`'s shards on Logkeeper, siblings of `home`, the database's log, for a node that runs a shard
+    /// whose home is elsewhere (SHARD-v2 R4): each frame is sealed under the database's record protection, as home's.
+    pub async fn shard_databases(&self, db_id: Uuid, home: rtdb_log::DatabaseLog) -> Result<Arc<crate::shard::LogShardDatabases>> {
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
+        let protection = Arc::new(self.record_keys().protection(db_id, founder));
+        let monotonic = Arc::clone(&self.settings.monotonic);
+        let deadlines = self.ports.row_deadline_store.clone().map(|objects| crate::shard::DeadlineSink::new(
+            objects, Arc::clone(&self.settings.memory), self.ports.due_reporter.clone(), Db(db_id),
+        ));
+        Ok(Arc::new(crate::shard::LogShardDatabases::new(
+            home, Arc::clone(&self.store), protection, Arc::new(move || monotonic.now().into_std()),
+        ).with_deadlines(deadlines)))
+    }
+
     /// A reader of `db_id` that never appends or creates keys, over what storage holds: it restores, forks and closes
     /// fork edges from `Cold` images, and has no segment to read from.
     pub async fn reader_database(&self, db_id: Uuid) -> Result<WriterHandle> {

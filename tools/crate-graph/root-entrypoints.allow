@@ -309,3 +309,4 @@ rtdb-host	rust/crates/host/src/shard_front.rs	struct PeerDial	Serves or dials th
 rtdb-host	rust/crates/host/src/shard_front.rs	impl PeerDial > fn new	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
 rtdb-host	rust/crates/host/src/spec.rs	enum ShardHome	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
 rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn shard_front	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).
+rtdb-host	rust/crates/host/src/handle.rs	impl HostHandle > fn seat_shards	Serves or dials the shard port of a database whose home runs on another node (SHARD-v2 R4).

@@ -3906,6 +3906,32 @@ class ShellTests(unittest.TestCase):
             "pub struct ShardNode {",
             ("fn late() { let _ = std::time::Instant::now(); }\npub struct ShardNode {",))
 
+    def test_a_seated_node_reports_its_router_witnesses_and_starts_through_one_path(self):
+        shell = "shard-remote-run"
+        for law, original, replacement in (
+            ("report_owed_shard_routers has a caller: a seated node reports the witnesses it owes on every pass",
+             "crate::due_runner::node_executor::report_owed_shard_routers(&opener, writer, own, Db(database)).await", "Ok(())"),
+            ("a seated node starts its shard's writer through the one start",
+             "start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, &view, shard, seat).await",
+             "Err(rtdb_writer::shard::Assigned::none())"),
+            ("one pass reads placement and then reconciles what runs to it",
+             "self.shards.reconcile(database, &placement).await", "Ok(Default::default())"),
+            ("a nudge is only a hint: it enters the roll and wakes the loop",
+             "self.roll.lock().unwrap_or_else(|error| error.into_inner()).insert(database);\n        self.nudged.notify_one();",
+             "self.nudged.notify_one();"),
+            ("a node that serves remote shards runs the one reconciler of its seated shards",
+             "NodeShards::new(settings.identity.node().to_string(), host, followers)", "NodeShards::none()"),
+            ("a node whose shards run in process follows and reconciles none",
+             "shard_front.as_ref().map(|_| rtdb_cell::shard_node::SeatedFollowers::new", "Some(()).map(|_| rtdb_cell::shard_node::SeatedFollowers::new"),
+            ("a shard writer re-resolves the node that writes its database at every dial and wakes none",
+             "agent.mover().home_route(self.db_id)", "agent.mover().adapter_writer(self.db_id)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "the cell starts no shard writer of its own: only the writer's start_seated does",
+            "pub struct NodeShards {",
+            ("fn second_path() { let _ = rtdb_writer::shard::ShardWriter::new; }\npub struct NodeShards {",))
+
     def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
         shell = "fence-place"
         only = "only the fence places without waiting on home's slot: a place_record outside fn fence passes false"

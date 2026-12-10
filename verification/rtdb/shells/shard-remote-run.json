@@ -65,6 +65,37 @@
         "the seated side starts no home runtime and has no second start path": "start_shards|start_shards_with|WriterCore::start|Lane::spawn",
         "the seated side decides on no clock": "Instant::now|SystemTime|tokio::time::timeout"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/shard_node.rs"
+      ],
+      "require": {
+        "report_owed_shard_routers has a caller: a seated node reports the witnesses it owes on every pass": "report_owed_shard_routers\\(&opener,\\s*writer,\\s*own,\\s*Db\\(database\\)\\)",
+        "a seated node starts its shard's writer through the one start": "start_seated\\(&factory,\\s*self\\.dial\\.home_of\\(database,\\s*shard\\)",
+        "one pass reads placement and then reconciles what runs to it": "self\\.shards\\.reconcile\\(database,\\s*&placement\\)\\.await",
+        "a nudge is only a hint: it enters the roll and wakes the loop": "insert\\(database\\);\\s*self\\.nudged\\.notify_one\\(\\);"
+      },
+      "forbid": {
+        "the cell starts no shard writer of its own: only the writer's start_seated does": "start_shards|ShardWriter::new|ShardWriter::open"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "a node that serves remote shards runs the one reconciler of its seated shards": "NodeShards::new\\(settings\\.identity\\.node\\(\\)\\.to_string\\(\\),\\s*host,\\s*followers\\)",
+        "a node whose shards run in process follows and reconciles none": "shard_front\\.as_ref\\(\\)\\.map\\(\\|_\\|\\s*rtdb_cell::shard_node::SeatedFollowers::new"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/shard_front.rs"
+      ],
+      "require": {
+        "a shard writer re-resolves the node that writes its database at every dial and wakes none": "home_route\\(self\\.db_id\\)"
+      }
     }
   ]
 }

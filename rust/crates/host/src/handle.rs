@@ -32,6 +32,8 @@ pub(crate) struct NodeParts {
     pub(crate) registers: Registers,
     /// The shard peer front, where the node serves home to remote shards ([`ShardHome::Remote`](crate::spec::ShardHome)).
     pub(crate) shard_front: Option<Arc<crate::shard_front::ShardFront>>,
+    /// The reconciler of the shards placement seats on this node, where the node runs them (`ShardHome::Remote`).
+    pub(crate) shard_node: Option<Arc<rtdb_cell::shard_node::NodeShards>>,
 }
 
 /// Passive: one running process's lifecycle and controls.
@@ -70,6 +72,15 @@ impl HostHandle {
     /// ([`ShardHome::Remote`](crate::spec::ShardHome)); `None` for a node whose shards run in process.
     pub fn shard_front(&self) -> Option<&Arc<crate::shard_front::ShardFront>> {
         self.node.as_ref().and_then(|node| node.shard_front.as_ref())
+    }
+
+    /// Asks this node to reconcile the shards placement seats on it for `database` now: the nudge a split, a merge or a seat
+    /// transfer sends the receiver's node. An optimisation only; the node's next pass reads the same placement. A node that
+    /// runs no remote shards ignores it.
+    pub fn seat_shards(&self, database: uuid::Uuid) {
+        if let Some(node) = self.node.as_ref().and_then(|node| node.shard_node.as_ref()) {
+            node.nudge(database);
+        }
     }
 
     /// Attaches the database `name`, creating it in this node's pool when the name is unbound, and holds it in use on

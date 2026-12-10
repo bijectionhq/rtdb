@@ -14,6 +14,11 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType
 #[derive(Clone, Debug)]
 pub struct CapturedHead(HeadState);
 
+impl CapturedHead {
+    /// The head's state: what a node that runs a shard of this database reads home's placement and roots from.
+    pub(crate) fn state(&self) -> &HeadState { &self.0 }
+}
+
 impl From<HeadState> for CapturedHead {
     fn from(head: HeadState) -> Self {
         Self(head)

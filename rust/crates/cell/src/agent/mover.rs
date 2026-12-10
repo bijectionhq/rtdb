@@ -51,6 +51,13 @@ impl Mover {
         })
     }
 
+    /// The node that writes `db_id` now, if another node does and it advertises an address: where a shard writer of its
+    /// database dials home (SHARD-v2 R4). `None` where no node holds it; the dial is asked again, never routed to wake it.
+    pub async fn home_route(&self, db_id: DatabaseId) -> Result<Option<NodeRef>> {
+        let Some(writer) = self.residency.remote_writer(Db(db_id.uuid())).await? else { return Ok(None) };
+        Ok(self.presence.node_of(writer).await)
+    }
+
     pub async fn adapter_writer(
         &self, db_id: DatabaseId, origin: AdapterOrigin, wake: WakeKind,
     ) -> Result<AdapterWriter> {
