@@ -2,20 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-core/src/erasure/predicate.rs"
-      ],
-      "require": {
-        "a root resolves completely only at or after admission": "Self::Writer\\s+=>\\s+true,\\s+Self::Root\\s+\\{\\s+cut,\\s+\\.\\.\\s+\\}\\s+=>\\s+cut\\s+>=\\s+t_e,",
-        "only a complete resolver makes a database complete": "self\\.0\\.get\\(\\&database\\)\\.is_some_and\\(\\|by\\|\\s+by\\.keys\\(\\)\\.any\\(\\|resolver\\|\\s+resolver\\.complete\\(t_e\\)\\)\\)",
-        "the union visits every resolution of every database": "self\\.0\\.values\\(\\)\\.flat_map\\(\\|by\\|\\s+by\\.values\\(\\)\\.flatten\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\)",
-        "a scoped reader without a complete resolution resolves at its own head": "if\\s+reader\\s+==\\s+self\\.issuer\\s+\\|\\|\\s+self\\.resolutions\\.complete\\(reader,\\s+self\\.t_e\\)\\s+\\{\\s+return\\s+ReadResolve::Recorded;\\s+\\}\\s+if\\s+self\\.scope\\.contains\\(\\&reader\\)\\s+\\{\\s+return\\s+ReadResolve::Resolve\\s+\\{\\s+record:\\s+writer\\s+\\};\\s+\\}\\s+let\\s+inherited\\s+=\\s+chain\\.iter\\(\\)\\s+\\.filter\\(\\|database\\|\\s+\\*\\*database\\s+!=\\s+self\\.issuer\\s+\\&\\&\\s+self\\.scope\\.contains\\(database\\)\\)\\s+\\.all\\(\\|database\\|\\s+self\\.resolutions\\.complete\\(\\*database,\\s+self\\.t_e\\)\\);\\s+if\\s+inherited\\s+\\{\\s+ReadResolve::Recorded\\s+\\}\\s+else\\s+\\{\\s+ReadResolve::Resolve\\s+\\{\\s+record:\\s+false\\s+\\}\\s+\\}",
-        "the job visits each unresolved scope member besides the issuer": "member\\s+!=\\s+self\\.issuer\\s+\\&\\&\\s+self\\.scope\\.contains\\(\\&member\\)\\s+\\&\\&\\s+!self\\.resolutions\\.complete\\(member,\\s+self\\.t_e\\)",
-        "key spend requires rooted coverage and every member resolution": "self\\.scope\\.iter\\(\\)\\.all\\(\\|database\\|\\s+\\{\\s+\\(!rooted\\.contains\\(database\\)\\s+\\|\\|\\s+covered\\.contains\\(database\\)\\)\\s+\\&\\&\\s+\\(\\*database\\s+==\\s+self\\.issuer\\s+\\|\\|\\s+self\\.resolutions\\.complete\\(\\*database,\\s+self\\.t_e\\)\\)\\s+\\}\\)",
-        "the predicate key uses the stable issuer and request digest": "hash\\.update\\(b\"rtdb/erase\\-predicate\\-key/v1\\\\0\"\\);\\s+hash\\.update\\(issuer\\.as_bytes\\(\\)\\);\\s+hash\\.update\\(request\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
@@ -35,37 +21,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs"
-      ],
-      "require": {
-        "the writer predicate selects matching put identities": "let\\s+id\\s+=\\s+id\\.owned_entity_id\\(\\)\\?;\\s+if\\s+predicate\\.matches\\(\\&id\\)\\s+\\{\\s+charge\\.event\\(\\&event\\)\\?;\\s+found\\.insert\\(event\\.iid,\\s+id\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/persisted/page_reader.rs"
-      ],
-      "require": {
-        "the root predicate selects matching put identities only through admission": "if\\s+header\\.op\\s+!=\\s+EventOp::Put\\s+\\|\\|\\s+header\\.system_from\\s+>\\s+t_e\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+Some\\(id\\)\\s+=\\s+events\\.borrow_event\\(row\\)\\?\\.put_identity\\(\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};\\s+let\\s+mut\\s+integer\\s+=\\s+\\[0;\\s+8\\];\\s+let\\s+\\(tag,\\s+payload\\)\\s+=\\s+id\\.handle_parts\\(\\&mut\\s+integer\\);\\s+if\\s+predicate\\.matches_handle\\(\\&\\[\\&\\[tag\\]\\[\\.\\.\\],\\s+payload\\]\\.concat\\(\\)\\)\\s+\\{\\s+iids\\.insert\\(header\\.iid\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/value/src/id.rs"
       ],
       "require": {
         "typed endpoints must have the same variant": "if\\s+end\\.is_some_and\\(\\|end\\|\\s+std::mem::discriminant\\(start\\)\\s+!=\\s+std::mem::discriminant\\(end\\)\\)\\s+\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-core/src/erasure/predicate.rs"
-      ],
-      "require": {
-        "empty ranges refuse predicates including the adapter constructor": "if\\s+ranges\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::INVALID_TYPED_RANGE,",
-        "adapter ranges use the predicate constructor after expansion": "Self::new\\(typed\\)",
-        "predicate matches any range over the same typed encoding": "pub\\s+fn\\s+matches\\(\\&self,\\s+id:\\s+\\&EntityId\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.ranges\\.iter\\(\\)\\.any\\(\\|range\\|\\s+range\\.contains\\(id\\)\\)\\s+\\}",
-        "predicate handle matching preserves typed range selection": "pub\\s+fn\\s+matches_handle\\(\\&self,\\s+handle:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.ranges\\.iter\\(\\)\\.any\\(\\|range\\|\\s+range\\.contains_handle\\(handle\\)\\)\\s+\\}"
       }
     },
     {
@@ -171,8 +130,15 @@
         "rust/crates/fold-core/src/errors.rs"
       ],
       "require": {
-        "INVALID_TYPED_RANGE is declared INVALID_TYPED_RANGE with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+INVALID_TYPED_RANGE:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::id::INVALID_TYPED_RANGE,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);",
         "ERASED_SINCE_BASIS is declared ERASED_SINCE_BASIS with kind Kind::Busy(BusyKind::Busy)": "pub\\s+const\\s+ERASED_SINCE_BASIS:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::erasure::ERASED_SINCE_BASIS,\\s*Kind::Busy\\(BusyKind::Busy\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/errors.rs"
+      ],
+      "require": {
+        "INVALID_TYPED_RANGE is declared INVALID_TYPED_RANGE with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+INVALID_TYPED_RANGE:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::id::INVALID_TYPED_RANGE,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
     },
     {

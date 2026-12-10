@@ -303,8 +303,8 @@ OWNER_CODES = (
      'pub const COLLECTION_DATABASE: Code = Code::new("rtdb/collection-database", Kind::Fault(FaultKind::Internal));',
      ('pub const COLLECTION_DATABASE: Code = Code::new("rtdb/collection-database", Kind::Unsupported(UnsupportedKind::Unsupported));', 'pub const COLLECTION_DATABASE: Code = Code::new("rtdb/collection-database-renamed", Kind::Fault(FaultKind::Internal));')),
     ('predicate-erasure', 'INVALID_TYPED_RANGE is declared INVALID_TYPED_RANGE with kind Kind::Incorrect(IncorrectKind::Invalid)',
-     'pub const INVALID_TYPED_RANGE: Code =\n    Code::new(rtdb_value::id::INVALID_TYPED_RANGE, Kind::Incorrect(IncorrectKind::Invalid));',
-     ('pub const INVALID_TYPED_RANGE: Code =\n    Code::new(rtdb_value::id::INVALID_TYPED_RANGE, Kind::Fault(FaultKind::Internal));', 'pub const INVALID_TYPED_RANGE: Code =\n    Code::new("rtdb/renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
+     'pub const INVALID_TYPED_RANGE: Code = Code::new(crate::id::INVALID_TYPED_RANGE, Kind::Incorrect(IncorrectKind::Invalid));',
+     ('pub const INVALID_TYPED_RANGE: Code = Code::new(crate::id::INVALID_TYPED_RANGE, Kind::Fault(FaultKind::Internal));', 'pub const INVALID_TYPED_RANGE: Code = Code::new("rtdb/renamed", Kind::Incorrect(IncorrectKind::Invalid));')),
     ('terminal-successor', 'FORK_PARENT_CONFLICT is declared rtdb/fork-parent-conflict with kind Kind::Fault(FaultKind::Internal)',
      'pub const FORK_PARENT_CONFLICT: Code = Code::new("rtdb/fork-parent-conflict", Kind::Fault(FaultKind::Internal));',
      ('pub const FORK_PARENT_CONFLICT: Code = Code::new("rtdb/fork-parent-conflict", Kind::Unsupported(UnsupportedKind::Unsupported));', 'pub const FORK_PARENT_CONFLICT: Code = Code::new("rtdb/fork-parent-conflict-renamed", Kind::Fault(FaultKind::Internal));')),
@@ -7307,31 +7307,8 @@ class ShellTests(unittest.TestCase):
             ("let result = Err(order_error(\"unordered\"));", serial.replace("origin.transaction()", "TransactionOrder::Local")),
         )
 
-    def test_predicate_resolution_and_disposal_controls(self):
+    def test_typed_range_endpoint_controls(self):
         shell = "predicate-erasure"
-        self.check_rejected_replacements(
-            shell, "a root resolves completely only at or after admission",
-            "Self::Root { cut, .. } => cut >= t_e,", ("Self::Root { .. } => true,",),
-        )
-        self.check_rejected_replacements(
-            shell, "a scoped reader without a complete resolution resolves at its own head",
-            "if self.scope.contains(&reader) {\n            return ReadResolve::Resolve { record: writer };",
-            ("if self.scope.contains(&reader) {\n            return ReadResolve::Recorded;",),
-        )
-        self.check_rejected_replacements(
-            shell, "the union visits every resolution of every database",
-            "self.0.values().flat_map(|by| by.values().flatten().copied()).collect()",
-            ("self.0.values().skip(1).flat_map(|by| by.values().flatten().copied()).collect()",),
-        )
-        coverage = ("(!rooted.contains(database) || covered.contains(database))\n"
-                    "                && (*database == self.issuer || self.resolutions.complete(*database, self.t_e))")
-        self.check_rejected_replacements(
-            shell, "key spend requires rooted coverage and every member resolution", coverage,
-            (coverage.replace("!rooted.contains(database) || covered.contains(database)",
-                              "*database == self.issuer || !rooted.contains(database) || covered.contains(database)"),
-             coverage.replace("*database == self.issuer ||", "!rooted.contains(database) || *database == self.issuer ||"),
-             coverage.replace("*database == self.issuer ||", "disposed.contains(database) || *database == self.issuer ||")),
-        )
         self.check_rejected_replacements(
             shell, "typed endpoints must have the same variant",
             "if end.is_some_and(|end| std::mem::discriminant(start) != std::mem::discriminant(end)) {",

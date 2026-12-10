@@ -135,10 +135,10 @@ impl ResolutionBatch for WriterBatch {
         for (table, iids) in unnamed_entities(&staged)? {
             reads.record_iids(&table, &iids);
             let mut admission = Admission::read(memory)?;
-            let found = rtdb_fold_persisted::persisted::entities_ever(base.head(), storage, &table, None, &iids, &mut admission).await?;
+            let found = rtdb_fold_persisted::persisted::entities_ever(base.head(), storage, &table, &iids, &mut admission).await?;
             let (mut found, others) = (found, peers(shards.as_ref(), &table));
             for head in &others {
-                for (iid, id) in rtdb_fold_persisted::persisted::entities_ever(*head, storage, &table, None, &iids, &mut admission).await? {
+                for (iid, id) in rtdb_fold_persisted::persisted::entities_ever(*head, storage, &table, &iids, &mut admission).await? {
                     found.entry(iid).or_insert(id);
                 }
             }
@@ -147,7 +147,7 @@ impl ResolutionBatch for WriterBatch {
                 let mut located = BTreeMap::new();
                 for head in std::iter::once(base.head()).chain(others.iter().copied()) {
                     let entities = rtdb_fold_persisted::persisted::located_entities_ever(
-                        head, storage, &table, Some(column.as_str()), None, &iids, &mut admission,
+                        head, storage, &table, Some(column.as_str()), &iids, &mut admission,
                     ).await?;
                     for (iid, (_, locality)) in entities {
                         if let Some(locality) = locality { located.entry(iid).or_insert(locality); }

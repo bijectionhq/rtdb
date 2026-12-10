@@ -26,7 +26,6 @@ pub enum ErasureIncidentKind {
     DisposalUnresolved,
     PassContended,
     PassFailedNearDeadline,
-    PredicateSpent,
     DropUnreadableLate,
     SuspendedSegmentUnread,
 }
@@ -78,8 +77,6 @@ pub mod erasure_incidents {
     /// Erase passes that failed, for any reason but a lost swap or another incident, within the margin of the deadline
     /// of an erase they still owed.
     pub const PASS_FAILED_NEAR_DEADLINE_TOTAL: &str = "rtdb_erasure_pass_failed_near_deadline_total";
-    /// Reads refused because they had to resolve a predicate whose key was destroyed before their chain resolved it.
-    pub const PREDICATE_SPENT_TOTAL: &str = "rtdb_erasure_predicate_spent_total";
     /// Dropped databases whose disposal was still unfinished within the margin of their drop's legal deadline.
     pub const DROP_UNREADABLE_LATE_TOTAL: &str = "rtdb_erasure_drop_unreadable_late_total";
     /// Segments of a suspended database still unread, so still undropped, within the margin of an open erase's deadline.
@@ -100,7 +97,6 @@ pub struct ReclaimIncidents {
     disposal_unresolved: AtomicU64,
     pass_contended: AtomicU64,
     pass_failed_near_deadline: AtomicU64,
-    predicate_spent: AtomicU64,
     drop_unreadable_late: AtomicU64,
     suspended_segment_unread: AtomicU64,
 }
@@ -143,16 +139,13 @@ impl ReclaimIncidents {
     pub fn pass_failed_near_deadline(&self) -> u64 { self.pass_failed_near_deadline.load(Ordering::Relaxed) }
     pub fn record_pass_failed_near_deadline(&self) { self.pass_failed_near_deadline.fetch_add(1, Ordering::Relaxed); }
 
-    pub fn predicate_spent(&self) -> u64 { self.predicate_spent.load(Ordering::Relaxed) }
-    pub fn record_predicate_spent(&self) { self.predicate_spent.fetch_add(1, Ordering::Relaxed); }
-
     pub fn drop_unreadable_late(&self) -> u64 { self.drop_unreadable_late.load(Ordering::Relaxed) }
     pub fn record_drop_unreadable_late(&self) { self.drop_unreadable_late.fetch_add(1, Ordering::Relaxed); }
 
     pub fn suspended_segment_unread(&self) -> u64 { self.suspended_segment_unread.load(Ordering::Relaxed) }
     pub fn record_suspended_segment_unread(&self) { self.suspended_segment_unread.fetch_add(1, Ordering::Relaxed); }
 
-    pub fn erasure_counts(&self) -> [(&'static str, u64); 12] {
+    pub fn erasure_counts(&self) -> [(&'static str, u64); 11] {
         [
             (erasure_incidents::PUNCTURE_LATE_TOTAL, self.puncture_late()),
             (erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, self.puncture_unjudged()),
@@ -163,7 +156,6 @@ impl ReclaimIncidents {
             (erasure_incidents::DISPOSAL_UNRESOLVED_TOTAL, self.disposal_unresolved()),
             (erasure_incidents::PASS_CONTENDED_TOTAL, self.pass_contended()),
             (erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, self.pass_failed_near_deadline()),
-            (erasure_incidents::PREDICATE_SPENT_TOTAL, self.predicate_spent()),
             (erasure_incidents::DROP_UNREADABLE_LATE_TOTAL, self.drop_unreadable_late()),
             (erasure_incidents::SUSPENDED_SEGMENT_UNREAD_TOTAL, self.suspended_segment_unread()),
         ]
@@ -182,7 +174,6 @@ impl ReclaimObserver for ReclaimIncidents {
             ErasureIncidentKind::DisposalUnresolved => self.record_disposal_unresolved(),
             ErasureIncidentKind::PassContended => self.record_pass_contended(),
             ErasureIncidentKind::PassFailedNearDeadline => self.record_pass_failed_near_deadline(),
-            ErasureIncidentKind::PredicateSpent => self.record_predicate_spent(),
             ErasureIncidentKind::DropUnreadableLate => self.record_drop_unreadable_late(),
             ErasureIncidentKind::SuspendedSegmentUnread => self.record_suspended_segment_unread(),
         }
@@ -207,17 +198,17 @@ mod tests {
 
         first.record_unsealed();
         first.record_writer_equivocated();
-        first.erasure_incident(ErasureIncidentKind::PredicateSpent);
+        first.erasure_incident(ErasureIncidentKind::DropUnreadableLate);
         first.writer_incident(WriterIncidentKind::SuspensionNonEraseRecord);
 
         assert_eq!(first.unsealed(), 1);
         assert_eq!(first.writer_equivocated(), 1);
-        assert_eq!(first.predicate_spent(), 1);
+        assert_eq!(first.drop_unreadable_late(), 1);
         assert_eq!(first.suspension_non_erase_record(), 1);
 
         assert_eq!(second.unsealed(), 0);
         assert_eq!(second.writer_equivocated(), 0);
-        assert_eq!(second.predicate_spent(), 0);
+        assert_eq!(second.drop_unreadable_late(), 0);
         assert_eq!(second.suspension_non_erase_record(), 0);
     }
 }

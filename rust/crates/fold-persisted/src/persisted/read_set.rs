@@ -11,7 +11,6 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batches_table, receipts_table};
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, BusyKind, Kind, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
-    rtdb_fold_core::erasure::ErasePredicate,
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
 use rtdb_history::lineage::ForkFilter;
@@ -584,12 +583,11 @@ pub async fn prefetch(
     Ok(set)
 }
 
-/// Every entity of `table` that some version at or below `head`'s cut put under an `_id` `predicate` matches, or under
-/// one of `iids`, at any system or valid time: deleted entities and those only a historical file holds included, those
-/// the lineage's erasures already hide excepted. Every event matched is charged to `admission`.
+/// Every entity of `table` that some version at or below `head`'s cut put under one of `iids`, at any system or valid
+/// time: deleted entities and those only a historical file holds included, those the lineage's erasures already hide
+/// excepted. Every event matched is charged to `admission`.
 pub async fn entities_ever(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, predicate: Option<&ErasePredicate>, iids: &BTreeSet<Iid>,
-    admission: &mut Admission,
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, iids: &BTreeSet<Iid>, admission: &mut Admission,
 ) -> Result<BTreeMap<Iid, EntityId>> {
     let named = BTreeSet::from([table.clone()]);
     let missing = head.unresident(&named);
@@ -602,19 +600,6 @@ pub async fn entities_ever(
     let mut charge = Charge { admission, bytes: 0 };
     let mut found = BTreeMap::<Iid, EntityId>::new();
     let identity_column = ["_id".to_owned()];
-    if let Some(predicate) = predicate {
-        reader.visit_selected(table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
-            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
-            let Some(id) = cells.get("_id") else { return Ok(()) };
-            if found.contains_key(&event.iid) { return Ok(()); }
-            let id = id.owned_entity_id()?;
-            if predicate.matches(&id) {
-                charge.event(&event)?;
-                found.insert(event.iid, id);
-            }
-            Ok(())
-        }).await?;
-    }
     for iid in iids {
         reader.visit_selected(table, EventSelection::Span(*iid, *iid), Some(&identity_column), &mut |event| {
             let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
@@ -629,13 +614,13 @@ pub async fn entities_ever(
     Ok(found)
 }
 
-/// The entities of `table` whose `_id` `matches` holds, or that one of `iids` names, as [`entities_ever`] finds them,
-/// each with its value of the `locality` column as the put that named it holds it: the locality value of a row of a
-/// table placed by that column (SHARD-v1 §7). `None` where no `locality` is asked for, or where that put holds it null,
-/// absent or of a type no id takes.
+/// The entities of `table` that one of `iids` names, as [`entities_ever`] finds them, each with its value of the
+/// `locality` column as the put that named it holds it: the locality value of a row of a table placed by that column
+/// (SHARD-v1 §7). `None` where no `locality` is asked for, or where that put holds it null, absent or of a type no id
+/// takes.
 pub async fn located_entities_ever(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, locality: Option<&str>,
-    matches: Option<&(dyn Fn(&EntityId) -> bool + Sync)>, iids: &BTreeSet<Iid>, admission: &mut Admission,
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, locality: Option<&str>, iids: &BTreeSet<Iid>,
+    admission: &mut Admission,
 ) -> Result<BTreeMap<Iid, (EntityId, Option<EntityId>)>> {
     let named = BTreeSet::from([table.clone()]);
     let missing = head.unresident(&named);
@@ -649,19 +634,6 @@ pub async fn located_entities_ever(
     let mut found = BTreeMap::<Iid, (EntityId, Option<EntityId>)>::new();
     let columns: Vec<String> = std::iter::once("_id".to_owned()).chain(locality.map(str::to_owned)).collect();
     let located = |cells: &StructFields<Value>| locality.and_then(|column| cells.get(column)?.owned_entity_id().ok());
-    if let Some(matches) = matches {
-        reader.visit_selected(table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(columns.as_slice()), &mut |event| {
-            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
-            let Some(id) = cells.get("_id") else { return Ok(()) };
-            if found.contains_key(&event.iid) { return Ok(()); }
-            let id = id.owned_entity_id()?;
-            if matches(&id) {
-                charge.event(&event)?;
-                found.insert(event.iid, (id, located(cells)));
-            }
-            Ok(())
-        }).await?;
-    }
     for iid in iids {
         reader.visit_selected(table, EventSelection::Span(*iid, *iid), Some(columns.as_slice()), &mut |event| {
             let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };

@@ -75,7 +75,6 @@ pub fn judge_deadline(erase_by: Timestamp, witness: Option<Witness>) -> Deadline
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AuditVerdict {
     Clean,
-    UnresolvedPredicate { position: u64 },
     MissingSuccessor { object: ObjectKey },
     Unpunctured { object: ObjectKey },
     MissingDerivedPuncture { object: ObjectKey },
@@ -93,7 +92,6 @@ pub enum IncidentKind {
     DisposalUnresolved,
     PassContended,
     PassFailedNearDeadline,
-    PredicateSpent,
     DropUnreadableLate,
     SuspendedSegmentUnread,
 }

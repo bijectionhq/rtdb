@@ -2,6 +2,8 @@
 -- Erasure of typed rows by unit: which versions an erase reaches, how it masks them in every database of its fork
 -- family, how the purge leaves them in place, and the status and receipt an erase answers.
 -- Reads apply the masks this spec defines; the read surface itself is read.allium's.
+-- An erase names its versions by unit, or by the rows a SQL ERASE resolves to at resolve time; no erase names rows by an
+-- entity-id predicate, and no record carries one (owner ruling 2026-12-10: the predicate-erase family is deleted).
 
 use "./history.allium" as history
 use "./transaction.allium" as transaction
