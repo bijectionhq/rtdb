@@ -4764,8 +4764,8 @@ dependencies = [
 name = "rtdb-grpc"
 version = "0.1.0"
 dependencies = [
- "base64",
- "http",
+ "base64 0.22.1",
+ "http 1.5.0",
  "prost",
  "rtdb-auth",
  "rtdb-budget",

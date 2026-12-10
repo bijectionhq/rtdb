@@ -692,7 +692,6 @@
    "rtdb.history/missing-snapshot",
    "rtdb.history/watch-closed",
    "rtdb.history/wrong-family",
-   "rtdb.host/accept-failed",
    "rtdb.host/attach-role",
    "rtdb.host/certificate-role",
    "rtdb.host/component",
@@ -1017,6 +1016,7 @@
    "rtdb.net/dial-failed",
    "rtdb.net/listener-closed",
    "rtdb.net/missing-server-name",
+   "rtdb.net/resolve-failed",
    "rtdb.net/stream-severed",
    "rtdb.net/tls-accept-failed",
    "rtdb.net/tls-dial-failed",
@@ -11381,6 +11381,12 @@
     "serde.variant PlacementRequest::Takeover"
    ],
    "reason": "2021ac26e9 removed the unused admin, placement and lifecycle peer protocols and the Flight SQL standalone code; 2b7078b0ca added the WitnessInvalidated Changes fields"
+  },
+  {
+   "names": [
+    "error.code rtdb.host/accept-failed"
+   ],
+   "reason": "4e46a7c04c added the rtdb.net/resolve-failed error code"
   }
  ]
 }
