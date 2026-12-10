@@ -58,7 +58,7 @@ LOWER_LAYERS = {
 # Named production dependencies narrower than an entire layer.
 USES = {
     'fold-persisted': 'fold-core',
-    'identity': 'tls',
+    'identity': 'store tls',
     'identity-aws': 'identity net outbound',
     'log': 'blob store',
     'outbound': 'net tls',

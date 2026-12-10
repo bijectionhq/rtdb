@@ -1,0 +1,138 @@
+//! The cell's account authority. Control publishes one permanent register per member account.
+
+use std::num::NonZeroU64;
+
+use rtdb_store::register::{
+    Cell, DEFAULT_CAS_BUDGET, GrantClass, Register, RegisterFamily, RegisterKey, RegisterStore,
+    ScopeKind, UpdateOutcome, WriteDiscipline, decode_envelope,
+};
+use rtdb_value::error::{Anomaly, Result};
+use serde::{Deserialize, Serialize};
+
+pub const MEMBER_ACCOUNTS: RegisterFamily = RegisterFamily::new(
+    ScopeKind::Cell,
+    GrantClass::CellAdmin,
+    WriteDiscipline::Cas,
+    rtdb_store::register_owner!(),
+    "member-account",
+    1,
+);
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct AccountId(String);
+
+impl AccountId {
+    pub fn parse(account: &str) -> Result<Self> {
+        if account.len() != 12 || !account.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(Anomaly::from_code(crate::errors::ACCOUNT_ID, "Expected a twelve-digit AWS account id"));
+        }
+        Ok(Self(account.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
+impl TryFrom<String> for AccountId {
+    type Error = Anomaly;
+
+    fn try_from(account: String) -> Result<Self> { Self::parse(&account) }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum MemberState {
+    Open,
+    Closed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberAccount {
+    pub revision: NonZeroU64,
+    pub state: MemberState,
+}
+
+impl MemberAccount {
+    pub fn key(cell: &Cell, account: &AccountId) -> Result<RegisterKey> {
+        MEMBER_ACCOUNTS.key(cell.as_str(), &[account.as_str()])
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        decode_envelope(MEMBER_ACCOUNTS.format(), bytes)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountEdit {
+    Recorded(MemberAccount),
+    Conflict(Option<MemberAccount>),
+}
+
+/// Passive authority over one cell's account registers.
+pub struct AccountRecords {
+    cell: Cell,
+    register: Register<MemberAccount>,
+}
+
+impl AccountRecords {
+    pub fn new(cell: Cell, store: RegisterStore) -> Self {
+        Self { cell, register: store.family(MEMBER_ACCOUNTS) }
+    }
+
+    pub async fn current(&self, account: &AccountId) -> Result<Option<MemberAccount>> {
+        let key = MemberAccount::key(&self.cell, account)?;
+        Ok(self.register.read(&key).await?.map(|tagged| tagged.value))
+    }
+
+    pub async fn set(&self, account: &AccountId, expected: u64, state: MemberState) -> Result<AccountEdit> {
+        let key = MemberAccount::key(&self.cell, account)?;
+        let successor = expected.checked_add(1).and_then(NonZeroU64::new);
+        let is_repeat = |record: MemberAccount| {
+            record.state == state && (record.revision.get() == expected || Some(record.revision) == successor)
+        };
+        let outcome = self.register.cas_update(&key, DEFAULT_CAS_BUDGET, |current| {
+            let revision = current.map_or(0, |record| record.revision.get());
+            if revision != expected || current.copied().is_some_and(is_repeat) {
+                return Ok(None);
+            }
+            Ok(successor.map(|revision| MemberAccount { revision, state }))
+        }).await?;
+        Ok(match outcome {
+            UpdateOutcome::Applied(record) => AccountEdit::Recorded(record.value),
+            UpdateOutcome::Unchanged(Some(record)) if is_repeat(record.value) => AccountEdit::Recorded(record.value),
+            UpdateOutcome::Unchanged(current) => AccountEdit::Conflict(current.map(|record| record.value)),
+            UpdateOutcome::Contended => {
+                return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Member account edit contended"));
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn member_accounts_are_independent_and_a_late_open_cannot_undo_close() {
+        let store = RegisterStore::in_memory();
+        let cell = Cell::new("cell-a");
+        let account = AccountId::parse("012345678901").unwrap();
+        let other = AccountId::parse("123456789012").unwrap();
+        let records = AccountRecords::new(cell.clone(), store.clone());
+
+        assert_eq!(records.current(&account).await.unwrap(), None);
+        let opened = MemberAccount { revision: NonZeroU64::new(1).unwrap(), state: MemberState::Open };
+        assert_eq!(records.set(&account, 0, MemberState::Open).await.unwrap(), AccountEdit::Recorded(opened));
+        assert_eq!(records.set(&account, 0, MemberState::Open).await.unwrap(), AccountEdit::Recorded(opened));
+        assert_eq!(records.set(&other, 0, MemberState::Open).await.unwrap(), AccountEdit::Recorded(opened));
+        let closed = MemberAccount { revision: NonZeroU64::new(2).unwrap(), state: MemberState::Closed };
+        assert_eq!(records.set(&account, 1, MemberState::Closed).await.unwrap(), AccountEdit::Recorded(closed));
+
+        let restarted = AccountRecords::new(cell, store.clone());
+        assert_eq!(restarted.set(&account, 0, MemberState::Open).await.unwrap(), AccountEdit::Conflict(Some(closed)));
+        assert_eq!(restarted.set(&account, 1, MemberState::Closed).await.unwrap(), AccountEdit::Recorded(closed));
+        assert_eq!(restarted.current(&other).await.unwrap(), Some(opened));
+        assert_eq!(AccountRecords::new(Cell::new("cell-b"), store).current(&account).await.unwrap(), None);
+        assert!(AccountId::parse("../../000000").is_err());
+    }
+}

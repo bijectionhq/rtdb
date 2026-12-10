@@ -397,5 +397,9 @@ Control opens member accounts in one cell-specific Organizations OU as quota hea
 The cell shares its subnets and pool security groups to those accounts, and each member pool uses a cluster and execution roles in its own account.
 The process deployment still names the home cell's registers, storage domain, issuer and keepers.
 The launcher translates the task's local Availability Zone name to the home cell's name for the same physical zone.
+Control records account openings and closures through `rtdb.cell.v1.Cell/SetMemberAccount` on its same-cell mTLS operator listener.
+The lifecycle desk reserves the home account and writes one conditional register per member account under `rtdb/cell/<cell>/cell-admin/rtdb-identity/member-account/<account-id>`.
+A revision of zero asserts absence.
+Open and Closed records carry positive revisions, and a close leaves a tombstone so any earlier open retry is fenced.
 The issuer's function URL delegates to enrolled accounts, and the issuer restricts member task identities to the account's `m-<account>-` pool namespace.
 The cell CA and issuer, the control identity and the KMS administration authority stay in home.

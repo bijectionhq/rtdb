@@ -1887,6 +1887,26 @@ class ShellTests(unittest.TestCase):
             ("let want = crate::fired_dues::LIST_PAGE;",),
         )
 
+    def test_member_account_edits_require_control_and_compare_the_revision(self):
+        for law, original, mutant in (
+            (
+                "the operator listener requires the same cell's control certificate",
+                "own.is_control() && peer.is_control() && own.cell == peer.cell",
+                "own.is_control() && own.cell == peer.cell",
+            ),
+            (
+                "the home account is outside the member family",
+                "if account == home {",
+                "if false {",
+            ),
+            (
+                "an account edit compares the observed revision",
+                "if revision != expected || current.copied().is_some_and(is_repeat) {",
+                "if current.copied().is_some_and(is_repeat) {",
+            ),
+        ):
+            self.check_rejected_replacements("member-account-control", law, original, (mutant,))
+
     def test_member_storage_authority_stays_with_the_cell_and_account(self):
         for law, original, mutant in (
             (

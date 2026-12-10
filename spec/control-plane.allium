@@ -440,6 +440,15 @@ entity PoolFeedShardHorizon {
 
 ---- Rules
 
+rule SetMemberAccount {
+    -- The lifecycle desk admits this operation only on a same-cell control mTLS connection.
+    -- The home account is outside the member family.
+    -- One permanent register per account carries its positive revision and Open or Closed state.
+    -- A state change compares the observed revision and advances it once, using zero only for an absent record.
+    -- The same applied state and revision acknowledge a repeat, and a superseded request cannot overwrite a later edit.
+    -- Closure leaves the record in place so revision zero cannot become current again.
+}
+
 rule CommissionGenesisDatabase {
     -- R19: the deployment supplies a distinct name and non-nil database id for each genesis database, plus its initial data pool.
     -- In the Terraform cell module, each distinct role and pool-class pair gets a UUID retained in Terraform state, and the caller supplies the initial pool of that class.

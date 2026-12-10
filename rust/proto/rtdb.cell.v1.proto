@@ -25,6 +25,8 @@ import "rtdb.data.v1.proto";
 // or a capability chain (x-rtdb-capability-chain) bound to the TLS client key.
 // GrantRoots and RotateGrantRoot read no credential. Rotation is authorized
 // by the signatures in its request.
+// SetMemberAccount runs only on the control listener, under a certificate
+// of this cell's control pool.
 // A directory request bound to a writer epoch names it in its writer_epoch
 // field. A watch session needs a direct TLS client certificate and binds no
 // writer epoch. The lifecycle actions require a named principal.
@@ -1830,7 +1832,41 @@ message ResumeReply {
   }
 }
 
+// SetMemberAccount. Control records the AWS account after provisioning it, or
+// closes its issuance admission before retiring the account. Zero expected
+// revision means no record has ever been written. Repeating an applied step
+// succeeds while that revision and state still hold.
+enum MemberAccountState {
+  MEMBER_ACCOUNT_STATE_UNSPECIFIED = 0;
+  MEMBER_ACCOUNT_STATE_OPEN = 1;
+  MEMBER_ACCOUNT_STATE_CLOSED = 2;
+}
+
+message SetMemberAccountRequest {
+  string account_id = 1;
+  uint64 expected_revision = 2;
+  MemberAccountState state = 3;
+}
+
+message MemberAccountRecord {
+  uint64 revision = 1;
+  MemberAccountState state = 2;
+}
+
+message MemberAccountConflict {
+  // Absent if the account has never been recorded.
+  MemberAccountRecord current = 1;
+}
+
+message SetMemberAccountReply {
+  oneof outcome {
+    MemberAccountRecord recorded = 1;
+    MemberAccountConflict conflict = 2;
+  }
+}
+
 service Cell {
+  rpc SetMemberAccount(SetMemberAccountRequest) returns (SetMemberAccountReply);
   rpc WatchSession(stream WatchSessionRequest) returns (stream WatchSessionReply);
   rpc Heads(HeadsRequest) returns (HeadsReply);
   rpc SealsAfter(SealsAfterRequest) returns (SealsAfterReply);

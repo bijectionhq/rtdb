@@ -242,6 +242,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
+            home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
         }),
@@ -270,6 +271,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
+            home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
         }),
@@ -277,6 +279,51 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
     let refused = assemble(spec, non_control).await.err().unwrap();
     assert_eq!(refused.code.name, "rtdb.multi/control-pool");
     assert_eq!(refused.category(), AnomalyCategory::Forbidden);
+}
+
+#[tokio::test]
+async fn control_operator_records_member_accounts_over_cell_v1() {
+    use rtdb_adapter_api::{CellClient, cell::v1 as proto};
+    use rtdb_identity::accounts::{AccountId, AccountRecords, MemberState};
+    use rtdb_store::register::RegisterStore;
+
+    let media = media();
+    let Providers::Control(operator) = media.control_providers().await.unwrap() else { panic!("expected control") };
+    let dialer = rtdb_cell::peer::Dialer::new(
+        operator.network.clone(), operator.identity.clone(), Duration::from_secs(5), operator.effects.wall().clone(),
+    ).unwrap();
+    let spec = ProcessSpec {
+        role: Role::Control(ControlSections {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            advertise_host: None,
+            home_account: Some(AccountId::parse("111122223333").unwrap()),
+            assignment_root: None,
+            genesis_databases: Vec::new(),
+        }),
+    };
+    let (handle, driver) = assemble(spec, media.control_providers().await.unwrap()).await.unwrap();
+    let mut lifecycle = handle.lifecycle();
+    let run = tokio::spawn(driver.run());
+    let address = tokio::time::timeout(Duration::from_secs(10), lifecycle.serving()).await.unwrap().unwrap().peer.unwrap();
+    let channel = rtdb_adapter_server::admin::root_admin::connect_operator(&dialer, &address.to_string()).await.unwrap();
+    let mut client = CellClient::new(channel);
+    let response = client.set_member_account(proto::SetMemberAccountRequest {
+        account_id: "000011112222".into(), expected_revision: 0, state: proto::MemberAccountState::Open as i32,
+    }).await.unwrap().into_inner();
+    assert!(matches!(response.outcome, Some(proto::set_member_account_reply::Outcome::Recorded(record)) if record.revision == 1));
+
+    let refused = client.set_member_account(proto::SetMemberAccountRequest {
+        account_id: "111122223333".into(), expected_revision: 0, state: proto::MemberAccountState::Open as i32,
+    }).await.unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+
+    let records = AccountRecords::new(Cell::new(MEMORY_CELL), RegisterStore::new(media.registers.clone()));
+    let record = records.current(&AccountId::parse("000011112222").unwrap()).await.unwrap().unwrap();
+    assert_eq!(record.state, MemberState::Open);
+    drop(client);
+    handle.shutdown();
+    assert_eq!(lifecycle.stopped().await, HostExit::Drained);
+    run.await.unwrap().unwrap();
 }
 
 #[tokio::test]
@@ -290,6 +337,7 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
             role: Role::Control(ControlSections {
                 listen: "127.0.0.1:0".parse().unwrap(),
                 advertise_host: None,
+                home_account: None,
                 assignment_root: Some(rtdb_trust::access::AssignmentRoot::new(key(seed))),
                 genesis_databases: Vec::new(),
             }),
@@ -327,6 +375,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
+            home_account: None,
             assignment_root: None,
             genesis_databases: vec![GenesisDatabase {
                 name: DatabaseName::parse(name).unwrap(),
@@ -375,6 +424,7 @@ async fn assemble_refuses_mismatched_role_and_providers() {
         role: Role::Control(ControlSections {
             listen: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
+            home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
         }),

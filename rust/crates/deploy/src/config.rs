@@ -214,6 +214,8 @@ pub struct IngressProcess {
 pub struct ControlProcess {
     pub listen: SocketAddr,
     #[serde(default)]
+    pub home_account: Option<rtdb_identity::accounts::AccountId>,
+    #[serde(default)]
     pub advertise_host: Option<String>,
     /// The public half of the cell's KMS assignment key, base64 DER SubjectPublicKeyInfo, which the process registers
     /// as the cell's first grant root when the cell has published none (round 28 items 6 and 8). Absent for a cell
@@ -481,6 +483,7 @@ impl ControlProcess {
             role: Role::Control(ControlSections {
                 listen: self.listen,
                 advertise_host: self.advertise_host.clone(),
+                home_account: self.home_account.clone(),
                 assignment_root: self.assignment_root.clone(),
                 genesis_databases: self.genesis_databases.clone(),
             }),

@@ -1,4 +1,4 @@
-//! Tonic gRPC root-admin transport on admitted mTLS control connections.
+//! Tonic gRPC operator transport on admitted mTLS control connections.
 //!
 //! Serves `rtdb.admin.v1` administration of the cell's grant root set (`ReadGrantRoots`, `RegisterGrantRoot`,
 //! `WidenGrantRoot`, `RemoveGrantRoot`) over native tonic HTTP/2 without `arrow-flight`, and opens the operator's
@@ -175,7 +175,7 @@ impl AsyncWrite for OperatorConnection {
 /// The operator's administration of one cell's grant root set (Pass M §3.2 `TrustRootAdmin`, reached over `rtdb.admin.v1`):
 /// one HTTP/2 connection to the control process, over the TLS channel a [`rtdb_cell::peer::Dialer`] opens under its
 /// control-pool certificate (`Dialer::dial_operator_http2`). The control listener hands that connection to
-/// [`serve_root_admin`] only for a certificate of its own cell's control pool. Refusals come back as the control
+/// [`serve_operator`] only for a certificate of its own cell's control pool. Refusals come back as the control
 /// process's typed anomalies.
 pub struct OperatorRootAdmin {
     client: rtdb_adapter_api::RootAdminClient<tonic::transport::Channel>,
@@ -183,19 +183,7 @@ pub struct OperatorRootAdmin {
 
 impl OperatorRootAdmin {
     pub async fn connect(dialer: &rtdb_cell::peer::Dialer, control: &str) -> rtdb_value::error::Result<Self> {
-        let stream = std::sync::Mutex::new(Some(dialer.dial_operator_http2(control).await?));
-        let connector = tower::service_fn(move |_: http::Uri| {
-            let stream = stream.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
-            async move {
-                stream
-                    .map(hyper_util::rt::TokioIo::new)
-                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "The operator channel opens one connection"))
-            }
-        });
-        let channel = tonic::transport::Endpoint::from_static("http://control.rtdb")
-            .connect_with_connector(connector)
-            .await
-            .map_err(|error| rtdb_value::error::Anomaly::from_code(crate::errors::ROOT_ADMIN, error.to_string()))?;
+        let channel = connect_operator(dialer, control).await?;
         Ok(Self { client: rtdb_adapter_api::RootAdminClient::new(channel) })
     }
 
@@ -228,14 +216,34 @@ impl OperatorRootAdmin {
     }
 }
 
+/// Opens a channel for the operator RPCs, including `CellClient::set_member_account`.
+pub async fn connect_operator(
+    dialer: &rtdb_cell::peer::Dialer, control: &str,
+) -> rtdb_value::error::Result<tonic::transport::Channel> {
+    let stream = std::sync::Mutex::new(Some(dialer.dial_operator_http2(control).await?));
+    let connector = tower::service_fn(move |_: http::Uri| {
+        let stream = stream.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+        async move {
+            stream
+                .map(hyper_util::rt::TokioIo::new)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "The operator channel opens one connection"))
+        }
+    });
+    tonic::transport::Endpoint::from_static("http://control.rtdb")
+        .connect_with_connector(connector)
+        .await
+        .map_err(|error| rtdb_value::error::Anomaly::from_code(crate::errors::ROOT_ADMIN, error.to_string()))
+}
+
 fn refusal(status: Status) -> rtdb_value::error::Anomaly {
     rtdb_wire::grpc::decode_status_anomaly(&status)
         .unwrap_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::ROOT_ADMIN, status.message().to_owned()))
 }
 
-/// Serves grant-root admin RPCs on the connections admitted by the control listener's mTLS boundary.
-pub async fn serve_root_admin(
+/// Serves operator RPCs on the connections admitted by the control listener's mTLS boundary.
+pub async fn serve_operator(
     backend: Arc<dyn GrantRootAdmin>,
+    accounts: Option<(Arc<rtdb_cell::control::ControlPlane>, rtdb_identity::accounts::AccountId)>,
     incoming: mpsc::Receiver<NetStream>,
     cancellation: CancellationToken,
 ) -> rtdb_value::error::Result<()> {
@@ -245,6 +253,7 @@ pub async fn serve_root_admin(
         .max_concurrent_streams(16)
         .concurrency_limit_per_connection(16)
         .add_service(RootAdminService(backend))
+        .add_service(super::member_accounts::MemberAccountsService(accounts))
         .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned())
         .await
         .map_err(|error| {
@@ -287,7 +296,7 @@ mod tests {
         let address = listener.local_addr();
         let (admitted, incoming) = mpsc::channel::<NetStream>(1);
         let cancellation = CancellationToken::new();
-        let server = tokio::spawn(serve_root_admin(backend.clone(), incoming, cancellation.clone()));
+        let server = tokio::spawn(serve_operator(backend.clone(), None, incoming, cancellation.clone()));
         let acceptor = admitted.clone();
         let connection = tokio::spawn(async move {
             let stream = listener.accept().await.unwrap();

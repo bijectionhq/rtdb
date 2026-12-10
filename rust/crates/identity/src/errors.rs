@@ -2,6 +2,10 @@
 
 use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnavailableKind};
 
+pub const ACCOUNT_ID: Code = Code::new(
+    "rtdb.identity/account-id",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const ACK_LOST: Code = Code::new(
     "rtdb.identity/ack-lost",
     Kind::Unavailable(UnavailableKind::Unavailable),

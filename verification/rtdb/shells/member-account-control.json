@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "the operator listener requires the same cell's control certificate": "own\\.is_control\\(\\)\\ \\&\\&\\ peer\\.is_control\\(\\)\\ \\&\\&\\ own\\.cell\\ ==\\ peer\\.cell"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk.rs"
+      ],
+      "require": {
+        "the home account is outside the member family": "if\\ account\\ ==\\ home\\ \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity/src/accounts.rs"
+      ],
+      "require": {
+        "an account edit compares the observed revision": "if\\ revision\\ !=\\ expected\\ \\|\\|\\ current\\.copied\\(\\)\\.is_some_and\\(is_repeat\\)\\ \\{"
+      }
+    }
+  ]
+}

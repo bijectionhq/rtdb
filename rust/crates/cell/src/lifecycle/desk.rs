@@ -798,6 +798,19 @@ impl LifecycleDesk {
     pub fn records(&self) -> &ControlRecords { &self.records }
     pub fn policy(&self) -> HistoryPolicy { self.policy }
 
+    /// Records account admission after the same-cell control listener admitted the operator.
+    pub async fn set_member_account(
+        &self, home: &rtdb_identity::accounts::AccountId, account: &rtdb_identity::accounts::AccountId,
+        expected: u64, state: rtdb_identity::accounts::MemberState,
+    ) -> Result<rtdb_identity::accounts::AccountEdit> {
+        use rtdb_identity::accounts::AccountRecords;
+
+        if account == home {
+            return Err(Anomaly::from_code(rtdb_identity::errors::ACCOUNT_ID, "The cell's home account cannot be a member"));
+        }
+        AccountRecords::new(self.cell.clone(), self.records.store().clone()).set(account, expected, state).await
+    }
+
     /// The rotation's own signatures authorize this control-only register transition.
     pub(crate) async fn rotate_grant_root(
         &self, rotation: rtdb_trust::rotation::Rotation,
