@@ -10,9 +10,37 @@ use crate::{
 };
 use uuid::{Uuid, Variant};
 
+/// The namespace of a stored object's name, including catalog pages and producer allocations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ObjectSpace([u8; 32]);
+
+impl ObjectSpace {
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self { Self(bytes) }
+
+    pub const fn bytes(self) -> [u8; 32] { self.0 }
+
+    pub fn producer(allocation: Uuid) -> Self {
+        SpaceId::producer(allocation).into()
+    }
+
+    /// The UUID v4 allocation encoded by this space, when it belongs to a default producer.
+    pub fn allocation_uuid(self) -> Option<Uuid> {
+        let (prefix, uuid) = self.0.split_at(16);
+        let allocation = Uuid::from_bytes(uuid.try_into().expect("allocation UUID width"));
+        (prefix == [0; 16]
+            && allocation.get_variant() == Variant::RFC4122
+            && allocation.get_version_num() == 4)
+            .then_some(allocation)
+    }
+}
+
+impl From<SpaceId> for ObjectSpace {
+    fn from(space: SpaceId) -> Self { Self(space.0) }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectName {
-    pub database_id: SpaceId,
+    pub space: ObjectSpace,
     pub seq: u64,
 }
 
@@ -33,22 +61,14 @@ impl PhysicalObjectName {
     /// Maps the allocation to its identity in the shared history.
     pub fn history_name(self) -> ObjectName {
         ObjectName {
-            database_id: SpaceId::producer(self.database_id),
+            space: ObjectSpace::producer(self.database_id),
             seq: self.sequence,
         }
     }
 
     /// Resolves an allocation made by a UUID v4 producer in the default storage namespace.
     pub fn from_history_name(name: ObjectName) -> Option<Self> {
-        let (prefix, uuid) = name.database_id.0.split_at(16);
-        let database_id = Uuid::from_bytes(uuid.try_into().expect("allocation UUID width"));
-        (prefix == [0; 16]
-            && database_id.get_variant() == Variant::RFC4122
-            && database_id.get_version_num() == 4)
-            .then_some(Self {
-                database_id,
-                sequence: name.seq,
-            })
+        Some(Self { database_id: name.space.allocation_uuid()?, sequence: name.seq })
     }
 }
 
@@ -121,13 +141,16 @@ mod tests {
         let key = "~objects/00000000000040008000000000000001/110";
         let name = key.parse::<PhysicalObjectName>().unwrap();
         let history = name.history_name();
-        assert_eq!(&history.database_id.0[..16], &[0; 16]);
+        assert_eq!(history.space.bytes(), [
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 1,
+        ]);
         assert_eq!(PhysicalObjectName::from_history_name(history), Some(name));
         let mut nonlocal = history;
-        nonlocal.database_id.0[0] = 1;
+        nonlocal.space.0[0] = 1;
         assert_eq!(PhysicalObjectName::from_history_name(nonlocal), None);
         let reserved = ObjectName {
-            database_id: SpaceId([0; 32]),
+            space: ObjectSpace::from_bytes([0; 32]),
             ..history
         };
         assert_eq!(PhysicalObjectName::from_history_name(reserved), None);

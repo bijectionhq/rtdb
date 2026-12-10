@@ -266,7 +266,7 @@ mod tests {
 
     fn sealed(pages: u32, sequence: u64) -> publication::PhysicalObject {
         publication::PhysicalObject {
-            name: Some(ObjectName { database_id: SpaceId([1; 32]), seq: sequence }.into()),
+            name: Some(ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq: sequence }.into()),
             sealed: Some(publication::SealedUnder {
                 lineage: Some(vec![2; 16]), keyring: Some(vec![3; 16]), object: Some(0), pages: Some(pages), overlay: None,
             }),

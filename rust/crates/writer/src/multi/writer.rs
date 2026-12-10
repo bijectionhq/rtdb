@@ -3416,7 +3416,7 @@ mod transact_kind_tests {
 
 #[cfg(test)]
 mod waiting_tests {
-    use {rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication, rtdb_value::coord::Version};
+    use {rtdb_value::object::ObjectName, rtdb_fold_persisted::catalog::publish::Publication, rtdb_value::coord::Version};
 
     use super::*;
 
@@ -3503,7 +3503,7 @@ mod waiting_tests {
         let publication = Publication {
             table_oid: 1,
             base: rtdb_value::coord::Lsn(1),
-            inputs: (0..inputs).map(|seq| ObjectName { database_id: SpaceId([1; 32]), seq }).collect(),
+            inputs: (0..inputs).map(|seq| ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq }).collect(),
             tail: None,
             outputs: Vec::new(),
             drop_markers_below: None,

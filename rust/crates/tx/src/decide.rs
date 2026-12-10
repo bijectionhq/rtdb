@@ -398,7 +398,7 @@ mod tests {
         assert_eq!(receipt.outcome, Outcome::Then);
 
         // 3. Publication arm: horizon above compaction_horizon is refused; empty publication is decided by the catalog.
-        let input = ObjectName { database_id: SpaceId([3; 32]), seq: 0 };
+        let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([3; 32]), seq: 0 };
         let above_horizon = PublishRecord::new(
             &Publication {
                 table_oid: 1,

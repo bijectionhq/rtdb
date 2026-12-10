@@ -9,7 +9,7 @@ use rtdb_format::table_keys::TableSlug;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version},
     rtdb_keys::lineage::ObjectNameKey,
-    rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest,
+    rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest,
 };
 use serde::Serialize;
 
@@ -101,13 +101,13 @@ impl RootImage {
 
     /// The next page name of this database id.
     pub(super) fn next_name(&mut self) -> ObjectName {
-        let name = ObjectName { database_id: self.database_id, seq: LEAF_PAGE_SEQ | self.next_page };
+        let name = ObjectName { space: self.database_id.into(), seq: LEAF_PAGE_SEQ | self.next_page };
         self.next_page += 1;
         name
     }
 
     pub(super) fn name_page<T: Serialize>(&mut self, page: &T) -> PageRef {
-        let name = ObjectName { database_id: self.database_id, seq: LEAF_PAGE_SEQ | self.next_page };
+        let name = ObjectName { space: self.database_id.into(), seq: LEAF_PAGE_SEQ | self.next_page };
         self.next_page += 1;
         let digest = sha256(&encode(page).expect("catalog pages are plain data and always encode"));
         PageRef { name, digest }
@@ -224,7 +224,7 @@ impl InstalledImage {
         let bytes = store.fetch(root).await?;
         let mut weight = bytes.len();
         let mut top: TopPage = decode_top(&bytes)?;
-        if top.format != PAGE_FORMAT || top.database_id != root.name.database_id.0 {
+        if top.format != PAGE_FORMAT || top.database_id != root.name.space.bytes() {
             return Err(corrupt("The catalog root belongs to another database id or page format"));
         }
         let (shards, places) = (top.shard_roots()?, top.places()?);
@@ -304,7 +304,7 @@ impl InstalledImage {
         };
         let census = CensusPages::read(store, top.census.map(WireRef::into_ref), &mut weight).await?;
         let image = RootImage {
-            database_id: root.name.database_id, at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
+            database_id: SpaceId(root.name.space.bytes()), at: Version(top.at), next_page: top.next_page, fold: FoldImage { frontier, ..top.fold },
             head, census, schema_page, stats_page, places, shards,
         };
         Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
@@ -365,29 +365,29 @@ impl BoundedCatalog {
     pub async fn localize_fork_pages(&self) -> Result<Self> {
         let mut next = self.clone();
         let root = &mut next.root;
-        let own = root.database_id;
+        let own = ObjectSpace::from(root.database_id);
         for table in self.tables() {
             let Some(body) = self.load_resident(table).await? else { continue };
             let slot = next.tables.get_mut(table).expect("a loaded table belongs to this catalog");
-            if slot.page.name.database_id == own && body.leaves.values().all(|page| page.name.database_id == own) {
+            if slot.page.name.space == own && body.leaves.values().all(|page| page.name.space == own) {
                 continue;
             }
             let leaves = body.leaves.iter().map(|(prefix, page)| {
-                let page = if page.name.database_id == own { *page } else { root.rename(page.digest) };
+                let page = if page.name.space == own { *page } else { root.rename(page.digest) };
                 (prefix.clone(), page)
             }).collect();
             slot.page = root.name_page(&TablePage::of(&leaves));
             slot.body = Some(Arc::new(TableBody { cat: body.cat.clone(), leaves }));
         }
-        if let Some(page) = root.schema_page.page.filter(|page| page.name.database_id != own) {
+        if let Some(page) = root.schema_page.page.filter(|page| page.name.space != own) {
             root.schema_page.page = Some(root.rename(page.digest));
         }
-        if let Some(page) = root.stats_page.page.filter(|page| page.name.database_id != own) {
+        if let Some(page) = root.stats_page.page.filter(|page| page.name.space != own) {
             root.stats_page.page = Some(root.rename(page.digest));
         }
         let pages = Arc::clone(&root.head.pages);
         root.head.pages = pages.iter().copied().map(|page| {
-            if page.name.database_id == own { page } else { root.rename(page.digest) }
+            if page.name.space == own { page } else { root.rename(page.digest) }
         }).collect();
         root.census = root.census.clone().localize(root);
         next.sketches.localize(root);
@@ -474,7 +474,7 @@ impl BoundedCatalog {
         if through.0 & TOP_PAGE_SEQ != 0 {
             return Err(Anomaly::from_code(crate::errors::ROOT_CUT, "A catalog root's cut exceeds the top-page name space"));
         }
-        let fresh = |page: &PageRef| page.name.database_id == self.root.database_id && page.name.seq & !LEAF_PAGE_SEQ >= since.root.next_page;
+        let fresh = |page: &PageRef| page.name.space == ObjectSpace::from(self.root.database_id) && page.name.seq & !LEAF_PAGE_SEQ >= since.root.next_page;
         let mut pages = Vec::new();
         self.tables.write_pages(&fresh, &mut pages)?;
         self.root.census.write(&fresh, &mut pages);

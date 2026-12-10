@@ -1,5 +1,5 @@
 use prost::Message;
-use {rtdb_value::object::ObjectName, rtdb_value::coord::SpaceId, crate::catalog::publish::RootPublish as KernelRootPublish};
+use {rtdb_value::object::ObjectName, crate::catalog::publish::RootPublish as KernelRootPublish};
 use rtdb_format::catalog::entry::DroppedSketches;
 use rtdb_value::schema::{Schema, SchemaId};
 use crate::catalog::{PublishRecord, proto as catalog_pb};
@@ -134,7 +134,7 @@ impl Schema for Removed {
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::Removed {
             names: self.names.iter().map(|name| proto::RemovedObject {
-                database_id: Some(name.database_id.0.to_vec()),
+                database_id: Some(name.space.bytes().to_vec()),
                 sequence: Some(name.seq),
             }).collect(),
         }.encode_to_vec())
@@ -150,12 +150,12 @@ impl TryFrom<proto::Removed> for Removed {
 
     fn try_from(removed: proto::Removed) -> Result<Self> {
         let names = removed.names.into_iter().map(|name| {
-            let database_id = name.database_id
+            let space = name.database_id
                 .and_then(|bytes| bytes.try_into().ok())
-                .map(SpaceId)
+                .map(rtdb_value::object::ObjectSpace::from_bytes)
                 .ok_or_else(|| invalid("A removed object requires a 32-byte database id"))?;
             let seq = name.sequence.ok_or_else(|| invalid("A removed object requires its sequence"))?;
-            Ok(ObjectName { database_id, seq })
+            Ok(ObjectName { space, seq })
         }).collect::<Result<_>>()?;
         Ok(Self { names })
     }
@@ -255,7 +255,7 @@ mod tests {
     use {rtdb_value::object::ObjectRef, crate::catalog::publish::Publication};
 
     fn name(seq: u64) -> ObjectName {
-        ObjectName { database_id: SpaceId([9; 32]), seq }
+        ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([9; 32]), seq }
     }
 
     fn publication() -> PublishRecord {

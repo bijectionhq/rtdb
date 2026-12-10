@@ -2,7 +2,7 @@
 //! under its shard's catalog id, and home's root lists every other shard's newest root beside its own image.
 //! A database of one shard lists none, and its top pages keep the bytes they had before shards.
 
-use {rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId};
+use {rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}, rtdb_value::coord::SpaceId};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_value::{error::Result, coord::{Lsn, Version}};
 use serde::{Deserialize, Serialize};
@@ -85,7 +85,7 @@ impl WireShardRoot {
     pub(super) fn of(root: &ShardRoot) -> Self {
         Self {
             shard: root.shard.0, places: root.places.iter().map(WirePlace::of).collect(),
-            root: WireRef { database_id: root.root.name.database_id.0, seq: root.root.name.seq, digest: root.root.digest },
+            root: WireRef { database_id: root.root.name.space.bytes(), seq: root.root.name.seq, digest: root.root.digest },
             frontier: root.frontier.0, through: root.through.0,
         }
     }
@@ -95,7 +95,7 @@ impl WireShardRoot {
     /// catalog id is not checked here.
     pub(super) fn into_root(self) -> Result<ShardRoot> {
         let shard = ShardId(self.shard);
-        let name = ObjectName { database_id: SpaceId(self.root.database_id), seq: self.root.seq };
+        let name = ObjectName { space: ObjectSpace::from_bytes(self.root.database_id), seq: self.root.seq };
         if shard == ShardId::HOME || self.places.is_empty() {
             return Err(corrupt("The root of roots lists home, or a shard owning no place"));
         }

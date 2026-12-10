@@ -40,7 +40,7 @@ fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) 
 }
 
 fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
-    let output = ObjectRef { name: ObjectName { database_id: SpaceId([9; 32]), seq }, digest: [seq as u8; 32] };
+    let output = ObjectRef { name: ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([9; 32]), seq }, digest: [seq as u8; 32] };
     let descriptor = publication::File {
         data: Some(publication::PhysicalObject { sealed: None, name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
         metadata: Some(publication::PhysicalObject { sealed: None,

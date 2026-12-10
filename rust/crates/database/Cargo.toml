@@ -39,5 +39,8 @@ tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+rtdb-seal.workspace = true
+
 [lints]
 workspace = true

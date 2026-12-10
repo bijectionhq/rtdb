@@ -87,7 +87,7 @@ pub fn page_key(name: &ObjectName) -> Result<ObjectKey> {
     if is_top(name) {
         return Err(Anomaly::from_code(crate::errors::TOP_PAGE_KEY, "A top page is stored under its digest"));
     }
-    ObjectKey::new(format!("catalog/{}/{:016x}", hex(&name.database_id.0), name.seq))
+    ObjectKey::new(format!("catalog/{}/{:016x}", hex(&name.space.bytes()), name.seq))
         .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
 
@@ -96,7 +96,7 @@ pub fn root_key(root: &ObjectRef, names: &ObjectNameKey) -> Result<ObjectKey> {
     if !is_top(&root.name) {
         return Err(Anomaly::from_code(crate::errors::ROOT_NAME, "A catalog root is named in the top-page subspace"));
     }
-    ObjectKey::new(format!("catalog/{}/{:016x}-{}", hex(&root.name.database_id.0), root.name.seq, hex(&names.name(&root.digest))))
+    ObjectKey::new(format!("catalog/{}/{:016x}-{}", hex(&root.name.space.bytes()), root.name.seq, hex(&names.name(&root.digest))))
         .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
 
@@ -105,7 +105,7 @@ fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
 }
 
 /// The name of the top page an `RootPublish` with `through` names: the root's transaction id is its cut.
-pub fn root_name(database_id: SpaceId, through: Lsn) -> ObjectName { ObjectName { database_id, seq: TOP_PAGE_SEQ | through.0 } }
+pub fn root_name(database_id: SpaceId, through: Lsn) -> ObjectName { ObjectName { space: database_id.into(), seq: TOP_PAGE_SEQ | through.0 } }
 
 /// The database id a database's catalog pages are named under.
 pub fn database_id(database: uuid::Uuid) -> SpaceId {
@@ -842,9 +842,9 @@ impl BoundedCatalog {
 struct WireRef { database_id: Digest, seq: u64, digest: Digest }
 
 impl WireRef {
-    fn of(page: PageRef) -> Self { Self { database_id: page.name.database_id.0, seq: page.name.seq, digest: page.digest } }
+    fn of(page: PageRef) -> Self { Self { database_id: page.name.space.bytes(), seq: page.name.seq, digest: page.digest } }
     fn into_ref(self) -> PageRef {
-        PageRef { name: ObjectName { database_id: SpaceId(self.database_id), seq: self.seq }, digest: self.digest }
+        PageRef { name: ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes(self.database_id), seq: self.seq }, digest: self.digest }
     }
 }
 
@@ -996,7 +996,7 @@ impl LeafPage {
         Self {
             live: leaf.live.values().map(|file| file.descriptor().descriptor_body()).collect(),
             life: leaf.life.iter().map(|(name, life)| WireLife {
-                database_id: name.database_id.0, seq: name.seq, admitted: life.admitted.0, removed: life.removed.map(|pos| pos.0),
+                database_id: name.space.bytes(), seq: name.seq, admitted: life.admitted.0, removed: life.removed.map(|pos| pos.0),
                 first: life.first.0, producer: life.producer.0,
             }).collect(),
         }
@@ -1010,7 +1010,7 @@ impl LeafPage {
             leaf.live.insert(file.meta().object.name, file);
         }
         for life in self.life {
-            leaf.life.insert(ObjectName { database_id: SpaceId(life.database_id), seq: life.seq },
+            leaf.life.insert(ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes(life.database_id), seq: life.seq },
                 Life { admitted: Version(life.admitted), removed: life.removed.map(Version), first: Version(life.first),
                     producer: SpaceId(life.producer) });
         }
@@ -1134,7 +1134,7 @@ mod tests {
         let space = super::database_id(database);
         assert_eq!(hex(&shard_catalog_id(space, ShardId(7)).0),
             "7288396f292adede8184e7993fde6dbb39d09188e5f2cb26560bccfd1e51765f");
-        let page = ObjectName { database_id: space, seq: 5 };
+        let page = ObjectName { space: space.into(), seq: 5 };
         assert_eq!(page_key(&page).unwrap().as_str(),
             "catalog/c6c0b7123312536c562d38ab19a48f203ed08715d546fbf282df786630b5e49e/0000000000000005");
         let root = root_ref(database, 5, [6; 32]);
@@ -1150,7 +1150,7 @@ mod tests {
             .map(|name| TableRef::new("public", name))).unwrap()
     }
     fn oid(table: &TableRef) -> u32 { registry().entry(table).unwrap().oid }
-    fn output(seq: u64) -> ObjectRef { ObjectRef { name: ObjectName { database_id: database_id(), seq }, digest: [seq as u8; 32] } }
+    fn output(seq: u64) -> ObjectRef { ObjectRef { name: ObjectName { space: database_id().into(), seq }, digest: [seq as u8; 32] } }
     fn l0(seq: u64) -> publication::File {
         let metadata = output(seq + 1_000);
         publication::File {
@@ -1654,7 +1654,7 @@ mod tests {
             .step(Version(4), &flush(1, 3, 101)).unwrap();
         let delta = next.write_delta(&forked, Lsn(4)).unwrap();
         assert_eq!(delta.pages.len(), 3, "the changed leaf, its table page and the top page");
-        assert!(delta.pages.iter().all(|(name, _)| name.database_id == child), "the child names every page it writes");
+        assert!(delta.pages.iter().all(|(name, _)| name.space == rtdb_value::object::ObjectSpace::from(child)), "the child names every page it writes");
         for (key, bytes) in delta.objects().unwrap() { put_unit(&store, &key, bytes).await; }
 
         let reopened = BoundedCatalog::install(delta.root().unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
@@ -2330,7 +2330,7 @@ mod tests {
         }
 
         let mut elsewhere = punctured(&base);
-        elsewhere.sketches.insert(oid(&table()), SketchImage::Unsealed { name: ObjectName { database_id: database_id(), seq: LEAF_PAGE_SEQ | 9_999 }, bytes: None });
+        elsewhere.sketches.insert(oid(&table()), SketchImage::Unsealed { name: ObjectName { space: database_id().into(), seq: LEAF_PAGE_SEQ | 9_999 }, bytes: None });
         assert!(elsewhere.with_adopted_sketches(root).await.unwrap().top_digest().is_err(),
             "a page named other than the replica named it is not taken, so the root is still refused");
         let mut disagreeing = reader.clone();

@@ -915,7 +915,7 @@ mod tests {
         database_id[..16].fill(0);
         database_id[22] = 0x41;
         database_id[24] = 0x81;
-        ObjectName { database_id: SpaceId(database_id), seq }
+        ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes(database_id), seq }
     }
 
     /// The file `flush(docs(), 3, 10)` publishes.

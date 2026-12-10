@@ -117,7 +117,7 @@ impl ReachWalk {
             }
             let Some(root) = self.roots.pop() else { return Ok(None); };
             let mut top = decode_top(&store.fetch(PageRef { name: root.name, digest: root.digest }).await?)?;
-            if top.format != PAGE_FORMAT || top.database_id != root.name.database_id.0 {
+            if top.format != PAGE_FORMAT || top.database_id != root.name.space.bytes() {
                 return Err(corrupt("The catalog root belongs to another database id or page format"));
             }
             // A root of roots reaches every shard root it lists, and so each of their pages (SHARD-v1 §8).

@@ -11,7 +11,7 @@ use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-fn name(seq: u64) -> ObjectName { ObjectName { database_id: SpaceId([7; 32]), seq } }
+fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([7; 32]), seq } }
 
 /// The descriptor of a file named `seq` under `key`.
 fn descriptor(seq: u64, key: &TrieKey) -> publication::File {

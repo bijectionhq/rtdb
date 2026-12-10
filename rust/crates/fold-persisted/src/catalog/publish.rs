@@ -413,7 +413,7 @@ mod tests {
     use super::*;
 
     const PRODUCER: SpaceId = SpaceId([7; 32]);
-    fn name(seq: u64) -> ObjectName { ObjectName { database_id: SpaceId([7; 32]), seq } }
+    fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([7; 32]), seq } }
     fn object(seq: u64) -> ObjectRef { ObjectRef { name: name(seq), digest: [seq as u8; 32] } }
     /// The record publishing `p`, each of whose outputs is a level-0 file.
     fn record(p: Publication) -> PublishRecord {

@@ -1666,6 +1666,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(value): relocate stored-object names and references` (r3-paging 5 and 8). Built: no. From repo root, run `cargo test --locked -p rtdb-value object`, `cargo test --locked -p rtdb-fold-persisted catalog` and `cargo test --locked -p rtdb-unit-store`.
 
 - `tidy(host): assemble Flight in the listener route table` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-host --features multi --test flight` and `cargo test --locked -p rtdb-host --test runtime`.
+- `refactor(value): type the space of a stored object name` (r3-paging 5). Built: no. From repo root, run `cargo test --locked -p rtdb-value object`, `cargo test --locked -p rtdb-fold-persisted an_object_name_keeps` and `cargo test --locked -p rtdb-fold-persisted catalog`.
 
 - `fix(grpc): mark missing egress as a pre-dispatch refusal` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-grpc every_flight_rpc_refuses_a_request_without_an_egress_fence` and `cargo test --locked -p rtdb-host --features multi --test flight every_data_rpc_refuses_a_request_without_an_egress_fence`.
 

@@ -92,7 +92,7 @@ fn check_bounds(record: &PublishRecord, compaction_horizon: Timestamp, last_rest
 #[cfg(test)]
 mod tests {
     use super::*;
-    use {rtdb_value::coord::SpaceId, crate::catalog::publish::Publication};
+    use {crate::catalog::publish::Publication};
     use rtdb_value::coord::Lsn;
 
     fn record(inputs: Vec<ObjectName>, horizon: Option<Timestamp>) -> PublishRecord {
@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn a_publication_cannot_pass_the_held_horizon_or_use_inputs_built_before_restore() {
-        let input = ObjectName { database_id: SpaceId([1; 32]), seq: 0 };
+        let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq: 0 };
         let rewrite = record(vec![input], Some(Timestamp(10)));
         assert_eq!(
             check_bounds(&rewrite, Timestamp(9), None).unwrap_err().code.name,

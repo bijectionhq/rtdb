@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, trie::{FileClass, FileMeta}};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::hash::Digest};
 use rtdb_keys::names::{LineageId, UnitSeal};
 use sha2::{Digest as _, Sha256};
 
@@ -131,8 +131,19 @@ impl publication::SealedUnder {
 
 impl From<ObjectName> for publication::ObjectName {
     fn from(name: ObjectName) -> Self {
-        Self { database_id: Some(name.database_id.0.to_vec()), sequence: Some(name.seq) }
+        Self { database_id: Some(name.space.bytes().to_vec()), sequence: Some(name.seq) }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn an_object_name_keeps_its_protobuf_storage_bytes() {
+    let name = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([0x42; 32]), seq: 42 };
+    let encoded = prost::Message::encode_to_vec(&publication::ObjectName::from(name));
+    let golden = [0x0a, 0x20].into_iter().chain([0x42; 32]).chain([0x10, 0x2a]).collect::<Vec<_>>();
+    assert_eq!(encoded, golden);
+    let decoded = <publication::ObjectName as prost::Message>::decode(golden.as_slice()).unwrap();
+    assert_eq!(ObjectName::try_from(decoded).unwrap(), name);
 }
 
 impl TryFrom<publication::ObjectName> for ObjectName {
@@ -140,7 +151,7 @@ impl TryFrom<publication::ObjectName> for ObjectName {
 
     fn try_from(wire: publication::ObjectName) -> Result<Self> {
         Ok(Self {
-            database_id: SpaceId(digest(wire.database_id, "object name database id")?),
+            space: rtdb_value::object::ObjectSpace::from_bytes(digest(wire.database_id, "object name database id")?),
             seq: wire.sequence.ok_or_else(|| missing("object name sequence"))?,
         })
     }
@@ -510,7 +521,7 @@ mod tests {
         );
     }
 
-    fn name(seq: u64) -> ObjectName { ObjectName { database_id: SpaceId([3; 32]), seq } }
+    fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([3; 32]), seq } }
 
     fn descriptor(seq: u64, key: TrieKey) -> publication::File {
         publication::File {

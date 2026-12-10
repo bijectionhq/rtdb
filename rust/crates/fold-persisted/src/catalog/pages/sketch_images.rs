@@ -9,7 +9,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_value::object::{ObjectName, ObjectRef}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}};
 use serde::{Deserialize, Serialize};
 
 use super::{BoundedCatalog, PageRef, PageStore, RootImage, WireRef, corrupt, decode, decode_top, encode, page_key};
@@ -125,7 +125,7 @@ impl SketchImages {
     pub(super) fn localize(&mut self, root: &mut RootImage) {
         let inherited: Vec<_> = self.0.iter().filter_map(|(&oid, image)| {
             let page = image.page()?;
-            if page.name.database_id == root.database_id { return None; }
+            if page.name.space == ObjectSpace::from(root.database_id) { return None; }
             let bytes = match image {
                 SketchImage::Held { bytes, .. } => Some(bytes.clone()),
                 _ => None,

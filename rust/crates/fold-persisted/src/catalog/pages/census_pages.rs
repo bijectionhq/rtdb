@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, HashSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::{OrdMap, ordmap::DiffItem};
-use {rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId};
+use {rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}, rtdb_value::coord::SpaceId};
 use rtdb_seal::layout::FIXED;
 use rtdb_value::hash::Digest;
 use rtdb_keys::lineage::ObjectNameKey;
@@ -196,7 +196,7 @@ impl Node {
     }
 
     fn localize(node: &Arc<Self>, names: &mut RootImage) -> Arc<Self> {
-        let owned = node.page.name.database_id == names.database_id;
+        let owned = node.page.name.space == ObjectSpace::from(names.database_id);
         if node.children.is_empty() {
             if owned { return Arc::clone(node); }
             let page = names.name_bytes(&node.bytes);

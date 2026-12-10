@@ -820,7 +820,7 @@ mod tests {
         ));
         head_state.acknowledge(2).unwrap();
 
-        let input = ObjectName { database_id: SpaceId([3; 32]), seq: 0 };
+        let input = ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([3; 32]), seq: 0 };
         let record = PublishRecord::new(
             &Publication {
                 table_oid: 1,

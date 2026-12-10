@@ -2539,7 +2539,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     assert_eq!(flush.take_unrooted(), Some(mark), "a flush that wrote files holds the mark it masked them under");
     assert_eq!(flush.take_unrooted(), None);
     assert_eq!((root.shard, root.frontier), (ShardId(1), Version(written)));
-    assert_eq!(root.root.name.database_id, rtdb_fold_persisted::catalog::catalog_id(writer.options.database, ShardId(1)),
+    assert_eq!(rtdb_value::coord::SpaceId(root.root.name.space.bytes()), rtdb_fold_persisted::catalog::catalog_id(writer.options.database, ShardId(1)),
         "a shard's root is named under its own catalog id");
     assert_eq!(one.head().catalog().places(), Some(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }][..]));
     assert!(one.head().live().last_writes().is_empty(), "the shard's rows are in its files");
@@ -2575,7 +2575,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     let (shard, streamed) = writer.shard_head_through(reopened.transactions.head(), end, ShardId(1), through).await.unwrap();
     assert_eq!(shard.cut().basis.position(), written);
     assert_eq!(streamed, Version(written), "the stream's last version at the cut is its last write");
-    assert_eq!(shard.catalog().database_id(), root.root.name.database_id);
+    assert_eq!(shard.catalog().database_id(), rtdb_value::coord::SpaceId(root.root.name.space.bytes()));
 }
 
 #[tokio::test]
@@ -2611,7 +2611,7 @@ async fn a_shard_flush_root_records_the_restorable_floor_in_force_on_its_databas
     assert_eq!(flush.take_unrooted(), Some(mark), "a flush that wrote files holds the mark it masked them under");
     assert_eq!(flush.take_unrooted(), None);
     assert_eq!((root.shard, root.frontier), (ShardId(1), Version(written)));
-    assert_eq!(root.root.name.database_id, rtdb_fold_persisted::catalog::catalog_id(writer.options.database, ShardId(1)),
+    assert_eq!(rtdb_value::coord::SpaceId(root.root.name.space.bytes()), rtdb_fold_persisted::catalog::catalog_id(writer.options.database, ShardId(1)),
         "a shard's root is named under its own catalog id");
     assert_eq!(one.head().catalog().places(), Some(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }][..]));
     assert!(one.head().live().last_writes().is_empty(), "the shard's rows are in its files");
@@ -3425,7 +3425,7 @@ async fn a_participant_on_another_machine_is_read_over_a_flushed_root_and_the_fr
     assert_eq!(read.epoch, 1);
     assert_eq!(read.applied, Version(above), "the head holds the root and the frame above it");
     assert_eq!(read.head.cut().basis.position(), above);
-    assert_eq!(read.head.catalog().database_id(), root.root.name.database_id, "its files are the shard's own root's");
+    assert_eq!(read.head.catalog().database_id(), rtdb_value::coord::SpaceId(root.root.name.space.bytes()), "its files are the shard's own root's");
     assert!(heads.durable_head(ShardId(2)).await.is_err(), "a shard home lists no root or stream for is refused");
 
     let home_port = Arc::clone(&runtime.home) as Arc<dyn ShardPort>;
