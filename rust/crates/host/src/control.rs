@@ -44,15 +44,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let cell = Cell::new(identity.scope().cell.to_string());
     let peer_wall = Arc::clone(effects.wall());
     let dialer = Dialer::new(network.clone(), identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
-    let plane = ControlPlane::new(store.clone(), cell.clone(), dialer, Arc::clone(effects.monotonic()), Arc::clone(&peer_wall));
-    // Round 28 items 6 and 8: the cell's first root is the deployment's assignment key, registered under this
-    // process's own control-pool tenure before it serves; after genesis the set changes in-band or by operator edits.
-    if let Some(root) = &assignment_root {
-        let genesis = plane.genesis(root).await?;
-        tracing::info!(?genesis, "The cell's assignment root genesis");
-    }
     let registers = Registers::new(store.clone());
-    let membership = Arc::clone(plane.membership());
     let membership_client = MembershipClient::new(network, cell.as_str(), identity.trust().clone())?;
     let node_id = identity.node().to_string();
     let member_agent = Arc::new(MembershipAgent::new(
@@ -62,12 +54,27 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         "control".into(),
         MemberRole::Control { addr },
         MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5))?,
-        ControlRecords::new(store),
+        ControlRecords::new(store.clone()),
         Arc::new(StatelessDrain),
     ));
+    let (plane, appender) = ControlPlane::new(store, cell, dialer, member_agent.instance(), Arc::clone(&peer_wall));
+    // Round 28 items 6 and 8: the cell's first root is the deployment's assignment key, registered under this
+    // process's own control-pool tenure before it serves; after genesis the set changes in-band or by operator edits.
+    if let Some(root) = &assignment_root {
+        let genesis = plane.genesis(root).await?;
+        tracing::info!(?genesis, "The cell's assignment root genesis");
+    }
+    let membership = Arc::clone(plane.membership());
     let (operator_http2, incoming) = tokio::sync::mpsc::channel(32);
     let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
     let cancellation = driver.cancellation();
+    {
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            appender.run(cancellation).await;
+            Ok(())
+        });
+    }
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move {

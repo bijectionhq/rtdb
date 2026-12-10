@@ -38,6 +38,8 @@ pub use routes::{
     RouteSlot, RouteSnapshot,
 };
 pub use routes::seats::{Routes, SeatHint};
+pub use routes::appender::{JournalReply, JournalRequest, RouteAppender};
+pub(crate) use routes::appender::RouteAppends;
 pub use suspension::{
     HeldSuspension, Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord,
     WriterAdmission,
@@ -192,7 +194,7 @@ impl ControlFamily {
             Self::RoutePoolReference => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-pool-reference", 1),
             Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 2),
             Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 1),
-            Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 4),
+            Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 5),
             Self::RouteSeatHint => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolSeatHints, WriteDiscipline::CreateThenDelete, OWNER, "route-seat-hint", 1),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 7),
@@ -1300,6 +1302,7 @@ pub struct PoolDomainRecord {
 pub struct ControlRecords {
     store: RegisterStore,
     route_control: Option<Arc<crate::control::ControlLifecycleClient>>,
+    route_appender: Option<Arc<RouteAppends>>,
 }
 
 impl ControlRecords {
@@ -1307,7 +1310,12 @@ impl ControlRecords {
         Self::on(RegisterStore::new(space))
     }
 
-    pub fn on(store: RegisterStore) -> Self { Self { store, route_control: None } }
+    pub fn on(store: RegisterStore) -> Self { Self { store, route_control: None, route_appender: None } }
+
+    pub(crate) fn with_route_appender(mut self, route_appender: Arc<RouteAppends>) -> Self {
+        self.route_appender = Some(route_appender);
+        self
+    }
 
     /// Pool lifecycle writes protected routes through control, while its ordinary register writes stay local.
     pub(crate) fn with_route_control(mut self, route_control: Arc<crate::control::ControlLifecycleClient>) -> Self {

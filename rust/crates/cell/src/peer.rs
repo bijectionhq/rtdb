@@ -140,7 +140,8 @@ pub enum Request {
     DisposeRegisters { key: String },
     /// A due owner asks the member's pool to resolve a durable, marked erase by unit.
     ResolveFamily { member: DatabaseId, issuer: DatabaseId, position: u64 },
-
+    /// One control process forwards an exact pending route intent or retirement to the pool's appender.
+    AppendRoutes { pool: Pool, request: crate::records::JournalRequest },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -171,7 +172,7 @@ pub enum Answer {
     Read(crate::lifecycle::desk::LifecycleReadAnswer),
     Admin(crate::admin::Reply),
     Refused(Anomaly),
-
+    RoutesAppended(crate::records::JournalReply),
 }
 
 impl Answer {
@@ -195,6 +196,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::ResolveFamily { .. } => !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
+        Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,
         // Control dispatches any lifecycle act or read; a pool node forwards only pool-hosted acts
         // (never control-only operator repairs) and reads to the holding writer of its own pool.

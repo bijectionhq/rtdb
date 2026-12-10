@@ -116,6 +116,11 @@ The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `E
 
 Each pool has its own permanent CAS at `route-journal-bounds/<cell>/<pool>/bounds` and immutable pages at `route-journal/<cell>/<pool>/<last-position>`.
 A single bounds CAS commits up to 32 entries at consecutive positions and holds their projection data until the page is archived.
+The live control members rank by rendezvous on the pool ID.
+The first member's process incarnation holds the pool's lifecycle tenure in the bounds.
+A new owner compares against the old bounds tag to acquire tenure before settling or committing another page.
+The owner groups ready intents for the same pool, confirms each pending nonce exactly once, and acknowledges the group after the bounds write has settled.
+Retirement is ordered between groups and compares its empty scan against the same fenced bounds.
 A claim, same-pool rebind, or disposal writes only its own pool's journal.
 A cell-wide name slot carries one durable write intent with a fresh identity, so competing operations on that name cannot commit in different pools.
 Control settles the selected partition's previous page, rechecks each exact name intent, then compares against the same partition tag when appending.

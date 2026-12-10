@@ -26,7 +26,8 @@ use crate::name::DatabaseName;
 use crate::peer::{self, Answer, Dialer, Handler};
 use crate::records::{
     ControlFamily, ControlRecords, DatabaseClass, DropOrigin, DropRecord, HistoryPolicy,
-    LifecycleOutcome, NameRecord, QuarantineBound, QuarantineRecord, QuarantineStatus, ReceiptKey, RoutePosition,
+    JournalReply, JournalRequest, LifecycleOutcome, NameRecord, QuarantineBound, QuarantineRecord, QuarantineStatus,
+    ReceiptKey, RouteAppender, RouteAppends, RoutePosition,
     ScopeRef, ServingScope,
 };
 use crate::registers::Registers;
@@ -211,6 +212,7 @@ pub struct ControlPlane {
     edge: Arc<CellRouter>,
     dialer: Dialer,
     desk: LifecycleDesk,
+    route_appender: Arc<RouteAppends>,
 }
 
 impl ControlPlane {
@@ -220,11 +222,15 @@ impl ControlPlane {
         registers: rtdb_blob::RegisterSpace,
         cell: Cell,
         dialer: Dialer,
-        _monotonic: Arc<dyn rtdb_effects::Monotonic>,
+        instance: Uuid,
         wall: Arc<dyn WallClock>,
-    ) -> Arc<Self> {
+    ) -> (Arc<Self>, RouteAppender) {
         let grant_roots = crate::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
         let registers = Registers::new(registers);
+        let (route_appender, appender_driver) = RouteAppends::new(
+            registers.control_records(), cell.clone(), dialer.clone(), instance, Arc::clone(&wall),
+        );
+        let registers = registers.with_route_appender(Arc::clone(&route_appender));
         let edge = Arc::new(CellRouter::new(registers.clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let dispatcher = Arc::new(ControlDispatcher { edge: Arc::clone(&edge), dialer: dialer.clone() });
         let desk = LifecycleDesk::new(
@@ -235,14 +241,15 @@ impl ControlPlane {
             Arc::new(AllowAuthorized),
             dispatcher,
         );
-        Arc::new(Self {
+        (Arc::new(Self {
             grant_roots,
             edge,
             wall,
             control: RouteControl { registers, cell },
             dialer,
             desk,
-        })
+            route_appender,
+        }), appender_driver)
     }
 
     pub fn membership(&self) -> &Arc<crate::membership::Membership> { self.edge.membership() }
@@ -827,6 +834,19 @@ pub struct ControlHandler {
 }
 
 impl ControlHandler {
+    async fn append_routes(&self, peer: Certified, pool: Pool, request: JournalRequest) -> Result<JournalReply> {
+        let records = self.plane.desk.records();
+        let node = NodeId::new(peer.node.to_string());
+        let control_pool = Pool::new(rtdb_identity::CONTROL_POOL);
+        let member = records.read_member(&control_pool, &node).await?;
+        let now = crate::wall_millis(self.plane.wall.as_ref());
+        if !peer.scope.is_control() || !member.is_some_and(|member| member.is_control() && member.expires_at_millis > now) {
+            return Err(Anomaly::from_code(crate::errors::CONTROL_CERTIFICATE, "The route appender caller is not a live control member"));
+        }
+        peer::data_pool(pool.as_str())?;
+        self.plane.route_appender.local(pool, request).await
+    }
+
     async fn dispose_registers(&self, peer: Certified, key: String) -> Result<()> {
         let (pool, node) = (Pool::new(peer.scope.pool()), NodeId::new(peer.node.to_string()));
         let requester = crate::agent::disposal::DisposalRequester { pool: &pool, node: &node };
@@ -885,6 +905,10 @@ impl Handler for ControlHandler {
 
     async fn handle(&self, peer: Certified, request: peer::Request, mut stream: rtdb_net::NetStream) {
         let answer = match request {
+            peer::Request::AppendRoutes { pool, request } => match boxed_send(self.append_routes(peer, pool, request)).await {
+                Ok(reply) => Answer::RoutesAppended(reply),
+                Err(error) => Answer::refused(&error),
+            },
             peer::Request::DisposeRegisters { key } => match boxed_send(self.dispose_registers(peer, key)).await {
                 Ok(()) => Answer::Done,
                 Err(error) => Answer::refused(&error),

@@ -947,13 +947,16 @@ class ShellTests(unittest.TestCase):
     def test_the_route_journal_never_skips_or_reapplies_a_route_change(self):
         for law, original, mutants in (
             ("a route change settles the journals tip before confirming its step",
-             "let observed = self.settled_route_tip(cell, pool).await?;\n        let Some(slot)",
-             ("let observed = None;\n        let Some(slot)",)),
+             "let observed = self.settled_route_tip(cell, pool).await?;\n        self.commit_route_batch",
+             ("let observed = None;\n        self.commit_route_batch",)),
             ("a route change settles the journals tip before confirming its step",
-             "if slot.value.intent.as_ref() != Some(intent) {", ("if false {",)),
+             "if intent.nonce != nonce || intent.pool != *pool || !confirmed.insert(nonce) {",
+             ("if intent.pool != *pool || !confirmed.insert(nonce) {",
+              "if intent.nonce != nonce || !confirmed.insert(nonce) {",
+              "if intent.nonce != nonce || intent.pool != *pool {")),
             ("a route change is journalled at the position after the settled tip",
-             "let position = next_position(observed.as_ref())?;",
-             ("let position = next_position(None)?;", "let position = next_position(observed.as_ref())?.next();")),
+             "let first = next_position(observed)?.0;",
+             ("let first = next_position(None)?.0;", "let first = next_position(observed)?.next().0;")),
             ("the position successor advances exactly once", "let next = tip.next();", ("let next = tip;", "let next = tip.next().next();")),
             ("an append compares against the permanent tip tag",
              "let tag = observed.map(|bounds| &bounds.tag);", ("let tag = None;",)),
@@ -998,12 +1001,33 @@ class ShellTests(unittest.TestCase):
             ("an empty scan authorizes retirement only against that pools observed tip",
              "if self.route_pool_has_entries(cell, pool).await? {", ("if false {",)),
             ("an empty scan authorizes retirement only against that pools observed tip",
-             "if self.append_route_page(cell, pool, observed.as_ref(), page).await? {",
-             ("if self.append_route_page(cell, pool, None, page).await? {",)),
+             "if self.append_route_page(cell, pool, observed, page, tenure).await? {",
+             ("if self.append_route_page(cell, pool, None, page, tenure).await? {",)),
             ("destination admission selects the destination partition",
              "Ok(()) => (to.clone(), RouteWrite::Admit),", ("Ok(()) => (source.route.pool.clone(), RouteWrite::Admit),",)),
             ("destination admission refuses a closure seen after settlement",
              "match self.require_open_route_pool(cell, pool).await {", ("match Ok(()) {",)),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, mutants)
+
+    def test_one_route_appender_per_pool_orders_under_its_tenure(self):
+        for law, original, mutants in (
+            ("the pool rendezvous winner fences the previous appender before ordering",
+             "if !self.is_own(&self.leader(pool).await?) {", ("if false {",)),
+            ("the pool rendezvous winner fences the previous appender before ordering",
+             "bounds.tag = journal.cas(&key, Some(&bounds.tag), &bounds.value)",
+             ("bounds.tag = journal.cas(&key, None, &bounds.value)",)),
+            ("one appender runs a batch per pool",
+             "if queue.is_empty() && !busy.contains(&pool) {", ("if queue.is_empty() {",)),
+            ("queued route changes compare under the acquired tenure",
+             "commit_route_batch(&self.cell, pool, observed.as_ref(), Some(self.instance), intents)",
+             ("commit_route_batch(&self.cell, pool, observed.as_ref(), None, intents)",)),
+            ("queued retirement scans after settling the acquired tip",
+             "retire_route_pool_at(&self.cell, pool, observed.as_ref(), Some(self.instance))",
+             ("retire_route_pool_at(&self.cell, pool, None, Some(self.instance))",)),
+            ("the private append request only crosses between control members",
+             "Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),",
+             ("Request::AppendRoutes { .. } => own.is_control(),",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
@@ -1636,7 +1660,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the control replica judges the requester its peer certificate names against its view of the pool's membership",
-            "NodeId::new(peer.node.to_string())", ("NodeId::new(key.clone())",),
+            "Pool::new(peer.scope.pool()), NodeId::new(peer.node.to_string())",
+            ("Pool::new(peer.scope.pool()), NodeId::new(key.clone())",),
         )
         self.check_rejected_replacements(
             shell, "the control replica judges the requester its peer certificate names against its view of the pool's membership",

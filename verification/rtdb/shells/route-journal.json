@@ -9,8 +9,8 @@
         "the journal deletes only entries below a floor it raised first": "if\\s+Self::route_page_tip\\(\\&key\\)\\?\\s+>=\\s+floor\\s+\\{\\s+break;\\s+\\}\\s+self\\.store\\.delete\\(\\&key\\)\\.await\\?;",
         "an append compares against the permanent tip tag": "let tag = observed\\.map\\(\\|bounds\\| &bounds\\.tag\\);\\s+match self\\.route_journal_bounds\\(\\)\\.cas\\(&self\\.route_bounds_key\\(cell, pool\\)\\?, tag, &next\\)\\.await\\?",
         "publication follows settlement": "for entry in page\\.entries\\(\\) \\{\\s+self\\.settle_route_entry\\(cell, entry\\)\\.await\\?;\\s+\\}\\s+let bounds = self\\.route_bounds\\(cell, pool\\)\\.await\\?;\\s+if bounds\\.is_some_and\\(\\|bounds\\| bounds\\.floor <= page\\.tip\\(\\)\\) \\{\\s+let _ = self\\.route_journal\\(\\)\\.create\\(&key, page\\)\\.await\\?;",
-        "the floor is committed before trimming from it": "let floor = RoutePosition\\(page\\.tip\\(\\)\\.0\\.saturating_sub\\(ROUTE_JOURNAL_RETAINED\\)\\.saturating_add\\(1\\)\\);\\s+let next = RouteJournalBounds \\{ floor, page \\};[\\s\\S]*?cas\\(&self\\.route_bounds_key\\(cell, pool\\)\\?, tag, &next\\)\\.await\\? \\{[\\s\\S]*?CasOutcome::Applied\\(_\\) => \\{[\\s\\S]*?self\\.trim_route_journal\\(cell, pool, floor\\)\\.await\\?;",
-        "an empty scan authorizes retirement only against that pools observed tip": "let observed = self\\.settled_route_tip\\(cell, pool\\)\\.await\\?;[\\s\\S]*?if self\\.route_pool_has_entries\\(cell, pool\\)\\.await\\? \\{[\\s\\S]*?POOL_NOT_EMPTY[\\s\\S]*?next_position\\(observed\\.as_ref\\(\\)\\)\\?[\\s\\S]*?RouteEvent::PoolClosed \\{ pool: pool\\.clone\\(\\) \\}[\\s\\S]*?if self\\.append_route_page\\(cell, pool, observed\\.as_ref\\(\\), page\\)\\.await\\? \\{",
+        "the floor is committed before trimming from it": "let floor = RoutePosition\\(page\\.tip\\(\\)\\.0\\.saturating_sub\\(ROUTE_JOURNAL_RETAINED\\)\\.saturating_add\\(1\\)\\);\\s+let next = RouteJournalBounds \\{ floor, page, tenure \\};[\\s\\S]*?cas\\(&self\\.route_bounds_key\\(cell, pool\\)\\?, tag, &next\\)\\.await\\? \\{[\\s\\S]*?CasOutcome::Applied\\(_\\) => \\{[\\s\\S]*?self\\.trim_route_journal\\(cell, pool, floor\\)\\.await\\?;",
+        "an empty scan authorizes retirement only against that pools observed tip": "async fn retire_route_pool_at\\([\\s\\S]*?if self\\.route_pool_has_entries\\(cell, pool\\)\\.await\\? \\{[\\s\\S]*?POOL_NOT_EMPTY[\\s\\S]*?next_position\\(observed\\)\\?[\\s\\S]*?RouteEvent::PoolClosed \\{ pool: pool\\.clone\\(\\) \\}[\\s\\S]*?if self\\.append_route_page\\(cell, pool, observed, page, tenure\\)\\.await\\? \\{",
         "the position successor advances exactly once": "fn next_position\\(observed:[\\s\\S]*?let tip = observed\\.map_or\\(RoutePosition::ORIGIN, \\|bounds\\| bounds\\.value\\.page\\.tip\\(\\)\\);\\s+let next = tip\\.next\\(\\);",
         "the page is contiguous and bounded before committing": "let first = next_position\\(observed\\)\\?\\.0;\\s+if page\\.following\\.len\\(\\) >= ROUTE_PAGE_ENTRIES\\s+\\|\\| page\\.entries\\(\\)\\.enumerate\\(\\)\\.any\\(\\|\\(index, entry\\)\\| first\\.checked_add\\(index as u64\\) != Some\\(entry\\.position\\.0\\)\\)\\s+\\{\\s+return Err\\(unavailable\\(\"Route journal page is oversized or has nonconsecutive positions\"\\)\\);\\s+\\}[\\s\\S]*?match self\\.route_journal_bounds\\(\\)\\.cas"
       }
@@ -20,11 +20,11 @@
         "rust/crates/cell/src/records/routes/transition.rs"
       ],
       "require": {
-        "a route change settles the journals tip before confirming its step": "let pool = &intent\\.pool;\\s+let observed = self\\.settled_route_tip\\(cell, pool\\)\\.await\\?;\\s+let Some\\(slot\\) = self\\.routes\\(\\)\\.read\\(key\\)\\.await\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s+if slot\\.value\\.intent\\.as_ref\\(\\) != Some\\(intent\\) \\{\\s+return Ok\\(\\(\\)\\);\\s+\\}",
-        "a route change is journalled at the position after the settled tip": "let position = next_position\\(observed\\.as_ref\\(\\)\\)\\?;\\s+let entry = intent\\.entry\\(name, &slot\\.value\\.state, position\\)\\?;\\s+self\\.append_route_page\\(cell, pool, observed\\.as_ref\\(\\), RouteJournalPage::new\\(entry, Vec::new\\(\\)\\)\\)\\.await\\?;",
+        "a route change settles the journals tip before confirming its step": "let observed = self\\.settled_route_tip\\(cell, pool\\)\\.await\\?;\\s+self\\.commit_route_batch\\(cell, pool, observed\\.as_ref\\(\\), None, vec!\\[\\(name\\.to_owned\\(\\), intent\\.nonce\\)\\]\\)\\.await[\\s\\S]*?let slot = self\\.routes\\(\\)\\.read\\(&key\\)\\.await\\?;[\\s\\S]*?if intent\\.nonce != nonce \\|\\| intent\\.pool != \\*pool \\|\\| !confirmed\\.insert\\(nonce\\) \\{\\s+continue;\\s+\\}",
+        "a route change is journalled at the position after the settled tip": "let first = next_position\\(observed\\)\\?\\.0;\\s+let position = first\\.checked_add\\(entries\\.len\\(\\) as u64\\)[\\s\\S]*?entries\\.push\\(intent\\.entry\\(&name, &slot\\.value\\.state, position\\)\\?\\);[\\s\\S]*?self\\.append_route_page\\(cell, pool, observed, page, tenure\\)\\.await\\?;",
         "a claim applies over a vacancy no other vacancy matches": "let intent = RouteIntent \\{ nonce: Uuid::new_v4\\(\\), pool, write \\};\\s+let pending = RouteSlot \\{ state: state\\.clone\\(\\), intent: Some\\(intent\\.clone\\(\\)\\) \\};\\s+let tag = slot\\.as_ref\\(\\)\\.map\\(\\|slot\\| &slot\\.tag\\);\\s+if let CasOutcome::Applied\\(_\\) = self\\.routes\\(\\)\\.cas\\(&key, tag, &pending\\)\\.await\\? \\{",
         "destination admission selects the destination partition": "\\(RouteStep::Admit, RouteState::Moving \\{ source, to, admission: Admission::SourceReserved, \\.\\. \\}\\) => \\{\\s+match self\\.require_open_route_pool\\(cell, to\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => \\(to\\.clone\\(\\), RouteWrite::Admit\\),",
-        "destination admission refuses a closure seen after settlement": "pub\\(super\\) async fn commit_route_intent\\([\\s\\S]*?match self\\.require_open_route_pool\\(cell, pool\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => \\{\\}\\s+Err\\(error\\) if error\\.code == crate::errors::POOL_CLOSED => \\{\\s+self\\.clear_route_intent\\(key, &slot, slot\\.value\\.state\\.clone\\(\\)\\)\\.await\\?;\\s+return Ok\\(\\(\\)\\);",
+        "destination admission refuses a closure seen after settlement": "pub\\(super\\) async fn commit_route_batch\\([\\s\\S]*?let closed = match self\\.require_open_route_pool\\(cell, pool\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => false,\\s+Err\\(error\\) if error\\.code == crate::errors::POOL_CLOSED => true,[\\s\\S]*?if closed \\{\\s+self\\.clear_route_intent\\(&key, &slot, slot\\.value\\.state\\.clone\\(\\)\\)\\.await\\?;\\s+continue;",
         "a source-scoped receipt prevents a second reservation after an answered move": "if let Relocation::Lifecycle\\(retry\\) = &relocation \\{\\s+let key = self\\.receipt_key\\(&placed\\.route\\.pool, retry\\)\\?;\\s+if self\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\?\\.is_some_and\\(\\|receipt\\| receipt\\.value\\.outcome\\.is_some\\(\\)\\) \\{\\s+return Err\\(conflict\\(name\\)\\);"
       }
     },
@@ -75,6 +75,25 @@
       ],
       "require": {
         "pending name intents and immutable journal entries are control-written": "Self::Route => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, \"route\", 4\\),\\s+Self::RouteJournal => RegisterFamily::new\\(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, \"route-journal\", 3\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/routes/appender.rs"
+      ],
+      "require": {
+        "the pool rendezvous winner fences the previous appender before ordering": "async fn acquire\\([\\s\\S]*?let observed = journal\\.read\\(&key\\)\\.await\\?;\\s+if !self\\.is_own\\(&self\\.leader\\(pool\\)\\.await\\?\\) \\{\\s+return Err\\(tenure_moved\\(pool\\)\\);\\s+\\}[\\s\\S]*?if bounds\\.value\\.tenure != Some\\(self\\.instance\\) \\{\\s+bounds\\.value\\.tenure = Some\\(self\\.instance\\);\\s+bounds\\.tag = journal\\.cas\\(&key, Some\\(&bounds\\.tag\\), &bounds\\.value\\)\\.await\\?\\.applied\\(\\)[\\s\\S]*?self\\.records\\.project_route_page\\(&self\\.cell, pool, &bounds\\.value\\.page\\)\\.await\\?;",
+        "one appender runs a batch per pool": "if queue\\.is_empty\\(\\) && !busy\\.contains\\(&pool\\) \\{\\s+ready\\.push_back\\(pool\\);[\\s\\S]*?let count = queue\\.len\\(\\)\\.min\\(ROUTE_PAGE_ENTRIES\\);[\\s\\S]*?busy\\.insert\\(pool\\.clone\\(\\)\\);[\\s\\S]*?tenures\\.finish_batch\\(&pool, commands\\)\\.await;",
+        "queued route changes compare under the acquired tenure": "let observed = self\\.acquire\\(pool\\)\\.await\\?;\\s+self\\.records\\.commit_route_batch\\(&self\\.cell, pool, observed\\.as_ref\\(\\), Some\\(self\\.instance\\), intents\\)\\.await",
+        "queued retirement scans after settling the acquired tip": "let observed = self\\.acquire\\(pool\\)\\.await\\?;\\s+if let Some\\(position\\) = self\\.records\\.retire_route_pool_at\\(&self\\.cell, pool, observed\\.as_ref\\(\\), Some\\(self\\.instance\\)\\)\\.await\\? \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "the private append request only crosses between control members": "Request::AppendRoutes \\{ \\.\\. \\} => own\\.is_control\\(\\) && peer\\.scope\\.is_control\\(\\),"
       }
     }
   ]

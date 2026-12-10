@@ -25,7 +25,7 @@ impl ControlRecords {
                 if local_pool.is_some_and(|pool| *pool != intent.pool) {
                     return Err(conflict(name));
                 }
-                self.commit_route_intent(cell, name, &key, intent).await?;
+                self.commit_route_intent(cell, name, intent).await?;
                 continue;
             }
             let state = slot.as_ref().map_or(&RouteState::Vacant, |slot| &slot.value.state);
@@ -79,32 +79,59 @@ impl ControlRecords {
             let pending = RouteSlot { state: state.clone(), intent: Some(intent.clone()) };
             let tag = slot.as_ref().map(|slot| &slot.tag);
             if let CasOutcome::Applied(_) = self.routes().cas(&key, tag, &pending).await? {
-                self.commit_route_intent(cell, name, &key, &intent).await?;
+                self.commit_route_intent(cell, name, &intent).await?;
             }
         }
         Err(conflict(name))
     }
 
-    /// Take the journal tag before confirming the pending name intent. A late helper cannot append again:
-    /// settlement clears the intent before the journal accepts another entry.
-    pub(super) async fn commit_route_intent(&self, cell: &Cell, name: &str, key: &RegisterKey, intent: &RouteIntent) -> Result<()> {
+    pub(super) async fn commit_route_intent(&self, cell: &Cell, name: &str, intent: &RouteIntent) -> Result<()> {
         let pool = &intent.pool;
+        if let Some(appender) = &self.route_appender {
+            return appender.commit(pool, name, intent.nonce).await;
+        }
         let observed = self.settled_route_tip(cell, pool).await?;
-        let Some(slot) = self.routes().read(key).await? else { return Ok(()) };
-        if slot.value.intent.as_ref() != Some(intent) {
-            return Ok(());
-        }
-        match self.require_open_route_pool(cell, pool).await {
-            Ok(()) => {}
-            Err(error) if error.code == crate::errors::POOL_CLOSED => {
-                self.clear_route_intent(key, &slot, slot.value.state.clone()).await?;
-                return Ok(());
-            }
+        self.commit_route_batch(cell, pool, observed.as_ref(), None, vec![(name.to_owned(), intent.nonce)]).await
+    }
+
+    /// The caller settles the observed tip before this confirmation. A late helper cannot append
+    /// the same intent again because its slot is cleared before a later page can be admitted.
+    pub(super) async fn commit_route_batch(
+        &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, tenure: Option<Uuid>,
+        intents: Vec<(String, Uuid)>,
+    ) -> Result<()> {
+        let closed = match self.require_open_route_pool(cell, pool).await {
+            Ok(()) => false,
+            Err(error) if error.code == crate::errors::POOL_CLOSED => true,
             Err(error) => return Err(error),
+        };
+        let mut entries = Vec::new();
+        let mut confirmed = std::collections::BTreeSet::new();
+        let mut pending = stream::iter(intents).map(|(name, nonce)| async move {
+            let key = self.route_key_str(cell, &name)?;
+            let slot = self.routes().read(&key).await?;
+            Ok::<_, Anomaly>((name, nonce, key, slot))
+        }).buffered(ROUTE_READS);
+        while let Some((name, nonce, key, slot)) = pending.try_next().await? {
+            let Some(slot) = slot else { continue };
+            let Some(intent) = slot.value.intent.as_ref() else { continue };
+            if intent.nonce != nonce || intent.pool != *pool || !confirmed.insert(nonce) {
+                continue;
+            }
+            if closed {
+                self.clear_route_intent(&key, &slot, slot.value.state.clone()).await?;
+                continue;
+            }
+            let first = next_position(observed)?.0;
+            let position = first.checked_add(entries.len() as u64)
+                .map(RoutePosition).ok_or_else(|| unavailable("Route journal positions exhausted"))?;
+            entries.push(intent.entry(&name, &slot.value.state, position)?);
         }
-        let position = next_position(observed.as_ref())?;
-        let entry = intent.entry(name, &slot.value.state, position)?;
-        self.append_route_page(cell, pool, observed.as_ref(), RouteJournalPage::new(entry, Vec::new())).await?;
+        let mut entries = entries.into_iter();
+        if let Some(first) = entries.next() {
+            let page = RouteJournalPage::new(first, entries.collect());
+            self.append_route_page(cell, pool, observed, page, tenure).await?;
+        }
         Ok(())
     }
 }

@@ -647,6 +647,8 @@ entity RouteJournal {
     -- Wave 46 R21: each pool's journal has consecutive positions from 1.
     -- One control-owned partition CAS commits a page of at most 32 entries.
     -- The page settles all its name, reference and closure projections before publishing.
+    -- Rendezvous over the live control members on the pool id selects the one appender.
+    -- Replacing the appender's process incarnation in the bounds fences the previous tag.
     -- Only the control process mutates protected route state; nodes forward claims and succession from their certified pool.
     -- `floor` is the oldest retained position (the journal keeps the newest 2^20 entries); `tip` the newest.
     cell: String
@@ -664,6 +666,9 @@ entity RouteJournal {
 rule RoutePageIsJournalledAfterTheSettledTip {
     -- A claim, rebind or disposal's forget writes only its pool's journal.
     -- The partition CAS accepts consecutive positions beginning at tip + 1 under the tag observed before rechecking each durable name intent.
+    -- The same tag covers the appender's lifecycle tenure.
+    -- A page includes each confirmed intent nonce at most once.
+    -- A retirement observes all preceding projections before scanning for blockers and compares against that same tag.
     -- A fresh intent identifies the exact pending state, so a subsequent settle cannot apply the entry over a later state.
     -- A route record names its database, pool, claim incarnation, route generation and position; Claimed starts generation 1, Moved advances it, Gone keeps it.
     -- A rebind or succession is a Gone of the old database followed by a Claimed of the new one.

@@ -28,6 +28,7 @@ pub struct Registers {
     shared: SharedRegisters,
     timer_maps: Arc<crate::due_queue::ShardMaps>,
     timer_notices: Arc<crate::due_runner::LocalTimerNotices>,
+    route_appender: Option<Arc<crate::records::RouteAppends>>,
 }
 
 impl Registers {
@@ -37,13 +38,22 @@ impl Registers {
     pub fn in_memory() -> Self { Self::on(SharedRegisters::in_memory()) }
 
     fn on(shared: SharedRegisters) -> Self {
-        Self { shared, timer_maps: Arc::default(), timer_notices: Arc::default() }
+        Self { shared, timer_maps: Arc::default(), timer_notices: Arc::default(), route_appender: None }
     }
 
     pub fn shared(&self) -> &SharedRegisters { &self.shared }
 
+    pub(crate) fn with_route_appender(mut self, route_appender: Arc<crate::records::RouteAppends>) -> Self {
+        self.route_appender = Some(route_appender);
+        self
+    }
+
     pub fn control_records(&self) -> crate::records::ControlRecords {
-        crate::records::ControlRecords::on(self.shared.objects().clone())
+        let records = crate::records::ControlRecords::on(self.shared.objects().clone());
+        match &self.route_appender {
+            Some(appender) => records.with_route_appender(appender.clone()),
+            None => records,
+        }
     }
 
     pub fn timers(&self) -> crate::due_queue::DueRegisters<'_> {

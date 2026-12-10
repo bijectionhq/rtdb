@@ -82,14 +82,16 @@ async fn accepted_without_settlement(
 ) -> (RouteIntent, RouteEntry) {
     let observed = records.settled_route_tip(cell, pool).await.unwrap();
     let (intent, entry) = pending_route_entry(records, cell, name, pool, write, next_position(observed.as_ref()).unwrap()).await;
-    let bounds = RouteJournalBounds { floor: RoutePosition(1), page: RouteJournalPage::new(entry.clone(), Vec::new()) };
+    let bounds = RouteJournalBounds {
+        floor: RoutePosition(1), page: RouteJournalPage::new(entry.clone(), Vec::new()), tenure: None,
+    };
     let tag = observed.as_ref().map(|bounds| &bounds.tag);
     records.route_journal_bounds().cas(&records.route_bounds_key(cell, pool).unwrap(), tag, &bounds)
         .await.unwrap().applied().unwrap();
     (intent, entry)
 }
 
-async fn pending_route_entry(
+pub(super) async fn pending_route_entry(
     records: &ControlRecords, cell: &Cell, name: &str, pool: &Pool, write: RouteWrite, position: RoutePosition,
 ) -> (RouteIntent, RouteEntry) {
     let key = records.route_key_str(cell, name).unwrap();
@@ -117,6 +119,7 @@ async fn a_crashed_page_commit_resumes_at_any_entry_and_settles_before_the_next_
     let bounds = RouteJournalBounds {
         floor: RoutePosition(1),
         page: RouteJournalPage::new(entries[0].clone(), entries[1..].to_vec()),
+        tenure: None,
     };
     let key = records.route_bounds_key(&cell, &pool).unwrap();
     records.route_journal_bounds().cas(&key, None, &bounds).await.unwrap().applied().unwrap();
@@ -133,7 +136,7 @@ async fn a_crashed_page_commit_resumes_at_any_entry_and_settles_before_the_next_
     let (_, fifth) = pending_route_entry(&restarted, &cell, "e", &pool,
         RouteWrite::Claim { database: db(5), incarnation: Uuid::new_v4() }, RoutePosition(5)).await;
     let next = RouteJournalPage::new(fourth, vec![fifth]);
-    assert!(restarted.append_route_page(&cell, &pool, observed.as_ref(), next).await.unwrap());
+    assert!(restarted.append_route_page(&cell, &pool, observed.as_ref(), next, None).await.unwrap());
     let snapshot = restarted.route_snapshot(&cell, &pool, None, 16).await.unwrap();
     assert_eq!(snapshot.position, RoutePosition(5));
     assert_eq!(snapshot.routes.len(), 5);
@@ -156,7 +159,7 @@ async fn a_page_with_a_position_gap_cannot_advance_bounds() {
         position: RoutePosition(n), event: RouteEvent::PoolClosed { pool: pool.clone() }, projection: None,
     };
     let invalid = RouteJournalPage::new(closed(1), vec![closed(3)]);
-    assert!(records.append_route_page(&cell, &pool, None, invalid).await.is_err());
+    assert!(records.append_route_page(&cell, &pool, None, invalid, None).await.is_err());
     assert!(records.route_bounds(&cell, &pool).await.unwrap().is_none());
 }
 
@@ -394,7 +397,7 @@ async fn pool_retirement_loses_the_cas_to_a_concurrent_destination_admission() {
 
     let retry = retry();
     records.reserve_route_move(&cell, "orders", &from, &to, db(1), &retry).await.unwrap();
-    assert!(!records.append_route_page(&cell, &to, observed.as_ref(), RouteJournalPage::new(close, Vec::new())).await.unwrap());
+    assert!(!records.append_route_page(&cell, &to, observed.as_ref(), RouteJournalPage::new(close, Vec::new()), None).await.unwrap());
     assert_eq!(records.retire_route_pool(&cell, &to).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
 }
 
@@ -437,7 +440,7 @@ async fn another_pools_claims_and_disposals_do_not_compete_with_retirement() {
     records.claim_route(&cell, "billing", &active, db(2), true).await.unwrap();
     let route = records.read_route(&cell, "billing").await.unwrap().unwrap().value;
     records.forget_route(&cell, &active, "billing", route.stamp()).await.unwrap();
-    assert!(records.append_route_page(&cell, &empty, observed.as_ref(), RouteJournalPage::new(close, Vec::new())).await.unwrap());
+    assert!(records.append_route_page(&cell, &empty, observed.as_ref(), RouteJournalPage::new(close, Vec::new()), None).await.unwrap());
     assert_eq!(records.route_tip(&cell, &active).await.unwrap(), RoutePosition(2));
     assert_eq!(records.route_tip(&cell, &empty).await.unwrap(), RoutePosition(1));
 }
@@ -463,9 +466,8 @@ async fn retry_helps_a_move_after_either_partitions_cas_without_another_admissio
         assert_eq!(restarted.reserve_route_move(&cell, "orders", &from, &to, db(1), &different_retry).await.unwrap_err().code,
             crate::errors::MOVE_CONFLICT);
         assert_eq!(restarted.reserve_route_move(&cell, "orders", &from, &to, db(1), &retry).await.unwrap(), RouteGeneration(2));
-        let key = restarted.route_key_str(&cell, "orders").unwrap();
         for old in old_intents {
-            restarted.commit_route_intent(&cell, "orders", &key, &old).await.unwrap();
+            restarted.commit_route_intent(&cell, "orders", &old).await.unwrap();
         }
         assert_eq!(restarted.route_tip(&cell, &from).await.unwrap(), RoutePosition(2));
         assert_eq!(restarted.route_tip(&cell, &to).await.unwrap(), RoutePosition(1));

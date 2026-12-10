@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::{ControlFamily, ControlRecords, ReceiptKey, RouteGeneration, RouteRecord, RouteStamp};
 
 mod feed;
+pub(crate) mod appender;
 pub(super) mod seats;
 mod transition;
 
@@ -208,6 +209,7 @@ pub struct ClosedRoutePool {
 pub struct RouteJournalBounds {
     pub floor: RoutePosition,
     pub page: RouteJournalPage,
+    pub tenure: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -342,7 +344,11 @@ impl ControlRecords {
 
     async fn append_route_page(
         &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, page: RouteJournalPage,
+        tenure: Option<Uuid>,
     ) -> Result<bool> {
+        if observed.is_some_and(|bounds| bounds.value.tenure != tenure) {
+            return Err(appender::tenure_moved(pool));
+        }
         let first = next_position(observed)?.0;
         if page.following.len() >= ROUTE_PAGE_ENTRIES
             || page.entries().enumerate().any(|(index, entry)| first.checked_add(index as u64) != Some(entry.position.0))
@@ -350,7 +356,7 @@ impl ControlRecords {
             return Err(unavailable("Route journal page is oversized or has nonconsecutive positions"));
         }
         let floor = RoutePosition(page.tip().0.saturating_sub(ROUTE_JOURNAL_RETAINED).saturating_add(1));
-        let next = RouteJournalBounds { floor, page };
+        let next = RouteJournalBounds { floor, page, tenure };
         let tag = observed.map(|bounds| &bounds.tag);
         match self.route_journal_bounds().cas(&self.route_bounds_key(cell, pool)?, tag, &next).await? {
             CasOutcome::Conflict => Ok(false),
@@ -389,27 +395,35 @@ impl ControlRecords {
     }
 
     pub(crate) async fn retire_route_pool(&self, cell: &Cell, pool: &Pool) -> Result<RoutePosition> {
-        let key = self.route_pool_closure_key(cell, pool)?;
+        if let Some(appender) = &self.route_appender {
+            return appender.retire(pool).await;
+        }
         for _ in 0..APPEND_BUDGET {
             let observed = self.settled_route_tip(cell, pool).await?;
-            if let Some(closed) = self.route_pool_closures().read(&key).await? {
-                return Ok(closed.value.position);
-            }
-            if self.route_pool_has_entries(cell, pool).await? {
-                return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, format!("A route still names pool {pool}")));
-            }
-            let entry = RouteEntry {
-                position: next_position(observed.as_ref())?,
-                event: RouteEvent::PoolClosed { pool: pool.clone() },
-                projection: None,
-            };
-            let position = entry.position;
-            let page = RouteJournalPage::new(entry, Vec::new());
-            if self.append_route_page(cell, pool, observed.as_ref(), page).await? {
+            if let Some(position) = self.retire_route_pool_at(cell, pool, observed.as_ref(), None).await? {
                 return Ok(position);
             }
         }
         Err(conflict(pool.as_str()))
+    }
+
+    async fn retire_route_pool_at(
+        &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, tenure: Option<Uuid>,
+    ) -> Result<Option<RoutePosition>> {
+        let key = self.route_pool_closure_key(cell, pool)?;
+        if let Some(closed) = self.route_pool_closures().read(&key).await? {
+            return Ok(Some(closed.value.position));
+        }
+        if self.route_pool_has_entries(cell, pool).await? {
+            return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, format!("A route still names pool {pool}")));
+        }
+        let position = next_position(observed)?;
+        let entry = RouteEntry { position, event: RouteEvent::PoolClosed { pool: pool.clone() }, projection: None };
+        let page = RouteJournalPage::new(entry, Vec::new());
+        if self.append_route_page(cell, pool, observed, page, tenure).await? {
+            return Ok(Some(position));
+        }
+        Ok(None)
     }
 
     async fn indexed_route(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<Option<RouteSlot>> {

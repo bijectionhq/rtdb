@@ -985,7 +985,6 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let store = RegisterStore::in_memory();
     let records = ControlRecords::on(store.clone());
     let control_dialer = Dialer::new(network.clone(), control.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
-    let plane = ControlPlane::new(store.space().clone(), cell.clone(), control_dialer, Arc::clone(effects.monotonic()), Arc::clone(wall));
 
     let write_member = |identity: &NodeIdentity, role| MemberRecord {
         node: NodeId::new(identity.node().to_string()),
@@ -997,6 +996,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         writer_append_capacity: None,
     };
     let control_member = write_member(&control, MemberRole::Control { addr: control_listener.local_addr().to_string() });
+    let (plane, appender) = ControlPlane::new(store.space().clone(), cell.clone(), control_dialer, control_member.instance, Arc::clone(wall));
     let node_member = write_member(&node, MemberRole::Node {
         writer_key: node.key_digest(), addr: "127.0.0.1:1".into(), peer_cache: None,
         cache: None, schemas: Default::default(), draining: false,
@@ -1015,6 +1015,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         rule: RootRule::Threshold(ThresholdRule::new(2, vec![a.slot().key().clone(), b.slot().key().clone()]).unwrap()),
     }).await.unwrap();
     let cancellation = CancellationToken::new();
+    let appender = tokio::spawn(appender.run(cancellation.clone()));
     let (operator_http2, _operator_listener) = tokio::sync::mpsc::channel(1);
     let peer = tokio::spawn(peer::serve(
         control_listener, effects.monotonic().clone(), control, Arc::clone(wall),
@@ -1132,6 +1133,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     local.stop().await;
     cancellation.cancel();
     peer.await.unwrap().unwrap();
+    appender.await.unwrap();
     for (_, _, task) in serving_pools { task.await.unwrap(); }
 }
 
