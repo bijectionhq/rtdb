@@ -3,7 +3,8 @@
     {
       "paths": [
         "rust/crates/typed/src/judge.rs",
-        "rust/crates/typed/src/judge/bounds.rs"
+        "rust/crates/typed/src/judge/bounds.rs",
+        "rust/crates/typed/src/bound.rs"
       ],
       "require": {
         "a write that changes a bounded total is judged against its bound at the commit, in the same batch (SHARD-v2 R59, R45)": "let\\s+bounded\\s+=\\s+bounds::spend\\(judged,\\s+&overlay,\\s+&writes\\)\\?;\\s+writes\\.extend\\(bounded\\);",
@@ -12,7 +13,15 @@
         "a bound refuses CapacityExceeded only where the ledger refused after its reclaim at one cut (SHARD-v2 R59)": "Judged::Refused\\(_\\)\\s+=>\\s+return\\s+Err\\(Unread::Refused\\(Refusal::CapacityExceeded\\)\\),",
         "a batch's refunds are judged before its spends, so a refund in the batch funds them (SHARD-v2 R59)": "spends\\.sort_by_key\\(\\|\\(_,\\s+delta\\)\\|\\s+\\*delta\\);",
         "a bound above its writer's clearance is refused ConstraintAboveWriter before any bound is judged, so no fit/full bit reaches it (SHARD-v2 R59, R45)": "for\\s+state\\s+in\\s+held\\.values\\(\\)\\.filter\\(\\|state\\|\\s+state\\.spends\\.values\\(\\)\\.any\\(\\|delta\\|\\s+\\*delta\\s+!=\\s+0\\)\\)\\s+\\{\\s+view\\.visibility\\.require\\(state\\.domain\\.governed,\\s+state\\.domain\\.label\\.as_deref\\(\\)\\)\\.map_err\\(\\|_\\|\\s+Refusal::ConstraintAboveWriter\\)\\?;\\s+\\}\\s+let\\s+mut\\s+unread\\s+=\\s+Vec::new\\(\\);",
-        "a bound on a governed table covers the label its scope fixes, and every label where its scope fixes none (SHARD-v2 R59, R45)": "let\\s+label\\s+=\\s+column\\.filter\\(\\|column\\|\\s+scope\\.iter\\(\\)\\.any\\(\\|scoped\\|\\s+scoped\\s+==\\s+column\\)\\)[\\s\\S]*?Self\\s+\\{\\s+governed:\\s+column\\.is_some\\(\\),\\s+label\\s+\\}"
+        "a bound on a governed table covers the label its scope fixes, and every label where its scope fixes none (SHARD-v2 R59, R45)": "let\\s+label\\s+=\\s+column\\.filter\\(\\|column\\|\\s+scope\\.iter\\(\\)\\.any\\(\\|scoped\\|\\s+scoped\\s+==\\s+column\\)\\)[\\s\\S]*?Self\\s+\\{\\s+governed:\\s+column\\.is_some\\(\\),\\s+label\\s+\\}",
+        "a definition deletes every bound it ends in its own commit, before any spend starts one afresh (SHARD-v2 R59)": "let\\s+ended\\s+=\\s+bounds::ended\\(judged,\\s+&overlay,\\s+&writes\\)\\?;\\s+writes\\.extend\\(ended\\);[\\s\\S]{0,200}?let\\s+bounded\\s+=\\s+bounds::spend\\(judged,",
+        "an ended bound's parent is deleted with every block it lists, each where its key names (SHARD-v2 R59)": "deletes\\.push\\(delete\\(bound::bounds_table\\(\\)\\.table,\\s+key\\.parent_key\\(\\)\\)\\);\\s+deletes\\.extend\\(parent\\.owners\\(\\)\\.map\\(\\|owner\\|\\s+delete\\(bound::bound_blocks_table\\(\\)\\.table,\\s+key\\.block_key\\(owner\\)\\)\\)\\);",
+        "a drop, or a define anew, ends every bound of the table's committed definition (SHARD-v2 R59)": "let\\s+next\\s+=\\s+if\\s+overlay\\.fresh\\.contains\\(table\\)\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+overlay\\.definition\\(table\\)\\?\\s+\\};",
+        "a table the batch drops or defines anew spends against every bound unlent, reading no row of its earlier generation (SHARD-v2 R59)": "let\\s+fresh\\s+=\\s+overlay\\.fresh\\.contains\\(table\\);[\\s\\S]*?Held::new\\(total\\.bound\\.max,\\s+Domain::of\\(label,\\s+&total\\.bound\\.scope,\\s+row\\),\\s+fresh\\)",
+        "a fresh bound's parent is never lent and its blocks hold nothing (SHARD-v2 R59)": "if\\s+self\\.fresh\\s+\\{\\s+self\\.parent\\s+=\\s+Some\\(BoundRow::new\\(self\\.max\\)\\);",
+        "an emptied block is deleted, never written empty, so a parent lists every block row there is (SHARD-v2 R59)": "moved\\.push\\(if\\s+block\\.granted\\(\\)\\s+==\\s+0\\s+\\{\\s+delete\\(bound::bound_blocks_table\\(\\)\\.table,\\s+key\\.block_key\\(\\*owner\\)\\)",
+        "a redefine ends each bound it no longer declares under the same sum and scope, and moving the maximum ends none (SHARD-v2 R59)": "!next\\.is_some_and\\(\\|next\\|\\s+bounded\\(next\\)\\.any\\(\\|\\(kept,\\s+now\\)\\|\\s+kept\\s+==\\s+\\*index\\s+&&\\s+bound\\.evolves_to\\(now\\)\\)\\)",
+        "a table's bound parents are one key range: a bound's identity starts with its table's prefix (SHARD-v2 R59)": "id\\[\\.\\.TABLE_PREFIX\\]\\.copy_from_slice\\(&table_prefix\\(&self\\.table\\)\\);"
       }
     },
     {
@@ -21,8 +30,11 @@
       ],
       "require": {
         "a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)": "Err\\(Refusal::BoundUnread\\s+\\{\\s+keys\\s+\\}\\)\\s+=>\\s+\\{\\s+if\\s+!predecessor\\.read_bound_rows\\(view,\\s+keys\\)\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::BOUND_ELSEWHERE",
-        "a single shard's write that moves a bound row another shard holds stages nothing, for its writer to re-plan as an Xact (SHARD-v2 R59)": "if\\s+let\\s+Some\\(own\\)\\s+=\\s+single_shard\\s+\\{\\s+let\\s+elsewhere\\s+=\\s+crate::typed::bound_places::bound_shards\\(&decided\\.effects,\\s+view\\.meta\\(\\)\\.shard_placement\\(\\),\\s+own\\);\\s+if\\s+let\\s+Some\\(shard\\)\\s+=\\s+elsewhere\\.first\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::BOUND_ELSEWHERE",
-        "a bound above the writer answers as every other R45 constraint does (SHARD-v2 R59, R45)": "Err\\(Refusal::ConstraintAboveWriter\\)\\s+=>\\s+return\\s+Err\\(super::candidate::constraint_above_writer\\(\\)\\),"
+        "a single shard's write that moves a bound row another shard holds stages nothing, for its writer to re-plan as an Xact (SHARD-v2 R59)": "if\\s+let\\s+Some\\(own\\)\\s+=\\s+single_shard\\.filter\\(\\|_\\|\\s+decided\\.metadata\\.defines\\(\\)\\.is_empty\\(\\)\\)\\s+\\{\\s+let\\s+elsewhere\\s+=\\s+crate::typed::bound_places::bound_shards\\(&decided\\.effects,\\s+view\\.meta\\(\\)\\.shard_placement\\(\\),\\s+own\\);\\s+if\\s+let\\s+Some\\(shard\\)\\s+=\\s+elsewhere\\.first\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::BOUND_ELSEWHERE",
+        "a bound above the writer answers as every other R45 constraint does (SHARD-v2 R59, R45)": "Err\\(Refusal::ConstraintAboveWriter\\)\\s+=>\\s+return\\s+Err\\(super::candidate::constraint_above_writer\\(\\)\\),",
+        "the resolver reads every parent of a bounded table a definition names before judging it (SHARD-v2 R59)": "let\\s+predicate\\s+=\\s+rtdb_typed::bound::parents_of\\(&table\\);[\\s\\S]{0,400}?seeks\\(view,\\s+&parents_table,\\s+\\[rtdb_typed::bound::parents_range\\(&table\\)\\]\\)[\\s\\S]{0,300}?predecessor\\.sought\\.extend\\(sought\\);",
+        "a definition's first round reads its table's bound parents (SHARD-v2 R59)": "for\\s+table\\s+in\\s+rtdb_typed::bound::defined_tables\\(submit\\)\\s+\\{\\s+keys\\.insert\\(range\\(&rtdb_typed::bound::bounds_table\\(\\)\\.table\\.table_ref\\(\\),\\s+rtdb_typed::bound::parents_range\\(&table\\)\\)\\);",
+        "a bound row's delete ends no index entry, as its put writes none (SHARD-v2 R59)": "if\\s+!rtdb_typed::bound::is_bound_table\\(table\\)\\s+\\{\\s+entries\\(&mut\\s+ops,\\s+index::removal_entries\\(table,\\s+key,\\s+position,\\s+false,"
       }
     },
     {
@@ -56,6 +68,19 @@
         "a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)": "tx::Refusal::CapacityExceeded\\s+=>\\s+Reason::CapacityExceeded\\(Empty\\s+\\{\\}\\),",
         "a bound above the writer reaches data.v1 as Refusal.constraint_above_writer (SHARD-v2 R59, R45)": "tx::Refusal::ConstraintAboveWriter\\s+=>\\s+Reason::ConstraintAboveWriter\\(Empty\\s+\\{\\}\\),",
         "a refusal for a bound above the writer is an admission refusal, never recorded (SHARD-v2 R59, R45)": "\\|\\s+Refusal::ConstraintAboveWriter\\s+\\|\\s+Refusal::BoundUnread\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::RECORD_ENCODING"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs",
+        "rust/crates/shard/src/writer.rs",
+        "rust/crates/shard/src/writer/resolve.rs",
+        "rust/crates/shard/src/exact.rs"
+      ],
+      "require": {
+        "a shard applies of a definition exactly the deletes of the bound blocks whose key names it (SHARD-v2 R59)": "\\.filter\\(\\|effect\\|\\s+crate::typed::bound_places::block_shard\\(effect\\)\\s+==\\s+Some\\(own\\)\\)",
+        "a live shard deletes its blocks of an ended bound as it folds the definition, at its version (SHARD-v2 R59)": "self\\.fold_bound_blocks\\(&tx,\\s+global\\.version\\)\\.await\\?;",
+        "a replayed shard deletes its blocks of an ended bound as it folds the definition, at its version (SHARD-v2 R59)": "fold_bound_blocks\\(state,\\s+buffers,\\s+global\\.version,\\s+&global\\.sections,\\s+own\\)\\.await"
       }
     }
   ]

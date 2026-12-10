@@ -90,3 +90,19 @@ async fn at_one_owner_every_movement_is_homes_own_write_and_the_bound_refuses_ex
     assert_eq!(judged(&mut home, typed(&home, 4, Vec::new(), vec![put(b"home", b"over")])).await, Evidence::Unrecorded(Refusal::CapacityExceeded));
     assert_eq!(xacts(&database), 0, "N = 1 opens no transaction");
 }
+
+/// A drop of a bounded table deletes shard 2's block at shard 2 as it folds the drop, so the table defined anew starts every bound
+/// unlent: shard 2's first spend after it borrows again, by an `Xact` with home, instead of spending headroom the dropped table lent.
+#[tokio::test]
+async fn a_dropped_tables_block_is_deleted_where_it_lies_and_the_table_defined_anew_borrows_afresh() {
+    let (database, mut home, mut two) = defined(8).await;
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    assert!(applied(&spend(&mut two, 2, &far, b"r1").await), "the first spend borrows, leaving shard 2 headroom of the old table");
+    let borrowed = xacts(&database);
+    let drop = adapter::Mutation::DropTable { table: placed(), permit: [4; 32] };
+    assert!(applied(&judged(&mut home, typed(&home, 3, Vec::new(), vec![drop])).await), "the drop deletes the parent and every listed block");
+    assert!(applied(&judged(&mut home, typed(&home, 4, Vec::new(), vec![adapter::Mutation::Define(bounded(8))])).await));
+    // GUESS: shard 2 folds both globals before its next decision, as its grant carries them.
+    assert!(applied(&spend(&mut two, 5, &far, b"r2").await));
+    assert_eq!(xacts(&database), borrowed + 1, "the old headroom is gone: shard 2 borrows from the new parent");
+}

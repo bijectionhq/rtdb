@@ -162,6 +162,11 @@ rule CommitTransaction {
 -- The bound rows (sys.bounds, sys.bound_blocks) are written by the commit judge alone; no submission defines, drops or writes them.
 -- A bound on a governed table is an R45 constraint like the others: its domain is the label its scope fixes, or every label where its scope holds no label column.
 -- Every bound a batch moves is cleared against the writer before any is judged, so a writer whose clearance does not dominate it is refused ConstraintAboveWriter and never learns whether the spend fits.
+-- A bound lives exactly as long as the definition that declares it.
+-- A batch that drops a bounded table, or redefines it without a bound it declared (the bound lifted, its index dropped, or the table defined anew), deletes that bound's parent and every block the parent lists in its own commit, before any spend of the batch.
+-- The resolver reads every parent of a table a definition names before judging it, through the one key range of sys.bounds those parents are keyed in.
+-- A table the batch drops or defines anew spends against every bound unlent and reads no bound row of its earlier generation, so a drop and a fresh definition never inherit a bound.
+-- A redefine that moves only a bound's maximum rewrites no row: the next movement of the bound sets the maximum, lowering owes debt that folds pay first, and headroom lent under a higher maximum is unspendable at once.
 
 -- An embedded guard conflict issues reservation evidence for the common guards it judged.
 -- A signed observation supplies its authenticated dependency, including membership where present.

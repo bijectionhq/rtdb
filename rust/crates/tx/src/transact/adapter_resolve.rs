@@ -97,6 +97,11 @@ pub(super) fn read_keys(
     for unit in submit.put_units() {
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
     }
+    // Every parent of a table a definition names, which its commit deletes where the definition ends a bound (SHARD-v2 R59): one key
+    // range of `sys.bounds`, at home.
+    for table in rtdb_typed::bound::defined_tables(submit) {
+        keys.insert(range(&rtdb_typed::bound::bounds_table().table.table_ref(), rtdb_typed::bound::parents_range(&table)));
+    }
     for (table, key) in submit.removable() {
         keys.extend(deadline_ranges(&table.table_ref(), key.as_deref()).into_iter().map(|range| ReadKey::Seek {
             table: rtdb_fold_persisted::row_deadlines::row_deadlines_table(), lo: range.0, hi: range.1,
@@ -318,6 +323,21 @@ impl ViewPredecessor {
             let rows = entity_rows(view, def, &id)?;
             predecessor.rows.insert((table, id), rows);
         }
+        // The parents of every bound of a table a definition names, read whole: the judge deletes those the definition ends, and every
+        // block they list, in the same commit (SHARD-v2 R59).
+        let parents = predecessor.definitions.get(&rtdb_typed::bound::bounds_table().table).ok_or_else(invalid_record)?;
+        let parents_table = parents.def.table.table_ref();
+        let bounded = rtdb_typed::bound::defined_tables(submit).into_iter()
+            .filter(|table| predecessor.definitions.get(table).is_some_and(|defined| rtdb_typed::bound::bounded(&defined.def).next().is_some()));
+        let sought = all_read(bounded.map(|table| {
+            let predicate = rtdb_typed::bound::parents_of(&table);
+            let mut rows = Vec::new();
+            for (id, events) in seeks(view, &parents_table, [rtdb_typed::bound::parents_range(&table)])?.into_iter().flatten() {
+                rows.extend(cells::visible_rows(parents, id, unmasked(view, &parents_table, events).iter())?);
+            }
+            Ok((predicate, rows))
+        }))?;
+        predecessor.sought.extend(sought);
         if submit.erases() {
             predecessor.unit_versions = unit_versions(view, &predecessor.definitions, &submit.erased_units())?;
             for version in &predecessor.unit_versions {
@@ -1550,8 +1570,10 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
                 &crate::typed::placer::Locator::new(view.head, typed_places), rtdb_format::log_record::shard::ShardId::HOME,
             )?;
             // A single shard's write that borrows from a bound's parent or reclaims another owner's block moves a row another
-            // shard holds (SHARD-v2 R59): it stages nothing here, and its writer re-plans it as an `Xact` with those shards.
-            if let Some(own) = single_shard {
+            // shard holds (SHARD-v2 R59): it stages nothing here, and its writer re-plans it as an `Xact` with those shards. A
+            // definition is a global record every shard folds at its version, each deleting the blocks of the bounds it ends that lie
+            // there ([`ResolvedTransact::bound_blocks_at`]): it is re-planned for none.
+            if let Some(own) = single_shard.filter(|_| decided.metadata.defines().is_empty()) {
                 let elsewhere = crate::typed::bound_places::bound_shards(&decided.effects, view.meta().shard_placement(), own);
                 if let Some(shard) = elsewhere.first() {
                     return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound moves a row another shard holds")
@@ -1703,7 +1725,10 @@ pub(super) fn lower(
                     Some((place, _)) if is_placed => RowEffect::DeletePlaced { table: table.table_ref(), rows: vec![located(key, place)], valid },
                     _ => RowEffect::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid },
                 }));
-                entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None, is_placed);
+                // A bound row has no index entry to end (SHARD-v2 R59), as its put writes none.
+                if !rtdb_typed::bound::is_bound_table(table) {
+                    entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None, is_placed);
+                }
             }
             adapter::Write::Erase { table, key, permit, units, versions, ends_visible } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());

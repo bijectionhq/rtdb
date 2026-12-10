@@ -890,6 +890,9 @@ fn materialize<'v, V: Predecessor>(
     }
     let folded = folded_expiry(judged, &overlay, &writes)?;
     writes.extend(folded);
+    // The bounds the batch's definitions end are deleted with them, before any spend starts one afresh (SHARD-v2 R59).
+    let ended = bounds::ended(judged, &overlay, &writes)?;
+    writes.extend(ended);
     // The escrowed bounds the batch's rows spend against, judged at its commit (SHARD-v2 R59, R45): their rows join its writes.
     let bounded = bounds::spend(judged, &overlay, &writes)?;
     writes.extend(bounded);

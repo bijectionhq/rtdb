@@ -15,6 +15,13 @@
 //! batch that moves one its writer's clearance does not dominate is refused [`Refusal::ConstraintAboveWriter`] before any bound is
 //! judged, so it learns nothing of whether a spend fits.
 //!
+//! A bound lives as long as the definition declaring it ([`ended`]): a batch that drops its table, or redefines it without the bound
+//! (lifted, or its index dropped), deletes its parent and every block its parent lists, in the same commit, and a table the batch
+//! drops or defines anew spends against every bound unlent, reading no row of the generation before. A block the judge empties is
+//! deleted, never written empty, so a parent lists every block row there is. A redefine that moves only the maximum rewrites no row:
+//! the next movement of the bound sets it ([`BoundRow::set_max`]), and a lowering binds at once, since headroom lent under a higher
+//! maximum is not spendable ([`BlockRow::live_headroom`]).
+//!
 //! A row the judge needs and the predecessor has not read answers [`Refusal::BoundUnread`]: the resolver reads it and judges the
 //! whole batch again at the same cut, so the outcome is the one serial execution gives. A refund or a credit is never refused.
 //!
@@ -111,6 +118,8 @@ impl Domain {
 struct Held {
     max: u64,
     domain: Domain,
+    /// The batch drops or defines its table anew: every bound starts unlent, and no row of the table's earlier generation is read.
+    fresh: bool,
     /// Each owner's signed net change of the bound in this batch.
     spends: BTreeMap<u64, i128>,
     parent: Option<BoundRow>,
@@ -120,8 +129,10 @@ struct Held {
 }
 
 impl Held {
-    fn new(max: u64, domain: Domain) -> Self {
-        Self { max, domain, spends: BTreeMap::new(), parent: None, blocks: BTreeMap::new(), moved_parent: false, moved: BTreeSet::new() }
+    fn new(max: u64, domain: Domain, fresh: bool) -> Self {
+        Self {
+            max, domain, fresh, spends: BTreeMap::new(), parent: None, blocks: BTreeMap::new(), moved_parent: false, moved: BTreeSet::new(),
+        }
     }
 
     /// `owner`'s block, read once. A block row is written whenever a parent lists its owner, so a listed owner whose block reads as
@@ -129,6 +140,10 @@ impl Held {
     fn block<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey, owner: u64, listed: bool) -> Result<BlockRow, Unread> {
         if let Some(block) = self.blocks.get(&owner) {
             return Ok(*block);
+        }
+        if self.fresh {
+            self.blocks.insert(owner, BlockRow::default());
+            return Ok(BlockRow::default());
         }
         let table = bound::bound_blocks_table().table;
         let storage = key.block_key(owner);
@@ -145,6 +160,10 @@ impl Held {
     fn parent<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<BoundRow, Unread> {
         if let Some(parent) = &self.parent {
             return Ok(parent.clone());
+        }
+        if self.fresh {
+            self.parent = Some(BoundRow::new(self.max));
+            return Ok(BoundRow::new(self.max));
         }
         let table = bound::bounds_table().table;
         let storage = key.parent_key();
@@ -199,11 +218,12 @@ pub(super) fn spend<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
         let after = overlay.stored(table, key)?;
         let owner = view.view.bound_owner(table, key);
         let label = overlay.label_column(table);
+        let fresh = overlay.fresh.contains(table);
         for total in totals.iter().filter(|total| !(*erase_only && total.keeps_erased)) {
             for (row, sign) in [(before.as_ref(), -1i128), (after.as_ref(), 1)] {
                 let Some(row) = row else { continue };
                 let entry = held.entry(BoundKey::of(table, total.index, total.bound, row))
-                    .or_insert_with(|| Held::new(total.bound.max, Domain::of(label, &total.bound.scope, row)));
+                    .or_insert_with(|| Held::new(total.bound.max, Domain::of(label, &total.bound.scope, row), fresh));
                 *entry.spends.entry(owner).or_insert(0) += sign * quantity(total.bound, row);
             }
         }
@@ -229,10 +249,49 @@ pub(super) fn spend<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
             moved.push(Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, parent) });
         }
         for owner in &state.moved {
-            moved.push(Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(&key, *owner, &state.blocks[owner]) });
+            let block = &state.blocks[owner];
+            // An emptied block is deleted: its parent no longer lists its owner, and a parent lists every block row there is.
+            moved.push(if block.granted() == 0 {
+                delete(bound::bound_blocks_table().table, key.block_key(*owner))
+            } else {
+                Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(&key, *owner, block) }
+            });
         }
     }
     Ok(moved)
+}
+
+fn delete(table: TableName, key: Vec<u8>) -> Write { Write::Delete { table, key, valid: DeleteValidTime::FromCommit } }
+
+/// The bound rows the batch's definitions end (SHARD-v2 R59): for each table it drops or defines anew, every bound of its committed
+/// definition, and for each table it redefines, every bound the new definition no longer declares ([`bound::ending`]). Each ended
+/// bound's parent, read whole at `Home` through its table's key range ([`bound::parents_of`]), is deleted, and so is every block the
+/// parent lists: each lies at the shard its key names, which deletes it as it folds this definition. Appended before the batch's
+/// spends, so a bound the batch starts afresh writes over them.
+pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, writes: &[Write]) -> Result<Vec<Write>, Refusal> {
+    let defined: BTreeSet<&TableName> = writes.iter().filter_map(|write| match write {
+        Write::Define { def, .. } => Some(&def.table),
+        Write::Drop(table) => Some(table),
+        Write::Put { .. } | Write::Delete { .. } | Write::Erase { .. } | Write::EndExpiries { .. } | Write::FoldExpired { .. } => None,
+    }).collect();
+    let mut deletes = Vec::new();
+    for table in defined {
+        let Some(committed) = view.definition(table)? else { continue };
+        let next = if overlay.fresh.contains(table) { None } else { overlay.definition(table)? };
+        let ending: BTreeSet<&str> = bound::ending(&committed.def, next.as_ref()).collect();
+        if ending.is_empty() {
+            continue;
+        }
+        for row in view.view.visible(&bound::bounds_table().table, &bound::parents_of(table))? {
+            if !row.valid.contains(view.time) { continue; }
+            let Some(key) = bound::read_parent_key(row).filter(|key| key.table == *table && row.key() == key.parent_key()) else { continue };
+            if !ending.contains(key.index.as_str()) { continue; }
+            let parent = bound::read_parent(row).ok_or(Refusal::EvidenceUnavailable)?;
+            deletes.push(delete(bound::bounds_table().table, key.parent_key()));
+            deletes.extend(parent.owners().map(|owner| delete(bound::bound_blocks_table().table, key.block_key(owner))));
+        }
+    }
+    Ok(deletes)
 }
 
 /// Every owner's net change of one bound, refunds first (they never refuse, and what they return a reclaim folds back), each judged
@@ -247,8 +306,10 @@ fn judge_bound<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, bound: &m
         loop {
             match ledger::judge(owner, block, delta, bound.max, view.time, parent.as_ref(), others.as_ref()) {
                 Judged::Local(after) => {
+                    if after != block {
+                        bound.moved.insert(owner);
+                    }
                     bound.blocks.insert(owner, after);
-                    bound.moved.insert(owner);
                     break;
                 }
                 Judged::Borrowed { bound: lent, block } => {
@@ -312,10 +373,15 @@ pub(super) fn system<V: Predecessor>(view: &AtCommit<'_, V>, origin: &SystemOrig
     }
 }
 
-/// The parent's and the blocks' rows a movement of `key` leaves: the parent, then each owner's block in `moved` that changed.
+/// The parent's and the blocks' rows a movement of `key` leaves: the parent, then each owner's block in `moved` that changed, an
+/// emptied one deleted, so a parent lists every block row there is.
 fn moved_rows(key: &BoundKey, parent: &BoundRow, read: &BTreeMap<u64, BlockRow>, moved: &BTreeMap<u64, BlockRow>) -> Vec<Write> {
     let mut writes = vec![Write::Put { table: bound::bounds_table().table, row: bound::parent_row(key, parent) }];
     for (owner, block) in moved.iter().filter(|(owner, block)| read.get(owner) != Some(block)) {
+        if block.granted() == 0 {
+            writes.push(delete(bound::bound_blocks_table().table, key.block_key(*owner)));
+            continue;
+        }
         writes.push(Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(key, *owner, block) });
     }
     writes
@@ -324,7 +390,7 @@ fn moved_rows(key: &BoundKey, parent: &BoundRow, read: &BTreeMap<u64, BlockRow>,
 /// An owner's borrow (or renewal) of its block of the runtime bound `key`, stating that it holds `held`
 /// ([`ledger::borrow`]).
 fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u64, owner: u64, held: u64, need: u64) -> Result<Vec<Write>, Refusal> {
-    let mut state = Held::new(max, Domain::RUNTIME);
+    let mut state = Held::new(max, Domain::RUNTIME, false);
     let parent = state.parent(view, key).map_err(refusal)?;
     let block = state.block(view, key, owner, parent.blocks.contains_key(&owner)).map_err(refusal)?;
     let mut others = None;
@@ -346,7 +412,7 @@ fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u6
 /// An owner gives its block of the runtime bound `key` back at `held` ([`BoundRow::give_back`]). Nothing moves for an owner the
 /// parent neither lists nor asked, holding nothing.
 fn give_back<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u64, owner: u64, held: u64) -> Result<Vec<Write>, Refusal> {
-    let mut state = Held::new(max, Domain::RUNTIME);
+    let mut state = Held::new(max, Domain::RUNTIME, false);
     let mut parent = state.parent(view, key).map_err(refusal)?;
     let listed = parent.blocks.contains_key(&owner);
     if !listed && !parent.asked.contains(&owner) && held == 0 {

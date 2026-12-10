@@ -4,12 +4,19 @@
 //! A bound is a bounded total's index at one scope group ([`BoundKey`]): the values of the bound's `scope` columns in a row.
 //!
 //! - **The parent row** (`sys.bounds`) is keyed by the bound and holds `max`, `free`, `debt` and every owner's outstanding block. Its
-//!   table is not placed, so the row lies at the owner of its key's cell, `Home`'s.
+//!   table is not placed, so the row lies at the owner of its key's cell, `Home`'s. A bound's identity starts with its table's prefix
+//!   ([`table_prefix`]), so every parent of a table is one key range ([`parents_range`]).
 //! - **A block row** (`sys.bound_blocks`) is keyed by the bound at a logical place naming its owner, the shard whose rows spend it. It is shard-local: it
 //!   lies at the shard its `owner` column names, which writes it in the same commit as the spend that moved it, and no placement
 //!   routes it. At one owner (N = 1) the parent and the block lie together at `Home`, and every movement is a local write.
 //!
 //! Neither table is defined, dropped or written by a submission: the commit judge alone writes them.
+//!
+//! A bound lives exactly as long as the definition that declares it. A drop of its table, a redefine that lifts it or drops its
+//! index, deletes its parent and every block in the same definition commit ([`ending`]): the parent read whole at `Home` through its
+//! table's key range, each block where its key names, by every shard folding the definition. A block row exists exactly while its
+//! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is. A table defined anew
+//! therefore starts every bound unlent: no row of an earlier generation is left to be read as one of its own.
 
 use std::collections::BTreeSet;
 
@@ -17,7 +24,10 @@ use rtdb_budget::escrow::bound::{BlockRow, BoundRow, decode_blocks, decode_owner
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
-use crate::model::{ColumnDef, ColumnType, PLACE, Row, TableDef, TableName, TotalBound, ValidTime, Value};
+use crate::{
+    filter::{Column, Filter, Predicate, ValidSelect},
+    model::{ColumnDef, ColumnType, IndexKind, PLACE, Row, TableDef, TableName, TotalBound, ValidTime, Value},
+};
 
 /// The logical place both tables key their rows at.
 const BOUND_PLACE: &[u8] = b"bound";
@@ -87,6 +97,68 @@ impl RuntimeBound {
 /// The name runtime bounds are keyed under, in `sys`: no submission defines or writes a `sys` table.
 const RUNTIME_TABLE: &str = "runtime";
 
+/// How many leading bytes of a bound's identity name its table ([`table_prefix`]).
+const TABLE_PREFIX: usize = 16;
+
+/// The leading bytes of the identity of every bound of `table`: a digest of the table alone, so a table's parents are one key range.
+pub fn table_prefix(table: &TableName) -> [u8; TABLE_PREFIX] {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.typed.v1/bound-table\0");
+    let name = table.to_string();
+    digest.update((name.len() as u64).to_be_bytes());
+    digest.update(name.as_bytes());
+    let mut prefix = [0; TABLE_PREFIX];
+    prefix.copy_from_slice(&digest.finalize()[..TABLE_PREFIX]);
+    prefix
+}
+
+/// The key range of `sys.bounds` every parent of `table`'s bounds lies in, `[lo, hi)`: each parent's key is its identity at the
+/// bounds' place, and every identity of `table` starts with its [`table_prefix`].
+pub fn parents_range(table: &TableName) -> (Vec<u8>, Vec<u8>) {
+    let prefix = table_prefix(table);
+    let above: Vec<u8> = prefix.iter().copied().chain([0xFF; 33 - TABLE_PREFIX]).collect();
+    (row_key(BOUND_PLACE, &prefix), row_key(BOUND_PLACE, &above))
+}
+
+/// Every parent of `table`'s bounds: the rows of `sys.bounds` whose identity starts with its [`table_prefix`].
+pub fn parents_of(table: &TableName) -> Predicate {
+    Predicate {
+        table: bounds_table().table,
+        places: BTreeSet::from([BOUND_PLACE.to_vec()]),
+        families: BTreeSet::new(),
+        valid: ValidSelect::All,
+        filter: Some(Filter::Prefix { column: Column::Id, prefix: Value::Binary(table_prefix(table).to_vec()) }),
+    }
+}
+
+/// The bounded totals of `def`: each index name with its bound.
+pub fn bounded(def: &TableDef) -> impl Iterator<Item = (&str, &TotalBound)> {
+    def.indexes.iter().filter_map(|index| match &index.kind {
+        IndexKind::Total { bound: Some(bound), .. } => Some((index.name.as_str(), bound)),
+        _ => None,
+    })
+}
+
+/// Every table a definition or a drop of `submit`, in either arm, names: the tables whose bounds its commit may end, whose parents
+/// the resolver reads whole before judging it.
+pub fn defined_tables(submit: &crate::submit::Submit) -> BTreeSet<TableName> {
+    use crate::submit::Mutation;
+    submit.all_ops().filter_map(|op| match op {
+        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => Some(def.table.clone()),
+        Mutation::DropTable { table, .. } => Some(table.clone()),
+        _ => None,
+    }).collect()
+}
+
+/// The indexes of a table whose bounds a definition ends: every bounded index of `committed` (its definition before the batch) that
+/// `next` (its definition after, `None` for a drop or a define anew) no longer bounds under the same sum and scope. A redefine that
+/// only moves a bound's maximum ends nothing: the judge sets the maximum at the bound's next movement ([`BoundRow::set_max`]).
+pub fn ending<'d>(committed: &'d TableDef, next: Option<&TableDef>) -> impl Iterator<Item = &'d str> {
+    bounded(committed).filter(move |(index, bound)| {
+        !next.is_some_and(|next| bounded(next).any(|(kept, now)| kept == *index && bound.evolves_to(now)))
+    }).map(|(index, _)| index)
+}
+
 /// One bound: the bounded total `index` of `table` at one scope group, `scope` the encoded values of its scope columns.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BoundKey {
@@ -105,7 +177,7 @@ impl BoundKey {
         Self { table: table.clone(), index: index.to_owned(), scope: scope_bytes(&values) }
     }
 
-    /// The bound's identity: a digest of its table, index and scope group.
+    /// The bound's identity: its table's prefix ([`table_prefix`]), then a digest of its table, index and scope group.
     pub fn id(&self) -> [u8; 32] {
         let mut digest = Sha256::new();
         digest.update(b"rtdb.typed.v1/bound\0");
@@ -113,7 +185,10 @@ impl BoundKey {
             digest.update((part.len() as u64).to_be_bytes());
             digest.update(part);
         }
-        digest.finalize().into()
+        let mut id = [0; 32];
+        id[..TABLE_PREFIX].copy_from_slice(&table_prefix(&self.table));
+        id[TABLE_PREFIX..].copy_from_slice(&digest.finalize()[..32 - TABLE_PREFIX]);
+        id
     }
 
     /// The storage key of the bound's parent row.
@@ -258,6 +333,35 @@ mod tests {
         assert_eq!(RuntimeBound::of(&runtime), Some(RuntimeBound::UnpublishedBytes));
         assert_eq!(runtime.table.schema, "sys");
         assert_eq!(RuntimeBound::of(&key()), None);
+    }
+
+    #[test]
+    fn a_tables_parents_are_one_key_range_and_a_definition_ends_the_bounds_it_no_longer_declares() {
+        let seats = key().table;
+        let other = BoundKey { table: TableName::new("app", "other").unwrap(), ..key() };
+        let (lo, hi) = parents_range(&seats);
+        assert!(lo <= key().parent_key() && key().parent_key() < hi, "a parent lies in its table's range");
+        assert!(!(lo <= other.parent_key() && other.parent_key() < hi), "and no other table's parent does");
+        assert!(parents_of(&seats).matches(&parent_row(&key(), &BoundRow::new(1))));
+        assert!(!parents_of(&seats).matches(&parent_row(&other, &BoundRow::new(1))));
+        let total = |bound: Option<TotalBound>| crate::model::IndexDef {
+            name: "by_label".into(),
+            kind: IndexKind::Total {
+                group_by: vec!["label".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
+                on_expire: Default::default(), bound,
+            },
+        };
+        let with = |bound: Option<TotalBound>| TableDef {
+            table: seats.clone(), columns: Vec::new(), indexes: vec![total(bound)], valid_time: false, expires: false, place_by: None,
+        };
+        let bound = |max, scope: &[&str]| Some(TotalBound { sum: String::new(), max, scope: scope.iter().map(|name| (*name).to_owned()).collect() });
+        let committed = with(bound(10, &["label"]));
+        assert_eq!(ending(&committed, None).collect::<Vec<_>>(), ["by_label"], "a drop ends every bound");
+        assert_eq!(ending(&committed, Some(&with(None))).collect::<Vec<_>>(), ["by_label"], "a redefine that lifts the bound ends it");
+        let dropped = TableDef { indexes: Vec::new(), ..committed.clone() };
+        assert_eq!(ending(&committed, Some(&dropped)).collect::<Vec<_>>(), ["by_label"], "so does one that drops its index");
+        assert_eq!(ending(&committed, Some(&with(bound(3, &["label"])))).count(), 0, "moving the maximum ends nothing");
+        assert_eq!(ending(&with(None), None).count(), 0, "an unbounded table holds no bound");
     }
 
     #[test]

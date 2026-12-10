@@ -162,9 +162,26 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
         Record::Shard(place @ ShardRecord::Place { .. }) => state.fold_place(place, global.version.0, own),
         _ => {
             fold_table_free_meta(state, global.version, &global.sections)?;
-            fold_resolution(state, buffers, global.version, &global.sections, own).await
+            fold_resolution(state, buffers, global.version, &global.sections, own).await?;
+            fold_bound_blocks(state, buffers, global.version, &global.sections, own).await
         }
     }
+}
+
+/// Folds what home's global record at `version` does to the escrowed-bound blocks lying at `own` (SHARD-v2 R59): a definition
+/// that ends a bound deletes each block where its key names, as the live shard writer folds it
+/// ([`super::ShardWriter::fold_bound_blocks`]). A resolution folds its blocks with its rows; home's part folds its own frames whole.
+async fn fold_bound_blocks(
+    state: &mut TransactState, buffers: &Arc<BufferPool>, version: Version, sections: &rtdb_history::Entry, own: ShardId,
+) -> Result<()> {
+    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else { return Ok(()) };
+    let folded = state.cut().basis.position();
+    if own == ShardId::HOME || !rtdb_tx::erased_units::resolved_by(tx.effects()).is_empty() || version.0 <= folded {
+        return Ok(());
+    }
+    let Some(blocks) = tx.bound_blocks_at(own)? else { return Ok(()) };
+    state.apply_prefetched(buffers, version.0, TransactionRecord::Tx(blocks)).await?;
+    Ok(())
 }
 
 /// Folds a fork family member's resolution, home's global record at `version` (SHARD-v2 R5c), into the rows `own` owns:

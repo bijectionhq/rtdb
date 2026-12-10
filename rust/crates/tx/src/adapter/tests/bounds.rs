@@ -1,7 +1,7 @@
 //! The commit judge of escrowed bounds (SHARD-v2 R59, R45) over a declared total's bound. Fixtures are guesses (unrun): the bound
 //! is on `app.seats`'s total `charges`, grouped and scoped by `label`, and every row here has the label `l`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_budget::escrow::bound::{BlockRow, BoundRow, LEASE_MICROS};
 use rtdb_index::total::Overflow;
@@ -322,4 +322,88 @@ fn a_movement_of_bounds_is_refused_to_a_client_and_beside_any_other_operation() 
     let mixed = Submit { ops: vec![Mutation::MoveBounds(origin), put_seat(b"a", 1)], ..submit(Vec::new()) };
     assert_eq!(super::decide_with_principal(&view(10, "", &[]), SYSTEM_PRINCIPAL, &mixed).unwrap_err(),
         Refusal::InvalidMutation { mutation: 0 });
+}
+
+/// The bound rows a batch's writes delete, by table and storage key.
+fn deleted(writes: &[Write]) -> BTreeSet<(TableName, Vec<u8>)> {
+    writes.iter().filter_map(|write| match write {
+        Write::Delete { table, key, .. } if bound::is_bound_table(table) => Some((table.clone(), key.clone())),
+        _ => None,
+    }).collect()
+}
+
+/// Every row of `two_owners`' bound: its parent and the blocks of `Home` and shard 7.
+fn every_bound_row() -> BTreeSet<(TableName, Vec<u8>)> {
+    let key = key(10, "");
+    BTreeSet::from([
+        (bound::bounds_table().table, key.parent_key()),
+        (bound::bound_blocks_table().table, key.block_key(0)),
+        (bound::bound_blocks_table().table, key.block_key(7)),
+    ])
+}
+
+fn drop_seats() -> Mutation { Mutation::DropTable { table: seats(), permit: [4; 32] } }
+
+/// `view` as it stands once `writes` deleted their bound rows and, where they drop it, the table's definition.
+fn applied(mut view: View, writes: &[Write]) -> View {
+    for (table, key) in deleted(writes) {
+        view.rows.remove(&(table, key));
+    }
+    if writes.iter().any(|write| matches!(write, Write::Drop(table) if *table == seats())) {
+        view.definitions.remove(&seats());
+        view.rows.retain(|(table, _), _| *table != seats());
+    }
+    view
+}
+
+#[test]
+fn dropping_a_bounded_table_deletes_its_parent_and_every_block_in_the_same_commit() {
+    let writes = writes(&two_owners(), vec![drop_seats()]);
+    assert!(writes.contains(&Write::Drop(seats())));
+    assert_eq!(deleted(&writes), every_bound_row(), "the parent at home and each block where its owner lies");
+}
+
+#[test]
+fn a_redefine_without_the_bound_deletes_it_and_one_that_moves_the_maximum_rewrites_nothing() {
+    let lifted = TableDef { indexes: Vec::new(), ..bounded(10, "") };
+    assert_eq!(deleted(&writes(&two_owners(), vec![Mutation::Define(lifted)])), every_bound_row(), "the bounded index dropped");
+    let mut unbounded = bounded(10, "");
+    if let IndexKind::Total { bound, .. } = &mut unbounded.indexes[0].kind {
+        *bound = None;
+    }
+    assert_eq!(deleted(&writes(&two_owners(), vec![Mutation::Define(unbounded)])), every_bound_row(), "the bound lifted");
+    let lowered = writes(&two_owners(), vec![Mutation::Define(bounded(4, ""))]);
+    assert!(deleted(&lowered).is_empty() && moved(&lowered) == (None, BTreeMap::new()),
+        "a moved maximum binds at the bound's next movement: no row is rewritten");
+}
+
+#[test]
+fn a_drop_and_a_fresh_define_start_a_fresh_bound() {
+    // In one batch: the old rows are deleted and the spend borrows from a parent never lent, listing no owner of before.
+    let same = writes(&two_owners(), vec![drop_seats(), Mutation::Define(bounded(10, "")), put_seat(b"c", 1)]);
+    assert_eq!(deleted(&same), every_bound_row());
+    let (parent, blocks) = moved(&same);
+    let parent = parent.expect("the first spend of the new generation borrows");
+    assert_eq!((parent.free, parent.owners().collect::<Vec<_>>()), (5, vec![0]), "shard 7's block of the dropped table is not inherited");
+    assert_eq!(blocks[&0], BlockRow { spent: 1, headroom: 4, lease_until: ALIVE, lent_under: 10 }, "home's old spent of 4 is not inherited");
+    let last = same.iter().rposition(|write| matches!(write, Write::Delete { table, .. } if bound::is_bound_table(table))).unwrap();
+    let first_put = same.iter().position(|write| matches!(write, Write::Put { table, .. } if bound::is_bound_table(table))).unwrap();
+    assert!(last < first_put, "the new generation's rows are written over the deleted ones");
+    // In two: the drop leaves no bound row, and the next definition's first spend finds none.
+    let dropped = applied(two_owners(), &writes(&two_owners(), vec![drop_seats()]));
+    assert!(dropped.rows.keys().all(|(table, _)| !bound::is_bound_table(table)), "no bound row outlives its table");
+    let (parent, blocks) = moved(&writes(&dropped, vec![Mutation::Define(bounded(10, "")), put_seat(b"c", 1)]));
+    assert_eq!((parent.map(|parent| parent.free), blocks[&0].spent), (Some(5), 1));
+}
+
+#[test]
+fn a_reclaim_that_empties_a_block_deletes_it_and_its_parent_no_longer_lists_it() {
+    let mut view = view(10, "", &[]);
+    with_parent(&mut view, &key(10, ""), &BoundRow { max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into(), asked: Default::default() });
+    with_block(&mut view, &key(10, ""), 0, &BlockRow { spent: 4, headroom: 0, lease_until: ALIVE, lent_under: 10 });
+    with_block(&mut view, &key(10, ""), 7, &BlockRow { spent: 0, headroom: 6, lease_until: ALIVE, lent_under: 10 });
+    let writes = writes(&view, vec![put_seat(b"c", 1)]);
+    assert_eq!(deleted(&writes), BTreeSet::from([(bound::bound_blocks_table().table, key(10, "").block_key(7))]));
+    let (parent, _) = moved(&writes);
+    assert_eq!(parent.expect("the reclaim writes the parent").owners().collect::<Vec<_>>(), vec![0], "a parent lists every block there is");
 }

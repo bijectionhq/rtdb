@@ -1054,6 +1054,8 @@ impl ShardWriter {
             // A fork family member's resolution erases the versions of this shard's own rows that carry its units
             // (SHARD-v2 R5c), at the record's version: a write decided below it is erased, one above it is refused.
             self.fold_resolution(&tx, global.version).await?;
+            // A definition that ends an escrowed bound deletes the bound's blocks lying here, at the record's version (SHARD-v2 R59).
+            self.fold_bound_blocks(&tx, global.version).await?;
         }
         self.globals_through = global.version;
         Ok(())

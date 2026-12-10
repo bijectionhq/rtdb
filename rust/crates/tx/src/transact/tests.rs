@@ -437,6 +437,31 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     Ok(())
 }
 
+/// A definition that ends an escrowed bound (SHARD-v2 R59) is home's global record; each other shard applies, of it, exactly the
+/// deletes of the blocks whose key names it, with no metadata and no receipt row, and a shard holding none of them applies nothing.
+#[test]
+fn a_shard_folds_of_a_definition_only_the_deletes_of_its_own_bound_blocks() -> Result<()> {
+    use rtdb_format::log_record::shard::ShardId;
+    let key = rtdb_typed::bound::BoundKey { table: rtdb_typed::model::TableName::new("app", "seats").unwrap(), index: "charges".into(), scope: b"[]".to_vec() };
+    let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
+    let delete = |table: &TableRef, key: Vec<u8>| Effect::Delete { table: table.clone(), id: EntityId::Binary(key), valid: Interval::ALL };
+    let effects = vec![
+        delete(&rtdb_typed::bound::bounds_table().table.table_ref(), key.parent_key()),
+        delete(&blocks, key.block_key(0)),
+        delete(&blocks, key.block_key(5)),
+        delete(&TableRef::new("app", "seats"), b"row".to_vec()),
+    ];
+    let tx = ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
+        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), appended: None,
+    };
+    let at_five = tx.bound_blocks_at(ShardId(5))?.expect("shard 5 holds a block of the ended bound");
+    assert_eq!(at_five.effects(), [delete(&blocks, key.block_key(5))].as_slice(), "its own block alone: the parent and the rows are home's");
+    assert!(at_five.receipt_elsewhere() && at_five.metadata().is_empty(), "the receipt and the definition are not the shard's to write here");
+    assert!(tx.bound_blocks_at(ShardId(3))?.is_none(), "a shard holding no block of it applies nothing");
+    Ok(())
+}
+
 /// A version erase of a row of a table placed by a column other than `_id` follows the iid it was keyed at, as an erase by
 /// iid does (SHARD-v2 typed places): its id alone names no locality value, so the retention never recomputes the place.
 #[test]

@@ -216,4 +216,20 @@ impl ShardWriter {
         self.pipeline.withdraw();
         Ok(())
     }
+
+    /// Folds what `tx`, home's global record at `version`, does to the escrowed-bound blocks lying at this shard (SHARD-v2 R59): a
+    /// definition that ends a bound deletes each of its blocks where the block's key names, so this shard deletes its own as it folds
+    /// the definition, at the record's version, before any later version. A resolution folds its blocks with its rows
+    /// ([`Self::fold_resolution`]); home applies its own record whole; a record at or below the head folded already.
+    pub(super) async fn fold_bound_blocks(&mut self, tx: &ResolvedTransact, version: Version) -> Result<()> {
+        let folded = self.pipeline.durable().cut().basis.position();
+        if self.shard == ShardId::HOME || !rtdb_tx::erased_units::resolved_by(tx.effects()).is_empty() || version.0 <= folded {
+            return Ok(());
+        }
+        let Some(blocks) = tx.bound_blocks_at(self.shard)? else { return Ok(()) };
+        self.pipeline.withdraw();
+        self.pipeline.durable_mut().apply_prefetched(&self.buffers, version.0, TransactionRecord::Tx(blocks)).await?;
+        self.pipeline.withdraw();
+        Ok(())
+    }
 }

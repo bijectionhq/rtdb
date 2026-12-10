@@ -343,6 +343,10 @@ invariant AnEscrowLeaseNeverDecidesCorrectness {
 -- The parent row lies at the owner of Home's cell; a block row lies at the shard its key names and no placement routes it, so each participant of an Xact keeps its own block and a spend within its block is its owner's single-shard write.
 -- A single shard's decision that would move a row another shard holds stages nothing and runs again as an Xact with Home, the parent's owner; a reclaim that reads an owner outside its Xact is a miss whose retry names every shard.
 -- A shard without peers never reads a parent it does not hold as absent.
+-- A bound's rows end with the definition that declares it: the definition that ends it deletes its parent and every block the parent lists, and the parent lists every block row there is, since an emptied block is deleted, never written empty.
+-- Such a definition is home's global record, folded by every shard at its version: home deletes the parent with the record, and each other shard deletes the blocks whose key names it as it folds the record, live or in replay, before any later version.
+-- The deletion is never re-planned as an Xact: each block's deletion happens where the block lies, at the one version every shard folds the definition at.
+-- Keying a bound by its table's generation was rejected: no row outlives its definition, the typed and catalog generations differ across stores, and a key would have to be agreed before the generation is assigned.
 -- Implemented in rtdb-budget escrow::bound, the typed commit judge, rtdb-tx typed::bound_places and the shard writer; the shells are escrow-bounds and bound-judge.
 invariant ABoundHeldInRowsConservesAndRefusesExactly {
     for bound in BoundRowsAtCut:
