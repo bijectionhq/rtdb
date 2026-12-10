@@ -228,18 +228,14 @@ Fuse keeps independent text and vector dependencies and feeds both from the same
 It orders fused hits by descending score, then ascending place bytes, row ID bytes within that place, and effective valid-time start.
 Place and ID identify the stored row across owners, and valid-time start distinguishes the effective slices visible at a cut.
 The origin records the commit shared by all rows it wrote.
-Text corpus changes fold independently of the hit predicate, with assertions and retractions summed across the commit before the verdict.
-For a live witness, the BM25 corner bounds certify the current prefix order and its separation from outsiders.
-Successive commits update the witness's corpus totals, and an evaluation after a wake centers a new witness at the new cut.
-The matcher owns this state across commits and provides section-qualified routing ranges for the interest index.
-An empty live text ranking remains stable as its corpus changes until a candidate matches.
-For `unchanged`, the verdict uses exact corpus totals so that code observing numeric scores has the same dependency.
-The R27 statistics publisher is a passive section-state transition over a place's complete signed corpus changes.
-It holds its published document count, total length and frequencies while each corresponding live value differs by at most `max(1, floor(epoch_value / 64))`.
+Text corpus changes fold independently of the hit predicate, with assertions and retractions summed across the commit.
+A published text witness rechecks for an admitted posting change or an advance of a scoring axis it named.
+The R27 and R50 statistics publisher is a passive section-state transition over a place's complete signed corpus changes, with separate state for each visibility label.
+It holds its published document count, total length and frequent-term frequencies while each corresponding live value differs by at most `max(1, floor(epoch_value / 64))`.
 The average length bounds are the lower length over the upper document count and the upper length over the positive lower document count.
-A zero denominator transition, drift outside the box or erasure publishes the whole new corpus at that ordered commit.
-Older readers hold an immutable epoch.
-The section persistence and pinned reader still need to publish and consume this transition.
+A zero denominator transition or out-of-band drift advances the affected axis at that commit.
+A term with document frequency below 4096 takes its exact frequency from the admitted postings.
+Section persistence and pinned reads use this same checkpoint.
 Both uses take erase, generation and placement invalidations from the commit source without exposing erased keys.
 The ranker subtracts the indexed contributions at edited keys and uses the projection's document analysis for the admitted staged replacements.
 The reader point-reads each candidate on the partition that supplied it, checks the row filter, and returns the projected rows in score order.

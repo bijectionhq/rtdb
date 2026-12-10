@@ -220,7 +220,8 @@ rule RebuildSectionsAtPruning {
 }
 
 rule RankTextAtCut {
-    -- I4, round 27 converged 8 and E6, as amended by round 47 R27: document count, total length and each query term's frequency are exact against the admitted epoch at each selected place.
+    -- I4 and R50: each selected place and visibility label contributes its admitted document count, total length and frequent-term epochs.
+    -- Each rare query term contributes its exact frequency from the admitted posting ranges.
     -- Reads with no applicable published epoch establish their exact corpus at the cut.
     -- The projection's analyzer, including its stop-word policy, derives documents and postings and analyzes the probe under the shared text grammar.
     -- Wildcard and fuzzy operands expand against admitted postings and staged documents under the read work bound.
@@ -338,7 +339,8 @@ rule FuseRankedSections {
 
 rule CombineTextStatistics {
     -- I4: the query's selected places are disjoint across the parts of its pinned cut.
-    -- Each part supplies exact signed document count, document length and document frequency for its selected places.
+    -- Each part supplies its admitted document count, document length and document frequency for its selected places.
+    -- A published text axis contributes its pinned value and an exact axis contributes the count from the admitted signed sections.
     -- Each part accounts for retractions at its own places, and a staged addition contributes once to the combined corpus.
     -- The ranking phase uses their sums as one corpus and reads postings from the same parts as the statistics phase.
     -- Text and vector statistics and scoring consume the same place-scoped section source contract.
