@@ -1194,7 +1194,7 @@ mod tests {
 
     #[test]
     fn text_statistics_erase_evidence_round_trips_and_folds_at_its_bound_cut() -> Result<()> {
-        use rtdb_index::text::epochs::{ErasePartition, SampleSubtraction, StatisticsAxis};
+        use rtdb_index::text::epochs::SourceErase;
         use rtdb_value::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
@@ -1204,23 +1204,17 @@ mod tests {
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
         let place = b"here".to_vec();
         let foreign = b"there".to_vec();
-        let initial = PlaceEpochs::from_partitions(before, None, BTreeMap::from([(None, PartitionDelta {
-            corpus: CorpusDelta { documents: 10, length: 20, frequencies: BTreeMap::new() },
-            expiries: BTreeMap::new(),
-        })]))?;
+        let row = |id| VersionId { iid: [id; 16], system_from: 100, ordinal: 1 };
+        let documents = (0..10).map(|id| (row(id), (None, PartitionDelta {
+            corpus: CorpusDelta { documents: 1, length: 2, frequencies: BTreeMap::new() },
+            ..PartitionDelta::default()
+        }))).collect();
+        let initial = PlaceEpochs::from_sources(before, None, documents)?;
         head.install_text_epochs(key.clone(), place.clone(), initial.clone());
         head.install_text_epochs(key.clone(), foreign.clone(), initial);
-        let published = |axis, count| SampleSubtraction {
-            axis, from: before.basis.version(), through: before.basis.version(), count,
-        };
-        let places = BTreeMap::from([((key.clone(), place.clone()), BTreeMap::from([(None, ErasePartition {
-            published: vec![published(StatisticsAxis::Documents, 1), published(StatisticsAxis::Length, 2)],
-            live: PartitionDelta {
-                corpus: CorpusDelta { documents: -1, length: -2, frequencies: BTreeMap::new() },
-                expiries: BTreeMap::new(),
-            },
-        })]))]);
-        let evidence = TextEraseCorrections::new(erase, places)?;
+        let evidence = head.prepare_text_erase(erase, BTreeMap::from([((key.clone(), place.clone()), SourceErase {
+            retired: BTreeSet::from([row(0)]), changes: BTreeMap::new(),
+        })]))?;
         let section = Framed::encode(&evidence)?.into_untyped();
         let decoded: TextEraseCorrections = section.decode()?;
         assert_eq!(decoded, evidence);
@@ -1313,8 +1307,12 @@ mod tests {
             BTreeMap::from([(b, contribution(1, 4))]))?);
         head.install_text_epochs(key.clone(), b"other".to_vec(), PlaceEpochs::from_sources(cut(11, 110), None,
             BTreeMap::from([(VersionId { iid: [3; 16], ..b }, contribution(1, 7))]))?);
-        head.install_text_epochs(key.clone(), b"aggregate-only".to_vec(), PlaceEpochs::from_corpus(Version(10),
-            CorpusDelta { documents: 1, length: 3, frequencies: BTreeMap::new() })?);
+        let rewound = PlaceEpochs::from_sources(cut(10, 100), None,
+            BTreeMap::from([(VersionId { iid: [4; 16], ..b }, contribution(1, 3))]))?
+            .apply_sources(cut(11, 110), BTreeMap::new(), Version(0))?
+            .at_restore_cap(Version(10)).unwrap();
+        assert!(!rewound.has_live_source_history());
+        head.install_text_epochs(key.clone(), b"rewound".to_vec(), rewound);
         let suffix = [
             ErasedSubjects {
                 t_e: Timestamp(110),
@@ -1346,7 +1344,7 @@ mod tests {
         assert_eq!(reflected.head(), head.head());
         assert_eq!(reflected.applied_erase_mask([9; 16]), Some(7));
         let reopened = DbHead::restore(&reflected.snapshots()?, &inventory)?;
-        assert!(reopened.text_epochs(&key, b"aggregate-only").is_none());
+        assert!(reopened.text_epochs(&key, b"rewound").is_none());
         let stats = |at, place: &[u8]| reopened.text_epochs(&key, place).unwrap().statistics(at, &[]).unwrap().1;
         assert_eq!(stats(Version(10), b"left").documents, 0);
         assert_eq!(stats(Version(11), b"left").length, 5);
@@ -1428,13 +1426,16 @@ mod tests {
     /// fold does not reproduce the recorded history is refused.
     #[test]
     fn an_anchor_s_sample_record_reproduces_its_publication_on_replay_and_failover() -> Result<()> {
-        use rtdb_index::text::epochs::{CorpusEpochs, sum_partials};
+        use rtdb_index::text::epochs::sum_partials;
         use rtdb_value::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
-        let corpus = CorpusDelta { documents: 200, length: 2000, frequencies: BTreeMap::new() };
-        let whole = PlaceEpochs::from_unlabelled(Arc::new(CorpusEpochs::from_corpus(cut(10, 100), corpus)?));
+        let documents = (0..200u8).map(|id| (VersionId { iid: [id; 16], system_from: 10, ordinal: 1 }, (None, PartitionDelta {
+            corpus: CorpusDelta { documents: 1, length: 10, frequencies: BTreeMap::new() },
+            ..PartitionDelta::default()
+        }))).collect();
+        let whole = PlaceEpochs::from_sources(cut(10, 100), None, documents)?;
         let mut anchor = DbHead::genesis([1; 16]).advance(cut(10, 100))?;
         anchor.install_text_epochs(key.clone(), b"place".to_vec(), whole.clone());
         anchor.fold_text_partial(&key, b"place", Version(11), &BTreeMap::new())?;
