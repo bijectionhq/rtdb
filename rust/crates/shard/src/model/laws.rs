@@ -563,9 +563,14 @@ pub fn v6_gate(history: &History) -> Checked {
 /// - strict serializability holds in real time, with the zombie old home granting.
 pub fn v9_failover(history: &History) -> Checked {
     let shards = history.shards.max(1);
-    let epochs: std::collections::BTreeSet<u64> = history.grants.iter().map(|granted| granted.home_epoch).collect();
-    for &epoch in epochs.iter().filter(|&&epoch| history.registrations.iter().any(|registration| registration.home_epoch == epoch)) {
-        let first = history.grants.iter().filter(|granted| granted.home_epoch == epoch).map(|granted| granted.step).min().unwrap_or(0);
+    let successors = history.log.iter().filter_map(|record| match record.body {
+        Body::Seal { home_epoch } => Some(home_epoch),
+        _ => None,
+    });
+    for epoch in successors {
+        let Some(first) = history.grants.iter().filter(|granted| granted.home_epoch == epoch).map(|granted| granted.step).min() else {
+            continue;
+        };
         for id in 0..shards {
             let shard = ShardId(id);
             if !history.registrations.iter().any(|registration| registration.home_epoch == epoch && registration.shard == shard && registration.step <= first) {
