@@ -109,7 +109,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let place_of = |places: &mut BTreeSet<Place>, table: &TableName, place: &[u8]| {
         places.insert(place_in(keys, &class(table), place));
     };
-    if let Some(condition) = submit.unique_condition() {
+    for condition in submit.unique_conditions() {
         place_of(&mut reach.reads, &condition.table, &condition.place);
     }
     // The tables whose rows the submission writes: each lies at Home where no `place_by` places it, with its registry.

@@ -139,9 +139,11 @@ After a writer takeover the current map and replayed owner sections establish th
 It subtracts the old holders changed by the batch and adds the live matching rows of the final overlay, including puts and removals after the condition in that arm.
 As a mutation, a duplicate returns `Refusal.duplicate` with the submitted table and index and no tuple values, holder identities or row effects.
 `Alternative.require_unique` instead selects its arm using the proposed primary overlay and the same cleared signed-holder count.
+`Alternative.require_unique_all` uses that same overlay and instant for each tuple in a nonempty list.
+A duplicate can select the false arm only after all listed tuples have admissible evidence and clearance.
 A duplicate discards the proposed primary overlay and commits the alternative's effects, including a registration receipt if the caller supplied one.
 A condition refusal uses the condition site, and effects, bounds and receipt attribution use the selected arm.
-Publish admits one uniqueness condition across its manifest and tail.
+Publish admits one uniqueness condition, which can list several tuples, across its manifest and tail.
 An index stage selected by a condition records its arm with the stage and returns that attribution on retry.
 The writer removes expired rows with an ordered sweep page (`rtdb_typed::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
 An event total can declare `on_expire: Fold` to preserve its contribution through expiry.

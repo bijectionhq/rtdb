@@ -358,6 +358,29 @@ pub enum Condition {
     RequireUnique(UniqueCondition),
     /// Selects the alternative when any of its declared groups denies the primary arm.
     FitsBound(FitCondition),
+    /// Selects the alternative if any listed tuple has more than one live holder in the primary overlay.
+    RequireUniqueAll(UniqueGroup),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct UniqueGroup(Vec<UniqueCondition>);
+
+impl UniqueGroup {
+    pub fn new(tuples: Vec<UniqueCondition>) -> Option<Self> {
+        (!tuples.is_empty()).then_some(Self(tuples))
+    }
+
+    pub fn tuples(&self) -> &[UniqueCondition] { &self.0 }
+}
+
+impl Condition {
+    pub fn unique_conditions(&self) -> &[UniqueCondition] {
+        match self {
+            Self::RequireUnique(condition) => std::slice::from_ref(condition),
+            Self::RequireUniqueAll(group) => group.tuples(),
+            Self::Guards(_) | Self::Adds(_) | Self::FitsBound(_) => &[],
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -510,17 +533,14 @@ impl Submit {
         }
     }
 
-    pub fn unique_condition(&self) -> Option<&UniqueCondition> {
-        match &self.alternative.as_ref()?.condition {
-            Condition::RequireUnique(condition) => Some(condition),
-            Condition::Guards(_) | Condition::Adds(_) | Condition::FitsBound(_) => None,
-        }
+    pub fn unique_conditions(&self) -> &[UniqueCondition] {
+        self.alternative.as_ref().map_or(&[], |arm| arm.condition.unique_conditions())
     }
 
     pub fn fit_condition(&self) -> Option<&FitCondition> {
         match &self.alternative.as_ref()?.condition {
             Condition::FitsBound(condition) => Some(condition),
-            Condition::Guards(_) | Condition::Adds(_) | Condition::RequireUnique(_) => None,
+            Condition::Guards(_) | Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) => None,
         }
     }
 
@@ -565,7 +585,7 @@ impl Submit {
         let mut tables = BTreeSet::new();
         tables.extend(self.all_guards().filter_map(|guard| Some(guard.predicate()?.table.clone())));
         tables.extend(self.all_adds().map(|add| add.table.clone()));
-        tables.extend(self.unique_condition().map(|condition| condition.table.clone()));
+        tables.extend(self.unique_conditions().iter().map(|condition| condition.table.clone()));
         tables.extend(self.fit_condition().into_iter().flat_map(FitCondition::groups).map(|group| group.table.clone()));
         for op in self.all_ops() {
             match op {

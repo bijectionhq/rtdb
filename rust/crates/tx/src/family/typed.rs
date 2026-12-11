@@ -14,7 +14,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use rtdb_typed::bound::RuntimeBound;
-use rtdb_typed::submit::{BoundGroup, ExpiredEvent, FitCondition, UniqueCondition};
+use rtdb_typed::submit::{BoundGroup, ExpiredEvent, FitCondition, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
@@ -1008,6 +1008,9 @@ fn condition(condition: &Condition) -> proto::alternative::Condition {
         Condition::Guards(group) => ProtoCondition::Guards(Guards { guards: group.guards().iter().map(guard).collect() }),
         Condition::Adds(group) => ProtoCondition::Adds(Adds { adds: group.adds().iter().map(bounded_add).collect() }),
         Condition::RequireUnique(condition) => ProtoCondition::RequireUnique(unique(condition)),
+        Condition::RequireUniqueAll(group) => ProtoCondition::RequireUniqueAll(proto::UniqueGroup {
+            tuples: group.tuples().iter().map(unique).collect(),
+        }),
         Condition::FitsBound(condition) => ProtoCondition::FitsBound(proto::FitCondition {
             table: Some(table(&condition.bound.table)),
             index: Some(condition.bound.index.clone()),
@@ -1025,6 +1028,10 @@ fn condition_of(condition: proto::alternative::Condition) -> Result<Condition> {
                 .ok_or_else(|| invalid("An adapter assertion group is non-empty"))?,
         ),
         ProtoCondition::RequireUnique(condition) => Condition::RequireUnique(unique_of(condition)?),
+        ProtoCondition::RequireUniqueAll(group) => Condition::RequireUniqueAll(
+            UniqueGroup::new(group.tuples.into_iter().map(unique_of).collect::<Result<_>>()?)
+                .ok_or_else(|| invalid("An adapter uniqueness group is non-empty"))?,
+        ),
         ProtoCondition::FitsBound(condition) => Condition::FitsBound(FitCondition {
             bound: bound_group_of(proto::BoundGroup { table: condition.table, index: condition.index, scope: condition.scope })?,
             additional_bounds: condition.additional_bounds.into_iter().map(bound_group_of).collect::<Result<_>>()?,

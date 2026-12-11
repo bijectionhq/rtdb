@@ -48,6 +48,9 @@ pub fn submit_to_wire(
                 guards: group.guards().iter().map(guard_to_wire).collect(),
             }),
             Condition::RequireUnique(condition) => Wire::RequireUnique(unique_to_wire(condition)),
+            Condition::RequireUniqueAll(group) => Wire::RequireUniqueAll(proto::UniqueGroup {
+                tuples: group.tuples().iter().map(unique_to_wire).collect(),
+            }),
             Condition::FitsBound(condition) => Wire::FitsBound(proto::FitCondition {
                 table: Some(table_to_wire(&condition.bound.table)),
                 index: condition.bound.index.clone(),

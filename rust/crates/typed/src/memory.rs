@@ -1342,6 +1342,45 @@ mod tests {
     }
 
     #[test]
+    fn a_uniqueness_group_checks_every_tuple_before_selecting_and_recording_an_arm() {
+        use crate::submit::{Alternative, Branch, Condition, SubmitSite, UniqueCondition, UniqueGroup};
+        use rtdb_value::labels::LabelScope;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } }]);
+        apply(&mut db, 2, vec![put(1, "fox", b"u1")]);
+        let tuple = |place: &[u8], body: &str| UniqueCondition {
+            table: table(), index: "by_body".into(), place: place.to_vec(), values: vec![Value::Utf8(body.into())],
+        };
+        let remove = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] };
+        let request = |retry, tuples, ops| Submit {
+            database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: vec![retry; 16], guards: vec![], ops,
+            alternative: Some(Alternative {
+                condition: Condition::RequireUniqueAll(UniqueGroup::new(tuples).unwrap()),
+                on_false: vec![put(9, "registered", b"receipt")],
+            }),
+            within: None,
+        };
+        let writer = DecisionVisibility::unrestricted();
+        let request_denied = request(3, vec![tuple(b"one", "fox"), tuple(b"other", "fox")], vec![put(2, "fox", b"u2")]);
+        let scope = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), write: [b"one".to_vec()].into() });
+        assert_eq!(db.submit(&request_denied, [4; 32], &scope.for_decision(), Timestamp(3)),
+            Err(Refusal::ConstraintAboveWriter.at(SubmitSite::Condition)));
+        assert_eq!(db.cut().basis.position(), 2);
+
+        let tuples = vec![tuple(b"one", "owl"), tuple(b"one", "fox")];
+        let duplicate = request(4, tuples.clone(), vec![put(2, "fox", b"u2")]);
+        let recorded = db.submit(&duplicate, [4; 32], &writer, Timestamp(4)).unwrap();
+        assert!(matches!(recorded, Evidence::Applied { branch: Branch::Alternative, .. }));
+        let replacement = request(5, tuples, vec![put(2, "fox", b"u2"), remove]);
+        assert!(matches!(db.submit(&replacement, [4; 32], &writer, Timestamp(5)),
+            Ok(Evidence::Applied { branch: Branch::Primary, .. })));
+        assert_eq!(db.submit(&duplicate, [4; 32], &writer, Timestamp(6)), Ok(recorded));
+    }
+
+    #[test]
     fn describe_reports_stage_coverage_at_the_selected_cut() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(target) = definition() else { unreachable!() };

@@ -352,7 +352,7 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
     let conditional_writes = match &alternative.condition {
         Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len())?,
         Condition::Adds(group) => conditional_adds(view, group.adds()).map_err(|cause| cause.at(SubmitSite::Condition))?,
-        Condition::RequireUnique(_) | Condition::FitsBound(_) => Some(Vec::new()),
+        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::FitsBound(_) => Some(Vec::new()),
     };
     Ok(match conditional_writes {
         Some(writes) => (Branch::Primary, writes, &submit.ops),
@@ -918,14 +918,21 @@ fn materialize<'v, V: Predecessor>(
         mutation_ends.push(writes.len());
     }
     if branch == Branch::Primary
-        && let Some(Alternative { condition: Condition::RequireUnique(unique), on_false }) = &submit.alternative
+        && let Some(Alternative { condition, on_false }) = &submit.alternative
     {
-        match check_unique(&overlay, unique, 0) {
-            Ok(()) => {}
-            Err(Refusal::Duplicate { .. }) => {
-                return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity);
+        let mut duplicate = false;
+        let mut unread = BTreeSet::new();
+        for tuple in condition.unique_conditions() {
+            match check_unique(&overlay, tuple, 0) {
+                Ok(()) => {}
+                Err(Refusal::Duplicate { .. }) => duplicate = true,
+                Err(Refusal::UniqueUnread(reads)) => unread.extend(reads),
+                Err(cause) => return Err(cause.at(SubmitSite::Condition)),
             }
-            Err(cause) => return Err(cause.at(SubmitSite::Condition)),
+        }
+        if !unread.is_empty() { return Err(Refusal::UniqueUnread(unread)); }
+        if duplicate {
+            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity);
         }
     }
     let mut unread_unique = BTreeSet::new();
@@ -1176,7 +1183,7 @@ impl SubmitJudge {
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
         let judged = AtCommit { view, visibility, time: time.0 };
         let (branch, writes, ops) = selected(&judged, head, submit)?;
-        if writes.is_empty() && ops.is_empty() && submit.unique_condition().is_none() {
+        if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {
             return Ok(Resolution::Validated { head, branch });
         }
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };

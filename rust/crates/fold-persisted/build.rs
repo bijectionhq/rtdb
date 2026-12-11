@@ -68,10 +68,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
         writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        let previous = before_unique_group(&canonical);
+        if previous != canonical {
+            let id: [u8; 32] = Sha256::digest(previous.encode_to_vec()).into();
+            writeln!(schemas, "pub const SINGLE_UNIQUE_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
         // The family's identity before the kept-event settlement (SHARD-v2 R44), which every family whose descriptors hold
         // `rtdb.tx` or the register snapshots reads as its ancestor.
-        let unsettled = before_kept_settlement(&canonical);
-        if unsettled != canonical {
+        let unsettled = before_kept_settlement(&previous);
+        if unsettled != previous {
             let id: [u8; 32] = Sha256::digest(unsettled.encode_to_vec()).into();
             writeln!(schemas, "pub const UNSETTLED_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
         }
@@ -187,6 +192,17 @@ fn remove_address_field(file: &mut FileDescriptorProto, number: i32, name: &str)
     }
     addresses.field.pop();
     Ok(())
+}
+
+fn before_unique_group(canonical: &FileDescriptorSet) -> FileDescriptorSet {
+    let mut previous = canonical.clone();
+    if let Some(file) = previous.file.iter_mut().find(|file| file.name() == "outcome.proto") {
+        file.message_type.retain(|message| message.name() != "UniqueGroup");
+        if let Some(alternative) = file.message_type.iter_mut().find(|message| message.name() == "Alternative") {
+            alternative.field.retain(|field| field.name() != "require_unique_all");
+        }
+    }
+    previous
 }
 
 /// The descriptors before the kept-event settlement (SHARD-v2 R44): `rtdb.tx` `Effect.EraseVersions.KeptCount` without its

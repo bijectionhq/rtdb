@@ -983,6 +983,10 @@ message UniqueCondition {
   repeated TypedValue values = 4;
 }
 
+message UniqueGroup {
+  repeated UniqueCondition tuples = 1;
+}
+
 message Mutation {
   message Stage {
     optional TypedTable table = 1;
@@ -1088,6 +1092,7 @@ message Alternative {
     Adds adds = 2;
     UniqueCondition require_unique = 4;
     FitCondition fits_bound = 5;
+    UniqueGroup require_unique_all = 6;
   }
   repeated Mutation on_false = 3;
 }

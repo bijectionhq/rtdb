@@ -466,6 +466,10 @@ fn lower_branches(
                     tx::Condition::Guards(tx::AssertionGroup::new(guards).ok_or_else(invalid)?)
                 }
                 Condition::RequireUnique(condition) => tx::Condition::RequireUnique(lower_unique(condition)?),
+                Condition::RequireUniqueAll(group) => {
+                    let tuples = group.tuples.iter().map(lower_unique).collect::<Result<Vec<_>, _>>()?;
+                    tx::Condition::RequireUniqueAll(tx::UniqueGroup::new(tuples).ok_or_else(invalid)?)
+                }
                 Condition::FitsBound(condition) => tx::Condition::FitsBound(tx::FitCondition {
                     bound: tx::BoundGroup {
                         table: typed_wire::table(condition.table.as_ref())?,
@@ -753,11 +757,16 @@ mod tests {
         let unique_condition = tx::Condition::RequireUnique(tx::UniqueCondition {
             table: table.clone(), index: "by_data".into(), place: b"home".to_vec(), values: vec![Value::Int64(42)],
         });
+        let mut unique_tuples = unique_condition.unique_conditions().to_vec();
+        unique_tuples.push(tx::UniqueCondition {
+            table: another.clone(), index: "by_data".into(), place: b"elsewhere".to_vec(), values: vec![Value::Int64(43)],
+        });
+        let unique_group = tx::Condition::RequireUniqueAll(tx::UniqueGroup::new(unique_tuples).unwrap());
         let fit_condition = tx::Condition::FitsBound(tx::FitCondition {
             bound: tx::BoundGroup { table: table.clone(), index: "limit".into(), scope: vec![Value::Binary(vec![1; 32])] },
             additional_bounds: vec![tx::BoundGroup { table: another.clone(), index: "ceiling".into(), scope: Vec::new() }],
         });
-        for condition in [guard_condition, add_condition, unique_condition, fit_condition] {
+        for condition in [guard_condition, add_condition, unique_condition, unique_group, fit_condition] {
             let submit = tx::Submit {
                 database_id: db_log.bytes(), retry_key: vec![3; 16], guards: vec![guard.clone()],
                 ops: vec![

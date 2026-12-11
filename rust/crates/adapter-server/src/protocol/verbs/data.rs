@@ -175,6 +175,7 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
         Some(Condition::Guards(group)) => (group.guards.len(), 0),
         Some(Condition::Adds(group)) => (0, group.adds.len()),
         Some(Condition::RequireUnique(_)) => (0, 1),
+        Some(Condition::RequireUniqueAll(group)) => (0, group.tuples.len()),
         Some(Condition::FitsBound(fit)) => (0, fit.additional_bounds.len().saturating_add(1)),
         None => (0, 0),
     };
@@ -219,6 +220,13 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
             Some(Condition::RequireUnique(condition)) => {
                 unique(condition)?;
                 budget.operation(condition)?;
+            }
+            Some(Condition::RequireUniqueAll(group)) => {
+                require(!group.tuples.is_empty(), "a uniqueness group must be nonempty")?;
+                for condition in &group.tuples {
+                    unique(condition)?;
+                    budget.operation(condition)?;
+                }
             }
             Some(Condition::FitsBound(condition)) => {
                 table(condition.table.as_ref())?;

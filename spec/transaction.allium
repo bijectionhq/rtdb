@@ -181,6 +181,8 @@ rule CommitTransaction {
 -- More than one final holder produces Duplicate with the table and index supplied by the submission and no holder details.
 -- An uncleared tuple domain produces ConstraintAboveWriter before reading holders.
 -- Alternative.require_unique tests the same signed count adjusted by the proposed primary overlay at the assigned instant.
+-- Alternative.require_unique_all judges every tuple in its nonempty list using that same overlay and ordered instant.
+-- A duplicate cannot select an arm while any listed tuple lacks admissible evidence or clearance.
 -- A duplicate selects the false arm and discards the entire proposed primary overlay.
 -- A clear unique verdict selects the primary arm.
 -- Unavailable evidence or an invalid condition provides no verdict and refuses the submission.
