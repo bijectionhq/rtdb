@@ -7,6 +7,9 @@ use rtdb_session::host::SessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, PreparedSql, ResultCursor, StatementAdmission, StatementBinding, StatementRead};
 use rtdb_session::session::{CommitResult, TransactionStatus};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
+mod row_codec;
+use row_codec::{DataRow, decode_transit_argument, write_cell};
+
 use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment};
 use rtdb_session::{connection::{ControlKind, SessionControl}};
 use rtdb_session::connection::ControlArguments;
@@ -1317,139 +1320,6 @@ fn bind_portal_columns(columns: &Arc<[Column]>, formats: &[Format], memory: &Arc
         .map(|(index, column)| Ok(Column { name: column.name.clone(), ty: column.ty, format: item_format(formats, columns.len(), index)? }))
         .collect::<Result<_>>()?;
     Ok((bound, Some(reservation)))
-}
-
-fn decode_transit_argument(
-    name: &str,
-    bytes: &[u8],
-    memory: &Arc<MemoryBudget>,
-) -> Result<(arrow_schema::Field, arrow_array::ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
-    let bound = bytes
-        .len()
-        .checked_mul(64)
-        .and_then(|n| n.checked_add(8192))
-        .ok_or_else(|| protocol("Transit parameter exceeds addressable memory"))?;
-    let _scratch = memory.reserve(bound)?;
-    let value = rtdb_xtdb_wire::TransitCodec::decode_json(bytes)
-        .map_err(rtdb_xtdb_wire::TransitRefusal::into_anomaly)?;
-    let logical = value.logical_type();
-    let field = rtdb_columnar::to_field(name, &logical)?;
-    let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value))?;
-    let charge = memory.reserve(
-        array
-            .get_array_memory_size()
-            .checked_add(256)
-            .ok_or_else(|| protocol("Transit parameter exceeds addressable memory"))?,
-    )?;
-    Ok((field, array, charge))
-}
-
-fn write_cell(
-    encoder: &CellEncoder<'_>,
-    cell: rtdb_columnar::ArrowCell<'_>,
-    memory: &Arc<MemoryBudget>,
-    out: &mut DataRow,
-) -> Result<()> {
-    if encoder.pg_type() == PgType::Transit {
-        if cell.is_null()? {
-            return out.null_cell();
-        }
-        let mut payload = DataRowPayload::new(out, true);
-        rtdb_xtdb_wire::write_arrow_json(&mut payload, cell)?;
-        return payload.finish();
-    }
-    let mut payload = DataRowPayload::new(out, encoder.pg_type() != PgType::Numeric);
-    if encoder.write_cell(cell, memory, &mut payload)? {
-        payload.finish()
-    } else {
-        payload.row.null_cell()
-    }
-}
-
-struct DataRow {
-    bytes: Vec<u8>,
-    reservation: Arc<MemoryReservation>,
-}
-
-impl DataRow {
-    fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { bytes: Vec::new(), reservation: memory.reserve(256)? })
-    }
-
-    fn reserve(&mut self, additional: usize) -> Result<()> {
-        let overflow = || protocol("Result row allocation overflow");
-        let needed = self.bytes.len().checked_add(additional).ok_or_else(overflow)?;
-        let current = self.bytes.capacity();
-        if current >= needed { return Ok(()); }
-        let maximum = current.checked_mul(2).ok_or_else(overflow)?.max(needed).max(32);
-        let lease = Arc::get_mut(&mut self.reservation).expect("A DataRow owns its allocation");
-        lease.grow_to(maximum.checked_add(current).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
-        self.bytes.try_reserve_exact(maximum - self.bytes.len()).map_err(|_| overflow())?;
-        lease.shrink_to(self.bytes.capacity().checked_add(256).ok_or_else(overflow)?)
-    }
-
-    fn null_cell(&mut self) -> Result<()> {
-        self.reserve(4)?;
-        self.bytes.extend_from_slice(&(-1i32).to_be_bytes());
-        Ok(())
-    }
-
-    fn cell(&mut self, bytes: &[u8]) -> Result<()> {
-        let length = i32::try_from(bytes.len()).map_err(|_| protocol("Value too large"))?;
-        self.reserve(bytes.len().checked_add(4).ok_or_else(|| protocol("Value too large"))?)?;
-        self.bytes.extend_from_slice(&length.to_be_bytes());
-        self.bytes.extend_from_slice(bytes);
-        Ok(())
-    }
-}
-
-struct DataRowPayload<'a> {
-    row: &'a mut DataRow,
-    start: usize,
-    defer_errors: bool,
-    error: Option<Anomaly>,
-}
-
-impl<'a> DataRowPayload<'a> {
-    fn new(row: &'a mut DataRow, defer_errors: bool) -> Self {
-        let start = row.bytes.len();
-        Self { row, start, defer_errors, error: None }
-    }
-
-    fn finish(self) -> Result<()> {
-        if let Some(error) = self.error {
-            return Err(error);
-        }
-        let bytes = &mut self.row.bytes;
-        if bytes.len() == self.start {
-            return self.row.cell(b"");
-        }
-        let payload = self.start + 4;
-        let length = i32::try_from(bytes.len() - payload).map_err(|_| protocol("Value too large"))?;
-        bytes[self.start..payload].copy_from_slice(&length.to_be_bytes());
-        Ok(())
-    }
-}
-
-impl std::io::Write for DataRowPayload<'_> {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        if self.error.is_none() {
-            let result = if self.row.bytes.len() == self.start {
-                self.row.cell(bytes)
-            } else {
-                self.row.reserve(bytes.len()).map(|()| self.row.bytes.extend_from_slice(bytes))
-            };
-            if let Err(error) = result {
-                if !self.defer_errors {
-                    return Err(std::io::Error::other(error));
-                }
-                self.error = Some(error);
-            }
-        }
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
 }
 
 #[cfg(test)]

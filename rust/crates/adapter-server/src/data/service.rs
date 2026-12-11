@@ -9,6 +9,8 @@
 //! attachment before it leaves, and every read page is handed to the connection's answer egress under its custody
 //! delivery grant.
 
+mod publication;
+
 use rtdb_adapter_api::status::invalid_request_status;
 use crate::protocol::database::to_wire;
 use std::{
@@ -971,95 +973,6 @@ impl DataService {
         let reply = run(&admitted, raised, RefusalEffect::MayHaveApplied).await??;
         self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(reply))
-    }
-
-    async fn publication<R: Message, T, L, P>(
-        &self, request: Request<R>, target: fn(&R) -> &Option<proto::PublicationTarget>,
-        local: impl FnOnce(WriteCall, PublicationTarget, R, usize) -> L,
-        peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
-    ) -> Result<Response<T>, Status>
-    where
-        L: Future<Output = Result<T, Status>> + Send,
-        P: Future<Output = Result<Response<T>, Status>> + Send,
-    {
-        require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let wire_bytes = body.encoded_len();
-        let _charged = charge(admitted.memory(), wire_bytes, 32)?;
-        let target = publication_target(target(&body))?;
-        let effect = RefusalEffect::MayHaveApplied;
-        match self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
-            Placed::Here(call, _held) => {
-                let database = Arc::clone(call.database());
-                let reply = run(&admitted, local(call, target, body, wire_bytes), effect).await??;
-                self.check(&admitted, &database, effect)?;
-                Ok(Response::new(reply))
-            }
-            Placed::Peer(stream) => {
-                let client = relay(stream).await?;
-                relayed_reply(run(&admitted, peer(client, relayed(&metadata, body)), effect).await)
-            }
-        }
-    }
-
-    async fn admit_publication_part(&self, request: Request<proto::AdmitPublicationPartRequest>) -> Result<Response<proto::AdmitPublicationPartReply>, Status> {
-        self.publication(request, |body| &body.target,
-            |call, target, body, bytes| async move { call.stage_part(target, body, bytes).await },
-            |mut client, request| async move { client.admit_publication_part(request).await },
-        ).await
-    }
-
-    async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, Status> {
-        self.publication(request, |body| &body.target,
-            |call, target, body, _| async move { call.publish_parts(target, body).await },
-            |mut client, request| async move { client.publish(request).await },
-        ).await
-    }
-
-    async fn publish_pages(&self, request: Request<proto::PublishRequest>) -> Result<Response<Replies<proto::PublicationReplyPage>>, Status> {
-        require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let (metadata, _, body) = request.into_parts();
-        let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let target = publication_target(&body.target)?;
-        let effect = RefusalEffect::MayHaveApplied;
-        let pages: Replies<proto::PublicationReplyPage> =
-            match self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
-                Placed::Here(call, held) => {
-                    let database = Arc::clone(call.database());
-                    let pages = run(&admitted, call.publish_reply_pages(target, body, admitted.memory()), effect).await??;
-                    let service = self.clone();
-                    Box::pin(async_stream::try_stream! {
-                        let (_held, _charged) = (held, charged);
-                        for page in pages {
-                            service.check(&admitted, &database, effect)?;
-                            yield page;
-                        }
-                    })
-                }
-                Placed::Peer(stream) => {
-                    let mut client = relay(stream).await?;
-                    let response = relayed_reply(run(&admitted, client.publish_pages(relayed(&metadata, body)), effect).await)?;
-                    let mut pages = response.into_inner();
-                    Box::pin(async_stream::try_stream! {
-                        let _charged = charged;
-                        while let Some(page) = run(&admitted, pages.message(), effect).await?
-                            .map_err(|error| status_from_external(error, effect))?
-                        {
-                            yield page;
-                        }
-                    })
-                }
-            };
-        Ok(Response::new(pages))
-    }
-
-    async fn abandon(&self, request: Request<proto::AbandonRequest>) -> Result<Response<proto::AbandonReply>, Status> {
-        self.publication(request, |body| &body.target,
-            |call, target, body, _| async move { call.abandon_parts(target, body).await },
-            |mut client, request| async move { client.abandon(request).await },
-        ).await
     }
 
     /// One submit session. Its first request binds the session's database and writer epoch; a later request naming
