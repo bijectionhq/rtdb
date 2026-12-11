@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCoordinatorRead.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-coordinator-read",
+      "config": "verification/tla/XactCoordinatorRead.cfg"
+    },
+    {
+      "name": "tlc-xact-coordinator-read-ignore-read-failure",
+      "config": "verification/tla/XactCoordinatorReadIgnoreReadFailure.cfg",
+      "violation": "X6ReadBeforeVoid"
+    },
+    {
+      "name": "tlc-xact-coordinator-read-use-home",
+      "config": "verification/tla/XactCoordinatorReadUseHome.cfg",
+      "violation": "X6ReadBeforeVoid"
+    }
+  ]
+}

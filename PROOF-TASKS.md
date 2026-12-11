@@ -3747,3 +3747,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: at one granted predecessor, only common and condition evidence can precede arm selection, and only the selected observations can then contribute owner reads or a failed-guard footprint. A missing owner of an unselected observation cannot fail an ordinary transaction or take a hold for that observation.
 - maps-to: `spec/shard.allium` (`OrderedAlternativeEvidence`), `verification/rtdb/shells/shard-arm-observations.json`.
 - mutation-controls: collect witnesses for every arm, load primary evidence before selection, load the opposite arm, redeem both arms' seals, resume without the selected evidence.
+
+## R87 §2.4 X6 and X7 coordinator read failure
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home.rs`, `verification/tla/XactCoordinatorRead.tla`
+- obligation: Given a coordinator's installed end, recovery can void an Xact only after a successful read of that coordinator's stream shows no durable decision.
+  Repeating recovery after the reader becomes available preserves a committed or refused Xact.
+- maps-to: R87 §2.4, SHARD-v2 §4 X6 and X7, `spec/shard.allium` `XactCoordinatorRecovery`, `verification/rtdb/shells/{xact-ledger,x6-coordinator-read}.json`.
+- mutation-controls: map a read error to an empty stream or read Home's log in place of a remote coordinator's.
+- shell classifications: MOVED — xact-ledger still requires folding the coordinator's Xacts before installing absence, and x6-coordinator-read requires the read to succeed on the selected coordinator. LOST — none.

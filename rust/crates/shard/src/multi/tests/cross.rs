@@ -260,6 +260,40 @@ async fn a_reseated_home_reads_an_xact_that_sits_only_in_its_coordinators_stream
         "no participant is owed a Void copy of a committed transaction");
 }
 
+struct UnreadableCoordinator;
+
+#[async_trait::async_trait]
+impl HomeLog for UnreadableCoordinator {
+    fn next(&self) -> logkeeper_contract::Lsn { unreachable!("the fixture only exposes a reader") }
+
+    async fn append(&self, _: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        unreachable!("recovery only reads the coordinator's stream")
+    }
+}
+
+#[tokio::test]
+async fn an_unreadable_coordinator_keeps_its_xact_pending_until_its_decision_is_read() {
+    let (database, grant) = opened().await;
+    database.home.mark_through(grant.version).await.unwrap();
+    commit(&database, grant).await.unwrap().unwrap();
+    let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
+    let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
+    let home = Home::resuming(
+        Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), epoch,
+        meta, resume,
+    ).unwrap();
+
+    home.resolve_resumed().await.unwrap();
+    assert!(!home.complete_through(ShardId::HOME, grant.version));
+    home.read_own_log(PARTICIPANT, Arc::new(UnreadableCoordinator));
+    assert_eq!(home.resolve_resumed().await.unwrap_err().code, rtdb_writer::errors::SHARD_UNSUPPORTED);
+    assert!(!home.complete_through(ShardId::HOME, grant.version));
+
+    database.own_port(PARTICIPANT).await.follow(Arc::clone(&home));
+    home.resolve_resumed().await.unwrap();
+    assert_eq!(home.xact_end(grant.version).await.unwrap(), XactEnd::Commit);
+}
+
 /// Home's log that loses the answer of its first append holding a participant's copy: the append lands (`lands`) or
 /// not, and home learns neither.
 struct LosesCopy {

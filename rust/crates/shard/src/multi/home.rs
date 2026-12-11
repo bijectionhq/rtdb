@@ -1034,17 +1034,18 @@ impl Home {
     async fn install_end(self: &Arc<Self>, coordinator: ShardId, epoch: u64) -> Result<()> {
         let undecided = self.lock().xacts.undecided_of(coordinator);
         if let Some(first) = undecided {
-            // Stage 2: the coordinator's own log, whose end its failover fixed (§6.6, the successor's segment end).
-            match self.stream_log(coordinator).stream_end(coordinator, Version(first.0.saturating_sub(1))).await {
-                Ok(frames) => {
-                    let mut state = self.lock();
-                    for frame in frames.iter().filter(|frame| matches!(frame.record, Record::Shard(ShardRecord::Xact { .. }))) {
-                        state.xacts.landed(coordinator, &frame.record);
-                    }
-                }
-                // A log that reads no stream back loses no append's outcome to read: what home holds is the log.
-                Err(error) if crate::is_unsupported(&error) => {}
-                Err(error) => return Err(error),
+            // X6, X7: absence is evidence only after reading the coordinator's own stream.
+            let log = if coordinator == ShardId::HOME {
+                Arc::clone(&self.log)
+            } else {
+                self.lock().own.readers.get(&coordinator).cloned().ok_or_else(|| Anomaly::from_code(
+                    rtdb_log::errors::LOG_UNAVAILABLE, "The coordinator's stream has no registered reader",
+                ))?
+            };
+            let frames = log.stream_end(coordinator, Version(first.0.saturating_sub(1))).await?;
+            let mut state = self.lock();
+            for frame in frames.iter().filter(|frame| matches!(frame.record, Record::Shard(ShardRecord::Xact { .. }))) {
+                state.xacts.landed(coordinator, &frame.record);
             }
         }
         let lead = {

@@ -11919,6 +11919,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_x6_cannot_void_an_unreadable_coordinator(self):
+        shell = "x6-coordinator-read"
+        law = "X6 selects the coordinator reader and requires a successful read before applying the installed end"
+        self.check_rejected_replacements(shell, law,
+            "log.stream_end(coordinator, Version(first.0.saturating_sub(1))).await?;",
+            ("log.stream_end(coordinator, Version(first.0.saturating_sub(1))).await.unwrap_or_default();",))
+        self.check_rejected_replacements(shell, law,
+            'self.lock().own.readers.get(&coordinator).cloned().ok_or_else(|| Anomaly::from_code(\n'
+            "                    rtdb_log::errors::LOG_UNAVAILABLE, \"The coordinator's stream has no registered reader\",\n"
+            '                ))?',
+            ("self.stream_log(coordinator)",))
+
     def test_a_lost_or_refused_cross_shard_copy(self):
         shell = "lost-copy"
         refused = "a refused copy is owed again at once at most IMMEDIATE_RETRIES times in a row, and a lost one waits for the read back"

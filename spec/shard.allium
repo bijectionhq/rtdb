@@ -899,3 +899,17 @@ entity OwnerCopySettlement {
 -- In a sliced logical place, the first eight lowercase hexadecimal digits following the first zero byte name the placement coordinate.
 -- The sliced family prefix is keyed under the length-framed placement group and family, using the rtdb/slice/v1 domain.
 -- A coordinate window is left-inclusive and right-exclusive, with the exclusive end at most 2^32.
+
+-- R87 §2.4 X6 and SHARD-v2 §4 X7: read the coordinator's own stream at takeover before deciding an unresolved Xact.
+-- An absent or unreadable coordinator reader leaves the Xact unresolved.
+-- An empty successful read at the installed end is the evidence for Void.
+-- MOVED (xact-ledger): recovery folds successful coordinator reads and propagates read failures.
+entity XactCoordinatorRecovery {
+    voided: Boolean
+    read_installed_coordinator_end: Boolean
+    decision_present: Boolean
+
+    invariant VoidRequiresCoordinatorRead {
+        voided implies read_installed_coordinator_end and not decision_present
+    }
+}
