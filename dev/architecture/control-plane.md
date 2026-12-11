@@ -481,6 +481,9 @@ The typed judge compares each put with every predecessor valid-time slice and re
 An earlier delete in that arm cannot bypass the check.
 The lineage coordinate uses the canonical typed value with separate table and column domains.
 HotKeySerialHandlerBound is one committing handler per reaction, logical place and key, because one key always lies wholly in one lane.
+The ordered enrollment's key selector and initial range survive canonical request replay and the deadline checkpoint.
+The authenticated deadline read derives the initial lane's cursor from the commit before enrollment and uses enrollment itself as the first revision.
+Lane edits reopen the same binding and pass its selector into the successor receipt seek.
 There is no handler order across lanes.
 A reaction decision records its immutable slot root at its exact version as part of the same append reservation.
 Pool moves carry the roots those checkpoints name, copying shared pages once.

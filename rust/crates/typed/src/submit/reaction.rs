@@ -11,7 +11,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::model::{MAX_KEY_BYTES, TableName};
+use crate::{changes::KeySelector, model::{MAX_KEY_BYTES, TableName, declared_identifier}};
 
 mod decision;
 pub use decision::{EnrollmentEdit, InterestIndex, ReactionDecision, ReactionRegistry, ReactionSlotEdit};
@@ -75,13 +75,44 @@ pub struct ReactionInterest {
     pub table: TableName,
     pub members: Option<Selector>,
     pub range: Option<KeyHashRange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keyed: Option<KeyedReaction>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct KeyedReaction {
+    key: KeySelector,
+    range: KeyHashRange,
+}
+
+impl KeyedReaction {
+    pub fn key(&self) -> &KeySelector { &self.key }
+
+    pub fn range(&self) -> KeyHashRange { self.range }
 }
 
 impl ReactionInterest {
     pub fn new(id: Uuid, table: TableName, members: Option<Selector>, range: Option<KeyHashRange>) -> Result<Self> {
-        let interest = Self { id, table, members, range };
+        let interest = Self { id, table, members, range, keyed: None };
         interest.check()?;
         Ok(interest)
+    }
+
+    pub fn new_keyed(id: Uuid, table: TableName, members: Option<Selector>, key: KeySelector, range: KeyHashRange) -> Result<Self> {
+        let interest = Self { id, table, members, range: None, keyed: Some(KeyedReaction { key, range }) };
+        interest.check()?;
+        Ok(interest)
+    }
+
+    pub fn keyed(&self) -> Option<&KeyedReaction> { self.keyed.as_ref() }
+
+    /// Ordered enrollment is admitted only by a writer that can also publish the keyed dues.
+    pub fn require_ordinary_custody(&self) -> Result<()> {
+        if self.keyed.is_some() {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),
+                "Keyed reaction custody is unavailable"));
+        }
+        Ok(())
     }
 
     pub fn check(&self) -> Result<()> {
@@ -97,6 +128,16 @@ impl ReactionInterest {
                 Selector::Family(family) => family.len() <= MAX_KEY_BYTES,
             };
             if !valid { return Err(invalid("The member selector exceeds the typed place bounds")); }
+        }
+        if let Some(keyed) = &self.keyed {
+            if self.range.is_some() {
+                return Err(invalid("An enrollment cannot have both an ordered reaction range and a keyed lane range"));
+            }
+            if let KeySelector::DeclaredColumn(column) = &keyed.key
+                && !declared_identifier(column)
+            {
+                return Err(invalid("A reaction key must name a declared column"));
+            }
         }
         Ok(())
     }

@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
+      ],
+      "require": {
+        "a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)": "(?s)pub async fn reaction_lanes\\(.*?self\\.reaction_enrollment\\(roots, id\\)\\.await\\?.*?enrollment\\.require_principal\\(principal\\)\\?;.*?let keyed = enrollment\\.interest\\.keyed\\(\\).*?enrollment\\.enrolled_at\\.0\\.checked_sub\\(1\\).*?let range = keyed\\.range\\(\\);.*?LanePartition::new\\(range, WriterChangeCursor::commit\\(Version\\(first\\)\\), enrollment\\.enrolled_at\\).*?Ok\\(\\(keyed\\.key\\(\\)\\.clone\\(\\), partition\\)\\).*?pub async fn stage_reaction_lane\\(.*?let \\(key, prior\\) = self\\.reaction_lanes\\(roots, address, principal, Version\\(predecessor\\)\\)\\.await\\?;.*?\\|lane\\| newest\\(&key, lane\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
       "require": {
         "an exact single-owner erase signs the ledger and repair routes before folding the receipt index (R74)": "(?s)for \\(table, route\\) in keyed_exact_erase_addresses\\(keys, effects\\).*?row_slots\\.push\\(RowSlot \\{ table: table\\.clone\\(\\), writer_receipt: route\\.writer_receipt \\}\\);.*?keyed_rows\\.push\\(route\\);.*?with_keyed_rows\\(keyed_rows\\).*?meta\\.record_row_addresses\\(addresses\\.clone\\(\\)\\).*?fn keyed_exact_erase_addresses.*?Effect::EraseVersions \\{.*?\\[ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage\\].*?keyed_address_for_key\\(keys, table, key, iid, receipt\\)"

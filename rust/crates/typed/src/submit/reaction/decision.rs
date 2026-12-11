@@ -66,6 +66,7 @@ impl ReactionRegistry {
             }
             match edit {
                 ReactionMutation::Enroll(interest) => {
+                    interest.require_ordinary_custody()?;
                     decision.enrollments.push(EnrollmentEdit::Enroll { principal, interest: interest.clone() });
                 }
                 ReactionMutation::Withdraw(id) => {
@@ -78,6 +79,9 @@ impl ReactionRegistry {
                     advances.insert(*interest);
                     let entry = self.entries.get(interest).ok_or_else(|| stale("The reaction enrollment is absent"))?;
                     entry.require_principal(principal)?;
+                    if entry.interest.keyed().is_some() {
+                        return Err(invalid("A keyed reaction requires a guarded lane advance"));
+                    }
                     if *through < entry.enrolled_at || entry.interest.members.as_ref().is_some_and(|filter| !filter.admits(place)) {
                         return Err(invalid("The cursor is outside its reaction enrollment"));
                     }
@@ -223,6 +227,7 @@ impl InterestIndex {
         for (interest, enrolled_at) in enrollments {
             interest.check()?;
             if !ids.insert(interest.id) { return Err(invalid("A reaction interest id is enrolled twice")); }
+            if interest.keyed().is_some() { continue; }
             let table = tables.entry(interest.table.table_ref()).or_default();
             if let Some(enrolled_at) = enrolled_at { table.enrolled_at.insert(interest.id, enrolled_at); }
             table.ranged |= interest.range.is_some();

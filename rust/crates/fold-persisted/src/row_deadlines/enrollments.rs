@@ -53,6 +53,7 @@ impl RowDeadlineIndex<'_> {
             {
                 return Err(invalid("The reaction enrollment differs from its selector key"));
             }
+            enrollment.interest.check()?;
             enrollments.push(enrollment);
             Ok(true)
         }).await?;
@@ -68,6 +69,7 @@ impl RowDeadlineIndex<'_> {
             if row.key != id_key(enrollment.interest.id) || enrollments.len() >= MAX_DATABASE_INTERESTS as usize {
                 return Err(invalid("The reaction registry differs from its admitted stock"));
             }
+            enrollment.interest.check()?;
             enrollments.push(enrollment);
             Ok(true)
         }).await?;
@@ -166,6 +168,7 @@ impl RowDeadlineIndex<'_> {
         if enrollment.as_ref().is_some_and(|entry| entry.interest.id != id) {
             return Err(invalid("The reaction enrollment differs from its id key"));
         }
+        if let Some(entry) = &enrollment { entry.interest.check()?; }
         Ok(enrollment)
     }
 

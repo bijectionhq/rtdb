@@ -819,19 +819,32 @@ fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<StageLease> {
 }
 
 fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::ReactionEdit {
-    use proto::reaction_edit::{Advance, Edit, Enroll, KeyHashRange, Places, Withdraw, enroll::Members};
-    use rtdb_typed::submit::reaction::ReactionMutation;
+    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Withdraw, enroll::Members, enroll_keyed::By};
+    use rtdb_typed::{changes::KeySelector, submit::reaction::ReactionMutation};
     use rtdb_value::place::Selector;
 
     let edit = match edit {
-        ReactionMutation::Enroll(interest) => Edit::Enroll(Enroll {
-            id: Some(interest.id.as_bytes().to_vec()), table: Some(table(&interest.table)),
-            members: interest.members.as_ref().map(|members| match members {
-                Selector::Places(places) => Members::Places(Places { place: places.iter().cloned().collect() }),
-                Selector::Family(family) => Members::Family(family.clone()),
-            }),
-            range: interest.range.map(|range| KeyHashRange { start: Some(range.start()), end: Some(range.end()) }),
-        }),
+        ReactionMutation::Enroll(interest) => {
+            let range = |range: rtdb_value::cell::KeyHashRange| KeyHashRange { start: Some(range.start()), end: Some(range.end()) };
+            let enrollment = Enroll {
+                id: Some(interest.id.as_bytes().to_vec()), table: Some(table(&interest.table)),
+                members: interest.members.as_ref().map(|members| match members {
+                    Selector::Places(places) => Members::Places(Places { place: places.iter().cloned().collect() }),
+                    Selector::Family(family) => Members::Family(family.clone()),
+                }),
+                range: interest.range.map(range),
+            };
+            match interest.keyed() {
+                None => Edit::Enroll(enrollment),
+                Some(keyed) => Edit::EnrollKeyed(EnrollKeyed {
+                    enrollment: Some(enrollment), lane_range: Some(range(keyed.range())),
+                    by: Some(match keyed.key() {
+                        KeySelector::RowId => By::RowId(proto::Empty {}),
+                        KeySelector::DeclaredColumn(column) => By::DeclaredColumn(column.clone()),
+                    }),
+                }),
+            }
+        }
         ReactionMutation::Withdraw(id) => Edit::Withdraw(Withdraw { id: Some(id.as_bytes().to_vec()) }),
         ReactionMutation::Advance { interest, place, event, through } => Edit::Advance(Advance {
             id: Some(interest.as_bytes().to_vec()), place: Some(place.clone()),
@@ -842,24 +855,35 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
 }
 
 fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
-    use proto::reaction_edit::{Edit, enroll::Members};
+    use proto::reaction_edit::{Edit, Enroll, enroll::Members, enroll_keyed::By};
     use rtdb_value::cell::KeyHashRange;
-    use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation};
+    use rtdb_typed::{changes::KeySelector, submit::reaction::{ReactionInterest, ReactionMutation}};
     use rtdb_value::{coord::Version, place::Selector};
 
     let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?));
+    let members = |members| -> Result<Option<Selector>> { match members {
+        Some(Members::Places(places)) => Ok(Some(Selector::Places(set_of(places.place, "reaction member places")?))),
+        Some(Members::Family(family)) => Ok(Some(Selector::Family(family))),
+        None => Ok(None),
+    } };
+    let range = |range: proto::reaction_edit::KeyHashRange| {
+        KeyHashRange::new(required(range.start, "hash range start")?, required(range.end, "hash range end")?)
+            .ok_or_else(|| invalid("Invalid reaction hash range"))
+    };
     let edit = match required(wire.edit, "a reaction edit")? {
         Edit::Enroll(enroll) => {
-            let members = match enroll.members {
-                Some(Members::Places(places)) => Some(Selector::Places(set_of(places.place, "reaction member places")?)),
-                Some(Members::Family(family)) => Some(Selector::Family(family)),
-                None => None,
+            ReactionMutation::Enroll(ReactionInterest::new(id(enroll.id)?, table_name_of(enroll.table)?,
+                members(enroll.members)?, enroll.range.map(range).transpose()?)?)
+        }
+        Edit::EnrollKeyed(enroll) => {
+            let Enroll { id: interest, table, members: places, range: ordered } = required(enroll.enrollment, "a keyed reaction enrollment")?;
+            if ordered.is_some() { return Err(invalid("A keyed enrollment cannot include an ordinary reaction range")); }
+            let key = match required(enroll.by, "a reaction key selector")? {
+                By::RowId(_) => KeySelector::RowId,
+                By::DeclaredColumn(column) => KeySelector::DeclaredColumn(column),
             };
-            let range = enroll.range.map(|range| {
-                KeyHashRange::new(required(range.start, "hash range start")?, required(range.end, "hash range end")?)
-                    .ok_or_else(|| invalid("Invalid reaction hash range"))
-            }).transpose()?;
-            ReactionMutation::Enroll(ReactionInterest::new(id(enroll.id)?, table_name_of(enroll.table)?, members, range)?)
+            ReactionMutation::Enroll(ReactionInterest::new_keyed(id(interest)?, table_name_of(table)?, members(places)?,
+                key, range(required(enroll.lane_range, "a keyed reaction range")?)?)?)
         }
         Edit::Withdraw(withdraw) => ReactionMutation::Withdraw(id(withdraw.id)?),
         Edit::Advance(advance) => ReactionMutation::Advance {
@@ -1926,12 +1950,15 @@ mod tests {
     #[test]
     fn reaction_mutations_round_trip_in_the_canonical_request() {
         use rtdb_value::cell::KeyHashRange;
-        use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation};
+        use rtdb_typed::{changes::KeySelector, submit::reaction::{ReactionInterest, ReactionMutation}};
         use rtdb_value::{coord::Version, place::Selector};
         let id = uuid::Uuid::from_u128(73);
         let edits = [
             ReactionMutation::Enroll(ReactionInterest::new(id, TableName::new("app", "jobs").unwrap(),
                 Some(Selector::Family(b"orders".to_vec())), KeyHashRange::new(1, 1 << 32)).unwrap()),
+            ReactionMutation::Enroll(ReactionInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(),
+                Some(Selector::Family(b"orders".to_vec())), KeySelector::DeclaredColumn("tenant".into()),
+                KeyHashRange::new(5, 1 << 32).unwrap()).unwrap()),
             ReactionMutation::Withdraw(id),
             ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(8) },
         ];

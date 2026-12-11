@@ -23772,6 +23772,10 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell,
             "ordinary Changes bounds and resumes on physical writer slots (R74)",
             "let slots = commit.local_writer_slots().unwrap_or_default();", ("let slots = commit.local_slots().unwrap_or_default();",))
+        enrollment = "a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)"
+        self.check_rejected_replacements(shell, enrollment, "enrollment.require_principal(principal)?;", ("",))
+        self.check_rejected_replacements(shell, enrollment, "enrollment.enrolled_at.0.checked_sub(1)",
+            ("enrollment.enrolled_at.0.checked_sub(0)",))
         ordered = "the keyed feed seeks the disjoint hash cover in original receipt order (R74)"
         projection = "keyed candidates use original positions and the ordinary visibility and mask projection (R74)"
         self.check_rejected_replacements(shell, ordered,

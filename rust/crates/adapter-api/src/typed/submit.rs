@@ -4,6 +4,7 @@ use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
 use rtdb_index::total::Overflow;
 use rtdb_typed::{
+    changes::KeySelector,
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
     submit::{BoundedAdd, Condition, GlobalRef, Guard, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
@@ -23,20 +24,36 @@ pub fn reservation_ticket_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> p
 }
 
 fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Status> {
-    use proto::reaction_edit::{Advance, Edit, Enroll, KeyHashRange, Places, Withdraw, enroll::Members};
+    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Withdraw, enroll::Members};
 
     edit.check().map_err(|_| invalid("invalid reaction edit"))?;
     let edit = match edit {
-        ReactionMutation::Enroll(interest) => Edit::Enroll(Enroll {
-            id: Bytes::copy_from_slice(interest.id.as_bytes()), table: Some(table_to_wire(&interest.table)),
-            members: interest.members.as_ref().map(|members| match members {
-                Selector::Places(places) => Members::Places(Places {
-                    place: places.iter().map(|place| Bytes::copy_from_slice(place)).collect(),
+        ReactionMutation::Enroll(interest) => {
+            let enrollment = Enroll {
+                id: Bytes::copy_from_slice(interest.id.as_bytes()), table: Some(table_to_wire(&interest.table)),
+                members: interest.members.as_ref().map(|members| match members {
+                    Selector::Places(places) => Members::Places(Places {
+                        place: places.iter().map(|place| Bytes::copy_from_slice(place)).collect(),
+                    }),
+                    Selector::Family(family) => Members::Family(Bytes::copy_from_slice(family)),
                 }),
-                Selector::Family(family) => Members::Family(Bytes::copy_from_slice(family)),
-            }),
-            range: interest.range.map(|range| KeyHashRange { start: range.start(), end: range.end() }),
-        }),
+                range: interest.range.map(|range| KeyHashRange { start: range.start(), end: range.end() }),
+            };
+            match interest.keyed() {
+                None => Edit::Enroll(enrollment),
+                Some(keyed) => {
+                    use proto::change_key_selector::By;
+                    let by = match keyed.key() {
+                        KeySelector::RowId => By::RowId(proto::Empty {}),
+                        KeySelector::DeclaredColumn(column) => By::DeclaredColumn(column.clone()),
+                    };
+                    Edit::EnrollKeyed(EnrollKeyed {
+                        enrollment: Some(enrollment), key: Some(proto::ChangeKeySelector { by: Some(by) }),
+                        lane_range: Some(proto::CoordinateRange { start: keyed.range().start(), end: keyed.range().end() }),
+                    })
+                }
+            }
+        }
         ReactionMutation::Withdraw(interest) => Edit::Withdraw(Withdraw { id: Bytes::copy_from_slice(interest.as_bytes()) }),
         ReactionMutation::Advance { interest, place, event, through } => Edit::Advance(Advance {
             id: Bytes::copy_from_slice(interest.as_bytes()), place: Bytes::copy_from_slice(place),
@@ -73,6 +90,7 @@ pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation
         },
         Edit::EnrollKeyed(enroll) => {
             let ordinary = enroll.enrollment.as_ref().ok_or_else(|| invalid("missing keyed enrollment"))?;
+            if ordinary.range.is_some() { return Err(invalid("a keyed enrollment cannot include an ordinary reaction range")); }
             reaction_from_wire(&proto::ReactionEdit { edit: Some(Edit::Enroll(ordinary.clone())) })?;
             super::changes::keyed::key_selector(enroll.key.as_ref())?;
             super::changes::keyed::hash_range(enroll.lane_range.as_ref())?;
@@ -466,6 +484,21 @@ fn column_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
 mod tests {
     use super::*;
     use rtdb_typed::submit::PutRow;
+
+    #[test]
+    fn keyed_enrollment_is_encoded_with_its_selector_and_half_open_range() {
+        use proto::reaction_edit::Edit;
+        let id = uuid::Uuid::from_u128(74);
+        let interest = ReactionInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(), None,
+            KeySelector::DeclaredColumn("tenant".into()), KeyHashRange::new(1, 1 << 32).unwrap()).unwrap();
+        let wire = reaction_to_wire(&ReactionMutation::Enroll(interest)).unwrap();
+        let Some(Edit::EnrollKeyed(keyed)) = wire.edit else { panic!("expected a keyed enrollment"); };
+        assert_eq!(keyed.key.unwrap().by, Some(proto::change_key_selector::By::DeclaredColumn("tenant".into())));
+        assert_eq!(keyed.lane_range.unwrap(), proto::CoordinateRange { start: 1, end: 1 << 32 });
+        let enrollment = keyed.enrollment.unwrap();
+        assert_eq!(enrollment.id.as_ref(), id.as_bytes());
+        assert!(enrollment.range.is_none());
+    }
 
     #[test]
     fn one_generation_attachment_uses_the_repeated_put_field() {

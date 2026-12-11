@@ -1073,10 +1073,19 @@ message ReactionEdit {
     optional bytes event_id = 3;
     optional uint64 through = 4;
   }
+  message EnrollKeyed {
+    Enroll enrollment = 1;
+    KeyHashRange lane_range = 2;
+    oneof by {
+      Empty row_id = 3;
+      string declared_column = 4;
+    }
+  }
   oneof edit {
     Enroll enroll = 1;
     Withdraw withdraw = 2;
     Advance advance = 3;
+    EnrollKeyed enroll_keyed = 4;
   }
 }
 

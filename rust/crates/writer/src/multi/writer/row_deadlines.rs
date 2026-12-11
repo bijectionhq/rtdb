@@ -16,8 +16,8 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
-use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::LaneCommit}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionMutation, ReactionRegistry}};
-use rtdb_value::{cell::KeyHashRange, coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, hash::Digest, id::Iid, timestamp::Timestamp};
+use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneCommit}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionMutation, ReactionRegistry}};
+use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, hash::Digest, id::Iid, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority};
@@ -45,9 +45,6 @@ pub struct DeadlineEdits {
 pub struct OwnerLaneEdit {
     pub address: ReactionAddress,
     pub principal: Digest,
-    pub key: KeySelector,
-    pub range: KeyHashRange,
-    pub baseline: WriterChangeCursor,
     pub commit: LaneCommit<WriterChangeCursor>,
     pub at: Version,
     pub place_digest: Iid,
@@ -347,6 +344,7 @@ fn reaction_edits(
         let id = edit.id();
         match edit {
             ReactionMutation::Enroll(interest) => {
+                interest.require_ordinary_custody()?;
                 if matches!(custody, ReactionCustody::Decided(_)) && !can_arm { return Err(timer_unavailable()); }
                 if advances.contains(&id) || !registry_edits.insert(id) {
                     return Err(reaction_edit_refused("The submission edits the same reaction enrollment twice"));
@@ -371,6 +369,9 @@ fn reaction_edits(
                             return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
                                 "The authenticated principal does not own the reaction interest"));
                         }
+                        if entry.interest.keyed().is_some() {
+                            return Err(reaction_edit_refused("A keyed reaction requires a guarded lane advance"));
+                        }
                         if *through < entry.enrolled_at || entry.interest.members.as_ref().is_some_and(|filter| !filter.admits(place)) {
                             return Err(reaction_edit_refused("The cursor is outside its reaction enrollment"));
                         }
@@ -390,6 +391,7 @@ fn reaction_edits(
                     // root holds of the cursor, and an interest its root does not hold has no custody slot here.
                     ReactionCustody::Copied => {
                         let Some(entry) = enrollments.get(interest) else { continue };
+                        if entry.interest.keyed().is_some() { continue; }
                         let Some(address) = ReactionAddress::new(entry.interest.table.table_ref(), place, *interest) else { continue };
                         if *through < decision.version() { decision.cover(address, *through); }
                     }
@@ -934,12 +936,12 @@ impl DeadlineEdits {
         };
         let next = self.automatic.stage(index, next).await?;
         let Some(lane) = &self.lane else { return Ok(next); };
-        let staged = index.stage_reaction_lane(next, &lane.address, lane.principal, lane.range, lane.baseline,
-            lane.commit, lane.at, self.target, |successor| {
+        let staged = index.stage_reaction_lane(next, &lane.address, lane.principal,
+            lane.commit, lane.at, self.target, |key, successor| {
                 let windows = successor.windows().map(|(range, after)| (range, after.unconsumed()));
-                let newest = lane.receipts.newest_keyed_lane_row_address(&lane.address.row().table, lane.place_digest, &lane.key, windows, lane.at);
+                let newest = lane.receipts.newest_keyed_lane_row_address(&lane.address.row().table, lane.place_digest, key, windows, lane.at);
                 newest.map(|(at, posting)| {
-                    let hash = posting.coordinate(&lane.key).ok_or_else(invalid_frame)?;
+                    let hash = posting.coordinate(key).ok_or_else(invalid_frame)?;
                     Ok((hash, WriterChangeCursor::event(at, posting.writer_receipt)))
                 }).transpose()
             },

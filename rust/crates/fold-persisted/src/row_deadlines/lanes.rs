@@ -4,7 +4,7 @@ use rtdb_history::row_deadline::{REACTION_PURPOSE, Slots};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_typed::{
-    changes::{WriterChangeCursor, lanes::{Lane, LaneCommit, LanePartition, LanePublication}},
+    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LanePartition, LanePublication}},
     submit::reaction::ReactionAddress,
 };
 use rtdb_value::{cell::KeyHashRange, coord::Version, error::Result, hash::Digest};
@@ -23,7 +23,7 @@ pub struct StagedReactionLanes {
 }
 
 impl RowDeadlineIndex<'_> {
-    pub async fn reaction_lanes(
+    async fn stored_reaction_lanes(
         &self, roots: RowDeadlineRoots, address: &ReactionAddress, range: KeyHashRange, at: Version,
     ) -> Result<Option<LanePartition<WriterChangeCursor>>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None); };
@@ -37,28 +37,38 @@ impl RowDeadlineIndex<'_> {
         Ok(Some(partition))
     }
 
-    /// Stage the guarded cursor replacements and all successor wakes from the same deadline root.
-    /// The caller reserves the returned root with its ordered append and reports timers under that reservation.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn stage_reaction_lane(
-        &self, roots: RowDeadlineRoots, address: &ReactionAddress, principal: Digest, range: KeyHashRange,
-        baseline: WriterChangeCursor, commit: LaneCommit<WriterChangeCursor>, at: Version,
-        target: DueTarget, newest: impl FnMut(&Lane<WriterChangeCursor>) -> Result<Option<(u32, WriterChangeCursor)>>,
-    ) -> Result<StagedReactionLanes> {
+    /// Resolve the lane state from one authenticated enrollment and one captured deadline root.
+    pub async fn reaction_lanes(
+        &self, roots: RowDeadlineRoots, address: &ReactionAddress, principal: Digest, at: Version,
+    ) -> Result<(KeySelector, LanePartition<WriterChangeCursor>)> {
         let (place, id) = ReactionAddress::parts(&address.row().row_key).ok_or_else(|| invalid("Invalid reaction address"))?;
         let enrollment = self.reaction_enrollment(roots, id).await?.ok_or_else(|| invalid("The reaction is not enrolled"))?;
         enrollment.require_principal(principal)?;
         if enrollment.interest.table.table_ref() != address.row().table
             || enrollment.interest.members.as_ref().is_some_and(|members| !members.admits(place))
+            || enrollment.enrolled_at > at
         {
             return Err(invalid("The lane is outside its reaction enrollment"));
         }
-        let enrolled_at = enrollment.enrolled_at;
-        if baseline.version() > enrolled_at || enrolled_at >= at {
-            return Err(invalid("The lane baseline is outside its enrollment"));
-        }
-        let prior = self.reaction_lanes(roots, address, range, at).await?
-            .unwrap_or_else(|| LanePartition::new(range, baseline, enrolled_at));
+        let keyed = enrollment.interest.keyed().ok_or_else(|| invalid("The reaction is not enrolled for keyed Changes"))?;
+        let first = enrollment.enrolled_at.0.checked_sub(1).ok_or_else(|| invalid("Invalid reaction enrollment version"))?;
+        let range = keyed.range();
+        let partition = self.stored_reaction_lanes(roots, address, range, at).await?.unwrap_or_else(|| {
+            LanePartition::new(range, WriterChangeCursor::commit(Version(first)), enrollment.enrolled_at)
+        });
+        Ok((keyed.key().clone(), partition))
+    }
+
+    /// Stage the guarded cursor replacements and all successor wakes from the same deadline root.
+    /// The caller reserves the returned root with its ordered append and reports timers under that reservation.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn stage_reaction_lane(
+        &self, roots: RowDeadlineRoots, address: &ReactionAddress, principal: Digest,
+        commit: LaneCommit<WriterChangeCursor>, at: Version, target: DueTarget,
+        mut newest: impl FnMut(&KeySelector, &Lane<WriterChangeCursor>) -> Result<Option<(u32, WriterChangeCursor)>>,
+    ) -> Result<StagedReactionLanes> {
+        let predecessor = at.0.checked_sub(1).ok_or_else(|| invalid("Invalid reaction lane version"))?;
+        let (key, prior) = self.reaction_lanes(roots, address, principal, Version(predecessor)).await?;
         let starts = match commit {
             LaneCommit::Advance { lane, .. } => [Some(lane.start), None],
             LaneCommit::Split { lane, at_hash } => [Some(lane.start), Some(at_hash)],
@@ -69,7 +79,7 @@ impl RowDeadlineIndex<'_> {
             let slots = self.slots(roots, address.lane(start).row()).await?;
             previous.insert(start, slots.get(REACTION_PURPOSE));
         }
-        let decision = LanePublication::stage(&prior, commit, at, |start| previous[&start], newest)?;
+        let decision = LanePublication::stage(&prior, commit, at, |start| previous[&start], |lane| newest(&key, lane))?;
         let timer = |row: &rtdb_history::row_deadline::RowAddress, slot: rtdb_history::row_deadline::Slot| {
             let armed = slot.schedule();
             RowDeadlineTimer { target, table: row.table.clone(), row_key: row.row_key.clone(),
@@ -157,19 +167,31 @@ mod tests {
         let at = Version(1);
         let initial = LaneGuard { start: 0, revised_at: at };
         let range = KeyHashRange::new(0, 100).unwrap();
-        let baseline = WriterChangeCursor::commit(Version(0));
         let address = ReactionAddress::new(table.table_ref(), b"queue", id).unwrap();
-        let interest = ReactionInterest::new(id, table, None, None).unwrap();
+        let ordinary = ReactionInterest::new(id, table.clone(), None, None).unwrap();
+        let ordered = index.stage_reaction_enroll(RowDeadlineRoots::default(), owner, ordinary, at).await.unwrap();
+        assert!(index.reaction_lanes(ordered, &address, owner, at).await.is_err());
+
+        let key = KeySelector::DeclaredColumn("tenant".into());
+        let interest = ReactionInterest::new_keyed(id, table, None, key.clone(), range).unwrap();
         let roots = index.stage_reaction_enroll(RowDeadlineRoots::default(), owner, interest, at).await.unwrap();
-        let split = index.stage_reaction_lane(roots, &address, owner, range, baseline,
+        let (bound_key, partition) = index.reaction_lanes(roots, &address, owner, at).await.unwrap();
+        assert_eq!(bound_key, key);
+        assert_eq!(partition.lane(0).unwrap().guard(), initial);
+        assert_eq!(partition.lane(0).unwrap().retained_after(), WriterChangeCursor::commit(Version(0)));
+        assert!(index.reaction_lanes(roots, &address, [0; 32], at).await.is_err());
+        let split = index.stage_reaction_lane(roots, &address, owner,
             LaneCommit::Split { lane: initial, at_hash: 40 }, Version(3), DueTarget::Unsharded,
-            |lane| Ok(Some((lane.range().start(), WriterChangeCursor::event(Version(2), [4; 32])))),
+            |selector, lane| {
+                assert_eq!(*selector, key);
+                Ok(Some((lane.range().start(), WriterChangeCursor::event(Version(2), [4; 32]))))
+            },
         ).await.unwrap();
-        assert!(index.reaction_lanes(roots, &address, range, Version(3)).await.unwrap().is_none());
+        assert!(index.stored_reaction_lanes(roots, &address, range, Version(3)).await.unwrap().is_none());
         assert_eq!(split.armed.len(), 2);
         assert!(split.ended.is_empty());
         let (_, checkpoint) = index.reaction_cut(split.roots, Version(3)).await.unwrap().unwrap();
-        let partition = index.reaction_lanes(checkpoint, &address, range, Version(3)).await.unwrap().unwrap();
+        let (_, partition) = index.reaction_lanes(checkpoint, &address, owner, Version(3)).await.unwrap();
         let left = partition.lane(0).unwrap().guard();
         let right = partition.lane(40).unwrap().guard();
         for start in [0, 40] {
@@ -178,19 +200,19 @@ mod tests {
         let left_row = address.lane(0).row().clone();
         let fired = split.armed.iter().find(|timer| timer.row_key == left_row.row_key).unwrap().event_id;
         let (fired_roots, _) = index.stage_fire(split.roots, left_row.clone(), REACTION_PURPOSE, fired, 100).await.unwrap().unwrap();
-        let rejected = index.stage_reaction_lane(fired_roots, &address, owner, range, baseline,
-            LaneCommit::Merge { left: initial, right }, Version(4), DueTarget::Unsharded, |_| Ok(None),
+        let rejected = index.stage_reaction_lane(fired_roots, &address, owner,
+            LaneCommit::Merge { left: initial, right }, Version(4), DueTarget::Unsharded, |_, _| Ok(None),
         ).await;
         assert!(rejected.is_err());
-        let merged = index.stage_reaction_lane(fired_roots, &address, owner, range, baseline,
-            LaneCommit::Merge { left, right }, Version(4), DueTarget::Unsharded, |_| Ok(None),
+        let merged = index.stage_reaction_lane(fired_roots, &address, owner,
+            LaneCommit::Merge { left, right }, Version(4), DueTarget::Unsharded, |_, _| Ok(None),
         ).await.unwrap();
         assert!(matches!(index.slots(fired_roots, &left_row).await.unwrap().get(REACTION_PURPOSE), Some(Slot::FiredPending(_))));
         assert_eq!(merged.ended.len(), 2);
         assert!(merged.ended.iter().any(|timer| timer.event_id == fired));
         assert!(merged.armed.is_empty());
         let (_, checkpoint) = index.reaction_cut(merged.roots, Version(4)).await.unwrap().unwrap();
-        let partition = index.reaction_lanes(checkpoint, &address, range, Version(4)).await.unwrap().unwrap();
+        let (_, partition) = index.reaction_lanes(checkpoint, &address, owner, Version(4)).await.unwrap();
         assert!(partition.lane(40).is_none());
         assert!(index.slots(checkpoint, &left_row).await.unwrap().is_empty());
         assert!(index.slots(merged.roots, address.lane(40).row()).await.unwrap().is_empty());
