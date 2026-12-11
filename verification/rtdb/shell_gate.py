@@ -21140,7 +21140,8 @@ class ShellTests(unittest.TestCase):
             ("history collection preserves only held addresses in retained cuts",
              "self.retire(|position| position < floor, None::<fn(&[u8]) -> Result<bool>>).await", ("self.retire(|position| position > floor, None::<fn(&[u8]) -> Result<bool>>).await",)),
         ):
-            self.check_rejected_replacements("answer-guard", law, original, mutants)
+            with self.subTest(law=law):
+                self.check_rejected_replacements("answer-guard", law, original, mutants)
 
     def test_submit_refusal_work_follows_the_admitted_attempt(self):
         for law, original, replacement in (
