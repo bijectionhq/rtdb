@@ -16,7 +16,7 @@ use arrow_schema::{DataType, Field, Schema, SchemaRef, TimeUnit as ArrowTimeUnit
 use rtdb_budget::{credit::Credit, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::{
     FundedBatch, FundedBufferBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder,
-    FundedUInt64Builder, IidView, build_array_refs, build_funded_column_refs, build_iids,
+    IidView, build_array_refs, build_funded_column_refs, build_iids,
     build_struct_array, copy_array_refs, copy_funded_column_refs, iid_data_type, struct_field_cell,
     to_field,
 };
@@ -31,10 +31,10 @@ use rtdb_value::{
 };
 
 use crate::event::{
-    COMMIT_POSITION_FIELD, CanonicalPageEvent, CompactionEventRef, ENTITY_KEY_FIELD, EVENT_ORDINAL_FIELD,
-    EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, EncodedEvent, EventCoordinates, EventPage, EventRef, PageEvent,
+    COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD,
+    EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, EncodedEvent, EventPage, EventRef, PageEvent,
     PutColumn, PutFieldTypes, PutRef, PutText, StoredEvent, StoredOperation, commit_position_field, entity_key_field,
-    event_ordinal_field, event_origin_field, event_position_field, event_size, invalid,
+    event_origin_field, event_position_field, event_size, invalid,
 };
 
 /// Whether selected puts can be copied directly under a compatible persisted layout.
@@ -124,9 +124,10 @@ impl EventBatch {
         if let Some(index) = origins && schema.field(index).data_type() != &DataType::FixedSizeBinary(EventOrigin::WIDTH) {
             return Err(invalid("Event origins have an invalid binary width"));
         }
-        if schema.index_of(EVENT_ORDINAL_FIELD).is_ok() {
-            EventCoordinates::new(&batch)?;
-        } else if entity_keys.is_some() && commit_positions.is_none() {
+        if schema.index_of("_event_ordinal").is_ok() {
+            return Err(invalid("Event pages require the current position encoding"));
+        }
+        if entity_keys.is_some() && commit_positions.is_none() {
             return Err(invalid("Governed event pages require commit positions"));
         }
         if let Some(index) = entity_keys
@@ -219,15 +220,6 @@ impl EventBatch {
         let mut events = Vec::with_capacity(self.len());
         self.extend_page_events(&mut events)?;
         Ok(events)
-    }
-
-    /// Reads the events and mandatory coordinates from the same page, whose bytes the caller authenticates.
-    pub fn canonical_page_events(&self) -> Result<impl Iterator<Item = Result<CanonicalPageEvent>> + '_> {
-        let coordinates = EventCoordinates::new(&self.batch)?;
-        let event_at = self.prepare_page_events()?;
-        Ok((0..self.len()).map(move |row| {
-            Ok(CanonicalPageEvent { event: event_at(row)?, coordinate: coordinates.at(row)? })
-        }))
     }
 
     /// Appends event positions in page order and leaves earlier positions intact if decoding fails.
@@ -535,7 +527,7 @@ impl EventBatch {
 
 /// All rows must either carry recency or omit it; the caller supplies the put schema captured with the rows.
 pub fn build_event_batch(events: &[StoredEvent], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>) -> Result<RecordBatch> {
-    event_batch(events, put_fields, iid_encoding, false, None, EventLayout::compaction(false))
+    event_batch(events, put_fields, iid_encoding, false, None, false)
 }
 
 #[test]
@@ -648,59 +640,15 @@ fn borrowed_events_validate_the_put_layout_when_a_put_is_read() {
 /// Every value must belong to that schema; no decimal parameter or coefficient is converted.
 /// The caller admits column construction and event-array overhead before calling.
 pub fn copy_event_batch(events: &[StoredEvent], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>) -> Result<RecordBatch> {
-    event_batch(events, put_fields, iid_encoding, true, None, EventLayout::compaction(false))
-}
-
-#[derive(Clone, Copy)]
-enum EventOrder {
-    Legacy,
-    Ordinal,
-}
-
-struct EventLayout {
-    redacted_leg: bool,
-    order: EventOrder,
-}
-
-impl EventLayout {
-    const LIVE: Self = Self {
-        redacted_leg: false,
-        order: EventOrder::Legacy,
-    };
-
-    const fn compaction(redacted_leg: bool) -> Self {
-        Self { redacted_leg, order: EventOrder::Legacy }
-    }
-
-    const fn canonical_compaction(redacted_leg: bool) -> Self {
-        Self { order: EventOrder::Ordinal, ..Self::compaction(redacted_leg) }
-    }
+    event_batch(events, put_fields, iid_encoding, true, None, false)
 }
 
 /// Builds a funded index batch with scratch for one document column at a time, laid out as a live page.
 /// `copy` selects the stored-cell writer, which preserves existing decimal coefficients.
 pub fn owned_event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, copy: bool, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     let (header_charge, metadata) = event_charges(events.len(), put_fields.as_ref(), memory)?;
-    let batch = event_batch(events, put_fields, None, copy, Some(memory), EventLayout::LIVE)?;
+    let batch = event_batch(events, put_fields, None, copy, Some(memory), false)?;
     finish_event_batch(batch, header_charge, metadata, memory)
-}
-
-/// Builds a live page with its admitted ordinals in the same row order as the events.
-pub fn owned_ordinal_event_batch<E: EncodedEvent>(
-    events: &[E],
-    ordinals: &[u64],
-    put_fields: Option<StructFields<LogicalType>>,
-    copy: bool,
-    memory: &Arc<MemoryBudget>,
-) -> Result<FundedBatch> {
-    if events.len() != ordinals.len() {
-        return Err(invalid("Each event row requires one assigned ordinal"));
-    }
-    let (header_charge, metadata) = event_charges(events.len(), put_fields.as_ref(), memory)?;
-    let layout = EventLayout { order: EventOrder::Ordinal, ..EventLayout::LIVE };
-    let batch = event_batch(events, put_fields, None, copy, Some(memory), layout)?;
-    let batch = finish_event_batch(batch, header_charge, metadata, memory)?;
-    append_event_ordinals(&batch, ordinals, memory)
 }
 
 fn event_charges(rows: usize, put_fields: Option<&StructFields<LogicalType>>, memory: &Arc<MemoryBudget>) -> Result<(Arc<MemoryReservation>, usize)> {
@@ -933,7 +881,7 @@ fn put_batch(
 }
 
 /// A batch has a `put` leg when it holds a put or declares document columns, as the reference's relation gains one.
-fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, copy: bool, memory: Option<&Arc<MemoryBudget>>, layout: EventLayout) -> Result<RecordBatch> {
+fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, copy: bool, memory: Option<&Arc<MemoryBudget>>, redacted_leg: bool) -> Result<RecordBatch> {
     let mut puts = Vec::new();
     let mut deletes = 0usize;
     let mut erases = 0usize;
@@ -944,11 +892,6 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     let has_put = put_fields.is_some();
     let redacted_id = if has_put { 3 } else { 2 };
     let headers: Vec<EventHeader> = events.iter().map(EncodedEvent::header).collect();
-    if matches!(layout.order, EventOrder::Ordinal)
-        && headers.iter().any(|header| header.position.is_some() || header.commit_position != 0)
-    {
-        return Err(invalid("An event with an old position cannot be assigned a canonical ordinal"));
-    }
     for (event, header) in events.iter().zip(&headers) {
         let (id, offset) = match header.op {
             EventOp::Put => {
@@ -981,7 +924,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     } else {
         None
     };
-    let include_redacted = redacted > 0 || layout.redacted_leg;
+    let include_redacted = redacted > 0 || redacted_leg;
     if include_redacted {
         children.push(Arc::new(NullArray::new(redacted)));
     }
@@ -992,9 +935,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     }).transpose()?;
     let plain = event_columns(&headers, op, iid_encoding, recencies)?;
     let has_entity_keys = events.iter().any(|event| event.entity_key().is_some());
-    let legacy_order = matches!(layout.order, EventOrder::Legacy);
-    let has_commit_positions = legacy_order
-        && (has_entity_keys || headers.iter().any(|header| header.commit_position != 0));
+    let has_commit_positions = has_entity_keys || headers.iter().any(|header| header.commit_position != 0);
 
     let batch = if has_entity_keys || has_commit_positions {
         let mut fields = plain.schema().fields().to_vec();
@@ -1022,11 +963,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
         plain
     };
     let batch = with_event_origins(batch, events)?;
-    if legacy_order {
-        with_event_positions(batch, headers.iter().map(|header| header.position))
-    } else {
-        Ok(batch)
-    }
+    with_event_positions(batch, headers.iter().map(|header| header.position))
 }
 
 pub fn origin_array(origins: impl IntoIterator<Item = Option<EventOrigin>>) -> Result<FixedSizeBinaryArray> {
@@ -1063,31 +1000,6 @@ pub fn append_origins(batch: &FundedBatch, origins: impl IntoIterator<Item = Opt
     let column = writer.finish()?;
     let index = batch.schema().index_of(EVENT_POSITION_FIELD).unwrap_or(batch.num_columns());
     batch.with_inserted_column(index, event_origin_field(), column)
-}
-
-/// Stores the assigned ordinal for each row in the same order as the event batch.
-pub fn append_event_ordinals(batch: &FundedBatch, ordinals: &[u64], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
-    append_ordinals(batch, ordinals.iter().copied(), memory)
-}
-
-fn append_ordinals(batch: &FundedBatch, ordinals: impl ExactSizeIterator<Item = u64>, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
-    let rows = batch.num_rows();
-    if ordinals.len() != rows {
-        return Err(invalid("Each event row requires one assigned ordinal"));
-    }
-    if batch.schema().index_of(EVENT_ORDINAL_FIELD).is_ok() {
-        return Err(invalid("Event page already has an ordinal column"));
-    }
-
-    let credit = Credit::with_chunk(memory, 0);
-    let mut builder = FundedUInt64Builder::with_capacity(&credit, rows)?;
-    for ordinal in ordinals {
-        builder.append_value(ordinal)?;
-    }
-    let column = builder.finish()?;
-    let output = batch.with_appended_column(event_ordinal_field(), column)?;
-    EventCoordinates::new(output.as_record_batch())?;
-    Ok(output)
 }
 
 fn positions_array(positions: impl IntoIterator<Item = EventPosition>) -> Result<FixedSizeBinaryArray> {
@@ -1256,17 +1168,17 @@ fn put_columns<E: EncodedEvent>(
 
 /// Keeps the declared recency column even when a page is empty.
 pub fn build_event_batch_with_recency(events: &[StoredEvent], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool) -> Result<RecordBatch> {
-    event_batch_with_recency(events, put_fields, iid_encoding, recency, false, None, EventLayout::compaction(false))
+    event_batch_with_recency(events, put_fields, iid_encoding, recency, false, None, false)
 }
 
 /// Copies stored cells with the same ownership obligations as `copy_event_batch`, retaining empty-page recency metadata.
 pub fn copy_event_batch_with_recency(events: &[StoredEvent], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool) -> Result<RecordBatch> {
-    event_batch_with_recency(events, put_fields, iid_encoding, recency, true, None, EventLayout::compaction(false))
+    event_batch_with_recency(events, put_fields, iid_encoding, recency, true, None, false)
 }
 
 /// As `copy_event_batch_with_recency`, for events of any kind that encode their own cells.
 pub fn copy_encoded_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool) -> Result<RecordBatch> {
-    event_batch_with_recency(events, put_fields, iid_encoding, recency, true, None, EventLayout::compaction(false))
+    event_batch_with_recency(events, put_fields, iid_encoding, recency, true, None, false)
 }
 
 /// Describes a compaction output's operation and recency layout before its first page.
@@ -1281,35 +1193,9 @@ pub fn copy_compaction_batch<E: EncodedEvent>(
     events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool,
     redacted_leg: bool, memory: &Arc<MemoryBudget>,
 ) -> Result<FundedBatch> {
-    copy_compaction_batch_in_layout(events, put_fields, iid_encoding, recency,
-        EventLayout::compaction(redacted_leg), memory)
-}
-
-fn copy_compaction_batch_in_layout<E: EncodedEvent>(
-    events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool,
-    layout: EventLayout, memory: &Arc<MemoryBudget>,
-) -> Result<FundedBatch> {
     let (charge, metadata) = event_charges(events.len(), put_fields.as_ref(), memory)?;
-    let batch = event_batch_with_recency(events, put_fields, iid_encoding, recency, true, Some(memory), layout)?;
+    let batch = event_batch_with_recency(events, put_fields, iid_encoding, recency, true, Some(memory), redacted_leg)?;
     finish_event_batch(batch, charge, metadata, memory)
-}
-
-/// Copies a strictly ordered page into a compaction layout, preserving every persisted ordinal.
-pub fn copy_canonical_compaction_batch(
-    events: &[CanonicalPageEvent], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>,
-    recency: bool, redacted_leg: bool, memory: &Arc<MemoryBudget>,
-) -> Result<FundedBatch> {
-    if events.windows(2).any(|pair| pair[0].piece_key() >= pair[1].piece_key()) {
-        return Err(invalid("Canonical compaction pieces must be in strict key order"));
-    }
-    let batch = {
-        let reference_bytes = events.len().checked_mul(std::mem::size_of::<CompactionEventRef<'_>>()).ok_or_else(event_size)?;
-        let _references = memory.reserve(reference_bytes)?;
-        let payload: Vec<_> = events.iter().map(|event| CompactionEventRef(&event.event)).collect();
-        copy_compaction_batch_in_layout(&payload, put_fields, iid_encoding, recency,
-            EventLayout::canonical_compaction(redacted_leg), memory)?
-    };
-    append_ordinals(&batch, events.iter().map(|event| event.coordinate().ord), memory)
 }
 
 /// Compacts already aligned spill pages into one event batch in range order.
@@ -1366,9 +1252,9 @@ pub fn copy_spill_event_ranges(
     Ok(Some(FundedBatch::from_columns(Arc::clone(schema), columns, count)?.with_schema_reservation(schema_charge)))
 }
 
-fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool, copy: bool, memory: Option<&Arc<MemoryBudget>>, layout: EventLayout) -> Result<RecordBatch> {
+fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool, copy: bool, memory: Option<&Arc<MemoryBudget>>, redacted_leg: bool) -> Result<RecordBatch> {
     if events.iter().any(|event| event.recency().is_some() != recency) { return Err(invalid("Event recency does not match the declared schema")); }
-    let batch = event_batch(events, put_fields, iid_encoding, copy, memory, layout)?;
+    let batch = event_batch(events, put_fields, iid_encoding, copy, memory, redacted_leg)?;
     if recency && events.is_empty() {
         let mut fields = batch.schema().fields().to_vec();
         fields.push(Arc::new(recency_field()));
@@ -1383,7 +1269,6 @@ fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arrow_array::UInt64Array;
     use crate::event::PieceKey;
     use rtdb_value::coord::Coord;
 
@@ -1400,211 +1285,16 @@ mod tests {
     }
 
     #[test]
-    fn event_coordinates_round_trip_assigned_ordinals_under_the_column_budget() -> Result<()> {
-        let system_time = Arc::new(TimestampMicrosecondArray::from(vec![6, 6]).with_timezone("UTC"));
-        let schema = Arc::new(Schema::new(vec![Field::new("_system_from", event_time_type(), false)]));
-        let source = RecordBatch::try_new(schema, vec![system_time]).map_err(invalid)?;
-        let source = FundedBatch::admit_raw(source, &MemoryBudget::new(1 << 20))?;
-        let memory = MemoryBudget::new(4096);
-        assert!(append_event_ordinals(&source, &[0], &memory).is_err());
-        assert!(append_event_ordinals(&source, &[0, 1, 2], &memory).is_err());
-        assert!(append_event_ordinals(&source, &[u64::MAX, 1], &MemoryBudget::new(1)).is_err());
-
-        let output = append_event_ordinals(&source, &[u64::MAX, 1], &memory)?;
-        assert!(memory.used_bytes() > 0);
-        assert!(append_event_ordinals(&output, &[0, 1], &memory).is_err());
-        let coordinates = EventCoordinates::new(output.as_record_batch())?;
-        let first = coordinates.piece_key(0, Iid::MIN, Timestamp(20))?;
-        let second = coordinates.piece_key(1, Iid::MIN, Timestamp(10))?;
-        assert!(first < second);
-        assert_eq!(coordinates.at(0)?, Coord { t: Timestamp(6), ord: u64::MAX });
-        assert_eq!(coordinates.at(1)?, Coord { t: Timestamp(6), ord: 1 });
-        drop(output);
-        assert_eq!(memory.used_bytes(), 0);
-        Ok(())
+    fn event_pages_refuse_the_retired_ordinal_only_column() {
+        let page = build_event_batch(&[], None, None).unwrap();
+        let mut fields = page.schema().fields().to_vec();
+        let mut columns = page.columns().to_vec();
+        fields.push(Arc::new(Field::new("_event_ordinal", DataType::UInt64, false)));
+        columns.push(Arc::new(arrow_array::UInt64Array::from(Vec::<u64>::new())));
+        let old_page = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
+        assert!(EventBatch::new(old_page).is_err());
     }
 
-    #[test]
-    fn canonical_compaction_preserves_ordinals_across_a_layout_change() -> Result<()> {
-        let memory = MemoryBudget::new(1 << 20);
-        let fragments = [(0, 3), (3, 5), (1, 4)].map(|(from, to)| StoredEvent {
-            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(6),
-            commit_position: 0, valid_time: Interval::from_micros(from, to).unwrap(),
-            operation: StoredOperation::Delete, recency: Some(Timestamp(9)),
-        });
-        let source = copy_compaction_batch(&fragments, None, None, true, false, &memory)?;
-        assert!(EventBatch::new(source.as_record_batch().clone())?.canonical_page_events().is_err());
-        let source = append_event_ordinals(&source, &[u64::MAX, u64::MAX, 1], &memory)?;
-        let source = EventBatch::new(source.as_record_batch().clone())?;
-        let events = source.canonical_page_events()?.collect::<Result<Vec<_>>>()?;
-
-        let output = copy_canonical_compaction_batch(&events, None, Some(RunEndWidth::I32), true, false, &memory)?;
-        let view = EventBatch::new(output.as_record_batch().clone())?;
-        let decoded = view.canonical_page_events()?.collect::<Result<Vec<_>>>()?;
-        assert_eq!(decoded.iter().map(CanonicalPageEvent::piece_key).collect::<Vec<_>>(),
-            events.iter().map(CanonicalPageEvent::piece_key).collect::<Vec<_>>());
-        assert_eq!(decoded.iter().map(CanonicalPageEvent::header).collect::<Vec<_>>(), fragments.map(|row| row.header()));
-        assert!(copy_canonical_compaction_batch(&[events[0].clone(), events[0].clone()], None, None, true, false, &memory).is_err());
-        assert!(copy_canonical_compaction_batch(&[events[1].clone(), events[0].clone()], None, None, true, false, &memory).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn governed_live_pages_record_the_admitted_ordinal_order() -> Result<()> {
-        let memory = MemoryBudget::new(1 << 20);
-        let entity = b"complete identity".as_slice();
-        let fields = StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))]);
-        let mut events = [StoredEvent {
-            position: None,
-            origin: None,
-            entity_key: Some(Arc::from(entity)),
-            iid: Iid([6; 16]),
-            system_from: Timestamp(10),
-            commit_position: 0,
-            valid_time: Interval::ALL,
-            operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(13))])),
-            recency: None,
-        }];
-        assert!(owned_ordinal_event_batch(&events, &[], Some(fields.clone()), false, &memory).is_err());
-        let batch = owned_ordinal_event_batch(&events, &[u64::MAX], Some(fields.clone()), false, &memory)?;
-        let batch = EventBatch::new(batch.as_record_batch().clone())?;
-        assert_eq!(batch.entity_key(0)?, Some(entity));
-        assert!(!batch.has_commit_positions());
-        assert!(!batch.has_position_column());
-        assert_eq!(EventCoordinates::new(batch.arrow())?.at(0)?, Coord { t: Timestamp(10), ord: u64::MAX });
-        let row = batch.borrow_event(0)?;
-        assert_eq!(row.put_cell("value", &LogicalType::Scalar(ScalarType::I64))?.as_ref(), &Value::I64(13));
-
-        events[0].position = Some(EventPosition { transaction: rtdb_value::position::TxId(3), ordinal: 1 });
-        assert!(owned_ordinal_event_batch(&events, &[u64::MAX], Some(fields), false, &memory).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn canonical_compaction_preserves_governed_identity_and_origin() -> Result<()> {
-        let memory = MemoryBudget::new(1 << 20);
-        let origin = EventOrigin::at([7; 16], 12, rtdb_value::coord::Version(19));
-        let entity = b"complete identity".as_slice();
-        let events = [StoredEvent {
-            position: None,
-            origin: Some(origin),
-            entity_key: Some(Arc::from(entity)),
-            iid: Iid([5; 16]),
-            system_from: Timestamp(10),
-            commit_position: 0,
-            valid_time: Interval::from_micros(1, 3)?,
-            operation: StoredOperation::Redacted,
-            recency: None,
-        }];
-        let legacy = build_event_batch(&events, None, None)?;
-        assert!(EventBatch::new(legacy.clone())?.has_commit_positions());
-        let mut fields = legacy.schema().fields().to_vec();
-        let mut columns = legacy.columns().to_vec();
-        fields.push(Arc::new(event_ordinal_field()));
-        columns.push(Arc::new(UInt64Array::from(vec![u64::MAX])));
-        let mixed = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)?;
-        assert!(EventBatch::new(mixed).is_err());
-
-        let mut fields = legacy.schema().fields().to_vec();
-        let mut columns = legacy.columns().to_vec();
-        let commit_position = legacy.schema().index_of(COMMIT_POSITION_FIELD).map_err(invalid)?;
-        fields.remove(commit_position);
-        columns.remove(commit_position);
-        let missing_order = RecordBatch::try_new(Arc::new(Schema::new(fields.clone())), columns.clone()).map_err(invalid)?;
-        assert!(EventBatch::new(missing_order).is_err());
-        fields.push(Arc::new(event_ordinal_field()));
-        columns.push(Arc::new(UInt64Array::from(vec![u64::MAX])));
-        let source = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)?;
-        let source = EventBatch::new(source)?;
-        let events = source.canonical_page_events()?.collect::<Result<Vec<_>>>()?;
-
-        let output = copy_canonical_compaction_batch(&events, None, Some(RunEndWidth::I32), false, true, &memory)?;
-        let view = EventBatch::new(output.as_record_batch().clone())?;
-        assert!(!view.has_commit_positions());
-        assert!(!view.has_position_column());
-        assert_eq!(view.entity_key(0)?, Some(entity));
-        assert_eq!(view.origin(0)?, Some(origin));
-        let decoded = view.canonical_page_events()?.next().expect("one copied event")?;
-        assert_eq!(decoded.piece_key(), events[0].piece_key());
-        assert_eq!(decoded.header().op, EventOp::Redacted);
-        Ok(())
-    }
-
-    #[test]
-    fn event_coordinates_require_one_complete_ordinal_column() {
-        let system_time = Arc::new(TimestampMicrosecondArray::from(vec![-5, 6]));
-        let system_field = Field::new("_system_from", system_time.data_type().clone(), false);
-        let ordinal = Arc::new(UInt64Array::from(vec![0, u64::MAX]));
-        let ordinal_field = event_ordinal_field();
-        let batch = |fields: Vec<Field>, columns: Vec<ArrayRef>| {
-            RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap()
-        };
-        let valid = batch(
-            vec![system_field.clone(), ordinal_field.clone()],
-            vec![system_time.clone(), ordinal.clone()],
-        );
-        let coordinates = EventCoordinates::new(&valid).unwrap();
-        assert_eq!(
-            coordinates.at(0).unwrap(),
-            Coord {
-                t: Timestamp(-5),
-                ord: 0
-            }
-        );
-        assert_eq!(
-            coordinates.at(1).unwrap(),
-            Coord {
-                t: Timestamp(6),
-                ord: u64::MAX
-            }
-        );
-        assert!(coordinates.at(2).is_err());
-
-        let missing = batch(vec![system_field.clone()], vec![system_time.clone()]);
-        let nullable = batch(
-            vec![
-                system_field.clone(),
-                Field::new(EVENT_ORDINAL_FIELD, DataType::UInt64, true),
-            ],
-            vec![
-                system_time.clone(),
-                Arc::new(UInt64Array::from(vec![Some(0), None])),
-            ],
-        );
-        let narrow = batch(
-            vec![
-                system_field.clone(),
-                Field::new(EVENT_ORDINAL_FIELD, DataType::UInt32, false),
-            ],
-            vec![system_time.clone(), Arc::new(UInt32Array::from(vec![0, 1]))],
-        );
-        let duplicate = batch(
-            vec![
-                system_field.clone(),
-                ordinal_field.clone(),
-                ordinal_field.clone(),
-            ],
-            vec![system_time.clone(), ordinal.clone(), ordinal.clone()],
-        );
-        for invalid in [missing, nullable, narrow, duplicate] {
-            assert!(EventCoordinates::new(&invalid).is_err());
-        }
-        for retired in [COMMIT_POSITION_FIELD, EVENT_POSITION_FIELD] {
-            let mixed = batch(
-                vec![
-                    system_field.clone(),
-                    ordinal_field.clone(),
-                    Field::new(retired, DataType::UInt32, false),
-                ],
-                vec![
-                    system_time.clone(),
-                    ordinal.clone(),
-                    Arc::new(UInt32Array::from(vec![0, 1])),
-                ],
-            );
-            assert!(EventCoordinates::new(&mixed).is_err());
-        }
-    }
     use rtdb_value::{id::EntityId, logical::ScalarType};
 
     #[test]
@@ -1675,7 +1365,7 @@ mod tests {
         for put in [None, Some(StructFields::new()), Some(document)] {
             for iid in [None, Some(RunEndWidth::I16), Some(RunEndWidth::I32), Some(RunEndWidth::I64)] {
                 for (recency, redaction) in [(false, false), (true, false), (false, true), (true, true)] {
-                    let expected = event_batch_with_recency::<StoredEvent>(&[], put.clone(), iid, recency, false, None, EventLayout::compaction(redaction)).unwrap();
+                    let expected = event_batch_with_recency::<StoredEvent>(&[], put.clone(), iid, recency, false, None, redaction).unwrap();
                     let declared = compacted_event_schema(put.clone(), iid, recency, redaction).unwrap();
                     assert_eq!(&declared, expected.schema_ref());
                 }
@@ -1688,7 +1378,7 @@ mod tests {
         let fields = Some(StructFields::from([
             ("invalid".into(), LogicalType::Scalar(ScalarType::FixedSizeBinary(-1))),
         ]));
-        let expected = event_batch_with_recency::<StoredEvent>(&[], fields.clone(), None, false, false, None, EventLayout::compaction(false)).unwrap_err();
+        let expected = event_batch_with_recency::<StoredEvent>(&[], fields.clone(), None, false, false, None, false).unwrap_err();
         let actual = compacted_event_schema(fields, None, false, false).unwrap_err();
         assert_eq!(actual.code, expected.code);
         assert_eq!(actual.message, expected.message);

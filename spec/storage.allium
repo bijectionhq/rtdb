@@ -68,6 +68,8 @@ entity PublicationReceipt {
 
 -- Every unit publisher supplies a pager explicitly.
 -- Arrow IPC data uses schema, dictionary, record-batch and footer boundaries.
+-- Live, flushed and compacted event pages share one operation layout and one encoding of assigned event positions.
+-- The event reader refuses pages with a standalone ordinal column.
 -- Event-page operation unions use delete, erase, then put when declared, then redacted when declared, in live, flushed and compacted pages.
 -- A malformed Arrow IPC file is refused before publication.
 -- Opaque byte streams use fixed pages.

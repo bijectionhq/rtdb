@@ -2,7 +2,7 @@
 
 use std::{cmp::Reverse, sync::Arc};
 
-use arrow_array::{Array, BinaryArray, RecordBatch, StructArray, TimestampMicrosecondArray, UInt64Array};
+use arrow_array::{Array, BinaryArray, StructArray};
 use arrow_schema::{DataType, Field};
 use {rtdb_value::coord::Coord, rtdb_budget::memory::MemoryBudget};
 use rtdb_value::{
@@ -92,73 +92,6 @@ pub struct PieceKey(Iid, Reverse<Coord>, Timestamp);
 impl PieceKey {
     pub const fn new(iid: Iid, precedence: Coord, valid_from: Timestamp) -> Self {
         Self(iid, Reverse(precedence), valid_from)
-    }
-}
-
-pub const EVENT_ORDINAL_FIELD: &str = "_event_ordinal";
-
-pub fn event_ordinal_field() -> Field {
-    Field::new(EVENT_ORDINAL_FIELD, DataType::UInt64, false)
-}
-
-/// A coordinate view of an event page whose bytes the caller authenticates.
-/// The constructor checks the required coordinate columns and rejects retired position fields.
-pub struct EventCoordinates<'a> {
-    system_from: &'a TimestampMicrosecondArray,
-    ordinals: &'a UInt64Array,
-}
-
-impl<'a> EventCoordinates<'a> {
-    pub fn new(batch: &'a RecordBatch) -> Result<Self> {
-        let schema = batch.schema_ref();
-        if schema.index_of(EVENT_POSITION_FIELD).is_ok()
-            || schema.index_of(COMMIT_POSITION_FIELD).is_ok()
-        {
-            return Err(invalid("Event page uses a retired coordinate column"));
-        }
-        let column = |name: &str| {
-            let mut matching = schema
-                .fields()
-                .iter()
-                .enumerate()
-                .filter(|(_, field)| field.name().as_str() == name);
-            match (matching.next(), matching.next()) {
-                (Some((index, field)), None)
-                    if !field.is_nullable() && batch.column(index).null_count() == 0 =>
-                {
-                    Ok(batch.column(index).as_ref())
-                }
-                _ => Err(invalid(format!(
-                    "Event coordinates require one non-null {name} column"
-                ))),
-            }
-        };
-        let system_from = column("_system_from")?
-            .as_any()
-            .downcast_ref()
-            .ok_or_else(|| invalid("Event system time requires microsecond timestamps"))?;
-        let ordinals = column(EVENT_ORDINAL_FIELD)?
-            .as_any()
-            .downcast_ref()
-            .ok_or_else(|| invalid("Event ordinals require a UInt64 column"))?;
-        Ok(Self {
-            system_from,
-            ordinals,
-        })
-    }
-
-    pub fn at(&self, row: usize) -> Result<Coord> {
-        if row >= self.ordinals.len() {
-            return Err(invalid("Event coordinate row exceeds batch length"));
-        }
-        Ok(Coord {
-            t: Timestamp(self.system_from.value(row)),
-            ord: self.ordinals.value(row),
-        })
-    }
-
-    pub fn piece_key(&self, row: usize, iid: Iid, valid_from: Timestamp) -> Result<PieceKey> {
-        Ok(PieceKey::new(iid, self.at(row)?, valid_from))
     }
 }
 
@@ -337,39 +270,6 @@ pub struct PageEvent {
     pub(crate) origin: Option<EventOrigin>,
     /// `document_bytes`, once asked for, since compaction charges an event's document at each stage it passes.
     pub(crate) bytes: std::sync::OnceLock<usize>,
-}
-
-/// A page event paired with its required persisted coordinate.
-#[derive(Clone, Debug)]
-pub struct CanonicalPageEvent {
-    pub(crate) event: PageEvent,
-    pub(crate) coordinate: Coord,
-}
-
-impl CanonicalPageEvent {
-    pub fn coordinate(&self) -> Coord {
-        self.coordinate
-    }
-
-    pub fn piece_key(&self) -> PieceKey {
-        PieceKey::new(self.event.iid, self.coordinate, self.event.valid_time.lower())
-    }
-
-    pub fn header(&self) -> EventHeader {
-        self.event.header()
-    }
-}
-
-pub(crate) struct CompactionEventRef<'a>(pub(crate) &'a PageEvent);
-
-impl EncodedEvent for CompactionEventRef<'_> {
-    fn header(&self) -> EventHeader { self.0.header() }
-    fn recency(&self) -> Option<Timestamp> { self.0.recency() }
-    fn entity_key(&self) -> Option<&[u8]> { self.0.entity_key() }
-    fn origin(&self) -> Option<EventOrigin> { self.0.origin() }
-    fn put_within(&self, fields: &StructFields<LogicalType>) -> bool { self.0.put_within(fields) }
-    fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> { self.0.put_cell(name, ty) }
-    fn put_column(&self, name: &str) -> Option<PutColumn<'_>> { self.0.put_column(name) }
 }
 
 #[derive(Debug)]
