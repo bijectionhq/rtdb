@@ -125,6 +125,8 @@ The staged-publication register checkpoints the immutable directory root togethe
 Protected parts keep ordered page references in their directory leaf so reachability can enumerate their payload allocations after a key puncture.
 The same checkpoint carries the abandonment receipt tree even when the remaining staging charge is zero.
 The staging families retain their pre-receipt schema ID for edits and snapshots with no abandonment tree.
+They retain the pre-custody ID for edits and snapshots with no custody tree.
+An edit decodes both its predecessor and its next root under the identity it was signed with.
 The transaction batch family retains the signed descriptor IDs on either side of the publication intent addition.
 The history storage layer owns the staging leaf reference so reachability can read it independently of transaction bodies.
 The leaf descriptor keeps its original `rtdb.tx.PublicationPartRef` wire name and field numbers.

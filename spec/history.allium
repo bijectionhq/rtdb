@@ -527,6 +527,8 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- A fork starts with an empty staging directory, and a restore discards the restored database's pending directory.
     -- Checkpoints preserve retained abandonment receipts with the staged directory and its charge.
     -- Replay and recovery accept staged-directory edits and snapshots signed before abandonment receipts were introduced.
+    -- Both sides of a staging edit obey its schema identity.
+    -- A pre-receipt identity cannot carry an abandonment tree, and a pre-custody identity cannot carry a unit custody tree.
     -- A current checkpoint reaches its directory pages, the body pages named by its part references, and retained receipt pages.
     -- A historical birth reference excludes its source's unpublished staging objects.
     -- A register with an absent state writes no snapshot while absent and restores absent from an image without one: a database of one shard records no placement snapshot, and an image recording the absent placement map is refused.
