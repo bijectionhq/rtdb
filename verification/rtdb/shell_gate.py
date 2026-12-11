@@ -4496,6 +4496,9 @@ class ShellTests(unittest.TestCase):
              "                    if !self.ownership.owns(&rank_key, now) {\n                        break;\n                    }\n", "                    let _ = &rank_key;\n"),
             ("a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first",
              "match timers.rebuild(&self.pool, &shard).await {", "match Ok::<Vec<DueWork>, Anomaly>(Vec::new()) {"),
+            ("a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first",
+             "match timers.summary_tag(&self.pool, &shard, None).await {",
+             "match timers.summary_tag(&self.pool, &DueShard::roots()[0], None).await {"),
             ("a retime retires only the generation it was given, announces the successor before that CAS, and removes the retired invitation only after it",
              "index.value.remove(&item).filter(|entry| entry.generation == work.generation) else {", "index.value.remove(&item) else {"),
             ("a retime retires only the generation it was given, announces the successor before that CAS, and removes the retired invitation only after it",
@@ -4573,6 +4576,14 @@ class ShellTests(unittest.TestCase):
                         self.assertEqual(len(failures), 1, failures)
                         self.assertIn("forbidden obligations and row deadlines go through Pass C DueReporter", failures[0])
                 target.write_text(source)
+
+    def test_due_tenure_cannot_relist_pool_reports(self):
+        self.check_forbidden_replacements(
+            "due-report", "the due runner never relists the pool's due reports or keeps a pool-wide source-watch projection",
+            "let mut invitations = notices.subscribe(&self.pool, &shard);",
+            ("let _ = crate::records::ControlFamily::DueReport.prefix(self.pool.as_str(), &[]);\n"
+             "        let mut invitations = notices.subscribe(&self.pool, &shard);",),
+        )
 
     def test_no_n_greater_than_one_fork_restore_or_loss_path_runs_the_n_equal_one_code(self):
         # SHARD-v2 R60 guard: home's `Forks` reads home's root of roots alone, so every entry refuses a database of shards.
