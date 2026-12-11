@@ -990,6 +990,35 @@ fn member_places(table: &TableRef, name: &[u8]) -> Place {
     if *table == parts_table().table_ref() && name == b"b" { ONE } else { Place::Home }
 }
 
+#[tokio::test]
+async fn a_family_and_a_membership_group_share_one_witness_cut() {
+    use rtdb_index::witness::{DerivedFootprint, WitnessEvidence};
+    use rtdb_typed::filter::{ValidSelect, WitnessSelection};
+    use rtdb_value::labels::ReaderScope;
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let at = write_parts(&mut home).await;
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+
+    let membership = parts_membership(&home);
+    let footprint = DerivedFootprint::ranges(membership.section.clone(), Vec::new()).with_membership(membership);
+    let selection = WitnessSelection {
+        table: parts_table(), places: BTreeSet::new(), families: BTreeSet::from([b"dynamic".to_vec()]), valid: ValidSelect::All,
+    };
+    let cut = home.head().cut();
+    let witness = WitnessEvidence::new(cut, home.head().meta.incarnation_at(at.0), &ReaderScope::Unrestricted, selection, footprint, cut.system_time);
+    let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
+    let reads = reads_of(&database, [home.reader(), one.reader()]);
+
+    let pin = reads.pin_cut_for_witness(&source, &witness, &member_places, &mut EveryRow, at).await.unwrap();
+    assert_eq!(pin.version(), at);
+    assert_eq!(pin.time(&source).await.unwrap(), cut.system_time);
+    assert_eq!(pin.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)]);
+}
+
 /// R43: a member the group names at the cut holds its data owner in the one cut, found through `MembershipRange::members_at` over
 /// the group owner's admitted sections; and an empty member set still holds the membership owner.
 #[tokio::test]

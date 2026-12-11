@@ -48,7 +48,7 @@ pub(crate) fn named_places(witness: &WitnessEvidence<WitnessSelection, SummaryWi
     let predicate = witness.selection().predicate();
     let data = predicate.table.table_ref();
     let mut places: BTreeSet<Place> = predicate.places.iter().map(|name| locate(&data, name)).collect();
-    if let Some(membership) = witness.footprint().membership() {
+    for membership in witness.footprint().memberships() {
         places.insert(locate(&membership.section.table, &membership.place));
     }
     places

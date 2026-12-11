@@ -20994,10 +20994,8 @@ class ShellTests(unittest.TestCase):
         for original, replacement in (
             ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = false && speculative.is_none()"),
             ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = speculative.is_none()"),
-            ("if selection.families.is_empty() { !selection.places.is_empty() } else { !indexed_members }",
-             "if selection.families.is_empty() { true } else { !indexed_members }"),
-            ("if selection.families.is_empty() { !selection.places.is_empty() } else { !indexed_members }",
-             "if selection.families.is_empty() { !selection.places.is_empty() } else { true }"),
+            ("!selection.places.is_empty() || !selection.families.is_empty()", "true"),
+            ("!selection.places.is_empty() || !selection.families.is_empty()", "!selection.places.is_empty()"),
             ("(indexed_members || exact_destinations || placed_summary) && speculative.is_none()",
              "(indexed_members || exact_destinations) && speculative.is_none()"),
             ("if (indexed_members || placed_summary || complete_groups[number]) && witness.is_none() && !recordable {",
@@ -21657,10 +21655,16 @@ class ShellTests(unittest.TestCase):
         shell = "shard-dynamic-family-witness"
         for law, original, replacements in (
             ("a witness naming a dynamic place family pins every owner of its window (R86)",
-             "return self.pin_cut(&self.owners_across(since, at)?, at).await;", ("return self.pin_cut(&self.every_shard(), at).await;",)),
-            ("a family beside a membership group is refused rather than judged without a family owner (R86)",
-             "            if witness.footprint().membership().is_some() {\n                return Err(",
-             ("            if false {\n                return Err(",)),
+             "let mut owners = self.owners_across(since, at)?;", ("let mut owners = self.every_shard();",)),
+            ("every membership group joins the family owners before the one witness pin (R86)",
+             "owners.extend(self.placement.owners_between(place, since, at.0)?);", ("",)),
+            ("every membership group joins the family owners before the one witness pin (R86)",
+             "return self.pin_cut(&owners, at).await;", ("return self.pin_cut(&owners, Version(since)).await;",)),
+            ("tiling is checked for every membership group in the witness (R86)",
+             "for membership in witness.footprint().memberships() {", ("if let Some(membership) = witness.footprint().membership() {",)),
+            ("the family window route also handles witnesses with multiple membership groups (R86)",
+             "let pin = if witness.selection().families.is_empty() && witness.footprint().memberships().nth(1).is_some() {",
+             ("let pin = if witness.footprint().memberships().nth(1).is_some() {",)),
             ("the window's owners are the current owners and every giver and receiver of a Place in it (R86)",
              "shards.extend(change.from.iter().copied());", ("",)),
             ("the window's owners are the current owners and every giver and receiver of a Place in it (R86)",
@@ -21673,8 +21677,8 @@ class ShellTests(unittest.TestCase):
             ("clock-only expiry across owners is judged at the caller's admitted instant (R86)",
              "placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, now).await?;",
              ("placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, Timestamp::MIN).await?;",)),
-            ("a placed summary over dynamic families is certified across owners, never beside a membership group (R86)",
-             "} else { !indexed_members }", ("} else { true }",)),
+            ("a placed summary over dynamic families is eligible beside a membership group (R86)",
+             "!selection.places.is_empty() || !selection.families.is_empty()", ("!selection.places.is_empty() || (!selection.families.is_empty() && !indexed_members)",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

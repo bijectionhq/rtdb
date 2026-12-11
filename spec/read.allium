@@ -307,7 +307,8 @@ entity TypedRead {
     -- The ordered guard judges those owner parts together at its predecessor, with the signed changes grouped by version before the unchanged matcher runs.
     -- A membership change in any selector conflicts with a witnessed guard and wakes a witnessed interest, even when the union of destinations stays equal or no data row changed.
     -- A registry edit outside every selected interval, family or valid window does not invalidate the membership dependency.
-    -- A placed membership witness is redeemed at the certified line cut through the same SHARD membership route as the read.
+    -- A placed membership witness is redeemed at the certified line cut.
+    -- A witness naming a dynamic place family pins every owner of the family window and every membership group owner at one certified version and line time.
     -- For a placed union witness, every registry and selector discovery stays pinned until the combined owner cut is pinned and checked held at the certified line cut.
     -- A witness feed observes registry-owner progress even when its row cursor has not advanced.
     -- A data change at a family place outside the admitted membership has no effect on that witness.

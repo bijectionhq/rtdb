@@ -899,7 +899,7 @@ impl PlacedDatabase {
             let mut registry = crate::feeds::ScopedRegistry {
                 storage: &self.storage, scope, definitions: &definitions, cut: observed.cut, budget: &mut budget,
             };
-            let pin = if witness.footprint().memberships().nth(1).is_some() {
+            let pin = if witness.selection().families.is_empty() && witness.footprint().memberships().nth(1).is_some() {
                 placed.pin_membership_union(witness, &locate, &mut registry, observed.cut).await?
             } else {
                 placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, observed.cut.basis.version()).await?
