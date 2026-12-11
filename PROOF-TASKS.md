@@ -3529,7 +3529,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve the keyed grant and compose live gossip after memo lookup. The owner's cache is a gap-free bound on every grant and owed copy through its top. A local positive answer implies V5′, and lack of proof delegates to Home, including after a dropped reply or a Home change.
 - maps-to: R87 §2.3 T5, §2.12 and §2.12.1, SHARD-v2 V5′, `spec/shard.allium` T5, `verification/tla/GrantVectorT5.tla`.
 - mutation-controls: Guess complete from an inconclusive vector, guess incomplete without asking Home, keep a gapped vector, or omit gossip on memo replay.
-- shell classifications: MOVED — `shard-completeness`, `remote-port`, `home-failover`, `home-resume` and `xact-grouped`. LOST — none.
+- shell classifications: MOVED — `shard-completeness`, `remote-port`, `home-failover`, `home-resume`, `xact-grouped` and `fresh-read`. LOST — none.
 
 ### R97 erasure anchors across placement and recovery
 

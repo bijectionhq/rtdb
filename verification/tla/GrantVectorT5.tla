@@ -31,10 +31,10 @@ Receive ==
     /\ UNCHANGED <<top, durable, reply>>
 
 Ask ==
-    /\ reply' =
+    /\ \E asked \in 5..top : reply' =
            IF (~gap \/ Mutant = "UseGap") /\
-              ((seen >= top /\ known <= durable) \/ Mutant = "GuessComplete")
-           THEN IF durable >= top THEN "complete" ELSE "unsafe"
+              ((seen >= asked /\ known <= durable) \/ Mutant = "GuessComplete")
+           THEN IF durable >= asked THEN "complete" ELSE "unsafe"
            ELSE IF Mutant = "GuessIncomplete" THEN "incomplete" ELSE "home"
     /\ UNCHANGED <<top, seen, known, gap, durable>>
 

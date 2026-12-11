@@ -12594,6 +12594,8 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("a fresh read takes its round, then counts the requests and waits for them, then the writer's head through the round's",
              "every frame the round saw.\n        self.progress.settled(self.progress.issued()).await;\n", "every frame the round saw.\n"),
+            ("a fresh read takes its round, then counts the requests and waits for them, then the writer's head through the round's",
+             "self.port.completeness_at_head(self.shard, head, head)", "self.port.completeness(self.shard, head)"),
             ("a request is counted and unsettled before it leaves the writer",
              "            progress.unsettled.insert(ticket);\n", ""),
             ("a read waits for every request numbered below its count",

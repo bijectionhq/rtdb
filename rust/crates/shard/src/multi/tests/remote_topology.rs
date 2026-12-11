@@ -111,6 +111,23 @@ async fn preparing_a_remote_shard_s_database_is_done_once_and_its_node_seats_its
         "the shard's frames are in its own database, not home's");
 }
 
+#[tokio::test]
+async fn fresh_read_uses_the_seated_grant_vector_after_the_writer_applies_the_grant() {
+    let loopback = Loopback::new();
+    let ports = loopback.staged(2).await;
+    let shard = ShardId(1);
+    let mut writer = loopback.database.writer_on(shard, 1, Arc::clone(&ports[&shard]) as Arc<dyn ShardPort>).await;
+    let written = Version(version(&writer.transact(&[delete(b"a", ONE)]).await[0]));
+    let calls = loopback.plan.calls("completeness");
+    let reader = writer.reader();
+
+    assert_eq!(reader.fresh(None).await.unwrap(), written);
+    assert_eq!(loopback.plan.calls("completeness"), calls);
+    let above_top = Version(u64::MAX);
+    assert_eq!(reader.fresh(Some(above_top)).await.unwrap(), above_top);
+    assert!(loopback.plan.calls("completeness") > calls);
+}
+
 /// A `Place` asked twice is one `Place`; the receiver's node adopts the giver's tail from the giver's and home's
 /// databases, asks home only completeness, and its `Adopted` is keyed by the `Place`.
 #[tokio::test]

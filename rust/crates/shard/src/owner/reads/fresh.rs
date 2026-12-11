@@ -408,7 +408,7 @@ impl ShardReader {
                     self.progress.applied_through_at_least(stream).await;
                 }
                 let head = self.progress.applied();
-                if self.port.completeness(self.shard, head).await? {
+                if self.port.completeness_at_head(self.shard, head, head).await? {
                     return Ok::<Version, Anomaly>(head);
                 }
                 // A transaction is open at or below the head: its copy lands in the stream, above it.

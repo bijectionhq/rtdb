@@ -744,7 +744,8 @@ entity DurableMarkTime {
 -- A gap discards the cached proof, and the next grant acknowledgement starts at zero.
 -- An owner answers locally only when the asked cut is at or below the vector top and the durable owner stream covers the last grant bound, including owed copies.
 -- Inconclusive cache evidence goes to Home's live Completeness authority.
--- MOVED (shard-completeness, remote-port): durable evidence and Home authority still decide completeness, and keyed grant identity excludes the live reply vector.
+-- Fresh and requested-cut reads at the seat use this proof after waiting for their local stream evidence.
+-- MOVED (shard-completeness, remote-port, fresh-read): durable evidence and Home authority still decide completeness, and keyed grant identity excludes the live reply vector.
 entity GrantVectorCompleteness {
     answered_from_cache: Boolean
     contiguous: Boolean
