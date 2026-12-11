@@ -281,6 +281,12 @@ message IndexDef {
 // indexes. A column it adds cannot follow a put to the table in the same
 // batch. Any other change to a defined table is refused
 // IncompatibleDefinition; a drop and a define reinstall it empty.
+// A half-open window of placement coordinates. The exclusive end can be 2^32.
+message CoordinateRange {
+  uint32 start = 1;
+  uint64 end = 2;
+}
+
 // Only the app schema is defined by a submit; sys.held is built in.
 message TableDef {
   message Visibility { string column = 1; }

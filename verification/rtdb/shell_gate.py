@@ -24195,6 +24195,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_sliced_place_primitives(self):
+        for law, original, mutants in (
+            ("SL1 reads eight lowercase hexadecimal member digits in order",
+             "coordinate = (coordinate << 4) | u32::from(digit);", ("coordinate >>= 4;",)),
+            ("SL1 reads eight lowercase hexadecimal member digits in order",
+             "b'a'..=b'f' => digit - b'a' + 10,", ("b'A'..=b'F' => digit - b'A' + 10,",)),
+            ("SL2 uses the separate length-framed sliced family domain",
+             'context.update(b"rtdb/slice/v1\\0");', ('context.update(Self::PLACE_DOMAIN);',)),
+        ):
+            self.check_rejected_replacements("sliced-places", law, original, mutants)
+
     def test_r91_typed_place_hints(self):
         shell = "typed-place-hint"
         for law, original, mutants in (

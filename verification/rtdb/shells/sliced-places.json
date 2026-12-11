@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/value/src/place.rs"
+      ],
+      "require": {
+        "SL1 reads eight lowercase hexadecimal member digits in order": "pub fn member_coordinate\\(place: &\\[u8\\]\\) -> Option<u32> \\{\\s*let member = place\\.get\\(family_of\\(place\\)\\.len\\(\\) \\+ 1\\.\\.\\)\\?;(?s:.*?)for digit in member\\.get\\(\\.\\.8\\)\\? \\{(?s:.*?)b\\'a\\'\\.\\.=b\\'f\\' => digit - b\\'a\\' \\+ 10,(?s:.*?)coordinate = \\(coordinate << 4\\) \\| u32::from\\(digit\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/lineage.rs"
+      ],
+      "require": {
+        "SL2 uses the separate length-framed sliced family domain": "pub fn slice_place\\([^\\n]*\\{\\s*let mut context = self\\.0\\.ids\\.place\\.hmac\\.context\\(\\);\\s*context\\.update\\(b\"rtdb/slice/v1\\\\0\"\\);\\s*context\\.update\\(&\\(group\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*context\\.update\\(group\\.as_bytes\\(\\)\\);\\s*context\\.update\\(&\\(family\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*context\\.update\\(family\\);"
+      }
+    }
+  ]
+}

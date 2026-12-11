@@ -3731,3 +3731,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.13.1 HC3 and R96-E, SHARD-v2 §6 V11, control-header-time-cross-stream, spec/shard.allium ControlSlot, spec/log.allium.
 - mutation-controls: Stamp from a different top, omit or forge the known floor, accept a mismatched time, index the Mark as a batch, or reject decreasing time across physical positions.
 - shell classifications: MOVED — frame-commitment and mark-fold-header bind shard opening to the shared commitment and time check; control-stream-sites excludes all Control frames from batch time. LOST — none.
+
+### Custody tenancy coordinate and prefix primitives
+
+- status: todo
+- files: `rust/crates/{value/src/place.rs,keys/src/lineage.rs}`
+- obligation: Sliced member decoding preserves the ordering of every dyadic prefix through depth 32. The preimage framing and domain of sliced families differ from the unsliced place input.
+- maps-to: Custody tenancy rev 3 §A.1 SL1 and SL2, R57 §1, `spec/shard.allium`.
+- mutation-controls: Accept uppercase hexadecimal, reverse coordinate digit order, or reuse the unsliced place domain.

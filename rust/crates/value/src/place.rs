@@ -10,6 +10,21 @@ pub fn family_of(place: &[u8]) -> &[u8] {
     place.iter().position(|byte| *byte == 0).map_or(place, |end| &place[..end])
 }
 
+/// The first eight lowercase hex digits of the member of a sliced place name.
+pub fn member_coordinate(place: &[u8]) -> Option<u32> {
+    let member = place.get(family_of(place).len() + 1..)?;
+    let mut coordinate = 0;
+    for digit in member.get(..8)? {
+        let digit = match digit {
+            b'0'..=b'9' => digit - b'0',
+            b'a'..=b'f' => digit - b'a' + 10,
+            _ => return None,
+        };
+        coordinate = (coordinate << 4) | u32::from(digit);
+    }
+    Some(coordinate)
+}
+
 /// The storage key of the row `id` at `place`: a row's identity is its place and its id, so the same id at two places
 /// names two rows. The key is the place's length (two bytes, big-endian), the place, then the id.
 pub fn row_key(place: &[u8], id: &[u8]) -> Vec<u8> {
@@ -176,6 +191,19 @@ mod tests {
         assert!(Selector::Family(b"a\0b".to_vec()).check().is_err());
         assert!(Selector::Family(Vec::new()).check().is_ok());
         assert!(places(&[b""]).check().is_ok());
+    }
+
+    #[test]
+    fn a_sliced_member_coordinate_is_ordered_and_requires_eight_lowercase_hex_digits() {
+        assert_eq!(member_coordinate(b"family\0"), None);
+        assert_eq!(member_coordinate(b"family"), None);
+        assert_eq!(member_coordinate(b"family\0ffffffFf"), None);
+        assert_eq!(member_coordinate(b"family\0fffffff"), None);
+        assert_eq!(member_coordinate(b"family\0+0000001"), None);
+        assert_eq!(member_coordinate(b"family\x0000000000"), Some(0));
+        assert_eq!(member_coordinate(b"family\x007fffffff"), Some(0x7fff_ffff));
+        assert_eq!(member_coordinate(b"family\x0080000000~left"), Some(0x8000_0000));
+        assert_eq!(member_coordinate(b"family\0ffffffff~right"), Some(u32::MAX));
     }
 
     #[test]

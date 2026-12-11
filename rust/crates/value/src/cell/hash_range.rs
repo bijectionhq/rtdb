@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// A half-open window over the same keyed hash used for a typed row's placement coordinate.
+/// A half-open window over the table's placement coordinate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "(u32, u64)", into = "(u32, u64)")]
 pub struct KeyHashRange {

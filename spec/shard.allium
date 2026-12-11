@@ -880,3 +880,8 @@ entity OwnerCopySettlement {
         later_frame_durable implies copy_durable
     }
 }
+
+-- Custody tenancy §A.1 (SL1 and SL2): sliced placement primitives.
+-- In a sliced logical place, the first eight lowercase hexadecimal digits following the first zero byte name the placement coordinate.
+-- The sliced family prefix is keyed under the length-framed placement group and family, using the rtdb/slice/v1 domain.
+-- A coordinate window is left-inclusive and right-exclusive, with the exclusive end at most 2^32.

@@ -95,6 +95,19 @@ impl LineageKeys {
         self.0.ids.place_prefix(group, locality)
     }
 
+    /// The physical prefix of a sliced family within a placement group.
+    pub fn slice_place(&self, group: &str, family: &[u8]) -> [u8; 4] {
+        let mut context = self.0.ids.place.hmac.context();
+        context.update(b"rtdb/slice/v1\0");
+        context.update(&(group.len() as u64).to_be_bytes());
+        context.update(group.as_bytes());
+        context.update(&(family.len() as u64).to_be_bytes());
+        context.update(family);
+        let mut prefix = [0; 4];
+        prefix.copy_from_slice(&context.sign()[..4]);
+        prefix
+    }
+
     /// Where `class` puts a row whose locality value is `locality`: `Home` for the `Home` class.
     pub fn place_of(&self, class: &PlacementClass, locality: &EntityId) -> Place {
         self.0.ids.place_of(class, locality)
@@ -349,6 +362,16 @@ mod iid_tests {
         assert_eq!(keys.place_of(&orders, &customer), keys.place_of(&invoices, &customer));
         assert_ne!(keys.place_of(&orders, &customer), keys.place_of(&PlacementClass::PlaceBy { column: "customer".into() }, &customer),
             "an ungrouped placement is its own group");
+    }
+
+    #[test]
+    fn a_sliced_place_has_its_own_length_framed_hmac_domain() {
+        let keys = LineageKeys::derive(&[0x5a; 32]).unwrap();
+        let family = b"a\0b";
+        let mut context = keys.0.ids.place.hmac.context();
+        context.update(b"rtdb/slice/v1\0\x00\x00\x00\x00\x00\x00\x00\x01g\x00\x00\x00\x00\x00\x00\x00\x03a\x00b");
+        assert_eq!(keys.slice_place("g", family), context.sign()[..4]);
+        assert_ne!(keys.slice_place("g", family), keys.place("g", &EntityId::Binary(family.to_vec())));
     }
 
     #[test]
