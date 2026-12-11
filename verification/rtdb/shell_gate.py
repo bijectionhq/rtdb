@@ -9540,6 +9540,18 @@ class ShellTests(unittest.TestCase):
              "(None, ForkCut::Exact { time, .. }) => (fork.at, Some(time.0)),"),
         ):
             self.check_rejected_replacements(name, law, original, (mutant,))
+        for law, original, mutant in (
+            ("at tied event times the transaction version precedes the duplicate ordinal check",
+             "transaction < entity.last_transaction", "header.ordinal() < entity.last_ordinal"),
+            ("at tied event times the transaction version precedes the duplicate ordinal check",
+             "entity.last_transaction = header.position.map(|position| position.transaction);", "entity.last_transaction = None;"),
+            ("index file derivation selects positioned source events from the file",
+             "file.iter().map(|event| event.header().version())", "file.iter().map(version_of)"),
+            ("index derivation applies events in full precedence order",
+             "events.sort_by_key(|event| event.header().precedence());",
+             "events.sort_by_key(|event| (event.system_from, event.header().ordinal()));"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
         law = "a feed window over a version that records its position is a window over positions"
         window = "(after < position || (request.after_event.is_some() && after == position)) && position <= through;"
         self.check_rejected_replacements(shell, law, window, (

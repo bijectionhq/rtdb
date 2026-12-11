@@ -350,11 +350,11 @@ pub fn write_entries(
     targets: &[IndexTarget<'_>], events: &[StoredEvent], histories: &[Vec<StoredEvent>], class: &PlacementClass,
 ) -> Result<IndexDelta> {
     let Some(target) = targets.first() else { return Ok(IndexDelta::new()); };
-    let written = events.iter().map(version_of).collect::<BTreeSet<_>>();
+    let written = events.iter().map(|event| event.header().version()).collect::<BTreeSet<_>>();
     derive_events(
         targets,
         histories.iter().flatten().chain(events),
-        |event| written.contains(&version_of(event)),
+        |event| written.contains(&event.header().version()),
         |event| SqlImage::at_read(event, &target.key, class, None),
     )
 }
@@ -367,7 +367,7 @@ pub fn current_text_entries(
     use rtdb_index::{derive::{Asserted, signed}, section::Sign};
 
     let mut events: Vec<_> = events.iter().collect();
-    events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
+    events.sort_by_key(|event| event.header().precedence());
     let mut current: Vec<Asserted<_>> = Vec::new();
     for event in events {
         super::derive::derive_event(&mut current, event, SqlImage::at_read(event, &target.key, class, None)?,

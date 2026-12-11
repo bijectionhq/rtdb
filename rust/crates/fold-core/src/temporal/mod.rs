@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use {
-    rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp},
+    rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, position::TxId, timestamp::Timestamp},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
 };
 use serde::{Deserialize, Serialize};
@@ -147,6 +147,7 @@ impl Ceiling {
 struct EntityState<C> {
     iid: Iid,
     last_system_from: Timestamp,
+    last_transaction: Option<TxId>,
     last_ordinal: u64,
     erased: bool,
     ceiling: Option<C>,
@@ -184,14 +185,19 @@ impl<C> CalculatorState<C> {
         if let Some(entity) = &self.entity {
             same_entity = header.iid == entity.iid;
             let ordered = if self.basis.is_some() {
-                order_step::precedes(
-                    header.system_from.0, header.ordinal(), entity.last_system_from.0, entity.last_ordinal,
-                )
+                let transaction = header.position.map(|position| position.transaction);
+                if header.system_from == entity.last_system_from && transaction != entity.last_transaction {
+                    transaction < entity.last_transaction
+                } else {
+                    order_step::precedes(
+                        header.system_from.0, header.ordinal(), entity.last_system_from.0, entity.last_ordinal,
+                    )
+                }
             } else {
                 header.system_from <= entity.last_system_from
             };
             if header.iid < entity.iid || (same_entity && !ordered) {
-                return Err(Anomaly::from_code(crate::errors::UNSORTED_EVENTS, "Temporal resolution requires IID ascending and system-time descending")
+                return Err(Anomaly::from_code(crate::errors::UNSORTED_EVENTS, "Temporal resolution requires IID ascending and event coordinates descending")
                     .with_context("iid", header.iid.to_string().into()));
             }
             erased = same_entity && entity.erased;
@@ -217,9 +223,11 @@ impl<C> CalculatorState<C> {
         if !step.same_entity { self.entity = None; }
         let entity = self.entity.get_or_insert_with(|| EntityState {
             iid: header.iid, last_system_from: header.system_from,
+            last_transaction: header.position.map(|position| position.transaction),
             last_ordinal: header.ordinal(), erased: false, ceiling: None,
         });
         entity.last_system_from = header.system_from;
+        entity.last_transaction = header.position.map(|position| position.transaction);
         entity.last_ordinal = header.ordinal();
         entity.erased |= step.applies && header.op == EventOp::Erase;
         entity

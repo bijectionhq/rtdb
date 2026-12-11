@@ -148,6 +148,23 @@
     },
     {
       "paths": [
+        "rust/crates/fold-core/src/temporal/mod.rs"
+      ],
+      "require": {
+        "at tied event times the transaction version precedes the duplicate ordinal check": "(?s)let transaction = header\\.position\\.map\\(\\|position\\| position\\.transaction\\);\\s*if header\\.system_from == entity\\.last_system_from && transaction != entity\\.last_transaction \\{\\s*transaction < entity\\.last_transaction\\s*\\} else \\{\\s*order_step::precedes\\(\\s*header\\.system_from\\.0, header\\.ordinal\\(\\), entity\\.last_system_from\\.0, entity\\.last_ordinal,\\s*\\).*?entity\\.last_transaction = header\\.position\\.map\\(\\|position\\| position\\.transaction\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index/derive.rs"
+      ],
+      "require": {
+        "index file derivation selects positioned source events from the file": "(?s)let held: BTreeSet<_> = file\\.iter\\(\\)\\.map\\(\\|event\\| event\\.header\\(\\)\\.version\\(\\)\\)\\.collect\\(\\);.*?\\|event\\| held\\.contains\\(&event\\.header\\(\\)\\.version\\(\\)\\)",
+        "index derivation applies events in full precedence order": "events\\.sort_by_key\\(\\|event\\| event\\.header\\(\\)\\.precedence\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/model/laws.rs"
       ],
       "require": {

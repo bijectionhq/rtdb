@@ -591,7 +591,7 @@ fn place_after_erase(
         }
     }
     for history in rows.values_mut() {
-        history.sort_unstable_by_key(|event| std::cmp::Reverse((event.system_from, event.header().ordinal())));
+        history.sort_unstable_by_key(|event| std::cmp::Reverse(event.header().precedence()));
     }
     Ok(rows)
 }
@@ -612,7 +612,7 @@ pub fn live_events(live: &rtdb_fold_persisted::live::LiveTable) -> Result<Vec<St
 pub fn registry_definitions(events: Vec<StoredEvent>) -> Result<BTreeMap<TableName, Defined>> {
     let mut newest: BTreeMap<Iid, StoredEvent> = BTreeMap::new();
     for event in events {
-        let order = |event: &StoredEvent| (event.system_from, event.header().ordinal());
+        let order = |event: &StoredEvent| event.header().precedence();
         if newest.get(&event.iid).is_none_or(|held| order(held) < order(&event)) {
             newest.insert(event.iid, event);
         }
@@ -1613,6 +1613,19 @@ mod tests {
 
         let writes = witness_commits(&defined, 0, vec![earlier, next], at, None, RowAccess::All, None, &footprint).unwrap();
         assert_eq!(writes.keys().copied().collect::<Vec<_>>(), [2]);
+    }
+
+    #[test]
+    fn a_tied_registry_delete_supersedes_the_put_by_version() {
+        let defined = parts();
+        let mut row = rtdb_value::ordered::StructFields::new();
+        row.insert(cells::DEFINITION_CELL.to_owned(), cells::encode_definition(&defined).unwrap());
+        let mut earlier = event(1, 1, StoredOperation::Put(row));
+        earlier.position.as_mut().unwrap().ordinal = 2;
+        let mut later = event(1, 2, StoredOperation::Delete);
+        later.system_from = earlier.system_from;
+
+        assert!(registry_definitions(vec![earlier, later]).unwrap().is_empty());
     }
 
     #[test]

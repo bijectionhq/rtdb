@@ -28,9 +28,9 @@ pub fn derive_file<'a, I: ProjectableImage>(
     histories: &'a BTreeMap<Iid, Vec<StoredEvent>>,
     image: impl Fn(&'a StoredEvent) -> Result<Option<I>>,
 ) -> Result<Section> {
-    let held: BTreeSet<_> = file.iter().map(version_of).collect();
+    let held: BTreeSet<_> = file.iter().map(|event| event.header().version()).collect();
     let mut derived = derive_events(
-        std::slice::from_ref(target), histories.values().flatten(), |event| held.contains(&version_of(event)), image,
+        std::slice::from_ref(target), histories.values().flatten(), |event| held.contains(&event.header().version()), image,
     )?;
     Ok(Section::new(derived.remove(&target.key).unwrap_or_default()))
 }
@@ -45,7 +45,7 @@ pub fn derive_events<'a, I: ProjectableImage>(
     let mut delta: IndexDelta = indexes.iter().map(|target| (target.key.clone(), Vec::new())).collect();
     if indexes.is_empty() { return Ok(delta); }
     let mut events: Vec<_> = events.into_iter().collect();
-    events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
+    events.sort_by_key(|event| event.header().precedence());
     let mut rows: BTreeMap<Iid, Vec<Asserted<I>>> = BTreeMap::new();
     for event in events {
         let at = event.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));

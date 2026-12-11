@@ -576,3 +576,40 @@ fn temporal_basis_rejects_repeated_same_time_ordinals() {
         .unwrap_err();
     assert_eq!(error.code.name, "rtdb.fold-core/unsorted-events");
 }
+
+#[test]
+fn temporal_basis_orders_same_time_events_by_version_before_ordinal() {
+    use rtdb_fold_core::temporal::basis::Basis;
+    use rtdb_value::{position::TxId, time::EventPosition};
+
+    let cut = Timestamp(20);
+    let bounds = TemporalBounds {
+        valid_time: Interval::ALL,
+        system_time: Interval::from_micros(0, 21).unwrap(),
+    };
+    let basis = Basis::new(cut, cut, bounds.system_time.upper()).unwrap();
+    let ordered = || HistoryResolver::new_with_basis(bounds, false, MemoryBudget::new(4096), basis).unwrap();
+    let put = |version, ordinal| EventHeader {
+        position: Some(EventPosition { transaction: TxId(version), ordinal }),
+        commit_position: 0,
+        iid: Iid([2; 16]),
+        system_from: cut,
+        valid_time: Interval::ALL,
+        op: EventOp::Put,
+    };
+    for (newer, older) in [(put(2, 1), put(1, 1)), (put(2, 1), put(1, 2))] {
+        let mut resolver = ordered();
+        resolver.resolve_fragments(&newer, |_, _| Ok(())).unwrap();
+        resolver.resolve_fragments(&older, |_, _| Ok(())).unwrap();
+
+        let mut reversed = ordered();
+        reversed.resolve_fragments(&older, |_, _| Ok(())).unwrap();
+        assert_eq!(reversed.resolve_fragments(&newer, |_, _| Ok(())).unwrap_err().code.name,
+            "rtdb.fold-core/unsorted-events");
+    }
+
+    let mut repeated = ordered();
+    repeated.resolve_fragments(&put(2, 1), |_, _| Ok(())).unwrap();
+    assert_eq!(repeated.resolve_fragments(&put(2, 1), |_, _| Ok(())).unwrap_err().code.name,
+        "rtdb.fold-core/unsorted-events");
+}
