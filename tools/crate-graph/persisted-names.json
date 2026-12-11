@@ -9590,6 +9590,8 @@
    "ReaderScope::PublicOnly",
    "ReaderScope::Scoped",
    "ReaderScope::Unrestricted",
+   "RebuildStatus::Draining",
+   "RebuildStatus::Published",
    "Refusal::AssertFailed",
    "Refusal::At",
    "Refusal::BasisAfterPredecessor",

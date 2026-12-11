@@ -1,8 +1,10 @@
 //! Cell-owned enrollment directory and conditional lineage register for tenure fences.
 
+pub mod rebuild;
+
 use std::{collections::BTreeSet, num::NonZeroU64};
 
-use rtdb_store::register::{CasOutcome, Cell, Register, RegisterStore, Tagged};
+use rtdb_store::register::{CasOutcome, Cell, Register, RegisterKey, RegisterStore, Tagged};
 use rtdb_typed::fence::{FenceIssuer, FenceLineage, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
 use rtdb_value::{
@@ -53,8 +55,15 @@ impl FenceEnrollment {
 /// A passive directory over the cell's conditional register store.
 #[derive(Clone)]
 pub struct FenceEnrollments {
-    store: Register<()>,
+    store: Register<HeldEnrollment>,
     cell: Cell,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+enum HeldEnrollment {
+    Entry { write_id: Uuid, rebuild: Option<Uuid> },
+    Legacy(()),
 }
 
 impl FenceEnrollments {
@@ -63,17 +72,49 @@ impl FenceEnrollments {
     }
 
     pub async fn enroll(&self, namespace: FenceNamespace, enrollment: FenceEnrollment) -> Result<()> {
+        self.create(namespace, enrollment, None).await
+    }
+
+    async fn create(&self, namespace: FenceNamespace, enrollment: FenceEnrollment, rebuild: Option<Uuid>) -> Result<()> {
         let key = self.store.key(
             self.cell.as_str(),
             &[&hex_bytes(&namespace.0), &enrollment.ledger.hex(), &enrollment.database.hex()],
         )?;
-        self.store.create(&key, &()).await.map_err(register_error)?;
+        let value = HeldEnrollment::Entry { write_id: Uuid::new_v4(), rebuild };
+        self.store.create(&key, &value).await.map_err(register_error)?;
         Ok(())
     }
 
     pub(crate) async fn enroll_birth(&self, database: DatabaseId, floors: &FenceRegister) -> Result<()> {
         for (namespace, ledger, _) in floors.ledgers() {
             self.enroll(namespace, FenceEnrollment { ledger, database }).await?;
+        }
+        Ok(())
+    }
+
+    async fn preceding_directory_entries(
+        &self, namespace: FenceNamespace, rebuild: Uuid,
+    ) -> Result<Vec<(RegisterKey, rtdb_blob::Tag)>> {
+        let prefix = self.store.prefix(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
+        let mut continuation = None;
+        let mut preceding = Vec::new();
+        loop {
+            let (page, next) = self.store.scan_page(&prefix, continuation.as_ref(), 128).await?;
+            for key in page {
+                if let Some(held) = self.store.read(&key).await?
+                    && !matches!(held.value, HeldEnrollment::Entry { rebuild: Some(active), .. } if active == rebuild)
+                {
+                    preceding.push((key, held.tag));
+                }
+            }
+            let Some(next) = next else { return Ok(preceding) };
+            continuation = Some(next);
+        }
+    }
+
+    async fn clear_preceding_directory(&self, preceding: Vec<(RegisterKey, rtdb_blob::Tag)>) -> Result<()> {
+        for (key, tag) in preceding {
+            self.store.delete_tagged(&key, &tag).await?;
         }
         Ok(())
     }
@@ -145,7 +186,7 @@ pub enum FenceLineageSwap {
     Current(FenceIssuer),
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HeldFenceLineage {
     #[serde(default)]
@@ -184,26 +225,58 @@ impl From<&LineageStamp> for HeldFenceLineage {
 pub struct FenceLineages {
     store: Register<HeldFenceLineage>,
     cell: Cell,
+    rebuilds: Register<rebuild::RebuildStatus>,
 }
 
 impl FenceLineages {
     pub fn new(store: RegisterStore, cell: Cell) -> Self {
-        Self { store: Register::new(store, ControlFamily::FenceLineage.declaration()), cell }
+        Self {
+            store: Register::new(store.clone(), ControlFamily::FenceLineage.declaration()),
+            rebuilds: Register::new(store, ControlFamily::FenceRebuild.declaration()),
+            cell,
+        }
     }
 
     pub async fn current(&self, namespace: FenceNamespace) -> Result<LineageStamp> {
         Ok(self.tagged(namespace).await?.value)
     }
 
+    async fn publish_rebuilt(&self, namespace: FenceNamespace, rebuilt: &LineageStamp) -> Result<()> {
+        let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
+        if let Some(existing) = self.store.read(&key).await.map_err(register_error)? {
+            let current = existing.value.stamp()?;
+            if &current == rebuilt {
+                return Ok(());
+            }
+            if current.issuer().store_epoch >= rebuilt.issuer().store_epoch
+                || !self.store.delete_tagged(&key, &existing.tag).await.map_err(register_error)?
+            {
+                return Err(registers_unavailable());
+            }
+        }
+        match self.store.create(&key, &HeldFenceLineage::from(rebuilt)).await.map_err(register_error)? {
+            CasOutcome::Applied(_) => Ok(()),
+            CasOutcome::Conflict => {
+                let current = self.store.read(&key).await.map_err(register_error)?.ok_or_else(registers_unavailable)?;
+                if &current.value.stamp()? == rebuilt { Ok(()) } else { Err(registers_unavailable()) }
+            }
+        }
+    }
+
     async fn tagged(&self, namespace: FenceNamespace) -> Result<Tagged<LineageStamp>> {
+        let held = self.require_available(namespace).await?;
         let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         let Tagged { value, tag } = self.store.read(&key).await.map_err(register_error)?
             .ok_or_else(registers_unavailable)?;
+        if self.require_available(namespace).await? != held {
+            return Err(registers_unavailable());
+        }
         Ok(Tagged { value: value.stamp()?, tag })
     }
 
     /// Registers the first lineage during installation of a fresh identity.
     pub async fn install(&self, namespace: FenceNamespace, first: FenceLineage) -> Result<LineageStamp> {
+        self.require_available(namespace).await?;
         let key = self.store.key(self.cell.as_str(), &[&hex_bytes(&namespace.0)])?;
         let initial = LineageStamp::new(
             FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage: first },

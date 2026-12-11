@@ -19236,7 +19236,7 @@ class ShellTests(unittest.TestCase):
     def test_tenure_fence_directory_and_swaps_use_conditional_writes(self):
         for law, original, mutant in (
             ("a database enrollment uses a create-only directory entry (R84 F5)",
-             "self.store.create(&key, &()).await.map_err(register_error)?;",
+             "self.store.create(&key, &value).await.map_err(register_error)?;",
              "let _ = key;"),
             ("a later swap never reintroduces a sealed ledger id (R84 Appendix E)",
              "if current.value.sealed_ids().contains(&proposal.next.ledger) {", "if false {"),
@@ -19297,6 +19297,22 @@ class ShellTests(unittest.TestCase):
             "tenure-fences", "a cross-cell move of a fence database is refused (R84 F6)",
             "if from != to && floors.ledgers().next().is_some() {", ("if false {",),
         )
+
+    def test_tenure_fence_rebuild_waits_for_drain_and_uses_the_stamped_floor(self):
+        for law, original, mutant in (
+            ("rebuild drains live writers and seals only absent ones before scanning (R84 Appendix F R1)",
+             "FenceHomePresence::Unknown => return Err(registers_unavailable()),",
+             "FenceHomePresence::Unknown => self.pools.fence_absent(home).await?,"),
+            ("rebuild drains live writers and seals only absent ones before scanning (R84 Appendix F R1)",
+             "self.pools.drain(home, namespace, rebuild).await?", "Lsn(0)"),
+            ("each marked ledger scan reaches its drain prefix (R84 Appendix F R2)",
+             "ledger.through < *through", "false"),
+            ("rebuild advances the epoch of the highest complete stamp (R84 TH10)",
+             "stamp.issuer() == authority.floor()", "true"),
+            ("rebuild advances the epoch of the highest complete stamp (R84 TH10)",
+             "issuer.store_epoch.checked_add(1)", "issuer.store_epoch.checked_add(0)"),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"

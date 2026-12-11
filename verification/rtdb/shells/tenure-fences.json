@@ -59,7 +59,7 @@
     {
       "paths": ["rust/crates/cell/src/fences.rs"],
       "require": {
-        "a database enrollment uses a create-only directory entry (R84 F5)": "self\\.store\\.create\\(&key, &\\(\\)\\)\\.await\\.map_err\\(register_error\\)\\?;",
+        "a database enrollment uses a create-only directory entry (R84 F5)": "self\\.store\\.create\\(&key, &value\\)\\.await\\.map_err\\(register_error\\)\\?;",
         "a later swap never reintroduces a sealed ledger id (R84 Appendix E)": "if current\\.value\\.sealed_ids\\(\\)\\.contains\\(&proposal\\.next\\.ledger\\) \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}",
         "a dominant lineage swap replaces the observed tag and increments generation (R84 L1, D1)": "if !dominant \\{\\s*return Ok\\(FenceLineageSwap::Current\\(issuer\\)\\);\\s*\\}\\s*let next = successor\\(&current\\.value, proposal\\)\\?;\\s*if let CasOutcome::Applied\\(_\\) = self\\.store\\.cas\\(\\s*&key, Some\\(&current\\.tag\\), &HeldFenceLineage::from\\(&next\\),[\\s\\S]*?generation\\.get\\(\\)\\.checked_add\\(1\\)"
       }
@@ -99,6 +99,14 @@
       "paths": ["rust/crates/cell/src/fences.rs"],
       "require": {
         "a cross-cell move of a fence database is refused (R84 F6)": "if from != to && floors\\.ledgers\\(\\)\\.next\\(\\)\\.is_some\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FENCE_ENROLLED_CELL_MOVE,"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/fences/rebuild.rs"],
+      "require": {
+        "rebuild drains live writers and seals only absent ones before scanning (R84 Appendix F R1)": "FenceHomePresence::Live => self\\.pools\\.drain\\(home, namespace, rebuild\\)\\.await\\?,\\s*FenceHomePresence::Absent => self\\.pools\\.fence_absent\\(home\\)\\.await\\?,\\s*FenceHomePresence::Unknown => return Err\\(registers_unavailable\\(\\)\\),[\\s\\S]*?self\\.pools\\.marked_ledgers\\(namespace, &drained\\)\\.await\\?",
+        "each marked ledger scan reaches its drain prefix (R84 Appendix F R2)": "drained\\.get\\(&ledger\\.database\\)\\.is_some_and\\(\\|through\\| ledger\\.through < \\*through\\)",
+        "rebuild advances the epoch of the highest complete stamp (R84 TH10)": "highest_stamp\\(\\)\\.filter\\(\\|stamp\\| stamp\\.issuer\\(\\) == authority\\.floor\\(\\)\\)[\\s\\S]*?issuer\\.store_epoch\\.checked_add\\(1\\)"
       }
     }
   ]
