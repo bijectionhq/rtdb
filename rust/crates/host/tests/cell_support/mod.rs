@@ -542,6 +542,7 @@ impl Cell {
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             rtdb_host::node_assembly::default_derived_kinds(), Arc::clone(&settings.memory),
             settings.erase_ledger_bytes,
+            Arc::clone(&settings.monotonic), Arc::clone(&settings.wall),
         ));
         Ok((opener, collection, jobs, keyrings))
     }

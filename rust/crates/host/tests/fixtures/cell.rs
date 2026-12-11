@@ -213,6 +213,7 @@ impl FakeStorage {
                 rtdb_fold_persisted::derived::DerivedKinds::default(),
                 memory,
                 settings.erase_ledger_bytes,
+                Arc::clone(&settings.monotonic), Arc::clone(&settings.wall),
             ));
             let _ = self.roots.parent.set(opener.parent_roots());
             Arc::new(TestDatabases { opener, collection, jobs })

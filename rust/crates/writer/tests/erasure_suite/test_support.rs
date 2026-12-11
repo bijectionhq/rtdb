@@ -396,6 +396,7 @@ impl Cell {
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units.clone(), Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             Default::default(), Arc::clone(&settings.memory), settings.erase_ledger_bytes,
+            Arc::clone(&settings.monotonic), Arc::clone(&settings.wall),
         ));
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.

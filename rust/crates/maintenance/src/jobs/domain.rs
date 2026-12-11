@@ -12,6 +12,7 @@
 use std::sync::{Arc, Mutex};
 
 use futures::TryStreamExt;
+use rtdb_effects::{Monotonic, WallClock};
 use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
 use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, ErasureBehind, ErasureBehindRegistry, ErasureStep, PageCache, Successors, roots::FollowedSuccessors};
@@ -97,6 +98,8 @@ pub struct DomainJobs {
     derived_kinds: DerivedKinds,
     memory: Arc<MemoryBudget>,
     erase_ledger_bytes: u64,
+    monotonic: Arc<dyn Monotonic>,
+    wall: Arc<dyn WallClock>,
     removal: Removal,
 }
 
@@ -195,10 +198,11 @@ impl DomainJobs {
     pub fn new(
         domain: StorageDomain, units: UnitStore, page_cache: Arc<PageCache>, lineage_secrets: Arc<dyn LineageSecrets>,
         successors: Arc<dyn SuccessorSource>, derived_kinds: DerivedKinds, memory: Arc<MemoryBudget>, erase_ledger_bytes: u64,
+        monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>,
     ) -> Self {
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let removal = Removal { purge: UnitPurge::new(ErasurePolicy::default()), standing: None };
-        Self { domain, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory, erase_ledger_bytes, removal }
+        Self { domain, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory, erase_ledger_bytes, monotonic, wall, removal }
     }
 
     /// These jobs under the erasure `policy` of the deployment (its legal bound, rewrite bound, window and throughput are stated
@@ -366,12 +370,13 @@ impl DomainJobs {
 
     /// A buffer pool over the domain's units for one section job's reads.
     fn section_storage(&self) -> Arc<BufferPool> {
-        Arc::new(BufferPool::new(Arc::clone(&self.store), SECTION_POOL_BYTES, rtdb_effects::system::monotonic()))
+        Arc::new(BufferPool::new(Arc::clone(&self.store), SECTION_POOL_BYTES, Arc::clone(&self.monotonic)))
     }
 
     async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>) -> Result<Maintained> {
+        let expiry_at = self.wall.now().as_micros();
         let maintained = self.derived_kinds.sections().maintained(head, storage).await?;
-        maintained.without_expired_stages(head, storage, rtdb_effects::system::wall().now().as_micros()).await
+        maintained.without_expired_stages(head, storage, expiry_at).await
     }
 
     /// The missing index sections at `root`, each published independently.

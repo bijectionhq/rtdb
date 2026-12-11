@@ -308,6 +308,7 @@ impl Cell {
             rtdb_fold_persisted::derived::DerivedKinds::default().with_sections(Arc::new(rtdb_tx::typed::derive::TypedProjections)),
             Arc::clone(&storage.settings().memory),
             storage.settings().erase_ledger_bytes,
+            Arc::clone(&storage.settings().monotonic), Arc::clone(&storage.settings().wall),
         ));
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
