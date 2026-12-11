@@ -3024,6 +3024,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (1) a leased part at an owner is live at an instant strictly before its deadline, and its deadline only moves later, by a Stage at the held digest admitted before the held deadline; (2) an owner's append of a Stage or renewal lands only if the keepers' witnessed grant time at home lies strictly before its cutoff, for an owner seated here or elsewhere, and a grant at or past it appends an empty frame and folds nothing; (3) a Publish decided at one grant over every owner's parts lands only if the grant lies strictly before the earliest deadline of all of them, atomically across owners, and a manifest mixing leased and unleased parts is refused; (4) a part whose deadline the keepers' lower bound reached is discarded at its owner with its stock and its payload keys retire once no owner's root names them, and a part without a lease never lapses; (5) a handoff carries the lease with the leaf and its stock; (6) N = 1 and an unleased Stage are unchanged.
 - maps-to: SHARD-v2 R37, R57 §7, R71; `verification/rtdb/shells/stage-leases.json`, `staged-remote.json`, `staged-sharded.json`; `spec/writer.allium` stage-lease rule (extend to owners).
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_placed_stage_lease_is_enforced_at_each_owner_s_append_and_decided_at_one_grant`, `test_a_remote_owner_stages_through_its_seat_and_home_never_calls_a_seat`.
+
 ## SHARD-v2 R60 §2 L1–L6: the procedure of a declared loss of owners while home survives
 
 - status: todo
