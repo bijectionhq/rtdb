@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::segment_log::{Entry, Retained};
-use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
+use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
@@ -1462,7 +1462,7 @@ mod stream_index_tests {
 
     #[test]
     fn a_frame_of_another_stream_lies_in_no_home_log() {
-        use rtdb_log::frame_header::FrameStream;
+        use rtdb_history::frame_header::FrameStream;
         let foreign = FrameStream::Shard { shard: std::num::NonZeroU32::new(1).unwrap(), epoch: 1, home_epoch: 7 };
         assert_ne!(foreign, FrameStream::Home);
         assert_eq!(SHARD_FRAME_STALE, "rtdb/shard-frame-stale");
@@ -1473,17 +1473,17 @@ mod stream_index_tests {
         let mut home = StreamIndex::default();
         for (at, version) in [(4, 9), (6, 10), (9, 14)] {
             let offset = i64::try_from(version).unwrap() - i64::try_from(at).unwrap();
-            let coordinates = FrameCoordinates { stream: rtdb_log::frame_header::FrameStream::Home, offset, ordinal: 0 };
+            let coordinates = FrameCoordinates { stream: rtdb_history::frame_header::FrameStream::Home, offset, ordinal: 0 };
             assert_eq!(home.push_frame(Lsn(at), &coordinates).unwrap(), Version(version));
         }
         assert_eq!(home.own_lsn(Version(10)).unwrap(), Lsn(6));
         assert_eq!(home.own_lsn(Version(11)).unwrap_err().code.name, "rtdb/version-unmapped");
         assert_eq!(home.version(Lsn(9)), Some(Version(14)));
         assert_eq!(home.version(Lsn(5)), None, "no frame lies at log position 5");
-        let regressed = FrameCoordinates { stream: rtdb_log::frame_header::FrameStream::Home, offset: 8 - 12, ordinal: 0 };
+        let regressed = FrameCoordinates { stream: rtdb_history::frame_header::FrameStream::Home, offset: 8 - 12, ordinal: 0 };
         assert_eq!(home.push_frame(Lsn(12), &regressed).unwrap_err().code.name, STREAM_REGRESSED);
-        let second = FrameCoordinates { stream: rtdb_log::frame_header::FrameStream::Home, offset: 0, ordinal: 1 };
-        assert_eq!(home.push_frame(Lsn(20), &second).unwrap_err().code, rtdb_log::errors::SHARD_FRAME_UNSUPPORTED);
+        let second = FrameCoordinates { stream: rtdb_history::frame_header::FrameStream::Home, offset: 0, ordinal: 1 };
+        assert_eq!(home.push_frame(Lsn(20), &second).unwrap_err().code, rtdb_history::errors::SHARD_FRAME_UNSUPPORTED);
         home.trim_below(Lsn(7));
         assert_eq!(home.lsn(Version(9)), None);
         assert_eq!(home.last(), Some((Lsn(9), Version(14))));

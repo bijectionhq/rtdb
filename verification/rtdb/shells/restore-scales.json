@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/frame_header.rs"
+        "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
         "restore caps and predecessor versions are ordered against the marker version": "self\\.cap_position < self\\.marker_version\\s+&& \\(self\\.cap_position > Version\\(0\\) \\|\\| \\(self\\.cap_time_micros\\.is_none\\(\\) && self\\.restore_time_micros\\.is_none\\(\\)\\)\\)\\s+&& self\\.previous_marker\\.is_none_or\\(\\|prev\\| prev > Version\\(0\\) && prev < self\\.marker_version\\)"

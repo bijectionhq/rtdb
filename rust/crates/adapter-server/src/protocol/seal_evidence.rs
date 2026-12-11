@@ -182,8 +182,9 @@ pub fn birth_evidence(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value
 
 pub fn verify_frame(
     frame: &proto::FrameEvidence, sealed: &proto::SealEvidence, position: Lsn,
-) -> Result<rtdb_log::frame_header::FrameHeader, SealRefused> {
-    use rtdb_log::{frame_header::{FrameHeader, FrameOpening}, sealed_frame::FrameProof, writer_seal::WriterSeal};
+) -> Result<rtdb_history::frame_header::FrameHeader, SealRefused> {
+    use rtdb_history::frame_header::{FrameHeader, FrameOpening};
+    use rtdb_log::{sealed_frame::FrameProof, writer_seal::WriterSeal};
 
     let (genesis, seal) = decode(sealed, None)?;
     if sealed.kind() != proto::SealKind::Exact { return Err(SealRefused::Malformed); }
@@ -203,7 +204,7 @@ pub fn verify_frame(
 pub(crate) fn exact_version_frame(
     database: &[u8], version: rtdb_value::coord::Version,
     sealed: &proto::SealEvidence, frame: &proto::FrameEvidence,
-) -> Result<(Lsn, rtdb_log::frame_header::FrameHeader), SealRefused> {
+) -> Result<(Lsn, rtdb_history::frame_header::FrameHeader), SealRefused> {
     let (genesis, batch) = decode(sealed, None)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
     if !genesis.well_formed() || genesis.db.db.0.to_be_bytes().as_slice() != database {
@@ -296,7 +297,7 @@ pub fn verify_fork_filter_opening(
 
 pub fn restored_record_opening(
     database_id: &Bytes,
-    opening: &rtdb_log::frame_header::RestoredRecordOpening,
+    opening: &rtdb_history::frame_header::RestoredRecordOpening,
 ) -> rtdb_value::error::Result<proto::RestoredRecordOpening> {
     let plaintext = opening.plaintext()?;
     Ok(proto::RestoredRecordOpening {
@@ -351,8 +352,8 @@ pub fn verify_restored_opening(
     sealed: &proto::SealEvidence,
     frame: &proto::FrameEvidence,
     opening: &proto::RestoredRecordOpening,
-) -> Result<(rtdb_log::frame_header::RestoredControlFields, SegmentGenesis), SealRefused> {
-    use rtdb_log::frame_header::{FrameHeader, ContinuingTime, RestoredControlFields, RestoredRecordOpening};
+) -> Result<(rtdb_history::frame_header::RestoredControlFields, SegmentGenesis), SealRefused> {
+    use rtdb_history::frame_header::{FrameHeader, ContinuingTime, RestoredControlFields, RestoredRecordOpening};
     use rtdb_value::coord::Version;
 
     let cap = opening.cap.as_ref()
@@ -392,7 +393,7 @@ pub fn verify_restored_opening(
 
 pub fn verify_sealed_restore(
     database_id: &[u8], entry: &proto::SealedRestore,
-) -> Result<(rtdb_log::frame_header::RestoredControlFields, SegmentGenesis), SealRefused> {
+) -> Result<(rtdb_history::frame_header::RestoredControlFields, SegmentGenesis), SealRefused> {
     let sealed = entry.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let frame = entry.frame.as_ref().ok_or(SealRefused::Malformed)?;
     let opening = entry.opening.as_ref().ok_or(SealRefused::Malformed)?;
@@ -411,7 +412,7 @@ pub enum VerifiedChainEnd {
 pub enum RestoreChainStart<'a> {
     /// Page requested with `from_marker: None`, bound to the `HeadEvidence.last_restore`
     /// the client verified (`None` when the verified head carried no restore).
-    FromHead(Option<&'a rtdb_log::frame_header::RestoredControlFields>),
+    FromHead(Option<&'a rtdb_history::frame_header::RestoredControlFields>),
     /// Page requested with `from_marker: Some(marker)` (for example `VerifiedChainEnd::More(next)`).
     FromMarker(u64),
 }
@@ -421,7 +422,7 @@ enum ExpectedLink<'a> {
     /// Outbound server reply validation for `from_marker: None`, where no `HeadEvidence` is in scope.
     UnanchoredFirst,
     /// First entry must equal the verified `HeadEvidence.last_restore` (or empty `Floor` above it).
-    Head(&'a rtdb_log::frame_header::RestoredControlFields),
+    Head(&'a rtdb_history::frame_header::RestoredControlFields),
     /// Next entry must be at this nonzero marker position (or `NextMarker`/`Floor` for it).
     Marker(u64),
     /// Chain reached birth (either verified `last_restore` was `None`, or a verified entry had
@@ -442,7 +443,7 @@ pub fn verify_restore_chain_page(
     database_id: &[u8],
     start: RestoreChainStart<'_>,
     page: &proto::RestoreChainPage,
-) -> Result<(Vec<rtdb_log::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
+) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
     let expected = match start {
         RestoreChainStart::FromHead(Some(last_restore)) => ExpectedLink::Head(last_restore),
         RestoreChainStart::FromHead(None) => ExpectedLink::Birth,
@@ -458,7 +459,7 @@ pub(super) fn verify_restore_chain_reply(
     database_id: &[u8],
     from_marker: Option<u64>,
     page: &proto::RestoreChainPage,
-) -> Result<(Vec<rtdb_log::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
+) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
     let expected = match from_marker {
         Some(marker) => ExpectedLink::Marker(marker),
         None => ExpectedLink::UnanchoredFirst,
@@ -470,7 +471,7 @@ fn verify_restore_chain_page_with(
     database_id: &[u8],
     mut expected: ExpectedLink<'_>,
     page: &proto::RestoreChainPage,
-) -> Result<(Vec<rtdb_log::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
+) -> Result<(Vec<rtdb_history::frame_header::RestoredControlFields>, VerifiedChainEnd), SealRefused> {
     use proto::restore_chain_page::End;
 
     match expected {
@@ -565,7 +566,7 @@ pub(crate) fn exact_floor_frame(
 ) -> Result<Lsn, SealRefused> {
     let (at, header) = exact_version_frame(database, rtdb_value::coord::Version(version), sealed, frame)?;
     let coordinates = header.coordinates();
-    if coordinates.stream != rtdb_log::frame_header::FrameStream::Home || coordinates.ordinal != 0 {
+    if coordinates.stream != rtdb_history::frame_header::FrameStream::Home || coordinates.ordinal != 0 {
         return Err(SealRefused::Discontinuous);
     }
     Ok(at)

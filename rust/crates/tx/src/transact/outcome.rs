@@ -811,7 +811,7 @@ mod tests {
         let entry_of = |tx: ResolvedTransact| rtdb_log::segment_log::Entry {
             epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::Record::Beacon, witnessed: Vec::new(), fork: None,
             sections: TransactionRecord::Tx(tx).entry(&MetadataSections::default()).unwrap(),
-            coordinates: rtdb_log::frame_header::FrameCoordinates::default(),
+            coordinates: rtdb_history::frame_header::FrameCoordinates::default(),
         };
 
         let erase = record(vec![marker(b"a"), marker(b"b")], Metadata::default());

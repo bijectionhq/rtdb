@@ -397,7 +397,7 @@ async fn a_caller_whose_clock_stands_still_cannot_keep_a_turn_alive_past_the_wit
     let read = Arc::clone(&lower);
     let log = Arc::new(crate::MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1))
         .with_lower(Arc::new(move || Timestamp(read.load(std::sync::atomic::Ordering::SeqCst)))));
-    let home = Home::new(Arc::clone(&log) as Arc<dyn crate::HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+    let home = Home::new(Arc::clone(&log) as Arc<dyn crate::HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
     let database = Database::over(home, log);
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();

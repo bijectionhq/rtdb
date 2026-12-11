@@ -3219,3 +3219,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) every survivor's database is taken over before any frame of it is read, so no acknowledgement of it lands after D′ is composed; (2) every listing at C is a root covering its owner's stream through C, and nothing above C is applied to it; (3) the only decisions settled are committed `Xact`s at or below C naming the survivor above its own last frame; (4) F′ > every version the lost line could have acknowledged; (5) D′ references every owner database, and every prepared one is retired, before its catalog is durable; (6) D′'s inherited files are re-purged against each listing's predecessor before its birth root is adopted; (7) a retired owner is disposed of only after ForkMaterialized and every carried hold passed C.
 - maps-to: SHARD-v2 R60 §2 H1–H5, §3 RE5(b), §6 RV2, S5 (design-r60 NOTE-final); R60 P1 §4 (design-r60-p1 NOTE-final); `verification/rtdb/shells/{r60-dprime,shard-lifecycle-guard}.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::{test_a_lost_homes_successor_seats_fences_flushes_and_repurges, test_no_n_greater_than_one_fork_restore_or_loss_path_runs_the_n_equal_one_code}`.
+
+## R79 tidy: re-point the Lean mounts of the moved frame header
+
+- status: todo
+- files: `verification/rtdb/RTDB/Multi/StreamOrder.lean`, `verification/rtdb/RTDB/Multi/ParkHandBack.lean`, `verification/rtdb/RTDB/Writer/Sequencer.lean`, `verification/rtdb/RTDB/Log/FrameAddress.lean` (their `log/src/frame_header.rs` citations).
+- obligation: mechanical. `FrameHeader`, `FrameCoordinates`, `FrameAddress`, `RestoredControlFields` and their error codes now live in `rust/crates/history/src/frame_header.rs` (`rtdb_history::frame_header`, `rtdb_history::errors`), unchanged, so the shared certificate verifier in `rtdb-adapter-api` (Foundation only) can decode headers (R79 §3.3). Re-point the doc citations; no theorem changes.
+- maps-to: R79 NOTE-final §3.3, §10 seams; `verification/rtdb/shells/{frame-address,frame-commitment,frame-overhead,stream-order,multi-replay,fork-filter-opening,restore-scales}.json` (re-pointed).
+- mutation-controls: unchanged.

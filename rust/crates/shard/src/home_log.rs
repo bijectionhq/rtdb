@@ -8,7 +8,7 @@ use logkeeper_contract::{Lsn, Refusal, WriteError};
 use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_format::log_record::{Record, shard::ShardId};
-use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
+use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{Entry, Retained, SegmentLog, log_error, next, segment_log_error}};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};

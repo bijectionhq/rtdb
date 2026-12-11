@@ -5,6 +5,7 @@ mod entry;
 pub mod erasure_time;
 pub mod errors;
 pub mod fork_filter;
+pub mod frame_header;
 pub mod history_pin;
 pub mod lineage;
 mod register;

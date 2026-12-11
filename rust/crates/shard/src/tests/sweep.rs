@@ -39,7 +39,7 @@ fn put_expiring(place: &[u8], id: &[u8], expires: Option<Instant>) -> Vec<adapte
 async fn sweeping(lower: Arc<AtomicI64>) -> (Database, ShardWriter) {
     let log = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1))
         .with_lower(Arc::new(move || Timestamp(lower.load(Ordering::SeqCst)))));
-    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
     let database = Database::over(home, log);
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();

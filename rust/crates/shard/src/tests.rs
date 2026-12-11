@@ -10,7 +10,7 @@ use rtdb_fold_persisted::{
 };
 use rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier};
 use rtdb_value::coord::WriterEpoch;
-use rtdb_log::frame_header::FrameStream;
+use rtdb_history::frame_header::FrameStream;
 use rtdb_tx::{
     system_time::TimeReq,
     transact::{CatalogEffect, Effects, Receipt, RowEffect, GuardedWrite, TransactState, Window},
@@ -90,7 +90,7 @@ async fn a_witnessed_floor_below_the_last_grant_never_runs_granted_time_backward
     let upper = Arc::new(AtomicI64::new(50_000));
     let seen = Arc::clone(&upper);
     let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(seen.load(Ordering::SeqCst)))));
-    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
     let database = Database::over(home, log);
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
@@ -185,7 +185,7 @@ impl Database {
     /// A database whose home log's keepers witness every append at `witness`.
     fn witnessed(witness: i64) -> Self {
         let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(witness))));
-        let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+        let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
             DbHead::genesis([1; 16]));
         Self::over(home, log)
     }
@@ -862,7 +862,7 @@ async fn home_refuses_at_its_append_a_batch_whose_decision_the_witnessed_lower_b
     let read = Arc::clone(&lower);
     let log = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1))
         .with_lower(Arc::new(move || Timestamp(read.load(std::sync::atomic::Ordering::SeqCst)))));
-    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
     let batch = |version, admit_before| FrameBatch {
         shard: ShardId::HOME, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH, released: Vec::new(),
@@ -1163,7 +1163,7 @@ fn a_resumed_home_reads_the_time_of_a_copied_adopted_tail() {
     }).unwrap();
     let copied = rtdb_tx::log_entry::copied_frame(Version(1), &Record::Beacon, &restored).unwrap();
     let adopted = Record::Shard(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, tail: AdoptedTail::Copied(vec![copied]) });
-    let frames = [(logkeeper_contract::Lsn(1), LoggedFrame::record(rtdb_log::frame_header::FrameCoordinates::default(), adopted))];
+    let frames = [(logkeeper_contract::Lsn(1), LoggedFrame::record(rtdb_history::frame_header::FrameCoordinates::default(), adopted))];
     let (resume, _) = HomeResume::of_frames(&frames, DbHead::genesis([1; 16])).unwrap();
     assert_eq!(resume.last_time, Some(Timestamp(9_000)), "the copied frame's time bounds the resume");
 }
@@ -1174,8 +1174,8 @@ async fn a_home_never_resumes_under_a_home_epoch_below_one_its_log_names() {
     let resume = HomeResume { home_epoch: HOME_EPOCH.0, ..HomeResume::after(Version(1), None) };
     let meta = DbHead::genesis([1; 16]);
     let log = Arc::clone(&database.log) as Arc<dyn HomeLog>;
-    assert!(Home::resuming(Arc::clone(&log), rtdb_log::frame_header::FrameCoordinates::default(), WriterEpoch(HOME_EPOCH.0 - 1), meta.clone(), resume.clone()).is_err());
-    assert!(Home::resuming(log, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, meta, resume).is_ok(), "the same seat resumes");
+    assert!(Home::resuming(Arc::clone(&log), rtdb_history::frame_header::FrameCoordinates::default(), WriterEpoch(HOME_EPOCH.0 - 1), meta.clone(), resume.clone()).is_err());
+    assert!(Home::resuming(log, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, meta, resume).is_ok(), "the same seat resumes");
 }
 
 /// Home's timed declaration that `public.orders` is placed by `customer`, a global record of the visible class.
@@ -1271,7 +1271,7 @@ fn windowed(lower: &Arc<std::sync::atomic::AtomicI64>, upper: i64) -> Database {
     let seen = Arc::clone(lower);
     let log = Arc::new(MemoryHomeLog::witnessed_by(logkeeper_contract::Lsn(1), Arc::new(move || Timestamp(upper)))
         .with_lower(Arc::new(move || Timestamp(seen.load(Ordering::SeqCst)))));
-    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0),
         DbHead::genesis([1; 16]));
     Database::over(home, log)
 }

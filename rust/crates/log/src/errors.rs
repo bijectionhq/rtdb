@@ -1,6 +1,6 @@
 //! The error codes `rtdb-log` raises, each bound to its `Kind` at declaration (Pass N §3.2).
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
 
 /// The log moved backwards: its head is below what this process applied,
 /// or a position it applied holds a different record. A log never
@@ -18,7 +18,6 @@ pub const END_MISMATCH: Code = Code::new("rtdb/end-mismatch", Kind::Conflict(Con
 /// The code of a head whose fence certificate or root basis does not admit the end and chain it records.
 pub const FENCE_CERTIFICATE: Code = Code::new("rtdb/fence-certificate", Kind::Fault(FaultKind::Internal));
 pub const FORK_DISPOSITION: Code = Code::new("rtdb.multi/fork-disposition", Kind::Conflict(ConflictKind::Conflict));
-pub const FRAME_HEADER: Code = Code::new("rtdb.adapter/frame-header", Kind::Fault(FaultKind::Internal));
 pub const FRESH_SETTLED_HOT: Code = Code::new("rtdb/fresh-settled-hot", Kind::Fault(FaultKind::Internal));
 pub const FRESH_UNCOMMITTED_ROUND: Code = Code::new("rtdb/fresh-uncommitted-round", Kind::Fault(FaultKind::Internal));
 pub const HEAD_MOVED: Code = Code::new("rtdb/head-moved", Kind::Conflict(ConflictKind::HeadMoved));
@@ -67,15 +66,12 @@ pub const ROOT_UNSETTLED: Code = Code::new("rtdb.multi/root-unsettled", Kind::Bu
 pub const SEGMENT_EXPIRED: Code = Code::new("rtdb/segment-expired", Kind::Unavailable(UnavailableKind::SegmentExpired));
 pub const SEGMENT_NEEDED: Code = Code::new("rtdb/segment-needed", Kind::Conflict(ConflictKind::Conflict));
 /// A one-stream reader refuses frames that require multiplexed placement.
-pub const SHARD_FRAME_UNSUPPORTED: Code = Code::new("rtdb/shard-frame-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const STALE_ROOT: Code = Code::new("rtdb/stale-root", Kind::Fault(FaultKind::Internal));
-pub const STREAM_MISALIGNED: Code = Code::new("rtdb/stream-misaligned", Kind::Fault(FaultKind::Internal));
 pub const TAIL_BEYOND_ROOT: Code = Code::new("rtdb/tail-beyond-root", Kind::Conflict(ConflictKind::Conflict));
 pub const UNKNOWN_DATABASE: Code = Code::new("rtdb/unknown-database", Kind::NotFound(NotFoundKind::NotFound));
 pub const UNKNOWN_KEEPER: Code = Code::new("rtdb.log/unknown-keeper", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNPROVEN_LOSS: Code = Code::new("rtdb/unproven-loss", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNWITNESSED: Code = Code::new("rtdb.clock/unwitnessed", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Fault(FaultKind::Internal));
 /// The code of an append a keeper answered as equivocation: an incident, since two processes hold one writer key.
 pub const WRITER_EQUIVOCATED: Code = Code::new("rtdb/writer-equivocated", Kind::Interrupted(InterruptedKind::Equivocated));
 pub const WRITER_FENCED: Code = Code::new("rtdb/writer-fenced", Kind::Conflict(ConflictKind::Fenced));

@@ -444,7 +444,7 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
     use crate::{Ask, FrameBatch, GrantAsk, Home, HomeLog, SHARD_STALE, SegmentHomeLog, ShardFrame, ShardPort, StreamTail as _};
     use futures::StreamExt as _;
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-    use rtdb_log::frame_header::FrameStream;
+    use rtdb_history::frame_header::FrameStream;
     use rtdb_tx::log_entry::RecordLog as _;
     use rtdb_value::{coord::Version, timestamp::Timestamp};
 
@@ -1278,7 +1278,7 @@ async fn a_node_seating_two_shards_reports_a_capacity_that_includes_both() {
 async fn a_shard_s_log_bytes_do_not_depend_on_other_shards_traffic() {
     use crate::ShardDatabases as _;
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_log::frame_header::FrameStream;
+    use rtdb_history::frame_header::FrameStream;
     use rtdb_tx::log_entry::RecordLog as _;
     use rtdb_value::{id::Place, coord::Version};
 
@@ -1343,7 +1343,7 @@ async fn a_flush_under_u_reads_no_ledger_and_appends_nothing() {
 #[tokio::test]
 async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_offset() {
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_log::frame_header::FrameCoordinates;
+    use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_tx::replay::Committed;
     use rtdb_value::{id::Place, coord::Version};
 

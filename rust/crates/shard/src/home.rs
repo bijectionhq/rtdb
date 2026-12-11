@@ -48,7 +48,7 @@ use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, 
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement};
 use rtdb_value::coord::WriterEpoch;
-use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
+use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 use tokio::sync::{Notify, oneshot, watch};
 
@@ -1947,7 +1947,7 @@ pub(super) fn coordinates(batch: &FrameBatch, version: Version, at: Lsn) -> Resu
         None => FrameStream::Home,
         Some(shard) => FrameStream::Shard { shard, epoch: batch.epoch, home_epoch: batch.home_epoch.0 },
     };
-    let offset = i64::try_from(i128::from(version.0) - i128::from(at.0)).map_err(|_| Anomaly::from_code(rtdb_log::errors::STREAM_MISALIGNED,
+    let offset = i64::try_from(i128::from(version.0) - i128::from(at.0)).map_err(|_| Anomaly::from_code(rtdb_history::errors::STREAM_MISALIGNED,
         format!("A frame at version {} lies too far from its log position {}", version.0, at.0)))?;
     Ok(FrameCoordinates { stream, offset, ordinal: 0 })
 }

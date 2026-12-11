@@ -147,9 +147,9 @@ fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_history::lineage:
 }
 
 fn evidence_record_at(
-    bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>, coordinates: rtdb_log::frame_header::FrameCoordinates,
+    bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>, coordinates: rtdb_history::frame_header::FrameCoordinates,
 ) -> Record {
-    use rtdb_log::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, hiding_digest, record_leaf};
+    use rtdb_history::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, hiding_digest, record_leaf};
     let time = <[u8; 8]>::try_from(bytes).ok().map_or(ContinuingTime::Untimed, |bytes| {
         ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(i64::from_be_bytes(bytes)))
     });
@@ -166,18 +166,18 @@ fn evidence_record_at(
 }
 
 fn restored_evidence_record(
-    fields: rtdb_log::frame_header::RestoredControlFields,
+    fields: rtdb_history::frame_header::RestoredControlFields,
     record_salt: [u8; 32],
     plaintext: &[u8],
-) -> (Record, rtdb_log::frame_header::FrameOpening, rtdb_log::frame_header::RestoredRecordOpening) {
-    use rtdb_log::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
+) -> (Record, rtdb_history::frame_header::FrameOpening, rtdb_history::frame_header::RestoredRecordOpening) {
+    use rtdb_history::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
     let restore_opening = RestoredRecordOpening {
         fields,
         salt: restore_open_salt(&record_salt),
     };
     let header = FrameHeader::Continuing(ContinuingHeader {
         time: ContinuingTime::Untimed,
-        coordinates: rtdb_log::frame_header::FrameCoordinates::aligned_at(fields.marker_position, fields.marker_version).unwrap(),
+        coordinates: rtdb_history::frame_header::FrameCoordinates::aligned_at(fields.marker_position, fields.marker_version).unwrap(),
         digest: hiding_digest(&record_salt, plaintext),
         restore_digest: Some(restore_opening.digest().unwrap()),
     });
@@ -193,8 +193,8 @@ fn restored_evidence_record(
 fn sealed_restore_from_singleton(
     genesis: &logkeeper_contract::SegmentGenesis,
     seal: logkeeper_contract::BatchSeal,
-    frame_opening: rtdb_log::frame_header::FrameOpening,
-    opening: rtdb_log::frame_header::RestoredRecordOpening,
+    frame_opening: rtdb_history::frame_header::FrameOpening,
+    opening: rtdb_history::frame_header::RestoredRecordOpening,
 ) -> rtdb_log::sealed_frame::SealedRestore {
     let witness = WriterSeal { genesis: genesis.clone(), seal: Some(seal) };
     let batch = rtdb_log::sealed_frame::SealedFrames::open(witness.clone(), vec![frame_opening]).unwrap();
@@ -406,7 +406,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let keys = rtdb_unit_store::record_payload::RecordKeys::new(
         storage.units().keys().clone(), rtdb_keys::names::LineageId(parent.into_bytes()), child,
     );
-    keys.puncture(rtdb_log::frame_header::FrameAddress::birth(signed.witness.genesis.base), &ciphertext).await.unwrap();
+    keys.puncture(rtdb_history::frame_header::FrameAddress::birth(signed.witness.genesis.base), &ciphertext).await.unwrap();
     assert!(log.fork_birth_ciphertext().await.unwrap().is_some());
     assert_eq!(backend.fork_filter_opening(child_id).await,
         Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None })));
@@ -870,7 +870,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         let header = crate::protocol::seal_evidence::verify_frame(
             &entry.frames[0], entry.sealed.as_ref().unwrap(), Lsn(at),
         ).unwrap();
-        let rtdb_log::frame_header::FrameHeader::Continuing(header) = header else { panic!("continuing frame") };
+        let rtdb_history::frame_header::FrameHeader::Continuing(header) = header else { panic!("continuing frame") };
         assert_eq!(header.system_time(), Some(rtdb_value::timestamp::Timestamp(at as i64)));
     }
 
@@ -2166,7 +2166,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
 async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_intervals() {
     use logkeeper_contract::chain_base;
     use rtdb_cell::seal_history::SealHistory;
-    use rtdb_log::frame_header::RestoredControlFields;
+    use rtdb_history::frame_header::RestoredControlFields;
     use proto::seals_after_request::Start;
 
     let fixture = Fixture::new();
@@ -2459,7 +2459,8 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
 async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     use proto::seals_after_request::Start;
     use rtdb_cell::seal_history::SealHistory;
-    use rtdb_log::{frame_header::RestoredControlFields, restorable_floor::RestorableFloor};
+    use rtdb_history::frame_header::RestoredControlFields;
+    use rtdb_log::{restorable_floor::RestorableFloor};
 
     let fixture = Fixture::new();
     let db = fixture.create("orders", 42).await;
@@ -2548,7 +2549,8 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
 async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering() {
     use proto::restore_chain_page::End;
     use rtdb_cell::seal_history::SealHistory;
-    use rtdb_log::{frame_header::RestoredControlFields, restorable_floor::RestorableFloor};
+    use rtdb_history::frame_header::RestoredControlFields;
+    use rtdb_log::{restorable_floor::RestorableFloor};
 
     let fixture = Fixture::new();
     let db = fixture.create("orders", 43).await;
@@ -2760,7 +2762,8 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
 async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lowered_by_a_promotable_fork() {
     use proto::incarnation::Opened;
     use rtdb_cell::seal_history::SealHistory;
-    use rtdb_log::{frame_header::{FrameCoordinates, RestoredControlFields}, restorable_floor::RestorableFloor};
+    use rtdb_history::frame_header::{FrameCoordinates, RestoredControlFields};
+    use rtdb_log::{restorable_floor::RestorableFloor};
 
     let fixture = Fixture::new();
     let db = fixture.create("orders", 43).await;

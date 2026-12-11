@@ -5,7 +5,7 @@ use std::ops::Range;
 use bytes::Bytes;
 use logkeeper_contract::{BATCH_SEAL_BYTES, BatchSeal, Lsn, SegmentGenesis, chain_base};
 
-use {rtdb_value::error::{Anomaly, Result}, crate::{frame_header::FrameOpening, writer_seal::WriterSeal}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::FrameOpening, crate::writer_seal::WriterSeal};
 
 const MAGIC: &[u8] = b"RTDB-SEALS\x04";
 const INDEX_STRIDE: u32 = 256;
@@ -246,7 +246,7 @@ mod tests {
     use rtdb_history::lineage::Birth;
     use rtdb_value::coord::{DatabaseId, WriterEpoch};
 
-    use crate::frame_header::{
+    use rtdb_history::frame_header::{
         ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, hiding_digest, record_leaf,
     };
 

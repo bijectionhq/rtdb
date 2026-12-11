@@ -11,7 +11,7 @@ use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Refusal, RootBasis, Writ
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::placed_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_log::frame_header::FrameCoordinates;
+use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{log_error, write_error};

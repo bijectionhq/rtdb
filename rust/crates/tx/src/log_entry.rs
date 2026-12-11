@@ -4,7 +4,7 @@
 use rtdb_format::log_record::{Record, shard::ShardRecord};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
-use rtdb_log::frame_header::{FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput};
+use rtdb_history::frame_header::{FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
 use crate::transact::{Effect, TransactionRecord};
@@ -195,7 +195,7 @@ fn invalid_genesis() -> Anomaly {
 
 pub fn restored_control_fields(
     marker_position: Lsn, coordinates: FrameCoordinates, sections: &HistoryEntry,
-) -> Result<Option<rtdb_log::frame_header::RestoredControlFields>> {
+) -> Result<Option<rtdb_history::frame_header::RestoredControlFields>> {
     let Some(section) = sections.section(<rtdb_history::lineage::Restored as Schema>::NAME) else {
         return Ok(None);
     };
@@ -205,7 +205,7 @@ pub fn restored_control_fields(
     } else {
         rtdb_history::lineage::restore::restore_cap_time_micros(restored.cap, restored.scope_change.as_ref())
     };
-    Ok(Some(rtdb_log::frame_header::RestoredControlFields {
+    Ok(Some(rtdb_history::frame_header::RestoredControlFields {
         marker_position,
         marker_version: coordinates.version(marker_position)?,
         cap_position: restored.position,
@@ -218,7 +218,7 @@ pub fn restored_control_fields(
 pub fn agrees_with_header(
     database: uuid::Uuid, at: u64, epoch: WriterEpoch, body: &OpenedBody, header: &FrameHeader,
     fork_salt: impl FnOnce() -> [u8; 32],
-    restore_digest: impl FnOnce(&rtdb_log::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
+    restore_digest: impl FnOnce(&rtdb_history::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
 ) -> Result<bool> {
     match (body, header) {
         (OpenedBody::Created, FrameHeader::Genesis { birth: Birth::Created { .. }, .. }) =>
@@ -747,12 +747,12 @@ mod tests {
 
     #[test]
     fn a_beacon_does_not_carry_a_system_time() {
-        use rtdb_log::frame_header::{FrameHeader, FrameOpening};
+        use rtdb_history::frame_header::{FrameHeader, FrameOpening};
         use rtdb_log::segment_log::commitment::{FrameTime, frame_evidence};
 
         let beacon = Record::Beacon;
         let time = sections_time(&HistoryEntry::default()).unwrap();
-        let header = FrameHeader::Continuing(rtdb_log::frame_header::ContinuingHeader { time, coordinates: Default::default(), digest: [3; 32], restore_digest: None });
+        let header = FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader { time, coordinates: Default::default(), digest: [3; 32], restore_digest: None });
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
         let FrameHeader::Continuing(decoded) = StoredFrame::decode(&frame).unwrap().opening.header else { panic!("continuing frame") };

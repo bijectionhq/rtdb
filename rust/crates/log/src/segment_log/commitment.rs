@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
-use {rtdb_value::error::{Anomaly, Result}, crate::{frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}, sealed_frame::FrameProof}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}, crate::sealed_frame::FrameProof};
 use uuid::Uuid;
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x01";
@@ -80,7 +80,7 @@ impl<'a> StoredFrame<'a> {
         bytes.extend(length.to_be_bytes());
         bytes.extend(opening);
         bytes.extend_from_slice(self.ciphertext);
-        debug_assert!(bytes.len() <= self.ciphertext.len() + crate::frame_header::FRAME_OVERHEAD_MAX,
+        debug_assert!(bytes.len() <= self.ciphertext.len() + rtdb_history::frame_header::FRAME_OVERHEAD_MAX,
             "a stored frame holds more than its ciphertext and FRAME_OVERHEAD_MAX");
         Ok(bytes.into())
     }
@@ -241,7 +241,7 @@ impl crate::DatabaseLog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frame_header::ContinuingHeader;
+    use rtdb_history::frame_header::ContinuingHeader;
     use rtdb_value::coord::Version;
 
     #[test]

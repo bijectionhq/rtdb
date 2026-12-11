@@ -6,7 +6,7 @@ use logkeeper_contract::{PlainBatch, PlainCommitmentPath};
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
 use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
 
-use {rtdb_value::error::Result, crate::{frame_header::{FrameOpening, FrameStream, RestoredRecordOpening}, seal_pack::malformed, writer_seal::WriterSeal}};
+use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, FrameStream, RestoredRecordOpening}, crate::{seal_pack::malformed, writer_seal::WriterSeal}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameProof {
@@ -366,7 +366,7 @@ mod tests {
         PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root,
     };
 
-    use crate::frame_header::{
+    use rtdb_history::frame_header::{
         ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening,
         RestoredControlFields, RestoredRecordOpening, hiding_digest, record_leaf,
         restore_open_salt,

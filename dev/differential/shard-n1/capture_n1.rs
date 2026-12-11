@@ -51,7 +51,7 @@ use logkeeper_contract::Lsn;
 use rtdb_store::ObjectStore as _;
 use rtdb_testkit::placed::TestCell;
 use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
-use rtdb_log::frame_header::FrameKind;
+use rtdb_history::frame_header::FrameKind;
 use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde_json::{Value as Json, json};
 use uuid::Uuid;

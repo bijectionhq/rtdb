@@ -37,7 +37,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::ShardPlacement};
 use rtdb_format::log_record::{Record, shard::{CopyKind, ShardId, ShardRecord, XactOutcome}};
-use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
+use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_tx::transact::TransactState;
 use rtdb_value::{coord::{TimedCut, Version, WriterEpoch}, error::{Anomaly, Result}};
 use rtdb_writer::{WriterCore, plane::{ComposedSuccessor, LostHome}};
@@ -320,7 +320,7 @@ async fn append_copies(
     let mut frames = Vec::with_capacity(owed.len());
     for (index, (v, share)) in owed.iter().enumerate() {
         let at = Lsn(first.0 + index as u64);
-        let offset = i64::try_from(i128::from(v.0) - i128::from(at.0)).map_err(|_| Anomaly::from_code(rtdb_log::errors::STREAM_MISALIGNED,
+        let offset = i64::try_from(i128::from(v.0) - i128::from(at.0)).map_err(|_| Anomaly::from_code(rtdb_history::errors::STREAM_MISALIGNED,
             format!("A copy at version {} lies too far from its log position {}", v.0, at.0)))?;
         let record = Record::Shard(ShardRecord::Copy { v: v.0, kind: CopyKind::Xact { share: share.clone() } });
         let coordinates = FrameCoordinates { stream: FrameStream::Shard { shard: stream, epoch, home_epoch: home_epoch.0 }, offset, ordinal: 0 };

@@ -4,7 +4,8 @@ use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
 use rtdb_history::lineage::RestoreMark;
-use crate::{frame_header::FrameStream, sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
+use rtdb_history::frame_header::FrameStream;
+use crate::{sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
 use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end};

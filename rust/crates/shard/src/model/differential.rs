@@ -32,7 +32,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use logkeeper_contract::Lsn;
-use rtdb_log::frame_header::{ContinuingTime, FrameHeader};
+use rtdb_history::frame_header::{ContinuingTime, FrameHeader};
 use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::id::{EntityId, TableRef};
@@ -640,7 +640,7 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
     use rtdb_format::log_record::{Record, shard::ShardRecord};
-    use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
+    use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_tx::log_entry::OpenedBody;
     use rtdb_unit_store::record_payload::RecordKeys;
 
@@ -716,8 +716,8 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
             OpenedBody::Created | OpenedBody::EmptyLoss(_) | OpenedBody::Forked { .. } => {}
             // A bare control Beacon: untimed, with no sections, on home's stream (the coordinates were checked above).
             OpenedBody::Continuing(Record::Beacon) => {
-                let untimed = matches!(header, rtdb_log::frame_header::FrameHeader::Continuing(next)
-                    if next.time == rtdb_log::frame_header::ContinuingTime::Untimed);
+                let untimed = matches!(header, rtdb_history::frame_header::FrameHeader::Continuing(next)
+                    if next.time == rtdb_history::frame_header::ContinuingTime::Untimed);
                 if !untimed || coordinates.stream != FrameStream::Home {
                     broken.push(format!("frame at {position}: a Beacon that is neither a genesis frame, nor a sections entry's \
                         carrier, nor an untimed control beacon on home's stream: {header:?}"));

@@ -4808,6 +4808,7 @@ name = "rtdb-history"
 version = "0.1.0"
 dependencies = [
  "imbl",
+ "logkeeper-contract",
  "prost",
  "prost-build",
  "prost-types",

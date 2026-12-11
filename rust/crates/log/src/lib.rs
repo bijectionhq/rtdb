@@ -41,7 +41,6 @@ pub mod sealed_frame;
 
 pub mod writer_seal;
 
-pub mod frame_header;
 
 pub mod lost_end;
 

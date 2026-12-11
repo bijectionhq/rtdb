@@ -44,7 +44,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::catalog::PageCache;
 use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
-use rtdb_log::frame_header::{FrameCoordinates, FrameStream};
+use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::transact::{
     CatalogEffect, Cell, Declaration, Effects, Guard, Receipt, Row, RowEffect, GuardedWrite, TransactState, TransactionRecord,

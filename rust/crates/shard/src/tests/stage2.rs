@@ -135,7 +135,7 @@ impl HomeLog for FailsRenewal {
 async fn a_lease_renewal_that_fails_is_retried_and_lands() {
     let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
     let log = Arc::new(FailsRenewal { inner: Arc::clone(&inner), armed: std::sync::atomic::AtomicBool::new(true) });
-    let home = Home::new(log.clone() as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
+    let home = Home::new(log.clone() as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     let database = Database::over(home, inner);
     assert!(database.home.version_lease().is_none(), "no lease before the first renewal");
     let (through, until) = tokio::time::timeout(std::time::Duration::from_secs(5), database.home.ensure_lease())
@@ -180,7 +180,7 @@ async fn a_takeover_fences_every_earlier_seat_of_an_own_database() {
     let first = databases.create(database_of(1)).await.unwrap();
     let second = databases.take_over(database_of(1)).await.unwrap();
     let frame = |at: u64| LoggedFrame::record(
-        rtdb_log::frame_header::FrameCoordinates {
+        rtdb_history::frame_header::FrameCoordinates {
             stream: FrameStream::Shard { shard: std::num::NonZeroU32::new(1).unwrap(), epoch: 1, home_epoch: HOME_EPOCH.0 },
             offset: 0, ordinal: 0,
         },
@@ -483,7 +483,7 @@ async fn a_lease_is_written_only_after_the_version_ceiling_covers_it_and_a_renew
 async fn a_resumed_home_raises_the_ceiling_its_predecessor_left_before_its_first_lease() {
     let left = Version(5);
     let log = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)).with_version_ceiling(left));
-    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
+    let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     assert_eq!(home.version_ceiling(), None, "a new home knows no ceiling before its first lease");
     let (through, _) = home.ensure_lease().await.unwrap();
     let stride = Version(rtdb_log::version_ceiling::VERSION_CEILING_STRIDE);
@@ -540,7 +540,7 @@ async fn no_lease_is_written_until_the_ceiling_is_raised_over_it() {
     async fn leased(failing: u32) -> (Arc<Home>, Arc<MemoryHomeLog>, std::result::Result<Result<(Version, Timestamp)>, tokio::time::error::Elapsed>) {
         let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
         let log = Arc::new(CeilingFails { inner: Arc::clone(&inner), failing: std::sync::atomic::AtomicU32::new(failing) });
-        let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
+        let home = Home::new(log as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
         let lease = tokio::time::timeout(std::time::Duration::from_millis(500), home.ensure_lease()).await;
         (home, inner, lease)
     }

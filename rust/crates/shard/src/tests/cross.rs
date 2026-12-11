@@ -198,7 +198,7 @@ async fn a_reseated_home_voids_the_transactions_its_coordinators_stream_holds_no
     database.home.mark_through(grant.version).await.unwrap();
     let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
     let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
-    let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
+    let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
     assert!(!reseated.complete_through(ShardId::HOME, grant.version), "the Mark's prediction holds home until its copy: the transaction is not decided yet");
     database.own_port(PARTICIPANT).await.follow(Arc::clone(&reseated));
     reseated.resolve_resumed().await.unwrap();
@@ -218,7 +218,7 @@ async fn a_reseated_home_reads_an_xact_that_sits_only_in_its_coordinators_stream
     commit(&database, grant).await.unwrap().unwrap();
     let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
     let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
-    let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
+    let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
     database.own_port(PARTICIPANT).await.follow(Arc::clone(&reseated));
     reseated.resolve_resumed().await.unwrap();
     assert_eq!(reseated.xact_end(grant.version).await.unwrap(), XactEnd::Commit, "the coordinator's stream holds the Xact");
@@ -261,7 +261,7 @@ impl HomeLog for LosesCopy {
 async fn lost_copy(lands: bool) -> (Database, ShardGrant) {
     let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
     let log = Arc::new(LosesCopy { inner: Arc::clone(&inner), lands, armed: std::sync::atomic::AtomicBool::new(true) });
-    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
+    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     let database = Database::over(home, inner);
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     let (database, grant) = granted(database).await;

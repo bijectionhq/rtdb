@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::{ShardId, XactOutcome};
-use rtdb_log::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream};
+use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
 use rtdb_value::timestamp::Timestamp;

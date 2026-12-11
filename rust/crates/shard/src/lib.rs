@@ -178,7 +178,7 @@ pub use writer::{
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_value::coord::WriterEpoch;
-use rtdb_log::frame_header::FrameCoordinates;
+use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_value::{error::Result, coord::Version};
 
 /// Home over a log held in memory, for an in-process database of N shards that never split before: its stream offset

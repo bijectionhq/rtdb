@@ -320,7 +320,7 @@ pub(crate) fn applied(
 /// its header is a committed frame at `cut`'s version and time.
 fn applied_frame(frame: &proto::FrameEvidence, exact: &proto::SealEvidence, cut: &proto::Cut) -> Result<(), Status> {
     use crate::protocol::seal_evidence::{decode, verify_frame};
-    use rtdb_log::frame_header::FrameHeader;
+    use rtdb_history::frame_header::FrameHeader;
 
     let invalid = || internal("adapter frame proof does not open its cut under its Exact seal");
     let (_, seal) = decode(exact, None).map_err(|_| invalid())?;

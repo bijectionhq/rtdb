@@ -263,7 +263,7 @@ async fn a_participant_crashing_after_the_coordinator_s_trim_attempt_still_finds
     let database = &seated.loopback.database;
     let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
     let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
-    let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
+    let reseated = Home::resuming(Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
     database.own_port(SHARD).await.follow(Arc::clone(&reseated));
     reseated.resolve_resumed().await.unwrap();
     assert_ne!(reseated.xact_end(grant.version).await.unwrap(), XactEnd::Void,

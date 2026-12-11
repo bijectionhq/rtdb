@@ -23,7 +23,7 @@ use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, segment
 use rtdb_fold_persisted::catalog::roots::Catalogs;
 
 use rtdb_log::segment_log::Entry;
-use rtdb_log::frame_header::FrameCoordinates;
+use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_tx::replay::Committed;
 
 mod admission;

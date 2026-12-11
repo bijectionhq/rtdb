@@ -1229,7 +1229,7 @@ fn a_retention_only_record_gates_no_grant_and_is_folded_on_shards() -> Result<()
         Ok(rtdb_log::segment_log::Entry {
             epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::Record::Beacon, fork: None,
             sections: TransactionRecord::Tx(tx).entry(&sections)?, witnessed: Vec::new(),
-            coordinates: rtdb_log::frame_header::FrameCoordinates::default(),
+            coordinates: rtdb_history::frame_header::FrameCoordinates::default(),
         })
     };
 

@@ -2,7 +2,7 @@
 //! database (SHARD-v2 §2), at N ∈ {1, 2, 4}.
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_log::frame_header::FrameStream;
+use rtdb_history::frame_header::FrameStream;
 
 use super::history::Body;
 use super::laws;

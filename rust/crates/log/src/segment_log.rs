@@ -247,7 +247,7 @@ pub struct Entry<R> {
     pub witnessed: Vec<crate::FoldedWitness>,
     /// Where the frame sits on the version line, which its signed header carries: read on decode, and set on encode
     /// from the writer's stream map (SHARD-v1 §11 F2).
-    pub coordinates: crate::frame_header::FrameCoordinates,
+    pub coordinates: rtdb_history::frame_header::FrameCoordinates,
 }
 
 /// An entry as the log holds it: the writer epoch, the witnesses folded into its signed header, and the writer's record,
@@ -258,7 +258,7 @@ pub struct PreparedFrame {
     pub accepted: Bytes,
     pub digest: [u8; 32],
     pub witnessed: Vec<crate::FoldedWitness>,
-    pub restore_opening: Option<crate::frame_header::RestoredRecordOpening>,
+    pub restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -543,8 +543,8 @@ impl SegmentLog {
     /// witness replay will; one that does not `fold_witness` carries none.
     /// `masking` is the writer's classification of the record (CONTRACT §5a), which the log marks on the entry.
     pub async fn frame(
-        &self, lsn: Lsn, coordinates: crate::frame_header::FrameCoordinates, epoch: WriterEpoch, record: &[u8], fold_witness: bool,
-        masking: bool, header: crate::frame_header::HeaderInput<'_>,
+        &self, lsn: Lsn, coordinates: rtdb_history::frame_header::FrameCoordinates, epoch: WriterEpoch, record: &[u8], fold_witness: bool,
+        masking: bool, header: rtdb_history::frame_header::HeaderInput<'_>,
     ) -> Result<PreparedFrame> {
         let record = pack_record(record)?;
         let witnessed = match &self.seat {
@@ -565,7 +565,7 @@ impl SegmentLog {
 
     pub async fn open_restore_opening(
         &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
-    ) -> SegmentLogResult<Option<crate::frame_header::RestoredRecordOpening>> {
+    ) -> SegmentLogResult<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
         let fault = || self.commitment_fault(segment, at, batch.seal);
         let Ok(frame) = commitment::StoredFrame::decode(&record.bytes) else { return Err(fault().await); };
         match commitment::verify_opening(segment, at, record, batch) {

@@ -121,7 +121,7 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/frame_header.rs"
+        "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
         "the aligned map is home's stream at ordinal 0, and aligned_at takes the version's offset from its position": "pub\\s+fn\\s+aligned\\(offset:\\s*i64\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*stream:\\s*FrameStream::Home,\\s*offset,\\s*ordinal:\\s*0\\s*\\}\\s*\\}[\\s\\S]*?pub\\s+fn\\s+aligned_at\\(at:\\s*Lsn,\\s*version:\\s*Version\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+offset\\s*=\\s*version\\.0\\.checked_sub\\(at\\.0\\)\\.and_then\\(\\|offset\\|\\s*i64::try_from\\(offset\\)\\.ok\\(\\)\\);\\s*offset\\.map\\(Self::aligned\\)"

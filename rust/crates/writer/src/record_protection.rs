@@ -8,7 +8,7 @@ use rtdb_tx::log_entry::OpenedBody;
 use rtdb_unit_store::crypt::lineage_secrets;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::RecordProtection;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_log::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}};
 
 /// Passive: the log record keys of every database of a storage domain, each under the fork family its founder was
 /// born into, read from the domain's unconfined objects.
@@ -43,7 +43,7 @@ impl DomainRecordKeys {
         &self, database: uuid::Uuid, parent: uuid::Uuid, at: Lsn, filter: &rtdb_history::fork_filter::ForkFilter,
     ) -> Result<([u8; 32], Bytes)> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), parent).await?;
-        self.log_record_keys(database, founder).stage_fork_filter(rtdb_log::frame_header::FrameAddress::birth(at), filter).await
+        self.log_record_keys(database, founder).stage_fork_filter(rtdb_history::frame_header::FrameAddress::birth(at), filter).await
     }
 
     /// The staged filter `fork` records for its filtered child `database`, checked against its digest; `None` when the
@@ -54,7 +54,7 @@ impl DomainRecordKeys {
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
         let at = rtdb_log::segment_log::next(logkeeper_contract::Lsn(fork.at))?;
-        let opening = self.log_record_keys(database, founder).open_staged_fork_filter(rtdb_log::frame_header::FrameAddress::birth(at), &image.sealed_filter).await?;
+        let opening = self.log_record_keys(database, founder).open_staged_fork_filter(rtdb_history::frame_header::FrameAddress::birth(at), &image.sealed_filter).await?;
         let Some(opening) = opening else { return Ok(None); };
         if !opening.verifies(image.filter_digest.into())? {
             return Err(rtdb_log::seal_pack::malformed());
@@ -137,7 +137,7 @@ impl RecordProtection for LogRecordProtection {
                 None,
             ),
             HeaderInput::Restored(fields) => {
-                if fields.marker_position != at || coordinates.stream != rtdb_log::frame_header::FrameStream::Home
+                if fields.marker_position != at || coordinates.stream != rtdb_history::frame_header::FrameStream::Home
                     || fields.marker_version != coordinates.version(at)?
                 {
                     return Err(rtdb_log::seal_pack::malformed());
@@ -198,7 +198,7 @@ mod tests {
     use super::*;
     use rtdb_keys::names::LineageId;
     use rtdb_format::log_record::Record;
-    use rtdb_log::frame_header::RestoredControlFields;
+    use rtdb_history::frame_header::RestoredControlFields;
     use rtdb_value::coord::{Lsn as PosLsn, Version};
     use std::sync::Arc;
     use uuid::Uuid;

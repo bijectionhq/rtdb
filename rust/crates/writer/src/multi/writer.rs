@@ -37,7 +37,7 @@ use tokio::{
 
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-use rtdb_log::frame_header::FrameCoordinates;
+use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_log::append_capacity::AppendKind;
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
@@ -1432,7 +1432,7 @@ pub(super) struct Appended {
     upper: Timestamp,
     accepted: Acknowledged<Append>,
     frame_digests: Vec<[u8; 32]>,
-    restore_opening: Option<rtdb_log::frame_header::RestoredRecordOpening>,
+    restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
 }
 
 impl Authority {
@@ -1614,7 +1614,7 @@ pub(super) struct Prepared {
     charges: Vec<u64>,
     tail: [u8; 32],
     frame_digests: Vec<[u8; 32]>,
-    restore_opening: Option<rtdb_log::frame_header::RestoredRecordOpening>,
+    restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
 }
 
 impl Prepared {
@@ -3851,7 +3851,7 @@ impl Writes<'_> {
 
     pub(super) async fn append_restore(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
-    ) -> Result<Option<rtdb_log::frame_header::RestoredRecordOpening>> {
+    ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
             write.entry.sections = sections;

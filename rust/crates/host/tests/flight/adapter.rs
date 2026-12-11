@@ -1074,7 +1074,8 @@ mod pool_desk {
         use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
         use rtdb_history::lineage::Birth;
         use rtdb_value::coord::WriterEpoch;
-        use rtdb_log::{frame_header::{FrameHeader, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+        use rtdb_history::frame_header::{FrameHeader, FrameOpening};
+        use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
         let signer = Signer::from_seed(&[7; 32]);
         let db = DbId(u128::from_be_bytes(*database.as_bytes()));
         let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() }).collect();

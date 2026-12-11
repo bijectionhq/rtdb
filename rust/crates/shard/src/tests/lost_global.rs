@@ -47,7 +47,7 @@ async fn lost_place(lands: bool) -> (Database, Arc<AtomicBool>) {
     let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
     let readable = Arc::new(AtomicBool::new(false));
     let log = Arc::new(LosesPlace { inner: Arc::clone(&inner), lands, armed: AtomicBool::new(true), readable: Arc::clone(&readable) });
-    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
+    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     let database = Database::over(home, inner);
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let lost = database.home.place(vec![tail_of_one()], ShardId(2), 1).await.unwrap_err();
@@ -128,7 +128,7 @@ async fn home_s_writer_reopens_after_a_lost_append(lands: bool) {
     let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
     let armed = Arc::new(AtomicBool::new(false));
     let log = Arc::new(LosesNext { inner: Arc::clone(&inner), lands, armed: Arc::clone(&armed) });
-    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
+    let home = Home::new(log as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     let database = Database::over(home, inner);
 
     let mut two = ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH);

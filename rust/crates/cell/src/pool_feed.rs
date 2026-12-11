@@ -35,7 +35,7 @@ use logkeeper_contract::{
     SegmentGenesis, SegmentRef, chain_base, root_digest,
 };
 use rtdb_log::feed_key::FeedInterval;
-use rtdb_log::frame_header::FrameHeader;
+use rtdb_history::frame_header::FrameHeader;
 use rtdb_log::head_annex::HeadAnnex;
 pub use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};

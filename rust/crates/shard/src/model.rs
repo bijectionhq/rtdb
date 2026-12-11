@@ -24,7 +24,7 @@
 //! - [`differential`] holds the N = 1 differential against today's frames, keyring names and roots (SHARD-v1 §10),
 //!   with golden fixtures in `rust/crates/writer/tests/fixtures/shard-n1`.
 //!
-//! Every frame the protocol model appends is a real v3 frame header (`rtdb_log::frame_header`), and every placed row's iid
+//! Every frame the protocol model appends is a real v3 frame header (`rtdb_history::frame_header`), and every placed row's iid
 //! and place come from the lineage keys (`rtdb_keys::lineage`), so the model exercises the formats the runtime writes.
 
 pub mod differential;

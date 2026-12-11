@@ -17,7 +17,7 @@
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::WriterEpoch;
-use rtdb_log::frame_header::FrameCoordinates;
+use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_tx::{system_time::{self, TimeReq}, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 

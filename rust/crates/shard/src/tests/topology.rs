@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use rtdb_value::{coord::SpaceId, object::ObjectRef};
 use rtdb_format::log_record::shard::AdoptedTail;
 use rtdb_fold_persisted::catalog::{ShardRoot, root_name};
-use rtdb_log::frame_header::FrameCoordinates;
+use rtdb_history::frame_header::FrameCoordinates;
 
 use super::*;
 use crate::{OwnerListing, birth_listings, birth_owner_databases, child_catalog};

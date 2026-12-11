@@ -2,8 +2,8 @@
 
 use sha2::{Digest as _, Sha256};
 use logkeeper_contract::Lsn;
-use rtdb_history::lineage::Birth;
-use rtdb_history::fork_filter::ForkFilter;
+use crate::lineage::Birth;
+use crate::fork_filter::ForkFilter;
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Version}, timestamp::Timestamp};
 
 /// Public facts supplied by the appender before committing to the opaque record payload.
@@ -612,7 +612,7 @@ fn malformed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_history::lineage::{
+    use crate::lineage::{
         FilterDigest, ForkFilterOpening, ForkOrigin, ForkPoint, ForkedBirth, LossStart, fork_filter_digest, fork_filter_salt,
     };
     use rtdb_value::coord::{Cut, TimedCut, WriterEpoch};

@@ -189,7 +189,7 @@ async fn a_frame_that_fails_a_validity_condition_is_void() {
     let resume = HomeResume { gating: BTreeSet::from([Version(granted.version.0 - 1)]), ..resume };
     let home_epoch = WriterEpoch(database.home.home_epoch().0 + 1);
     let gated = Home::resuming(
-        Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), home_epoch, meta, resume,
+        Arc::clone(&database.log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), home_epoch, meta, resume,
     ).unwrap();
     port.follow(Arc::clone(&gated));
     let void = port.submit(granted_before(1, 1, granted.version)).await.unwrap_err();
@@ -273,7 +273,7 @@ async fn a_possibly_landed_global_keeps_gating_until_the_readback() {
     let resume = resume.gating_over(database.home.uncommitted_globals(), &frames).unwrap();
     assert_eq!(resume.gating, BTreeSet::from([gating]), "the installed end does not hold the global");
     let epoch = WriterEpoch(database.home.home_epoch().0 + 1);
-    let new_home = Home::resuming(log as Arc<dyn HomeLog>, rtdb_log::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
+    let new_home = Home::resuming(log as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), epoch, meta, resume).unwrap();
     port.follow(Arc::clone(&new_home));
     new_home.beacon().await.unwrap();
 
