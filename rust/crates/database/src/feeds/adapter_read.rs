@@ -847,8 +847,8 @@ async fn row_versions(
         let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
         let shown = rtdb_index::derive::uncovered(&covered, lo, hi);
         if let Some(stored) = stored && !shown.is_empty() && visible(stored) {
-            let origin = match written(stored) {
-                Some(basis) => AdapterOrigin::Committed { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
+            let origin = match recorded_origin(own, stored, &event) {
+                Some(origin) => origin,
                 None => AdapterOrigin::Committed { database: None, position: captured.written_at(event.system_from).await? },
             };
             for (from, to) in shown {
@@ -892,6 +892,37 @@ pub(super) fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Optio
         Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
         _ => None,
     }
+}
+
+fn recorded_origin(own: [u8; 16], cells: &rtdb_value::ordered::StructFields<Value>, event: &StoredEvent) -> Option<AdapterOrigin> {
+    if let Some(basis) = written(cells) {
+        return Some(AdapterOrigin::Committed {
+            database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position(),
+        });
+    }
+    let position = u64::try_from(event.position?.transaction.0).ok()?;
+    Some(AdapterOrigin::Committed { database: None, position })
+}
+
+#[cfg(test)]
+#[test]
+fn read_origin_uses_the_recorded_version_of_a_tied_row() {
+    use rtdb_value::{ordered::StructFields, position::TxId, time::EventPosition};
+
+    let own = [1; 16];
+    let event = |version| StoredEvent {
+        position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }),
+        origin: None, commit_position: 0, entity_key: None, iid: Iid([3; 16]),
+        system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::new()),
+    };
+    let bare = StructFields::new();
+    assert_eq!(recorded_origin(own, &bare, &event(7)), Some(AdapterOrigin::Committed { database: None, position: 7 }));
+    assert_eq!(recorded_origin(own, &bare, &event(8)), Some(AdapterOrigin::Committed { database: None, position: 8 }));
+    let written = StructFields::from([(
+        rtdb_format::SystemColumn::WrittenBasis.name().into(), Value::Binary(Basis::new([2; 16], 5).to_bytes().to_vec()),
+    )]);
+    assert_eq!(recorded_origin(own, &written, &event(8)), Some(AdapterOrigin::Committed { database: Some([2; 16]), position: 5 }));
 }
 
 fn not_typed(table: &TableName) -> Anomaly {

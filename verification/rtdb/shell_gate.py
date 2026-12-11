@@ -9557,6 +9557,18 @@ class ShellTests(unittest.TestCase):
             "horizon.and_then(|floor| floor.0.checked_sub(1))",
             ("horizon.map(|floor| floor.0)", "horizon.map(|floor| floor.0.wrapping_sub(1))"),
         )
+        for law, original, mutant in (
+            ("a range repair uses the positioned erase boundary for row and declaration reads",
+             "events.iter().find(|event| event_at_or_before(event, t_e, position))",
+             "events.iter().find(|event| event.system_from <= t_e)"),
+            ("a range repair uses the positioned erase boundary for row and declaration reads",
+             "visibility_at_change(head, table, t_e, position)", "visibility_at_change(head, table, t_e, None)"),
+            ("a row erase covers versions by full event precedence",
+             "event.header().precedence() <= mark", "event.system_from <= mark.0"),
+            ("a positioned row takes its origin from the write version before any time lookup",
+             "let position = u64::try_from(event.position?.transaction.0).ok()?;", "let position = 0;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
         law = "a feed window over a version that records its position is a window over positions"
         window = "(after < position || (request.after_event.is_some() && after == position)) && position <= through;"
         self.check_rejected_replacements(shell, law, window, (

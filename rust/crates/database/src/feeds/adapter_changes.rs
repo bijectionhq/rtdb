@@ -458,14 +458,21 @@ async fn collect_touches(
             let erase_end = || Some([key.as_slice(), &[0u8][..]].concat());
             // The latest erase of the key at or below the head: its own erase events and the lineage's erase ledgers.
             let ledger = erasures.time(newest.iid);
-            let own = events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)).map(|event| event.system_from).max();
-            let latest = match ledger.max(own) {
-                Some(time) => Some(position_at(head, storage, &mut positions, time).await?),
-                None => None,
-            };
+            let mut latest = None;
+            for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
+                let at = match recorded_position(event) {
+                    Some(at) => at,
+                    None => position_at(head, storage, &mut positions, event.system_from).await?,
+                };
+                latest = latest.max(Some(at).filter(|at| *at <= through));
+            }
+            if let Some(time) = ledger {
+                let at = position_at(head, storage, &mut positions, time).await?;
+                latest = latest.max(Some(at).filter(|at| *at <= through));
+            }
             let latest_exact = erasures.exact_boundaries_of(newest.iid)
                 .map(|(at, _)| at.0).filter(|at| *at <= through).max();
-            let latest_erasure = latest.filter(|position| *position <= through).max(latest_exact);
+            let latest_erasure = latest.max(latest_exact);
             latest_erasures.insert(key.as_slice(), latest_erasure);
             // Newest first: an erase hides every put at or below it, and a scoped delete is delivered only after a put
             // the scope could read.
@@ -527,7 +534,7 @@ async fn collect_touches(
                     });
                 }
                 let image_receipt = change_event_key(table, ChangeEventOrder::ExactImage, &[&newest.iid.0]);
-                let at_cut = |event: &StoredEvent| recorded_position(event).is_none_or(|position| position <= at.0);
+                let at_cut = |event: &StoredEvent| event_at_or_before(event, time, Some(at.0));
                 if request.retains_event(at.0, image_receipt) && within_frontier(at.0, image_receipt) && visible
                     && let Some(survivor) = erasures.visible_at(events, time, at_cut)
                     && readable_at(head, table, survivor, time, Some(at.0), scope)
@@ -583,22 +590,22 @@ async fn collect_touches(
         let mut range_erases = BTreeMap::new();
         for t_e in unnamed {
             let at = position_at(head, storage, &mut positions, t_e).await?.max(first);
-            range_erases.insert(at, t_e);
+            range_erases.insert(at, (t_e, None));
         }
         for (_, exact) in erasures.exact_boundaries().filter(|(iid, _)| needs_range_erase(iid)) {
-            range_erases.extend(exact.iter().filter(|(at, _)| includes(at.0)).map(|(at, time)| (at.0, *time)));
+            range_erases.extend(exact.iter().filter(|(at, _)| includes(at.0)).map(|(at, time)| (at.0, (*time, Some(at.0)))));
         }
-        for (at, t_e) in range_erases {
+        for (at, (t_e, position)) in range_erases {
             let latest_erasure = Some(at).filter(|position| *position <= through);
             let range_end = hi.as_deref().unwrap_or_default();
             let visible = match (scope, split_key(lo)) {
                 (ReaderScope::Scoped { .. }, Some((place, _))) => {
                     place_key_range(place).is_some_and(|(_, place_end)| {
                         place_end.as_deref().is_none_or(|end| hi.as_deref().is_some_and(|hi| hi <= end))
-                    }) && readable_address(head, table, lo, t_e, None, scope)
+                    }) && readable_address(head, table, lo, t_e, position, scope)
                 }
                 (ReaderScope::Scoped { .. }, None) => false,
-                (_, _) => scope.for_table(visibility_at_change(head, table, t_e, None).is_some()) == RowAccess::All,
+                (_, _) => scope.for_table(visibility_at_change(head, table, t_e, position).is_some()) == RowAccess::All,
             };
             let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[lo, range_end]);
             if request.retains_event(at, receipt) && within_frontier(at, receipt) {
@@ -609,7 +616,7 @@ async fn collect_touches(
             }
             if point || !visible { continue; }
             for (key, events) in held {
-                let Some(event) = events.iter().find(|event| event.system_from <= t_e) else { continue };
+                let Some(event) = events.iter().find(|event| event_at_or_before(event, t_e, position)) else { continue };
                 if erasures.hides(event) { continue; }
                 let receipt = change_event_key(table, ChangeEventOrder::RangeImage, &[lo, range_end, &event.iid.0]);
                 if !request.retains_event(at, receipt) || !within_frontier(at, receipt) { continue; }
@@ -618,7 +625,7 @@ async fn collect_touches(
                 touches.push(AdapterTouch {
                     at, event_key: receipt,
                     key: key.clone(), change, before: Vec::new(),
-                    visible: readable(head, table, event, scope),
+                    visible: readable_at(head, table, event, t_e, position, scope),
                     withheld, latest_erasure: latest_erasures.get(key.as_slice()).copied().flatten(),
                 });
             }
@@ -804,6 +811,13 @@ fn recorded_position(event: &StoredEvent) -> Option<u64> {
         .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
 }
 
+fn event_at_or_before(event: &StoredEvent, time: Timestamp, position: Option<u64>) -> bool {
+    match (recorded_position(event), position) {
+        (Some(written), Some(boundary)) => written <= boundary,
+        _ => event.system_from <= time,
+    }
+}
+
 async fn batch_time_at(
     head: &CapturedHead, storage: &DatabaseFiles, current: rtdb_value::coord::TimedCut, position: u64,
 ) -> Result<Timestamp> {
@@ -899,6 +913,22 @@ mod tests {
         let line = async |at: u64| Ok(Timestamp([0, 10, 20, 20, 30][at as usize]));
         assert_eq!(merged_floor(&line, 4, 0, Timestamp(20)).await.unwrap(), 2);
         assert_eq!(merged_floor(&line, 4, 3, Timestamp(20)).await.unwrap(), 3);
+    }
+
+    #[test]
+    fn a_positioned_erase_repairs_the_range_at_its_own_version() {
+        use rtdb_value::{position::TxId, time::EventPosition as RowPosition};
+
+        let time = Timestamp(50);
+        let row = |version| StoredEvent {
+            position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
+            origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
+            system_from: time, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(Default::default()),
+        };
+        let rows = [row(3), row(2), row(1)];
+        let repair = rows.iter().find(|event| event_at_or_before(event, time, Some(2))).unwrap();
+        assert_eq!(recorded_position(repair), Some(2));
     }
 
     #[test]

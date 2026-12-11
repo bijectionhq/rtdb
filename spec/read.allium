@@ -454,6 +454,7 @@ entity TypedFeedPage {
     -- When there is no event to deliver at a partial frontier, the hosted feed resumes internally.
     -- A public intra-commit cursor always names the last delivered event and interest.
     -- Event pages preserve writer order and deliver erasure markers before their replacement images.
+    -- For an erase with a recorded version, range replacement images and visibility use the erasing version, including at a time shared with later writes.
     -- A live typed feed in a fork family retains its admitted ancestor mask across pages and idle waits, including when its tables are placed.
     -- Each owner of a placed page uses the shared closure, and delivery rechecks it after the owners' pages have been merged.
     -- An ancestor mask advance ends a live stream with incomplete history before a local apply or owner resolution is required.

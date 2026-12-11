@@ -196,6 +196,8 @@ A row whose `_expires` has passed at the cut (`Row::live_at`, the one expiry rul
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
 An expired Changes cursor reports the first version that satisfies both the position and time floors.
 The time floor includes the first version at its timestamp, and a positional floor can retire a prefix of that tie.
+A positioned range erase rebuilds its images using the erasing version and its visibility declaration.
+Typed row origins use the recorded write position when the row has no written-basis stamp.
 Admission checks the Write right for a cursor pin before opening the writer route, and the decoded cursor, limits and seal requirement drive the feed and its reply checks.
 Its Active Object (`rtdb_adapter_server::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_adapter_server::protocol::interests::InterestIndex`): the client registers, renews and unregisters one interest at a time, each charged to the feed's memory (at most 64 MiB), and never resends the set.
 After a registration or an applied advance the feed reads each interested table's touches after its own position under the table's definition at the head, only at the key ranges of its interests' explicit places (`InterestIndex::table_read`; the whole table only when an interest on it follows every place or a place family), finds the interests reading each touched row by table and place through the index, matches their filters, and pushes one page by batch, each event naming its interest's id.

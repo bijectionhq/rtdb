@@ -1,6 +1,6 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_core::erasure::{EraseMark, LineageErasures, Slot};
+use rtdb_fold_core::erasure::{LineageErasures, Slot};
 use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, persisted::KeySeek};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
 use rtdb_index::section::SectionKey;
@@ -172,15 +172,15 @@ impl<'a> RangeErasures<'a> {
 
 /// The newest erase encountered in one key's history.
 #[derive(Default)]
-pub struct SeenRangeErase(Option<EraseMark>);
+pub struct SeenRangeErase(Option<(Timestamp, i128)>);
 
 impl SeenRangeErase {
     pub fn observe(&mut self, event: &StoredEvent) {
-        self.0 = self.0.max(Some(EraseMark { time: event.system_from, ordinal: event.header().ordinal() }));
+        self.0 = self.0.max(Some(event.header().precedence()));
     }
 
     pub fn covers(&self, event: &StoredEvent) -> bool {
-        self.0.is_some_and(|mark| mark.covers(event.system_from, event.header().ordinal()))
+        self.0.is_some_and(|mark| event.header().precedence() <= mark)
     }
 }
 
@@ -239,6 +239,20 @@ mod tests {
             commit_position: 0, valid_time: Interval::new(Timestamp(system_from), Timestamp::MAX).unwrap(), operation,
             recency: None,
         }
+    }
+
+    #[test]
+    fn an_erase_does_not_cover_a_later_commit_at_the_same_time() {
+        use rtdb_value::{position::TxId, time::EventPosition};
+
+        let at = |version, ordinal, operation| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(version), ordinal }),
+            ..event(10, operation)
+        };
+        let mut erase = SeenRangeErase::default();
+        erase.observe(&at(2, 1, StoredOperation::Erase));
+        assert!(erase.covers(&at(1, 2, StoredOperation::Put(Default::default()))));
+        assert!(!erase.covers(&at(3, 0, StoredOperation::Put(Default::default()))));
     }
 
     #[test]

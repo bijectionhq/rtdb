@@ -173,6 +173,30 @@
     },
     {
       "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "a range repair uses the positioned erase boundary for row and declaration reads": "(?s)for \\(at, \\(t_e, position\\)\\) in range_erases \\{.*?readable_address\\(head, table, lo, t_e, position, scope\\).*?visibility_at_change\\(head, table, t_e, position\\).*?events\\.iter\\(\\)\\.find\\(\\|event\\| event_at_or_before\\(event, t_e, position\\)\\).*?visible: readable_at\\(head, table, event, t_e, position, scope\\),.*?\\(Some\\(written\\), Some\\(boundary\\)\\) => written <= boundary,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/ordered_reads.rs"
+      ],
+      "require": {
+        "a row erase covers versions by full event precedence": "(?s)self\\.0 = self\\.0\\.max\\(Some\\(event\\.header\\(\\)\\.precedence\\(\\)\\)\\);.*?event\\.header\\(\\)\\.precedence\\(\\) <= mark"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "a positioned row takes its origin from the write version before any time lookup": "(?s)match recorded_origin\\(own, stored, &event\\) \\{\\s*Some\\(origin\\) => origin,\\s*None => AdapterOrigin::Committed \\{ database: None, position: captured\\.written_at\\(event\\.system_from\\)\\.await\\? \\},.*?let position = u64::try_from\\(event\\.position\\?\\.transaction\\.0\\)\\.ok\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/model/laws.rs"
       ],
       "require": {
