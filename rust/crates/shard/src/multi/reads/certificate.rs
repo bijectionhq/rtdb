@@ -170,7 +170,7 @@ impl crate::ShardReads {
         for row in rows {
             if receipt.xact_opening.as_ref().is_some_and(|opening| opening.coordinator != row.shard) { continue; }
             let owner = if row.shard == 0 { database } else { Uuid::from_bytes(row.database) };
-            let frame = match logs.certificate_frame(owner, ShardId(row.shard), Version(at), Version(at), false).await {
+            let frame = match logs.certificate_frame(owner, ShardId(row.shard), Version(at), Version(at), None).await {
                 Ok(Some(frame)) => frame,
                 Ok(None) => continue,
                 Err(error) => {

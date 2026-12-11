@@ -65,7 +65,7 @@ pub fn root(leaves: &[Hash]) -> Hash {
 }
 
 /// A tree's root with the number of leaves under it: what a fold commits to for every tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct TreeRoot {
     pub root: Hash,
     pub size: u64,
@@ -149,7 +149,7 @@ impl Peaks {
 
 /// A proof that a run of leaves lies at indices `[first, first + n)` of a tree (R79 §3.3 `RangeProof`), the leaves
 /// themselves carried beside it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RangeProof {
     pub first: u64,
     /// The roots of the maximal subtrees wholly before `first`, in depth-first order.

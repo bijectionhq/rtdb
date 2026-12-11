@@ -467,6 +467,29 @@ impl Sharded {
         }
     }
 
+    /// Authenticates a lifecycle cut over the full placement at the cut.
+    async fn lifecycle_certificate(
+        &self, cut: Version, after: Version,
+    ) -> Result<Option<Box<rtdb_history::certificate::Certificate>>> {
+        let placed_from = self.home.placement().mark_fold_state().placed_from();
+        if placed_from == 0 || cut.0 < placed_from { return Ok(None); }
+        self.home.mark_through(after.max(cut)).await?;
+        let reads = self.reads();
+        let selection = rtdb_history::certificate::Selection {
+            tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL],
+        };
+        let incarnation = reads.placement.mark_fold_state().incarnation().marker_lsn;
+        reads.authenticated_cut(self.database, cut, &selection, &rtdb_history::certificate::ReadKind::Coverage, incarnation)
+            .await.map(Box::new).map(Some)
+    }
+
+    async fn certify_restore(&self, restored: &mut RestoredShards) -> Result<()> {
+        if let Some((cut, marker, _)) = &restored.undone {
+            restored.certificate = self.lifecycle_certificate(*cut, *marker).await?;
+        }
+        Ok(())
+    }
+
     /// The parts of a new writer of `shard`, whose stream lives in its own database, sending its frames through `port`
     /// behind the account of its own log: the shard flushes once its own frames above its root exceed `U`, as at N = 1,
     /// and never waits on another shard's flush, since no other stream shares its log.
@@ -2412,15 +2435,17 @@ impl ShardedCore for WriterCore {
 
     async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<RestoredShards> {
         let context = restore_context(self).await?;
-        let restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;
+        let mut restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;
         publish_marker(self, &restored).await?;
+        self.sharded_or_refuse()?.certify_restore(&mut restored).await?;
         Ok(restored)
     }
 
     async fn restore_shards_to(&mut self, version: Version) -> Result<RestoredShards> {
         let context = restore_context(self).await?;
-        let restored = self.sharded_or_refuse()?.restore_to_version(context, version).await?;
+        let mut restored = self.sharded_or_refuse()?.restore_to_version(context, version).await?;
         publish_marker(self, &restored).await?;
+        self.sharded_or_refuse()?.certify_restore(&mut restored).await?;
         Ok(restored)
     }
 

@@ -1147,6 +1147,8 @@ message RestoreDone {
   repeated RestoreCause cause = 9;
   // The committed marker's physical home LSN. Present with the sharded cut and undone interval.
   optional uint64 marker_home_lsn = 10;
+  // The full placed cut under the home Mark that follows the restore.
+  rtdb.data.v1.CutCertificate certificate = 11;
 }
 
 // The versions (after, through] of the line a restore in place undid, and the shards whose stream held one of them.

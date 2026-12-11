@@ -189,6 +189,11 @@ pub(crate) fn standalone_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> 
 
 pub(crate) fn restore_done(done: &proto::RestoreDone, scope: ScopeRef, to: TerminalCut, keeps: bool) -> Result<(), Status> {
     let database_id = scope.database_id.0.as_bytes().as_slice();
+    if done.certificate.is_some() {
+        let mut state = rtdb_history::certificate::ClientState::default();
+        rtdb_adapter_api::evidence::certificate::verify_restore(done, *scope.database_id.0.as_bytes(), &mut state)
+            .map_err(|_| internal("adapter restore's placed cut certificate is invalid"))?;
+    }
     let predecessor = serving_scope_reply(done.predecessor.as_ref(), database_id)?;
     let successor = serving_scope_reply(done.successor.as_ref(), database_id)?;
     let placement = done.predecessor.as_ref().zip(done.successor.as_ref())

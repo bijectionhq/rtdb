@@ -490,3 +490,13 @@ fn an_exact_acknowledgement_is_provisional_until_the_actual_frame_is_judged() {
     assert_eq!(verify_placed_ack(database, 55, &frame, Some(&cache), &mut state), Ok(AckVerdict::Verified));
     assert_eq!(state.head_watermark, 55);
 }
+
+#[test]
+fn a_lifecycle_receipt_round_trips_the_authenticated_cut() {
+    let world = World::new();
+    let proof = world.certificate(58);
+    let bytes = serde_json::to_vec(&proof).unwrap();
+    let decoded: Certificate = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(decoded, proof);
+    assert!(check(&decoded, 58, &ReadKind::Pinned, &mut ClientState::default()).is_ok());
+}

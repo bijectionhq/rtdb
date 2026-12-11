@@ -3553,3 +3553,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   See `spec/shard.allium` and `verification/rtdb/shells/r97-shard-anchor.json`.
 - mutation-controls: Substitute the writing cell, the place prefix or a constant for the bound cell.
   Drop the durable binding, reorder it independently of the digest, or use live placement in place of the freeze cut.
+
+## R79 in-place restore certificate
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/history/src/certificate.rs`, `rust/crates/adapter-api/src/evidence/certificate.rs`.
+- obligation: A restore or owner loss certificate authenticates the complete surviving roster under a Mark that covers the committed marker.
+  The client installs the new incarnation only after authenticating the cut, the marker version and the marker's home log position.
+- maps-to: R79 §3.5 and §6, SHARD-v2 R60 S7, CR2 and CR3.
+- mutation-controls: `verification/rtdb/shells/r79-restore-certificate.json`.

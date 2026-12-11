@@ -75,6 +75,7 @@ pub struct RestoredShards {
     pub undone: Option<(Version, Version, Vec<u32>)>,
     /// Every cause of the procedure, in the order it joined.
     pub causes: Vec<Cause>,
+    pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,
 }
 
 /// What a restore in place goes to (SHARD-v2 R60 §4): a time of the line, keeping the undone head under a name or not, or an exact
@@ -86,7 +87,7 @@ enum RestoreTo {
 
 impl RestoredShards {
     /// A restore that undid nothing: nothing is later than the cut asked.
-    fn unchanged(restored: rtdb_writer::Restored) -> Self { Self { restored, marker: None, cut: None, undone: None, causes: Vec::new() } }
+    fn unchanged(restored: rtdb_writer::Restored) -> Self { Self { restored, marker: None, cut: None, undone: None, causes: Vec::new(), certificate: None } }
 }
 
 /// The cut of a restore to `time` on the version line (R60 §1 "Restore to T", RC6): the lowest, over `heads` whose own head is later
@@ -349,6 +350,7 @@ impl Sharded {
                 cut: Some((version, last.cap)),
                 undone: Some((version, marker, cause.undone_owners)),
                 causes: cause.causes,
+                certificate: None,
             }));
         }
         Ok(None)
@@ -513,6 +515,7 @@ impl Sharded {
             cut: Some((cut, cap)),
             undone: Some((cut, bound.through, undone_owners)),
             causes,
+            certificate: None,
         })
     }
 }

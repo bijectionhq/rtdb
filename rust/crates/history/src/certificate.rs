@@ -150,15 +150,69 @@ impl SealedFrame {
     }
 }
 
+// Lifecycle receipts preserve the exact certificate across replay. The seal,
+// header and Mark fold all reuse their canonical codecs.
+mod sealed_frame_serde {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::Error as _};
+    use super::{FrameOpening, PlainCommitmentPath, SegmentGenesis, BatchSeal, SealedFrame};
+
+    #[derive(Serialize, Deserialize)]
+    struct Frame {
+        genesis: Vec<u8>,
+        seal: Vec<u8>,
+        opening: Vec<u8>,
+        index: u64,
+        siblings: Vec<[u8; 32]>,
+    }
+
+    pub(super) fn serialize<S: Serializer>(frame: &SealedFrame, encoder: S) -> Result<S::Ok, S::Error> {
+        let mut seal = Vec::new();
+        frame.seal.put(&mut seal);
+        Frame {
+            genesis: frame.genesis.bytes().to_vec(), seal,
+            opening: frame.opening.encode().map_err(S::Error::custom)?,
+            index: frame.path.index, siblings: frame.path.siblings.clone(),
+        }.serialize(encoder)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(decoder: D) -> Result<SealedFrame, D::Error> {
+        let frame = Frame::deserialize(decoder)?;
+        if frame.siblings.len() > u64::BITS as usize {
+            return Err(D::Error::custom("Too many frame proof siblings"));
+        }
+        Ok(SealedFrame {
+            genesis: SegmentGenesis::decode(&frame.genesis).ok_or_else(|| D::Error::custom("Malformed segment genesis"))?,
+            seal: BatchSeal::decode(&frame.seal).ok_or_else(|| D::Error::custom("Malformed batch seal"))?,
+            opening: FrameOpening::decode(&frame.opening).map_err(D::Error::custom)?,
+            path: PlainCommitmentPath { index: frame.index, siblings: frame.siblings },
+        })
+    }
+}
+
+mod mark_fold_serde {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
+    use super::MarkFold;
+
+    pub(super) fn serialize<S: Serializer>(fold: &MarkFold, encoder: S) -> Result<S::Ok, S::Error> {
+        fold.encode().serialize(encoder)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(decoder: D) -> Result<MarkFold, D::Error> {
+        MarkFold::decode(&Vec::<u8>::deserialize(decoder)?).ok_or_else(|| D::Error::custom("Malformed Mark fold"))
+    }
+}
+
 /// The judge: home's Mark frame and the fold its control commitment names.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HomeProof {
+    #[serde(with = "sealed_frame_serde")]
     pub frame: SealedFrame,
+    #[serde(with = "mark_fold_serde")]
     pub fold: MarkFold,
 }
 
 /// The trail entry in force at a version: the entry, then the next one unless the entry is the last (adjacency).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TrailProof {
     pub leaves: Vec<TrailLeaf>,
     pub proof: RangeProof,
@@ -166,7 +220,7 @@ pub struct TrailProof {
 
 /// One selected table's class under `E_v.tables`: the table itself (placed), the two leaves around it, or the edge leaf
 /// past it (at home). An empty tree carries no leaf and no proof.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TableClass {
     pub oid: u32,
     pub run: Vec<TableLeaf>,
@@ -174,14 +228,14 @@ pub struct TableClass {
 }
 
 /// A contiguous run of `E_v`'s canonical placement tiling covering every window of the selection.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlacementProof {
     pub leaves: Vec<PlacementLeaf>,
     pub proof: RangeProof,
 }
 
 /// An owner row and its inclusion in a tree of rows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProvenRow {
     pub row: OwnerRow,
     pub proof: RangeProof,
@@ -189,36 +243,37 @@ pub struct ProvenRow {
 
 /// The row in force at a frame's version below its owner's current epoch: the trail entry `E_u` under `J`, and the row
 /// under `E_u.owners`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RowAtU {
     pub trail: TrailProof,
     pub row: ProvenRow,
 }
 
 /// `J`'s segment index entry for `(shard, epoch)` at a log position, and the entry after it unless it is the last.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SegmentProof {
     pub entries: Vec<SegmentEntry>,
     pub proof: RangeProof,
 }
 
 /// A tenure row under `J.tenures`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TenureProof {
     pub row: TenureRow,
     pub proof: RangeProof,
 }
 
 /// An owner's sealed frame and, for a non-home owner, the proofs its identity is judged by. Home carries none.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SealedOwner {
+    #[serde(with = "sealed_frame_serde")]
     pub frame: SealedFrame,
     pub row_at_u: Option<RowAtU>,
     pub segment: Option<SegmentProof>,
     pub tenure: Option<TenureProof>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum OwnerEvidence {
     /// The owner is fenced at or past what it owes (`J`'s row says so).
     Fenced,
@@ -227,7 +282,7 @@ pub enum OwnerEvidence {
 
 /// One owner of the selection at `v`: its row under `E_v` (membership), its row under `J` (what it owes and how far it is
 /// fenced), and its evidence.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OwnerProof {
     pub at_v: ProvenRow,
     pub at_j: ProvenRow,
@@ -235,7 +290,7 @@ pub struct OwnerProof {
 }
 
 /// The certificate of a cut on a placed database (R79 §3.3), as the wire's `CutCertificate` decodes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Certificate {
     pub version: u64,
     pub judge: HomeProof,
@@ -364,7 +419,7 @@ pub fn verify_placed_ack(
                     .and_then(|(_, rows)| rows.iter().find(|row| row.shard == shard)),
             };
             let Some(row) = row else { return Ok(AckVerdict::Provisional) };
-            if row.epoch != epoch || row.database != frame.database {
+            if (row.epoch, row.database) != (epoch, frame.database) {
                 return Ok(AckVerdict::Contradiction(Invalid::Identity));
             }
             let segments = &cache.roster.segments;

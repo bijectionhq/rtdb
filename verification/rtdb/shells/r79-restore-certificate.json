@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/sharded.rs"],
+      "require": {
+        "a placed restore or owner loss opens all owners in a Mark through its marker (R79 §3.5, §6)": "self\\.home\\.mark_through\\(after\\.max\\(cut\\)\\)\\.await\\?;[\\s\\S]*?ReadKind::Coverage[\\s\\S]*?restored\\.certificate = self\\.lifecycle_certificate\\(\\*cut, \\*marker\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/acts/on_writer.rs"],
+      "require": {
+        "the durable restore receipt carries the runtime's certificate (R79 §3.5)": "certificate: restored\\.certificate,"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-api/src/evidence/certificate.rs"],
+      "require": {
+        "the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)": "incarnation\\.marker_lsn != marker[\\s\\S]*?incarnation\\.cap_version != cut\\.position[\\s\\S]*?incarnation\\.marker_version != undone\\.through[\\s\\S]*?verify\\(\\&certificate, database, cut\\.position, \\&coverage\\(\\), \\&ReadKind::Coverage, \\&mut next\\)\\?;\\s*\\*state = next;"
+      }
+    }
+  ]
+}

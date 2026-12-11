@@ -716,6 +716,7 @@ impl Seats {
             undone: None,
             cause: Vec::new(),
             marker_home_lsn: None,
+            certificate: None,
         };
         let kept = scope.kept_database.map(|bytes| Db(uuid::Uuid::from_bytes(bytes)));
         Ok(Some((kept, receipt)))

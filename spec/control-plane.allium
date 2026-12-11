@@ -778,6 +778,7 @@ rule PoolMoveWithinSameDomain {
 -- Disposal removes the binding's database identity and retains the name's generation for later reuse.
 -- Pool moves and idempotent retries preserve the generation of an existing name binding.
 -- A named incarnation generation compares the name's birth generation first and the same head observation's latest restore marker version second.
+-- An R79 restore receipt of a placed cut retains that cut's authenticated certificate with the decided incarnation.
 -- This orders after every earlier incarnation of the name on re-creation, a named fork, a loss successor or an in-place restore.
 rule RouteIsTheAuthorityForAPool {
     -- Round 28 G3 and round 51 S2: the `head/` and `route/<cell>/<db>` registers are the authority for which pool holds a database.

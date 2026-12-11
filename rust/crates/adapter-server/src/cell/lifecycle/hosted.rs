@@ -524,7 +524,9 @@ impl LifecycleApi {
                     owners: undone.owners.clone(),
                 });
                 let cause = receipt.cause.iter().map(restore_cause).collect();
+                let certificate = receipt.certificate.as_deref().map(rtdb_adapter_api::evidence::certificate::encode).transpose()?;
                 Done::Restored(proto::RestoreDone {
+                    certificate,
                     restored,
                     cut_evidence,
                     marker_evidence,

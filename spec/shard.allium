@@ -143,6 +143,8 @@ entity ShardedRead {
 
     invariant ACutAcrossOwnersCarriesACertificate {
         -- R79 §3.3: the signed Mark commits to the roster, owner epochs, segment registrations, tenures and incarnation.
+        -- R79 restore in place and owner-loss recovery carry a certificate over every owner of the surviving placed cut.
+        -- Its Mark follows the committed restore and binds the surviving version and marker home log position.
         -- When requested, evidence for a placed cut proves exactly home and the owners of the selected cell windows.
         -- Each proved owner has a valid Exact frame that reaches its owed version, or a fence at or above that version.
         certificate_verifies == mark_reaches_cut and one_authentic_seal_per_owner

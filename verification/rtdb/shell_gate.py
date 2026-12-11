@@ -17745,6 +17745,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("every-place-authority", law, original, mutants)
 
+    def test_r79_restore_proves_the_surviving_cut_and_committed_incarnation(self):
+        for law, original, mutants in (
+            ("a placed restore or owner loss opens all owners in a Mark through its marker (R79 §3.5, §6)",
+             "self.home.mark_through(after.max(cut)).await?;", ("self.home.mark_through(cut).await?;",)),
+            ("the durable restore receipt carries the runtime's certificate (R79 §3.5)",
+             "certificate: restored.certificate,", ("certificate: None,",)),
+            ("the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)",
+             "incarnation.marker_lsn != marker", ("incarnation.marker_version != marker",)),
+            ("the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)",
+             "incarnation.cap_version != cut.position", ("incarnation.cap_version != undone.through",)),
+        ):
+            self.check_rejected_replacements("r79-restore-certificate", law, original, mutants)
+
     def test_r79_exact_applied_judges_the_original_commit_before_raising_the_watermark(self):
         for law, original, mutants in (
             ("the placed coordinator records its ordered participants in each retained copy (R79 §3.5)",

@@ -16,7 +16,7 @@
       "paths": ["rust/crates/history/src/certificate.rs"],
       "require": {
         "the Xact opens at v plus one under the coordinator's control commitment (R79 §3.5)": "version\\.checked_add\\(1\\) == Some\\(frame\\.version\\)[\\s\\S]*?frame\\.shard\\(\\) == self\\.coordinator[\\s\\S]*?control\\.digest == xact_control_digest",
-        "the placed watermark rises only after the actual acknowledgement frame verifies (R79 §3.5)": "cache\\.fold\\.w >= frame\\.version[\\s\\S]*?row\\.epoch != epoch \\|\\| row\\.database != frame\\.database[\\s\\S]*?entry\\.segment != frame\\.segment \\|\\| entry\\.genesis_digest != frame\\.genesis_digest[\\s\\S]*?state\\.head_watermark = state\\.head_watermark\\.max\\(v\\);\\s*Ok\\(AckVerdict::Verified\\)"
+        "the placed watermark rises only after the actual acknowledgement frame verifies (R79 §3.5)": "cache\\.fold\\.w >= frame\\.version[\\s\\S]*?\\(row\\.epoch, row\\.database\\) != \\(epoch, frame\\.database\\)[\\s\\S]*?entry\\.segment != frame\\.segment \\|\\| entry\\.genesis_digest != frame\\.genesis_digest[\\s\\S]*?state\\.head_watermark = state\\.head_watermark\\.max\\(v\\);\\s*Ok\\(AckVerdict::Verified\\)"
       }
     },
     {

@@ -106,6 +106,39 @@ pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) 
     ).map_err(Invalid::anomaly)
 }
 
+/// Verifies a sharded restore's full surviving cut and the new incarnation named by the signed Mark.
+pub fn verify_restore(
+    done: &crate::cell::v1::RestoreDone, database: [u8; 16], state: &mut ClientState,
+) -> Result<Option<Verified>> {
+    let Some(wire) = &done.certificate else {
+        if done.cut.as_ref().is_some_and(|cut| state.placed_from.is_some_and(|first| cut.position >= first)) {
+            return Err(Invalid::Downgrade.anomaly());
+        }
+        return Ok(None);
+    };
+    let cut = required(&done.cut)?;
+    let undone = required(&done.undone)?;
+    let marker = done.marker_home_lsn.filter(|marker| *marker != 0).ok_or_else(|| Invalid::Incarnation.anomaly())?;
+    let certificate = decode(wire)?;
+    let incarnation = certificate.judge.fold.incarnation;
+    if cut.database_id.as_ref() != database || cut.position != undone.after
+        || undone.through <= cut.position || incarnation.marker_lsn != marker
+        || incarnation.cap_version != cut.position || incarnation.marker_version != undone.through
+        || marker < state.incarnation_lsn
+    {
+        return Err(Invalid::Incarnation.anomaly());
+    }
+    let mut next = state.clone();
+    next.incarnation_lsn = marker;
+    let verified = verify(&certificate, database, cut.position, &coverage(), &ReadKind::Coverage, &mut next)?;
+    *state = next;
+    Ok(Some(verified))
+}
+
+fn coverage() -> Selection {
+    Selection { tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL] }
+}
+
 fn required<T>(field: &Option<T>) -> Result<&T> {
     field.as_ref().ok_or_else(|| Invalid::Malformed.anomaly())
 }
@@ -411,6 +444,20 @@ mod tests {
         assert_eq!(verify_read_page(&read, [1; 16], &selection, &ReadKind::Head, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
         assert_eq!(verify_change_page(&feed, [1; 16], 10, &selection, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
         assert_eq!(state, ClientState::default());
+    }
+
+    #[test]
+    fn a_placed_restore_cannot_drop_its_certificate() {
+        let database = [1; 16];
+        let mut state = ClientState { placed_from: Some(5), ..ClientState::default() };
+        let before = state.clone();
+        let reply = crate::cell::v1::RestoreDone {
+            cut: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: 9, time_micros: Some(10) }),
+            marker_home_lsn: Some(15),
+            ..Default::default()
+        };
+        assert_eq!(verify_restore(&reply, database, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
+        assert_eq!(state, before);
     }
 
     #[test]

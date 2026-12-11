@@ -107,6 +107,7 @@ impl LifecycleActs {
             undone: restored.undone.map(|(after, through, owners)| crate::records::UndoneInterval { after: after.0, through: through.0, owners }),
             cause: restored.causes,
             marker_home_lsn: restored.marker.map(|marker| rtdb_value::coord::Lsn(marker.0)),
+            certificate: restored.certificate,
         };
         LifecycleOutcome::Restored {
             database: db,

@@ -163,7 +163,7 @@ pub fn tree_of<L: FoldLeaf>(leaves: &[L]) -> TreeRoot {
 
 /// One home tenure (V9′, R79 §3.1): the home epoch, the first version it granted under, and the lease it ended at, or open
 /// while it is the current one. A same-seat resume under the same epoch continues its row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct TenureRow {
     pub home_epoch: u64,
     pub first_version: u64,
@@ -200,7 +200,7 @@ impl FoldLeaf for TenureRow {
 /// The home record a trail leaf stands for (R79 §3.1). `Tables` is a change of the placed tables, which changes who
 /// answers a selection as a `Place` does (resolved conservatively: R79 lists the roster records, and a table that becomes
 /// placed between them must not read as home's).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum TrailKind {
     Place,
     Stream,
@@ -237,7 +237,7 @@ impl TrailKind {
 
 /// One step of the placement trail (R79 §3.1): from `version` until the next leaf, the cells tile as `placement`, the
 /// placed tables are `tables`, and the owners are `owners`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct TrailLeaf {
     pub version: u64,
     pub kind: TrailKind,
@@ -274,7 +274,7 @@ impl FoldLeaf for TrailLeaf {
 /// An owner's row (R79 §3.1): its database and epoch, the version its epoch began at, the version it is fenced through
 /// (its final version for a merged giver, the fence of a failover), and its last grant as home's Mark lists it. Home's
 /// row is shard 0 with the database's own id, epoch 0, and no fence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct OwnerRow {
     pub shard: u32,
     pub database: [u8; 16],
@@ -315,7 +315,7 @@ impl FoldLeaf for OwnerRow {
 /// One entry of the owner segment index (R79 §3.2, S1): from log position `base_lsn` of `shard`'s database under `epoch`,
 /// its frames lie in `segment`, whose genesis digests to `genesis_digest`. The index is ordered by `(shard, epoch,
 /// base_lsn)`; an entry at a base at or below an earlier one's supersedes it (S2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct SegmentEntry {
     pub shard: u32,
     pub epoch: u64,
@@ -367,7 +367,7 @@ impl FoldLeaf for SegmentEntry {
 
 /// One cell range of the canonical placement tiling (R79 §3.3): the cells `[start, end)`, `end` `None` reaching `2^64`,
 /// owned by `shard` (home's cells are explicit leaves of shard 0). The leaves of one trail step tile `[0, 2^64)` in order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct PlacementLeaf {
     pub start: u64,
     pub end: Option<u64>,
@@ -400,7 +400,7 @@ impl FoldLeaf for PlacementLeaf {
 }
 
 /// A placed table, by oid (R79 §3.1 `tables_root`). A selected table that is not a leaf is at home.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct TableLeaf {
     pub oid: u32,
 }
@@ -417,7 +417,7 @@ impl FoldLeaf for TableLeaf {
 
 /// A retained undone interval of versions, `(cap_version, marker_version]` (R79 §3.1): a restore undid every version above
 /// its cap up to its marker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct UndoneLeaf {
     pub cap_version: u64,
     pub marker_version: u64,

@@ -540,6 +540,9 @@ pub struct RestoreReceipt {
     /// Physical LSN of the committed home marker of a restore of shards.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker_home_lsn: Option<rtdb_value::coord::Lsn>,
+    /// The durable home Mark's certificate of the full retained cut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1782,7 +1785,7 @@ mod tests {
             pool: Pool::new("p1"),
             cell: Cell::new("c1"),
         };
-        RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, cut: None, undone: None, cause: Vec::new(), marker_home_lsn: None }
+        RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, cut: None, undone: None, cause: Vec::new(), marker_home_lsn: None, certificate: None }
     }
 
     #[test]
