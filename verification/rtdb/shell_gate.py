@@ -10253,6 +10253,8 @@ class ShellTests(unittest.TestCase):
              ".min_by_key(|cap| (cap.system_time, cap.position)).copied()", ".min_by_key(|cap| cap.system_time).copied()"),
             ("fold-subfolds", "fork definitions are selected at the cap and rebased to the child",
              "defined.basis.position() <= cap.position", "defined.set_by(cap.system_time)"),
+            ("fold-subfolds", "fork carries shared state and starts database local subfolds fresh",
+             "with_ancestors(parent_id, census_cutoff, parent)", "with_ancestors(parent_id, at, parent)"),
             ("terminal-successor", "the manifest records the birth cut before publishing the birth root",
              "(None, ForkCut::Exact { position, time, .. }) => (position, Some(time.0)),",
              "(None, ForkCut::Exact { time, .. }) => (fork.at, Some(time.0)),"),

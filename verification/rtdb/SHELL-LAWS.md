@@ -255,3 +255,4 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | Shell | Rebound law | Disposition | Binding and mutants |
 | --- | --- | --- | --- |
 | `terminal-successor` | Persist the child's birth before indexing it, and distinguish a different birth from a missing child manifest | MOVED | The child edit binds the entire parent record, including the inherited source cut. New mutants omit link publication or collapse a missing manifest into a different birth. |
+| `fold-subfolds` | Fork carries shared state through the selected cut while starting local subfolds fresh | MOVED | The ancestor prefix records the selected version. The checkpoint substitution mutant and existing fork assembly mutants are mounted. |

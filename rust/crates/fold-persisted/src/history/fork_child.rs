@@ -134,7 +134,7 @@ impl DbHead {
             LiveRows::new(crate::census::CensusFold::empty(active_register.clone()))
         };
         let fork_caps = fork_caps.iter().copied().chain(cap).collect::<Vec<_>>();
-        let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, at, parent).with_limits(limits);
+        let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, census_cutoff, parent).with_limits(limits);
         let Head { index: fresh, rest: (_, fresh_census, fresh_placement) } = fresh;
         let fresh = Arc::unwrap_or_clone(fresh);
         let mut erasure_at_birth = super::Erasure::default();
@@ -370,7 +370,7 @@ mod tests {
         assert_eq!(child.lineage().fork_caps(), [ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]);
         assert_eq!(child.lineage().inherited_cap(Version(3)), Some(ForkCap { at: 3, position: 1, system_time: Timestamp(150) }), "a file the root holds is capped at the cut");
         assert_eq!(child.lineage().inherited_cap(Version(4)), None, "a file the child admits is its own");
-        assert_eq!(child.lineage().ancestors(), [rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 3 }]);
+        assert_eq!(child.lineage().ancestors(), [rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 1 }]);
         assert_eq!(child.retention().history_window(), parent.retention().history_window());
         let materialized = child.materialized_through(3);
         assert_eq!(materialized.lineage().fork_caps(), []);
@@ -438,9 +438,19 @@ mod tests {
         assert_eq!(grandchild.lineage().inherited_cap(Version(6)), None);
         assert_eq!(grandchild.lineage().id(), LineageId(PARENT), "every generation of forks shares the founder's lineage");
         assert_eq!(grandchild.lineage().ancestors(), [
-            rtdb_fold_core::ancestry::Ancestor { database_id: CHILD, forked_at: 5 },
-            rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 3 },
+            rtdb_fold_core::ancestry::Ancestor { database_id: CHILD, forked_at: 4 },
+            rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 1 },
         ]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_tied_erase_above_the_fork_cut_uses_its_receiving_reflection() -> Result<()> {
+        let parent = DbHead::genesis(PARENT).advance(timed(1, 100))?.advance(timed(2, 100))?;
+        let child = DbHead::fork_child(&parent, PARENT, CHILD, 2, Some(timed(1, 100)), lineage(2), HeadLimits::default())?
+            .record_lineage_masks(Version(4), &[(PARENT, 2)]);
+        assert_eq!(child.shared_ancestor_through(PARENT), Some(1));
+        assert_eq!(child.erase_on_history(PARENT, 2), Some(Version(4)));
         Ok(())
     }
 }
