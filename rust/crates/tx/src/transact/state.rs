@@ -505,6 +505,9 @@ impl TransactState {
     /// still holds ranges, recounts the census over the shard's own ranges. The cut is unchanged.
     pub fn fold_place(&mut self, place: &rtdb_format::log_record::shard::ShardRecord, version: u64, own: rtdb_format::log_record::shard::ShardId) -> Result<()> {
         use rtdb_format::log_record::shard::{ShardId, ShardRecord};
+        use super::{Owns, OwnedBy, RowCell};
+
+        let before = self.head.meta.shard_placement().version();
 
         // A `Place` that gives home cells another shard owned is a merge (SHARD-v2 R60 P1 §3): home's catalog holds it
         // pending, with the cells it moves, from the `Place` until its `Adopted` composes it. Only home's catalog does.
@@ -517,8 +520,21 @@ impl TransactState {
             }
             _ => rtdb_value::cell::CellMask::default(),
         };
-        let meta = Arc::new(self.head.meta.fold_shard_record(place, version)?);
-        let head = self.head.clone().with_meta(meta).with_pending_merge(rtdb_value::coord::Version(version), moved);
+        let mut meta = self.head.meta.fold_shard_record(place, version)?;
+        let placement = meta.shard_placement().clone();
+        let receives = placement.changes(version.saturating_sub(1), version).iter()
+            .any(|change| change.to.shard == own && change.from.iter().any(|from| *from != own));
+        let fresh = own != ShardId::HOME && placement.cells_of_at(own, before).is_ok_and(|cells| cells.is_empty());
+        let owns = OwnedBy { placement: &placement, shard: own };
+        meta.hand_total_clearance(before, version, receives, fresh, |key, iid| {
+            let cell = if self.head.snapshot().placement(&key.table).is_home() {
+                RowCell::Home
+            } else {
+                RowCell::At(rtdb_value::id::Iid(iid).cell())
+            };
+            !owns.cell(cell)
+        })?;
+        let head = self.head.clone().with_meta(Arc::new(meta)).with_pending_merge(rtdb_value::coord::Version(version), moved);
         // The retiring giver still supplies its root to the merge.
         self.head = if own == ShardId::HOME || !head.meta.shard_placement().ranges_of(own).is_empty() {
             head.census_for_shard(own)?

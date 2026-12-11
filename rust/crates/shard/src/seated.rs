@@ -764,7 +764,7 @@ pub async fn start_seated(
     if home_head.meta.shard_placement().epoch(shard) != Some(seat.epoch) {
         return Err(super::port::stale("Home's placement no longer seats the shard under this epoch"));
     }
-    let (mut durable, listed) = factory.durable(&home_head, shard).await?;
+    let (durable, listed) = factory.durable(&home_head, shard).await?;
     let mut frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
     // A shard whose own root home lists starts from it, which holds the base it adopted. One that has none starts from the
     // base the `Place` that gave it its places gives it (SHARD-v1 §9 step 6, SHARD-v2 §2): the giver's flushed image, its
@@ -782,8 +782,12 @@ pub async fn start_seated(
     };
     if let Some(base) = &base {
         frontier = base.catalog().frontier();
-        durable = TransactState::new(base.clone(), Arc::clone(&factory.memory));
     }
+    let head = base.as_ref().unwrap_or_else(|| durable.head());
+    let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(
+        head, &factory.buffers, &factory.memory, shard,
+    ).await?;
+    let durable = TransactState::new(head, Arc::clone(&factory.memory));
     let globals_through = Version(home_head.cut().basis.position());
     let log = databases.take_over(seat.database).await?;
     let frames = own_tail(log.as_ref(), shard, listed.as_ref().map_or(Version(0), |root| root.frontier), Version(u64::MAX)).await?;

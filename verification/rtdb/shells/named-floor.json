@@ -50,7 +50,7 @@
         "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
-        "a receiver keeps every named hold before its Adopted, so the floor follows the data (R76)": "receiver\\.zero_census_moments\\(\\)\\?;\\s*(?://[^\\n]*\\s*)*receiver\\.take_named_floors\\(floors\\)\\.await\\?;[\\s\\S]*?Ok\\(carried\\s*\\|\\|\\s*staged\\)"
+        "a receiver keeps every named hold before its Adopted, so the floor follows the data (R76)": "receiver\\.zero_census_moments\\(\\)\\?;\\s*(?://[^\\n]*\\s*)*receiver\\.take_named_floors\\(floors\\)\\.await\\?;[\\s\\S]*?Ok\\(carried\\s*\\|\\|\\s*clearance\\s*\\|\\|\\s*staged\\)"
       }
     },
     {

@@ -942,31 +942,79 @@ impl TypedProjections {
     pub async fn restore_total_clearance(
         &self, head: &HeadState, storage: &Arc<BufferPool>, budget: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<HeadState> {
-        use crate::transact::db_writer::whole_table;
+        self.open_total_clearance(head, storage, budget, rtdb_format::log_record::shard::ShardId::HOME, None).await
+    }
+
+    /// Open a shard checkpoint before its tail is replayed (R85).
+    pub async fn restore_owner_total_clearance(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, budget: &Arc<rtdb_budget::memory::MemoryBudget>,
+        owner: rtdb_format::log_record::shard::ShardId,
+    ) -> Result<HeadState> {
+        self.open_total_clearance(head, storage, budget, owner, None).await
+    }
+
+    /// Reopen the authoritative sections after replaying an adoption or composing a merge.
+    /// The receiver's checkpoint lists the signed files and an uncheckpointed adoption supplies its own copied tail.
+    pub async fn restore_adopted_total_clearance(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, budget: &Arc<rtdb_budget::memory::MemoryBudget>,
+        owner: rtdb_format::log_record::shard::ShardId, place: rtdb_value::coord::Version,
+    ) -> Result<HeadState> {
+        self.open_total_clearance(head, storage, budget, owner, Some(place)).await
+    }
+
+    async fn open_total_clearance(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, budget: &Arc<rtdb_budget::memory::MemoryBudget>,
+        owner: rtdb_format::log_record::shard::ShardId, adopted: Option<rtdb_value::coord::Version>,
+    ) -> Result<HeadState> {
+        use crate::transact::{Owns, OwnedBy, RowCell, db_writer::whole_table};
+        use rtdb_index::total::clearance::ClearanceIndex;
         use rtdb_typed::index_projection::clearance_keys;
 
         let registry = cells::definitions();
-        if !head.snapshot().contains_table(&registry) { return Ok(head.clone()); }
         let cut = head.cut();
-        let reads = rtdb_fold_persisted::persisted::read_with_limit(
-            head, storage, &BTreeSet::from([whole_table(&registry)]), cut, REGISTRY_READ_BYTES,
-        ).await?;
-        let definitions = registry_definitions(reads.catalog_rows(&registry)?.into_iter().flatten().collect())?;
-        let keys: BTreeSet<_> = definitions.values().flat_map(|defined| {
-            let table = defined.def.table.table_ref();
-            head.meta.table(&table).filter(|table| !table.dropped)
-                .into_iter().flat_map(move |table| clearance_keys(&defined.def, table.generation))
-        }).filter(|key| head.meta.total_clearance().section(key).is_none()).collect();
-        if keys.is_empty() { return Ok(head.clone()); }
-        let tables: BTreeSet<_> = keys.iter().map(|key| key.table.clone()).collect();
-        let tables: Vec<_> = tables.into_iter().collect();
-        let head = head.make_resident(&tables).await?;
+        let mut keys = BTreeSet::new();
+        if head.snapshot().contains_table(&registry) {
+            let reads = rtdb_fold_persisted::persisted::read_with_limit(
+                head, storage, &BTreeSet::from([whole_table(&registry)]), cut, REGISTRY_READ_BYTES,
+            ).await?;
+            let definitions = registry_definitions(reads.catalog_rows(&registry)?.into_iter().flatten().collect())?;
+            keys.extend(definitions.values().flat_map(|defined| {
+                let table = defined.def.table.table_ref();
+                head.meta.table(&table).filter(|table| !table.dropped)
+                    .into_iter().flat_map(move |table| clearance_keys(&defined.def, table.generation))
+            }).filter(|key| adopted.is_some() || head.meta.maintained_total_clearance().section(key).is_none()));
+        }
+        let pending = head.catalog().pending_merges().keys().copied();
         let mut meta = head.meta.as_ref().clone();
+        if keys.is_empty() && adopted.is_none() && head.catalog().pending_merges().is_empty() {
+            return Ok(head.clone());
+        }
+        let tables: Vec<_> = keys.iter().map(|key| key.table.clone()).collect::<BTreeSet<_>>().into_iter().collect();
+        let head = head.make_resident(&tables).await?;
+        let mut image = if adopted.is_some() { ClearanceIndex::default() } else { meta.maintained_total_clearance().clone() };
         for key in keys {
             let section = rtdb_fold_persisted::index::materialize_total_clearance(
                 head.snapshot(), storage, &key, cut.basis.position(), budget,
             ).await?;
-            meta.install_total_clearance(key, section);
+            image.install(key, section);
+        }
+        if !meta.shard_placement().is_absent() {
+            let owns = OwnedBy { placement: meta.shard_placement(), shard: owner };
+            image.split_off(|key, iid| {
+                let cell = if head.snapshot().placement(&key.table).is_home() {
+                    RowCell::Home
+                } else {
+                    RowCell::At(rtdb_value::id::Iid(iid).cell())
+                };
+                !owns.cell(cell)
+            })?;
+        }
+        meta.record_total_clearance(image, None);
+        for place in pending {
+            meta.owe_total_clearance(place.0);
+        }
+        if let Some(place) = adopted {
+            meta.complete_total_clearance_reception(place.0);
         }
         Ok(head.with_meta(std::sync::Arc::new(meta)))
     }

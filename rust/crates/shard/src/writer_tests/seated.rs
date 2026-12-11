@@ -1451,6 +1451,109 @@ async fn a_writer_opened_from_scratch_on_a_root_of_roots_runs_every_listed_shard
     assert!(next.basis.position() > written, "shard 1 resumes above its stream's last version");
 }
 
+#[tokio::test]
+async fn a_reopened_receiver_restores_clearance_before_replaying_its_tail() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_index::total::clearance::GroupSupport;
+    use rtdb_typed::{
+        index_projection::clearance_keys,
+        model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, TotalBound, Value},
+        submit::{Evidence, Mutation, PutRow, Submit, Term},
+    };
+    use rtdb_value::{id::{Place, PlacementClass, KEY_PLACE_COLUMN}, labels::{DecisionVisibility, ReaderScopeToken}};
+
+    let token = ReaderScopeToken([7; 32]);
+    let other = ReaderScopeToken([8; 32]);
+    let table = TableName::new("app", "charges").unwrap();
+    let definition = TableDef {
+        table: table.clone(),
+        columns: vec![
+            ColumnDef { name: "owner".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+            ColumnDef { name: "scopes".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
+        ],
+        indexes: vec![IndexDef {
+            name: "rows".into(),
+            kind: IndexKind::Total {
+                group_by: vec!["owner".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
+                on_expire: Default::default(),
+                bound: Some(TotalBound {
+                    cleared_reader_scope_column: Some("scopes".into()),
+                    ..TotalBound::new(String::new(), 8, vec!["owner".into()])
+                }),
+            },
+        }],
+        valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+    };
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let keys = writer.head().snapshot().lineage_keys().clone();
+    let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.to_owned() };
+    let place = (0u32..).map(|id| id.to_be_bytes().to_vec())
+        .find(|name| matches!(rtdb_tx::typed::placer::place_in(&keys, &class, name), Place::At(prefix) if (0x40..0x80).contains(&prefix[0])))
+        .unwrap();
+    let request = |retry, op| Submit {
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(*DATABASE.as_bytes())).bytes(),
+        retry_key: vec![retry; 16], guards: Vec::new(), ops: vec![op], alternative: None, within: None,
+    };
+    let row = |id: &[u8], scope: ReaderScopeToken| Mutation::Put {
+        table: table.clone(),
+        row: PutRow {
+            id: id.to_vec(), place: place.clone(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            columns: [
+                ("owner".into(), Term::Value(Value::Utf8("g".into()))),
+                ("scopes".into(), Term::Value(Value::Binary(scope.0.to_vec()))),
+            ].into(),
+        },
+    };
+    for (retry, op) in [(1, Mutation::Define(definition.clone())), (2, row(b"stays", token)), (3, row(b"changes", token))] {
+        let receipt = writer.writes().adapter_submit(epoch, [4; 32], request(retry, op), DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+    }
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    writer.shard_flush().await.unwrap();
+
+    let group = serde_json::to_vec(&[Value::Utf8("g".into())]).unwrap();
+    let support = |head: &rtdb_fold_persisted::head::HeadState, token| {
+        let generation = head.meta.table(&table.table_ref()).unwrap().generation;
+        let key = clearance_keys(&definition, generation).next().unwrap();
+        head.meta.total_clearance().section(&key).unwrap()
+            .support(&group, token, head.cut().system_time)
+    };
+    let sharded = writer.sharded().unwrap();
+    let root = sharded.roots().into_iter().find(|root| root.shard == ShardId(1)).unwrap();
+    assert_eq!(support(sharded.writer(ShardId(1)).unwrap().head(), token), GroupSupport { presence: 2, support: 2 });
+
+    let receipt = writer.writes().adapter_submit(epoch, [4; 32], request(4, row(b"changes", other)), DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+    assert!(receipt.basis.position() > root.frontier.0);
+
+    let databases = writer.shard_databases().unwrap();
+    let database = writer.sharded().unwrap().placement().stream_of(ShardId(1)).unwrap().database();
+    let participant_log = crate::ShardDatabases::reader(databases.as_ref(), database).await.unwrap();
+    let home_log = writer.segment_log();
+    let end = home_log.head().await.unwrap();
+    let tail = crate::SegmentHomeLog::new(home_log.clone(), rtdb_value::coord::WriterEpoch(0), end).unwrap();
+    let (followed, _, _) = crate::remote_peers::fold_participant(
+        &writer.head(), &tail, participant_log.as_ref(), ShardId(1), &root, rtdb_value::coord::Version(u64::MAX),
+        &writer.options().memory, &writer.buffers(),
+    ).await.unwrap();
+    let expected = GroupSupport { presence: 2, support: 1 };
+    assert_eq!(support(&followed, token), expected);
+    assert_eq!(support(&followed, other), expected);
+
+    let won = reseal(&cell, &mut writer).await;
+    let mut reopened = writer_database(&cell).await;
+    reopened.seat_lifecycle().open_writer(won).await.unwrap();
+    let head = reopened.sharded().unwrap().writer(ShardId(1)).unwrap().head();
+    assert_eq!(support(head, token), expected);
+    assert_eq!(support(head, other), expected);
+}
+
 /// Written unrun (VERIFY-DEBT, SHARD-v1 stage 2c): a wake whose own-log shard has no listed root. Shard 1 wrote above its
 /// `Stream` and no flush ever listed a root, so the wake opens it from an empty image and replays its whole own log.
 /// GUESSED fixture: `two_shards_written` leaves shard 1 with one write and no root of roots entry.

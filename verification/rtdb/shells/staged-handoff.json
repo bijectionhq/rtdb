@@ -21,7 +21,7 @@
     {
       "paths": ["rust/crates/shard/src/own_log.rs"],
       "require": {
-        "every adoption carries the moved staged parts before the receiver's Adopted (SHARD-v2 R37, R57 §7 step 3)": "let staged = receiver\\.carry_staged_parts\\(giver_head, handoff\\.place, &handoff\\.places\\)\\.await\\?;\\s*Ok\\(carried \\|\\| staged\\)"
+        "every adoption carries the moved staged parts before the receiver's Adopted (SHARD-v2 R37, R57 §7 step 3)": "let staged = receiver\\.carry_staged_parts\\(giver_head, handoff\\.place, &handoff\\.places\\)\\.await\\?;\\s*Ok\\(carried \\|\\| clearance \\|\\| staged\\)"
       }
     },
     {

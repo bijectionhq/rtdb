@@ -739,6 +739,10 @@ impl Committed {
             self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
         }
         if merged {
+            let head = crate::typed::derive::TypedProjections.restore_adopted_total_clearance(
+                self.transactions.head(), &self.buffers, self.transactions.memory(), ShardId::HOME, place,
+            ).await?;
+            self.transactions.rebase(head)?;
             let head = self.transactions.head().clone();
             if head.catalog().shard_roots().iter().any(|root| root.shard == from) {
                 let roots = head.catalog().shard_roots().iter().filter(|root| root.shard != from).cloned().collect();

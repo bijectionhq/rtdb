@@ -2118,7 +2118,7 @@ class ShellTests(unittest.TestCase):
              ("placed.reads.pin_cut(&BTreeSet::from([ShardId::HOME]), observed.cut.basis.version()).await?",
               "placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, head.cut().basis.version()).await?")),
             ("a placed membership witness uses the certified line and the shared pin before judging its owners (R43)",
-             "if witness.footprint().memberships().nth(1).is_some() {", ("if false {",)),
+             "if witness.selection().families.is_empty() && witness.footprint().memberships().nth(1).is_some() {", ("if false {",)),
             ("a placed union holds every registry and selector discovery through the combined pin",
              "for membership in witness.footprint().memberships() {",
              ("for membership in witness.footprint().memberships().take(1) {",)),
@@ -8332,7 +8332,7 @@ class ShellTests(unittest.TestCase):
         for shell, law, original, mutants in (
             ("shard-kept-totals",
              "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "    Ok(carried || staged)", ("    Ok(staged)", "    Ok(carried)")),
+             "    Ok(carried || clearance || staged)", ("    Ok(clearance || staged)", "    Ok(carried || clearance)")),
             ("shard-kept-totals",
              "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
              staged_split, ("let staged = return Ok(false);", "let staged = false;")),
@@ -10145,7 +10145,7 @@ class ShellTests(unittest.TestCase):
             shell, base, "Some(handoff) => adopted_base(&home_head, handoff, shard).await?,", ("Some(_) => None,",))
         self.check_rejected_replacements(
             shell, "the seated receiver is built over the base: its durable state is the giver's image under its own catalog id, never a blank catalog while a base exists (SHARD-v2 §2)",
-            "durable = TransactState::new(base.clone(), Arc::clone(&factory.memory));", ("let _ = &base;",))
+            "let head = base.as_ref().unwrap_or_else(|| durable.head());", ("let head = durable.head();",))
         self.check_rejected_replacements(
             shell, "the base is the giver's listed root, or home's flushed image where home gives, taken over through the one split-receiver base the in-process split builds (SHARD-v1 §9 step 6)",
             "split_receiver_base(&image, shard_catalog_id(", ("split_blank_base(&image, shard_catalog_id(",))
@@ -21807,25 +21807,45 @@ class ShellTests(unittest.TestCase):
             ("a receiving Place leaves the owner image owed until its carry (R85)",
              "if receives {\n            held.receiving.insert(place, fresh);", ("if false {\n            held.receiving.insert(place, fresh);",)),
             ("an image unavailable before the Place hands nothing unless its owner held no cell (R85)",
-             "            if !fresh {\n                return Ok(());", ("            if false {\n                return Ok(());",)),
+             "            if !fresh {\n                if receives {", ("            if false {\n                if receives {",)),
             ("a reception installs the moved contributions the receiver owns and only then answers again (R85)",
              "held.index.absorb(&received, fresh)?;", ("held.index.absorb(given, fresh)?;", "held.index.absorb(&received, true)?;")),
             ("a commit maintains the owner image across an owed reception (R85)",
              "let mut image = next.maintained_total_clearance().clone();", ("let mut image = next.total_clearance().clone();",)),
             ("every owner re-seats its clearance image at each Place it folds (R85)",
-             "self.hand_total_clearance(before, global.version)?;", ("let _ = before;",)),
+             "self.pipeline.durable_mut().fold_place(place, global.version.0, self.shard)?;", ("",)),
             ("a receiver installs the giver's handed contributions before its Adopted (R85)",
              "self.receive_total_clearance(giver, place)?;", ("",)),
             ("a Place hands exactly the entities whose row cell the owner no longer holds (R85)",
-             "|key, iid| !owns.cell(entity_cell(head.snapshot(), key, iid)))?;", ("|key, iid| owns.cell(entity_cell(head.snapshot(), key, iid)))?;",)),
+             "!owns.cell(cell)", ("owns.cell(cell)",)),
             ("a receiver installs only the handed entities whose row cell it now holds (R85)",
              "meta.receive_total_clearance(place.0, given, |key, iid| owns.cell(entity_cell(head.snapshot(), key, iid)))?",
              ("meta.receive_total_clearance(place.0, given, |_, _| true)?",)),
             ("an entry of a table placed at Home stays with home (R85)",
              "if snapshot.placement(&key.table).is_home() { RowCell::Home }", ("if false { RowCell::Home }",)),
             ("an owner's clearance image is installed from its root before its tail replays (R85)",
-             "let head = rtdb_tx::typed::derive::TypedProjections.restore_total_clearance(&head, &self.buffers(), &self.options().memory).await?;",
+             "let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, &self.buffers(), &self.options().memory, shard).await?;",
              ("",)),
+            ("clearance-only adoptions require publishing the receiver's signed sections (R85)",
+             "|| floors || clearance)", ("|| floors)",)),
+            ("the split lists the receiver checkpoint for its carries before recording Adopted (R85)",
+             "self.flush_shard(receiver).await?;\n            self.publish().await?;", ("self.flush_shard(receiver).await?;",)),
+            ("a replay completes an uncheckpointed reception before replaying later frames (R85)",
+             "self.restore_received_clearance(Version(*place)).await?;", ("",)),
+            ("a live merge installs the composed signed clearance before publishing its adopted state (R85)",
+             "let composed = rtdb_tx::typed::derive::TypedProjections.restore_adopted_total_clearance(", ("let composed = unchanged(",)),
+            ("a seated receiver restores clearance from its root before adoption or participant replay (R85)",
+             "head, &factory.buffers, &factory.memory, shard,", ("head, &factory.buffers, &factory.memory, ShardId::HOME,",)),
+            ("a followed participant installs the checkpoint clearance before folding any of its suffix (R85)",
+             "let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, buffers, memory, shard).await?;", ("",)),
+            ("a reopened clearance image reads signed sections and keeps only its owner's cells (R85)",
+             "!owns.cell(cell)", ("owns.cell(cell)",)),
+            ("a reopened clearance image reads signed sections and keeps only its owner's cells (R85)",
+             ").await?;\n            image.install(key, section);", (").await?;",)),
+            ("a receiver without the live carry rebuilds from signed sections before publishing the adoption (R85)",
+             "let clearance = receiver.restore_received_clearance(handoff.place).await?;", ("let clearance = false;",)),
+            ("home replay restores clearance from the merge and adopted tail before continuing (R85)",
+             "self.transactions.head(), &self.buffers, self.transactions.memory(), ShardId::HOME, place,", ("self.transactions.head(), &self.buffers, self.transactions.memory(), from, place,",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -21853,8 +21873,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "a handoff receiver joins the giver's generation floors before its Adopted (R80)",
-            "Ok(self.carry_moved_state(giver, place, places)? || floors)",
-            ("Ok(self.carry_moved_state(giver, place, places)?)",),
+            "Ok(self.carry_moved_state(giver, place, places)? || floors || clearance)",
+            ("Ok(self.carry_moved_state(giver, place, places)? || clearance)",),
         )
         self.check_rejected_replacements(
             shell, "the handoff floor carry is a maximum join of the giver's whole register, keyed by the Place (R80)",

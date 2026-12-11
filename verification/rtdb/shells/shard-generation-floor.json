@@ -22,7 +22,7 @@
         "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
-        "a handoff receiver joins the giver's generation floors before its Adopted (R80)": "pub\\(crate\\) fn carry_kept_totals\\(&mut self, giver: &HeadState, place: Version, places: &\\[PlaceRange\\]\\) -> Result<bool> \\{\\s*let floors = self\\.carry_generation_floors\\(giver, place\\)\\?;[^{}]*?Ok\\(self\\.carry_moved_state\\(giver, place, places\\)\\? \\|\\| floors\\)",
+        "a handoff receiver joins the giver's generation floors before its Adopted (R80)": "pub\\(crate\\) fn carry_kept_totals\\(&mut self, giver: &HeadState, place: Version, places: &\\[PlaceRange\\]\\) -> Result<bool> \\{\\s*let floors = self\\.carry_generation_floors\\(giver, place\\)\\?;[^{}]*?Ok\\(self\\.carry_moved_state\\(giver, place, places\\)\\? \\|\\| floors \\|\\| clearance\\)",
         "the handoff floor carry is a maximum join of the giver's whole register, keyed by the Place (R80)": "fn carry_generation_floors\\(&mut self, giver: &HeadState, place: Version\\) -> Result<bool> \\{\\s*if self\\.adopted\\(place\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*let head = self\\.pipeline\\.durable\\(\\)\\.head\\(\\)\\.clone\\(\\);\\s*let joined = head\\.meta\\.with_generation_floors\\(giver\\.meta\\.generation_floors\\(\\)\\);[\\s\\S]*?self\\.rebase\\(head\\.with_meta\\(Arc::new\\(joined\\)\\)\\)\\?;",
         "a merge composition joins the giver's generation floors (R80)": "let giver = head\\.shard_root_head\\(merge\\.root\\)\\.await\\?;[\\s\\S]*?let head = head\\.clone\\(\\)\\.with_meta\\(Arc::new\\(head\\.meta\\.with_generation_floors\\(giver\\.meta\\.generation_floors\\(\\)\\)\\)\\);[\\s\\S]*?let composed = head\\.composed_with_census\\(place, at, &giver, census\\)\\.await\\?;"
       }

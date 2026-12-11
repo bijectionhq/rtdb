@@ -165,6 +165,9 @@ impl ShardWriter {
                         }
                     }
                 }
+                if *from != self.shard && root.is_none() {
+                    self.restore_received_clearance(Version(*place)).await?;
+                }
                 let is_split = root.is_none() && self.shard != ShardId::HOME
                     && (*from == ShardId::HOME || !self.pipeline.durable().head().meta.shard_placement().ranges_of(*from).is_empty());
                 if is_split {
@@ -337,33 +340,16 @@ impl ShardWriter {
     pub(crate) fn carry_kept_totals(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         let floors = self.carry_generation_floors(giver, place)?;
         self.receive_total_clearance(giver, place)?;
-        Ok(self.carry_moved_state(giver, place, places)? || floors)
-    }
-
-    /// Re-seats this owner's Total clearance image across the `Place` at `place` it just folded, whose predecessor placement
-    /// was version `before` (SHARD-v2 R85): the exact contributions of every entity whose row cell it no longer owns leave its
-    /// image and are handed under the `Place` for the receiver; where the `Place` gives it cells, the image answers no reader
-    /// until the carry installs the giver's ([`Self::receive_total_clearance`]). A table placed at `Home` keeps its rows at
-    /// home whatever the `Place` moves. Inert at N = 1, which folds no `Place`.
-    pub(crate) fn hand_total_clearance(&mut self, before: u64, place: Version) -> Result<()> {
-        let head = self.pipeline.durable().head().clone();
-        let placement = head.meta.shard_placement().clone();
-        let receives = placement.changes(place.0.saturating_sub(1), place.0).iter()
-            .any(|change| change.to.shard == self.shard && change.from.iter().any(|from| *from != self.shard));
-        // An owner that held no cell before the `Place` held no contribution: its image there is exactly empty. A trail trimmed
-        // below `before` proves nothing, so it is not taken as fresh.
-        let fresh = self.shard != ShardId::HOME && placement.cells_of_at(self.shard, before).is_ok_and(|cells| cells.is_empty());
-        let owns = OwnedBy { placement: &placement, shard: self.shard };
-        let mut meta = head.meta.as_ref().clone();
-        meta.hand_total_clearance(before, place.0, receives, fresh, |key, iid| !owns.cell(entity_cell(head.snapshot(), key, iid)))?;
-        self.rebase(head.with_meta(Arc::new(meta)))
+        // An open receiver can repeat this carry after a failed publication. Its signed sections still need that checkpoint.
+        let clearance = !self.adopted(place) && self.head().meta.total_clearance().keys().next().is_some();
+        Ok(self.carry_moved_state(giver, place, places)? || floors || clearance)
     }
 
     /// Installs at this receiver, before the `Adopted` of the `Place` at `place`, the exact Total clearance contributions
     /// `giver` handed under it of the entities this owner now owns (SHARD-v2 R85), so the owner image answers again with each
     /// moved contribution counted once, here, with its expiry instant and its row-version and unit-mask dependencies. Where the
-    /// giver handed nothing under the `Place` (its image was unavailable, or it reopened since), the image stays unavailable
-    /// (fail closed) until the admitted catalog restores it. Keyed by the `Place`: a repeat finds no reception owed.
+    /// giver held no handed image under the `Place`, the receiver opens its signed base and tail. Keyed by the `Place`: a repeat
+    /// finds no reception owed.
     fn receive_total_clearance(&mut self, giver: &HeadState, place: Version) -> Result<bool> {
         let head = self.pipeline.durable().head().clone();
         let placement = head.meta.shard_placement().clone();
@@ -375,6 +361,19 @@ impl ShardWriter {
         }
         self.rebase(head.with_meta(Arc::new(meta)))?;
         Ok(true)
+    }
+
+    /// Rebuilds the reception from the receiver's signed base and applied tail when no live giver image is available.
+    pub(crate) async fn restore_received_clearance(&mut self, place: Version) -> Result<bool> {
+        if !self.head().meta.owes_total_clearance(place.0) {
+            return Ok(false);
+        }
+        let head = rtdb_tx::typed::derive::TypedProjections.restore_adopted_total_clearance(
+            self.head(), &self.buffers, self.pipeline.durable().memory(), self.shard, place,
+        ).await?;
+        let carried = head.meta.maintained_total_clearance().keys().next().is_some();
+        self.rebase(head)?;
+        Ok(carried)
     }
 
     /// Releases the Total clearance contributions this giver handed under the `Place` at `place`, once home's `Adoption`
@@ -714,6 +713,9 @@ impl ShardWriter {
                 None => head.meta.census_fold().clone(),
             };
             let composed = head.composed_with_census(place, at, &giver, census).await?;
+            let composed = rtdb_tx::typed::derive::TypedProjections.restore_adopted_total_clearance(
+                &composed, &self.buffers, self.pipeline.durable().memory(), self.shard, place,
+            ).await?;
             self.rebase(composed)?;
         }
         self.census_before_merge.remove(&place.0);

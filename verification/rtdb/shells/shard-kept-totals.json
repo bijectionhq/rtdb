@@ -79,7 +79,7 @@
         "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
-        "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*(?://[^\\n]*\\s*)*let staged = receiver\\.carry_staged_parts\\(giver_head, handoff\\.place, &handoff\\.places\\)\\.await\\?;\\s*Ok\\(carried \\|\\| staged\\)",
+        "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*let clearance = receiver\\.restore_received_clearance\\(handoff\\.place\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*let staged = receiver\\.carry_staged_parts\\(giver_head, handoff\\.place, &handoff\\.places\\)\\.await\\?;\\s*Ok\\(carried \\|\\| clearance \\|\\| staged\\)",
         "a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = home_writer\\.carry_kept_totals\\(giver\\.head\\(\\), handoff\\.place, &handoff\\.places\\)\\?;\\s*let carried = home_writer\\.carry_staged_parts\\(giver\\.head\\(\\), handoff\\.place, &handoff\\.places\\)\\.await\\? \\|\\| carried;\\s*(?://[^\\n]*\\s*)*home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*home_writer\\.append_merge_adopted\\("
       }
     },

@@ -3298,3 +3298,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: in `CertifiedCut.tla`: (1) CR9, no owner record lands in a segment before that segment's `OwnerSegment` is durable, and every registration follows the head CAS that installed the segment, under the shard's current epoch; (2) a segment whose CAS lost, and a zombie seat's segment (its epoch fenced before its `OwnerSegment` landed), is never in the index; (3) S2, after any interleaving of retried rolls the index holds one segment per log range of `(shard, epoch)`; (4) S1, a frame of epoch `e` rolled under granted versions and followed by an epoch change stays provable under every later Mark until the floor prunes it; (5) S3, a resumed home's registration wait never blocks home's own control records, so a home failover combined with a shard roll terminates.
 - maps-to: R79 NOTE-final §3.2, §6, §10 (CR3, CR9), Appendix A S1–S3; `verification/rtdb/shells/owner-segments.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_owner_segments_register_after_the_cas_under_the_current_epoch`.
+
+## SHARD R85 adopted clearance across restart
+
+- status: todo
+- files: `rust/crates/tx/src/transact/state.rs` (`fold_place`), `rust/crates/shard/src/writer/adoption.rs` (`replay_stream`, `compose_owed`), `rust/crates/shard/src/seated.rs` and `rust/crates/shard/src/remote_peers.rs` (receiver root opening).
+- obligation: The reopened receiver reconstructs the exact signed clearance image of its cells under the committed erase mask before replaying subsequent owner frames.
+- maps-to: `spec/transaction.allium` Total group clearance, and `verification/rtdb/RTDB/Multi/OwnWake.lean`.
+- mutation-controls: Omit the receiver checkpoint for clearance-only carries, fold a participant suffix before opening its owner image, or retain contributions from outside the receiving owner’s cells.

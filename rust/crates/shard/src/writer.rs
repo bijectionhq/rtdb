@@ -1382,12 +1382,9 @@ impl ShardWriter {
             Record::Shard(ShardRecord::Place { .. })
                 if global.version.0 <= self.pipeline.durable().head().meta.shard_placement().version() => {}
             Record::Shard(place @ ShardRecord::Place { .. }) => {
-                let before = self.pipeline.durable().head().meta.shard_placement().version();
                 self.pipeline.withdraw();
                 self.pipeline.durable_mut().fold_place(place, global.version.0, self.shard)?;
                 self.pipeline.withdraw();
-                // SHARD-v2 R85: the owner's Total clearance image follows the cells it owns at the `Place`.
-                self.hand_total_clearance(before, global.version)?;
                 // A `Place` that gives this shard cells another shard owned leaves its partials with the giver until the
                 // `Adopted` moves them (SHARD-v2 R57 §3.1): a read at a cut at or above this version waits for it. Only a handoff of
                 // cells inside a place can leave a place's partials with a giver that still owns other cells of it, so a handoff of

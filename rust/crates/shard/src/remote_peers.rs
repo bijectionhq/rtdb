@@ -88,6 +88,7 @@ pub(super) async fn fold_participant(
     memory: &Arc<MemoryBudget>, buffers: &Arc<BufferPool>,
 ) -> Result<(HeadState, Version, Adoption)> {
     let head = home.shard_root_head(listed).await?;
+    let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, buffers, memory, shard).await?;
     let frames = own_tail(log, shard, listed.frontier, limit).await?;
     let adoption = Adoption {
         places: frames.iter().filter_map(|frame| match &frame.record {

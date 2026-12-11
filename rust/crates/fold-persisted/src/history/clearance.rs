@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_index::{section::SectionKey, total::clearance::{ClearanceIndex, ClearanceSection}};
+use rtdb_index::{section::SectionKey, total::clearance::ClearanceIndex};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::DbHead;
@@ -14,7 +14,7 @@ pub(crate) struct TotalClearance {
     index: ClearanceIndex,
     admitted: Option<Admitted>,
     /// SHARD-v2 R85: the exact contributions a `Place` moved off this owner, by the `Place`'s version, kept for the receiver's
-    /// carry until the `Adopted` releases them. Never persisted: a giver reopened hands nothing, and its receiver fails closed.
+    /// carry until the `Adopted` releases them. If this live image is absent, the receiver opens its signed base and tail.
     handed: std::collections::BTreeMap<u64, ClearanceIndex>,
     /// SHARD-v2 R85: the `Place`s that give this owner cells whose contributions its carry has not installed yet. While any is
     /// pending the image answers no reader; the commits in between still maintain it ([`DbHead::maintained_total_clearance`]).
@@ -42,10 +42,6 @@ impl DbHead {
     pub fn maintained_total_clearance(&self) -> &ClearanceIndex {
         let held = &self.index.total_clearance;
         if held.placement == self.shard_placement().version() { &held.index } else { EMPTY.get_or_init(Default::default) }
-    }
-
-    pub fn install_total_clearance(&mut self, key: SectionKey, section: ClearanceSection) {
-        self.total_clearance_mut().install(key, section);
     }
 
     pub(super) fn total_clearance_mut(&mut self) -> &mut ClearanceIndex {
@@ -87,6 +83,9 @@ impl DbHead {
         let held = &mut self.index_mut().total_clearance;
         if held.placement != before {
             if !fresh {
+                if receives {
+                    held.receiving.insert(place, false);
+                }
                 return Ok(());
             }
             let (handed, receiving) = (std::mem::take(&mut held.handed), std::mem::take(&mut held.receiving));
@@ -100,6 +99,20 @@ impl DbHead {
             held.receiving.insert(place, fresh);
         }
         Ok(())
+    }
+
+    /// A checkpoint of home can hold a merge awaiting catalog composition.
+    pub fn owe_total_clearance(&mut self, place: u64) {
+        self.index_mut().total_clearance.receiving.entry(place).or_insert(false);
+    }
+
+    pub fn owes_total_clearance(&self, place: u64) -> bool {
+        self.index.total_clearance.receiving.contains_key(&place)
+    }
+
+    /// Completes a reception from the receiver's reconstructed signed sections.
+    pub fn complete_total_clearance_reception(&mut self, place: u64) {
+        self.index_mut().total_clearance.receiving.remove(&place);
     }
 
     /// The exact contributions the `Place` at `place` moved off this owner, for its receiver's carry; `None` where this owner's
@@ -116,7 +129,7 @@ impl DbHead {
     /// Installs, at the receiver of the `Place` at `place`, the contributions its giver handed (`given`) of the entities this
     /// owner now owns (`owned`), exactly and once (SHARD-v2 R85), and lets the image answer again once no other reception is
     /// owed. With `given` absent the giver's image was unavailable: the reception stays owed and the image answers no reader
-    /// until the admitted catalog restores it. Answers whether it installed the reception.
+    /// until the receiver opens its signed base and tail. Answers whether it installed the reception.
     pub fn receive_total_clearance(
         &mut self, place: u64, given: Option<&ClearanceIndex>, owned: impl Fn(&SectionKey, [u8; 16]) -> bool,
     ) -> Result<bool> {

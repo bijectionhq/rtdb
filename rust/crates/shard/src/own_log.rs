@@ -820,9 +820,10 @@ async fn stage_received(
     // So do its kept-total carries, read from the giver's head, root and tail, never from the tail alone: an erase the
     // giver's log was trimmed past leaves no frame to replay (SHARD-v2 ix-guard, R28).
     let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;
+    let clearance = receiver.restore_received_clearance(handoff.place).await?;
     // And its staged publication parts, by cell span, authenticated against the giver's sealed staging root (SHARD-v2 R37, R57 §7).
     let staged = receiver.carry_staged_parts(giver_head, handoff.place, &handoff.places).await?;
-    Ok(carried || staged)
+    Ok(carried || clearance || staged)
 }
 
 /// `shard`'s committed frames in `(after, through]`, read from `log`, the log its stream lives in: its own database's,
