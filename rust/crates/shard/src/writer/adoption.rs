@@ -620,7 +620,23 @@ impl ShardWriter {
         let durable = self.pipeline.durable();
         let restored = durable.head().restored_shard(restore.clone())?;
         let census = restored.load_restore_census(&restore, &snapshot.entries, Some(self.shard)).await?;
-        self.rebase(restored.with_census(census))
+        self.rebase(restored.with_census(census))?;
+        self.restored_fold_due = true;
+        Ok(())
+    }
+
+    /// Runs the escrow fold a `Restored` this shard applied left due (SHARD-v2 R60 §3, R59): its own headroom folds back into each
+    /// parent, and home folds the blocks of every owner the restored placement no longer names. A writer here runs it right after
+    /// the restore; a seat on another node after the grant that shipped the record. Each fold is a system `Xact`, so it runs outside
+    /// the application of the record, once.
+    pub async fn fold_after_restore(&mut self) -> Result<()> {
+        if !self.restored_fold_due {
+            return Ok(());
+        }
+        self.fold_own_headroom().await?;
+        self.fold_absent_owners().await?;
+        self.restored_fold_due = false;
+        Ok(())
     }
 
     /// SHARD-v2 R60 A2: a restore to `position` reads this shard's undone rows out of files only, so a shard that wrote above the cut

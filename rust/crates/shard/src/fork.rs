@@ -153,8 +153,7 @@ where
     }
     // A fork's child and a declared loss take the same fold when their home opens ([`ShardWriter::fold_absent_owners`]).
     for writer in writers.iter_mut() {
-        writer.fold_own_headroom().await?;
-        writer.fold_absent_owners().await?;
+        writer.fold_after_restore().await?;
     }
     Ok(bound)
 }

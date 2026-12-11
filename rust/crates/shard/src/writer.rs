@@ -135,6 +135,10 @@ pub struct ShardWriter {
     /// The versions of the `Place` records whose giver's files this shard's catalog holds re-admitted (SHARD-v2 §2): the merge's
     /// re-admission is its own step, done once per `Place`, whether or not the call that adopted the tail is the one that finishes.
     readmitted: BTreeSet<u64>,
+    /// Whether this shard applied a `Restored` whose escrow fold it has not run yet (SHARD-v2 R60 §3, R59): a restored database is a
+    /// new incarnation, so the owner folds its headroom back, and home the blocks of absent owners, once the record is applied,
+    /// whether a writer here applied it at the restore or a seat on another node applied it with its next grant.
+    restored_fold_due: bool,
     /// Whether the base this shard started from, its giver's files taken over by reference, is listed by no root of its own
     /// yet: its next flush is due before its `Adopted` and, for a start that found the `Adopted`, at once.
     unrooted_base: bool,
@@ -226,7 +230,7 @@ impl ShardWriter {
         Ok(Self {
             shard, epoch, home_epoch,
             pipeline,
-            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), readmitted: BTreeSet::new(), unrooted_base: false, census_before_merge: BTreeMap::new(), progress, last_frame: None,
+            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), readmitted: BTreeSet::new(), restored_fold_due: false, unrooted_base: false, census_before_merge: BTreeMap::new(), progress, last_frame: None,
             uncertain: false,
             peers: None,
             family, erasures,

@@ -218,6 +218,10 @@ async fn drive(
             command = queue.recv() => match command {
                 Some(Command::Transact { requests, reply }) => {
                     let _ = reply.send(writer.transact(&requests).await);
+                    // SHARD-v2 R60 §3: the grant of this batch may have shipped a `Restored`.
+                    if let Err(error) = writer.fold_after_restore().await {
+                        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold its headroom after a restore");
+                    }
                     if let Some(flushing) = &flushing {
                         flushing.enforce(&mut writer).await;
                     }
@@ -238,6 +242,10 @@ async fn drive(
                     floors_due = true;
                     if let Err(error) = writer.catch_up().await {
                         tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold what home forwarded");
+                    }
+                    // SHARD-v2 R60 §3: a `Restored` home shipped leaves this owner's escrow fold due; a failure leaves it due.
+                    if let Err(error) = writer.fold_after_restore().await {
+                        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold its headroom after a restore");
                     }
                     calibrate(&mut writer).await;
                 }
