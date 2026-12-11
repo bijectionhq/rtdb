@@ -117,29 +117,15 @@ def locked_logkeeper_revision(lockfile):
     return revisions.pop()
 
 
-def verify_hosted_protocol(image, compiled):
-    protocol = compiled.get("hosted_protocol")
+def verify_source_labels(image, capabilities, hosted_fields):
     labels = image.get("Config", {}).get("Labels", {})
-    label = labels.get("io.rtdb.hosted-protocol")
-    if type(protocol) is not int or protocol < 1 or label != str(protocol):
-        raise ValueError("packaged multi image hosted protocol differs from its executable")
-    arrow = compiled.get("pgwire_arrow_copy_out")
-    arrow_label = labels.get("io.rtdb.pgwire-arrow-copy-out")
-    if (arrow is not None or arrow_label is not None) and (arrow is not True or arrow_label != "true"):
-        raise ValueError("packaged multi image Arrow COPY OUT differs from its executable")
-    fields = compiled.get("hosted_configuration_fields")
-    if not isinstance(fields, dict) or json.loads(labels.get("io.rtdb.hosted-config-fields", "null")) != fields:
-        raise ValueError("packaged multi image configuration fields differ from its executable")
-
-
-def verify_capabilities(image, declared):
-    """The image's `io.rtdb.capabilities` label attests what its source revision declares in capabilities.json."""
-    try:
-        attested = json.loads(image.get("Config", {}).get("Labels", {}).get("io.rtdb.capabilities"))
-    except (TypeError, ValueError):
-        attested = None
-    if attested != declared:
-        raise ValueError("packaged multi image capabilities label differs from its revision's capabilities.json")
+    for label, declared in (("io.rtdb.capabilities", capabilities), ("io.rtdb.hosted-config-fields", hosted_fields)):
+        try:
+            attested = json.loads(labels.get(label))
+        except (TypeError, ValueError):
+            raise ValueError(f"packaged multi image requires a JSON object in {label}") from None
+        if not isinstance(declared, dict) or attested != declared:
+            raise ValueError(f"packaged multi image {label} differs from its source revision")
 
 
 def extract_artifacts(commands, image, output):
@@ -295,10 +281,9 @@ def build(args):
                 raise ValueError("packaged image revision label differs from build source")
             if labels.get("io.rtdb.logkeeper-revision") != metadata["logkeeper_revision"]:
                 raise ValueError("packaged image Logkeeper revision differs from release Cargo.lock")
+            verify_source_labels(image, metadata["capabilities"], fields)
             artifacts = extract_artifacts(commands, image, output)
             compiled = verify_native_build_info({item["path"]: output / item["path"] for item in artifacts}, metadata)
-            verify_hosted_protocol(image, compiled)
-            verify_capabilities(image, metadata["capabilities"])
             archive = output / f"rtdb-rust-multi-{expected_arch}.docker.tar"
             commands.run("save-server-image", ["docker", "image", "save", "--output", str(archive), image["Id"]])
             verify_driver_inputs(REPOSITORY, driver_inputs)

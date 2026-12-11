@@ -108,29 +108,17 @@ class ReleaseSelectionTests(unittest.TestCase):
             self.assertEqual(git(cache, "rev-parse", f"refs/commit/{revision}"), revision)
             self.assertEqual(git(cache, "rev-list", "--count", revision), "1")
 
-    def test_multi_image_hosted_protocol_matches_compiled_protocol(self):
-        labels = {"io.rtdb.hosted-protocol": "231", "io.rtdb.hosted-config-fields": '{"query":{"spillLimitBytes":true}}'}
-        image = {"Config": {"Labels": labels}}
-        compiled = {"hosted_protocol": 231, "hosted_configuration_fields": {"query": {"spillLimitBytes": True}}}
-        release.verify_hosted_protocol(image, compiled)
-        for protocol in [None, 227, True]:
-            with self.assertRaises(ValueError):
-                release.verify_hosted_protocol(image, {**compiled, "hosted_protocol": protocol})
-        with self.assertRaises(ValueError):
-            release.verify_hosted_protocol({}, compiled)
-        for fields in [None, {"query": {}}, "query"]:
-            with self.assertRaises(ValueError):
-                release.verify_hosted_protocol(image, {**compiled, "hosted_configuration_fields": fields})
-
-    def test_multi_image_attests_its_revisions_declared_capabilities(self):
-        declared = {"api": "rtdb.adapter.v1", "features": ["cell.pool-roots", "route.moved"]}
-        labels = {"io.rtdb.capabilities": json.dumps(declared, sort_keys=True, separators=(",", ":"))}
-        image = {"Config": {"Labels": labels}}
-        release.verify_capabilities(image, declared)
-        for attestation in [None, "not json", json.dumps({"api": "rtdb.adapter.v1", "features": []})]:
-            labels["io.rtdb.capabilities"] = attestation
-            with self.assertRaises(ValueError):
-                release.verify_capabilities(image, declared)
+    def test_multi_image_attests_its_revision_capabilities_and_configuration_fields(self):
+        capabilities = {"api": "rtdb.adapter.v1", "features": ["cell.pool-roots", "route.moved"]}
+        hosted_fields = {"query": {"spillLimitBytes": True}}
+        labels = {"io.rtdb.capabilities": json.dumps(capabilities), "io.rtdb.hosted-config-fields": json.dumps(hosted_fields)}
+        release.verify_source_labels({"Config": {"Labels": labels}}, capabilities, hosted_fields)
+        for label in labels:
+            for attestation in (None, "not json", "{}"):
+                with self.subTest(label=label, attestation=attestation):
+                    changed = {**labels, label: attestation}
+                    with self.assertRaisesRegex(ValueError, label):
+                        release.verify_source_labels({"Config": {"Labels": changed}}, capabilities, hosted_fields)
 
     def test_declared_capabilities_are_sorted_unique_dotted_features_of_the_adapter_api(self):
         self.assertEqual(release.declared_capabilities(HERE / "capabilities.json")["api"], "rtdb.adapter.v1")

@@ -30,7 +30,7 @@ The output directory must not exist.
 `package.json` records the actual image ID, source revision and manifest, build arguments, platform, extracted artifact hashes and saved image archive hash.
 The driver creates an owned container to extract artifacts, checks that jemalloc is loaded, and runs `rtdb --build-info` before removing it.
 The report includes the compiled version, full source revision, TZDB version and TZDB SHA-256, independently of runtime version overrides.
-The driver checks the hosted protocol, configuration field inventory and advertised capabilities against the image labels.
+The driver checks the image labels for hosted configuration fields and adapter capabilities against the archived source declarations.
 It checks the compiled report against the archived source revision and selected time-zone bytes and retains the report alongside the executable hash and `tzdb.dat`.
 Native packaging uses the bundled time-zone data by default; `--tzdb /absolute/path/tzdb.dat` copies an explicit replacement into the retained build context and image.
 The build compiles that exact file through `RTDB_TZDB_PATH`; subsequent changes to the original path do not change the captured input.
