@@ -128,6 +128,38 @@ async fn row_deadlines_armed_on_each_share_survive_a_fork_each_from_its_own_list
     node.kill().await;
 }
 
+/// R60 RE5(b), P1 §4: a fork child born on the catalog composed from every listing of a database of two shards is re-purged before
+/// its head is adopted, so the birth succeeds through the re-purge; the erased row reads absent in the child at its cut and at its
+/// head, and the erase job, run again, reaches the child and its audit finds no erased version in any file the child inherited.
+/// GUESSED fixtures: the `docs` rows of `Node::put` survive a split, the fork at the cut before the erase is still retained, and
+/// the child is a member of the parent's erase family as a single-root fork child is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_child_s_composed_files_are_re_purged_before_it_serves() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("re-purged-parent").await.unwrap();
+    node.put(parent, &[(1, "personal"), (2, "kept")]).await.unwrap();
+    let split = node.acts().split_shards(parent, ShardSplit {
+        giver: 0, receiver: 1, places: vec![PrefixRange { start: 0x8000_0000, end: None }], node: None, shards: 2,
+    }).await.unwrap();
+    assert!(matches!(split, LifecycleOutcome::ShardSplit { receiver: 1, .. }));
+    let before_erase = node.head_evidence(parent).await.unwrap().position;
+    node.erase(parent, &[1]).await.unwrap();
+    let time = rtdb_log::KeeperTime::new(&node.log().database(parent.0));
+    rtdb_erasure::Collector::over(&node.collection().erasure(node.storage()), time.clone()).run_erasures(parent.0).await.unwrap();
+
+    let (child, _) = node.fork(parent, "re-purged-child", Some(before_erase), None).await
+        .expect("a composed fork child is re-purged before its head is adopted");
+    let forked = node.session(child).await.unwrap();
+    assert_eq!(forked.docs(None).await.unwrap(), BTreeMap::from([(2, "kept".to_owned())]), "the erased row reads absent in the child");
+
+    let outcomes = rtdb_erasure::Collector::over(&node.collection().erasure(node.storage()), time).run_erasures(parent.0).await.unwrap();
+    let outcome = outcomes.values().next().expect("the erase has a ledger entry");
+    assert!(outcome.reached.contains(&child.0), "the erase reaches the composed child: {outcome:?}");
+    assert!(outcome.audit.as_ref().is_none_or(|audit| audit.passed()), "no file the child inherited holds the erased version: {outcome:?}");
+    node.kill().await;
+}
+
 /// R60 P1 §4, D-a: a child's deadline state is the parent's at its cut, each holder judged at the birth's `u`: a fork at the same cut
 /// after an owner change (a second split giving shard 2 part of home's share) takes the same slots as one born before it.
 /// GUESSED: the cut of the first fork stays retained for the second, and a second split may name receiver 2 with three shards.

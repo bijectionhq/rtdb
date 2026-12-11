@@ -233,6 +233,11 @@ impl Seats {
         // SHARD-v2 R60 P1 §4, seam D: a child born from a parent whose owners other than home held cells at u composes its deadline
         // state from every listing. N = 1, and a parent home held whole at u, take the parent's log alone, as today.
         if let Some(sources) = self.birth_deadline_sources(child, &fork).await? {
+            // RE5(b): a fork child born on a composed catalog holds every listing's files by reference; they are re-purged before
+            // its head is adopted, so it serves nothing a K11 rewrite after a listing's root would have removed.
+            if matches!(fork.cut, ForkCut::Exact { .. }) && fork.shared.as_ref().is_some_and(|shared| shared.owner == child.0) {
+                self.repurge_composed_birth(child, &fork, &sources).await?;
+            }
             return self.compose_birth_deadlines(child, root, &sources).await;
         }
         let (parent, position) = match fork.cut {
@@ -314,6 +319,35 @@ impl Seats {
             }
             _ => Ok(None),
         }
+    }
+
+    /// RE5(b) of a fork child born on a catalog composed from every listing of its parent at `u` (SHARD-v2 R60 RE5(b), P1 §4): before
+    /// the child's head is adopted, K11 is re-run over its inherited files for every closed unit whose purge frontier in the child's
+    /// root is absent or below the newest K11 completion at a listing's database, the same re-purge a loss successor runs
+    /// (`WriterReclaim::repurge_inherited`). The child's root holds the lowest purge frontier of every listing for each unit
+    /// (`birth_head`), so a file two listings share is judged at the lower. Each listing's database is a predecessor in turn: the
+    /// parent's home database and every owner database its map names, current or retired, since a composed file may lie in any
+    /// of them; the root's objects are named by the parent's lineage keys, and every erase that reaches it is in the parent's
+    /// chain. The child is born at N = 1, where RE5(a) is not adopted, so its rewrite awaits no root of its own. Idempotent;
+    /// while it fails the child is not adopted, and a retry runs it again.
+    async fn repurge_composed_birth(
+        &self, child: Db, fork: &rtdb_fold_persisted::placed_roots::ForkRoot, sources: &rtdb_shard::BirthDeadlineSources,
+    ) -> Result<()> {
+        use rtdb_writer::reclaim::{InheritedRoot, WriterReclaim};
+
+        let storage = self.databases.opener();
+        let buffers = storage.buffers();
+        let ancestors: Vec<uuid::Uuid> = sources.home.meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+        let chain = rtdb_maintenance::jobs::lineage_chain(buffers.object_store().as_ref(), fork.parent, ancestors).await?;
+        let time = rtdb_log::KeeperTime::new(&self.log(child));
+        let owners = rtdb_shard::birth_owner_databases(sources.home.meta.shard_placement());
+        for predecessor in std::iter::once(fork.parent).chain(owners) {
+            let inherited = InheritedRoot {
+                predecessor, successor: child.0, root: fork.catalog_root(), keys: fork.parent, chain: chain.clone(), placed: false,
+            };
+            storage.repurge_inherited(&time, &inherited).await?;
+        }
+        Ok(())
     }
 
     /// The deadline roots of `child`, born from the root `root` at N > 1 (SHARD-v2 R60 P1 §4, seam D), from `sources`: one root every

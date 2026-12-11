@@ -3203,3 +3203,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) at most one writer of the successor database appends at a time: home's transient seat until `release_to_seats`, then the seat's start, whose take-over fences it; (2) the lost seat at epoch `e` (its database sealed `End{Lost}`) is never credited: every grant, root publication and mail answer is refused stale once the succession raised the epoch (authority = (database, epoch)); (3) the successor handed back holds the `Restored` through its listed root or catches it up from home's globals; (4) with a zombie seat and a home failover at every step, no acknowledged version after L1 is undone.
 - maps-to: SHARD-v2 R60 §2 L4, L5, S4 (design-r60 NOTE-final), §9 item 5 ("the procedure L1–L6, with a zombie seat and a home failover at every step"); `verification/rtdb/shells/owner-loss-l8.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_an_owner_seated_elsewhere_is_succeeded_through_a_transient_seat_and_handed_back`.
+
+## SHARD-v2 R60 RE5(b): a fork child composed at N > 1 is re-purged before its head is adopted
+
+- status: todo
+- files: `rust/crates/cell/src/lifecycle/seats/fork.rs` (`Seats::{fork_reaction_roots, repurge_composed_birth}`), `rust/crates/shard/src/fork.rs` (`birth_head` purge frontiers, the lowest of every listing), `rust/crates/erasure/src/passes/erasure/repurge.rs` (`Collector::repurge_inherited`).
+- obligation: (1) no head of a fork child born on a composed catalog is adopted before `repurge_inherited` succeeded over its root for every listing's database as predecessor (the parent's home database and every owner database the map names); (2) the child's purge frontier of each unit is the lowest of every listing's, so a file two listings share is judged at the lower; (3) every closed unit whose frontier is absent or below the newest K11 completion at a predecessor is re-run over the child's inherited files.
+- maps-to: SHARD-v2 R60 RE5(b), R60 P1 §4 ("RE5(b) runs per listing at compose", NOTE-final); `verification/rtdb/shells/birth-deadlines.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_birth_takes_each_deadline_slot_from_its_holder_at_u_rewound_to_the_cut`.
