@@ -84,6 +84,8 @@ entity LeaseUnderCeiling {
 -- R87 §2.10.5–§2.10.8, step 0a: readers recognize the reserved Control stream in home's log.
 -- Control requires non-absent folded placement at its predecessor (P_state), from the opening root or the applied prefix.
 -- The first durable Prepare makes the fold non-absent, and a checkpoint preserves that preparation across trim.
+-- Every prepared placement checkpoint encodes the Mark time floor, first-split scan coverage and first judge in one payload format.
+-- Absent coverage evidence cannot establish that a range has been scanned.
 -- Home's data versions increase in their own stream; Control addresses increase by (version, ordinal) independently.
 -- Replay folds Control in append order into placement and takes the sequencer's starting bound over both streams.
 -- A Control Lease records durable version, time and reservation bounds and raises its named issued bounds.

@@ -29,10 +29,7 @@ use super::{FirstSplitCoverage, ShardPlacement, TOP};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::cell::{CellMask, CellRange};
 
-const STATE_VERSION: u8 = 1;
-const STATE_VERSION_TIME_FLOOR: u8 = 2;
-const STATE_VERSION_SCAN_COVERAGE: u8 = 3;
-const STATE_VERSION_FIRST_JUDGE: u8 = 4;
+const STATE_VERSION: u8 = 5;
 
 impl FirstSplitCoverage {
     fn put(&self, bytes: &mut Vec<u8>) {
@@ -139,8 +136,7 @@ pub struct MarkFoldState {
     /// The R96 floor for the enclosing placement's Mark version.
     pub(super) time_floor: Option<i64>,
     /// The cells whose first-split registrations are durable (R87 §8(b)).
-    /// A legacy placed database completed its scan before the first Place.
-    pub(super) first_split_coverage: Option<FirstSplitCoverage>,
+    pub(super) first_split_coverage: FirstSplitCoverage,
     tenures: Vec<TenureRow>,
     /// The version each placed shard's current epoch began at, by shard number.
     epoch_from: BTreeMap<u32, u64>,
@@ -196,18 +192,7 @@ impl MarkFoldState {
 
     /// The closed canonical encoding the placement snapshot carries (`ShardPlacementSnapshot.mark_fold`).
     pub fn encode(&self) -> Vec<u8> {
-        let version = if self.first_split_coverage.is_some() {
-            STATE_VERSION_SCAN_COVERAGE
-        } else if self.time_floor.is_some() {
-            STATE_VERSION_TIME_FLOOR
-        } else {
-            STATE_VERSION
-        };
-        let mut bytes = if self.first_judge.is_some() {
-            vec![STATE_VERSION_FIRST_JUDGE, version]
-        } else {
-            vec![version]
-        };
+        let mut bytes = vec![STATE_VERSION];
         put_u64(&mut bytes, self.trail_hashes.len() as u64);
         for hash in &self.trail_hashes {
             bytes.extend(hash);
@@ -249,15 +234,12 @@ impl MarkFoldState {
         if let Some(judge) = &self.judge {
             judge.put(&mut bytes);
         }
-        if version == STATE_VERSION_SCAN_COVERAGE {
-            bytes.push(u8::from(self.time_floor.is_some()));
-        }
+        bytes.push(u8::from(self.time_floor.is_some()));
         if let Some(time_floor) = self.time_floor {
             bytes.extend(time_floor.to_be_bytes());
         }
-        if let Some(coverage) = &self.first_split_coverage {
-            coverage.put(&mut bytes);
-        }
+        self.first_split_coverage.put(&mut bytes);
+        bytes.push(u8::from(self.first_judge.is_some()));
         if let Some(first) = &self.first_judge {
             put_leaf_bytes(&mut bytes, &first.encode());
         }
@@ -267,11 +249,9 @@ impl MarkFoldState {
     /// Decodes [`Self::encode`]'s bytes, refusing any other.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let mut cursor = bytes;
-        let has_first_judge = cursor.first() == Some(&STATE_VERSION_FIRST_JUDGE);
-        if has_first_judge { cursor = &cursor[1..]; }
-        let [version @ (STATE_VERSION | STATE_VERSION_TIME_FLOOR | STATE_VERSION_SCAN_COVERAGE)] = take::<1>(&mut cursor)? else {
+        if take::<1>(&mut cursor)? != [STATE_VERSION] {
             return None;
-        };
+        }
         let hashes = take_u64(&mut cursor)?;
         let trail_hashes = (0..hashes).map(|_| take::<32>(&mut cursor)).collect::<Option<Vec<_>>>()?;
         let mut trail = BTreeMap::new();
@@ -326,19 +306,13 @@ impl MarkFoldState {
             [1] => Some(std::sync::Arc::new(MarkOpening::take(&mut cursor)?)),
             _ => return None,
         };
-        let has_time_floor = version == STATE_VERSION_TIME_FLOOR
-            || (version == STATE_VERSION_SCAN_COVERAGE && take_present(&mut cursor)?);
-        let time_floor = if has_time_floor {
+        let time_floor = if take_present(&mut cursor)? {
             Some(i64::from_be_bytes(take(&mut cursor)?))
         } else {
             None
         };
-        let first_split_coverage = if version == STATE_VERSION_SCAN_COVERAGE {
-            Some(FirstSplitCoverage::take(&mut cursor)?)
-        } else {
-            None
-        };
-        let first_judge = if has_first_judge {
+        let first_split_coverage = FirstSplitCoverage::take(&mut cursor)?;
+        let first_judge = if take_present(&mut cursor)? {
             let first = MarkFold::decode(take_leaf_bytes(&mut cursor)?)?;
             if first.placed_from != placed_from || placed_from == 0 || first.w < placed_from
                 || judge.as_ref().is_none_or(|latest| first.w > latest.fold.w)

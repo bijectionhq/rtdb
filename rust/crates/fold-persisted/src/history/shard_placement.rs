@@ -465,11 +465,7 @@ impl ShardPlacement {
     /// The parts of `requested` whose first-split registration is still owed.
     pub fn first_split_unscanned(&self, requested: &[PlaceRange]) -> Result<Vec<PlaceRange>> {
         let target = FirstSplitCoverage::from_places(requested)?;
-        let covered = match &self.mark_fold.first_split_coverage {
-            Some(covered) => covered.clone(),
-            None if self.scopes_erasure() => return Ok(Vec::new()),
-            None => FirstSplitCoverage::default(),
-        };
+        let covered = &self.mark_fold.first_split_coverage;
         let remaining = target.cells.minus(&covered.cells);
         Ok((target.home && !covered.home).then_some(PlaceRange::Home).into_iter()
             .chain(remaining.runs().iter().map(|range| PlaceRange::of_cells(range.start, range.end_wide())))
@@ -478,7 +474,8 @@ impl ShardPlacement {
 
     /// Whether a scoped erase still needs a copy at home for pre-Prepare rows (R87 K5′).
     pub fn first_split_incomplete(&self) -> bool {
-        self.mark_fold.first_split_coverage.as_ref().is_some_and(|coverage| !coverage.home || !coverage.cells.covers(&CellRange::ALL))
+        let coverage = &self.mark_fold.first_split_coverage;
+        self.registers_units() && (!coverage.home || !coverage.cells.covers(&CellRange::ALL))
     }
 
     /// The anchor `change` folded at the row of `unit` (K2, K4, K6): only the shard that owns `unit`'s anchor cell folds one.
@@ -1422,7 +1419,7 @@ impl ShardPlacement {
                     return Err(invalid_snapshot("First-split coverage follows the first Prepare"));
                 }
                 let added = FirstSplitCoverage::from_places(places)?;
-                let coverage = next.mark_fold.first_split_coverage.get_or_insert_with(FirstSplitCoverage::default);
+                let coverage = &mut next.mark_fold.first_split_coverage;
                 coverage.home |= added.home;
                 coverage.cells = coverage.cells.union(&added.cells);
             }
@@ -1597,7 +1594,7 @@ impl Schema for ShardPlacement {
                 shard: Some(merged.shard), database: Some(database.to_vec()), since: Some(merged.since), place: Some(merged.place),
                 ended: merged.ended,
             }).collect(),
-            mark_fold: (!self.mark_fold.is_empty()).then(|| self.mark_fold.encode()),
+            mark_fold: (self.registers_units() || !self.mark_fold.is_empty()).then(|| self.mark_fold.encode()),
         }.encode_to_vec())
     }
 
@@ -1736,9 +1733,13 @@ impl ShardPlacement {
         if reservation_fence.is_some_and(|fence| reservations.keys().next().is_some_and(|&first| first <= fence.through)) {
             return Err(invalid_snapshot("No live reservation lies at or below the restore fence"));
         }
-        let mark_fold = snapshot.mark_fold.map(|bytes| MarkFoldState::decode(&bytes)
-            .ok_or_else(|| invalid_snapshot("The placement snapshot's Mark fold does not decode"))).transpose()?.unwrap_or_default();
-        if mark_fold.first_split_coverage.is_some() && snapshot.registration.is_none() {
+        let mark_fold = match snapshot.mark_fold {
+            Some(bytes) => MarkFoldState::decode(&bytes)
+                .ok_or_else(|| invalid_snapshot("The placement snapshot's Mark fold does not decode"))?,
+            None if snapshot.registration.is_some() => return Err(invalid_snapshot("A prepared placement requires its Mark fold")),
+            None => MarkFoldState::default(),
+        };
+        if mark_fold.first_split_coverage != FirstSplitCoverage::default() && snapshot.registration.is_none() {
             return Err(invalid_snapshot("Only a prepared database has first-split coverage"));
         }
         if mark_fold.time_floor.is_some() && snapshot.mark_w.is_none() {
@@ -2321,6 +2322,25 @@ mod tests {
         assert!(ShardPlacement::try_decode(&proto::ShardPlacementSnapshot {
             version: Some(0), erased_units: vec![proto::ErasedUnitEntry { digest: Some(vec![1; 3]), version: Some(1) }], ..Default::default()
         }.encode_to_vec()).is_err(), "a digest of another length is refused");
+    }
+
+    #[test]
+    fn a_prepared_placement_requires_current_scan_coverage() {
+        let moving = PlaceRange::of_cells(10, 30);
+        let prepared = ShardPlacement::default().fold_record(
+            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1) }, 1,
+        ).unwrap();
+        let bytes = prepared.encode().unwrap();
+        let reopened = ShardPlacement::try_decode(&bytes).unwrap();
+        assert_eq!(reopened.first_split_unscanned(std::slice::from_ref(&moving)).unwrap(), vec![moving]);
+
+        let mut wire = proto::ShardPlacementSnapshot::decode(bytes.as_slice()).unwrap();
+        let mut fold = wire.mark_fold.take().unwrap();
+        assert!(ShardPlacement::try_decode(&wire.encode_to_vec()).is_err());
+        for retired in 1..=4 {
+            fold[0] = retired;
+            assert!(MarkFoldState::decode(&fold).is_none());
+        }
     }
 
     #[test]
