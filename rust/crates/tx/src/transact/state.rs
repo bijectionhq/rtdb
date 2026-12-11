@@ -258,21 +258,22 @@ impl TransactState {
     }
 
     /// The reads applying `record` derives its index entries from (wave 46 I1, `dev/architecture/index.md`): the
-    /// definition registry for typed tables and the history of each row written to an indexed table.
+    /// definition registry for typed declarations and writes, and the history of each row written to an indexed table.
     /// A follower and a replay prefetch them at the head and hand them over before the record applies.
     pub fn index_reads(&self, record: &TransactionRecord) -> BTreeSet<ReadKey> {
         let TransactionRecord::Tx(tx) = record;
         let snapshot = self.head.snapshot();
         let mut keys = BTreeSet::new();
-        let mut typed_rows = false;
+        let mut typed_writes = tx.metadata.defines().iter().any(|(table, _)| db_writer::typed_data_table(table));
         let mut sql_vector_rows = false;
         let mut placements = BTreeMap::new();
         for effect in &tx.effects {
             if let Effect::Place { table, placement } = effect {
                 placements.insert(table, placement);
+                typed_writes |= db_writer::typed_data_table(table);
             }
             let Some(table) = effect.written_table() else { continue };
-            let typed = rtdb_typed::model::typed_table(&table.schema, &table.table);
+            let typed = db_writer::typed_data_table(table);
             let sql = self.index_definition(tx, table);
             let sql_indexes = || sql.into_iter().flat_map(BranchTable::maintained_sql_indexes);
             if !typed && !sql_indexes().any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind)) {
@@ -299,15 +300,15 @@ impl TransactState {
             };
             if let Some(iid) = iid {
                 keys.insert(ReadKey::Point { table: table.clone(), iid });
-                typed_rows |= typed;
+                typed_writes |= typed;
                 sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
             }
         }
         let erase_statistics = tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect));
-        if typed_rows || erase_statistics {
+        if typed_writes || erase_statistics {
             keys.insert(whole_table(&crate::typed::cells::definitions()));
         }
-        if typed_rows || erase_statistics || sql_vector_rows {
+        if typed_writes || erase_statistics || sql_vector_rows {
             router_reads(snapshot, &mut keys);
         }
         keys

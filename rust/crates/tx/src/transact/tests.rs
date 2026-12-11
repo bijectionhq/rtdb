@@ -747,7 +747,7 @@ fn an_expiry_fold_is_kept_by_the_owner_that_swept_and_not_replayed_by_a_receiver
 }
 
 #[test]
-fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_history_and_any_other_reads_nothing() -> Result<()> {
+fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_written_row_s_history() -> Result<()> {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let head = HeadState::empty(
@@ -761,17 +761,23 @@ fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_hist
         commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     });
     let typed = TableRef::new("app", "parts");
+    let registry = super::db_writer::whole_table(&crate::typed::cells::definitions());
+    let TransactionRecord::Tx(mut declaration) = tx(vec![]);
+    declaration.metadata.define(typed.clone(), BranchTable::default());
+    assert_eq!(state.index_reads(&TransactionRecord::Tx(declaration)), BTreeSet::from([registry.clone()]));
+    let placement = Effect::Place { table: typed.clone(), placement: rtdb_value::id::PlacementClass::Home };
+    assert_eq!(state.index_reads(&tx(vec![placement])), BTreeSet::from([registry.clone()]));
     let id = EntityId::Binary(b"row".to_vec());
     let keys = state.index_reads(&tx(vec![Effect::Delete { table: typed.clone(), id: id.clone(), valid: Interval::ALL }]));
     let iid = head.snapshot().row_iid(&typed, &id, None)?;
-    assert_eq!(keys, BTreeSet::from([ReadKey::Point { table: typed.clone(), iid }, super::db_writer::whole_table(&crate::typed::cells::definitions())]));
+    assert_eq!(keys, BTreeSet::from([ReadKey::Point { table: typed.clone(), iid }, registry.clone()]));
     let erased = Effect::EraseVersions {
         table: typed, id: EntityId::Binary(rtdb_value::place::row_key(b"home", b"row")),
         iid, versions: Vec::new(), ends_visible: true, kept_counts: Default::default(),
     };
     assert_eq!(
         state.index_reads(&tx(vec![erased])),
-        BTreeSet::from([super::db_writer::whole_table(&crate::typed::cells::definitions())]),
+        BTreeSet::from([registry]),
     );
     let plain = Effect::Erase { table: TableRef::new("public", "docs"), id: EntityId::String("a".into()) };
     assert!(state.index_reads(&tx(vec![plain])).is_empty(), "a table that is not typed derives no entry");
