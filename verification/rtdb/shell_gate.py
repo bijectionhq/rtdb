@@ -2767,6 +2767,11 @@ class ShellTests(unittest.TestCase):
             ("let _ = settle_moved_invitation(&log, &destination, observed.version).await;",),
         )
         self.check_rejected_replacements(
+            "row-deadline-move", "the source moved head can only settle against its named destination",
+            "let destination = DbRef { cell: log.db.cell.clone(), pool: to.0.clone(), db: to.1 };",
+            ("let destination = log.db.clone();",),
+        )
+        self.check_rejected_replacements(
             "row-deadline-move", "retiring a source invitation waits for an adopted destination version",
             "Ok(_) | Err(Refusal::NotFound) => Err(rtdb_log::log_error(Refusal::Busy)),",
             ("Ok(_) | Err(Refusal::NotFound) => Ok(true),",),
@@ -16663,6 +16668,12 @@ class ShellTests(unittest.TestCase):
 
     def test_terminal_successor_and_expected_time_keep_their_full_coordinates(self):
         for law, original, changes in (
+            ("a hot local head must park and only cold heads classify as parked",
+             "Place::Ended { moved: Some(pool_of(pool)) }",
+             ("Place::Ended { moved: None }",)),
+            ("adoption prepares evidence only for the destination named by the moved end",
+             "if *end == through && to.0 == db.pool && to.1 == db.db)",
+             ("if *end == through && to.1 == db.db)",)),
             ("the terminal successor must match the position and optional time floor",
              "at == expected.position && as_of.is_none_or(|as_of| expected.time_micros.is_none_or(|time| as_of >= time))",
              ("at == expected.position",)),
@@ -16865,8 +16876,8 @@ class ShellTests(unittest.TestCase):
              "let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal);",
              "let annex = encode_with_birth(next.version.0, *cut, &bytes, birth, *last_seal);"),
             ("writes without events go directly to the per-database register",
-             "async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {\n        self.store.put(key, bytes, condition).await",
-             "async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {\n        self.store.put(key, bytes, Condition::Absent).await"),
+             "async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {\n        self.store.put_if(key, bytes, condition).await",
+             "async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {\n        self.store.put_if(key, bytes, Condition::Absent).await"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 

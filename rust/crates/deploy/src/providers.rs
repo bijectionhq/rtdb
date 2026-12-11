@@ -56,7 +56,7 @@ async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effects)
     let key_home = key_home(deployment, &effects).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
-    let (log, transport) = keepers::open(&identity, registers.clone(), scale, zones, &effects)?;
+    let (log, transport) = keepers::open(&identity, key_home.domain(), registers.clone(), scale, zones, &effects)?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
     if let Certification::Renewed(renewal) = &certification {
@@ -110,7 +110,7 @@ pub async fn follower_providers(deployment: &Deployment, scale: Scale, effects: 
     let key_home = key_home(deployment, &effects).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
-    let (log, transport) = keepers::open(&identity, registers.clone(), scale, zones, &effects)?;
+    let (log, transport) = keepers::open(&identity, key_home.domain(), registers.clone(), scale, zones, &effects)?;
     if let Certification::Renewed(renewal) = &certification {
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
@@ -295,6 +295,7 @@ pub async fn domain_media(
             objects,
             // A node over a storage domain disposes of its databases' key series, so it holds the retirement.
             keys: Keys::Retiring(key_home::key_service(deployment, effects).await?.with_retirement().1),
+            key_home: key_home.home().await?,
             keyrings: key_home.keyrings(scope).await?,
         },
         due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -319,6 +320,7 @@ pub async fn worker_storage_media(
         domain,
         objects,
         keys: Keys::Shared(Arc::new(key_home::key_service(deployment, effects).await?)),
+        key_home: key_home.home().await?,
         keyrings: key_home.keyrings(scope).await?,
     })
 }

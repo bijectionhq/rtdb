@@ -97,7 +97,7 @@ pub enum Place {
 /// Where `current` leaves an act of the node `me`.
 pub fn place(current: &Versioned<Head>, me: KeyDigest) -> Place {
     match &current.value {
-        Head::End { cause: EndCause::Moved { to: (pool, _) }, .. } => Place::Ended { moved: Some(pool_of(pool)) },
+        Head::End { cause: EndCause::Moved { to: (pool, _), .. }, .. } => Place::Ended { moved: Some(pool_of(pool)) },
         Head::End { .. } => Place::Ended { moved: None },
         Head::Hot { writer, .. } if *writer != me => Place::Writer(*writer),
         Head::Hot { .. } => Place::Here,
@@ -363,7 +363,7 @@ pub fn moved_out(to: (PoolId, DbId)) -> Next {
 
 /// `A`'s checked `End` of `db`, read by `B` (the pool `to`): what `B` adopts, if `A` moved `db` out to `B`.
 pub fn moved_in(head: Head, db: Db, from: &Pool, to: &Pool) -> Result<logkeeper_contract::ColdImage> {
-    let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to: moved }, last_masking } = head else {
+    let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to: moved, .. }, last_masking } = head else {
         return Err(Anomaly::from_code(crate::errors::MOVE, format!("{db} has not been moved out of {from}")));
     };
     let (pool, successor) = log_address::successor(&moved);

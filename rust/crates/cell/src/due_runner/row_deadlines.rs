@@ -125,7 +125,7 @@ async fn fire_timer(
     for _ in 0..8 {
         log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
         match &observed.value {
-            Head::End { cause: EndCause::Moved { to }, .. } => {
+            Head::End { cause: EndCause::Moved { to, .. }, .. } => {
                 let destination = DbRef { cell: log.db.cell.clone(), pool: to.0.clone(), db: to.1 };
                 return settle_moved_invitation(&log, &destination, observed.version).await;
             }
@@ -223,7 +223,7 @@ mod tests {
     use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 
     use bytes::Bytes;
-    use logkeeper::{Condition, LogConfig, RegisterError, RegisterStore, Tag};
+    use logkeeper::{Condition, LogConfig, RegisterError, Objects, Tag};
     use logkeeper_contract::{BoxFuture, CellId, DbRef, Ending, Lsn, Next, NoRoots, NodeId, PoolId, Scope};
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
     use {
@@ -249,17 +249,17 @@ mod tests {
 
     type RegisterResult<T> = std::result::Result<T, RegisterError>;
 
-    impl RegisterStore for FireStore {
+    impl Objects for FireStore {
         fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, RegisterResult<Option<(Bytes, Tag)>>> {
             self.inner.get(key)
         }
-        fn put<'a>(&'a self, key: &'a str, value: Bytes, condition: Condition) -> BoxFuture<'a, RegisterResult<Tag>> {
+        fn put_if<'a>(&'a self, key: &'a str, value: Bytes, condition: Condition) -> BoxFuture<'a, RegisterResult<Tag>> {
             if (key.starts_with("head/") && self.fail_publication.load(Ordering::SeqCst))
                 || self.fail_adoption.as_ref().is_some_and(|(head, fail)| head == key && fail.load(Ordering::SeqCst))
             {
                 return Box::pin(async { Err(RegisterError::Ambiguous) });
             }
-            self.inner.put(key, value, condition)
+            self.inner.put_if(key, value, condition)
         }
     }
 
@@ -290,10 +290,10 @@ mod tests {
             });
             let tier = LogTier::new(
                 keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
-                Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+                Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
                 keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
             ).unwrap().with_feed_key_lookup(raw);
-            let log = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
+            let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
                 .with_scoped_heads(tier.scoped_heads());
             (registers, log)
         };
@@ -386,10 +386,10 @@ mod tests {
         });
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
-            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
         ).unwrap().with_feed_key_lookup(raw);
-        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
+        let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
             .with_scoped_heads(tier.scoped_heads());
 
         // Home's due names shard 2 as its hint. Shard 2 and shard 3 each hold the row's slot, in their own databases.
@@ -449,10 +449,10 @@ mod tests {
         });
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
-            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
         ).unwrap().with_feed_key_lookup(raw);
-        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
+        let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
             .with_scoped_heads(tier.scoped_heads());
 
         // The row's place moved to shard 3 after shard 2 armed its deadline, and shard 3's database holds no slot of the row
@@ -522,10 +522,10 @@ mod tests {
         });
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
-            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
         ).unwrap().with_feed_key_lookup(raw);
-        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
+        let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
             .with_scoped_heads(tier.scoped_heads());
 
         // Home kept a fired copy when the first split moved the place to the receiver, whose slot is still armed.
@@ -608,10 +608,10 @@ mod tests {
         });
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
-            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
         ).unwrap().with_feed_key_lookup(raw);
-        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
+        let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
             .with_scoped_heads(tier.scoped_heads());
 
         let (home, one, two) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(13)), Db(Uuid::from_u128(14)));
@@ -709,10 +709,10 @@ mod tests {
                 });
                 let tier = LogTier::new(
                     keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
-                    Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+                    Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
                     keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
                 ).unwrap().with_feed_key_lookup(raw);
-                let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
+                let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
                     .with_scoped_heads(tier.scoped_heads());
 
                 // Two shard holders under one home. Each row is `(table, key, event, holders of its slot)`: `e` is held by
@@ -879,10 +879,10 @@ mod tests {
             let scope = scope(pool);
             let tier = LogTier::new(
                 keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
-                Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+                Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
                 keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
             ).unwrap().with_feed_key_lookup(raw.clone());
-            let handle = tier.log(&scope.pool).unwrap();
+            let handle = tier.log().unwrap();
             let log = PoolLog::new(handle.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads());
             (handle, log)
         };
@@ -1087,10 +1087,10 @@ mod tests {
         let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_effects::system::monotonic()));
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
-            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
         ).unwrap().with_feed_key_lookup(raw);
-        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
+        let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
             .with_scoped_heads(tier.scoped_heads());
         let log = logs.database(db.0);
         let created = log.create(Bytes::from_static(b"root")).await.unwrap();
@@ -1167,10 +1167,10 @@ mod tests {
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
-            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
         ).unwrap().with_feed_key_lookup(raw);
-        let writer_log = tier.log(&scope.pool).unwrap();
+        let writer_log = tier.log().unwrap();
         let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
@@ -1387,10 +1387,10 @@ mod tests {
         let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
-            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
         ).unwrap().with_feed_key_lookup(raw);
-        let writer_log = tier.log(&scope.pool).unwrap();
+        let writer_log = tier.log().unwrap();
         let pool_log = PoolLog::new(writer_log.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone())
             .with_scoped_heads(tier.scoped_heads());
         let logs = Arc::new(SinglePool(pool_log.clone()));
@@ -1600,10 +1600,10 @@ mod tests {
         let raw = Arc::new(LogRegisters::new(registers.shared().objects().clone(), rtdb_effects::system::monotonic()));
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
-            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), pool_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
         ).unwrap().with_feed_key_lookup(raw);
-        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
+        let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id })
             .with_scoped_heads(tier.scoped_heads());
         let heads = HeadAccess::new(registers.clone(), Arc::new(SinglePool(logs.clone())), None, Cell::new(cell_id.as_str()));
         let db = Db(Uuid::from_u128(7));

@@ -26,6 +26,8 @@ pub struct PlacedOptions {
     pub pool_data: Option<rtdb_adapter_server::data::service::PoolData>,
     #[cfg(feature = "multi")]
     pub control_lifecycle: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
+    #[cfg(feature = "multi")]
+    pub key_home: Option<Arc<keyhome::KeyHome>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -152,6 +154,8 @@ impl ServerDriver {
             pool_data,
             #[cfg(feature = "multi")]
             control_lifecycle,
+            #[cfg(feature = "multi")]
+            key_home,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
             ..crate::node_assembly::local_services(authority, auth.clone(), metrics.clone()) };
@@ -169,11 +173,10 @@ impl ServerDriver {
         let cancellation = CancellationToken::new();
         let listeners = async {
         registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_metrics::MetricScope::Process)?);
-        registrations.push(metrics.register_observed_counters(
-            vec![rtdb_metrics::ObservedSeries { name: keyhome::SECONDARY_REPAIR_STUCK_TOTAL, tags: std::collections::BTreeMap::new() }],
-            Arc::new(|| vec![keyhome::secondary_repair_stuck()]),
-            rtdb_metrics::MetricScope::Process,
-        )?);
+        #[cfg(feature = "multi")]
+        if let Some(home) = key_home {
+            registrations.push(crate::prometheus::register_key_home(&metrics, home)?);
+        }
         let mut addresses = ListenerAddresses::default();
         let mut accept_loops = Vec::new();
         let mut pgwire = Vec::new();

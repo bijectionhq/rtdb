@@ -257,6 +257,7 @@ mod tests {
             .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() })
             .collect();
         SegmentGenesis {
+            domain: logkeeper_contract::DomainId::new("domain").unwrap(),
             format: LOG_FORMAT,
             db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(7) },
             feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),

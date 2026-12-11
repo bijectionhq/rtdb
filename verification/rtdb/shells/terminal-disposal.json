@@ -148,7 +148,7 @@
         "rust/crates/unit-store/src/crypt/lineage_secrets.rs"
       ],
       "require": {
-        "only the key home's whole-lineage destruction witnesses a database destroy": "let Some\\(founder\\) = birth_founder\\(self\\.0\\.store\\.as_ref\\(\\), database\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*match self\\.0\\.keys\\.lineage_secret\\(keyhome::LineageId\\(founder\\.into_bytes\\(\\)\\)\\)\\.await \\{\\s*Err\\(keyhome::Error::Destroyed\\) => Ok\\(true\\),\\s*Err\\(keyhome::Error::Invalid\\(_\\)\\) \\| Ok\\(_\\) => Ok\\(false\\),\\s*Err\\(error\\) => Err\\(key_home_error\\(founder, error\\)\\),\\s*\\}"
+        "only the key home's whole-lineage destruction witnesses a database destroy": "let Some\\(founder\\) = birth_founder\\(self\\.0\\.store\\.as_ref\\(\\), database\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*match self\\.0\\.keys\\.lineage_secret\\(keyhome::LineageId\\(founder\\.into_bytes\\(\\)\\)\\)\\.await \\{\\s*Err\\(keyhome::Error::Destroyed\\) => Ok\\(true\\),\\s*Err\\(keyhome::Error::NotFound\\(_\\)\\) \\| Ok\\(_\\) => Ok\\(false\\),\\s*Err\\(error\\) => Err\\(key_home_error\\(founder, error\\)\\),\\s*\\}"
       }
     },
     {

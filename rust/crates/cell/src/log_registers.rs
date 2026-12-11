@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_effects::Monotonic;
-use logkeeper::{Condition, HintStore, RegisterError, RegisterStore, Tag};
+use logkeeper::{Condition, Objects, RegisterError, Tag};
 use logkeeper_contract::BoxFuture;
 use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Kind, UnavailableKind};
@@ -32,7 +32,7 @@ fn register_error(error: Anomaly) -> RegisterError {
     }
 }
 
-impl RegisterStore for LogRegisters {
+impl Objects for LogRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
             let held = self.objects.get_tagged(key).await.map_err(register_error)?;
@@ -40,7 +40,7 @@ impl RegisterStore for LogRegisters {
         })
     }
 
-    fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
         Box::pin(async move {
             let outcome = match condition {
                 Condition::Absent => self.objects.create(key, bytes).await,
@@ -63,11 +63,5 @@ impl rtdb_log::scoped_head::FeedKeyLookup for LogRegisters {
                 .await.map_err(register_error)?;
             Ok(birth.map_or_else(|| id.as_bytes().to_vec(), |record| record.value.feed_key))
         })
-    }
-}
-
-impl HintStore for LogRegisters {
-    fn get<'a>(&'a self, key: String) -> BoxFuture<'a, std::result::Result<Option<Vec<u8>>, RegisterError>> {
-        Box::pin(async move { Ok(self.objects.get_tagged(&key).await.map_err(register_error)?.map(|(bytes, _)| bytes.to_vec())) })
     }
 }

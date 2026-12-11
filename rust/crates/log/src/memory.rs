@@ -11,7 +11,7 @@ use std::{
 
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{
-    BoxFuture, Caller, CellId, ED25519, IdentitySignature, IdentitySigner, IdentityVerifier,
+    BoxFuture, Caller, CellId, DomainId, ED25519, IdentitySignature, IdentitySigner, IdentityVerifier,
     KeeperId, KeyDigest, Member, NodeId, PoolId, Scope, SignKind, Signer, Zone,
     verify_signature,
 };
@@ -38,14 +38,12 @@ struct KeeperSigningKey {
 }
 
 impl IdentitySigner for KeeperSigningKey {
-    fn keeper(&self) -> KeeperId { self.keeper }
+    fn node(&self) -> NodeId { NodeId(self.keeper.0) }
 
     fn sign(&self, kind: SignKind, bytes: &[u8]) -> io::Result<IdentitySignature> {
-        Ok(IdentitySignature {
-            chain: vec![self.signer.public_key().to_vec()],
-            scheme: ED25519,
-            signature: self.signer.sign(kind, bytes).to_vec(),
-        })
+        IdentitySignature::new(
+            vec![self.signer.public_key().to_vec()], ED25519, self.signer.sign(kind, bytes).to_vec(),
+        )
     }
 }
 
@@ -54,9 +52,13 @@ struct KeeperPublicKeys(HashMap<KeeperId, [u8; 32]>);
 impl IdentityVerifier for KeeperPublicKeys {
     fn verify_identity(&self, keeper: KeeperId, _at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> bool {
         let Some(expected) = self.0.get(&keeper) else { return false; };
-        let [key] = signature.chain.as_slice() else { return false; };
-        let Ok(value) = <&[u8; 64]>::try_from(signature.signature.as_slice()) else { return false; };
+        let [key] = signature.chain() else { return false; };
+        let Ok(value) = <&[u8; 64]>::try_from(signature.signature()) else { return false; };
         signature.scheme == ED25519 && key.as_slice() == expected.as_slice() && verify_signature(expected, kind, bytes, value)
+    }
+
+    fn verify_node(&self, _: NodeId, _: &CellId, _: &PoolId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool {
+        false
     }
 }
 
@@ -157,12 +159,13 @@ impl KeeperPorts {
     }
 
     /// Builds one process's [`KeeperBoundary`] over this in-process keeper set.
-    pub fn boundary(&self, key: KeyDigest, node: NodeId, pool: PoolId) -> KeeperBoundary {
+    pub fn boundary(&self, key: KeyDigest, node: NodeId, domain: DomainId, pool: PoolId) -> KeeperBoundary {
         let port: Arc<dyn KeeperPort> = Arc::new(InProcessKeeperPort {
             shared: Arc::clone(&self.shared),
             caller: Caller {
                 key,
                 node,
+                domain: (!pool.is_reserved()).then_some(domain),
                 scope: Scope {
                     cell: self.shared.cell.clone(),
                     pool,
@@ -311,7 +314,7 @@ mod held_read_tests {
     use std::time::Duration;
 
     use logkeeper_contract::{AdvanceStream, FeedKey, FeedKeyRange, MAX_ADVANCE_HOLD_MS};
-    use logkeeper_proto::{AdvanceHold, SegRefusal};
+    use logkeeper_proto::{OwnerHold, OwnerRequest, SegRefusal};
 
     use super::*;
 
@@ -332,9 +335,9 @@ mod held_read_tests {
             range: FeedKeyRange { start: FeedKey::new(vec![0]).unwrap(), end: None },
             birth: 1,
         };
-        SegRequest::AdvancePosition {
-            stream, view: 1, hold: Some(AdvanceHold { generation: 1, seq: 0, bound_ms: MAX_ADVANCE_HOLD_MS }),
-        }
+        SegRequest::Owner(OwnerRequest::Tail {
+            stream, epoch: 1, hold: Some(OwnerHold { generation: 1, seq: 0, bound_ms: MAX_ADVANCE_HOLD_MS }),
+        })
     }
 
     #[tokio::test(start_paused = true)]
@@ -343,10 +346,10 @@ mod held_read_tests {
         let pool = PoolId::new("pool").unwrap();
         let (keepers, ports) = in_process(cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
-        let port = ports.boundary([1; 32], NodeId(1), pool.clone()).port;
+        let port = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), pool.clone()).port;
         let started = tokio::time::Instant::now();
         let reply = port.call(keeper, held_position(&cell, &pool)).await.unwrap();
-        assert!(matches!(reply, SegReply::Refused(SegRefusal::Unavailable | SegRefusal::NotFound | SegRefusal::NotInScope)), "{reply:?}");
+        assert!(matches!(reply, SegReply::Refused(SegRefusal::Busy | SegRefusal::NotFound | SegRefusal::NotInScope)), "{reply:?}");
         assert!(started.elapsed() < Duration::from_millis(u64::from(MAX_ADVANCE_HOLD_MS)), "an unowned stream is not held");
     }
 
@@ -356,7 +359,7 @@ mod held_read_tests {
         let pool = PoolId::new("pool").unwrap();
         let (keepers, ports) = in_process(cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
-        let port = ports.boundary([1; 32], NodeId(1), pool.clone()).port;
+        let port = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), pool.clone()).port;
         assert!(keepers.stop(keeper));
         assert_eq!(port.call(keeper, held_position(&cell, &pool)).await, Err(PortError::Unreachable));
     }

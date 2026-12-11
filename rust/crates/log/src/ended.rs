@@ -176,7 +176,7 @@ mod tests {
         assert_eq!(LogEnded::checked(db, EndWitness::Drop(&dropped)).map(|ended| (ended.db(), ended.end())).unwrap(), (db, Lsn(3)));
         let cold = Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(3), chain: [0; 32], last_masking: Lsn(0) }, root: Bytes::new(), basis: RootBasis::Empty });
         let other = (PoolId::new("other").unwrap(), DbId(db.as_u128()));
-        let moved = end(EndCause::Moved { to: other.clone() });
+        let moved = end(EndCause::Moved { to: other.clone(), last: None });
         let lost = end(EndCause::Lost { successor: Some(other) });
         for head in [cold, moved, lost, end(EndCause::Lost { successor: None }), decided_head()] {
             assert_eq!(LogEnded::checked(db, EndWitness::Drop(&head)).unwrap_err().code.name, NOT_ENDED, "{head:?}");

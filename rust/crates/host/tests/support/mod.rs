@@ -21,7 +21,7 @@ use rtdb_source::faulty::FaultyKind;
 use rtdb_value::error::Result;
 
 fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process: &ProcessIdentity) -> StorageMedia {
-    let StorageMedia { domain, objects, keys, keyrings } = storage;
+    let StorageMedia { domain, objects, keys, keyrings, key_home } = storage;
     let OpenedObjects { opened, retirement } = objects;
     let objects = OpenedObjects {
         opened: opened.faulty(consultation.clone(), process.clone()),
@@ -35,7 +35,7 @@ fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process:
         ))),
         Keys::Retiring(retirement) => Keys::Retiring(retirement.faulty(consultation, process.clone())),
     };
-    StorageMedia { domain, objects, keys, keyrings }
+    StorageMedia { domain, objects, keys, keyrings, key_home }
 }
 
 /// Wraps every port handle of `providers` in its decorator consulting `consultation` as `process`.

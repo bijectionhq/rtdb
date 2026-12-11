@@ -632,7 +632,7 @@ message PoolWatchEnded {
   bytes basis = 3;
   uint64 last_masking = 4;
   oneof cause {
-    Destination moved = 5;
+    Moved moved = 5;
     Loss lost = 6;
     Terminal terminal = 7;
     Split split = 8;
@@ -640,6 +640,12 @@ message PoolWatchEnded {
   message Destination {
     string pool = 1;
     bytes database_id = 2;
+  }
+  message Moved {
+    string pool = 1;
+    bytes database_id = 2;
+    // Present on a live move, which retains the source segment as its predecessor.
+    rtdb.data.v1.SealEvidence last_segment = 3;
   }
   message Loss { Destination successor = 1; }
   message Terminal { rtdb.data.v1.SealEvidence last_segment = 1; }

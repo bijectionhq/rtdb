@@ -569,8 +569,12 @@ mod seal_terminal_tests {
                     2 => &self.0[1],
                     _ => return false,
                 };
-                let Ok(bytes) = signature.signature.as_slice().try_into() else { return false };
+                let Ok(bytes) = signature.signature().try_into() else { return false };
                 signature.scheme == ED25519 && verify_signature(key, kind, message, &bytes)
+            }
+
+            fn verify_node(&self, _: logkeeper_contract::NodeId, _: &logkeeper_contract::CellId, _: &logkeeper_contract::PoolId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool {
+                false
             }
         }
 
@@ -584,10 +588,10 @@ mod seal_terminal_tests {
         let chain = chain_base(segment.id());
         let reply = |keeper, signer: &Signer| SignedFenced {
             keeper, accepted: at, chain, at_ms: 100,
-            signature: IdentitySignature {
-                chain: vec![signer.public_key().to_vec()], scheme: ED25519,
-                signature: signer.sign(SignKind::Fenced, &SignedFenced::message(segment.id(), keeper, at, &chain, 100)).to_vec(),
-            },
+            signature: IdentitySignature::new(
+                vec![signer.public_key().to_vec()], ED25519,
+                signer.sign(SignKind::Fenced, &SignedFenced::message(segment.id(), keeper, at, &chain, 100)).to_vec(),
+            ).unwrap(),
         };
         let checkpoint = Checkpoint {
             db: segment.db.clone(), through: at, chain, root: [0; 32], last_masking: Lsn(0),

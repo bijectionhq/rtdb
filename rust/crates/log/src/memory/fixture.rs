@@ -119,7 +119,8 @@ impl KeeperCell {
     /// starts does. It never reuses a witnessed interval, so a clock the test sets is read at once.
     pub fn handle(&self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>) -> logkeeper::Log {
         let key = Self::key(node);
-        let boundary = self.shared.ports.boundary(key, NodeId(u128::from(node)), self.shared.scope.pool.clone());
+        let domain = DomainId::new("domain").expect("a valid fixture domain");
+        let boundary = self.shared.ports.boundary(key, NodeId(u128::from(node)), domain.clone(), self.shared.scope.pool.clone());
         let port: Arc<dyn KeeperPort> = Arc::new(Silenceable {
             inner: boundary.port,
             silenced: Arc::clone(&self.shared.silenced),
@@ -129,10 +130,11 @@ impl KeeperCell {
         let wall = Arc::clone(&self.shared.wall);
         logkeeper::Log::new(
             port,
-            Arc::clone(&self.shared.registers) as Arc<dyn logkeeper::RegisterStore>,
+            Arc::clone(&self.shared.registers) as Arc<dyn logkeeper::Objects>,
             Arc::clone(&self.shared.segment_keys),
             logkeeper::KeeperSet::new(self.shared.keepers.members()),
             self.shared.scope.cell.clone(),
+            domain,
             self.shared.scope.pool.clone(),
             config,
             self.verifier(),

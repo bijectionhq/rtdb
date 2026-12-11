@@ -15,7 +15,7 @@ aws-sdk-kms = { version = "1", default-features = false, features = ["rt-tokio"]
 aws-sdk-s3.workspace = true
 bytes.workspace = true
 futures.workspace = true
-keyhome = { workspace = true, features = ["aws", "logkeeper"] }
+keyhome = { workspace = true, features = ["aws", "local"] }
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-net = { workspace = true, features = ["s3"] }

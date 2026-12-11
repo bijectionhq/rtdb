@@ -6,6 +6,19 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::CatalogMetric;
 use rtdb_value::error::{Anomaly, Result};
 
+const SECONDARY_REPAIR_STUCK_TOTAL: &str = "keyhome_secondary_repair_stuck_total";
+
+#[cfg(any(feature = "multi", test))]
+pub(crate) fn register_key_home(
+    metrics: &rtdb_metrics::Registry, home: Arc<keyhome::KeyHome>,
+) -> Result<rtdb_metrics::MetricRegistration> {
+    metrics.register_observed_counters(
+        vec![rtdb_metrics::ObservedSeries { name: SECONDARY_REPAIR_STUCK_TOTAL, tags: Default::default() }],
+        Arc::new(move || vec![home.stuck_secondary_repairs()]),
+        rtdb_metrics::MetricScope::Process,
+    )
+}
+
 struct ReservedText { value: String, _reservation: Arc<MemoryReservation>, limit: usize }
 impl ReservedText {
     fn new(limit: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -84,7 +97,7 @@ impl<'a> Families<'a> {
 
 fn metric_help(name: &str) -> &'static str {
     match name {
-        keyhome::SECONDARY_REPAIR_STUCK_TOTAL => "Repairs of a corrupt secondary key-home copy refused, each awaiting an operator",
+        SECONDARY_REPAIR_STUCK_TOTAL => "Repairs of a corrupt secondary key-home copy refused, each awaiting an operator",
         // Micrometer uses a single space when a meter has no description.
         _ => " ",
     }
@@ -142,28 +155,27 @@ fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::RENDER_LIMIT, "Metr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
     use std::sync::Arc;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_observe::CatalogMetrics;
 
-    #[test]
-    fn host_registers_keyhome_secondary_repair_counter_with_prometheus_help() {
+    #[tokio::test]
+    async fn host_registers_keyhome_secondary_repair_counter_with_prometheus_help() {
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(1),
             rtdb_effects::deterministic::FaultPlan::empty(),
         ).unwrap();
         let memory = MemoryBudget::new(1 << 22);
         let registry = rtdb_metrics::Registry::new("node-1", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
-        let _registration = registry.register_observed_counters(
-            vec![rtdb_metrics::ObservedSeries { name: keyhome::SECONDARY_REPAIR_STUCK_TOTAL, tags: BTreeMap::new() }],
-            Arc::new(|| vec![keyhome::secondary_repair_stuck()]),
-            rtdb_metrics::MetricScope::Process,
-        ).unwrap();
+        let home = keyhome::KeyHome::open("test",
+            Arc::new(keyhome::MemoryKeyBucket::new("primary")),
+            Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+        ).await.unwrap();
+        let _registration = register_key_home(&registry, Arc::new(home)).unwrap();
         let rows = registry.metrics().unwrap();
         let bytes = render(rows.rows(), &memory).unwrap();
         let text = std::str::from_utf8(&bytes).unwrap();
-        assert!(text.contains(keyhome::SECONDARY_REPAIR_STUCK_TOTAL));
+        assert!(text.contains(SECONDARY_REPAIR_STUCK_TOTAL));
         assert!(text.contains("Repairs of a corrupt secondary key-home copy refused, each awaiting an operator"));
     }
 }

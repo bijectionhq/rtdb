@@ -82,7 +82,7 @@ pub fn node_domain(
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
     erasure_time: Arc<dyn rtdb_maintenance::jobs::ErasureTime>,
 ) -> Result<NodeDomain> {
-    let StorageMedia { domain, objects, keys, keyrings } = media;
+    let StorageMedia { domain, objects, keys, keyrings, .. } = media;
     let Keys::Retiring(retirement) = keys else {
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A process over a storage domain disposes of its key series and needs the key retirement"));
     };
@@ -165,7 +165,7 @@ pub(crate) fn worker_jobs(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
 ) -> Result<Arc<DomainJobs>> {
-    let StorageMedia { domain, objects, keys, keyrings } = media;
+    let StorageMedia { domain, objects, keys, keyrings, .. } = media;
     let Keys::Shared(_) = keys else {
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A worker never disposes of key series and takes only a shared key service"));
     };
@@ -193,7 +193,7 @@ pub(crate) fn follower_opener(
     parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
 ) -> Result<DatabaseOpener> {
-    let StorageMedia { domain, objects, keys, keyrings } = media;
+    let StorageMedia { domain, objects, keys, keyrings, .. } = media;
     let Keys::Shared(keys) = keys else {
         return Err(Anomaly::from_code(crate::errors::KEY_RETIREMENT_ROLE, "A read follower never disposes of key series and takes only a shared key service"));
     };
@@ -449,7 +449,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target, shard_home,
     } = sections;
     let registers = Registers::new(store.clone());
-    let logs = LogkeeperLogs::over(&identity, log, store, limits, scale, keeper_verifier, segment_keys, &effects)?;
+    let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, store, limits, scale, keeper_verifier, segment_keys, &effects)?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
     }
@@ -566,7 +566,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     ));
     let lifecycle = Arc::new(PoolLifecycle::new(desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone()));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
-    let placed = PlacedOptions { pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), ..Default::default() };
+    let placed = PlacedOptions { pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), key_home: Some(Arc::clone(&domain.storage.key_home)), ..Default::default() };
     let session_state = session_state_keyring(&domain.session_state).await?;
     let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed, session_state, effects.clone(), settings.network.clone(),

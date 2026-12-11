@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use bytes::Bytes;
-use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
+use logkeeper::{Condition, Log, RegisterError, Objects, Tag, head_key};
 use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::frame_header::FrameStream;
@@ -220,7 +220,7 @@ impl HeadObservation {
         &self, db: &DbRef, through: Lsn, version: HeadVersion, cut: RecordedCut, origin: Option<BirthOrigin>,
         floor_frame: Option<SealedFrame>,
     ) -> ReadResult<AdoptedHead> {
-        if !matches!(&self.head.value, Head::End { end, cause: logkeeper_contract::EndCause::Moved { to }, .. }
+        if !matches!(&self.head.value, Head::End { end, cause: logkeeper_contract::EndCause::Moved { to, .. }, .. }
             if *end == through && to.0 == db.pool && to.1 == db.db)
         {
             return Err(Refusal::InvalidBasis);
@@ -304,14 +304,14 @@ pub trait FeedKeyLookup: Send + Sync {
 }
 
 pub struct ScopedHeadRegisters {
-    store: Arc<dyn RegisterStore>,
+    store: Arc<dyn Objects>,
     source: OnceLock<(Weak<Log>, Option<RootTime>)>,
     pub(crate) feed_keys: Option<Arc<dyn FeedKeyLookup>>,
     scopes: Arc<Mutex<ActiveScopes>>,
 }
 
 impl ScopedHeadRegisters {
-    pub fn new(store: Arc<dyn RegisterStore>) -> Self {
+    pub fn new(store: Arc<dyn Objects>) -> Self {
         Self { store, source: OnceLock::new(), feed_keys: None, scopes: Arc::default() }
     }
 
@@ -319,7 +319,7 @@ impl ScopedHeadRegisters {
         let _ = self.source.set((Arc::downgrade(log), root_time));
     }
 
-    pub(crate) fn for_pool(&self) -> Self {
+    pub(crate) fn for_log(&self) -> Self {
         Self {
             store: Arc::clone(&self.store),
             source: OnceLock::new(),
@@ -434,7 +434,7 @@ impl ScopedHeadRegisters {
     }
 
     async fn write_head(&self, key: &str, bytes: Bytes, condition: Condition) -> Result<Tag, RegisterError> {
-        self.store.put(key, bytes, condition).await
+        self.store.put_if(key, bytes, condition).await
     }
 
     pub async fn birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
@@ -927,7 +927,7 @@ async fn recovered_cut(log: &Log, segment: &SegmentRef, at: Lsn, previous: Recor
 
 fn malformed() -> RegisterError { RegisterError::Failed("Invalid RTDB head register".into()) }
 
-impl RegisterStore for ScopedHeadRegisters {
+impl Objects for ScopedHeadRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
             if let Some(head) = self.seal_read_head(key) {
@@ -944,13 +944,13 @@ impl RegisterStore for ScopedHeadRegisters {
         })
     }
 
-    fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
             let mut next = match HeadSlot::decode(&bytes).ok_or_else(malformed)? {
                 HeadSlot::Head(record) => record,
                 HeadSlot::RetiredUnborn(receipt) => {
                     if key != head_key(&receipt.child) || condition != Condition::Absent { return Err(malformed()); }
-                    return self.store.put(key, bytes, condition).await;
+                    return self.store.put_if(key, bytes, condition).await;
                 }
             };
             if key != head_key(&next.db) { return Err(malformed()); }
@@ -1227,7 +1227,7 @@ mod tests {
         };
         let key = head_key(&db);
         let _adoption = registers.scope_adoption(adoption);
-        assert!(registers.put(&key, record.bytes().into(), Condition::Absent).await.is_err());
+        assert!(registers.put_if(&key, record.bytes().into(), Condition::Absent).await.is_err());
         assert!(store.get(&key).await.unwrap().is_none());
     }
 
@@ -1241,7 +1241,7 @@ mod tests {
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
         let bytes = Bytes::from(record.bytes());
-        store.put(&head_key(&db), bytes, Condition::Absent).await.unwrap();
+        store.put_if(&head_key(&db), bytes, Condition::Absent).await.unwrap();
         assert_eq!(registers.read(&db, None).await, Err(Refusal::Corrupted));
     }
 
@@ -1256,7 +1256,7 @@ mod tests {
         };
         let current = encode(1, RecordedCut::default(), &record.bytes());
         let pending = PendingRestore { retry: [9; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
-        store.put(&head_key(&db), pending, Condition::Absent).await.unwrap();
+        store.put_if(&head_key(&db), pending, Condition::Absent).await.unwrap();
 
         let turn = RestoreTurn { db: db.clone(), retry: [9; 32], predecessor_epoch: 1, parking: false };
         let wrong = RestoreTurn { retry: [8; 32], ..turn.clone() };
@@ -1266,10 +1266,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn explicit_scoped_guards_share_across_pool_clones_and_release_on_drop() {
+    async fn explicit_scoped_guards_share_with_the_client_and_release_on_drop() {
         let store = Arc::new(MemoryRegisters::new());
         let parent = ScopedHeadRegisters::new(store);
-        let child = parent.for_pool();
+        let child = parent.for_log();
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(2) };
         let cut = RecordedCut::parked(Some(42), [7; 32]);
         let guard = parent.scope_park_cut(db.clone(), HeadVersion(3), Lsn(5), cut);

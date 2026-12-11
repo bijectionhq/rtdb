@@ -241,6 +241,8 @@ mod tests {
                 Arc::new(logkeeper::MemoryRegisters::new()),
                 crate::keeper::Placement::Static(keepers.members()),
                 cell.clone(),
+                logkeeper_testkit::test_domain(),
+                pool.clone(),
                 1_000,
                 logkeeper::LogConfig::new(Duration::from_millis(1_000)),
                 keepers.identities(),
@@ -250,7 +252,7 @@ mod tests {
             .unwrap();
             let scope = Scope { cell, pool: pool.clone() };
             let db_log = crate::PoolLog::new(
-                tier.log(&pool).unwrap(),
+                tier.log().unwrap(),
                 keepers.identities(),
                 crate::CellLimits::TEST_DEFAULT,
                 scope,

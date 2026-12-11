@@ -224,6 +224,7 @@ impl rtdb_observe::IncidentSink for LoggedIncidents {
 #[derive(Clone)]
 pub struct KeyHomeMedia {
     domain: rtdb_keys::StorageDomain,
+    home: Arc<tokio::sync::OnceCell<Arc<keyhome::KeyHome>>>,
     primary: Arc<dyn keyhome::KeyBucket>,
     secondary: Arc<dyn keyhome::KeyBucket>,
     kms: Arc<dyn keyhome::Kms>,
@@ -238,11 +239,18 @@ impl KeyHomeMedia {
         secondary: Arc<dyn keyhome::KeyBucket>,
         kms: Arc<dyn keyhome::Kms>,
     ) -> Self {
-        Self { domain, primary, secondary, kms }
+        Self { domain, home: Arc::default(), primary, secondary, kms }
     }
 
     /// The storage domain this key home keeps the keys of.
     pub fn domain(&self) -> &rtdb_keys::StorageDomain { &self.domain }
+
+    pub async fn home(&self) -> Result<Arc<keyhome::KeyHome>> {
+        self.home.get_or_try_init(|| async {
+            keyhome::KeyHome::open(self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary))
+                .await.map(Arc::new).map_err(key_home_error)
+        }).await.cloned()
+    }
 
     /// The source credentials kept in this key home.
     pub fn source_credentials(&self) -> Result<rtdb_keys::secret_vault::KeyHomeSecretVault> {
@@ -277,17 +285,15 @@ impl KeyHomeMedia {
     /// The keyrings of `scope`'s pool: each database's lineage secret, wrapped under the pool's KEK in this key home.
     pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
         let lineages = rtdb_keys::pool_lineage::PoolLineageKms::open(
-            self.domain.as_str(), scope.to_string(), Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
-        ).await.map_err(key_home_error)?;
+            self.home().await?, scope.to_string(), Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
+        ).map_err(key_home_error)?;
         Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages)))
     }
 
     /// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in
     /// this key home (IDEAL §0.1).
     pub async fn segment_keys(&self) -> Result<Arc<keyhome::SegmentKeys>> {
-        let home = keyhome::KeyHome::open(self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary))
-            .await.map_err(key_home_error)?;
-        Ok(Arc::new(keyhome::SegmentKeys::new(Arc::new(home), Arc::clone(&self.kms))))
+        Ok(Arc::new(keyhome::SegmentKeys::new(self.home().await?, Arc::clone(&self.kms))))
     }
 }
 

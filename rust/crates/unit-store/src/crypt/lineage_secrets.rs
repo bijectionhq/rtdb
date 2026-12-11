@@ -107,7 +107,7 @@ impl KeyHomeLineageSecrets {
         let Some(founder) = birth_founder(self.0.store.as_ref(), database).await? else { return Ok(false); };
         match self.0.keys.lineage_secret(keyhome::LineageId(founder.into_bytes())).await {
             Err(keyhome::Error::Destroyed) => Ok(true),
-            Err(keyhome::Error::Invalid(_)) | Ok(_) => Ok(false),
+            Err(keyhome::Error::NotFound(_)) | Ok(_) => Ok(false),
             Err(error) => Err(key_home_error(founder, error)),
         }
     }

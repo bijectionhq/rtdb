@@ -70,13 +70,15 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
         };
         let (keepers, ports) =
             in_process(cell.clone(), 3, 3, 1_000, &effects).unwrap();
-        let boundary = ports.boundary([1; 32], NodeId(1), pool.clone());
+        let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), pool.clone());
         let recorder = Arc::new(RecordingKeeperPort::new(boundary.port));
         let tier = LogTier::new(
             Arc::clone(&recorder) as Arc<dyn KeeperPort>,
             Arc::new(MemoryRegisters::new()),
             boundary.placement,
             cell.clone(),
+            logkeeper_testkit::test_domain(),
+            pool.clone(),
             1_000,
             LogConfig::new(Duration::from_millis(1_000)),
             keepers.verifier(),
@@ -84,7 +86,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
             Arc::new(NoRoots),
         )
         .unwrap();
-        let log = tier.log(&pool).unwrap();
+        let log = tier.log().unwrap();
 
         // Witnessing sends only Witness RPCs, never Append.
         let _ = log.witness(&scope, [42; 32]).await.unwrap();

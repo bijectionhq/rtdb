@@ -28,7 +28,7 @@ fn ended_by(cause: EndCause) -> Versioned<Head> {
 fn ended(successor: Option<(PoolId, DbId)>, lost: bool) -> Versioned<Head> {
     ended_by(match (successor, lost) {
         (successor, true) => EndCause::Lost { successor },
-        (Some(to), false) => EndCause::Moved { to },
+        (Some(to), false) => EndCause::Moved { to, last: None },
         (None, false) => EndCause::Terminal { last: None, memo: Bytes::new() },
     })
 }

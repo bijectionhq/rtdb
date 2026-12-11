@@ -23,14 +23,14 @@ pub fn log_error(error: Refusal) -> Anomaly {
     }
     let code = match &error {
         Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::RetireUnbornConflict | Refusal::Gap { .. } | Refusal::StaleRoot { .. } | Refusal::NotFenced
-        | Refusal::Needed { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } => crate::errors::REFUSED_CONFLICT,
+        | Refusal::Needed { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } | Refusal::SegmentKeyConflict => crate::errors::REFUSED_CONFLICT,
         Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } | Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
         Refusal::NotFound | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
         Refusal::NotInScope => crate::errors::LOG_SCOPE,
         Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced | Refusal::Expired => {
             crate::errors::REFUSED_FORBIDDEN
         }
-        Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } => crate::errors::REFUSED_INCORRECT,
+        Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } | Refusal::InvalidSegmentKey => crate::errors::REFUSED_INCORRECT,
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. } | Refusal::InvalidFence
         | Refusal::InvalidBasis | Refusal::ForkParent | Refusal::Exhausted | Refusal::Equivocated { .. } => crate::errors::REFUSED_FAULT,
         Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => crate::errors::REFUSED_UNAVAILABLE,
@@ -97,7 +97,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::NotFenced | Refusal::Needed { .. } => Anomaly::from_code(crate::errors::SEGMENT_NEEDED, "The database still needs the segment"),
         Refusal::Trimmed { .. } => Anomaly::from_code(crate::errors::HISTORY_WINDOW, "The read is below what the log retains; its records are in the root a trim was covered by"),
         Refusal::CursorExpired { .. } => Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The log feed cursor is below the retained floor"),
-        memo @ Refusal::MemoTooLarge { .. } => crate::log_error(memo),
+        Refusal::MemoTooLarge { .. } | Refusal::SegmentKeyConflict | Refusal::InvalidSegmentKey => crate::log_error(error),
         Refusal::Gap { .. } | Refusal::Full | Refusal::Punctured | Refusal::TooLarge { .. } | Refusal::Unreachable
         | Refusal::Uncommitted { .. } => {
             Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The log did not answer")

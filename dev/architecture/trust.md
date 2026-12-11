@@ -36,6 +36,8 @@ Closure affects subsequent admission observations, and a previously issued certi
 
 A certificate names `{node, cell, pool}` and, for a read follower alone, its role (`rtdb_identity::PoolRole`, `urn:rtdb:role:follower`); the issuance function decides the role from the caller's task role, so no process takes it from its configuration (Pass M; the deploy lane reverses the "never a role" rule for this one role, recorded in DEVIATIONS).
 A data-pool certificate from the AWS issuer also carries `urn:logkeeper:domain:<d>` (Logkeeper R88 §1).
+The keeper transport checks this domain against the node's key home before it opens.
+The follower role stays in the RTDB URI namespace when the subject uses Logkeeper's node, cell, pool and domain URIs.
 The issuer reads the create-only `PoolDomain` record for the authenticated role's pool on every issue and renewal.
 It refuses signing on missing or unreadable evidence or when the read binding differs from `RTDB_ISSUER_STORAGE_DOMAIN`.
 The CA's API-passthrough template uses the issuer's names, and the control and keeper certificates carry no domain SAN.

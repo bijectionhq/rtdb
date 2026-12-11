@@ -18,6 +18,7 @@ fn database(id: u128) -> [u8; 16] { id.to_be_bytes() }
 
 fn genesis(signer: &Signer, db: u128) -> SegmentGenesis {
     SegmentGenesis {
+        domain: logkeeper_contract::DomainId::new("domain").unwrap(),
         format: LOG_FORMAT,
         db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(db) },
         feed_key: FeedKey::for_database(DbId(db)),

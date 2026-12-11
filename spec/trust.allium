@@ -105,6 +105,8 @@ rule RetireTokenKeyGeneration {
 }
 
 -- RTDB's AWS clients for Logkeeper storage and segment keys authenticate each exact granted origin with pinned anchors.
+-- A follower certificate carries its role under urn:rtdb:role:follower, alongside the Logkeeper identity SANs.
+-- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
 -- Its next connection proves the renewed identity in a full handshake.
 -- A configured user or OIDC subject has no data rights without an explicit database and label grant.

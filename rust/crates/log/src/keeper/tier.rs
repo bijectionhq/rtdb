@@ -1,10 +1,9 @@
-//! One node's Logkeeper log clients, one per pool of its cell.
+//! One node's Logkeeper client, bound to its authenticated pool and storage domain.
 //!
 //! Logkeeper's log client keeps, per segment its own seal installed, the state a held writer and a seal over it share,
-//! so a process holds one client per pool for its life: [`LogTier::log`] hands out that one client.
+//! so a process holds one client for its life: [`LogTier::log`] hands out that one client.
 
 use std::{
-    collections::HashMap,
     io,
     num::NonZeroUsize,
     sync::{Arc, Mutex},
@@ -12,9 +11,9 @@ use std::{
 };
 
 use logkeeper::{
-    KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, RegisterStore,
+    KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, Objects,
 };
-use logkeeper_contract::{CellId, IdentityVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE, Zone};
+use logkeeper_contract::{CellId, DomainId, IdentityVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE, Zone};
 
 use crate::scoped_head::{RootTime, ScopedHeadRegisters};
 
@@ -132,20 +131,22 @@ impl KeeperBoundary {
     }
 }
 
-/// One node's Logkeeper clients on the log tier of its cell, one per pool.
+/// Passive: one authenticated client and its scoped head-register adapter.
 pub struct LogTier {
     port: Arc<dyn KeeperPort>,
     registers: Arc<ScopedHeadRegisters>,
     root_time: Option<RootTime>,
     placement: Placement,
     cell: CellId,
+    domain: DomainId,
+    pool: PoolId,
     config: LogConfig,
     verifier: Arc<dyn IdentityVerifier>,
     /// Where every pool's log client keeps each segment's data key `K_S`, wrapped under the pool's KEK (IDEAL §0.1).
     segment_keys: Arc<dyn SegmentKeys>,
     /// What every client fetches a checkpoint's root through when it verifies one.
     roots: Arc<dyn RootFetch>,
-    pools: Mutex<HashMap<PoolId, Arc<Log>>>,
+    client: Mutex<Option<Arc<Log>>>,
 }
 
 impl LogTier {
@@ -156,9 +157,11 @@ impl LogTier {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         port: Arc<dyn KeeperPort>,
-        registers: Arc<dyn RegisterStore>,
+        registers: Arc<dyn Objects>,
         placement: Placement,
         cell: CellId,
+        domain: DomainId,
+        pool: PoolId,
         quiet_ms: u64,
         config: LogConfig,
         verifier: Arc<dyn IdentityVerifier>,
@@ -173,30 +176,18 @@ impl LogTier {
         }
         config.validate().map_err(TierRefusal::Config)?;
         Ok(Self {
-            port, registers: Arc::new(ScopedHeadRegisters::new(registers)), placement, cell, config, verifier, segment_keys, roots,
-            root_time: None, pools: Mutex::default(),
+            port, registers: Arc::new(ScopedHeadRegisters::new(registers)), placement, cell, domain, pool, config, verifier, segment_keys, roots,
+            root_time: None, client: Mutex::default(),
         })
     }
 
-    /// Refreshes every open pool client through the cell's directory, `own` (the pool the node writes) first, opening
-    /// it if need be: each reads the leaves of this node's hash points (GETs only, `node_buckets × zones` in steady state,
-    /// whatever the size of the cell), teaches the shared discovery their live addresses, and places new segments on
-    /// their eligible keepers. Returns how many are eligible. A pool client opened between refreshes starts a refresh
-    /// when it opens ([`LogTier::log`]).
-    pub async fn refresh_keepers(&self, own: &PoolId) -> io::Result<usize> {
+    /// Refreshes the client's keeper placement and the shared discovery from its zone hints.
+    pub async fn refresh_keepers(&self) -> io::Result<usize> {
         let Placement::Hints(directory) = &self.placement else {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "keeper refresh requires hint placement"));
         };
-        let (own, _) = self.open_pool(own)?;
-        let eligible = directory.refresh(&own).await?;
-        let others: Vec<Arc<Log>> = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).values()
-            .filter(|log| !Arc::ptr_eq(log, &own))
-            .cloned()
-            .collect();
-        for log in others {
-            directory.refresh(&log).await?;
-        }
-        Ok(eligible)
+        let log = self.log()?;
+        directory.refresh(&log).await
     }
 
     /// The segment lifetime every client of this tier rolls segments within.
@@ -216,39 +207,26 @@ impl LogTier {
 
     pub fn scoped_heads(&self) -> Arc<ScopedHeadRegisters> { Arc::clone(&self.registers) }
 
-    /// This process's client on `pool`'s heads and segments: the same client for the process's life. A client opened
-    /// with hint placement starts a refresh on the caller's runtime. Its placement set starts empty.
-    pub fn log(&self, pool: &PoolId) -> io::Result<Arc<Log>> {
-        let (client, opened) = self.open_pool(pool)?;
-        if opened && let Placement::Hints(directory) = &self.placement
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
-            let client = Arc::clone(&client);
-            let directory = Arc::clone(directory);
-            // A failed read leaves it to the next timed refresh.
-            runtime.spawn(async move { let _ = directory.refresh(&client).await; });
-        }
-        Ok(client)
-    }
-
-    fn open_pool(&self, pool: &PoolId) -> io::Result<(Arc<Log>, bool)> {
-        let mut pools = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(log) = pools.get(pool) {
-            return Ok((Arc::clone(log), false));
+    /// Returns the same client for every database address this node serves.
+    /// The client uses its own pool to authorize writes and its domain to authorize segment reads.
+    pub fn log(&self) -> io::Result<Arc<Log>> {
+        let mut stored = self.client.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(log) = stored.as_ref() {
+            return Ok(Arc::clone(log));
         }
         let keepers = KeeperSet::new(match &self.placement {
             Placement::Static(members) => members.clone(),
             Placement::Hints(_) => Vec::new(),
         });
-        let registers = Arc::new(self.registers.for_pool());
+        let registers = Arc::new(self.registers.for_log());
         let client = Log::new(
             Arc::clone(&self.port), registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
-            pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
+            self.domain.clone(), self.pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
         ).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let client = Arc::new(client);
         registers.bind_log(&client, self.root_time);
-        pools.insert(pool.clone(), Arc::clone(&client));
-        Ok((client, true))
+        *stored = Some(Arc::clone(&client));
+        Ok(client)
     }
 }
 

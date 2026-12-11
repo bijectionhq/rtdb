@@ -15,6 +15,7 @@ fn members() -> Vec<Member> {
 
 pub(crate) fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentGenesis {
     SegmentGenesis {
+        domain: logkeeper_contract::DomainId::new("domain").unwrap(),
         format: LOG_FORMAT,
         db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(7) },
         feed_key: logkeeper_contract::FeedKey::for_database(DbId(7)),

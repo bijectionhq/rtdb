@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(refused(&memo(), Refusal::Ended { current: dropped }), Some(Answer::Gone));
         let moved = Head::End {
             end: Lsn(4), root: None, chain: EMPTY_CHAIN, basis: RootBasis::Empty,
-            cause: EndCause::Moved { to: (PoolId::new("other").unwrap(), logkeeper_contract::DbId(1)) }, last_masking: Lsn(0),
+            cause: EndCause::Moved { to: (PoolId::new("other").unwrap(), logkeeper_contract::DbId(1)), last: None }, last_masking: Lsn(0),
         };
         assert_eq!(refused(&memo(), Refusal::Ended { current: Box::new(Versioned { value: moved, version: HeadVersion(3), annex: Bytes::new() }) }),
             Some(Answer::Gone));

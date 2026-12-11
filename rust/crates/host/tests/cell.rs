@@ -999,7 +999,7 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
 
     let route = first.move_to(db, "orders", &second).await.unwrap();
     let (ended, version) = first.head_version(db).await.unwrap();
-    let Head::End { end, root: Some(_), cause: EndCause::Moved { to: (pool, successor) }, .. } = ended else {
+    let Head::End { end, root: Some(_), cause: EndCause::Moved { to: (pool, successor), .. }, .. } = ended else {
         panic!("the move ended the database in its old pool: {ended:?}")
     };
     assert_eq!((pool.as_str(), successor.0, version), (OTHER_POOL, db.0.as_u128(), HeadVersion(4)), "End names the successor pool at v=4, after the park's v=3");
@@ -1920,16 +1920,6 @@ async fn newest_checkpoint_from(cell: &Cell, db: Db, through: Lsn) -> logkeeper_
     panic!("no root object of {db} carries a checkpoint through {through:?}")
 }
 
-// Writer scope.
-// Setup: one cell with pools P1 and P2; node A in P1 writes D; a certificate issued for {cell, P2, node X}.
-// Actions and assertions:
-// 1. A creates D in P1 and writes: `Hot { S1, writer: A }`, v=2.
-// 2. Present S1's writer key under the P2 certificate to S1's keepers (append, fence, repair): each keeper refuses
-//    `NotInScope`.
-// 3. Identity checks: certificates carry {cell, pool, node} and no role SAN; a certificate naming the node `keepers`
-//    or `control` is refused at issue and at admission.
-// 4. D's head is unchanged (v=2); S1's commit did not move; D reads its own rows only.
-// Must NOT happen: any keeper accepting the foreign-pool request; a role SAN granting access.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() {
     let cell = Cell::new();
@@ -1949,13 +1939,17 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
         let record = Record::plain(&b"foreign"[..], [0; 32]);
         let requests = [
             SegRequest::Append { segment, at, records: vec![record.clone()], seal: tip },
-            SegRequest::Repair { segment, at, records: vec![record], seals: vec![tip] },
-            SegRequest::Fence { segment },
+            SegRequest::Beacon { segment, seal: tip },
+            SegRequest::Trim { segment, through: state.accepted },
         ];
         for request in requests {
             let reply = raw.call(member.keeper, request.clone()).await.unwrap();
             assert_eq!(reply, SegReply::Refused(SegRefusal::NotInScope), "keeper {:?} on {request:?}", member.keeper);
         }
+        let query = raw.call(member.keeper, SegRequest::Query { segment }).await.unwrap();
+        assert!(matches!(query, SegReply::State(_)), "{query:?}");
+        let read = raw.call(member.keeper, SegRequest::Read { segment, from: Lsn(1), max: 1 }).await.unwrap();
+        assert!(matches!(read, SegReply::Records { .. }), "{read:?}");
     }
 
     let subject = rtdb_identity::NodeSubject { node: foreign.node, scope: foreign.scope.clone(), role: foreign.role };

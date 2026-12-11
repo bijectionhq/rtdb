@@ -84,7 +84,7 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
     x.acts.mark_moved(db, Some(&name), b.clone()).await.expect("mark moved");
 
     let ended = head(&x.log, db).await;
-    let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to }, last_masking } = ended.value else {
+    let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to, .. }, last_masking } = ended.value else {
         panic!("A's head is not End with a successor");
     };
     assert_eq!(rtdb_log::log_address::successor(&to), (pool_id(&b).expect("pool"), db.0));

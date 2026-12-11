@@ -385,6 +385,7 @@ mod tests {
             })
             .collect();
         SegmentGenesis {
+            domain: logkeeper_contract::DomainId::new("domain").unwrap(),
             format: LOG_FORMAT,
             db: DbRef {
                 cell: CellId::new("cell").unwrap(),

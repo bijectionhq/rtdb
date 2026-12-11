@@ -526,8 +526,8 @@ fn startup_does_not_read_the_retired_checkpoint_segments_setting() {
 }
 
 #[cfg(feature = "hosted")]
-#[test]
-fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_retirement() {
+#[tokio::test]
+async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_retirement() {
     use std::sync::Arc;
     use rtdb_host::providers::{Keys, OpenedObjects, StorageMedia};
 
@@ -546,6 +546,10 @@ fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_ret
         domain: rtdb_keys::bucket::StorageDomain::new("pool-a").unwrap(),
         objects: OpenedObjects { opened, retirement: Some(Arc::new(retirement)) },
         keys: Keys::Shared(Arc::new(rtdb_keys::memory::LocalKeyService::new())),
+        key_home: Arc::new(keyhome::KeyHome::open("pool-a",
+            Arc::new(keyhome::MemoryKeyBucket::new("primary")),
+            Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+        ).await.unwrap()),
         keyrings: rtdb_keys::memory::boot_clock_keyrings(),
     };
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);

@@ -29,10 +29,9 @@ struct PoolKey {
 }
 
 impl PoolLineageKms {
-    pub async fn open(
-        domain: &str, pool: String, primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket>, kms: Arc<dyn Kms>,
+    pub fn open(
+        home: Arc<KeyHome>, pool: String, primary: Arc<dyn KeyBucket>, replica: Arc<dyn KeyBucket>, kms: Arc<dyn Kms>,
     ) -> Result<Arc<keyhome::LineageSecrets>> {
-        let home = Arc::new(KeyHome::open(domain, primary.clone(), replica.clone()).await?);
         let wrapping = Self::new(&home, pool, primary, replica, kms)?;
         Ok(Arc::new(keyhome::LineageSecrets::new(home, Arc::new(wrapping))))
     }

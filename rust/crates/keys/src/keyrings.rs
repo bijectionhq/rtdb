@@ -27,7 +27,7 @@ pub fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
         keyhome::Error::Unavailable(message) | keyhome::Error::Busy(message) => Error::Remote { key, message },
         keyhome::Error::Conflict => Error::Remote { key, message: "the key home changed under a write".into() },
         keyhome::Error::Corrupt(reason) | keyhome::Error::Unsupported(reason) => Error::CorruptUnit { key, reason },
-        error @ (keyhome::Error::Versioned(_) | keyhome::Error::Invalid(_)) => Error::Task(format!("{key}: {error}")),
+        error @ (keyhome::Error::Versioned(_) | keyhome::Error::Invalid(_) | keyhome::Error::NotFound(_)) => Error::Task(format!("{key}: {error}")),
     }
 }
 
@@ -90,7 +90,7 @@ impl UnitKeyrings {
             // lag, and only a later settle tells.
             Err(keyhome::Error::Unavailable(_) | keyhome::Error::Busy(_)) => Ok(KeyringRegions::Behind),
             // The serving region holds no such keyring, and the key home follows only what the serving region holds.
-            Err(keyhome::Error::Invalid(_)) => Ok(KeyringRegions::Absent),
+            Err(keyhome::Error::NotFound(_)) => Ok(KeyringRegions::Absent),
             Err(error) => Err(Error::Task(format!("Keyring {} does not settle: {error}", hex(&ring.keyring)))),
         }
     }

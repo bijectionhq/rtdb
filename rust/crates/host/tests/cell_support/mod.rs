@@ -56,11 +56,11 @@ use rtdb_cell::due::{Disposition, DuePurpose, DueSet, ReportPosition};
 use rtdb_cell::due_runner::FireOutcome;
 use rtdb_identity::local::LocalAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, PoolAddress, Standing, NodeSubject};
-use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
+use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, Objects, Tag};
 use logkeeper_testkit::MemoryKeepers;
 use rtdb_log::keeper::LogTier;
 use logkeeper_contract::HeadRecord;
-use logkeeper_contract::{DbRef, Key32, ListedSegmentKey, SegmentKeyError, SegmentKeys};
+use logkeeper_contract::{DbRef, DomainId, Key32, ListedSegmentKey, SegmentKeyError, SegmentKeys};
 use logkeeper_contract::SegmentKey as ContractSegmentKey;
 use logkeeper_contract::{BoxFuture, CellId, Checkpoint, Head, HeadVersion, KeeperId, Lsn, NodeId as KeeperNodeId, PoolId, Record, SegmentId, SegmentRef, TimeWitness};
 use logkeeper_contract::{KeyDigest, ReadResult, Scope as LogScope, WriteResult};
@@ -293,7 +293,7 @@ impl Cell {
         let cell = CellId::new(CELL).expect("a valid cell name");
         let pool = PoolId::new(&options.pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
         let port: Arc<dyn KeeperPort> =
-            self.keepers.port(me, KeeperNodeId(identity.node().as_uuid().as_u128()), cell.clone(), pool);
+            self.keepers.port_in(me, KeeperNodeId(identity.node().as_uuid().as_u128()), cell.clone(), Some(DomainId::new(DOMAIN).unwrap()), pool.clone());
         let mut config = LogConfig::new(Q);
         config.call_timeout = Duration::from_millis(300);
         config.retries = 1;
@@ -308,7 +308,7 @@ impl Cell {
         // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
         // takes it at construction (API-v1: no `set_root_fetch`).
         let parent_roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
-        let tier = LogTier::new(port, self.head_registers(), rtdb_log::keeper::Placement::Static(self.keepers.members()), cell.clone(), LIMITS.quiet_ms(), config,
+        let tier = LogTier::new(port, self.head_registers(), rtdb_log::keeper::Placement::Static(self.keepers.members()), cell.clone(), DomainId::new(DOMAIN).unwrap(), pool, LIMITS.quiet_ms(), config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
             .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?;
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
@@ -377,7 +377,7 @@ impl Cell {
         match keyhome::SegmentKeys::new(home, kms).segment_key(pool, db.0.as_u128(), segment.0).await {
             Ok(key) => Ok(SegmentKey::Present(key)),
             Err(keyhome::Error::Punctured) => Ok(SegmentKey::Retired),
-            Err(keyhome::Error::Invalid(message)) if message.ends_with("does not exist") => Ok(SegmentKey::Absent),
+            Err(keyhome::Error::NotFound(_)) => Ok(SegmentKey::Absent),
             Err(error) => Err(Anomaly::from_code(KEY_HOME, error.to_string())),
         }
     }
@@ -470,11 +470,11 @@ impl Cell {
     pub async fn witness(&self, pool: &str) -> Result<TimeWitness> {
         let cell = CellId::new(CELL).expect("a valid cell name");
         let pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
-        let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], KeeperNodeId(0), cell.clone(), pool.clone());
+        let port: Arc<dyn KeeperPort> = self.keepers.port_in([0xE2; 32], KeeperNodeId(0), cell.clone(), Some(DomainId::new(DOMAIN).unwrap()), pool.clone());
         let (home, kms) = self.key_home().await?;
         let log = logkeeper::Log::new(
             port, self.head_registers(), Arc::new(keyhome::SegmentKeys::new(home, kms)),
-            logkeeper::KeeperSet::new(self.keepers.members()), cell.clone(), pool.clone(), LogConfig::new(Q),
+            logkeeper::KeeperSet::new(self.keepers.members()), cell.clone(), DomainId::new(DOMAIN).unwrap(), pool.clone(), LogConfig::new(Q),
             self.keepers.identities(), Arc::new(logkeeper_contract::NoRoots),
         ).map_err(|error| Anomaly::from_code(WITNESS_2, error))?;
         let witnessed = log.witness(&logkeeper_contract::Scope { cell, pool }, nonce()).await
@@ -586,7 +586,8 @@ impl RawKeeper {
     fn new(keepers: &MemoryKeepers, key: [u8; 32], node: KeeperNodeId, cell: &str, pool: &str) -> Result<Self> {
         let cell = CellId::new(cell).ok_or_else(|| Anomaly::from_code(CELL_2, "not a cell name"))?;
         let pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
-        Ok(Self(keepers.port(key, node, cell, pool)))
+        let domain = (!pool.is_reserved()).then(|| DomainId::new(DOMAIN).unwrap());
+        Ok(Self(keepers.port_in(key, node, cell, domain, pool)))
     }
 
     /// One request to `keeper`.
@@ -606,7 +607,7 @@ struct TierLogs {
 impl PoolLogs for TierLogs {
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
         let pool = PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
-        let log = self.tier.log(&pool).map_err(|error| Anomaly::from_code(LOG_TIER, error.to_string()))?;
+        let log = self.tier.log().map_err(|error| Anomaly::from_code(LOG_TIER, error.to_string()))?;
         let scope = LogScope { cell: self.cell.clone(), pool };
         Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, LIMITS, scope).with_scoped_heads(self.tier.scoped_heads()))
     }
@@ -641,7 +642,7 @@ impl SegmentKeys for CreatedKeys {
         self.home.delete(db, segment)
     }
 
-    fn list<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, std::result::Result<Vec<ListedSegmentKey>, SegmentKeyError>> {
+    fn list<'a>(&'a self, db: logkeeper_contract::DbId) -> BoxFuture<'a, std::result::Result<Vec<ListedSegmentKey>, SegmentKeyError>> {
         self.home.list(db)
     }
 }
@@ -672,7 +673,7 @@ fn register_error(error: Anomaly) -> RegisterError {
     }
 }
 
-impl RegisterStore for HeadRegisters {
+impl Objects for HeadRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
             let held = self.store.get_tagged(key).await.map_err(register_error)?;
@@ -680,7 +681,7 @@ impl RegisterStore for HeadRegisters {
         })
     }
 
-    fn put<'a>(&'a self, key: &'a str, bytes: bytes::Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+    fn put_if<'a>(&'a self, key: &'a str, bytes: bytes::Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
         Box::pin(async move {
             let record = rtdb_log::scoped_head::decode_head_record(&bytes).expect("a head register holds a head record");
             let outcome = match condition {

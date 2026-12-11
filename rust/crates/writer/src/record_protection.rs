@@ -317,6 +317,7 @@ mod tests {
             db: DbId(db.as_u128()),
         };
         let genesis = SegmentGenesis {
+            domain: logkeeper_contract::DomainId::new("domain").unwrap(),
             format: LOG_FORMAT,
             feed_key: FeedKey::for_database(db_ref.db),
             db: db_ref,

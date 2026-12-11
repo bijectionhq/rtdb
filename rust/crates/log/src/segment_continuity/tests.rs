@@ -19,6 +19,7 @@ impl Roll {
         let writer = Signer::from_seed(&[1; 32]);
         let db = DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(1) };
         let prior = SegmentGenesis {
+            domain: logkeeper_contract::DomainId::new("domain").unwrap(),
             format: LOG_FORMAT,
             feed_key: FeedKey::for_database(db.db),
             db,
@@ -58,6 +59,17 @@ impl Roll {
     fn check(&self) -> Result<BatchEnd, ContinuityRefusal> {
         self.next.continuation_of(&self.prior, Some(&self.held), Some(&self.identities))
     }
+}
+
+#[test]
+fn genesis_authenticates_the_domain_and_refuses_format_21() {
+    let genesis = Roll::new().prior;
+    assert_eq!(genesis.format, 22);
+    assert_eq!(SegmentGenesis::decode(&genesis.bytes()), Some(genesis.clone()));
+    let foreign = SegmentGenesis { domain: logkeeper_contract::DomainId::new("foreign").unwrap(), ..genesis.clone() };
+    assert_ne!(genesis.id(), foreign.id());
+    let previous = SegmentGenesis { format: 21, ..genesis };
+    assert!(SegmentGenesis::decode(&previous.bytes()).is_none());
 }
 
 fn fence(identities: &TestIdentities, prior: &SegmentGenesis, end: BatchEnd) -> FenceCertificate {

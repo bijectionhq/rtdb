@@ -615,6 +615,7 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
         end: logkeeper_contract::Lsn(5), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
         cause: logkeeper_contract::EndCause::Moved {
             to: (logkeeper_contract::PoolId::new("q").unwrap(), logkeeper_contract::DbId(db.0.as_u128())),
+            last: None,
         },
         last_masking: logkeeper_contract::Lsn(0),
     };

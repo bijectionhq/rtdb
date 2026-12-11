@@ -4,7 +4,7 @@ use rtdb_trust::rights::{Right, RightSet};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, RegisterError, RegisterStore, Tag, head_key};
+use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, RegisterError, Objects, Tag, head_key};
 use logkeeper_contract::{
     BoxFuture, CellId, DbRef, EMPTY_CHAIN, Ending, FetchedRoot, Head, IdentityVerifier, Lsn, Next, NodeId, PoolId, Record, Refusal,
     RootBasis, RootFetch, Scope, Writer as _, chain_base, root_digest,
@@ -58,7 +58,7 @@ struct ChangingRegisters {
     reads: std::sync::atomic::AtomicUsize,
 }
 
-impl RegisterStore for ChangingRegisters {
+impl Objects for ChangingRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
             self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -66,14 +66,14 @@ impl RegisterStore for ChangingRegisters {
             let next = self.after_get.lock().unwrap().take();
             if let Some(next) = next {
                 let (_, tag) = observed.as_ref().unwrap();
-                self.inner.put(key, next, Condition::Matches(tag.clone())).await?;
+                self.inner.put_if(key, next, Condition::Matches(tag.clone())).await?;
             }
             Ok(observed)
         })
     }
 
-    fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
-        self.inner.put(key, bytes, condition)
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+        self.inner.put_if(key, bytes, condition)
     }
 }
 
@@ -272,7 +272,7 @@ impl Fixture {
         let roots = Arc::new(WatchRoots::default());
         let log = Arc::new(Log::new(
             keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
-            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch.unwrap_or_else(|| roots.clone()),
+            cell_id(), logkeeper_testkit::test_domain(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch.unwrap_or_else(|| roots.clone()),
         ).unwrap());
         scoped_heads.bind_log(&log, Some(|_| Ok(None)));
         let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(source));
@@ -441,6 +441,34 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
     assert_eq!(split.successors[0].child.as_ref().unwrap().filter_digest.as_ref(), digest.as_slice());
 }
 
+#[tokio::test]
+async fn pool_watch_round_trips_the_live_move_source_genesis() {
+    use super::pool_watch::{cursor_head, wire_head};
+    use logkeeper_contract::{EndCause, Ending, HeadVersion};
+    use rtdb_cell::pool_feed::HeadObservation;
+
+    let fixture = Fixture::new();
+    let database = fixture.create("orders", 1).await;
+    let db = address(database);
+    let head = fixture.log.seal(&db, HeadVersion(1), Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    let end = Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() });
+    let ended = fixture.log.seal(&db, head.version, end).await.unwrap().into_head();
+    let Head::End { end, root, chain, basis, cause: EndCause::Terminal { last: Some(last), .. }, last_masking } = ended.value
+        else { panic!("the fenced end carries its genesis") };
+    let moved = Head::End { end, root, chain, basis, last_masking,
+        cause: EndCause::Moved { to: (PoolId::new("target").unwrap(), db.db), last: Some(last) },
+    };
+    let observation = HeadObservation::from_parts(logkeeper_contract::Versioned {
+        value: moved.clone(), version: ended.version, annex: Bytes::new(),
+    }, head.version.0, ended.version, RecordedCut::default());
+    let id = Bytes::copy_from_slice(database.0.as_bytes());
+    let cursor = proto::PoolWatchDatabaseCursor {
+        database_id: id.clone(), head: Some(wire_head(&observation, &db, &id).unwrap()), ..Default::default()
+    };
+    let verifier = fixture.heads.access.feed_verifier("pool").unwrap().unwrap();
+    assert_eq!(cursor_head(&verifier, &db, &cursor).unwrap(), Some(moved));
+}
+
 struct SeedCustody(u8);
 
 impl SignerCustody for SeedCustody {
@@ -459,7 +487,7 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
     use rtdb_trust::access::{ASSIGNMENT_ROOT, AssignmentRoot};
     use rtdb_trust::capability::{PoolSigner, RootCeiling, RootRule, RootVersions};
 
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let store = rtdb_store::register::Objects::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let grants = GrantRoots::new(store, Cell::new("cell"));
     let watch = fixture.heads.pool_watch.get().unwrap();
@@ -511,7 +539,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     };
     use rtdb_value::names::{CellName, RootId};
 
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let store = rtdb_store::register::Objects::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let allowed = fixture.bind("orders", 1).await;
     let denied = fixture.bind("other", 2).await;
@@ -623,7 +651,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
 
 #[tokio::test]
 async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_on_retry() {
-    use logkeeper::{Condition, RegisterError, RegisterStore, Tag};
+    use logkeeper::{Condition, RegisterError, Objects, Tag};
     use logkeeper_contract::{BoxFuture, Refusal};
     use rtdb_fold_persisted::placed_roots::{ColdImage, recovery::Won};
     use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
@@ -638,19 +666,19 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
         refuse: AtomicBool,
     }
 
-    impl RegisterStore for PausePublication {
+    impl Objects for PausePublication {
         fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
             self.inner.get(key)
         }
 
-        fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+        fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
             Box::pin(async move {
                 if decode_head_record(&bytes).is_some_and(|head| matches!(head.head, Head::Cold(..)))
                     && self.refuse.swap(false, Ordering::SeqCst)
                 {
                     return Err(RegisterError::Busy);
                 }
-                self.inner.put(key, bytes, condition).await
+                self.inner.put_if(key, bytes, condition).await
             })
         }
     }
@@ -667,7 +695,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let connect = |node| {
         let log = Arc::new(Log::new(
             memory.port([node; 32], NodeId(u128::from(node)), cell_id(), pool_id()),
-            registers.clone(), keys.clone(), KeeperSet::new(memory.members()), cell_id(), pool_id(),
+            registers.clone(), keys.clone(), KeeperSet::new(memory.members()), cell_id(), logkeeper_testkit::test_domain(), pool_id(),
             LogConfig::new(Q), memory.identities(), storage.parent_roots(),
         ).unwrap());
         let limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
@@ -926,7 +954,7 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     use rtdb_trust::capability::PoolSigner;
     use rtdb_value::names::{CellName, PoolName};
 
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let store = rtdb_store::register::Objects::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let db = fixture.create("idle", 29).await;
     let pool = Pool::new("pool");
@@ -1017,7 +1045,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     };
     use rtdb_value::{key_range::KeyRange, names::{CellName, RootId}};
 
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let store = rtdb_store::register::Objects::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let roots = GrantRoots::new(store, Cell::new("cell"));
     let pool = Pool::new("pool");
@@ -1170,7 +1198,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         }
     }
 
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let store = rtdb_store::register::Objects::in_memory().space().clone();
     let range_id = RangeId {
         interval: rtdb_log::feed_key::FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) },
         birth_view: 3,
@@ -1381,7 +1409,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     use rtdb_trust::capability::{Coverage, LabelCoverage};
     use rtdb_value::key_range::KeyRange;
 
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let store = rtdb_store::register::Objects::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let first = fixture.bind("first", 61).await;
     fixture.bind("second", 62).await;
@@ -1613,7 +1641,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     writer.append(Lsn(2), vec![evidence_record(&19i64.to_be_bytes())], AppendKind::Other).await.unwrap();
     let replacement = fixture.log.seal(&address, first_roll.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
     let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
+    fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
     *fixture.changing.after_get.lock().unwrap() = Some(new);
     fixture.take();
 
@@ -1650,7 +1678,7 @@ async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
     let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(),
         RestorableFloor { position: 1, time_micros: Some(9) }, logkeeper_contract::Lsn(1)).await.unwrap();
     let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
+    fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
     *fixture.changing.after_get.lock().unwrap() = Some(new);
     fixture.take();
 
@@ -1897,7 +1925,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     log.raise_restorable_floor(observed, RestorableFloor { position: 1, time_micros: Some(9) }, logkeeper_contract::Lsn(1)).await.unwrap();
     let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
+    fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
     *fixture.changing.after_get.lock().unwrap() = Some(new);
     fixture.take();
 
@@ -2048,7 +2076,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 1, time_micros: Some(9) }, logkeeper_contract::Lsn(1))
         .await.unwrap();
     let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
+    fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
     *fixture.changing.after_get.lock().unwrap() = Some(new);
 
     let answer = backend.retained_footprint(vec![footprint_query(db)]).await.unwrap();
@@ -2323,7 +2351,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     };
     use rtdb_value::{key_range::KeyRange, names::{CellName, RootId}};
 
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let store = rtdb_store::register::Objects::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let moved = fixture.bind("moved", 101).await;
     let other = fixture.bind("other", 102).await;
@@ -3071,7 +3099,7 @@ use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlin
     use rtdb_history::row_deadline::{Edit, Slots};
     use rtdb_value::id::TableRef;
 
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let store = rtdb_store::register::Objects::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let pool = Pool::new("pool");
     let purpose = "owner";
@@ -3172,7 +3200,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     use proto::pool_head_replay_page::Remainder;
     use rtdb_cell::pool_feed::{FeedPosition, PoolFeedVerifier, SealStep};
 
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let store = rtdb_store::register::Objects::in_memory().space().clone();
     let source = Arc::new(ScriptedRanges::new(5));
     let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
@@ -3259,7 +3287,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
     use proto::pool_head_replay_page::Remainder;
     use rtdb_cell::pool_feed::FeedPosition;
 
-    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let store = rtdb_store::register::Objects::in_memory().space().clone();
     let source = Arc::new(ScriptedRanges::new(5));
     let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;

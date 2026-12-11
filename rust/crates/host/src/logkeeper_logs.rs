@@ -18,7 +18,7 @@ use rtdb_fold_persisted::placed_roots::cold_root_time;
 use rtdb_fold_persisted::placed_roots::{ParentLogs, ParentRoots};
 use logkeeper::LogConfig;
 use logkeeper_contract::{
-    AdvanceReplayPoint, AdvanceStream, AdvanceVector, CellId, DbRef, FeedKey, FeedKeyRange, HeadReads,
+    AdvanceReplayPoint, AdvanceStream, AdvanceVector, CellId, DbRef, DomainId, FeedKey, FeedKeyRange, HeadReads,
     IdentityVerifier, KeeperId, OwnerCursor, PoolFeed, PoolId, Refusal, RootFetch, Scope,
     SegmentKeys,
 };
@@ -68,11 +68,11 @@ const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
 const ROOT_HEAD_BOUND: Duration = Duration::from_secs(5);
 
 impl LogkeeperLogs {
-    /// Re-reads the leaves of this node's hash points in the cell's keeper hints for each pool log, its own pool's
-    /// first: the transport dials what they name until their hints expire, and new segments go on the eligible ones.
+    /// Re-reads the leaves of this node's hash points in the cell's keeper hints.
+    /// The transport dials the learned addresses until their hints expire.
     /// Returns how many are eligible.
     pub(crate) async fn refresh_keepers(&self) -> Result<usize> {
-        self.tier.refresh_keepers(&self.own).await.map_err(|error| {
+        self.tier.refresh_keepers().await.map_err(|error| {
             Anomaly::from_code(crate::errors::KEEPER_HINTS, format!("The keeper hints could not be read: {error:?}"))
         })
     }
@@ -98,6 +98,7 @@ impl LogkeeperLogs {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn over(
         identity: &NodeIdentity,
+        storage_domain: &rtdb_keys::StorageDomain,
         keepers: KeeperBoundary,
         registers: rtdb_blob::RegisterSpace,
         limits: CellLimits,
@@ -112,6 +113,8 @@ impl LogkeeperLogs {
         }
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
+        let domain = DomainId::new(storage_domain.as_str())
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::POOL_DOMAIN, "The pool storage domain is not a valid Logkeeper domain"))?;
         let own = PoolId::new(identity.scope().pool)
             .ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::POOL, "The node certificate names no valid pool"))?;
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
@@ -120,8 +123,8 @@ impl LogkeeperLogs {
         let parent_roots = Arc::new(match tokio::runtime::Handle::try_current() {
             Ok(_) => {
                 let heads = Arc::clone(&built);
-                let logs: ParentLogs = Arc::new(move |db| {
-                    let log = heads.get()?.upgrade()?.log(&db.pool).ok()?;
+                let logs: ParentLogs = Arc::new(move |_| {
+                    let log = heads.get()?.upgrade()?.log().ok()?;
                     Some(log as Arc<dyn HeadReads>)
                 });
                 ParentRoots::reading(logs, Arc::clone(&verifier))
@@ -150,7 +153,7 @@ impl LogkeeperLogs {
                 if tokio::runtime::Handle::try_current().is_ok_and(|c| c.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread) {
                     return None;
                 }
-                let log: Arc<dyn HeadReads> = heads.get()?.upgrade()?.log(&parent.pool).ok()?;
+                let log: Arc<dyn HeadReads> = heads.get()?.upgrade()?.log().ok()?;
                 let verifier = Arc::clone(&verifier);
                 let parent = parent.clone();
                 let (sent, received) = std::sync::mpsc::sync_channel(1);
@@ -173,6 +176,8 @@ impl LogkeeperLogs {
             heads.clone(),
             placement,
             cell.clone(),
+            domain,
+            own.clone(),
             limits.quiet_ms(),
             config,
             Arc::clone(&verifier),
@@ -204,14 +209,12 @@ impl LogkeeperLogs {
 }
 
 impl PoolLogs for LogkeeperLogs {
-    /// The handle on `pool`'s heads and segments, under the node certificate's `{cell, pool}` scope. Only the node's own
-    /// pool is written through it (`Seats`' `own`); another pool's handle is for reading its heads, as a pool
-    /// move's successor reads the old pool's `End`: the keepers refuse its segment calls (`NotInScope`) and IAM its head
-    /// writes.
+    /// Addresses a pool through the node's authenticated client.
+    /// Logkeeper admits own-pool writes and same-domain reads and endings.
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
         let pool = PoolId::new(pool.as_str()).ok_or_else(||
             Anomaly::from_code(rtdb_cell::errors::POOL, format!("{pool} is not a pool name")))?;
-        let log = self.tier.log(&pool).map_err(tier_error)?;
+        let log = self.tier.log().map_err(tier_error)?;
         let own = pool == self.own;
         let log = PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })
             .with_scoped_heads(self.tier.scoped_heads());
@@ -322,7 +325,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 _ => None,
             };
         }
-        let log = self.tier.log(&self.own).map_err(|_| Refusal::Unreachable)?;
+        let log = self.tier.log().map_err(|_| Refusal::Unreachable)?;
         let range = keeper_range(&bounds)?;
         let routing = log.advance_routes(&range, &[]).await?;
         let mut refs = Vec::new();
@@ -356,7 +359,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         if let Some(replay) = replay {
             return Err(ReadRangeError::CursorExpired { keeper_floor: replay.through });
         }
-        let log = self.tier.log(&self.own).map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
+        let log = self.tier.log().map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),
         })?;
@@ -492,7 +495,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             let (keeper, generation, seq) = replay.point;
             AdvanceReplayPoint::new(KeeperId(keeper), generation, seq)
         });
-        let log = self.tier.log(&self.own).map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
+        let log = self.tier.log().map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),
         })?;
@@ -609,7 +612,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         })?;
         let deadline = tokio::time::Instant::now() + bound;
         loop {
-            let log = self.tier.log(&self.own).map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
+            let log = self.tier.log().map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
             let held = self.advances.wait(log, range.clone(), owner_cursor.clone());
             match tokio::time::timeout_at(deadline, held).await {
                 Err(_) => return Ok(AdvanceWait::Elapsed),

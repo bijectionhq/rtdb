@@ -64,7 +64,7 @@ pub fn standing_of(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) ->
     };
     let end_position = end.0;
     let decision = match cause {
-        EndCause::Moved { to: (pool, _) } => TerminalDecision::Moved { to_pool: pool.as_str().to_owned(), end_position },
+        EndCause::Moved { to: (pool, _), .. } => TerminalDecision::Moved { to_pool: pool.as_str().to_owned(), end_position },
         EndCause::Lost { successor: Some((_, successor)) } => {
             TerminalDecision::Lost { successor: uuid::Uuid::from_u128(successor.0), end_position }
         }
@@ -323,7 +323,7 @@ impl PoolHeads {
         let log = self.pools.of(from_pool)?.database(db.0);
         let head = log.head().await.map_err(log_error)?;
         rtdb_log::checked_head(&log, &head.value)?;
-        let Head::End { cause: EndCause::Moved { to }, .. } = &head.value else {
+        let Head::End { cause: EndCause::Moved { to, .. }, .. } = &head.value else {
             return Err(Anomaly::from_code(crate::errors::MOVE, format!("{db} has not been moved out of {from_pool}")));
         };
         let (pool, successor) = log_address::successor(to);
@@ -424,7 +424,7 @@ mod tests {
         assert_eq!(standing_of(&dropped, None).unwrap(), Standing::Ended(TerminalDecision::Dropped { end_position: 12 }));
 
         let pool = PoolId::new("p2").unwrap();
-        let moved = annexed(ended(EndCause::Moved { to: log_address::successor_ref(pool, uuid::Uuid::from_u128(3)) }), &live);
+        let moved = annexed(ended(EndCause::Moved { to: log_address::successor_ref(pool, uuid::Uuid::from_u128(3)), last: None }), &live);
         assert_eq!(
             standing_of(&moved, None).unwrap(),
             Standing::Ended(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 12 })

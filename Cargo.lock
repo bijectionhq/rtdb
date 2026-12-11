@@ -2816,7 +2816,7 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=09bcf49c18abb145adbd14912f952c9ed2fede3d#09bcf49c18abb145adbd14912f952c9ed2fede3d"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=c11ddc708b3484b24ec19810a044d0d38de1e579#c11ddc708b3484b24ec19810a044d0d38de1e579"
 dependencies = [
  "aws-sdk-kms",
  "bytes",
@@ -2943,7 +2943,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=09bcf49c18abb145adbd14912f952c9ed2fede3d#09bcf49c18abb145adbd14912f952c9ed2fede3d"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=c11ddc708b3484b24ec19810a044d0d38de1e579#c11ddc708b3484b24ec19810a044d0d38de1e579"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -2965,7 +2965,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-contract"
 version = "0.6.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=09bcf49c18abb145adbd14912f952c9ed2fede3d#09bcf49c18abb145adbd14912f952c9ed2fede3d"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=c11ddc708b3484b24ec19810a044d0d38de1e579#c11ddc708b3484b24ec19810a044d0d38de1e579"
 dependencies = [
  "bytes",
  "ed25519-dalek",
@@ -2979,7 +2979,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=09bcf49c18abb145adbd14912f952c9ed2fede3d#09bcf49c18abb145adbd14912f952c9ed2fede3d"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=c11ddc708b3484b24ec19810a044d0d38de1e579#c11ddc708b3484b24ec19810a044d0d38de1e579"
 dependencies = [
  "crc32fast",
  "getrandom 0.4.3",
@@ -2993,12 +2993,12 @@ dependencies = [
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=09bcf49c18abb145adbd14912f952c9ed2fede3d#09bcf49c18abb145adbd14912f952c9ed2fede3d"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=c11ddc708b3484b24ec19810a044d0d38de1e579#c11ddc708b3484b24ec19810a044d0d38de1e579"
 
 [[package]]
 name = "logkeeper-net"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=09bcf49c18abb145adbd14912f952c9ed2fede3d#09bcf49c18abb145adbd14912f952c9ed2fede3d"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=c11ddc708b3484b24ec19810a044d0d38de1e579#c11ddc708b3484b24ec19810a044d0d38de1e579"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -3020,7 +3020,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-proto"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=09bcf49c18abb145adbd14912f952c9ed2fede3d#09bcf49c18abb145adbd14912f952c9ed2fede3d"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=c11ddc708b3484b24ec19810a044d0d38de1e579#c11ddc708b3484b24ec19810a044d0d38de1e579"
 dependencies = [
  "bytes",
  "crc32fast",
@@ -3032,7 +3032,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-testkit"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=09bcf49c18abb145adbd14912f952c9ed2fede3d#09bcf49c18abb145adbd14912f952c9ed2fede3d"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=c11ddc708b3484b24ec19810a044d0d38de1e579#c11ddc708b3484b24ec19810a044d0d38de1e579"
 dependencies = [
  "bytes",
  "logkeeper",

@@ -1080,6 +1080,7 @@ mod pool_desk {
         let db = DbId(u128::from_be_bytes(*database.as_bytes()));
         let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap() }).collect();
         let genesis = SegmentGenesis {
+            domain: logkeeper_contract::DomainId::new("domain").unwrap(),
             format: LOG_FORMAT,
             db: DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db },
             feed_key: FeedKey::for_database(db),

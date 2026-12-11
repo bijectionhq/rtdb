@@ -173,7 +173,8 @@ impl MemoryMedia {
     pub async fn providers(&self, pool: &str) -> Result<Providers> {
         let (identity, certification) = self.issue_identity(pool, PoolRole::Member).await?;
         let keeper_pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_POOL_NAME, format!("{pool} is not a pool name")))?;
-        let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()), keeper_pool);
+        let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()),
+            logkeeper_contract::DomainId::new(self.key_home.domain().as_str()).expect("the memory storage domain is valid"), keeper_pool);
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
         let (opened, retirement) = self.objects.open_with_retirement(&root)?;
@@ -182,6 +183,7 @@ impl MemoryMedia {
                 domain: self.key_home.domain().clone(),
                 objects: OpenedObjects { opened, retirement: Some(Arc::new(retirement)) },
                 keys: Keys::Retiring(self.keys.clone().with_retirement().1),
+                key_home: self.key_home.home().await?,
                 keyrings: self.key_home.keyrings(&scope).await?,
             },
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -214,6 +216,7 @@ impl MemoryMedia {
             domain: self.key_home.domain().clone(),
             objects: OpenedObjects { opened, retirement: None },
             keys: Keys::Shared(Arc::new(self.keys.clone())),
+            key_home: self.key_home.home().await?,
             keyrings: self.key_home.keyrings(&scope).await?,
         };
         Ok(Providers::Worker(WorkerProviders {
@@ -233,7 +236,8 @@ impl MemoryMedia {
     pub async fn follower_providers(&self, pool: &str) -> Result<Providers> {
         let (identity, certification) = self.issue_identity(pool, PoolRole::Follower).await?;
         let keeper_pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_POOL_NAME, format!("{pool} is not a pool name")))?;
-        let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()), keeper_pool);
+        let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()),
+            logkeeper_contract::DomainId::new(self.key_home.domain().as_str()).expect("the memory storage domain is valid"), keeper_pool);
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
         let (opened, _retirement) = self.objects.open_with_retirement(&root)?;
@@ -241,6 +245,7 @@ impl MemoryMedia {
             domain: self.key_home.domain().clone(),
             objects: OpenedObjects { opened, retirement: None },
             keys: Keys::Shared(Arc::new(self.keys.clone())),
+            key_home: self.key_home.home().await?,
             keyrings: self.key_home.keyrings(&scope).await?,
         };
         Ok(Providers::Follower(FollowerProviders {

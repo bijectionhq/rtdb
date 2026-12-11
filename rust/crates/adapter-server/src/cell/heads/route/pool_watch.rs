@@ -630,7 +630,11 @@ pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> R
                 database_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
             };
             let cause = match cause {
-                EndCause::Moved { to } => Cause::Moved(destination(to)),
+                EndCause::Moved { to: (pool, id), last } => Cause::Moved(proto::pool_watch_ended::Moved {
+                    pool: pool.as_str().into(),
+                    database_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
+                    last_segment: last.as_deref().map(genesis_only),
+                }),
                 EndCause::Lost { successor } => Cause::Lost(Loss {
                     successor: successor.as_ref().map(destination),
                 }),
@@ -708,7 +712,7 @@ pub(super) async fn seal_step(
         })
 }
 
-fn cursor_head(
+pub(super) fn cursor_head(
     verifier: &PoolFeedVerifier,
     db: &DbRef,
     state: &proto::PoolWatchDatabaseCursor,
@@ -754,7 +758,17 @@ fn cursor_head(
                 Ok((pool, id))
             };
             let cause = match ended.cause.as_ref().ok_or_else(incomplete)? {
-                Cause::Moved(to) => EndCause::Moved { to: destination(to)? },
+                Cause::Moved(moved) => {
+                    let pool = PoolId::new(moved.pool.as_str()).ok_or_else(incomplete)?;
+                    let id = DbId(u128_of(&moved.database_id).ok_or_else(incomplete)?);
+                    let last = moved.last_segment.as_ref().map(inline_genesis).transpose()?.map(Box::new);
+                    if let Some(last) = &last
+                        && (id != db.db || pool == db.pool || ended.root.is_some() || last.predecessor_end() > at)
+                    {
+                        return Err(incomplete());
+                    }
+                    EndCause::Moved { to: (pool, id), last }
+                }
                 Cause::Lost(loss) => EndCause::Lost {
                     successor: loss.successor.as_ref().map(destination).transpose()?,
                 },

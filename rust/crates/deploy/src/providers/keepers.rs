@@ -4,9 +4,9 @@
 use std::io;
 use std::sync::Arc;
 
-use logkeeper::{HintStore, KeeperDirectory, KeeperPort, TransportPort};
+use logkeeper::{Objects, KeeperDirectory, KeeperPort, TransportPort};
 use logkeeper_contract::{CellId, IdentityVerifier};
-use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
+use logkeeper_net::{CaIdentityVerifier, Transport};
 use rtdb_cell::log_registers::LogRegisters;
 use rtdb_effects::Effects;
 use rtdb_identity::{NodeIdentity, Trust};
@@ -14,6 +14,7 @@ use rtdb_log::keeper::{KeeperBoundary, Placement, Scale, Zones};
 use rtdb_blob::RegisterSpace;
 use rtdb_store::register::RegisterStore;
 use rtdb_value::error::{Anomaly, Result};
+use rtdb_keys::StorageDomain;
 
 
 /// The cell's zones a node reads keeper hints in: at least one, each named.
@@ -35,15 +36,19 @@ impl KeeperTransport {
 
 /// Opens the production keeper boundary: keepers are chosen from the hints they advertise in the register `space`
 /// under the cell's `zones`, and reached over mTLS presenting `identity`'s certificate. The keepers derive the caller's
-/// key and `{cell, pool}` from it.
+/// key and `{cell, domain, pool}` from it.
 pub(super) fn open(
-    identity: &NodeIdentity, space: RegisterSpace, scale: Scale, zones: Zones, effects: &Effects,
+    identity: &NodeIdentity, domain: &StorageDomain, space: RegisterSpace, scale: Scale, zones: Zones, effects: &Effects,
 ) -> Result<(KeeperBoundary, KeeperTransport)> {
-    let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterStore::new(space), Arc::clone(effects.monotonic())));
+    let transport_identity = transport_identity(identity).map_err(tier_error)?;
+    if transport_identity.caller().domain.as_ref().map(|name| name.as_str()) != Some(domain.as_str()) {
+        return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The certificate's storage domain differs from the pool's key home"));
+    }
+    let hints: Arc<dyn Objects> = Arc::new(LogRegisters::new(RegisterStore::new(space), Arc::clone(effects.monotonic())));
     let cell = CellId::new(identity.scope().cell)
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
     let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
-    let transport = connect(identity, directory.discovery().clone()).map_err(tier_error)?;
+    let transport = logkeeper_net::connect(transport_identity, directory.discovery().clone());
     let port: Arc<dyn KeeperPort> = Arc::new(TransportPort::new(Arc::clone(&transport)));
     Ok((KeeperBoundary::new(port, Placement::Hints(directory)), KeeperTransport(transport)))
 }
@@ -53,10 +58,6 @@ pub(super) fn open(
 /// replying keeper, valid when the keeper signed it.
 pub(super) fn verifier(trust: &Trust) -> Arc<dyn IdentityVerifier> {
     Arc::new(CaIdentityVerifier::new(trust.root_store()))
-}
-
-fn connect(identity: &NodeIdentity, discovery: Arc<dyn Discovery>) -> io::Result<Arc<dyn Transport>> {
-    Ok(logkeeper_net::connect(transport_identity(identity)?, discovery))
 }
 
 /// The keepers' transport identity for a node identity: its chain and key as they stand now, and the cell's trust
@@ -90,18 +91,37 @@ mod tests {
 
     #[tokio::test]
     async fn the_keepers_transport_presents_the_node_certificate_and_renews_in_place() {
+        use rtdb_identity::{NodeSubject, SubjectCodec, subject::logkeeper::LogkeeperSubjectCodec};
+
+        struct TestSubjects;
+        impl SubjectCodec for TestSubjects {
+            fn encode(&self, subject: &NodeSubject) -> Vec<String> {
+                let mut names = LogkeeperSubjectCodec.encode(subject);
+                names.push("urn:logkeeper:domain:bound".into());
+                names
+            }
+
+            fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
+                LogkeeperSubjectCodec.decode(names)
+            }
+        }
         let authority = rtdb_identity::local::LocalAuthority::new(
-            rtdb_effects::system::wall(), std::time::Duration::from_secs(3600), rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec,
+            rtdb_effects::system::wall(), std::time::Duration::from_secs(3600), TestSubjects,
         ).unwrap();
         let subject = rtdb_identity::NodeSubject {
             node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
             scope: rtdb_identity::PoolAddress::new("cell", "pool").unwrap(),
-            role: rtdb_identity::PoolRole::Member,
+            role: rtdb_identity::PoolRole::Follower,
         };
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap();
         let space = RegisterStore::in_memory().space().clone();
         let zones = keeper_zones(["a", "b", "c"].map(str::to_owned)).unwrap();
-        let (_boundary, transport) = open(&identity, space, Scale::default(), zones, &rtdb_effects::system::effects()).unwrap();
+        let effects = rtdb_effects::system::effects();
+        let wrong_domain = StorageDomain::new("other").unwrap();
+        let refusal = open(&identity, &wrong_domain, space.clone(), Scale::default(), zones.clone(), &effects).err().unwrap();
+        assert_eq!(refusal.code, rtdb_log::errors::LOG_SCOPE);
+        let domain = StorageDomain::new("bound").unwrap();
+        let (_boundary, transport) = open(&identity, &domain, space, Scale::default(), zones, &effects).unwrap();
         transport.renew(&identity).unwrap();
     }
 }

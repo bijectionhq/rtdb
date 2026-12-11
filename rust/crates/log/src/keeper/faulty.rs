@@ -1,10 +1,10 @@
-//! Passive deterministic fault decorators for Logkeeper's [`KeeperPort`] and [`RegisterStore`],
+//! Passive deterministic fault decorators for Logkeeper's [`KeeperPort`] and [`Objects`],
 //! constructible only from [`Consultation`] (Pass O §3.2, N10(b), N10(c)).
 
 use std::sync::Arc;
 
 use bytes::Bytes;
-use logkeeper::{Condition, KeeperPort, PortError, RegisterError, RegisterStore, Tag};
+use logkeeper::{Condition, KeeperPort, PortError, RegisterError, Objects, Tag};
 use logkeeper_contract::{BoxFuture, KeeperId, KeyDigest, NodeId};
 use logkeeper_proto::{SegReply, SegRequest};
 use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
@@ -91,7 +91,7 @@ impl KeeperPort for ArcKeeperPort {
     }
 }
 
-/// Passive [`RegisterStore`] decorator consulting [`Consultation`] on every head/hint register call.
+/// Passive [`Objects`] decorator consulting [`Consultation`] on every head/hint register call.
 pub struct FaultyRegisters<R> {
     inner: R,
     consultation: Consultation,
@@ -108,7 +108,7 @@ impl<R> FaultyRegisters<R> {
     }
 }
 
-impl<R: RegisterStore + Send + Sync> RegisterStore for FaultyRegisters<R> {
+impl<R: Objects + Send + Sync> Objects for FaultyRegisters<R> {
     fn get<'a>(
         &'a self,
         key: &'a str,
@@ -130,7 +130,7 @@ impl<R: RegisterStore + Send + Sync> RegisterStore for FaultyRegisters<R> {
         })
     }
 
-    fn put<'a>(
+    fn put_if<'a>(
         &'a self,
         key: &'a str,
         bytes: Bytes,
@@ -145,7 +145,7 @@ impl<R: RegisterStore + Send + Sync> RegisterStore for FaultyRegisters<R> {
                 .map_err(|a| {
                     RegisterError::Failed(format!("{}: {}", a.code, a.message.unwrap_or_default()))
                 })?;
-            let out = self.inner.put(key, bytes, condition).await?;
+            let out = self.inner.put_if(key, bytes, condition).await?;
             if lose_ack {
                 return Err(RegisterError::Ambiguous);
             }
@@ -155,9 +155,9 @@ impl<R: RegisterStore + Send + Sync> RegisterStore for FaultyRegisters<R> {
 }
 
 /// Wrapper enabling `FaultyRegisters<ArcRegisterStore>` over trait objects.
-pub struct ArcRegisterStore(pub Arc<dyn RegisterStore>);
+pub struct ArcRegisterStore(pub Arc<dyn Objects>);
 
-impl RegisterStore for ArcRegisterStore {
+impl Objects for ArcRegisterStore {
     fn get<'a>(
         &'a self,
         key: &'a str,
@@ -165,12 +165,12 @@ impl RegisterStore for ArcRegisterStore {
         self.0.get(key)
     }
 
-    fn put<'a>(
+    fn put_if<'a>(
         &'a self,
         key: &'a str,
         bytes: Bytes,
         condition: Condition,
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
-        self.0.put(key, bytes, condition)
+        self.0.put_if(key, bytes, condition)
     }
 }

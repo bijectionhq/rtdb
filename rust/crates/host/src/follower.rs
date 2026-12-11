@@ -133,7 +133,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let cell = Cell::new(identity.scope().cell.to_string());
     let node = NodeId::new(identity.node().to_string());
     let registers = Registers::new(store.clone());
-    let logs = LogkeeperLogs::over(&identity, log, store.clone(), limits, scale, keeper_verifier, segment_keys, &effects)?;
+    let logs = LogkeeperLogs::over(&identity, &storage.domain, log, store.clone(), limits, scale, keeper_verifier, segment_keys, &effects)?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }
@@ -156,7 +156,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let cache_root = configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let adapter = Arc::new(FollowerAdapter { pool: pool.as_str().to_owned(), memory: Arc::clone(&memory), reads: OnceLock::new() });
     let pool_data = rtdb_adapter_server::data::service::PoolData { ingress: adapter.clone(), heads: Arc::clone(&heads), successor: None };
-    let placed = PlacedOptions { pool_data: Some(pool_data), ..Default::default() };
+    let placed = PlacedOptions { pool_data: Some(pool_data), key_home: Some(Arc::clone(&storage.key_home)), ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
     let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
         configuration, allocation_limit_bytes, Arc::clone(&memory), placed, session_state, effects.clone(), network.clone(),

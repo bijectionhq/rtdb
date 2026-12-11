@@ -9,23 +9,33 @@ pub struct LogkeeperSubjectCodec;
 
 /// A read follower's role name, which RTDB issues and keepers ignore (Logkeeper names no role): to a keeper a follower
 /// is an ordinary caller of its pool.
-const FOLLOWER_ROLE: &str = "urn:logkeeper:role:follower";
+const FOLLOWER_ROLE: &str = "urn:rtdb:role:follower";
+const CODEC_FOLLOWER_ROLE: &str = "urn:logkeeper:role:follower";
 
 impl SubjectCodec for LogkeeperSubjectCodec {
     fn encode(&self, subject: &NodeSubject) -> Vec<String> {
-        CODEC.encode(subject)
+        let mut names = CODEC.encode(subject);
+        if let Some(role) = names.iter_mut().find(|name| name.as_str() == CODEC_FOLLOWER_ROLE) {
+            *role = FOLLOWER_ROLE.into();
+        }
+        names
     }
 
     /// RTDB reads the node subject and validates the shape of the separate Logkeeper domain SAN when present.
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
         let mut domains = Vec::new();
+        let mut retired_follower = false;
         let subject = CODEC.decode(&mut names.filter(|name| {
             if let Some(domain) = name.strip_prefix(DOMAIN_SAN_PREFIX) {
                 domains.push(domain);
                 return false;
             }
-            *name == FOLLOWER_ROLE || !name.starts_with("urn:logkeeper:role:")
-        }))?;
+            retired_follower |= *name == CODEC_FOLLOWER_ROLE;
+            !name.starts_with("urn:logkeeper:role:")
+        }).map(|name| if name == FOLLOWER_ROLE { CODEC_FOLLOWER_ROLE } else { name }))?;
+        if retired_follower {
+            return Err(super::invalid("The follower certificate uses the retired role URI"));
+        }
         match domains.as_slice() {
             [] => Ok(subject),
             [domain] if !subject.scope.is_control() && subject.scope.pool() != KEEPERS_POOL => {
@@ -62,6 +72,9 @@ mod tests {
         assert!(names.contains(&FOLLOWER_ROLE.to_owned()));
         names.push("urn:logkeeper:role:worker".into());
         assert_eq!(LogkeeperSubjectCodec.decode(&mut names.iter().map(String::as_str)).unwrap(), follower);
+        names.retain(|name| name != FOLLOWER_ROLE);
+        names.push(CODEC_FOLLOWER_ROLE.into());
+        assert!(LogkeeperSubjectCodec.decode(&mut names.iter().map(String::as_str)).is_err());
     }
 
     #[test]

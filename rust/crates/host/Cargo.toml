@@ -81,7 +81,7 @@ rtdb-lang.workspace = true
 rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
 rtdb-store-fs = { workspace = true, optional = true }
-keyhome = { workspace = true, features = ["logkeeper"] }
+keyhome = { workspace = true, features = ["local"] }
 regex.workspace = true
 uuid.workspace = true
 bytes.workspace = true

@@ -197,15 +197,15 @@ mod tests {
     fn keepers(det: &DeterministicEffects) -> Keepers {
         let scope = scope();
         let (keepers, ports) = in_process(scope.cell.clone(), 3, 3, QUIET_MS, &det.effects()).unwrap();
-        let boundary = ports.boundary(KEY, NodeId(1), scope.pool.clone());
+        let boundary = ports.boundary(KEY, NodeId(1), logkeeper_testkit::test_domain(), scope.pool.clone());
         let port: Arc<dyn KeeperPort> =
             Arc::new(Faulty::new(ArcKeeperPort(boundary.port), det.consultation(), ProcessIdentity::new(NODE)));
         let tier = LogTier::new(
-            port, Arc::new(MemoryRegisters::new()), boundary.placement, scope.cell, QUIET_MS,
+            port, Arc::new(MemoryRegisters::new()), boundary.placement, scope.cell, logkeeper_testkit::test_domain(), scope.pool, QUIET_MS,
             LogConfig::new(Duration::from_millis(QUIET_MS)), keepers.verifier(), Arc::new(MemorySegmentKeys::new()),
             Arc::new(NoRoots),
         ).unwrap();
-        Keepers { log: tier.log(&scope.pool).unwrap(), verifier: keepers.verifier(), _tier: tier, _keepers: keepers }
+        Keepers { log: tier.log().unwrap(), verifier: keepers.verifier(), _tier: tier, _keepers: keepers }
     }
 
     /// The keepers other than keeper 1 refuse every append of node 1: an append reaches one keeper of three, fewer than

@@ -250,7 +250,7 @@ impl ErasureView<'_> {
                 let head = probe.head().await.map_err(rtdb_log::log_error)?;
                 probe.check_head(&head.value).map_err(rtdb_log::log_error)?;
                 match head.value {
-                    Head::End { cause: EndCause::Moved { to }, .. } => {
+                    Head::End { cause: EndCause::Moved { to, .. }, .. } => {
                         probe.db.pool = to.0;
                         probe.db.db = to.1;
                     }

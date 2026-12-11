@@ -466,10 +466,10 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         let scope = scope_of(pool);
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
-            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
         ).unwrap().with_feed_key_lookup(raw.clone());
-        let handle = tier.log(&scope.pool).unwrap();
+        let handle = tier.log().unwrap();
         let log = PoolLog::new(handle.clone(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope).with_scoped_heads(tier.scoped_heads());
         (handle, log)
     };

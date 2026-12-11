@@ -891,7 +891,7 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         Refusal::TooLarge { max } => SegmentLogError::TooLarge { max },
         Refusal::MemoTooLarge { .. } => SegmentLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO },
         Refusal::Full => SegmentLogError::Full,
-        Refusal::Corrupted => SegmentLogError::Corrupted,
+        Refusal::Corrupted | Refusal::InvalidSegmentKey => SegmentLogError::Corrupted,
         Refusal::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
         Refusal::NotSilent { .. }
         | Refusal::FormatUnsupported
@@ -907,6 +907,7 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         | Refusal::RootUnavailable
         | Refusal::NotLost
         | Refusal::Exists
+        | Refusal::SegmentKeyConflict
         | Refusal::RetireUnbornConflict
         | Refusal::NotFenced
         | Refusal::Needed { .. }

@@ -22,6 +22,10 @@ When the due still owes a pruning publication or a covered log drop, it takes an
 The timer returns an idle writer it woke to its parked state and continues waiting for storage and lease settlement.
 The collection catalog records each admitted log drop by database, segment identity and fenced extent.
 An intent survives restart, and its settlement includes a witnessed deadline for segment key leases.
+Logkeeper accepts only `K_S` envelope v3, which authenticates the wrapping pool together with the database, segment and expected head version.
+Listing keys is database-wide within the storage domain, and reading a listed key requires its recorded pool's KEK.
+Coverage follows a recorded move to a checkpoint of the same database and domain, and an unreadable successor prevents collection.
+Orphan collection retains the parked predecessor's key, and a Hot split retains the parent while any successor still needs it.
 At Logkeeper pin `a19d52b3`, drop admission requires a fenced segment and a verified checkpoint covering its end.
 The key home retries an existing tombstone into the recovery region, while a full Logkeeper drop can lose the description it needs to recheck admission.
 On replay RTDB uses the recorded admission and requires key deletion to acknowledge both regions, through a successful full Logkeeper drop or a direct retry at the key home.

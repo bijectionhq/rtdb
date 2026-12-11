@@ -195,6 +195,7 @@ pub struct DomainMedia {
 /// The objects and keys a storage domain's databases are stored through.
 pub struct StorageMedia {
     pub domain: StorageDomain,
+    pub key_home: Arc<keyhome::KeyHome>,
     pub objects: OpenedObjects,
     pub keys: Keys,
     pub keyrings: Arc<UnitKeyrings>,

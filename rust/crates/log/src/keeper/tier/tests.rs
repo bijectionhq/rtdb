@@ -7,7 +7,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use logkeeper::{HintStore, KeeperDirectory, LogConfig, MemoryRegisters, NODE_BUCKETS};
+use logkeeper::{Objects, KeeperDirectory, LogConfig, MemoryRegisters, NODE_BUCKETS};
 use logkeeper_contract::{
     CellId, Clock, DbId, DbRef, HeadVersion, Heads, KeeperId, LOG_FORMAT, Next, NoRoots, NodeId, PoolId, Refusal, Scope,
     Sealed, WriteError,
@@ -15,12 +15,12 @@ use logkeeper_contract::{
 use logkeeper_net::Discovery;
 use logkeeper_proto::{HintState, KeeperHint, MAX_BUCKET_READS};
 use logkeeper_testkit::{
-    CountingHints, CountingPort, CountingRegisters, CountingSegmentKeys, MemoryHints, MemoryKeepers, MemorySegmentKeys,
+    CountingPort, CountingRegisters, CountingSegmentKeys, MemoryKeepers, MemorySegmentKeys,
 };
 
 use super::{LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
 
-fn directory(hints: Arc<dyn HintStore>, zones: &Zones) -> Arc<KeeperDirectory> {
+fn directory(hints: Arc<dyn Objects>, zones: &Zones) -> Arc<KeeperDirectory> {
     Arc::new(KeeperDirectory::new(
         hints, CellId::new("cell").unwrap(), zones.names().to_vec(), Scale::default().node_buckets, [],
     ).unwrap())
@@ -39,6 +39,8 @@ fn tier_with(keepers: &MemoryKeepers, cell: &CellId, pool: &PoolId, caller_cell:
         Arc::new(MemoryRegisters::new()),
         placement,
         cell.clone(),
+        logkeeper_testkit::test_domain(),
+        pool.clone(),
         1000,
         LogConfig::new(Q),
         keepers.identities(),
@@ -54,7 +56,7 @@ fn a_tier_whose_writer_silence_is_not_the_cells_q_refuses_to_open() {
     let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
     let open = |quiet_ms: u64| LogTier::new(
         keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Arc::new(MemoryRegisters::new()), Placement::Static(keepers.members()),
-        cell.clone(), quiet_ms, LogConfig::new(Q), keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        cell.clone(), logkeeper_testkit::test_domain(), pool.clone(), quiet_ms, LogConfig::new(Q), keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
     );
     assert!(open(1000).is_ok());
     assert_eq!(open(500).err(), Some(TierRefusal::Quiet { quiet: Q, quiet_ms: 500 }), "another writer silence");
@@ -73,10 +75,12 @@ fn a_scale_sets_the_writers_pipeline_depth_only_when_it_names_one_and_the_tier_r
     let cell = CellId::new("cell").unwrap();
     let too_deep = Scale { pipeline_depth: std::num::NonZeroUsize::new(1025), ..Scale::default() };
     let refused = LogTier::new(
-        keepers.port([1; 32], NodeId(1), cell.clone(), pool),
+        keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()),
         Arc::new(MemoryRegisters::new()),
         Placement::Static(keepers.members()),
         cell,
+        logkeeper_testkit::test_domain(),
+        pool,
         Q.as_millis() as u64,
         too_deep.log_config(LogConfig::new(Q)),
         keepers.identities(),
@@ -92,7 +96,7 @@ fn a_tier_whose_keeper_call_timeout_would_outlast_a_held_read_refuses_to_open() 
     let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
     let open = |call_timeout: Duration| LogTier::new(
         keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Arc::new(MemoryRegisters::new()), Placement::Static(keepers.members()),
-        cell.clone(), 1000, LogConfig { call_timeout, ..LogConfig::new(Q) }, keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        cell.clone(), logkeeper_testkit::test_domain(), pool.clone(), 1000, LogConfig { call_timeout, ..LogConfig::new(Q) }, keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
     );
     assert_eq!(MAX_CALL_TIMEOUT, Duration::from_secs(10));
     assert!(open(MAX_CALL_TIMEOUT).is_ok(), "the bound itself is accepted");
@@ -106,8 +110,8 @@ fn a_tier_on_keepers_hands_out_one_logkeeper_client_per_pool() {
     let cell = CellId::new("cell").unwrap();
     let pool = PoolId::new("pool").unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
-    let log = tier.log(&pool).unwrap();
-    assert!(Arc::ptr_eq(&log, &tier.log(&pool).unwrap()));
+    let log = tier.log().unwrap();
+    assert!(Arc::ptr_eq(&log, &tier.log().unwrap()));
 }
 
 fn deterministic<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -126,7 +130,7 @@ fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
     let scope = Scope { cell: cell.clone(), pool: pool.clone() };
-    let log = tier(&keepers, &cell, &pool, &cell).log(&pool).unwrap();
+    let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
     let verifier = keepers.identities();
     let nonce = [11; 32];
     let signed = log.witness(&scope, nonce).await.unwrap();
@@ -135,7 +139,7 @@ fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
     assert_eq!(signed.check(&cell, &[12; 32], verifier.as_ref()), Err(Refusal::Corrupted));
     let other_cell = CellId::new("another-cell").unwrap();
     assert_eq!(signed.check(&other_cell, &nonce, verifier.as_ref()), Err(Refusal::Corrupted));
-    let other = tier(&keepers, &cell, &pool, &other_cell).log(&pool).unwrap();
+    let other = tier(&keepers, &cell, &pool, &other_cell).log().unwrap();
     assert_eq!(other.witness(&scope, nonce).await, Err(Refusal::NotInScope));
     assert!(keepers.all().is_empty());
 
@@ -157,7 +161,7 @@ fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
-    let log = tier(&keepers, &cell, &pool, &cell).log(&pool).unwrap();
+    let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
     let db = DbRef { cell, pool, db: DbId(7) };
     let created = log.birth(&db, logkeeper_contract::Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
     let stale = HeadVersion(created.version.0 + 1);
@@ -177,7 +181,7 @@ fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
-    let log = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+    let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(7));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
     let hot = log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
@@ -220,7 +224,7 @@ fn a_floor_raise_is_judged_at_its_frame_log_position_never_its_version() {
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
-    let log = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+    let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(8));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
     let logkeeper_contract::Head::Cold(image) = &cold.value else { panic!("a created head is cold") };
@@ -243,7 +247,7 @@ fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publicatio
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
-    let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+    let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads());
     let log = logs.database(uuid::Uuid::from_u128(7));
     let child = logs.database(uuid::Uuid::from_u128(8));
@@ -279,7 +283,7 @@ fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head(
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
-    let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+    let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads());
     let log = logs.database(uuid::Uuid::from_u128(7));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
@@ -324,7 +328,7 @@ fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
-    let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+    let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads());
 
     for (db, actual) in [(7, [3; 32]), (8, [4; 32])] {
@@ -367,7 +371,7 @@ fn a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group() {
         let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
         let pool = PoolId::new("pool").unwrap();
         let tier = tier(&keepers, &cell, &pool, &cell);
-        let logs = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
             .with_scoped_heads(tier.scoped_heads());
 
         for (database, cuts, first_commit, expected) in [(7, false, [1; 32], true), (8, false, [9; 32], false), (9, true, [1; 32], false)] {
@@ -433,17 +437,17 @@ fn the_cells_zones_are_named_sorted_and_listed_once() {
 async fn a_keeper_outside_the_nodes_leaves_is_resolved_by_gets_alone_then_cached_until_its_hint_expires() {
     let far = now_ms() + 60_000;
     let names = ["a", "b", "c"];
-    let store = MemoryHints::new();
+    let store = MemoryRegisters::new();
     for keeper in 1..=600u128 {
-        store.join("cell", &hint(keeper, names[(keeper % 3) as usize], far), now_ms()).await.unwrap();
+        logkeeper_proto::publish_hint(&store, "cell", &hint(keeper, names[(keeper % 3) as usize], far), now_ms(), &mut 0).await.unwrap();
     }
-    let counted = CountingHints::new(Arc::new(store));
-    let hints = Arc::clone(&counted) as Arc<dyn HintStore>;
+    let counted = CountingRegisters::new(Arc::new(store));
+    let hints = Arc::clone(&counted) as Arc<dyn Objects>;
     let directory = directory(hints, &zones(&names));
     let discovery = directory.discovery().clone();
     let keepers = MemoryKeepers::new(3, 3, 1000);
     let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
-    tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(directory)).refresh_keepers(&pool).await.unwrap();
+    tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(directory)).refresh_keepers().await.unwrap();
 
     let mut learned = BTreeSet::new();
     let mut outside = None;
@@ -469,49 +473,47 @@ async fn a_keeper_outside_the_nodes_leaves_is_resolved_by_gets_alone_then_cached
 
 #[tokio::test]
 async fn a_learned_address_expires_with_its_hint() {
-    let store = Arc::new(MemoryHints::new());
-    store.join("cell", &hint(1, "z0", now_ms() + 200), now_ms()).await.unwrap();
-    let hints = Arc::clone(&store) as Arc<dyn HintStore>;
+    let store = Arc::new(MemoryRegisters::new());
+    logkeeper_proto::publish_hint(&store, "cell", &hint(1, "z0", now_ms() + 200), now_ms(), &mut 0).await.unwrap();
+    let hints = Arc::clone(&store) as Arc<dyn Objects>;
     let directory = directory(hints, &zones(&KEEPER_ZONES));
     let discovery = directory.discovery().clone();
     let keepers = MemoryKeepers::new(3, 3, 1000);
     let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
-    tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(directory)).refresh_keepers(&pool).await.unwrap();
+    tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(directory)).refresh_keepers().await.unwrap();
     assert_eq!(discovery.locate(KeeperId(1)).await.unwrap(), "10.0.0.1:5448");
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(discovery.locate(KeeperId(1)).await.is_err(), "nothing resolves a keeper whose only hint has expired");
 }
 
 #[tokio::test]
-async fn one_directory_refreshes_every_pool_log_over_one_discovery() {
+async fn one_directory_refreshes_the_nodes_client_over_one_discovery() {
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-    let (own, other) = (PoolId::new("pool").unwrap(), PoolId::new("other").unwrap());
-    let store = MemoryHints::new();
+    let own = PoolId::new("pool").unwrap();
+    let store = MemoryRegisters::new();
     for member in keepers.members() {
-        store.join("cell", &hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000), now_ms()).await.unwrap();
+        logkeeper_proto::publish_hint(&store, "cell", &hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000), now_ms(), &mut 0).await.unwrap();
     }
-    let counted = CountingHints::new(Arc::new(store));
-    let hints = Arc::clone(&counted) as Arc<dyn HintStore>;
+    let counted = CountingRegisters::new(Arc::new(store));
+    let hints = Arc::clone(&counted) as Arc<dyn Objects>;
     let directory = directory(hints, &zones(&KEEPER_ZONES));
     let discovery = directory.discovery().clone();
     assert!(Arc::ptr_eq(directory.discovery(), &discovery), "the transport and the directory share one discovery");
     let tier = tier_with(&keepers, &cell, &own, &cell, Placement::Hints(directory));
-    assert_eq!(tier.refresh_keepers(&own).await.unwrap(), 6);
+    assert_eq!(tier.refresh_keepers().await.unwrap(), 6);
     counted.counts.take();
-    tier.refresh_keepers(&own).await.unwrap();
+    tier.refresh_keepers().await.unwrap();
     let alone = counted.counts.take();
 
-    tier.log(&other).unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(counted.counts.take(), alone, "a pool log opened between refreshes is refreshed once as it opens");
-    assert_eq!(tier.refresh_keepers(&own).await.unwrap(), 6);
-    let both = counted.counts.take();
-    assert_eq!(both.get("get").copied(), alone.get("get").map(|gets| gets * 2), "each pool log is refreshed: {alone:?} {both:?}");
+    assert!(Arc::ptr_eq(&tier.log().unwrap(), &tier.log().unwrap()));
+    assert!(counted.counts.take().is_empty());
+    assert_eq!(tier.refresh_keepers().await.unwrap(), 6);
+    assert_eq!(counted.counts.take(), alone);
     for member in keepers.members() {
         assert_eq!(discovery.locate(member.keeper).await.unwrap(), format!("10.0.0.{}:5448", member.keeper.0));
     }
-    assert!(counted.counts.take().is_empty(), "both logs' keepers are located from what the refreshes learned");
+    assert!(counted.counts.take().is_empty(), "the keepers are located from what the refresh learned");
 }
 
 #[test]
@@ -520,9 +522,9 @@ fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
     let pool = PoolId::new("pool").unwrap();
-    let store = Arc::new(MemoryHints::new());
+    let store = Arc::new(MemoryRegisters::new());
     for member in keepers.members() {
-        store.join("cell", &hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000), now_ms()).await.unwrap();
+        logkeeper_proto::publish_hint(&store, "cell", &hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000), now_ms(), &mut 0).await.unwrap();
     }
     let mut first_of_zone = HashSet::new();
     let draining: HashSet<KeeperId> = keepers.members().into_iter()
@@ -532,11 +534,11 @@ fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper
     for keeper in &draining {
         keepers.drain(*keeper, true);
     }
-    let hints = Arc::clone(&store) as Arc<dyn HintStore>;
+    let hints = Arc::clone(&store) as Arc<dyn Objects>;
     let directory = directory(hints, &zones(&KEEPER_ZONES));
     let tier = tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(directory));
-    assert_eq!(tier.refresh_keepers(&pool).await.unwrap(), 6, "the hints still say every keeper is active");
-    let log = tier.log(&pool).unwrap();
+    assert_eq!(tier.refresh_keepers().await.unwrap(), 6, "the hints still say every keeper is active");
+    let log = tier.log().unwrap();
     let mut writers = Vec::new();
     for n in 1..=24 {
         let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(n) };
@@ -552,9 +554,9 @@ fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper
 
     for member in keepers.members().into_iter().filter(|member| draining.contains(&member.keeper)) {
         let hint = KeeperHint { state: HintState::Draining, ..hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000) };
-        store.join("cell", &hint, now_ms()).await.unwrap();
+        logkeeper_proto::publish_hint(&store, "cell", &hint, now_ms(), &mut 0).await.unwrap();
     }
-    assert_eq!(tier.refresh_keepers(&pool).await.unwrap(), 3, "a hint that says draining is not placed on");
+    assert_eq!(tier.refresh_keepers().await.unwrap(), 3, "a hint that says draining is not placed on");
     });
 }
 
@@ -567,20 +569,20 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     let port = CountingPort::new(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()));
     let registers = CountingRegisters::new(Arc::new(MemoryRegisters::new()));
     let keys = CountingSegmentKeys::new(Arc::new(MemorySegmentKeys::new()));
-    let store = MemoryHints::new();
+    let store = MemoryRegisters::new();
     for member in keepers.members() {
-        store.join("cell", &hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000), now_ms()).await.unwrap();
+        logkeeper_proto::publish_hint(&store, "cell", &hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000), now_ms(), &mut 0).await.unwrap();
     }
-    let hints = CountingHints::new(Arc::new(store));
-    let shared = Arc::clone(&hints) as Arc<dyn HintStore>;
+    let hints = CountingRegisters::new(Arc::new(store));
+    let shared = Arc::clone(&hints) as Arc<dyn Objects>;
     let directory = directory(shared, &zones(&KEEPER_ZONES));
     let tier = LogTier::new(
-        port.clone(), registers.clone(), Placement::Hints(directory), cell.clone(), 1000, LogConfig::new(Q), keepers.identities(),
+        port.clone(), registers.clone(), Placement::Hints(directory), cell.clone(), logkeeper_testkit::test_domain(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
         keys.clone(), Arc::new(NoRoots),
     )
     .unwrap();
-    tier.refresh_keepers(&pool).await.unwrap();
-    let log = tier.log(&pool).unwrap();
+    tier.refresh_keepers().await.unwrap();
+    let log = tier.log().unwrap();
     let wake = |db: u128| {
         let (log, db) = (Arc::clone(&log), DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(db) });
         async move {
@@ -601,7 +603,7 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
         counts.take();
     }
 
-    tier.refresh_keepers(&pool).await.unwrap();
+    tier.refresh_keepers().await.unwrap();
     let Sealed::Hot { writer, .. } = log.seal(&db, version, Next::Hot { checkpoint: None }).await.unwrap() else {
         panic!("a wake returns the writer");
     };

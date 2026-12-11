@@ -1,21 +1,21 @@
-//! Reusable behavioural contract suites for [`RegisterStore`] and [`LogTier`] over
+//! Reusable behavioural contract suites for [`Objects`] and [`LogTier`] over
 //! [`KeeperBoundary`] implementations and decorators (Pass O §3.2, N10(b), N23).
 
 use bytes::Bytes;
-use logkeeper::{Condition, RegisterError, RegisterStore};
+use logkeeper::{Condition, RegisterError, Objects};
 
 /// Exercises absent read, create-only put, CAS conflict, CAS update, and readback over any
-/// [`RegisterStore`].
-pub async fn exercise_registers(store: &dyn RegisterStore, key: &str) {
+/// [`Objects`].
+pub async fn exercise_registers(store: &dyn Objects, key: &str) {
     assert_eq!(store.get(key).await.unwrap(), None);
 
     let t1 = store
-        .put(key, Bytes::from_static(b"v1"), Condition::Absent)
+        .put_if(key, Bytes::from_static(b"v1"), Condition::Absent)
         .await
         .unwrap();
     assert_eq!(
         store
-            .put(key, Bytes::from_static(b"dup"), Condition::Absent)
+            .put_if(key, Bytes::from_static(b"dup"), Condition::Absent)
             .await,
         Err(RegisterError::Lost)
     );
@@ -25,12 +25,12 @@ pub async fn exercise_registers(store: &dyn RegisterStore, key: &str) {
     assert_eq!(observed, t1);
 
     let t2 = store
-        .put(key, Bytes::from_static(b"v2"), Condition::Matches(t1.clone()))
+        .put_if(key, Bytes::from_static(b"v2"), Condition::Matches(t1.clone()))
         .await
         .unwrap();
     assert_eq!(
         store
-            .put(key, Bytes::from_static(b"stale"), Condition::Matches(t1))
+            .put_if(key, Bytes::from_static(b"stale"), Condition::Matches(t1))
             .await,
         Err(RegisterError::Lost)
     );
@@ -102,7 +102,7 @@ mod tests {
             };
             let (keepers, ports) =
                 in_process(cell.clone(), 6, 3, 1_000, &effects).unwrap();
-            let boundary = ports.boundary([1; 32], NodeId(1), pool.clone());
+            let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), pool.clone());
             let faulty_port = Arc::new(Faulty::new(
                 ArcKeeperPort(boundary.port),
                 consultation,
@@ -113,6 +113,8 @@ mod tests {
                 Arc::new(MemoryRegisters::new()),
                 boundary.placement,
                 cell.clone(),
+                logkeeper_testkit::test_domain(),
+                pool.clone(),
                 1_000,
                 LogConfig::new(Duration::from_millis(1_000)),
                 keepers.verifier(),
@@ -120,7 +122,7 @@ mod tests {
                 Arc::new(logkeeper_contract::NoRoots),
             )
             .unwrap();
-            let log = tier.log(&pool).unwrap();
+            let log = tier.log().unwrap();
             let nonce = [7; 32];
             // Even with one keeper witness refused, quorum succeeds.
             let signed = log.witness(&scope, nonce).await.unwrap();

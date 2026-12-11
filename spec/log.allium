@@ -7,6 +7,10 @@
 -- the single RTDB segment write fence (SeatWriter over writer epoch and handoff), and SHARD-v1 aligned/multiplexed framing.
 -- In-process memory media pin keeper signing keys generated for that cell and reuse them across keeper restarts within the cell.
 -- A keeper scope refusal maps to permission denied, and a writer that observes it withdraws its seat.
+-- Logkeeper admits log format 22 and keeper segment wire version 0xDB exclusively.
+-- The authenticated pool determines genesis, append, beacon and prefix trim authority within its storage domain.
+-- A caller of another pool of the same cell and domain may read, describe, fence, repair and drop a segment.
+-- A rootless moved end retains the fenced source genesis so a receiving pool can resume the same history.
 
 use "./rtdb.allium" as rtdb
 use "./history.allium" as history
@@ -21,6 +25,7 @@ value WriterEpoch {
 
 value SegmentGenesis {
     database: history/DatabaseId
+    storage_domain: String
     segment: SegmentId
     writer_epoch: WriterEpoch
     segment_key: Bytes
