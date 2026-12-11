@@ -255,6 +255,20 @@ mod restore_tests {
     use crate::cell::decode::{DecodedRestore, LifecycleDecodeError};
 
     #[test]
+    fn a_restore_of_one_log_encodes_none_of_the_fields_of_a_restore_of_shards() {
+        use prost::Message as _;
+
+        let reference = proto::ScopeRef { database_id: vec![1; 16].into(), writer_epoch: 7 };
+        let scope = proto::ServingScope::placed(reference, "p", "c");
+        let done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope.clone()), ..Default::default() };
+        // SHARD-v2 R60 S7: exactly the two scopes, field 3 and field 4, as before the fields 7, 8 and 9 existed.
+        let expected = prost::encoding::message::encoded_len(3, &scope) + prost::encoding::message::encoded_len(4, &scope);
+        assert_eq!(done.encoded_len(), expected);
+        let read = proto::RestoreDone::decode(done.encode_to_vec().as_slice()).unwrap();
+        assert!(read.cut.is_none() && read.undone.is_none() && read.cause.is_empty());
+    }
+
+    #[test]
     fn legacy_restore_by_time_without_a_scope_is_refused() {
         use prost::Message as _;
 

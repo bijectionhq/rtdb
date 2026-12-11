@@ -4134,6 +4134,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_a_restore_of_shards_names_its_cut_and_causes(self):
+        # SHARD-v2 R60 S7: the receipt fields and the RestoreCause section of a restore in place of a database of shards.
+        shell = "shard-restore-receipt"
+        for law, original, replacements in (
+            ("a restore's cause section is admitted only beside its Restored (SHARD-v2 R60 S7)",
+             "if entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_none() {\n                        return Err(invalid(\"A restore's cause",
+             ("if false {\n                        return Err(invalid(\"A restore's cause",)),
+            ("the receipt fields of a restore of shards are skipped when absent, so a receipt of one log keeps its bytes (SHARD-v2 R60 S7, section 8)",
+             "    #[serde(default, skip_serializing_if = \"Vec::is_empty\")]\n    pub cause: Vec<rtdb_history::lineage::Cause>,",
+             ("    #[serde(default)]\n    pub cause: Vec<rtdb_history::lineage::Cause>,",)),
+            ("a restore reply carries the receipt's cut, undone interval and causes (SHARD-v2 R60 S7)",
+             "                    cut,\n                    undone,\n                    cause,\n                })",
+             ("                    cut,\n                    undone,\n                    cause: Vec::new(),\n                })",)),
+            ("the restore cause is a family of its own file, so the Restored family keeps its schema id (SHARD-v2 R60 S7)",
+             "(\"RESTORE_CAUSE\", \"restore_cause.proto\", \"RestoreCause\")", ("(\"RESTORE_CAUSE\", \"lineage.proto\", \"RestoreCause\")",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_a_declared_loss_pauses_and_its_succession_undoes_by_cut(self):
         # SHARD-v2 R60 L1, L2, L3, R1: the records of a declared loss of an owner while home survives.
         shell = "shard-loss"

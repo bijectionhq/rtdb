@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a restore's cause section is admitted only beside its Restored (SHARD-v2 R60 S7)": "<rtdb_history::lineage::RestoreCause\\s+as\\s+rtdb_value::schema::Schema>::NAME\\s+=>\\s+\\{\\s+let\\s+_:\\s+rtdb_history::lineage::RestoreCause\\s+=\\s+section\\.decode\\(\\)\\?;\\s+if\\s+entry\\.sections\\.section\\(<rtdb_history::lineage::Restored\\s+as\\s+rtdb_value::schema::Schema>::NAME\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\\"A restore's cause is carried only by its restore\\\"\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records.rs"
+      ],
+      "require": {
+        "the receipt fields of a restore of shards are skipped when absent, so a receipt of one log keeps its bytes (SHARD-v2 R60 S7, section 8)": "#\\[serde\\(default,\\s+skip_serializing_if\\s+=\\s+\\\"Option::is_none\\\"\\)\\]\\s+pub\\s+cut:\\s+Option<LossCut>,[\\s\\S]*?#\\[serde\\(default,\\s+skip_serializing_if\\s+=\\s+\\\"Option::is_none\\\"\\)\\]\\s+pub\\s+undone:\\s+Option<UndoneInterval>,[\\s\\S]*?#\\[serde\\(default,\\s+skip_serializing_if\\s+=\\s+\\\"Vec::is_empty\\\"\\)\\]\\s+pub\\s+cause:\\s+Vec<rtdb_history::lineage::Cause>,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+      ],
+      "require": {
+        "a restore reply carries the receipt's cut, undone interval and causes (SHARD-v2 R60 S7)": "successor:\\s+Some\\(scope_proto\\(&receipt\\.successor\\)\\),\\s+cut,\\s+undone,\\s+cause,\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/build.rs"
+      ],
+      "require": {
+        "the restore cause is a family of its own file, so the Restored family keeps its schema id (SHARD-v2 R60 S7)": "\\(\\\"RESTORED\\\",\\s+\\\"lineage\\.proto\\\",\\s+\\\"Restored\\\"\\),\\s+\\(\\\"RESTORE_CAUSE\\\",\\s+\\\"restore_cause\\.proto\\\",\\s+\\\"RestoreCause\\\"\\),"
+      }
+    }
+  ]
+}

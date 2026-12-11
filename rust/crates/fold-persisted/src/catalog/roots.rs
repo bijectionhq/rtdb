@@ -131,6 +131,9 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::census::LiveRows>().expect("unique schema family");
     // The SHARD-v1 placement register's snapshot: read by every build, admitted only at a database's first shard.
     inventory.add_lazy::<crate::history::ShardPlacement>().expect("unique schema family");
+    // Why a restore of a database of shards happened (SHARD-v2 R60 S7): read by every build, admitted only where home writes it,
+    // so a database of one shard never admits it and keeps its bytes.
+    inventory.add_lazy::<rtdb_history::lineage::RestoreCause>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceSection>().expect("unique schema family");
     inventory.add::<rtdb_source_state::register::SourceRegister>().expect("unique schema family");
     inventory
@@ -333,6 +336,9 @@ mod tests {
         assert!(inventory.reads(rtdb_history::Entry::NAME, rtdb_history::Entry::ID));
         assert!(inventory.reads(rtdb_history::admission::SchemaAdmitted::NAME, rtdb_history::admission::SchemaAdmitted::ID));
         assert!(inventory.reads(rtdb_history::lineage::Birth::NAME, rtdb_history::lineage::Birth::ID));
+        assert!(inventory.reads(rtdb_history::lineage::RestoreCause::NAME, rtdb_history::lineage::RestoreCause::ID));
+        assert!(inventory.lazy_write_schemas().any(|(family, _)| family == rtdb_history::lineage::RestoreCause::NAME),
+            "SHARD-v2 R60 S7: the restore cause is admitted only where a database of shards writes it");
     }
 
     const PARENT: Uuid = Uuid::from_u128(1);

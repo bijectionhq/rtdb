@@ -711,6 +711,10 @@ impl Seats {
                 proof,
                 marker: recorded.marker,
             }),
+            // A cold restore is one log's (SHARD-v2 R60 S7: the fields of a restore of shards stay absent).
+            cut: None,
+            undone: None,
+            cause: Vec::new(),
         };
         let kept = scope.kept_database.map(|bytes| Db(uuid::Uuid::from_bytes(bytes)));
         Ok(Some((kept, receipt)))

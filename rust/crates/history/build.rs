@@ -18,8 +18,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("FORK_RELEASED", "lineage.proto", "ForkReleased"),
         ("FORK_MATERIALIZED", "lineage.proto", "ForkMaterialized"),
         ("RESTORED", "lineage.proto", "Restored"),
+        ("RESTORE_CAUSE", "restore_cause.proto", "RestoreCause"),
     ];
-    let paths = ["entry.proto", "admission.proto", "birth.proto", "fork_entry.proto", "lineage.proto"]
+    let paths = ["entry.proto", "admission.proto", "birth.proto", "fork_entry.proto", "lineage.proto", "restore_cause.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto"])?;
     let mut schemas = String::new();

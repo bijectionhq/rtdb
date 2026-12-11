@@ -552,6 +552,17 @@ pub struct RestoreReceipt {
     pub predecessor: ServingScope,
     pub successor: ServingScope,
     pub restored: Option<RestoredCut>,
+    /// The cut `C` of a restore in place of a database of more than one shard, and its time (SHARD-v2 R60 S7). Absent for a
+    /// database of one shard, whose receipt keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<LossCut>,
+    /// The interval of the version line the restore undid, and the owners with a write in it (R60 S7). Absent at one shard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undone: Option<UndoneInterval>,
+    /// Every cause of the one procedure that fixed the cut (R60 L7, S7): a restore to a time, or a named lost owner with its
+    /// durable frontier and successor. Empty, and absent, at one shard.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cause: Vec<rtdb_history::lineage::Cause>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -2239,6 +2250,40 @@ mod tests {
             assert!(String::from_utf8_lossy(&bytes).contains(field), "{field}");
         }
         assert_eq!(serde_json::from_slice::<LifecycleOutcome>(&bytes).unwrap(), lost);
+    }
+
+    fn one_log_receipt() -> RestoreReceipt {
+        let scope = ServingScope {
+            r#ref: ScopeRef { database_id: Db(Uuid::from_u128(1)), writer_epoch: 3 },
+            pool: Pool::new("p1"),
+            cell: Cell::new("c1"),
+        };
+        RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, cut: None, undone: None, cause: Vec::new() }
+    }
+
+    #[test]
+    fn a_receipt_of_one_log_keeps_its_bytes_without_the_fields_of_a_restore_of_shards() {
+        let receipt = one_log_receipt();
+        let bytes = serde_json::to_value(&receipt).unwrap();
+        let keys: BTreeSet<&str> = bytes.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, BTreeSet::from(["predecessor", "successor", "restored"]), "SHARD-v2 R60 S7: N = 1 writes no new field");
+        let mut earlier = bytes.clone();
+        earlier.as_object_mut().unwrap().retain(|key, _| key != "cut" && key != "undone" && key != "cause");
+        assert_eq!(serde_json::from_value::<RestoreReceipt>(earlier).unwrap(), receipt, "a receipt written before S7 reads as one log's");
+    }
+
+    #[test]
+    fn a_receipt_of_a_restore_of_shards_names_its_cut_its_undone_interval_and_every_cause() {
+        let receipt = RestoreReceipt {
+            cut: Some(LossCut { version: 40, time_micros: Some(7) }),
+            undone: Some(UndoneInterval { after: 40, through: 52, owners: vec![0, 2] }),
+            cause: vec![rtdb_history::lineage::Cause::OwnerLost {
+                shard: 2, lost: Uuid::from_u128(5), successor: Uuid::from_u128(6), frontier: 40,
+            }],
+            ..one_log_receipt()
+        };
+        let read: RestoreReceipt = serde_json::from_slice(&serde_json::to_vec(&receipt).unwrap()).unwrap();
+        assert_eq!(read, receipt);
     }
 
     #[test]

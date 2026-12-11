@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package rtdb.history;
+
+// What the `Restored` section of the same entry was for, at a database of more than one shard (SHARD-v2 R60 L6, L7, S7):
+// every cause of the one procedure that fixed its cut, in the order they joined it, and the owners with a write in the
+// interval it undid. A sibling section of the entry's `Restored`, never a field of it, so the `Restored` family keeps its
+// schema and a database of one shard writes neither this section nor anything new.
+message RestoreCause {
+  repeated RestoreCauseEntry causes = 1;
+  // The owners whose stream holds a version in the undone interval (position, at] of the entry's `Restored`.
+  repeated uint32 undone_owners = 2;
+}
+
+message RestoreCauseEntry {
+  oneof cause {
+    RestoreToTime restore = 1;
+    RestoreOwnerLost owner_lost = 2;
+  }
+}
+
+// A restore to a system time asked by the operator.
+message RestoreToTime {
+  optional sint64 to_micros = 1;
+}
+
+// An owner declared lost while home survived: its lost database, its successor, and the frontier of the durable root the
+// successor continues.
+message RestoreOwnerLost {
+  optional uint32 shard = 1;
+  optional bytes lost = 2;
+  optional bytes successor = 3;
+  optional uint64 frontier = 4;
+}

@@ -776,7 +776,7 @@ impl LifecycleActs {
                 pool: self.pool.clone(),
                 cell: self.cell.clone(),
             };
-            let receipt = RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None };
+            let receipt = RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, cut: None, undone: None, cause: Vec::new() };
             return Ok(LifecycleOutcome::Restored {
                 database: db,
                 writer_epoch: epoch,

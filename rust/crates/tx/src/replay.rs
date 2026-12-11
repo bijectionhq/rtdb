@@ -1087,6 +1087,14 @@ impl Committed {
                 <rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME => {
                     let _: rtdb_fold_persisted::sections::CensusSnapshot = section.decode()?;
                 }
+                // Why a restore of a database of shards happened (SHARD-v2 R60 S7): a sibling of its `Restored`, which folds the
+                // restore; the cause folds nothing and is read back only for the receipt.
+                <rtdb_history::lineage::RestoreCause as rtdb_value::schema::Schema>::NAME => {
+                    let _: rtdb_history::lineage::RestoreCause = section.decode()?;
+                    if entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_none() {
+                        return Err(invalid("A restore's cause is carried only by its restore"));
+                    }
+                }
                 <rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME => {
                     let publication = section.decode::<rtdb_fold_persisted::sections::CatalogPublish>()?.0;
                     if !self.rooted_catalog(lsn) && !self.folded_into_opened_root(frame_version, &CatalogEvent::Publish(publication.clone()))? {

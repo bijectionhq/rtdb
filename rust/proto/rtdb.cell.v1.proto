@@ -1123,6 +1123,39 @@ message RestoreDone {
   RestoreCutEvidence cut_evidence = 5;
   // The committed marker's cut and its own Exact evidence. Present on every rewind.
   RestoreMarkerEvidence marker_evidence = 6;
+  // SHARD-v2 R60 S7: present only for a restore in place of a database of more than one shard, and absent, so the reply's
+  // bytes are unchanged, for a database of one shard.
+  // The cut C on home's version line and the time it reads at.
+  rtdb.data.v1.Cut cut = 7;
+  // The interval of the version line the restore undid and the owners with a write in it.
+  RestoreUndone undone = 8;
+  // Every cause of the one procedure that fixed the cut, in the order they joined it.
+  repeated RestoreCause cause = 9;
+}
+
+// The versions (after, through] of the line a restore in place undid, and the shards whose stream held one of them.
+message RestoreUndone {
+  uint64 after = 1;
+  uint64 through = 2;
+  repeated uint32 owners = 3;
+}
+
+// One cause of a restore in place of a database of shards.
+message RestoreCause {
+  oneof cause {
+    // The operator's restore to a system time.
+    sint64 restore_to_micros = 1;
+    // An owner declared lost while home survived.
+    RestoreOwnerLost owner_lost = 2;
+  }
+}
+
+// The lost owner, its lost and successor shard databases, and the frontier of the durable root the successor continues.
+message RestoreOwnerLost {
+  uint32 shard = 1;
+  bytes lost_database_id = 2;
+  bytes successor_database_id = 3;
+  uint64 durable_frontier = 4;
 }
 
 message RestoreMarkerEvidence {
