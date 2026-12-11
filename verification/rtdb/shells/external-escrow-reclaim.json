@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/budget/src/escrow/tenure.rs"],
+      "require": {
+        "a reclaimed generation reuses its sealed receipt before returning any credit": "(?s)Action::Reclaim => \\{\\s*if let Some\\(sealed\\) = account\\.sealed\\.get\\(&generation\\) \\{\\s*return Ok\\(sealed\\.receipt\\(generation\\)\\);\\s*\\}\\s*if account\\.generation != generation \\{\\s*return Err\\(Refusal::Fenced\\);\\s*\\}\\s*let sealed = account\\.seal\\(id\\);\\s*self\\.returned\\(sealed\\.returned\\);",
+        "a release returns the charge once": "let returned = if charge\\.released \\{ 0 \\} else \\{ charge\\.units \\};\\s*charge\\.released = true;\\s*self\\.returned\\(returned\\);",
+        "the seal snapshots exactly the active charges of its generation": "(?s)reservations\\.update\\(id\\.issuer\\);\\s*reservations\\.update\\(id\\.account\\);\\s*reservations\\.update\\(self\\.generation\\.to_be_bytes\\(\\)\\);\\s*for \\(reservation, charge\\) in &self\\.charges \\{\\s*if charge\\.generation == self\\.generation && !charge\\.released \\{\\s*reservations\\.update\\(reservation\\);\\s*reservations\\.update\\(charge\\.holder\\);\\s*reservations\\.update\\(charge\\.units\\.to_be_bytes\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "replay binds the reclaim receipt to the exact sealed generation in the committed parent": "&& parent\\.external\\.reclaim_receipt\\(movement\\.request\\.account, movement\\.request\\.generation\\) == Some\\(result\\)"
+      }
+    }
+  ]
+}

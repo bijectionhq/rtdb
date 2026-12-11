@@ -16043,6 +16043,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("external-escrow-reservation", law, original, mutants)
 
+    def test_external_escrow_reclaim_binds_the_generation_and_never_credits_twice(self):
+        for law, original, mutants in (
+            ("a reclaimed generation reuses its sealed receipt before returning any credit",
+             "return Ok(sealed.receipt(generation));",
+             ("self.returned(sealed.returned); return Ok(sealed.receipt(generation));",)),
+            ("a release returns the charge once",
+             "let returned = if charge.released { 0 } else { charge.units };",
+             ("let returned = charge.units;",)),
+            ("the seal snapshots exactly the active charges of its generation",
+             "if charge.generation == self.generation && !charge.released {",
+             ("if !charge.released {", "if charge.generation == self.generation {")),
+            ("replay binds the reclaim receipt to the exact sealed generation in the committed parent",
+             "reclaim_receipt(movement.request.account, movement.request.generation) == Some(result)",
+             ("reclaim_receipt(movement.request.account, 1) == Some(result)",)),
+        ):
+            self.check_rejected_replacements("external-escrow-reclaim", law, original, mutants)
+
     def test_external_escrow_exhaustion_requires_settlement(self):
         for law, original, mutants in (
             ("only settled headroom can decide whether actual demand fits",

@@ -1106,7 +1106,14 @@ message EscrowReceipt {
     bytes reservation = 1;
     uint64 units = 2;
   }
-  message Reclaimed { uint64 returned = 1; }
+  message Reclaimed {
+    uint64 returned = 1;
+    message Seal {
+      uint64 generation = 1;
+      bytes reservations = 2;
+    }
+    Seal seal = 2;
+  }
   message Released {
     bytes reservation = 1;
     uint64 returned = 2;

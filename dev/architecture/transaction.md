@@ -135,6 +135,9 @@ A cleared issuer can use `typed.external-escrow-capacity` to order a capacity se
 The settlement fences external leases and reclaims all native headroom before recording whether the requested quantity fits.
 An already Exact parent can decide directly.
 A settlement that started lending and found room can still lend that room on a subsequent issue.
+An ordered account seal preserves the amount of unspent credit it returned and a digest over the unreleased charges of that generation at sealing.
+Explicit reclaim, replacement issuance, and native bound settlement share this seal.
+Retrying reclaim for the sealed generation retrieves its original amount and digest with no second refund.
 An issuing principal must clear the declared bound group and name itself as the account issuer.
 The recipient redeems as its authenticated RTDB principal and can release its own reservations after tenure loss.
 The issuer receives the number of unspent units returned in `Applied.escrow`, including on a retained retry.

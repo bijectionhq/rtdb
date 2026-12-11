@@ -2185,7 +2185,10 @@ fn escrow_matches(
             issuer && units == issued && expires == cut.system_time.0.saturating_add(rtdb_budget::escrow::bound::LEASE_MICROS),
         (Action::Redeem { reservation, units }, Receipt::Redeemed { reservation: redeemed, units: charged }) =>
             reservation == redeemed && units == charged,
-        (Action::Reclaim, Receipt::Reclaimed { .. }) => issuer,
+        (Action::Reclaim, Receipt::Reclaimed { seal: Some(_), .. }) => issuer
+            && parent.external.reclaim_receipt(movement.request.account, movement.request.generation) == Some(result),
+        (Action::Reclaim, Receipt::Reclaimed { seal: None, .. }) => issuer
+            && matches!(row.columns.get("external_accounts"), Some(typed::Value::Binary(bytes)) if bytes.first() == Some(&1)),
         (Action::Release { reservation }, Receipt::Released { reservation: released, .. }) => reservation == released,
         (Action::SettleCapacity { units }, Receipt::CapacitySettled { fits }) => {
             use rtdb_budget::escrow::bound::Mode;

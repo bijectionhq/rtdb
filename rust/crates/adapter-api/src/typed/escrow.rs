@@ -50,7 +50,12 @@ pub fn escrow_receipt_to_wire(receipt: escrow::Receipt) -> proto::EscrowReceipt 
     let outcome = match receipt {
         escrow::Receipt::Issued { units, expires } => Outcome::Issued(Issued { units, expires_micros: expires }),
         escrow::Receipt::Redeemed { reservation, units } => Outcome::Redeemed(Redeemed { reservation: Bytes::copy_from_slice(&reservation), units }),
-        escrow::Receipt::Reclaimed { returned } => Outcome::Reclaimed(Reclaimed { returned }),
+        escrow::Receipt::Reclaimed { returned, seal } => Outcome::Reclaimed(Reclaimed {
+            returned,
+            seal: seal.map(|seal| proto::escrow_receipt::reclaimed::Seal {
+                generation: seal.generation, reservations: Bytes::copy_from_slice(&seal.reservations),
+            }),
+        }),
         escrow::Receipt::CapacitySettled { fits } => Outcome::CapacitySettled(CapacitySettled { fits }),
         escrow::Receipt::Released { reservation, returned } => Outcome::Released(Released { reservation: Bytes::copy_from_slice(&reservation), returned }),
     };
@@ -65,7 +70,15 @@ pub fn escrow_receipt_from_wire(wire: &proto::EscrowReceipt) -> Result<escrow::R
         Outcome::Redeemed(redeemed) if redeemed.units != 0 => Ok(escrow::Receipt::Redeemed {
             reservation: identity(&redeemed.reservation)?, units: redeemed.units,
         }),
-        Outcome::Reclaimed(reclaimed) => Ok(escrow::Receipt::Reclaimed { returned: reclaimed.returned }),
+        Outcome::Reclaimed(reclaimed) => Ok(escrow::Receipt::Reclaimed {
+            returned: reclaimed.returned,
+            seal: reclaimed.seal.as_ref().map(|seal| {
+                if seal.generation == 0 {
+                    return Err(invalid("An escrow seal needs a positive generation"));
+                }
+                Ok::<_, Status>(escrow::ReclaimSeal { generation: seal.generation, reservations: identity(&seal.reservations)? })
+            }).transpose()?,
+        }),
         Outcome::CapacitySettled(settled) => Ok(escrow::Receipt::CapacitySettled { fits: settled.fits }),
         Outcome::Released(released) => Ok(escrow::Receipt::Released {
             reservation: identity(&released.reservation)?, returned: released.returned,

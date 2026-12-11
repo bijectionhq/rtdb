@@ -338,6 +338,9 @@ rule CommitTransaction {
 -- Only a cleared issuer can order a capacity settlement for positive actual demand.
 -- The capacity settlement judges fit from an Exact parent, reclaiming every native block and external lease at the same predecessor if it was lending.
 -- The record binds the fit bit to the settled parent and preserves every charge already spent.
+-- A generation seal records the exact outstanding charge identities and returned headroom before authorizing any reuse.
+-- Replaying that seal returns its original receipt and adds no credit, even after issuance to a newer generation.
+-- Release of a previously charged reservation does not rewrite a generation seal.
 -- Every successful movement returns its durable ordered receipt, including the unspent units a reclaim returned.
 -- Issuance requires the admitted token to clear the bound's scope and the authenticated principal to match its issuer.
 -- A definition cannot delete a bound while it holds external credit or live reservations.

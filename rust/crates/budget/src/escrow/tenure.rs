@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::bound::{BoundRow, LEASE_MICROS, Mode};
 
@@ -34,9 +35,15 @@ pub enum Action {
 pub enum Receipt {
     Issued { units: u64, expires: i64 },
     Redeemed { reservation: Identity, units: u64 },
-    Reclaimed { returned: u64 },
+    Reclaimed { returned: u64, seal: Option<ReclaimSeal> },
     Released { reservation: Identity, returned: u64 },
     CapacitySettled { fits: bool },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ReclaimSeal {
+    pub generation: u64,
+    pub reservations: Identity,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -70,6 +77,42 @@ struct Account {
     generation: u64,
     lease: Option<Lease>,
     charges: BTreeMap<Identity, Charge>,
+    sealed: BTreeMap<u64, Sealed>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Sealed {
+    returned: u64,
+    reservations: Identity,
+}
+
+impl Sealed {
+    fn receipt(self, generation: u64) -> Receipt {
+        Receipt::Reclaimed {
+            returned: self.returned,
+            seal: Some(ReclaimSeal { generation, reservations: self.reservations }),
+        }
+    }
+}
+
+impl Account {
+    fn seal(&mut self, id: AccountId) -> Sealed {
+        let returned = self.lease.take().map_or(0, |lease| lease.remaining);
+        let mut reservations = Sha256::new_with_prefix(b"rtdb.escrow/reclaim/v1\0");
+        reservations.update(id.issuer);
+        reservations.update(id.account);
+        reservations.update(self.generation.to_be_bytes());
+        for (reservation, charge) in &self.charges {
+            if charge.generation == self.generation && !charge.released {
+                reservations.update(reservation);
+                reservations.update(charge.holder);
+                reservations.update(charge.units.to_be_bytes());
+            }
+        }
+        let sealed = Sealed { returned, reservations: reservations.finalize().into() };
+        self.sealed.insert(self.generation, sealed);
+        sealed
+    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -87,14 +130,18 @@ impl Accounts {
     }
 
     pub(super) fn seal_all(&mut self) -> u64 {
-        self.0.values_mut().filter_map(|account| account.lease.take())
-            .fold(0u64, |total, lease| total.saturating_add(lease.remaining))
+        self.0.iter_mut().filter(|(_, account)| account.lease.is_some())
+            .fold(0u64, |total, (&id, account)| total.saturating_add(account.seal(id).returned))
     }
 
     pub fn has_leases(&self) -> bool { self.0.values().any(|account| account.lease.is_some()) }
 
+    pub fn reclaim_receipt(&self, id: AccountId, generation: u64) -> Option<Receipt> {
+        Some(self.0.get(&id)?.sealed.get(&generation)?.receipt(generation))
+    }
+
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = vec![1];
+        let mut bytes = vec![2];
         for (id, account) in &self.0 {
             bytes.extend(id.issuer);
             bytes.extend(id.account);
@@ -118,6 +165,12 @@ impl Accounts {
                 bytes.extend(charge.units.to_be_bytes());
                 bytes.push(u8::from(charge.released));
             }
+            bytes.extend((account.sealed.len() as u64).to_be_bytes());
+            for (generation, sealed) in &account.sealed {
+                bytes.extend(generation.to_be_bytes());
+                bytes.extend(sealed.returned.to_be_bytes());
+                bytes.extend(sealed.reservations);
+            }
         }
         bytes
     }
@@ -129,9 +182,7 @@ impl Accounts {
             Some(*field)
         }
 
-        if take(&mut bytes)? != [1] {
-            return None;
-        }
+        let [version @ (1 | 2)] = take::<1>(&mut bytes)? else { return None };
         let mut accounts = BTreeMap::new();
         while !bytes.is_empty() {
             let id = AccountId { issuer: take(&mut bytes)?, account: take(&mut bytes)? };
@@ -159,8 +210,22 @@ impl Accounts {
                     return None;
                 }
             }
+            let mut sealed = BTreeMap::new();
+            if version == 2 {
+                let count = u64::from_be_bytes(take(&mut bytes)?);
+                for _ in 0..count {
+                    let sealed_generation = u64::from_be_bytes(take(&mut bytes)?);
+                    let receipt = Sealed { returned: u64::from_be_bytes(take(&mut bytes)?), reservations: take(&mut bytes)? };
+                    if sealed_generation == 0 || sealed_generation > generation
+                        || sealed_generation == generation && lease.is_some()
+                        || sealed.insert(sealed_generation, receipt).is_some()
+                    {
+                        return None;
+                    }
+                }
+            }
             if generation == 0 || charges.values().any(|charge| charge.generation > generation)
-                || accounts.insert(id, Account { generation, lease, charges }).is_some()
+                || accounts.insert(id, Account { generation, lease, charges, sealed }).is_some()
             {
                 return None;
             }
@@ -179,10 +244,10 @@ impl BoundRow {
         if generation == 0 {
             return Err(Refusal::Invalid);
         }
+        if matches!(action, Action::Issue { .. } | Action::Reclaim) && !issuer {
+            return Err(Refusal::Unauthorized);
+        }
         if let Action::Issue { holder, units } = action {
-            if !issuer {
-                return Err(Refusal::Unauthorized);
-            }
             if units == 0 {
                 return Err(Refusal::Invalid);
             }
@@ -198,6 +263,9 @@ impl BoundRow {
             let expires = now.saturating_add(LEASE_MICROS);
             if expires <= now {
                 return Err(Refusal::Invalid);
+            }
+            if let Some(account) = self.external.0.get_mut(&id).filter(|account| account.lease.is_some()) {
+                account.seal(id);
             }
             self.returned(returned);
             self.free -= units;
@@ -229,18 +297,18 @@ impl BoundRow {
                 Ok(Receipt::Redeemed { reservation, units })
             }
             Action::Reclaim => {
-                if !issuer {
-                    return Err(Refusal::Unauthorized);
+                if let Some(sealed) = account.sealed.get(&generation) {
+                    return Ok(sealed.receipt(generation));
                 }
                 if account.generation != generation {
                     return Err(Refusal::Fenced);
                 }
-                let returned = account.lease.take().map_or(0, |lease| lease.remaining);
-                self.returned(returned);
-                if returned != 0 {
+                let sealed = account.seal(id);
+                self.returned(sealed.returned);
+                if sealed.returned != 0 {
                     self.reopen_after_credit();
                 }
-                Ok(Receipt::Reclaimed { returned })
+                Ok(sealed.receipt(generation))
             }
             Action::Release { reservation } => {
                 let charge = account.charges.get_mut(&reservation).filter(|charge| charge.generation == generation)
@@ -286,8 +354,8 @@ mod tests {
         assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, redeem), 1),
             Ok(Receipt::Redeemed { reservation: [5; 32], units: 30 }));
         assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, redeem), 1), Err(Refusal::Invalid));
-        assert_eq!(parent.move_external(ISSUER, INCARNATION, request(1, Action::Reclaim), 2),
-            Ok(Receipt::Reclaimed { returned: 40 }));
+        let reclaim = parent.move_external(ISSUER, INCARNATION, request(1, Action::Reclaim), 2).unwrap();
+        assert!(matches!(reclaim, Receipt::Reclaimed { returned: 40, seal: Some(ReclaimSeal { generation: 1, .. }) }));
         assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, redeem), 2), Err(Refusal::Fenced));
         assert_eq!(parent.move_external(ISSUER, INCARNATION, request(1, issue), 2), Err(Refusal::Fenced));
         assert_eq!((parent.free, parent.external.granted()), (70, 30));
@@ -296,6 +364,13 @@ mod tests {
         assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Release { reservation: [5; 32] }), 3),
             Ok(Receipt::Released { reservation: [5; 32], returned: 30 }));
         assert_eq!((parent.free, parent.external.granted()), (100, 0));
+        assert_eq!(parent.move_external(ISSUER, INCARNATION, request(2, issue), 4),
+            Ok(Receipt::Issued { units: 70, expires: 4 + LEASE_MICROS }));
+        parent.external = Accounts::decode(&parent.external.encode()).unwrap();
+        assert_eq!(parent.move_external(HOLDER, INCARNATION, request(1, Action::Reclaim), 5), Err(Refusal::Unauthorized));
+        assert_eq!(parent.move_external(ISSUER, INCARNATION, request(1, Action::Reclaim), 5), Ok(reclaim));
+        assert_eq!((parent.free, parent.external.granted()), (30, 70));
+        assert!(parent.accounts().conserved());
     }
 
     #[test]

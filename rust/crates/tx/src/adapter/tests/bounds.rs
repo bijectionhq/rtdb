@@ -728,18 +728,22 @@ fn an_external_reclaim_receipt_survives_the_ordered_frame_and_fences_only_unspen
             super::super::fingerprint, |_| Ok(at))
     };
     for (principal, action, result, free) in [
-        (account.issuer, Action::Issue { holder, units: 7 }, Receipt::Issued { units: 7, expires: ALIVE }, 3),
+        (account.issuer, Action::Issue { holder, units: 7 }, Some(Receipt::Issued { units: 7, expires: ALIVE }), 3),
         (holder, Action::Redeem { reservation: [5; 32], units: 2 },
-            Receipt::Redeemed { reservation: [5; 32], units: 2 }, 3),
-        (account.issuer, Action::Reclaim, Receipt::Reclaimed { returned: 5 }, 8),
+            Some(Receipt::Redeemed { reservation: [5; 32], units: 2 }), 3),
+        (account.issuer, Action::Reclaim, None, 8),
     ] {
         let Resolution::Append(batch) = judge(&predecessor, principal, action).unwrap() else { panic!("ordered movement") };
         let frame = crate::adapter::SubmitFrame::from_batch(batch);
         let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
-        assert_eq!(frame.escrow(), Some(result));
         let BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("escrow writes") };
         let (parent, native) = moved(writes);
         let parent = parent.unwrap();
+        let expected = result.or_else(|| parent.external.reclaim_receipt(account, 1));
+        assert_eq!(frame.escrow(), expected);
+        if matches!(action, Action::Reclaim) {
+            assert!(matches!(expected, Some(Receipt::Reclaimed { returned: 5, seal: Some(_) })));
+        }
         assert_eq!((parent.free, parent.external.granted()), (free, 10 - free));
         assert!(native.is_empty());
         with_parent(&mut predecessor, &bound.bound_key(), &parent);
