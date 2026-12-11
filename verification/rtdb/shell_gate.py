@@ -8658,8 +8658,8 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (carry, "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n        self.require_placed()?;\n",
              "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n"),
-            (adopted, "            return Ok(None);\n        }\n        self.require_placed()?;\n        let floor = (self.clock)();",
-             "            return Ok(None);\n        }\n        let floor = (self.clock)();"),
+            (adopted, "            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_freeze_clears().await?;\n        let floor = (self.clock)();",
+             "            return Ok(None);\n        }\n        self.arm_folded_freeze_clears().await?;\n        let floor = (self.clock)();"),
             (readmit, "let Some(&at) = self.owed_compositions.get(&place.0) else { return Ok(()) };",
              "let at = self.owed_compositions.get(&place.0).copied().unwrap_or(place);"),
             (guard, body, "if true {"),
@@ -12694,8 +12694,11 @@ class ShellTests(unittest.TestCase):
             ("a tail holding a transaction at or below the head is refused before anything is applied",
              "frame.version <= applied && holds_transaction(&frame.sections)", "false"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        self.require_placed()?;\n        let floor",
-             "        let floor"),
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_freeze_clears().await?;\n        let floor",
+             "        self.arm_folded_freeze_clears().await?;\n        let floor"),
+            ("Adopted is appended once per Place",
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_freeze_clears().await?;\n        let floor",
+             "        self.require_placed()?;\n        self.arm_folded_freeze_clears().await?;\n        let floor"),
             ("a shard ends only once it owns no place", " || !giver.places().is_empty()", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))

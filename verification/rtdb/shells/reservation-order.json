@@ -526,7 +526,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a shard runtime's home charges its grants by the database's live policy (SHARD-v2 R40)": "let \\(home, log, mut home_writer, factory\\) = runtime\\.into_parts\\(\\);[^\\n]*\\n[^\\n]*\\n\\s*home\\.set_reservation_policy\\(self\\.reservation_limits_source\\(\\)\\);"
+        "a shard runtime's home charges its grants by the database's live policy (SHARD-v2 R40)": "let \\(home, log, mut home_writer, factory\\) = runtime\\.into_parts\\(\\);\\s*let scope_dues = [^\\n]+;\\s*home_writer = home_writer\\.with_scope_dues\\(scope_dues\\.clone\\(\\)\\);\\s*(?://[^\\n]*\\s*)?home\\.set_reservation_policy\\(self\\.reservation_limits_source\\(\\)\\);"
       }
     },
     {

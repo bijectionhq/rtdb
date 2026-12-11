@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded/roots.rs"
       ],
       "require": {
         "Home checks the published receiver's handoff evidence before trimming a colocated owner (R87 X9 and R60 F1)": "if self\\.home\\.handoff_trim_blocked\\(\\) \\{\\s*return;\\s*\\}"

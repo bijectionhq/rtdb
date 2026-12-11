@@ -60,7 +60,14 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home carries enrollment on both kinds of grant (R84 Appendix F G1)": "let grants = grants\\.into_iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),[\\s\\S]*?grants: taken\\.iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),",
+        "home carries enrollment on both kinds of grant (R84 Appendix F G1)": "let grants = grants\\.into_iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),[\\s\\S]*?grants: taken\\.iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
         "home runs the fence read check in the append's ordered admission (R84 Appendix F S1)": "\\.and_then\\(\\|\\(\\)\\| state\\.admit_fence_enrollment\\(&batch, fence_read, grouped_fence_edit\\)\\)\\s*\\.and_then\\(\\|\\(\\)\\| Self::admit_batch"
       }
     },
