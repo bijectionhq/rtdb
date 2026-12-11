@@ -423,11 +423,11 @@ fn invalid_proposal() -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid fence lineage proposal")
 }
 
-fn invalid_record() -> Anomaly {
+pub(crate) fn invalid_record() -> Anomaly {
     Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "Invalid cell fence register")
 }
 
-fn registers_unavailable() -> Anomaly {
+pub(crate) fn registers_unavailable() -> Anomaly {
     Anomaly::from_code(rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE, "The cell fence registers are unavailable")
 }
 

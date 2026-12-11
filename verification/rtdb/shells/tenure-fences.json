@@ -2,6 +2,23 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fence_recovery.rs"
+      ],
+      "require": {
+        "the pool seals only a positively absent observed writer epoch (R84 Appendix F R1)": "if observed\\.writer_epoch != epoch\\s*\\|\\| !matches!\\(view\\.by_writer_key\\(genesis\\.writer, crate::wall_millis\\(wall\\)\\), MemberStatus::Absent\\)\\s*\\{\\s*return Err\\(registers_unavailable\\(\\)\\);\\s*\\}\\s*let sealed = self\\.seal_hot\\(db, observed\\.head\\.version, None\\)\\.await\\?",
+        "the pool opens a recovery ledger only after checking its namespace mark (R84 Appendix F R2)": "if !annex\\.lineage_stamps\\.contains\\(&namespace\\.0\\) \\{ return Err\\(registers_unavailable\\(\\)\\); \\}[\\s\\S]*?opener\\.reader_at_head\\(log, observed\\.head, opener\\.units\\(\\), None\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "only cell control can relay recovery work to a pool (R84 Appendix F R1)": "Request::FenceRecovery\\(_\\) => !own\\.is_control\\(\\) && peer\\.scope\\.is_control\\(\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/data/service/fences.rs"
       ],
       "require": {

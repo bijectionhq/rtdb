@@ -1,10 +1,11 @@
 //! `rtdb control`: the cell's control process (Pass C §1.3, §3.2).
 //!
 //! Hosts [`LifecycleDesk`] over [`ControlDispatcher`] (implementing [`ActDispatcher`] over the
-//! cell peer protocol) and answers the operator admin API (`peer::Request::Admin`). It never reads
-//! or seals a database head directly; acting nodes hold head authority via `LifecycleActs`.
+//! cell peer protocol) and answers the operator admin API (`peer::Request::Admin`).
+//! Fence recovery enumerates the cell's head registers; acting nodes hold the authority to seal and read the logs.
 
 mod balancer;
+mod fence_recovery;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -534,6 +535,11 @@ impl ControlPlane {
     pub async fn handle(&self, request: Request) -> Result<Reply> {
         let caller = self.admin_caller();
         match request {
+            Request::RebuildFenceRegisters { namespace, rebuild } => {
+                let stamp = self.rebuild_fence_registers(namespace, rebuild).await?;
+                let issuer = stamp.issuer();
+                Ok(Reply::FenceRegistersRebuilt { issuer })
+            }
             Request::Create { name, pool, window_secs } => {
                 peer::data_pool(pool.as_str())?;
                 let db_name = DatabaseName::parse(&name)?;

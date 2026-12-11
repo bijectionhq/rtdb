@@ -4,11 +4,12 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
 use rtdb_value::coord::DatabaseId;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{FenceKey, FenceLineage, FenceMutation, FenceSpan, FenceUpper, FenceValue};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FenceIssuer {
     pub store_epoch: u64,
     pub generation: NonZeroU64,

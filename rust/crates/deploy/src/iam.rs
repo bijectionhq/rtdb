@@ -311,12 +311,27 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
             "BindPoolDomain".into(), vec!["s3:PutObject"], vec![pool_domain()], Some(Condition::CreateOnly),
         ));
         statements.push(Statement::allow(
-            "ControlFenceLineage".into(), vec!["s3:GetObject", "s3:PutObject"],
+            "ControlFenceLineage".into(), vec!["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
             vec![cell_fence_family(ControlFamily::FenceLineage)], None,
         ));
         statements.push(Statement::allow(
             "ControlFenceInstallationRead".into(), vec!["s3:GetObject"],
             vec![cell_fence_family(ControlFamily::FenceInstallation)], None,
+        ));
+        statements.push(Statement::allow(
+            "ControlFenceRecoveryHeads".into(), vec!["s3:GetObject"],
+            vec![Resource::Root("registers/head/*")], None,
+        ));
+        statements.push(Statement::allow(
+            "ControlFenceRecoveryList".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
+            Some(Condition::Prefixes(vec![
+                Resource::Root("registers/head"), Resource::Root("registers/head/*"),
+                Resource::Scoped {
+                    kind: ScopeKind::Cell, reach: Reach::Scope,
+                    tail: "cell-create/rtdb-cell/fence-enrollment".into(),
+                },
+                cell_fence_family(ControlFamily::FenceEnrollment),
+            ])),
         ));
     }
     statements

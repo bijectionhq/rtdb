@@ -1,0 +1,92 @@
+//! Pool-side fence loss operations on an observed home writer epoch or committed fold.
+
+use rtdb_effects::WallClock;
+use rtdb_log::head_annex::HeadAnnex;
+use rtdb_typed::fence::{FenceNamespace, FenceRegister};
+
+use crate::fences::{invalid_record, registers_unavailable};
+use crate::fences::rebuild::peer::{FenceRecoveryAnswer, FenceRecoveryRequest, LedgerScan, SCAN_PAGE, StampScan};
+use crate::membership::{MemberStatus, Membership};
+
+use super::*;
+
+impl Seats {
+    pub(crate) async fn recover_fences(&self, request: FenceRecoveryRequest, wall: &dyn WallClock) -> Result<FenceRecoveryAnswer> {
+        use FenceRecoveryRequest::*;
+        match request {
+            Drain { database, epoch, namespace, rebuild } => {
+                let db = Db(database.uuid());
+                let seat = self.writer_for(db)?;
+                if seat.handle().local_writer_epoch().await != Some(epoch) { return Err(registers_unavailable()); }
+                let through = seat.writer().drain_fence_lineage(namespace, rebuild).await?;
+                if self.observe(db).await?.is_none_or(|head| head.writer_epoch != epoch) {
+                    return Err(registers_unavailable());
+                }
+                Ok(FenceRecoveryAnswer::Through(through))
+            }
+            Resume { database, epoch, namespace, rebuild } => {
+                if let Some(seat) = self.held(Db(database.uuid()))
+                    && seat.handle().local_writer_epoch().await == Some(epoch)
+                {
+                    seat.writer().resume_fence_lineage(namespace, rebuild).await?;
+                }
+                Ok(FenceRecoveryAnswer::Resumed)
+            }
+            SealAbsent { database, epoch } => {
+                let db = Db(database.uuid());
+                let observed = self.observe(db).await?.ok_or_else(registers_unavailable)?;
+                let Head::Hot { genesis, .. } = &observed.head.value else { return Err(registers_unavailable()) };
+                let view = Membership::published(&self.records, self.pool()).await?.ok_or_else(registers_unavailable)?;
+                if observed.writer_epoch != epoch
+                    || !matches!(view.by_writer_key(genesis.writer, crate::wall_millis(wall)), MemberStatus::Absent)
+                {
+                    return Err(registers_unavailable());
+                }
+                let sealed = self.seal_hot(db, observed.head.version, None).await?.map_err(log_error)?.into_head();
+                Ok(FenceRecoveryAnswer::Through(sealed.value.recorded()))
+            }
+            Ledger { database, namespace, through, after } => {
+                let (read, register) = self.read_fence_fold(Db(database.uuid()), Some(namespace)).await?;
+                if read < through { return Err(registers_unavailable()); }
+                let authority = register.authority(namespace);
+                Ok(FenceRecoveryAnswer::Ledger(LedgerScan {
+                    through: read,
+                    floor: authority.map(|held| held.floor()),
+                    stamp: authority.and_then(|held| held.highest_stamp()).map(|stamp| {
+                        let (sealed_ids, next) = scan_page(stamp.sealed_ids().iter().copied(), after);
+                        StampScan { issuer: stamp.issuer(), sealed_below: stamp.sealed_below(), sealed_ids, next }
+                    }),
+                }))
+            }
+            Directory { database, namespace, after } => {
+                let (_, register) = self.read_fence_fold(Db(database.uuid()), None).await?;
+                let ledgers = register.ledgers().filter_map(|(ns, ledger, _)| (ns == namespace).then_some(ledger));
+                let (ledgers, next) = scan_page(ledgers, after);
+                Ok(FenceRecoveryAnswer::Directory { ledgers, next })
+            }
+        }
+    }
+
+    async fn read_fence_fold(&self, db: Db, marked: Option<FenceNamespace>) -> Result<(Lsn, FenceRegister)> {
+        let observed = self.observe(db).await?.ok_or_else(registers_unavailable)?;
+        if let Some(namespace) = marked {
+            let annex = HeadAnnex::decode(&observed.head.annex).ok_or_else(invalid_record)?;
+            if !annex.lineage_stamps.contains(&namespace.0) { return Err(registers_unavailable()); }
+        }
+        let log = self.log(db);
+        let opener = self.databases.opener();
+        let opened = if matches!(observed.head.value, Head::End { .. }) {
+            opener.sealed_reader_at_head(log, observed.head).await?
+        } else {
+            opener.reader_at_head(log, observed.head, opener.units(), None).await?
+        };
+        opened.applied_fence_floors().await
+    }
+}
+
+fn scan_page(ordered: impl Iterator<Item = DatabaseId>, after: Option<DatabaseId>) -> (Vec<DatabaseId>, Option<DatabaseId>) {
+    let mut ids = ordered.filter(|id| after.is_none_or(|after| *id > after));
+    let page: Vec<_> = ids.by_ref().take(SCAN_PAGE).collect();
+    let next = ids.next().and_then(|_| page.last().copied());
+    (page, next)
+}

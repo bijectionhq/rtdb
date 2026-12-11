@@ -20,8 +20,10 @@
     {"Sid": "ControlRegistersBucketProfile", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"], "Resource": ${jsonencode([registers])}},
     {"Sid": "ReadPoolDomain", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"])}},
     {"Sid": "BindPoolDomain", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
-    {"Sid": "ControlFenceLineage", "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/cell/${cell}/cell-mutable/rtdb-cell/fence-lineage/*"])}},
-    {"Sid": "ControlFenceInstallationRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/cell/${cell}/cell-mutable/rtdb-cell/fence-installation/*"])}}
+    {"Sid": "ControlFenceLineage", "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/cell/${cell}/cell-mutable/rtdb-cell/fence-lineage/*"])}},
+    {"Sid": "ControlFenceInstallationRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/cell/${cell}/cell-mutable/rtdb-cell/fence-installation/*"])}},
+    {"Sid": "ControlFenceRecoveryHeads", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/head/*"])}},
+    {"Sid": "ControlFenceRecoveryList", "Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": ${jsonencode([registers])}, "Condition": {"StringLike": {"s3:prefix": ${jsonencode(concat(["registers/head"], ["registers/head/*"], ["registers/rtdb/cell/${cell}/cell-create/rtdb-cell/fence-enrollment"], ["registers/rtdb/cell/${cell}/cell-create/rtdb-cell/fence-enrollment/*"]))}}}}
   ],
   "control_break_glass": [
     {"Sid": "BreakGlassDomainRebind", "Effect": "Allow", "Action": ["s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-create/rtdb-cell/pool-domain/domain"])}}

@@ -562,3 +562,8 @@ The cell-control mTLS listener admits a forced sibling switch for an explicit na
 The installation record outside the lineage key distinguishes a new namespace from one whose lineage register has disappeared.
 The reply gives the winning store edition and sealed sets to stamp before a sweep continues.
 The writer records a ledger stamp in its own history and marks its head annex so cell recovery can find ledger databases.
+An authenticated control peer declares register loss with `rebuild_fence_registers`, the affected namespace and a stable rebuild UUID.
+Control enumerates physical heads and relays drains to the writer key named by each routed hot home.
+Only a same-pool member with a fresh positive Absent observation can seal that writer's epoch.
+The pool reads marked ledger folds at or beyond the drained physical positions and pages each complete stamp at one edition.
+Directory recovery projects readable folds and does not require the availability of every data database.

@@ -1217,6 +1217,14 @@ impl WriterHandle {
         self.control(|reply| Control::DrainFenceLineage { namespace, rebuild, reply }).await
     }
 
+    /// Captures the applied fence fold and its physical log frontier for declared-loss recovery.
+    pub async fn applied_fence_floors(&self) -> Result<(Lsn, rtdb_typed::fence::FenceRegister)> {
+        self.capture_answer_custody(|core| {
+            let state = core.state();
+            Ok((state.head, state.transactions.head().meta.fence_floors().clone()))
+        }).await
+    }
+
     pub async fn resume_fence_lineage(&self, namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid) -> Result<()> {
         self.request(|reply| Submission::ResumeFenceLineage { namespace, rebuild, reply }).await
     }

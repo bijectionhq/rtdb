@@ -46,6 +46,8 @@ use sha2::{Digest, Sha256};
 
 use rtdb_format::census::CensusRegister;
 use rtdb_tx::ingest::SourceRuntime;
+
+mod fence_recovery;
 use super::acts::{BindSource, SealOutcome, WriterSeat};
 use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
 use super::shard_topology::ShardSplit;

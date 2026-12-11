@@ -173,6 +173,13 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
+            Request::FenceRecovery(request) if peer.scope.is_control() => {
+                match self.node.seats().recover_fences(request, self.wall.as_ref()).await {
+                    Ok(answer) => Answer::FenceRecovery(answer),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            Request::FenceRecovery(_) => Answer::refused(&peer::unauthenticated()),
             Request::RootsRotated { version, .. } => {
                 (self.roots_rotated)(version);
                 Answer::Done
@@ -296,7 +303,7 @@ impl Handler for FollowerHandler {
                 Answer::Done
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
-            | Request::Act(_) | Request::Read(_) | Request::SourceLeaseReleased { .. } => {
+            | Request::Act(_) | Request::Read(_) | Request::SourceLeaseReleased { .. } | Request::FenceRecovery(_) => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)

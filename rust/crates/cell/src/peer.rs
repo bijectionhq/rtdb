@@ -148,6 +148,7 @@ pub enum Request {
     AppendRoutes { pool: Pool, request: crate::records::JournalRequest },
     CreatePlaced { order: crate::records::ReceiptKey, request: crate::control::PlacedCreate },
     AttachPlaced(crate::control::PlacedAttach),
+    FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest),
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -179,6 +180,7 @@ pub enum Answer {
     Admin(crate::admin::Reply),
     Refused(Anomaly),
     RoutesAppended(crate::records::JournalReply),
+    FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryAnswer),
 }
 
 impl Answer {
@@ -211,6 +213,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::Act(act) => !own.is_control() && act.db().is_some()
             && (peer.scope.is_control() || (peer.scope.same_pool(own) && act.follows_pool_writer())),
         Request::Read(_) => !own.is_control() && (peer.scope.is_control() || peer.scope.same_pool(own)),
+        Request::FenceRecovery(_) => !own.is_control() && peer.scope.is_control(),
         Request::Move { .. } | Request::Drain | Request::Admin(_) => peer.scope.is_control(),
     }
 }
@@ -265,6 +268,8 @@ impl Dialer {
     }
 
     pub fn identity(&self) -> &NodeIdentity { &self.identity }
+
+    pub(crate) fn monotonic(&self) -> &Arc<dyn rtdb_effects::Monotonic> { self.network.monotonic() }
 
     /// A verified channel to `addr`, and the identity its certificate names.
     async fn dial(&self, addr: &str) -> Result<(NetStream, Certified)> {
@@ -713,6 +718,18 @@ mod tests {
         assert!(!admits(&data.scope, &data, &request));
         assert!(!admits(&control, &certified(CONTROL_POOL), &request));
         assert!(!admits(&control, &certified(KEEPERS_POOL), &request));
+    }
+
+    #[test]
+    fn fence_recovery_peer_requests_are_control_to_pool_only() {
+        let pool = certified("pool-a");
+        let control = certified(CONTROL_POOL);
+        let request = Request::FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest::SealAbsent {
+            database: DatabaseId::from_log_number(7), epoch: 1,
+        });
+        assert!(admits(&pool.scope, &control, &request));
+        assert!(!admits(&pool.scope, &pool, &request));
+        assert!(!admits(&control.scope, &control, &request));
     }
 
     #[test]

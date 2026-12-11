@@ -19693,6 +19693,23 @@ class ShellTests(unittest.TestCase):
             occurrences = 2 if original.startswith("fence_enrollment:") else 1
             self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,), occurrences=occurrences)
 
+    def test_fence_recovery_peer_rechecks_absence_and_ledger_marks(self):
+        for law, original, mutant in (
+            ("the pool seals only a positively absent observed writer epoch (R84 Appendix F R1)",
+             "view.by_writer_key(genesis.writer, crate::wall_millis(wall)), MemberStatus::Absent",
+             "view.by_writer_key(genesis.writer, crate::wall_millis(wall)), MemberStatus::Absent | MemberStatus::Unknown"),
+            ("the pool seals only a positively absent observed writer epoch (R84 Appendix F R1)",
+             "if observed.writer_epoch != epoch\n                    || !matches!",
+             "if !matches!"),
+            ("the pool opens a recovery ledger only after checking its namespace mark (R84 Appendix F R2)",
+             "if !annex.lineage_stamps.contains(&namespace.0) { return Err(registers_unavailable()); }",
+             ""),
+            ("only cell control can relay recovery work to a pool (R84 Appendix F R1)",
+             "Request::FenceRecovery(_) => !own.is_control() && peer.scope.is_control(),",
+             "Request::FenceRecovery(_) => !own.is_control(),"),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
+
     def test_fence_lineage_swap_cannot_escalate_or_reinstall_after_loss(self):
         for law, original, mutant in (
             ("the public lineage swap refuses force and explicit namespace (R84 Section 3.1)",
@@ -19706,8 +19723,8 @@ class ShellTests(unittest.TestCase):
     def test_fence_enrollment_listing_is_bound_to_the_authenticated_namespace(self):
         self.check_rejected_replacements(
             "tenure-fences", "the enrollment directory lists only the authenticated namespace (R84 Section 3.1)",
-            "let namespace = rtdb_typed::fence::FenceNamespace(crate::data::adapter::submit_principal(&self.principal));",
-            ("let namespace = rtdb_typed::fence::FenceNamespace([0; 32]);",),
+            "let namespace = rtdb_typed::fence::FenceNamespace(crate::data::adapter::submit_principal(&self.principal));\n        self.heads.access.fence_enrollments",
+            ("let namespace = rtdb_typed::fence::FenceNamespace([0; 32]);\n        self.heads.access.fence_enrollments",),
         )
 
     def test_a_fence_read_captures_the_committed_head_and_current_incarnation(self):
@@ -19897,8 +19914,8 @@ class ShellTests(unittest.TestCase):
     def test_tenure_fence_rebuild_waits_for_drain_and_uses_the_stamped_floor(self):
         for law, original, mutant in (
             ("rebuild drains live writers and seals only absent ones before scanning (R84 Appendix F R1)",
-             "FenceHomePresence::Unknown => return Err(registers_unavailable()),",
-             "FenceHomePresence::Unknown => self.pools.fence_absent(home).await?,"),
+             "FenceHomePresence::Unknown => return Err(registers_unavailable()),\n            };\n            drained.entry",
+             "FenceHomePresence::Unknown => self.pools.fence_absent(home).await?,\n            };\n            drained.entry"),
             ("rebuild drains live writers and seals only absent ones before scanning (R84 Appendix F R1)",
              "self.pools.drain(home, namespace, rebuild).await?", "Lsn(0)"),
             ("each marked ledger scan reaches its drain prefix (R84 Appendix F R2)",

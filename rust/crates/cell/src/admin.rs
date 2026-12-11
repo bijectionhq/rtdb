@@ -11,6 +11,8 @@ pub use crate::lifecycle::shard_topology::PrefixRange;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    /// Declare loss of one installation's lineage and enrollment objects and recover them from settled heads.
+    RebuildFenceRegisters { namespace: rtdb_typed::fence::FenceNamespace, rebuild: uuid::Uuid },
     /// A new, empty database named `name` in `pool`, keeping `window_secs` of history
     /// (default and cap governed by the pool's `HistoryPolicy`).
     Create {
@@ -101,6 +103,7 @@ fn is_home(shard: &u32) -> bool { *shard == 0 }
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Reply {
     Done,
+    FenceRegistersRebuilt { issuer: rtdb_typed::fence::FenceIssuer },
     /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.
     Created { name: String, db: Db, scope: crate::records::ServingScope },
     /// The restore landed; `kept` holds the undone head when `keep_undone` was given.

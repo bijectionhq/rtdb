@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{FenceEnrollment, FenceEnrollments, FenceLineages, HeldFenceLineage, hex_bytes, invalid_record, register_error, registers_unavailable};
 
+pub mod peer;
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) enum RebuildStatus {
@@ -160,8 +162,10 @@ impl FenceRebuilder<'_> {
 
     async fn resume_live(&self, homes: &[FenceHome], namespace: FenceNamespace, rebuild: Uuid) -> Result<()> {
         for home in homes {
-            if home.presence == FenceHomePresence::Live {
-                self.pools.resume(home, namespace, rebuild).await?;
+            match home.presence {
+                FenceHomePresence::Live => self.pools.resume(home, namespace, rebuild).await?,
+                FenceHomePresence::Absent => {}
+                FenceHomePresence::Unknown => return Err(registers_unavailable()),
             }
         }
         Ok(())

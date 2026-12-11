@@ -29,6 +29,9 @@
 -- The rebuild drains each live writer through its pool and waits for positively absent evidence before sealing any unresponsive writer.
 -- It reads ledger roots marked for the namespace at or beyond the settled drain points and advances the recovered store epoch once.
 -- It restores the enrollment projection from readable databases and releases the admission only after the new lineage register exists.
+-- The operator supplies a rebuild identity on the authenticated control peer, and a retry observes or resumes the same rebuild.
+-- The recovery peer rechecks Absent against fresh pool membership and seals the observed writer epoch.
+-- The owning pool reads the committed fold at or beyond the drain frontier and pages the stamp contents at one edition.
 
 use "./history.allium" as history
 use "./log.allium" as log
