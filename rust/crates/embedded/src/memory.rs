@@ -23,7 +23,7 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, HashRangeIndex, KeyedSelection, ReceiptedChange, RowChange, feed_window, group_limit, prior_images, range_completeness, retain_latest_rows},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, KeyedSelection, ReceiptedChange, RowChange, feed_window, group_limit, prior_images, range_completeness, retain_latest_rows},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -43,6 +43,7 @@ use rtdb_typed::{
 };
 
 use rtdb_index::{
+    change_positions::HashRangeIndex,
     derive::{Asserted, ProjectableImage, derive_event},
     footprint::{Effect, Use},
     kept_total::{KeptGroup, KeptTotalIdentity},
@@ -3646,7 +3647,7 @@ mod tests {
 
     #[test]
     fn keyed_changes_keep_original_receipts_and_page_only_matching_ids() {
-        use rtdb_typed::submit::reaction::KeyHashRange;
+        use rtdb_value::cell::KeyHashRange;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);

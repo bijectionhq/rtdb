@@ -1,13 +1,17 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/changes/hash_range.rs"],
+      "paths": [
+        "rust/crates/index/src/change_positions.rs"
+      ],
       "require": {
-        "the keyed feed seeks the disjoint hash cover in original receipt order (R74)": "(?s)Prefix::cover\\(range\\)\\s*\\.filter_map\\(\\|prefix\\| self\\.postings\\.get\\(&prefix\\)\\)\\s*\\.map\\(\\|postings\\| postings\\.range\\(\\(after, Bound::Included\\(through\\)\\)\\)\\).*?while let Some\\(Reverse\\(\\(position, stream\\)\\)\\) = self\\.next\\.pop\\(\\).*?if self\\.delivered != Some\\(position\\)"
+        "the keyed feed seeks the disjoint hash cover in original receipt order (R74)": "(?s)Prefix::cover\\(range\\)\\s*\\.filter_map\\(\\|prefix\\| self\\.postings\\.get\\(&prefix\\)\\)\\s*\\.map\\(\\|postings\\| postings\\.range\\(\\(after, Bound::Included\\(through\\)\\)\\)\\.map\\(\\|\\(position, _\\)\\| \\*position\\)\\).*?while let Some\\(Reverse\\(\\(position, stream\\)\\)\\) = self\\.next\\.pop\\(\\).*?if self\\.delivered != Some\\(position\\)"
       }
     },
     {
-      "paths": ["rust/crates/embedded/src/memory.rs"],
+      "paths": [
+        "rust/crates/embedded/src/memory.rs"
+      ],
       "require": {
         "keyed candidates use original positions and the ordinary visibility and mask projection (R74)": "(?s)FeedSelection::Keyed\\(keyed\\) => \\(keyed\\.rows\\(\\), Box::new\\(self\\.keyed_history\\.read\\(keyed, cursor, through\\).*?&entry\\.feed\\[\\(ordinal - 1\\) as usize\\]\\).*?stored\\.select\\(rows, valid, scope, &erased, time\\)"
       }

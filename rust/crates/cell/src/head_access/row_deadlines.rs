@@ -63,7 +63,7 @@ impl From<PendingWatermark> for PendingResume {
 pub struct PendingScope<'a> {
     pub rows: RowRange<'a>,
     pub owner: Option<ShardId>,
-    pub hashes: Option<rtdb_typed::submit::reaction::KeyHashRange>,
+    pub hashes: Option<rtdb_value::cell::KeyHashRange>,
 }
 
 impl<'a> PendingScope<'a> {

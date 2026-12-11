@@ -1,5 +1,6 @@
 use rtdb_history::{fork_filter::ForkFilter, row_deadline::RowAddress};
 use rtdb_value::{
+    cell::KeyHashRange,
     coord::Version,
     id::TableRef,
     error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, Result},
@@ -65,38 +66,6 @@ pub fn require_enroller(enroller: Digest, principal: Digest) -> Result<()> {
 
 pub fn interest_conflict() -> Anomaly {
     Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), "The reaction interest id is already bound to another selection")
-}
-
-/// A half-open window over the same keyed hash used for a typed row's placement coordinate.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(try_from = "(u32, u64)", into = "(u32, u64)")]
-pub struct KeyHashRange {
-    start: u32,
-    end: u64,
-}
-
-impl KeyHashRange {
-    pub fn new(start: u32, end: u64) -> Option<Self> {
-        (u64::from(start) < end && end <= 1 << 32).then_some(Self { start, end })
-    }
-
-    pub fn start(self) -> u32 { self.start }
-    pub fn end(self) -> u64 { self.end }
-
-    /// Whether `coordinate` lies in the half-open window.
-    pub fn contains(self, coordinate: u32) -> bool { self.start <= coordinate && u64::from(coordinate) < self.end }
-}
-
-impl TryFrom<(u32, u64)> for KeyHashRange {
-    type Error = &'static str;
-
-    fn try_from((start, end): (u32, u64)) -> std::result::Result<Self, Self::Error> {
-        Self::new(start, end).ok_or("The reaction hash range is outside the placement coordinate")
-    }
-}
-
-impl From<KeyHashRange> for (u32, u64) {
-    fn from(range: KeyHashRange) -> Self { (range.start, range.end) }
 }
 
 /// The immutable selection bound to a reaction enrollment.

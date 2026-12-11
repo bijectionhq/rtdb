@@ -826,7 +826,8 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
 
 fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
     use proto::reaction_edit::{Edit, enroll::Members};
-    use rtdb_typed::submit::reaction::{KeyHashRange, ReactionInterest, ReactionMutation};
+    use rtdb_value::cell::KeyHashRange;
+    use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation};
     use rtdb_value::{coord::Version, place::Selector};
 
     let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?));
@@ -1849,7 +1850,8 @@ mod tests {
 
     #[test]
     fn reaction_mutations_round_trip_in_the_canonical_request() {
-        use rtdb_typed::submit::reaction::{KeyHashRange, ReactionInterest, ReactionMutation};
+        use rtdb_value::cell::KeyHashRange;
+        use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation};
         use rtdb_value::{coord::Version, place::Selector};
         let id = uuid::Uuid::from_u128(73);
         let edits = [

@@ -69,9 +69,9 @@ fn changed_key(effect: &Effect) -> Option<(&TableRef, &[u8])> {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
-    use rtdb_typed::{model::TableName, submit::reaction::{KeyHashRange, ReactionAddress}};
+    use rtdb_typed::{model::TableName, submit::reaction::ReactionAddress};
     use uuid::Uuid;
-    use rtdb_value::{coord::Version, place::{Selector, row_key}, time::Interval};
+    use rtdb_value::{cell::KeyHashRange, coord::Version, place::{Selector, row_key}, time::Interval};
 
     #[test]
     fn owner_matching_coalesces_rows_by_table_member_and_half_open_key_range() {

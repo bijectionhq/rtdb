@@ -7,8 +7,8 @@ use rtdb_typed::{
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
     submit::{BoundedAdd, Condition, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
-use rtdb_typed::submit::reaction::{KeyHashRange, ReactionInterest, ReactionMutation, reaction_id};
-use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, unit_digest::GenerationUnit};
+use rtdb_typed::submit::reaction::{ReactionInterest, ReactionMutation, reaction_id};
+use rtdb_value::{cell::KeyHashRange, coord::{DatabaseId, LogId, Version}, place::Selector, unit_digest::GenerationUnit};
 use tonic::Status;
 
 use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, prepare_index_to_wire, table_to_wire};

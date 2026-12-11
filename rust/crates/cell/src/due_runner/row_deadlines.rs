@@ -1297,7 +1297,7 @@ mod tests {
             let other = heads.pending_row_dues(&reader, pool.as_str(), db.0, at(Some(ShardId(7)), None), None, 4)
                 .await.ok().expect("another owner's scope");
             assert!(other.rows.is_empty() && other.resume.is_none() && other.watermark.is_none());
-            let window = |start, end| rtdb_typed::submit::reaction::KeyHashRange::new(start, end);
+            let window = |start, end| rtdb_value::cell::KeyHashRange::new(start, end);
             let low = heads.pending_row_dues(&reader, pool.as_str(), db.0, at(None, window(0, 1)), None, 4)
                 .await.ok().expect("the window of coordinate 0");
             assert_eq!(low.rows, while_suspended.rows);

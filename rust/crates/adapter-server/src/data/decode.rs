@@ -588,7 +588,7 @@ pub(crate) struct DecodedPendingRowDues {
     pub(crate) range: Option<PendingDueRange>,
     pub(crate) continuation: Option<Bytes>,
     /// The window of the placement coordinate the read is scoped to (SHARD-v2 R78); every coordinate when absent.
-    pub(crate) place_hash: Option<rtdb_typed::submit::reaction::KeyHashRange>,
+    pub(crate) place_hash: Option<rtdb_value::cell::KeyHashRange>,
     /// The one owner the read is scoped to (SHARD-v2 R78); every owner when absent.
     pub(crate) owner: Option<rtdb_format::log_record::shard::ShardId>,
     /// The watermark of an earlier page to resume after at any cut (SHARD-v2 R78); never with a continuation.
@@ -629,7 +629,7 @@ impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
         require(request.continuation.is_none() || request.watermark.is_none(),
             "a pending row due read resumes from a continuation or a watermark, not both")?;
         let place_hash = request.place_hash
-            .map(|window| rtdb_typed::submit::reaction::KeyHashRange::new(window.start, window.end))
+            .map(|window| rtdb_value::cell::KeyHashRange::new(window.start, window.end))
             .map(|window| window.ok_or_else(|| invalid_request_status("pending row due place hash window must be increasing within the placement coordinate")))
             .transpose()?;
         let owner = request.owner.map(rtdb_format::log_record::shard::ShardId);

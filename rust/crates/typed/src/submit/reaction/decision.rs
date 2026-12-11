@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_history::row_deadline::{Armed, Covered, Slots};
 use rtdb_value::{
+    cell::KeyHashRange,
     coord::Version,
     error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, Result},
     hash::Digest,
@@ -10,7 +11,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::{KeyHashRange, ReactionAddress, AdmittedInterest, ReactionInterest, ReactionMutation, require_stock};
+use super::{ReactionAddress, AdmittedInterest, ReactionInterest, ReactionMutation, require_stock};
 use crate::submit::Mutation;
 
 /// The bounded enrollment view at the owner predecessor, with its matching index.

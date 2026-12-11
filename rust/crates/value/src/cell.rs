@@ -20,6 +20,9 @@ use crate::{
     id::{Iid, Place},
 };
 
+mod hash_range;
+pub use hash_range::KeyHashRange;
+
 /// The number of cells in one place: the coordinate is four bytes.
 pub const PLACE_CELLS: u64 = 1 << 32;
 

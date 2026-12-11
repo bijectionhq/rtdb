@@ -1,0 +1,159 @@
+//! Payload-free range postings in original change receipt order.
+
+use std::{cmp::Reverse, collections::BinaryHeap, ops::Bound};
+
+use imbl::OrdMap;
+use rtdb_value::cell::{KeyHashRange, PLACE_CELLS};
+
+/// An owner's payload-free postings for one key in one table and logical place.
+/// A point is stored at each of its nine radix-16 prefixes, in original receipt order.
+#[derive(Clone, Debug)]
+pub struct HashRangeIndex<P: Copy + Ord> {
+    postings: OrdMap<Prefix, OrdMap<P, usize>>,
+}
+
+impl<P: Copy + Ord> Default for HashRangeIndex<P> {
+    fn default() -> Self { Self { postings: OrdMap::new() } }
+}
+
+impl<P: Copy + Ord> HashRangeIndex<P> {
+    pub fn insert(&mut self, hash: u32, position: P) {
+        for prefix in Prefix::of(hash) {
+            *self.postings.entry(prefix).or_default().entry(position).or_default() += 1;
+        }
+    }
+
+    pub fn remove(&mut self, hash: u32, position: P) {
+        for prefix in Prefix::of(hash) {
+            let Some(postings) = self.postings.get_mut(&prefix) else { continue; };
+            if let Some(count) = postings.get_mut(&position) {
+                *count -= 1;
+                if *count == 0 { postings.remove(&position); }
+            }
+            if postings.is_empty() { self.postings.remove(&prefix); }
+        }
+    }
+
+    pub fn is_empty(&self) -> bool { self.postings.is_empty() }
+
+    /// Seek into the original receipt order at each prefix in the disjoint range cover.
+    /// The iterator advances posting lists only as their receipts are taken.
+    pub fn read(&self, range: KeyHashRange, after: Bound<P>, through: P) -> impl Iterator<Item = P> + '_ {
+        let streams = if matches!(after, Bound::Included(at) | Bound::Excluded(at) if at > through) {
+            Vec::new()
+        } else {
+            Prefix::cover(range)
+                .filter_map(|prefix| self.postings.get(&prefix))
+                .map(|postings| postings.range((after, Bound::Included(through))).map(|(position, _)| *position))
+                .collect()
+        };
+        PostingMerge::new(streams)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct Prefix {
+    start: u32,
+    suffix_bits: u32,
+}
+
+impl Prefix {
+    fn of(hash: u32) -> impl Iterator<Item = Self> {
+        (0..=u32::BITS).step_by(4).map(move |suffix_bits| Self {
+            start: ((u64::from(hash) >> suffix_bits) << suffix_bits) as u32,
+            suffix_bits,
+        })
+    }
+
+    fn cover(range: KeyHashRange) -> impl Iterator<Item = Self> {
+        let mut start = u64::from(range.start());
+        std::iter::from_fn(move || {
+            if start == range.end() { return None; }
+            let aligned = start.trailing_zeros().min(PLACE_CELLS.ilog2());
+            let fits = (range.end() - start).ilog2();
+            let suffix_bits = (aligned.min(fits) / 4) * 4;
+            let prefix = Self { start: start as u32, suffix_bits };
+            start += 1 << suffix_bits;
+            Some(prefix)
+        })
+    }
+}
+
+struct PostingMerge<I, P> {
+    streams: Vec<I>,
+    next: BinaryHeap<Reverse<(P, usize)>>,
+    delivered: Option<P>,
+}
+
+impl<I: Iterator<Item = P>, P: Copy + Ord> PostingMerge<I, P> {
+    fn new(mut streams: Vec<I>) -> Self {
+        let next = streams.iter_mut().enumerate()
+            .filter_map(|(stream, positions)| Some(Reverse((positions.next()?, stream))))
+            .collect();
+        Self { streams, next, delivered: None }
+    }
+}
+
+impl<I: Iterator<Item = P>, P: Copy + Ord> Iterator for PostingMerge<I, P> {
+    type Item = P;
+
+    fn next(&mut self) -> Option<P> {
+        while let Some(Reverse((position, stream))) = self.next.pop() {
+            if let Some(next) = self.streams[stream].next() {
+                self.next.push(Reverse((next, stream)));
+            }
+            if self.delivered != Some(position) {
+                self.delivered = Some(position);
+                return Some(position);
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_postings_seek_both_bounds_and_merge_in_receipt_order() {
+        let mut index = HashRangeIndex::default();
+        for (hash, receipt) in [(0, 0), (19, 1), (255, 2), (1, 3), (16, 3), (15, 4), (256, 5), (18, 6), (19, 7)] {
+            index.insert(hash, receipt);
+        }
+        let range = KeyHashRange::new(1, 255).unwrap();
+        assert_eq!(index.read(range, Bound::Excluded(1), 6).collect::<Vec<_>>(), [3, 4, 6]);
+        assert_eq!(index.read(range, Bound::Included(1), 6).collect::<Vec<_>>(), [1, 3, 4, 6]);
+        assert_eq!(index.read(range, Bound::Excluded(10), 8).next(), None);
+        index.remove(1, 3);
+        assert_eq!(index.read(range, Bound::Excluded(1), 6).collect::<Vec<_>>(), [3, 4, 6]);
+        index.remove(16, 3);
+        assert_eq!(index.read(range, Bound::Excluded(1), 6).collect::<Vec<_>>(), [4, 6]);
+    }
+
+    #[test]
+    fn hash_postings_cover_the_first_and_last_coordinates() {
+        let mut index = HashRangeIndex::default();
+        index.insert(u32::MAX, 1);
+        index.insert(0, 2);
+        let full = KeyHashRange::new(0, PLACE_CELLS).unwrap();
+        let last = KeyHashRange::new(u32::MAX, PLACE_CELLS).unwrap();
+        assert_eq!(index.read(full, Bound::Unbounded, 4).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(index.read(last, Bound::Unbounded, 4).collect::<Vec<_>>(), [1]);
+        index.remove(u32::MAX, 1);
+        index.remove(0, 2);
+        assert!(index.is_empty());
+    }
+
+    #[test]
+    fn hash_postings_keep_an_open_owner_snapshot_while_the_writer_changes_the_index() {
+        let mut next = HashRangeIndex::default();
+        let range = KeyHashRange::new(0, PLACE_CELLS).unwrap();
+        next.insert(42, 1);
+        let snapshot = next.clone();
+        next.remove(42, 1);
+        next.insert(42, 2);
+        assert_eq!(snapshot.read(range, Bound::Unbounded, 2).collect::<Vec<_>>(), [1]);
+        assert_eq!(next.read(range, Bound::Unbounded, 2).collect::<Vec<_>>(), [2]);
+    }
+}
