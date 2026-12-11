@@ -36,6 +36,8 @@ impl ClientPoolTrust {
         self.verifier.client_verifier(Arc::new(|_| Ok(())), true)
     }
 
+    pub(crate) fn cell(&self) -> &CellName { &self.cell }
+
     /// Call with the peer chain from the completed client-authenticated TLS handshake.
     pub fn client(&self, chain: &[CertificateDer<'_>], now: SystemTime) -> Result<IngressClient> {
         let (leaf, intermediates) = chain.split_first().ok_or_else(|| invalid("The client certificate is missing"))?;
@@ -121,5 +123,23 @@ mod tests {
         assert!(other_cell.client(std::slice::from_ref(leaf.der()), now).is_err());
         let self_signed = params.self_signed(&key).unwrap();
         assert!(trust.client(std::slice::from_ref(self_signed.der()), now).is_err());
+    }
+
+    #[tokio::test]
+    async fn an_ingress_listener_requires_client_trust_for_its_certified_cell() {
+        use crate::{INGRESS_POOL, NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+        use rtdb_value::names::NodeId;
+
+        let wall = rtdb_effects::system::wall();
+        let now = wall.now().to_system_time().unwrap();
+        let authority = LocalAuthority::new(wall, Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+        let scope = PoolAddress::new("cell-a", INGRESS_POOL).unwrap();
+        let node = NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let identity = NodeIdentity::obtain(&authority.caller(NodeSubject::member(node, scope)), authority.trust(), now).await.unwrap();
+        let trust = |cell: &str| ClientPoolTrust::new(
+            CellName::try_from(cell.to_owned()).unwrap(), std::slice::from_ref(authority.root()),
+        ).unwrap();
+        assert!(identity.ingress_listener_config(&trust("cell-a")).is_ok());
+        assert!(identity.ingress_listener_config(&trust("cell-b")).is_err());
     }
 }

@@ -23554,6 +23554,8 @@ class ShellTests(unittest.TestCase):
              "own.is_data() && peer.scope.is_ingress() && peer.role == PoolRole::Member"))
         self.check_rejected_replacements(shell, "the relay refuses a request naming a different pool",
             "if client.pool != connection.0.as_str() {", ("if false {",))
+        self.check_rejected_replacements(shell, "client issuer trust belongs to the ingress identity's cell",
+            "if !scope.is_ingress() || &scope.cell != clients.cell() {", ("if !scope.is_ingress() {",))
 
     def test_cell_ingress_checks_the_exact_pool_before_dispatch_and_fences_the_answer(self):
         for law, original, mutant in (

@@ -295,7 +295,8 @@ rule FeedKeyIntervalBindsItsDatabase {
 
 rule ConfirmationIsTheKeyDigest {
     -- A leaf binds its subject key: SHA-256 of the DER SubjectPublicKeyInfo of the TLS client certificate's key, never a certificate thumbprint.
-    -- The client certificate is the process's own self-signed container for an in-memory key; no CA issues a client identity, and the certificate confers nothing but proof of that key.
+    -- Pgwire and direct pool listeners use the client certificate as proof of the client's in-memory key.
+    -- The cell HTTP/2 ingress also verifies the certificate against the client CA anchors for its own certified cell and requires the certificate to authorize the pool named in each RPC.
     -- A chain presented on a connection that proved another key, or no key, is refused.
     when: ChainAdmitted(leaf, connection)
     requires: leaf.subject_key == connection.spki_sha256
@@ -343,6 +344,7 @@ rule NodePresentsItsOwnIdentityToClients {
     -- A node's client listener presents the node's own identity certificate, the one it holds by its tenure in the pool, and follows every renewal of it without a restart.
     -- For a member AWS account, the issuance function admits a task's first certificate and renewals only under a current Open account record and its own account-bound pool role.
     -- Only the home account can obtain a control certificate.
+    -- Only its attested ingress task can obtain the reserved ingress certificate for the cell's client DNS wildcard.
     -- Closure affects subsequent account observations and does not change the lifetime signed into certificates already issued.
     -- When the cell serves clients under a client domain, the issuance function names `<pool>.<domain>` in every certificate of a data pool, beside the node, cell and pool URIs; a control certificate names no client hostname.
     -- No deployment stores a client certificate, a client key or a root password: clients trust the cell CA and carry a capability chain from one of the cell's registered roots, admitted against the key their connection proved.

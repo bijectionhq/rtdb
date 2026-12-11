@@ -40,10 +40,13 @@ The keeper transport checks this domain against the node's key home before it op
 The follower role stays in the RTDB URI namespace when the subject uses Logkeeper's node, cell, pool and domain URIs.
 The issuer reads the create-only `PoolDomain` record for the authenticated role's pool on every issue and renewal.
 It refuses signing on missing or unreadable evidence or when the read binding differs from `RTDB_ISSUER_STORAGE_DOMAIN`.
-The CA's API-passthrough template uses the issuer's names, and the control and keeper certificates carry no domain SAN.
-`ClientDomain` is the DNS domain a cell's pools serve clients under; the issuance function (`RTDB_ISSUER_CLIENT_DOMAIN`, `PrivateCa`) and `LocalAuthority::serving` name `<pool>.<domain>` in every data pool certificate, and no control certificate.
-No deployment carries a client certificate, client key or root password: clients trust the cell CA and carry a capability chain from a registered root of the cell.
-A client's TLS certificate is the process's own self-signed container for an in-memory key (`rtdb_tls::validation::optional_client_possession`): it proves the key and confers nothing, and no CA issues a client identity; the CA path verifies peers and the control role only.
+The CA's API-passthrough template uses the issuer's names, and the control, ingress, and keeper certificates carry no domain SAN.
+`ClientDomain` is the DNS domain a cell serves clients under.
+The issuance function and `LocalAuthority::serving` name `<pool>.<domain>` in data pool certificates and `*.<domain>` in the home account's ingress certificate.
+Pgwire and direct pool listeners use `rtdb_tls::validation::optional_client_possession` to prove the client's in-memory key.
+The cell HTTP/2 ingress also verifies the client certificate's issuer and scope using the client trust configuration of its own certified cell.
+The certificate's URI SANs name the cell and each authorized pool.
+The selected pool still admits each protected RPC's capability chain against the TLS client key.
 Keepers verify node certificates by chain and URN, and RTDB verifies keepers' fence replies the same way (`CaIdentityVerifier` over the cell's anchors), so neither side caches the other's key and either may renew or rotate.
 
 Before any TLS, the cell's internal ingress load balancer admits only the one `store_client` security group the deployment names, never an address range, so a workload sharing the clients' subnets but not their group (a guest-code sandbox) cannot open a connection (`aws/terraform/rtdb-cell`).

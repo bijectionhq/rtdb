@@ -39,6 +39,7 @@ pub struct IngressOptions {
     /// How long established splices may finish after the listener stops.
     pub shutdown_grace: Duration,
     pub maximum_connections: usize,
+    /// Bounds spliced pgwire connections that name the same pool.
     pub maximum_connections_per_pool: usize,
     /// How long the edge reuses a pool’s ranked candidates.
     pub route_ttl: Duration,

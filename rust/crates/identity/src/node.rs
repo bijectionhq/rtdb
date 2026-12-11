@@ -221,8 +221,9 @@ impl NodeIdentity {
 
     /// The cell ingress shares the renewable server identity and requires a separately trusted client certificate.
     pub fn ingress_listener_config(&self, clients: &crate::ingress::ClientPoolTrust) -> Result<ServerConfig> {
-        if !self.scope().is_ingress() {
-            return Err(invalid("The cell ingress needs an ingress identity"));
+        let scope = self.scope();
+        if !scope.is_ingress() || &scope.cell != clients.cell() {
+            return Err(invalid("The ingress identity and client trust must belong to the same cell"));
         }
         self.client_listener_with(clients.tls_verifier())
     }

@@ -15,6 +15,12 @@
       }
     },
     {
+      "paths": ["rust/crates/identity/src/node.rs"],
+      "require": {
+        "client issuer trust belongs to the ingress identity's cell": "if !scope\\.is_ingress\\(\\) \\|\\| \\&scope\\.cell != clients\\.cell\\(\\) \\{\\s*return Err"
+      }
+    },
+    {
       "paths": ["rust/crates/grpc/src/origin.rs"],
       "require": {
         "the relay refuses a request naming a different pool": "if client\\.pool != connection\\.0\\.as_str\\(\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);"
