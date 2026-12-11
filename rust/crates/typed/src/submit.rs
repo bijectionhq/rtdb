@@ -765,6 +765,10 @@ impl Submit {
         self.all_ops().any(|op| matches!(op, Mutation::Fence(_)))
     }
 
+    pub fn has_issued_fence_writes(&self) -> bool {
+        self.all_ops().any(|op| matches!(op, Mutation::Fence(write) if write.issuer().is_some()))
+    }
+
     pub fn fence_only(&self) -> bool {
         self.guards.is_empty() && self.alternative.is_none() && !self.ops.is_empty()
             && self.ops.iter().all(|op| matches!(op, Mutation::Fence(_)))

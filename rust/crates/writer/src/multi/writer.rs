@@ -697,7 +697,7 @@ impl Work {
 
     fn batchable(&self) -> bool {
         !self.request.uses_erasure() && !self.request.validates_only() && self.request.turn().is_none()
-            && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits())
+            && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits() || submit.has_issued_fence_writes())
     }
 }
 
@@ -2886,7 +2886,15 @@ impl Writes<'_> {
         let buffers = Arc::clone(&self.database.buffers);
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
-        let kernel = Request::Write(Box::new(self.database.erasure().admit_erase_ancestry(request).await?));
+        let write = self.database.erasure().admit_erase_ancestry(request).await?;
+        let write = if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
+            let head = self.database.write_state.writer.as_ref().map(|writer| writer.pipeline.meta())
+                .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
+            self.database.authorize_fence_writes(write, head).await?
+        } else {
+            write
+        };
+        let kernel = Request::Write(Box::new(write));
         let write_features = if scope.is_some() { SCOPED_FEATURES } else { features };
         let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
         let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(visibility)

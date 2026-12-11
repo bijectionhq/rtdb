@@ -27,6 +27,7 @@ use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_tx::replay::Committed;
 
 mod admission;
+pub mod fences;
 pub mod flush;
 pub mod floor_raise;
 mod grant;
@@ -137,6 +138,7 @@ pub struct MultiOptions {
     pub census_fence_reader: Option<Arc<dyn crate::opener::CensusFenceReader>>,
     /// Where the writer stages Amendment 7 row-deadline index pages, when attached.
     pub row_deadline_store: Option<rtdb_store::register::RegisterStore>,
+    pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
     /// The hosted resolver used to construct the owner database runtime.
     pub owner_pools: Option<Arc<dyn crate::OwnerPoolResolver>>,
     /// The node's reclaim incident counters.

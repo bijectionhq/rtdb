@@ -1,4 +1,7 @@
 -- allium: 3
+-- The ordered home pre-enrolls a previously unseen ledger in the cell directory before it reads the current lineage for an issuer-carrying fence operation.
+-- The first stamp in a ledger requires a CAS-confirmed namespace marker in that ledger's current head before the stamp append.
+-- A fence raise whose ledger is already enrolled and carries no issuer uses only the ordered database predecessor.
 -- Writer subsystem: admission, resolution, in-memory staging (abstract IID-order invariant),
 -- flush cut by bytes and max_age, generic guard admission at the order point, Fenced reaction,
 -- and derivation-work capacity under BoundedResources.

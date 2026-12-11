@@ -45,6 +45,59 @@ fn expiring_put(place: &[u8], id: &[u8], expires: i64) -> adapter::Mutation {
 }
 
 #[tokio::test]
+async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store() {
+    use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
+    use rtdb_typed::fence::{FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_value::{coord::DatabaseId, error::Result};
+
+    struct FencePort {
+        current: LineageStamp,
+        calls: Mutex<Vec<&'static str>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::FenceRegisters for FencePort {
+        async fn enroll(
+            &self, _: &rtdb_store::register::Cell, _: FenceNamespace, _: DatabaseId, _: DatabaseId,
+        ) -> Result<()> {
+            self.calls.lock().unwrap().push("enroll");
+            Ok(())
+        }
+
+        async fn current_lineage(&self, _: &rtdb_store::register::Cell, _: FenceNamespace) -> Result<LineageStamp> {
+            self.calls.lock().unwrap().push("read");
+            Ok(self.current.clone())
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let lineage = FenceLineage::first(DatabaseId::from_uuid(OTHER));
+    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
+    let port = Arc::new(FencePort {
+        current: LineageStamp::new(issuer, BTreeSet::new(), lineage).unwrap(),
+        calls: Mutex::new(Vec::new()),
+    });
+    writer.options.fence_registers = Some(port.clone());
+    let key = FenceKey { lineage, slot: 1 };
+    let raise = |value, issued_under| adapter::Mutation::Fence(FenceWrite::Raise {
+        key, value: FenceValue::at(value).unwrap(), issued_under,
+    });
+    let first = submission(&cell, &writer, 1, vec![], vec![raise(41, Some(issuer))]);
+    let receipt = submit(&mut writer, epoch, first).await;
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { fences, .. }) if fences[0].value == FenceValue::at(41).unwrap()));
+    assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read"]);
+
+    writer.options.fence_registers = None;
+    let next = submission(&cell, &writer, 2, vec![], vec![raise(42, None)]);
+    let receipt = submit(&mut writer, epoch, next).await;
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { fences, .. }) if fences[0].value == FenceValue::at(42).unwrap()));
+    assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read"]);
+}
+
+#[tokio::test]
 async fn an_inherited_exact_mask_captures_the_source_deadline_and_projection() {
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
     use rtdb_typed::model::{IndexDef, IndexKind, OnExpire};

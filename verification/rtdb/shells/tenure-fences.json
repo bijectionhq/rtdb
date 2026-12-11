@@ -63,6 +63,12 @@
       "require": {
         "marking a ledger stamp compares the current writer epoch and the observed head version (R84 G3)": "pub async fn mark_lineage_stamp[\\s\\S]*?observed\\.writer_epoch != writer_epoch[\\s\\S]*?\\.lineage_stamps\\.insert\\(namespace\\)[\\s\\S]*?set_annex\\(&self\\.db, observed\\.head\\.version, encoded\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/fences.rs"],
+      "require": {
+        "home enrolls before it reads the lineage and marks the ledger before returning append admission (R84 F5, F7, G3)": "for &ledger in &enrolled \\{\\s*registers\\.enroll\\(&cell, namespace, ledger, database\\)\\.await\\?;\\s*\\}\\s*let current_lineage = registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?;[\\s\\S]*?mark_lineage_stamp\\(seat\\.epoch\\.0, namespace\\.0\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;[\\s\\S]*?request\\.with_fence_admission\\("
+      }
     }
   ]
 }

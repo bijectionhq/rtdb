@@ -15,6 +15,28 @@ use uuid::Uuid;
 
 use crate::records::ControlFamily;
 
+pub(crate) struct HostedFenceRegisters(RegisterStore);
+
+impl HostedFenceRegisters {
+    pub(crate) fn new(store: RegisterStore) -> Self {
+        Self(store)
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_writer::FenceRegisters for HostedFenceRegisters {
+    async fn enroll(
+        &self, cell: &Cell, namespace: FenceNamespace, ledger: DatabaseId, database: DatabaseId,
+    ) -> Result<()> {
+        FenceEnrollments::new(self.0.clone(), cell.clone())
+            .enroll(namespace, FenceEnrollment { ledger, database }).await
+    }
+
+    async fn current_lineage(&self, cell: &Cell, namespace: FenceNamespace) -> Result<LineageStamp> {
+        FenceLineages::new(self.0.clone(), cell.clone()).current(namespace).await
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FenceEnrollment {
     pub ledger: DatabaseId,

@@ -65,6 +65,7 @@ pub fn pool_ports(
         census_fence_reader: Some(Arc::new(registers.control_records())),
         reservation_limits: Some(Arc::new(registers.control_records())),
         row_deadline_store: Some(registers.shared().objects().clone()),
+        fence_registers: Some(Arc::new(crate::fences::HostedFenceRegisters::new(registers.shared().objects().clone()))),
         owner_pools: None,
         plane: Some(Arc::new(rtdb_shard::ShardPlane { node: Some(node.as_str().to_owned()), ..Default::default() })),
     }

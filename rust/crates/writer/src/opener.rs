@@ -132,6 +132,8 @@ pub struct PoolPorts {
     pub reservation_limits: Option<Arc<dyn ReservationLimitsReader>>,
     /// Where the writers stage Amendment 7 row-deadline index pages.
     pub row_deadline_store: Option<RegisterStore>,
+    /// The cell authority used by rare, home-ordered tenure fence writes.
+    pub fence_registers: Option<Arc<dyn crate::FenceRegisters>>,
     /// Where hosted owner databases live after a pool move.
     pub owner_pools: Option<Arc<dyn OwnerPoolResolver>>,
     /// The shard runtime the opener's writers start when a database runs more than one shard (SHARD-v2 §2): the node's, which
@@ -323,6 +325,7 @@ impl DatabaseOpener {
             masking_marks: self.ports.masking_marks.clone(),
             census_fence_reader: self.ports.census_fence_reader.clone(),
             row_deadline_store: self.ports.row_deadline_store.clone(),
+            fence_registers: self.ports.fence_registers.clone(),
             owner_pools: self.ports.owner_pools.clone(),
             incidents: Arc::clone(&self.incidents),
             parent_roots: Arc::clone(&self.parent_roots),

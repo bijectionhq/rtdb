@@ -19119,6 +19119,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
+    def test_tenure_fence_home_authorization_precedes_ordered_append(self):
+        law = "home enrolls before it reads the lineage and marks the ledger before returning append admission (R84 F5, F7, G3)"
+        for operation in (
+            "registers.enroll(&cell, namespace, ledger, database).await?;",
+            "registers.current_lineage(&cell, namespace).await?;",
+            "seat.log.mark_lineage_stamp(seat.epoch.0, namespace.0).await.map_err(rtdb_log::write_error)?;",
+        ):
+            self.check_rejected_replacements("tenure-fences", law, operation, ("",))
+
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"
         top = "head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root"
