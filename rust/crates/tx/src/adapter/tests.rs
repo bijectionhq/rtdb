@@ -26,6 +26,7 @@ struct View {
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
     changes: BTreeMap<TableName, TableChanges>,
     unit_versions: Vec<UnitVersion>,
+    family_cut_unavailable: bool,
     forked: bool,
     label_columns: BTreeMap<TableName, String>,
     erased: BTreeSet<Vec<u8>>,
@@ -107,7 +108,10 @@ impl Predecessor for View {
     fn answer_conflict(&self, _: &[u8], _: &[u8], _: Timestamp) -> Result<Option<Version>, Refusal> { Err(Refusal::InvalidReadWitness) }
 
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.unit_versions) }
-    fn family_hold_versions(&self, _: &BTreeSet<Vec<u8>>) -> Vec<rtdb_typed::submit::FamilyHoldVersion> { Vec::new() }
+    fn family_hold_versions(&self, _: &BTreeSet<Vec<u8>>) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>, Refusal> {
+        if self.family_cut_unavailable { return Err(Refusal::EvidenceUnavailable); }
+        Ok(Vec::new())
+    }
 
     fn has_open_ancestor(&self) -> bool { self.forked }
 
@@ -601,6 +605,17 @@ fn an_add_cannot_create_a_held_copy_attached_to_a_subject() {
 }
 
 #[test]
+fn a_hold_refuses_when_the_family_cut_is_unavailable() {
+    let view = View { family_cut_unavailable: true, ..defined() };
+    let erase = Mutation::Erase(EraseUnits {
+        units: [b"unit/subject".to_vec()].into(),
+        permit: [1; 32],
+        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source }),
+    });
+    assert_eq!(decide(&view, &submit(vec![erase])).unwrap_err(), Refusal::EvidenceUnavailable);
+}
+
+#[test]
 fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
     let mut view = defined();
     for place in [b"alpha".as_slice(), b"beta".as_slice()] {
@@ -1043,7 +1058,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.witness_conflict(sealed, time) }
         fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.answer_conflict(sealed, recipe, time) }
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
-        fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Vec<rtdb_typed::submit::FamilyHoldVersion> {
+        fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>, Refusal> {
             self.0.family_hold_versions(units)
         }
         fn has_open_ancestor(&self) -> bool { self.0.has_open_ancestor() }

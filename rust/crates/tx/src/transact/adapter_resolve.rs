@@ -757,7 +757,9 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         Ok(&self.unit_versions)
     }
 
-    fn family_hold_versions(&self, _: &BTreeSet<Vec<u8>>) -> Vec<adapter::FamilyHoldVersion> { Vec::new() }
+    fn family_hold_versions(&self, _: &BTreeSet<Vec<u8>>) -> std::result::Result<Vec<adapter::FamilyHoldVersion>, Refusal> {
+        Err(Refusal::EvidenceUnavailable)
+    }
 
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
 

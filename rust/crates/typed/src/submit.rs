@@ -1346,8 +1346,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// Every stored version, in every typed table, that carries one of the submission's erased units, sought through
     /// each table's unit index.
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;
-    /// Additional versions the selected erase must capture under a hold.
-    fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Vec<FamilyHoldVersion>;
+    /// Additional versions the selected erase must capture under a hold, from a complete family cut held through the decision.
+    fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Result<Vec<FamilyHoldVersion>, Refusal>;
     /// Whether any ancestor can still accept writes, which prevents this database from issuing an erase.
     fn has_open_ancestor(&self) -> bool;
     /// Section coverage for a projection of the table's generation at the decision cut.

@@ -1077,6 +1077,7 @@ fn materialize<'v, V: Predecessor>(
                 }) {
                     return Err(Refusal::InvalidMutation { mutation });
                 }
+                let family = erase.hold.as_ref().map(|_| view.family_hold_versions(&erase.units)).transpose()?;
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
@@ -1090,8 +1091,8 @@ fn materialize<'v, V: Predecessor>(
                     versions.insert(source.version);
                     units.extend(source.row.units.intersection(&erase.units).cloned());
                 }
-                if let Some(hold) = &erase.hold {
-                    for version in view.family_hold_versions(&erase.units) {
+                if let Some((hold, family)) = erase.hold.as_ref().zip(family) {
+                    for version in family {
                         let source = &version.source;
                         if source.table == crate::erase::binding::table() { continue; }
                         judged.require_label(version.label_column.as_deref(), &source.row)?;

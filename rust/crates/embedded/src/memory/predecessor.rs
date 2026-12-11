@@ -359,8 +359,8 @@ impl Predecessor for PredecessorView<'_> {
         Ok(if agrees { None } else { conflict() })
     }
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
-    fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Vec<FamilyHoldVersion> {
-        self.family.hold_versions(DatabaseId(self.db.id), &self.db.state, units)
+    fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Result<Vec<FamilyHoldVersion>, Refusal> {
+        Ok(self.family.hold_versions(DatabaseId(self.db.id), &self.db.state, units))
     }
     fn has_open_ancestor(&self) -> bool { self.family.has_open_ancestor(DatabaseId(self.db.id)) }
     fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> {
