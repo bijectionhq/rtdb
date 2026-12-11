@@ -22771,6 +22771,9 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("primary Rows seek a bounded window after the storage key",
              "else { seek::row_point(key).1 }", "else { key.to_vec() }"),
+            ("primary Rows seek a bounded window after the storage key",
+             "ranges(&query.predicate, destinations, physical_after, reverse)",
+             "ranges(&query.predicate, destinations, None, reverse)"),
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
              "let mut allowance = RowWindowAllowance::new(limit);\n            for range in ranges {\n                let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined)",
              "let mut allowance = RowWindowAllowance::new(limit);\n            for range in ranges {\n                let Some(remaining) = NonZeroUsize::new(wanted)"),

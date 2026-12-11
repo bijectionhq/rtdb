@@ -148,6 +148,7 @@ entity TypedRead {
     -- The caller can reopen a retained cut or use a new cut for the next page.
     -- A continuation names an admitted returned row, and an unresolved empty matching prefix is refused.
     -- A Rows request in single-place id order uses the physical primary path and the same storage-key and valid-start cursor, in its requested direction.
+    -- A single-place id-ordered Rows read refuses the retired logical id cursor as InvalidPredicate.
     -- Other Rows orders use an admitted ordered section or require the complete selection to fit in the primary window for a cross-place id sort.
     -- A Rows page that cannot seal its next matching row within the window refuses.
     -- A Rows answer witness records erasure subjects from the admitted page inputs without a second data seek.

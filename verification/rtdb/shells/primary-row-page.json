@@ -13,7 +13,7 @@
         "rust/crates/typed/src/read/primary.rs"
       ],
       "require": {
-        "primary Rows seek a bounded window after the storage key": "(?s)if let Some\\(\\(key, valid_start\\)\\) = after \\{.*?else \\{ seek::row_point\\(key\\)\\.1 \\}.*?let takes = ranges\\(&query\\.predicate, destinations, after, reverse\\);.*?let window = source\\.primary_rows\\(defined, &takes, rows, budget\\)\\.await\\?;.*?if page\\.len\\(\\) == limit \\{ return Ok\\(\\(Answer::Rows \\{ rows: page, resume: last \\}, expiry\\)\\); \\}"
+        "primary Rows seek a bounded window after the storage key": "(?s)if let Some\\(\\(key, valid_start\\)\\) = after \\{.*?else \\{ seek::row_point\\(key\\)\\.1 \\}.*?let physical_after = after\\.filter\\(\\|_\\| id_order\\.is_none\\(\\)\\)\\.and_then\\(\\|after\\| primary_cursor\\(after, temporal\\)\\);.*?let takes = ranges\\(&query\\.predicate, destinations, physical_after, reverse\\);.*?let window = source\\.primary_rows\\(defined, &takes, rows, budget\\)\\.await\\?;.*?if page\\.len\\(\\) == limit \\{ return Ok\\(\\(Answer::Rows \\{ rows: page, resume: last \\}, expiry\\)\\); \\}"
       }
     },
     {

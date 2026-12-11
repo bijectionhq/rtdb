@@ -77,7 +77,9 @@ Each owner seeks its own bounded window under the read's one pinned cut, with it
 `rtdb_shard::merge_key_frontiers` keeps the merged keys up to the least frontier of an owner that stopped early, at most the window, and each key is read from every owner that returned it, filtered to the versions it owned at the cut.
 `QueryWork.AccessPath.PRIMARY_KEY_SEEK` reports admitted row slices examined in the window.
 Ordinary `Rows` uses its compatible declared projection or the bounded primary storage window.
-For single-place id order in either direction it seeks from the existing id cursor, with an inclusive key boundary only when the cursor can continue within that row's valid slices.
+For single-place id order in either direction it uses the same storage-key cursor as `PrimaryRows`.
+The seek includes the boundary key only when the cursor can continue within that row's valid slices.
+The retired single-place logical id cursor returns `InvalidPredicate`.
 Across places an id order that differs from storage order requires a complete bounded window; a larger sweep can use `PrimaryRows`.
 An order without a compatible plan, or a sparse ordinary page whose continuation cannot be decided within the window, receives the typed refusal.
 A unit cursor uses `UnitRows`.

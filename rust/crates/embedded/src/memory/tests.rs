@@ -896,6 +896,47 @@ fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
 }
 
 #[test]
+fn single_place_rows_resume_with_a_primary_key_and_refuse_the_retired_id_cursor() {
+    use rtdb_typed::filter::{Column, Keyset, OrderKey};
+    use rtdb_value::{error::{IncorrectKind, Kind}, place::row_key};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![
+        put(1, "first", b"fixture/primary"),
+        put(2, "middle", b"fixture/primary"),
+        put(3, "last", b"fixture/primary"),
+    ]);
+    let read = |shape| {
+        let query = Query { shape, ..text() };
+        complete(db.read(&[query], Some(2), &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None))
+    };
+    let rows = |descending, after| Shape::Rows {
+        project: Projection::All,
+        order: vec![OrderKey { column: Column::Id, descending }],
+        limit: 1,
+        after,
+    };
+    let primary = read(Shape::PrimaryRows { project: Projection::All, limit: 1, after: None }).unwrap();
+    let ascending = read(rows(false, None)).unwrap();
+    assert_eq!(ascending.result.answers[0].answer, primary.result.answers[0].answer);
+
+    let descending = read(rows(true, None)).unwrap();
+    let Answer::Rows { rows: page, resume } = &descending.result.answers[0].answer
+    else { panic!("expected a row page"); };
+    assert_eq!(page[0].0.id, [3]);
+    assert_eq!(*resume, Some(Keyset(vec![Value::Binary(row_key(b"one", &[3]))])));
+    let next = read(rows(true, resume.clone())).unwrap();
+    let Answer::Rows { rows: page, .. } = &next.result.answers[0].answer
+    else { panic!("expected a row page"); };
+    assert_eq!(page[0].0.id, [2]);
+
+    let retired = Keyset(vec![Value::Id(vec![3]), Value::Id(vec![3])]);
+    let refused = read(rows(true, Some(retired))).err().unwrap();
+    assert_eq!(refused.kind, Kind::Incorrect(IncorrectKind::InvalidPredicate));
+}
+
+#[test]
 fn unindexed_rows_refuse_an_order_that_needs_a_full_sort() {
     use rtdb_typed::filter::{Column, OrderKey};
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
