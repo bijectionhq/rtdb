@@ -145,7 +145,7 @@ impl Part {
         guards: Vec<Guard>, primary: Vec<Mutation>, condition: Option<Condition>, on_false: Vec<Mutation>,
     ) -> Result<Self, PartError> {
         let mutations = primary.iter().chain(&on_false);
-        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::Reaction(_))) {
+        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_))) {
             return Err(PartError::WriterControl);
         }
         Ok(Self { guards, primary, condition, on_false, reader_scope_token: None, standing: Default::default(), stage_lease: None })
@@ -211,6 +211,10 @@ impl Part {
 
     pub fn carries_erasure(&self) -> bool {
         self.ops().any(|op| matches!(op, Mutation::Erase(_)))
+    }
+
+    pub fn has_reaction_edits(&self) -> bool {
+        self.ops().any(|op| matches!(op, Mutation::Reaction(_)))
     }
 
     fn condition_adds(&self) -> &[BoundedAdd] {

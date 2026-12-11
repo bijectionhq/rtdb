@@ -3593,6 +3593,91 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
 }
 
 #[tokio::test]
+async fn staged_reaction_edits_settle_only_at_publish() {
+    use crate::{due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue}, publication::PublicationAdmission};
+    use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_store::register::{Db, Pool};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::{SubmitSeal, reaction::{ReactionAddress, ReactionInterest, ReactionMutation}};
+
+    struct Timers;
+    impl DueReporter for Timers {
+        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut core, _) = writer_with_history(&cell).await;
+    core.options.due_reporter = Some(Arc::new(Timers));
+    core.options.staging_stock_bytes = 1 << 20;
+    let objects = core.options.row_deadline_store.clone().unwrap();
+    let memory = Arc::clone(&core.options.memory);
+    let writer = WriterHandle::new(core);
+    let binding = writer.adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: None };
+    let stage = async |retry, ops| {
+        let publication = PublicationId { database: binding.db_log, principal: PRINCIPAL, key: vec![retry; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: b"reaction".to_vec() };
+        let part = Part::new(Vec::new(), ops, None).unwrap();
+        let staged = writer.stage_publication_part(admission, publication.clone(), key, None, part).await.unwrap();
+        (publication, staged.manifest)
+    };
+    let publish = async |(publication, manifest)| {
+        writer.publish_publication(admission, publication, manifest, None, None,
+            DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly).await
+    };
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.as_str());
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let root = async || {
+        let head = log.head().await.unwrap();
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("expected an open head"); };
+        (head, roots)
+    };
+
+    let id = Uuid::from_u128(73);
+    let table = adapter_table();
+    let interest = ReactionInterest::new(id, table.clone(), None, None).unwrap();
+    let row = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, id).unwrap().row().clone();
+    let enrolled = stage(1, vec![put_value(b"first", b"value"), adapter::Mutation::Reaction(ReactionMutation::Enroll(interest))]).await;
+    assert!(index.reaction_enrollment(root().await.1, id).await.unwrap().is_none());
+    cell.reach(100);
+    let (receipt, _) = publish(enrolled.clone()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+    assert!(publish(enrolled).await.unwrap().0.replayed);
+    let (head, roots) = root().await;
+    let Some(Slot::Armed(armed)) = index.slots(roots, &row).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
+    let (roots, _) = index.stage_fire(roots, row.clone(), REACTION_PURPOSE, armed.event_id, 100).await.unwrap().unwrap();
+    log.publish_row_deadline_fire(head, roots).await.unwrap();
+
+    let advance = |event| adapter::Mutation::Reaction(ReactionMutation::Advance {
+        interest: id, place: ADAPTER_PLACE.to_vec(), event, through: receipt.basis.version(),
+    });
+    let stale = stage(2, vec![put_value(b"refused", b"value"), advance(Uuid::from_u128(1))]).await;
+    cell.reach(200);
+    let error = publish(stale).await.unwrap_err();
+    assert!(error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict)));
+    assert!(index.slots(root().await.1, &row).await.unwrap().get(REACTION_PURPOSE).is_some());
+
+    let cursor = stage(3, vec![advance(armed.event_id)]).await;
+    cell.reach(300);
+    assert!(matches!(publish(cursor).await.unwrap().0.adapter, Some(Evidence::Applied { .. })));
+    assert!(index.slots(root().await.1, &row).await.unwrap().is_empty());
+    let withdraw = stage(4, vec![adapter::Mutation::Reaction(ReactionMutation::Withdraw(id))]).await;
+    assert!(index.reaction_enrollment(root().await.1, id).await.unwrap().is_some());
+    cell.reach(400);
+    assert!(matches!(publish(withdraw).await.unwrap().0.adapter, Some(Evidence::Applied { .. })));
+    assert!(index.reaction_enrollment(root().await.1, id).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_its_writes() {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;

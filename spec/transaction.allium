@@ -812,6 +812,8 @@ rule RefuseIncompatibleDefinition {
 
 
 -- R73: Data Submit carries enrollment, withdrawal and a guarded cursor advance as selected-branch reaction edits.
+-- Stage holds reaction edits as bytes.
+-- At one owner, Publish joins those edits and its terminal edits into the same selected-branch decision as inline Submit.
 -- The enrollment receipt names the inclusive start version for matching changes, including changes in the enrollment commit.
 -- The owner applies the selected branch's enrollments and withdrawals before matching its resolved row changes.
 -- The cursor's event and consumed version settle with the handler's guarded writes.

@@ -264,6 +264,10 @@ impl WriterCore {
         use rtdb_tx::publication::StageLease;
 
         self.begin_publication(admission, id).await?;
+        if self.is_sharded() && part.has_reaction_edits() {
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
+                "A sharded publication requires reaction support at its custody owners"));
+        }
         let part = if let Some(lease) = part.stage_lease() {
             if self.is_sharded() {
                 return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
