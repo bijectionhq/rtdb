@@ -196,7 +196,7 @@ mod tests {
 
     fn keepers(det: &DeterministicEffects) -> Keepers {
         let scope = scope();
-        let (keepers, ports) = in_process(scope.cell.clone(), 3, 3, QUIET_MS, Arc::clone(det.effects().wall())).unwrap();
+        let (keepers, ports) = in_process(scope.cell.clone(), 3, 3, QUIET_MS, &det.effects()).unwrap();
         let boundary = ports.boundary(KEY, NodeId(1), scope.pool.clone());
         let port: Arc<dyn KeeperPort> =
             Arc::new(Faulty::new(ArcKeeperPort(boundary.port), det.consultation(), ProcessIdentity::new(NODE)));

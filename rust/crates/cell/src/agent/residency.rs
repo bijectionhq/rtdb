@@ -983,7 +983,7 @@ mod handoff_tests {
     #[tokio::test]
     async fn a_handed_off_database_sends_requests_to_the_head_not_to_the_old_writer() {
         let (old_key, new_key): (KeyDigest, KeyDigest) = ([1; 32], [2; 32]);
-        let keepers = KeeperCell::new(Duration::from_millis(100)).unwrap();
+        let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
         let node = |key: KeyDigest| {
             let handle = keepers.handle(key[0], Arc::new(NoRoots));
             PoolLog::new(Arc::new(handle), keepers.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, keepers.scope())

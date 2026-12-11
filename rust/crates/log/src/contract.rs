@@ -101,7 +101,7 @@ mod tests {
                 pool: pool.clone(),
             };
             let (keepers, ports) =
-                in_process(cell.clone(), 6, 3, 1_000, Arc::clone(effects.wall())).unwrap();
+                in_process(cell.clone(), 6, 3, 1_000, &effects).unwrap();
             let boundary = ports.boundary([1; 32], NodeId(1), pool.clone());
             let faulty_port = Arc::new(Faulty::new(
                 ArcKeeperPort(boundary.port),

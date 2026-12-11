@@ -5,6 +5,7 @@
 -- Log subsystem: RTDB's segment log over the LogContract premise.
 -- Owns segments, seals, head feed, declared loss (lost_end), restorable floor, terminal records,
 -- the single RTDB segment write fence (SeatWriter over writer epoch and handoff), and SHARD-v1 aligned/multiplexed framing.
+-- In-process memory media pin keeper signing keys generated for that cell and reuse them across keeper restarts within the cell.
 
 use "./rtdb.allium" as rtdb
 use "./history.allium" as history

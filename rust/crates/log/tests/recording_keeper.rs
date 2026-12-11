@@ -69,7 +69,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
             pool: pool.clone(),
         };
         let (keepers, ports) =
-            in_process(cell.clone(), 3, 3, 1_000, Arc::clone(effects.wall())).unwrap();
+            in_process(cell.clone(), 3, 3, 1_000, &effects).unwrap();
         let boundary = ports.boundary([1; 32], NodeId(1), pool.clone());
         let recorder = Arc::new(RecordingKeeperPort::new(boundary.port));
         let tier = LogTier::new(

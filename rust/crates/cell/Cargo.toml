@@ -54,7 +54,7 @@ uuid.workspace = true
 [dev-dependencies]
 logkeeper-testkit.workspace = true
 rtdb-fold-core.workspace = true
-rtdb-log = { workspace = true, features = ["memory"] }
+rtdb-log = { workspace = true, features = ["test-fixtures"] }
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 

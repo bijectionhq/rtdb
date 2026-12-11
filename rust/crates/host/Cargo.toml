@@ -125,7 +125,7 @@ rtdb-flight-sql = { workspace = true, features = ["multi"] }
 rtdb-fold-core.workspace = true
 rtdb-identity.workspace = true
 rtdb-keys.workspace = true
-rtdb-log = { workspace = true, features = ["memory"] }
+rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
 rtdb-pg-codec.workspace = true

@@ -60,7 +60,7 @@ rtdb-erasure.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-keys.workspace = true
-rtdb-log = { workspace = true, features = ["memory"] }
+rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-maintenance.workspace = true
 rtdb-unit-store.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

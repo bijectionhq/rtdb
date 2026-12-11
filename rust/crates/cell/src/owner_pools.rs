@@ -132,7 +132,7 @@ mod tests {
 
     #[tokio::test]
     async fn owner_pools_survive_two_moves_and_retire_only_on_settlement() {
-        let keepers = KeeperCell::new(Duration::from_millis(100)).unwrap();
+        let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
         let log = Arc::new(keepers.handle(1, Arc::new(ParentRoots::cached())));
         let c = PoolLog::new(log, keepers.verifier(), CellLimits::TEST_DEFAULT, keepers.scope());
         let earlier = |pool_name: &str| {

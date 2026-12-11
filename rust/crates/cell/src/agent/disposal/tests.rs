@@ -252,7 +252,7 @@ mod drop_record_tests {
         let drops = registers.control_records();
         drops.record_drop(&pool, db, &record).await.unwrap();
 
-        let keepers = KeeperCell::new(Duration::from_millis(100)).unwrap();
+        let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
         let handle = Arc::new(keepers.handle(1, Arc::new(NoRoots)));
         let log = DatabaseLog::open(handle, keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), db.0);
         let keeper_time = KeeperTime::new(&log);
@@ -290,7 +290,7 @@ mod drop_record_tests {
         let expiry = crate::due_runner::drop_expiry_marker(&pool, db, &record);
         registers.timers().arm(&expiry, "node").await.unwrap();
 
-        let keepers = KeeperCell::new(Duration::from_millis(100)).unwrap();
+        let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
         let handle = Arc::new(keepers.handle(1, Arc::new(NoRoots)));
         let mut unreachable_log = DatabaseLog::open(handle, keepers.verifier(), CellLimits::TEST_DEFAULT, &keepers.scope(), db.0);
         unreachable_log.clock = Arc::new(UnreachableClock);

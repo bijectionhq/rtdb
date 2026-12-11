@@ -43,7 +43,7 @@ logkeeper-testkit.workspace = true
 rtdb-blob.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-erasure = { workspace = true, features = ["test-support"] }
-rtdb-log = { workspace = true, features = ["memory"] }
+rtdb-log = { workspace = true, features = ["test-fixtures"] }
 rtdb-observe.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

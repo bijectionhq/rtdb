@@ -44,7 +44,7 @@ impl CellLogs {
     /// builds the domain's compactions. The register fetches the roots its checkpoints name from `storage`'s root
     /// objects, as a node's log does.
     pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
-        let keepers = KeeperCell::new(QUIET).expect("in-process keepers start");
+        let keepers = KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start");
         Self { keepers, limits: CellLimits::TEST_DEFAULT, storage, jobs, store }
     }
 

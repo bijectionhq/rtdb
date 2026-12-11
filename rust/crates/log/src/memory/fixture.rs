@@ -1,0 +1,309 @@
+//! In-process keeper cell with a manually advanced clock and injectable network faults.
+
+use super::*;
+use logkeeper_contract::SegmentKeys;
+use rtdb_effects::WallTime;
+
+/// How far a [`KeeperCell`] keeper's reading may move on before the cell restarts it, so that its next signature is an
+/// incarnation's first and may jump: within an incarnation, [`logkeeper_contract::MAX_WITNESS_STEP`] bounds a step.
+const RESTART_STEP: i64 = 5 * 60 * 1_000_000;
+
+/// The keepers of a [`KeeperCell`]: three, one per zone.
+const CELL_KEEPERS: usize = 3;
+
+/// Passive: one cell's heads and segments over three in-process keepers, as the cell's numbered nodes call them, on a
+/// keeper wall clock the test sets (Pass O §3.2: the in-memory log is the real tier over Logkeeper's in-process
+/// keepers).
+///
+/// Node `n` writes under the key `[n; 32]`. Every node shares the cell's head registers and segment key home, so a node
+/// reads and fails over what another wrote. The keepers' clocks only move forward, as a real keeper's signed time does
+/// (`law::witness_time`); a test sets them with [`KeeperCell::set_time`] or [`KeeperCell::set_interval`]. A writer is
+/// failed over through [`KeeperCell::silence`]: its node's calls on that segment stop reaching the keepers, and the
+/// keepers judge it silent after `q` of real time, which their store measures.
+#[derive(Clone)]
+pub struct KeeperCell {
+    shared: Arc<CellShared>,
+}
+
+struct CellShared {
+    keepers: KeeperSet,
+    ports: KeeperPorts,
+    scope: Scope,
+    quiet: std::time::Duration,
+    /// The keepers' unskewed wall clock, in µs.
+    wall: Arc<std::sync::atomic::AtomicI64>,
+    /// The witnessed interval last set, and each keeper's skew under it.
+    clocks: Mutex<CellClocks>,
+    registers: Arc<logkeeper::MemoryRegisters>,
+    segment_keys: Arc<dyn SegmentKeys>,
+    /// Segments whose writer's calls no longer reach the keepers, by the writer's key.
+    silenced: Arc<Mutex<HashMap<logkeeper_contract::SegmentId, KeyDigest>>>,
+}
+
+struct CellClocks {
+    lower: i64,
+    upper: i64,
+    keepers: HashMap<KeeperId, KeeperClock>,
+}
+
+/// One keeper incarnation's clock: its constant offset from the cell's wall clock, and its reading when it started.
+#[derive(Clone, Copy)]
+struct KeeperClock {
+    offset: i64,
+    started: i64,
+}
+
+impl KeeperCell {
+    /// Three keepers in three zones of cell `cell`, pool `pool`, judging a writer silent after `quiet`, their clocks
+    /// at `[0, 0]`.
+    pub fn new(quiet: std::time::Duration, segment_keys: Arc<dyn SegmentKeys>) -> Result<Self> {
+        let scope = Scope {
+            cell: CellId::new("cell").expect("a valid cell name"),
+            pool: PoolId::new("pool").expect("a valid pool name"),
+        };
+        let quiet_ms = u64::try_from(quiet.as_millis()).expect("the keepers' quiet period fits in milliseconds");
+        let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
+        let (keepers, ports) = open_keepers(
+            scope.cell.clone(),
+            CELL_KEEPERS,
+            CELL_KEEPERS,
+            quiet_ms,
+            rtdb_effects::manual::SharedWall::over(Arc::clone(&wall)),
+            |keeper| {
+                let mut seed = [0; 32];
+                seed[..16].copy_from_slice(&keeper.0.to_be_bytes());
+                Ok(Signer::from_seed(&seed))
+            },
+        )?;
+        let clocks = keepers.members().into_iter().map(|member| (member.keeper, KeeperClock { offset: 0, started: 0 })).collect();
+        Ok(Self {
+            shared: Arc::new(CellShared {
+                keepers,
+                ports,
+                scope,
+                quiet,
+                wall,
+                clocks: Mutex::new(CellClocks { lower: 0, upper: 0, keepers: clocks }),
+                registers: Arc::new(logkeeper::MemoryRegisters::new()),
+                segment_keys,
+                silenced: Arc::default(),
+            }),
+        })
+    }
+
+    /// The key node `node` writes under.
+    pub fn key(node: u8) -> KeyDigest {
+        [node; 32]
+    }
+
+    /// The cell and pool every database of this cell lives in.
+    pub fn scope(&self) -> Scope {
+        self.shared.scope.clone()
+    }
+
+    /// How long the keepers wait on a silent writer: the cell's `q`.
+    pub fn quiet(&self) -> std::time::Duration {
+        self.shared.quiet
+    }
+
+    /// The verifier of the keepers' identities, as the cell CA's.
+    pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
+        self.shared.keepers.verifier()
+    }
+
+    pub fn segment_keys(&self) -> Arc<dyn SegmentKeys> {
+        Arc::clone(&self.shared.segment_keys)
+    }
+
+    /// A fresh log client of node `node`, fetching the roots its checkpoints name through `roots`, as a process that
+    /// starts does. It never reuses a witnessed interval, so a clock the test sets is read at once.
+    pub fn handle(&self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>) -> logkeeper::Log {
+        let key = Self::key(node);
+        let boundary = self.shared.ports.boundary(key, NodeId(u128::from(node)), self.shared.scope.pool.clone());
+        let port: Arc<dyn KeeperPort> = Arc::new(Silenceable {
+            inner: boundary.port,
+            silenced: Arc::clone(&self.shared.silenced),
+        });
+        let mut config = logkeeper::LogConfig::new(self.shared.quiet);
+        config.witness_reuse = std::time::Duration::ZERO;
+        let wall = Arc::clone(&self.shared.wall);
+        logkeeper::Log::new(
+            port,
+            Arc::clone(&self.shared.registers) as Arc<dyn logkeeper::RegisterStore>,
+            Arc::clone(&self.shared.segment_keys),
+            logkeeper::KeeperSet::new(self.shared.keepers.members()),
+            self.shared.scope.cell.clone(),
+            self.shared.scope.pool.clone(),
+            config,
+            self.verifier(),
+            roots,
+        )
+        .expect("the keeper cell's log configuration is valid")
+        .with_wall_clock(move || {
+            let micros = wall.load(std::sync::atomic::Ordering::SeqCst);
+            WallTime::from_micros(micros).to_system_time().expect("keeper cell time fits the system clock")
+        })
+    }
+
+    /// Stops `writer`'s calls on `segment` reaching the keepers, and waits until the keepers judge it silent, so any
+    /// node may fence the segment: what a writer that lost its node leaves behind.
+    pub async fn silence(&self, segment: logkeeper_contract::SegmentId, writer: KeyDigest) {
+        self.shared.silenced.lock().insert(segment, writer);
+        tokio::time::sleep(self.shared.quiet * 2).await;
+    }
+
+    /// The keepers' witnessed interval, as last set.
+    pub fn interval(&self) -> (i64, i64) {
+        let clocks = self.shared.clocks.lock();
+        (clocks.lower, clocks.upper)
+    }
+
+    /// Sets every keeper's clock to `micros`.
+    pub fn set_time(&self, micros: i64) {
+        self.set_interval(micros, micros);
+    }
+
+    /// Sets the keepers' clocks so their witnessed interval is `[lower, upper]`: keepers 1 and 3 read `lower`, keeper
+    /// 2 runs `upper - lower` ahead.
+    ///
+    /// # Panics
+    ///
+    /// If `lower > upper`, or if either bound lies before the one last set: a keeper never signs a time below its last.
+    pub fn set_interval(&self, lower: i64, upper: i64) {
+        assert!(lower <= upper, "keeper interval lower bound must not exceed upper bound");
+        let mut clocks = self.shared.clocks.lock();
+        assert!(
+            lower >= clocks.lower && upper >= clocks.upper,
+            "keeper time never runs backward: [{lower}, {upper}] lies before [{}, {}]",
+            clocks.lower,
+            clocks.upper,
+        );
+        self.shared.wall.store(lower, std::sync::atomic::Ordering::SeqCst);
+        for member in self.shared.keepers.members() {
+            let offset = if member.keeper == KeeperId(2) { upper - lower } else { 0 };
+            let reading = lower + offset;
+            let current = clocks.keepers.get(&member.keeper).copied().unwrap_or(KeeperClock { offset: 0, started: 0 });
+            if current.offset != offset || reading - current.started > RESTART_STEP {
+                self.restart(member.keeper, KeeperMedia::Retained, offset);
+                clocks.keepers.insert(member.keeper, KeeperClock { offset, started: reading });
+            }
+        }
+        clocks.lower = lower;
+        clocks.upper = upper;
+    }
+
+    /// Replaces `keeper` with one over fresh media under the same identity, whose clock reads `micros`: a keeper that
+    /// lost its disk, and with it every segment it held and the last time it signed, so it may witness a time before
+    /// the cell's. The other keepers keep the segments' quorum. The next [`KeeperCell::set_interval`] restarts it over
+    /// its media on the cell's clock.
+    pub fn replace_keeper(&self, keeper: KeeperId, micros: i64) {
+        let mut clocks = self.shared.clocks.lock();
+        let offset = micros - clocks.lower;
+        self.restart(keeper, KeeperMedia::Fresh, offset);
+        clocks.keepers.insert(keeper, KeeperClock { offset, started: micros });
+    }
+
+    /// Replaces every keeper as [`KeeperCell::replace_keeper`] does, each clock reading `micros`: the cell's witnessed
+    /// time falls back to `micros`. Every segment is lost with them, so no database may be awake.
+    pub fn replace_keepers(&self, micros: i64) {
+        for member in self.shared.keepers.members() {
+            self.replace_keeper(member.keeper, micros);
+        }
+    }
+
+    fn restart(&self, keeper: KeeperId, media: KeeperMedia, offset_micros: i64) {
+        self.shared.keepers.stop(keeper);
+        self.shared
+            .keepers
+            .start(keeper, media, Skew { offset_micros, ..Skew::NONE })
+            .expect("an in-process keeper restarts");
+    }
+}
+
+/// One node's keeper port, refusing that node's calls on the segments the cell silenced for its key.
+struct Silenceable {
+    inner: Arc<dyn KeeperPort>,
+    silenced: Arc<Mutex<HashMap<logkeeper_contract::SegmentId, KeyDigest>>>,
+}
+
+impl KeeperPort for Silenceable {
+    fn key(&self) -> KeyDigest {
+        self.inner.key()
+    }
+
+    fn node(&self) -> NodeId {
+        self.inner.node()
+    }
+
+    fn call(&self, keeper: KeeperId, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
+        let key = self.inner.key();
+        let silent = request
+            .segment()
+            .is_some_and(|segment| self.silenced.lock().get(&segment) == Some(&key));
+        if silent {
+            return Box::pin(async { Err(PortError::Unreachable) });
+        }
+        self.inner.call(keeper, request)
+    }
+}
+
+#[cfg(test)]
+mod keeper_cell_tests {
+    use std::time::Duration;
+
+    use logkeeper_contract::{Birth, Clock, DbId, DbRef, Head, Heads, Next, NoRoots};
+
+    use super::*;
+
+    fn cell() -> KeeperCell {
+        KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_seat_uses_the_keeper_cells_clock_for_segment_genesis() {
+        let cell = cell();
+        let log = cell.handle(1, Arc::new(NoRoots));
+        let Scope { cell: name, pool } = cell.scope();
+        for (database, micros, issued_ms) in [(1, 0, 1), (2, 5_000, 5)] {
+            cell.set_time(micros);
+            let db = DbRef { cell: name.clone(), pool: pool.clone(), db: DbId(database) };
+            let born = log.birth(&db, Birth::empty(db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
+            let head = log.seal(&db, born.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+            let Head::Hot { genesis, .. } = head.value else { panic!("expected a hot head") };
+            assert_eq!(genesis.nonce >> 64, issued_ms);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_set_interval_is_what_the_keepers_witness_next() {
+        let cell = cell();
+        let log = cell.handle(1, Arc::new(NoRoots));
+        cell.set_interval(5_000, 9_000);
+        let witnessed = log.bounded_time(&cell.scope()).await.unwrap();
+        assert_eq!((witnessed.time.lo, witnessed.time.hi), (5_000, 9_000));
+        cell.set_time(20 * 60 * 1_000_000);
+        let witnessed = log.bounded_time(&cell.scope()).await.unwrap();
+        assert_eq!((witnessed.time.lo, witnessed.time.hi), (20 * 60 * 1_000_000, 20 * 60 * 1_000_000), "a jump past the witness step restarts the keepers");
+    }
+
+    #[tokio::test]
+    async fn a_replaced_keeper_witnesses_its_own_earlier_clock() {
+        let cell = cell();
+        let log = cell.handle(1, Arc::new(NoRoots));
+        cell.set_time(50_000);
+        cell.replace_keeper(KeeperId(1), 20_000);
+        let witnessed = log.bounded_time(&cell.scope()).await.unwrap();
+        assert_eq!((witnessed.time.lo, witnessed.time.hi), (20_000, 50_000));
+        cell.set_time(60_000);
+        let witnessed = log.bounded_time(&cell.scope()).await.unwrap();
+        assert_eq!((witnessed.time.lo, witnessed.time.hi), (60_000, 60_000));
+    }
+
+    #[test]
+    #[should_panic(expected = "keeper time never runs backward")]
+    fn keeper_time_never_runs_backward() {
+        let cell = cell();
+        cell.set_time(10_000);
+        cell.set_time(9_000);
+    }
+}
