@@ -78,10 +78,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "the same guard and live matcher include authenticated epoch advances": "(?s)\\.first_epoch_change\\(\\|section, place, selected\\| \\{\\s*if !owned\\(place\\) \\{ return None; \\}.*?meta\\.text_epochs\\(section, place\\).*?epochs\\.earliest_expiry\\(selected, Version\\(latest\\)\\).*?epochs\\.first_change\\(selected, Version\\(since\\), Version\\(latest\\.max\\(since\\)\\)\\)\\s*\\}\\);.*?epoch = epoch\\.into_iter\\(\\)\\.chain\\(part\\.epoch\\.filter\\(\\|version\\| \\*version <= through\\)\\)\\.min\\(\\);.*?first_recheck\\(witness, Use::Unchanged, commits\\)\\.into_iter\\(\\)\\.chain\\(router\\)\\.chain\\(epoch\\)\\.min\\(\\).*?first_recheck\\(witness, Use::Live, merged\\)\\.into_iter\\(\\)\\.chain\\(router\\)\\.chain\\(epoch\\)\\.min\\(\\);"
+        "the same guard and live matcher include authenticated epoch advances": "(?s)\\.first_epoch_change\\(\\|section, place, selected\\| \\{\\s*if !owned\\(place\\) \\{ return None; \\}\\s*if !meta\\.admits_text_statistics\\(&section\\.table, erasures\\) \\{ return Some\\(Version\\(latest\\.max\\(since\\)\\)\\); \\}\\s*let Some\\(epochs\\) = meta\\.text_epochs\\(section, place\\) else \\{ return Some\\(Version\\(latest\\.max\\(since\\)\\)\\); \\};.*?epochs\\.earliest_expiry\\(selected, Version\\(latest\\)\\).*?epochs\\.first_change\\(selected, Version\\(since\\), Version\\(latest\\.max\\(since\\)\\)\\)\\s*\\}\\);.*?epoch = epoch\\.into_iter\\(\\)\\.chain\\(part\\.epoch\\.filter\\(\\|version\\| \\*version <= through\\)\\)\\.min\\(\\);.*?first_recheck\\(witness, Use::Unchanged, commits\\)\\.into_iter\\(\\)\\.chain\\(router\\)\\.chain\\(epoch\\)\\.min\\(\\).*?if router\\.is_some\\(\\) \\|\\| epoch\\.is_some\\(\\) \\|\\| expiry\\.is_some_and.*?first_recheck\\(witness, Use::Live, merged\\)\\.into_iter\\(\\)\\.chain\\(router\\)\\.chain\\(epoch\\)\\.min\\(\\);"
       }
     },
     {

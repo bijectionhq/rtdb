@@ -1936,12 +1936,15 @@ class ShellTests(unittest.TestCase):
             (commits, "commits.entry(position).or_default().extend(writes);", ("let _ = (position, writes);",)),
             (commits, "!predicate.families.is_empty() && !indexed &&", ("!predicate.families.is_empty() &&",)),
             (commits, "for (table, memberships) in registries {", ("for (table, memberships) in registries.into_iter().take(1) {",)),
+            (commits, "scope, owns)? else { return stale(conflict); };", ("scope, owns)? else { continue; };",)),
             (routing, "owns(&membership.section.table, &membership.place, None)", ("owns(&table, &membership.place, None)", "true")),
             (routing, "owns(&table, place, None)", ("true",)),
             (routing, "keys.retain(|key| owned_row(key));", ("",)),
             (routing, "owns(table, place, Some(key))", ("owns(table, place, None)", "true")),
             (routing, "registries.entry(&membership.section.table).or_default().push(membership);",
              ("registries.insert(&membership.section.table, vec![membership]);",)),
+            (routing, "let visibility = view.meta().visibility(table);\n    let access = scope.for_table(visibility.is_some());",
+             ("let visibility = view.meta().visibility(table);\n    let access = scope.for_table(false);",)),
             ("one complete commit is compared against each selector independently", "membership.changed(entries)", ("Effect::Stable",)),
             ("a typed read deduplicates all selector results before judging its one answer",
              "let mut members = BTreeSet::new();\n    for place in predicate.exact_destinations() {",
@@ -2271,10 +2274,20 @@ class ShellTests(unittest.TestCase):
                 "let Some(local) = select(place, access, budget.remaining())? else { continue; };\n        budget.spend(&local.epochs);",
             ),
         )
+        epoch = "the same guard and live matcher include authenticated epoch advances"
+        for mode, commits in (("Unchanged", "commits"), ("Live", "merged")):
+            recheck = f"first_recheck(witness, Use::{mode}, {commits}).into_iter().chain(router)"
+            self.check_rejected_replacements(
+                "text-statistics-epoch", epoch, f"{recheck}.chain(epoch).min()", (f"{recheck}.min()",),
+            )
         self.check_rejected_replacements(
-            "text-statistics-epoch", "the same guard and live matcher include authenticated epoch advances",
-            "first_recheck(witness, Use::Unchanged, commits).into_iter().chain(router).chain(epoch).min()",
-            ("first_recheck(witness, Use::Unchanged, commits).into_iter().chain(router).min()",),
+            "text-statistics-epoch", epoch,
+            "if !meta.admits_text_statistics(&section.table, erasures) { return Some(Version(latest.max(since))); }",
+            ("", "if !meta.admits_text_statistics(&section.table, erasures) { return None; }"),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", epoch, "if router.is_some() || epoch.is_some() || expiry.is_some_and",
+            ("if router.is_some() || expiry.is_some_and",),
         )
 
         self.check_rejected_replacements(
