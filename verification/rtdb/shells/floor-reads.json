@@ -41,7 +41,8 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "a persisted read checks both floors before it captures the snapshot (history.allium RaisedFloor)": "within_floor\\(cut, floor\\)\\?;\\s+root\\.meta\\.check_retained_version\\(cut\\.basis\\.version\\(\\)\\)\\?;\\s+let snapshot"
+        "a persisted read checks both floors before it captures the snapshot (history.allium RaisedFloor)": "within_floor\\(cut, floor\\)\\?;\\s+check_single_log_floor\\(&root\\.meta, cut\\)\\?;\\s+let snapshot",
+        "the version floor is applied to a single-log cut and placed admission uses the global version (history.allium RaisedFloor)": "fn check_single_log_floor\\(meta: &DbHead, cut: Cut\\) -> Result<\\(\\)> \\{\\s+if meta\\.shard_placement\\(\\)\\.is_absent\\(\\) \\{\\s+meta\\.check_retained_version\\(cut\\.basis\\.version\\(\\)\\)\\?;\\s+\\}\\s+Ok\\(\\(\\)\\)"
       }
     },
     {
@@ -49,7 +50,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "a staged read admits its resolved version only at or above the raised floor (history.allium RaisedFloor)": "within_floor\\(cut, floor\\)\\?;\\s+head\\.meta\\.check_retained_version\\(cut\\.basis\\.version\\(\\)\\)\\?;"
+        "a staged read admits its resolved version only at or above the raised floor (history.allium RaisedFloor)": "within_floor\\(cut, floor\\)\\?;\\s+check_single_log_floor\\(&head\\.meta, cut\\)\\?;"
       }
     },
     {

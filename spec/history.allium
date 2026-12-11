@@ -146,6 +146,8 @@ entity RaisedFloor {
     -- Hosted RaiseFloor orders the decoded cut on the bound database and accepts a reply only for that database and requested cut.
     -- From the record on, a read below the raised time or at an exact version below the raised version is refused, on the writer, on every follower that applied the record and on every later writer.
     -- An exact version before the raised version remains retired when both batches have the same system time.
+    -- For a placed read, the raised version gates the admitted global cut.
+    -- A participating owner's local batch can lie below that version when the owner has no later batch at the admitted cut.
     -- A sealed database's pinned floor is the restorable floor its seal left, which the raise already moved.
     -- The act then raises the head annex's restorable floor and publishes a root at the head, which records that floor as its writer history floor; collection then reaps the roots, files and log segments below it, compaction drops the versions below it, and the Changes feed pushes one RestorableFloorsAdvanced for it (read.allium).
     -- Clamping rule: a raise never passes a cut something still reads. It goes to the lowest of the requested cut and the cut each holder keeps: a live history pin (a feed Hold among them) from its cursor, or its batch where it has none; a live scoped hold from its floor's batch; a read pinned on the database from its batch; a pending fork's pinned cut; a linked fork child's birth cut. A disposed, unlinked child holds nothing. The answer names the holder that clamped it.

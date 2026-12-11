@@ -22,7 +22,7 @@ use rtdb_value::{
 };
 
 use super::partition_share::PartitionShare;
-use super::{Read, within_floor};
+use super::{Read, check_single_log_floor, within_floor};
 use crate::HeadState;
 use crate::history::ShardPlacement;
 use crate::snapshot::Snapshot;
@@ -329,7 +329,7 @@ impl AdmittedCut {
     pub fn from_head(head: HeadState, cut: Cut, cap: Option<Timestamp>) -> Result<Self> {
         let floor = head.catalog().fold().read_floor();
         within_floor(cut, floor)?;
-        head.meta.check_retained_version(cut.basis.version())?;
+        check_single_log_floor(&head.meta, cut)?;
         if cut != head.cut() {
             head.meta.check_not_undone(cut.basis.position())?;
         }

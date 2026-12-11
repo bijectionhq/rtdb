@@ -4,7 +4,7 @@
 //! The filters apply in this order:
 //!
 //! 1. the floor: a cut or system-time cap below the time floor refuses `rtdb/history-window`.
-//!    An exact version below the raised version floor refuses `rtdb/cut-retired`;
+//!    An exact single-log version below the raised version floor refuses `rtdb/cut-retired`;
 //! 2. definitions, resolved as of the cut;
 //! 3. the fork and restore caps, which the root's file view carries per file;
 //! 4. lineage erasures;
@@ -60,7 +60,7 @@ pub struct Read {
 pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: Cut) -> Result<Read> {
     let floor = root.catalog().fold().read_floor();
     within_floor(cut, floor)?;
-    root.meta.check_retained_version(cut.basis.version())?;
+    check_single_log_floor(&root.meta, cut)?;
     let snapshot = root.snapshot().clone().with_read_floor(floor);
     if suffix.is_none() && cut != root.cut() {
         root.meta.check_not_undone(cut.basis.position())?;
@@ -289,6 +289,15 @@ pub fn within_floor(cut: Cut, floor: Timestamp) -> Result<()> {
     Err(history_window(floor))
 }
 
+/// On a placed read the raised version gates the global selection.
+/// The owner batch contributing its rows may precede the global version.
+fn check_single_log_floor(meta: &DbHead, cut: Cut) -> Result<()> {
+    if meta.shard_placement().is_absent() {
+        meta.check_retained_version(cut.basis.version())?;
+    }
+    Ok(())
+}
+
 /// A read of `snapshot` alone, under an empty catalog over an in-memory store and empty fold metadata: no floor,
 /// definition, cap or revocation of a real database applies beyond what the snapshot carries.
 /// It scans a snapshot built by hand through the one read entry; a served database is never read this way.
@@ -346,6 +355,29 @@ mod tests {
         assert_eq!(AdmittedCut::from_head(root.clone(), timed(1), None).unwrap_err().code, crate::errors::CUT_RETIRED);
         assert!(read(&root, None, timed(2)).is_ok());
         assert!(AdmittedCut::from_head(root, timed(2), None).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn a_placed_part_can_use_a_local_batch_older_than_the_admitted_global_floor() -> Result<()> {
+        use crate::sections::HistoryFloorRaised;
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_value::{coord::Version, schema::Framed};
+
+        let cut = Cut { basis: Basis::new([7; 16], 1), system_time: Timestamp(100) };
+        let place = ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }],
+            shard: ShardId(1), epoch: 1, seat: None,
+        };
+        let raise = Framed::encode(&HistoryFloorRaised { position: Version(2), time: 100 })?.into_untyped();
+        let meta = DbHead::genesis([7; 16]).advance(cut)?.fold_shard_record(&place, 1)?.fold_control(&raise, 3)?;
+        assert!(meta.check_retained_version(cut.basis.version()).is_err());
+        let root = head();
+        let catalog = Arc::new(root.catalog().with_floor_raised(Timestamp(100)));
+        let root = root.with_meta(Arc::new(meta)).with_catalog(catalog);
+
+        assert!(read(&root, None, cut).is_ok());
+        assert!(AdmittedCut::from_head(root, cut, None).is_ok());
         Ok(())
     }
 
