@@ -112,6 +112,45 @@ pub fn child_catalog(
     parent.with_places(None)?.with_shard_roots(listed)
 }
 
+/// SHARD-v2 R73 at N > 1, R60 §4: a restore in place to `cut` adopts every custody root's exact reaction checkpoint at the cut,
+/// so before the record is begun each root's history must determine it: home's and that of each of `writers`. A database whose
+/// roots hold no reaction custody has nothing to adopt. Otherwise each root that holds custody must record every enrollment
+/// applied at or below the cut in its checkpoint there, no `Place` may lie above that checkpoint (or above the cut, where the root
+/// first reacted after it), since a handoff moves custody no checkpoint of either side records, the placement trail must reach
+/// it, and every owner whose custody lies in a database of its own must run here, where its root can be read. Refused
+/// [`REACTION_RESTORE_INEXACT`](crate::errors::REACTION_RESTORE_INEXACT) otherwise, before anything is begun.
+pub(crate) async fn require_exact_reactions(home: &Arc<Home>, writers: &[ShardWriter], cut: Version) -> Result<()> {
+    let mut bases = vec![(ShardId::HOME, super::ShardPort::reaction_restore_basis(home.as_ref(), cut).await?)];
+    for writer in writers {
+        bases.push((writer.shard(), writer.reaction_restore_basis(cut).await?));
+    }
+    if bases.iter().all(|(_, basis)| basis.is_none()) {
+        return Ok(());
+    }
+    let placement = home.placement();
+    let here: std::collections::BTreeSet<ShardId> = writers.iter().map(ShardWriter::shard).collect();
+    if let Some((absent, _)) = placement.own_streams().find(|(shard, _)| !here.contains(shard) && !placement.ranges_of(*shard).is_empty()) {
+        return Err(reaction_restore_inexact(absent, "An owner whose reaction custody lies in its own database runs on no writer here"));
+    }
+    for (shard, basis) in bases {
+        let Some(basis) = basis else { continue };
+        if basis.unrecorded {
+            return Err(reaction_restore_inexact(shard, "An enrollment applied at or below the cut is in no reaction checkpoint there"));
+        }
+        let from = basis.checkpoint.unwrap_or(cut);
+        // A trail trimmed below `from` is refused `PLACEMENT_TRIMMED`, never judged without it.
+        placement.owner_at(rtdb_value::cell::Cell::Home, from.0)?;
+        if placement.placed_between(from.0, u64::MAX) {
+            return Err(reaction_restore_inexact(shard, "A Place lies above the reaction checkpoint the restore would adopt"));
+        }
+    }
+    Ok(())
+}
+
+fn reaction_restore_inexact(shard: ShardId, message: &str) -> Anomaly {
+    Anomaly::from_code(crate::errors::REACTION_RESTORE_INEXACT, message.to_owned()).with_context("shard", shard.0.into())
+}
+
 /// Restores a database of more than one shard by home's global `sections`, carrying a Pass B `Restored` section (SHARD-v2 R60 §4):
 /// [`restore_with`] with nothing to claim at the record's version.
 pub async fn restore(home: &Arc<Home>, writers: &mut [ShardWriter], sections: rtdb_history::Entry) -> Result<Bound> {
@@ -141,9 +180,14 @@ where
     for writer in writers.iter() {
         writer.check_restorable(restored.position)?;
     }
+    require_exact_reactions(home, writers, restored.position).await?;
     let pending = home.begin_global_after_slot(sections).await?;
-    claim(pending.version()).await?;
+    let marker = pending.version();
+    claim(marker).await?;
     let bound = pending.commit().await?;
+    // SHARD-v2 R73 at N > 1, R60 §4: home's own custody root adopts its checkpoint at the cut under the record's marker; each
+    // writer does the same for its own as it applies the record ([`ShardWriter::apply_restored`]). Once per marker.
+    super::ShardPort::restore_reactions(home.as_ref(), restored.position, cap, marker, ShardId::HOME).await?;
     home.raise_time(cap);
     for writer in writers.iter_mut() {
         writer.catch_up().await?;

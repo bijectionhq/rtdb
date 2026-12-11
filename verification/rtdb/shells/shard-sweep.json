@@ -43,7 +43,7 @@
         "rust/crates/shard/src/home_log.rs"
       ],
       "require": {
-        "an owner's append stages its frame's automatic-expiry delta under that append's reservation (SHARD-v2 R69)": "DeadlineEdits::of_owner_frame\\(&frame\\.record,\\s*&frame\\.sections,\\s*&frame\\.expiries,\\s*&sink\\.keys,\\s*sink\\.reporter\\.is_some\\(\\)\\)\\?\\s*\\.map\\(\\|edits\\|\\s*edits\\.by_shard\\(shard\\)\\)"
+        "an owner's append stages its frame's automatic-expiry delta under that append's reservation (SHARD-v2 R69)": "DeadlineEdits::of_owner_frame\\(&frame\\.record,\\s*&frame\\.sections,\\s*&frame\\.expiries,\\s*&sink\\.keys,\\s*sink\\.reporter\\.is_some\\(\\),\\s*&frame\\.guarded\\)\\?\\s*\\.map\\(\\|edits\\|\\s*edits\\.by_shard\\(shard\\)\\)"
       }
     },
     {

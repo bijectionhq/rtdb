@@ -627,6 +627,10 @@ impl ShardWriter {
         let Some(section) = sections.section(<rtdb_history::lineage::Restored as Schema>::NAME) else { return Ok(()) };
         let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
         self.check_restorable(position)?;
+        // SHARD-v2 R73 at N > 1, R60 §4, R63: the shard's reaction custody adopts its exact checkpoint at the cut, under the
+        // record's marker, before its head is rebased, as the single owner's restore stages it in the `Restored` frame's own
+        // append. Once per marker, so a writer that applies the record again, here or on another node, changes nothing.
+        self.port.restore_reactions(position, Timestamp(cap), version, self.shard).await?;
         let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = sections
             .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The restore entry carries no persisted census snapshot"))?
@@ -657,6 +661,12 @@ impl ShardWriter {
         self.fold_absent_owners().await?;
         self.restored_fold_due = false;
         Ok(())
+    }
+
+    /// What an exact restore of this shard's own reaction custody adopts at `cut` (SHARD-v2 R73 at N > 1, R60 §4): its port's
+    /// custody root's checkpoint at the cut, `None` where it holds no reaction custody of its own.
+    pub(crate) async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
+        self.port.reaction_restore_basis(cut).await
     }
 
     /// SHARD-v2 R60 A2: a restore to `position` reads this shard's undone rows out of files only, so a shard that wrote above the cut

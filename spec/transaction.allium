@@ -818,6 +818,8 @@ rule RefuseIncompatibleDefinition {
 -- R73: Data Submit carries enrollment, withdrawal and a guarded cursor advance as selected-branch reaction edits.
 -- Stage holds reaction edits as bytes.
 -- At one owner, Publish joins those edits and its terminal edits into the same selected-branch decision as inline Submit.
+-- Across owners, Stage requires a durable deadline index, and Publish requires unrestricted read authority over the joined edits.
+-- Across owners, Publish settles its manifest and the joined edits in one Xact whose participants include every custody owner.
 -- The embedded decision uses the same reaction registry and slot transitions and publishes them with its rows and receipt.
 -- The enrollment receipt names the inclusive start version for matching changes, including changes in the enrollment commit.
 -- The owner applies the selected branch's enrollments and withdrawals before matching its resolved row changes.

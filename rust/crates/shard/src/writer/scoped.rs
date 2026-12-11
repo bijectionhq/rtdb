@@ -55,6 +55,11 @@ impl ShardWriter {
         participants.extend(self.scoped_read_owners(ready).await);
         // A Publish that erases by unit settles every owner that holds a part of it or a part its erase discards (R37, K6).
         participants.extend(ready.transact.owner_settlements().into_iter().flat_map(|settlements| settlements.keys().copied()));
+        // A Publish that erases by unit and carries reaction edits reaches every custody owner too, each applying them in its share
+        // (R73, R57 §1, §7).
+        if super::reacts(&ready.transact) {
+            participants.extend(super::custody_owners(&placement));
+        }
         self.transact_cross_from(cross::CrossWork::Scoped { ready, scoped: &scoped }, participants, 0).await
     }
 

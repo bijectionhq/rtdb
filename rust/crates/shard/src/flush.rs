@@ -132,11 +132,32 @@ impl ShardPort for UnpublishedGate {
         self.port.stage_automatic_expiries(edits).await
     }
 
+    /// Forwarded, so a handoff's enrollments, and a restore's reading and rewinding of the reaction custody, reach the database
+    /// the port appends to (SHARD-v2 R73, R60 §4).
+    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
+        self.port.adopt_reaction_enrollments(enrollments).await
+    }
+
+    async fn reaction_restore_basis(&self, cut: rtdb_value::coord::Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
+        self.port.reaction_restore_basis(cut).await
+    }
+
+    async fn restore_reactions(
+        &self, cut: rtdb_value::coord::Version, cap: rtdb_value::timestamp::Timestamp, marker: rtdb_value::coord::Version, shard: ShardId,
+    ) -> Result<()> {
+        self.port.restore_reactions(cut, cap, marker, shard).await
+    }
+
     async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
         self.port.fired_automatic_expiries(through, limit).await
     }
 
     async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.port.next_automatic_expiry().await }
+
+    /// Forwarded, so a coordinator behind the gate places a cursor's guard at the custody slot holding its firing (SHARD-v2 R73).
+    async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
+        self.port.custody_firing(custodian, interest, place).await
+    }
 
     async fn keeper_lower(&self) -> Result<rtdb_value::timestamp::Timestamp> { self.port.keeper_lower().await }
 

@@ -37,7 +37,7 @@
         "rust/crates/shard/src/fork.rs"
       ],
       "require": {
-        "a writer that wrote above the cut with a live row is refused before the restore's record is begun (SHARD-v2 R60 A2)": "for\\s+writer\\s+in\\s+writers\\.iter\\(\\)\\s+\\{\\s+writer\\.check_restorable\\(restored\\.position\\)\\?;\\s+\\}\\s+let\\s+pending\\s+=\\s+home\\.begin_global_after_slot\\(sections\\)\\.await\\?;"
+        "a writer that wrote above the cut with a live row is refused before the restore's record is begun (SHARD-v2 R60 A2)": "for\\s+writer\\s+in\\s+writers\\.iter\\(\\)\\s+\\{\\s+writer\\.check_restorable\\(restored\\.position\\)\\?;\\s+\\}\\s+require_exact_reactions\\(home,\\s*writers,\\s*restored\\.position\\)\\.await\\?;\\s+let\\s+pending\\s+=\\s+home\\.begin_global_after_slot\\(sections\\)\\.await\\?;"
       }
     },
     {

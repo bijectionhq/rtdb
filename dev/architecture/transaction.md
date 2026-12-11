@@ -284,6 +284,9 @@ The normal typed receipt-retention bound and key-conflict outcomes apply.
 
 The hosted and embedded Data Submit routes admit the additive reaction mutation under the release capability `typed.reaction-dues`.
 On a single owner, Stage stores the edit in the part, and Publish applies the selected branch's edits through the inline Submit decision.
+In a database of shards, Stage stores the edit in the part at its owner once the writer holds a durable deadline index.
+Publish then admits the joined edits under the publisher's unrestricted read authority and settles the manifest and the edits in one `Xact` over every custody owner.
+Each owner's append applies the enrollments and withdrawals to its own custody root; the coordinator guards a cursor advance and each copy covers it.
 `MemoryDatabase` runs the common reaction decision on the selected branch before publishing its rows or recording its receipt.
 The embedded owner uses its root's private creation key to derive the lineage IID subkey and shares that subkey with its forks.
 The applied receipt of an enrollment supplies its inclusive starting version for matching changes.

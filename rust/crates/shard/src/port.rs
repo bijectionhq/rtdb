@@ -10,7 +10,7 @@ use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnsupportedKind}, coord::Version, timestamp::Timestamp};
 use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
-use rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits;
+use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, GuardedElsewhere};
 
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
 /// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
@@ -229,16 +229,23 @@ pub struct ShardFrame {
     /// stages under that append's reservation. In process only: `rtdb.shard.v1` never carries it, so a frame decoded from
     /// the wire (a copy home mails a participant) holds none, and the participant publishes its share's delta as it folds it.
     pub expiries: AutomaticExpiryEdits,
+    /// The cursor advances of the owner's own decision whose pending firing a held participant's custody slot holds
+    /// (SHARD-v2 R73): its own append covers its slot of each instead of guarding it. In process only, as `expiries`: a frame
+    /// decoded from the wire holds none, and its owner's append guards every advance at its own slot (fails closed).
+    pub guarded: GuardedElsewhere,
 }
 
 impl ShardFrame {
     pub fn record(version: Version, record: Record) -> Self {
-        Self { version, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default() }
+        Self { version, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
     }
 
     pub fn sections(version: Version, sections: rtdb_history::Entry) -> Self {
-        Self { version, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default() }
+        Self { version, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
     }
+
+    /// This frame, its owner's append covering instead of guarding the advances `guarded` names (SHARD-v2 R73).
+    pub fn with_guarded(self, guarded: GuardedElsewhere) -> Self { Self { guarded, ..self } }
 
     /// This frame, carrying `sections`.
     pub fn with_sections(self, sections: rtdb_history::Entry) -> Self { Self { sections, ..self } }
@@ -477,6 +484,31 @@ pub trait ShardPort: Send + Sync {
     /// lie in home's log holds them in the giver's database already, and takes none.
     async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
         let _ = enrollments;
+        Ok(())
+    }
+
+    /// The event of the pending firing the custody slot of the cursor of `interest` at the member place `place` holds in
+    /// `custodian`, an owner database of this port's pool (`None`: home's), at its head now (SHARD-v2 R73, `HomeLog::custody_firing`):
+    /// what the coordinator of a reaction `Xact` reads of each held participant, to place the advance's guard at the one
+    /// custody slot holding its firing. A port that reads no custody refuses, and the guard stays at the coordinator's own
+    /// slot (fails closed).
+    async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
+        let _ = (custodian, interest, place);
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port reads no owner's reaction custody"))
+    }
+
+    /// What an exact restore of the reaction custody of the database this port appends to adopts at `cut` (SHARD-v2 R73 at
+    /// N > 1, R60 §4, [`super::HomeLog::reaction_restore_basis`]). A port whose frames lie in home's log holds its custody in
+    /// home's database, which home's restore reads, and answers none.
+    async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
+        let _ = cut;
+        Ok(None)
+    }
+
+    /// Rewinds the reaction custody of the database this port appends to, to its exact checkpoint at `cut`
+    /// ([`super::HomeLog::restore_reactions`]). A port whose frames lie in home's log holds none of its own.
+    async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
+        let _ = (cut, cap, marker, shard);
         Ok(())
     }
 

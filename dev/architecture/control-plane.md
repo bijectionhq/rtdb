@@ -442,7 +442,11 @@ A custody slot moves only with the giver's last cell of its member place; a give
 The receiver reconciles a handed slot with its own slot of the same cursor, keeping a pending firing where one side has one, else the giver's generation, and the greatest observed position of both.
 A synthetic reaction address resolves by its member place's custody, in the seat's resolver and in the hot-home replay alike.
 A member place one shard owns whole resolves to that shard under the custody verdict of its anchor cell.
-A member place several shards own names no single holder by its address, so it is refused retryably and its invitation and fired entry stay home-scoped and unlisted.
+A member place several shards own names each of those owners as a custodian, each judged adopted on a cell it owns of the place (`DeadlineHolders::Custodians`, `SlotHolders::Custodians` in the cell).
+Every custody slot of the place lies at one of its current owners, because a slot moves only with its giver's last cell, and one firing's event lies in at most one of them.
+The pool verifies a fired entry at the custodian whose slot holds its event fired and pending, lists it from that custodian alone, and forgets it only where no custodian holds the event.
+A due fires at the custodian whose slot holds its event armed or fired; where none does, its firing ended and the fire is a quiet end.
+The pool's due markers and fired-index keys name the event, so two custodians' dues at one address never collide.
 An enrolled member selector uses explicit places or a place family.
 An optional half-open hash range uses the typed storage key's existing, lineage-keyed placement coordinate.
 The matcher sweeps sorted changed hashes and enrolled range starts, visiting each candidate interest once per affected place and emitting at most one observation.

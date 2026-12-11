@@ -120,7 +120,7 @@ async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
     }).await.unwrap();
     assert!(matches!(split, LifecycleOutcome::ShardSplit { receiver: 1, .. }));
     let reads = handle.shard_reads().await.unwrap().unwrap();
-    let owner = reads.deadline_owner(custody.0, &table_ref, &row.row_key).unwrap();
+    let owner = *reads.deadline_holders(custody.0, &table_ref, &row.row_key).unwrap().one().expect("an ordinary row has one holder");
     assert_eq!(owner.shard, ShardId(1));
     assert_ne!(owner.database, custody.0);
     drop(reads);

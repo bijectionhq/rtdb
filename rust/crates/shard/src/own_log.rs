@@ -353,6 +353,7 @@ impl OwnLogPort {
             // The owner's own decisions carry their automatic-expiry delta to this append (SHARD-v2 R69); mail from home carries none.
             coordinates(batch, frame.version, at).map(|coordinates| LoggedFrame {
                 coordinates, record: frame.record.clone(), sections: frame.sections.clone(), expiries: frame.expiries.clone(),
+                guarded: frame.guarded.clone(),
             })
         }).collect::<Result<Vec<_>>>()?;
         let appended = log.append(logged).await?;
@@ -414,6 +415,21 @@ impl ShardPort for OwnLogPort {
     /// Joins a giver's reaction enrollments into this shard's own custody root (SHARD-v2 R73).
     async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
         self.log().adopt_reaction_enrollments(enrollments).await
+    }
+
+    /// Reads the owner database's custody through this shard's own seat of the pool (SHARD-v2 R73).
+    async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
+        self.log().custody_firing(custodian, interest, place).await
+    }
+
+    /// This shard's own custody root's basis for an exact restore (SHARD-v2 R73 at N > 1, R60 §4).
+    async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
+        self.log().reaction_restore_basis(cut).await
+    }
+
+    /// Rewinds this shard's own custody root to its exact checkpoint at `cut` (SHARD-v2 R73 at N > 1, R60 §4).
+    async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
+        self.log().restore_reactions(cut, cap, marker, shard).await
     }
 
     /// One call to home per ask: the reports not yet sent, the hold acknowledgement and the grant travel together, and
@@ -824,6 +840,22 @@ impl MemoryShardDatabases {
         self.database(database).ok().map(|database| database.log.frames())
     }
 
+    /// The reaction enrollments `database`'s custody root holds now (SHARD-v2 R73); empty for a database never created.
+    pub fn reaction_enrollments(&self, database: Uuid) -> Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment> {
+        self.database(database).map(|database| database.log.reaction_enrollment_set()).unwrap_or_default()
+    }
+
+    /// The reaction custody slots `database` holds now (SHARD-v2 R73); empty for a database never created.
+    pub fn reaction_slots(&self, database: Uuid) -> crate::slots::DeadlineSlots {
+        self.database(database).map(|database| database.log.reaction_slots()).unwrap_or_default()
+    }
+
+    /// The event of the pending firing `database`'s custody slot of the cursor of `interest` at `place` holds now (SHARD-v2
+    /// R73), as a pool read of its index answers it; `None` for a database never created.
+    pub fn custody_firing(&self, database: Uuid, interest: Uuid, place: &[u8]) -> Option<Uuid> {
+        self.database(database).ok().and_then(|database| database.log.custody_firing_here(interest, place))
+    }
+
     /// A reader of `database`'s log, as a follower opens one: it reads the stream back, and appends nothing.
     pub fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
         let database = self.database(database)?;
@@ -991,6 +1023,21 @@ impl HomeLog for MemorySeat {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }
         self.database.log.adopt_reaction_enrollments(enrollments).await
+    }
+
+    async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
+        self.database.log.reaction_restore_basis(cut).await
+    }
+
+    /// Restores through this seat, or refuses `rtdb/writer-fenced`, as an append does.
+    async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
+        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+            return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
+        }
+        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+            return Err(segment_log_error(SegmentLogError::Fenced));
+        }
+        self.database.log.restore_reactions(cut, cap, marker, shard).await
     }
 
     async fn version_ceiling(&self) -> Result<Option<Version>> { self.database.log.version_ceiling().await }

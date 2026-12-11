@@ -58,6 +58,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version, coord::Cut as Basis, 
 use sha2::{Digest, Sha256};
 
 use rtdb_writer::writer::{FEATURES, resolve_prefetched, resolve_rounds};
+use rtdb_writer::writer::row_deadlines::{CursorFiring, GuardedElsewhere};
 use super::super::claims::SHARD_CROSS_SHARD;
 use super::super::exact::fold_exact;
 use super::super::port::{AppendTerms, Ask, FrameBatch, Granted, ScopedAsk, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
@@ -732,10 +733,10 @@ impl ShardWriter {
         // A reaction edit reaches every custody owner in its share (SHARD-v2 R73, R57 §1): every owner holds the enrollments
         // and their stock, so an enrollment or a withdrawal edits each custody root, and a logical cursor's covered cells are
         // those of its member place, whose custody slots any owner of a cell of the place holds. An advance names no table to
-        // locate its place by, so every owner is asked; one holding no slot of the cursor covers nothing.
+        // locate its place by, so every owner is asked; one holding no slot of the cursor covers nothing. A Publish whose staged
+        // parts or terminal carry reaction edits is one such edit, its manifest settled in the same `Xact` (R37, R57 §7).
         if super::reacts(&ready.transact) {
-            shards.extend(placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()));
-            shards.insert(ShardId::HOME);
+            shards.extend(super::custody_owners(placement));
         }
         if shards.iter().all(|shard| *shard == self.shard) {
             return None;
@@ -935,6 +936,47 @@ impl ShardWriter {
     ///
     /// `joined` holds the writes that share the append ([`Joined`]): on `Ok` their answers are in it, and on `Err` none of
     /// them landed (unless the error leaves the outcome unknown, [`is_definite`]).
+    /// The cursor advances of `work`'s reaction edit whose pending firing a held participant's custody slot holds (SHARD-v2
+    /// R73 at N > 1): the guard of an advance is judged by the one custody slot holding its firing, which a participant's copy
+    /// consumes ([`rtdb_history::row_deadline::Slots::cover_reaction`] of a slot holding the firing is its consumption), so
+    /// this coordinator's own append covers its own slot of each named here instead of guarding it. Read only once every
+    /// participant answered its hold: no participant appends between its `v - 1` and its copy, and a pool fire never ends a
+    /// pending firing, so what is read here is what each copy projects over. An advance whose firing this coordinator's own
+    /// slot holds, or no participant's, keeps its guard at the coordinator, which refuses a stale one before the `Xact`
+    /// commits. A port that cannot read this coordinator's own custody reads no other either: every guard stays here (fails
+    /// closed). Participants whose streams lie in this coordinator's database share its slot and are not read again.
+    async fn guarded_elsewhere(&self, work: CrossWork<'_, '_>, participants: &BTreeSet<ShardId>) -> Result<GuardedElsewhere> {
+        let mut guarded = GuardedElsewhere::default();
+        let Some(ready) = work.write() else { return Ok(guarded) };
+        let Some((_, submit)) = ready.transact.adapter_submit() else { return Ok(guarded) };
+        let advances: Vec<CursorFiring> = submit.all_ops().filter_map(|op| match op {
+            rtdb_typed::submit::Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Advance { interest, place, event, .. }) =>
+                Some(CursorFiring { interest: *interest, place: place.clone(), event: *event }),
+            _ => None,
+        }).collect();
+        if advances.is_empty() {
+            return Ok(guarded);
+        }
+        let placement = self.head().meta.shard_placement().clone();
+        let custodian = |shard: ShardId| placement.stream_of(shard).map(|own| own.database());
+        let own = custodian(self.shard);
+        let others: BTreeSet<Option<uuid::Uuid>> = participants.iter().map(|shard| custodian(*shard)).filter(|held| *held != own).collect();
+        for advance in advances {
+            match self.port.custody_firing(own, advance.interest, &advance.place).await {
+                Ok(Some(event)) if event == advance.event => continue,
+                Ok(_) => {}
+                Err(_) => return Ok(GuardedElsewhere::default()),
+            }
+            for held in &others {
+                if self.port.custody_firing(*held, advance.interest, &advance.place).await? == Some(advance.event) {
+                    guarded.insert(advance.clone());
+                    break;
+                }
+            }
+        }
+        Ok(guarded)
+    }
+
     async fn cross_attempt(&mut self, work: CrossWork<'_, '_>, participants: &BTreeSet<ShardId>, joined: &mut Joined<'_, '_>) -> Result<Attempted> {
         self.settle().await?;
         // The family mask this attempt's decisions read: the fold set the append checks against (SHARD-v2 §5.1 K9).
@@ -1070,6 +1112,16 @@ impl ShardWriter {
                 (Vec::new(), released, Err(stale(&format!("The fold set at the append could not be read: {}", error.message.as_deref().unwrap_or_default()))))
             }
         };
+        // SHARD-v2 R73: the guard of each cursor advance lies with the one custody slot that holds its pending firing, read
+        // once every participant answered its hold, so no participant's slot changes before its copy lands. A firing a
+        // participant holds is consumed by its copy, and this coordinator's own append covers its own slot.
+        let (decided, guarded) = match decided {
+            Ok(Decided::Writes { shares, receipt }) if answered.is_ok() => match self.guarded_elsewhere(work, participants).await {
+                Ok(guarded) => (Ok(Decided::Writes { shares, receipt }), guarded),
+                Err(error) => (Ok(Decided::Answered(Err(error))), GuardedElsewhere::default()),
+            },
+            decided => (decided, GuardedElsewhere::default()),
+        };
         let (outcome, shares, attempted) = match decided {
             Ok(Decided::Withdrawn) => (XactOutcome::Refuse, Vec::new(), Ok(Attempted::Withdrawn)),
             Ok(Decided::Writes { shares, receipt }) => match (answered, timed) {
@@ -1092,7 +1144,7 @@ impl ShardWriter {
         let armed = frames.iter().filter_map(|frame| frame.expiries.earliest_armed()).min();
         // The writes below `v` and the `Xact` are one append: nothing of this stream lies above `v` before the `Xact` (X4).
         let mut frames = frames;
-        frames.push(ShardFrame::record(xact_at, record));
+        frames.push(ShardFrame::record(xact_at, record).with_guarded(if committing { guarded } else { GuardedElsewhere::default() }));
         let batch = FrameBatch { terms, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames, released };
         let mut receipts = Vec::new();
         let mut terminal_error = None;

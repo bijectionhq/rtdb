@@ -388,3 +388,132 @@ async fn k6_a_plain_scoped_erase_discards_every_staged_part_carrying_the_unit_at
     let heads = BTreeMap::from([(ShardId::HOME, home.head().clone()), (ShardId(2), two.head().clone())]);
     assert!(crate::staging::discard_closed_edits(&ground, &heads, &closed).await.unwrap().is_empty(), "a replay edits nothing");
 }
+
+/// Stages `ops` as the part `name` at the cell of the row `row` at `place`, at its owner `writer`, ordered on its stream.
+async fn stage_ops(
+    writer: &mut ShardWriter, ground: &StagingGround, id: &PublicationId, place: &[u8], row: &[u8], name: u8, ops: Vec<adapter::Mutation>,
+) {
+    let key = PartKey { cell: PartCell::at(cell_of(writer, place, row)), name: vec![name] };
+    let part = Part::new(Vec::new(), ops, None).unwrap();
+    let root = writer.head().meta.staging_root().clone();
+    let (_, edit) = ground.directory().stage(&root, id, key, None, part, ground.limit, None).await.unwrap();
+    ground.pages.finish().await.unwrap();
+    writer.commit_staging_edit(edit.expect("a new part edits the root"), None).await.unwrap();
+}
+
+/// The publication of what `home` and `two` hold with the terminal `tail`, prepared across both under `visibility`.
+async fn prepared_with(
+    ground: &StagingGround, id: &PublicationId, home: &ShardWriter, two: &ShardWriter, tail: Option<&Part>, visibility: DecisionVisibility,
+) -> rtdb_value::error::Result<GuardedWrite> {
+    let held = holdings(ground, id, &[(ShardId::HOME, home), (ShardId(2), two)]).await;
+    let manifest = manifest_across(&held).unwrap().expect("an owner holds a part");
+    ground.directory().prepare_publish_across(&held, id, manifest, tail, None, visibility, home.head().snapshot()).await
+}
+
+const REACTING: u128 = 0x73;
+
+fn reaction(edit: rtdb_typed::submit::reaction::ReactionMutation) -> adapter::Mutation { adapter::Mutation::Reaction(edit) }
+
+/// The enrollment of every row of the placed table under `REACTING`.
+fn enroll() -> adapter::Mutation {
+    let interest = rtdb_typed::submit::reaction::ReactionInterest::new(uuid::Uuid::from_u128(REACTING), placed(), None, None).unwrap();
+    reaction(rtdb_typed::submit::reaction::ReactionMutation::Enroll(interest))
+}
+
+/// SHARD-v2 R73, R37, R57 §7: a part staged at shard 2 carrying an enrollment publishes as one reaction `Xact` over every custody
+/// owner, its manifest settled in it: home, which holds no part, enrolls in its share, and every custody root holds the enrollment
+/// from the one version. GUESSED: an enrollment's starting version is the `Xact`'s, at the coordinator's own share and at the
+/// participant's copy alike.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_staged_enrollment_publishes_as_one_xact_that_enrolls_at_every_custody_owner() {
+    let (database, mut home, mut two) = defined().await;
+    let (ground, id) = (ground(), publication(&home));
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let far = name_in(&keys, 0x80);
+    stage_ops(&mut two, &ground, &id, &far, b"r1", 1, vec![put(&far, b"r1"), enroll()]).await;
+
+    let request = prepared_with(&ground, &id, &home, &two, None, DecisionVisibility::unrestricted()).await
+        .expect("a staged reaction edit is admitted at Publish under unrestricted read authority");
+    let receipt = home.run(&[ShardRequest::Plain(request)]).await.remove(0).expect("the publication commits");
+    assert!(applied(receipt.adapter.as_ref().unwrap()));
+    let v = first_xact(&database);
+    assert_eq!(receipt.basis.position(), v, "one Xact decides the parts and the reaction edit");
+    assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Commit);
+
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let interest = uuid::Uuid::from_u128(REACTING);
+    for (owner, enrolled) in [
+        ("home", database.log.reaction_enrollment_set()),
+        ("shard 2", database.databases.reaction_enrollments(shard_database(ShardId(2)))),
+    ] {
+        assert_eq!(enrolled.iter().map(|entry| (entry.interest.id, entry.enrolled_at)).collect::<Vec<_>>(), vec![(interest, Version(v))],
+            "{owner}'s custody root holds the enrollment from the Xact's version");
+    }
+    assert!(written_at(&two, &far, b"r1").await, "the part's row landed at the same grant");
+    assert_eq!(two.head().meta.staging_root(), &StagingRoot::EMPTY, "shard 2 released its part in its share");
+}
+
+/// SHARD-v2 R73, R37: a Publish whose terminal advances a cursor guards it at the coordinator and covers it at every copy, as an
+/// inline Submit's advance does: a stale event refuses the whole publication and settles nothing; the exact fired event consumes
+/// the coordinator's custody slot with the parts at one grant. GUESSED: home's place `0xC0` lies at home, whose put arms home's
+/// custody slot; the in-memory fire stands for the pool's due runner.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publish_whose_terminal_advances_a_cursor_guards_it_and_covers_it_as_inline_submit() {
+    use rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment;
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+
+    let (database, mut home, mut two) = defined().await;
+    let (ground, id) = (ground(), publication(&home));
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
+    let interest = uuid::Uuid::from_u128(REACTING);
+    let enrollment = ReactionEnrollment {
+        principal: id.principal, interest: ReactionInterest::new(interest, placed(), None, None).unwrap(), enrolled_at: Version(0),
+    };
+    database.log.adopt_reaction_enrollments(vec![enrollment.clone()]).await.unwrap();
+    database.own_port(ShardId(2)).await.adopt_reaction_enrollments(vec![enrollment]).await.unwrap();
+    let wrote = super::expiring::typed(&home, 2, Vec::new(), vec![put(&near, b"r2")]);
+    assert!(applied(&super::expiring::judged(&mut home, wrote).await));
+    let observed = Version(home.head().cut().basis.position());
+    let custody = ReactionAddress::new(placed().table_ref(), &near, interest).unwrap();
+    let event = database.log.fire_armed_reaction(custody.row(), 1).expect("home's custody slot was armed by its own put");
+    let advance = |event| Part::new(Vec::new(), vec![reaction(ReactionMutation::Advance {
+        interest, place: near.clone(), event, through: observed,
+    })], None).unwrap();
+
+    stage(&mut two, &ground, &id, &far, b"r1", 1).await;
+    let staged = two.head().meta.staging_root().clone();
+    let slots = database.log.reaction_slots();
+    let stale = prepared_with(&ground, &id, &home, &two, Some(&advance(uuid::Uuid::from_u128(0xdead))), DecisionVisibility::unrestricted())
+        .await.unwrap();
+    assert!(home.run(&[ShardRequest::Plain(stale)]).await.remove(0).is_err(), "a stale cursor guard refuses the publication");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert_eq!(two.head().meta.staging_root(), &staged, "the refused publication settled no part");
+    assert_eq!(database.log.reaction_slots(), slots, "nor any custody slot");
+
+    let request = prepared_with(&ground, &id, &home, &two, Some(&advance(event)), DecisionVisibility::unrestricted()).await.unwrap();
+    let receipt = home.run(&[ShardRequest::Plain(request)]).await.remove(0).expect("the exact fired event advances the cursor");
+    assert!(applied(receipt.adapter.as_ref().unwrap()));
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(!database.log.reaction_slots().contains_key(custody.row()), "the guarded firing was consumed through the observed change");
+    assert!(database.databases.reaction_slots(shard_database(ShardId(2))).is_empty(), "shard 2's copy covered a cursor it holds no slot of");
+    assert_eq!(two.head().meta.staging_root(), &StagingRoot::EMPTY, "the part settled at the same grant");
+}
+
+/// SHARD-v2 R73, R37: a publication carrying reaction edits is admitted only under unrestricted database read authority, as an
+/// inline Submit's are; refused before any owner is held, it settles nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publication_carrying_reaction_edits_is_refused_without_unrestricted_read_authority() {
+    let (_database, home, mut two) = defined().await;
+    let (ground, id) = (ground(), publication(&home));
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let far = name_in(&keys, 0x80);
+    stage_ops(&mut two, &ground, &id, &far, b"r1", 1, vec![put(&far, b"r1"), enroll()]).await;
+    let restricted = rtdb_value::labels::ReaderScope::PublicOnly.for_decision();
+    let refused = prepared_with(&ground, &id, &home, &two, None, restricted).await.unwrap_err();
+    assert!(refused.is(&rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied)), "{refused:?}");
+    assert_ne!(two.head().meta.staging_root(), &StagingRoot::EMPTY, "the part stays staged");
+}

@@ -533,6 +533,61 @@ pub struct DeadlineOwner {
     pub epoch: Option<u64>,
 }
 
+/// Who holds the deadline slots one address names (SHARD-v2 R4, R63, R73): the one holder of an ordinary row's slots, or of a
+/// reaction custody address whose member place one shard owns whole; or, for a reaction custody address whose member place
+/// several shards own cells of, every one of those owners, each holding its own custody slot of the cursor under the same
+/// address (R57 §1). A custody slot moves only with its giver's last cell of the place
+/// ([`crate::slots::MovedPlaces::holds_reaction`]), so every custody slot of a place lies at one of the place's current owners,
+/// and one firing's event lies in exactly one of their slots: the holder of one due is the custodian whose slot holds its event.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DeadlineHolders {
+    /// The one holder of the address's slots.
+    One(DeadlineOwner),
+    /// The custodians of a split member place's cursor, in shard order, each judged adopted on a cell it owns of the place.
+    Custodians(Vec<DeadlineOwner>),
+}
+
+impl DeadlineHolders {
+    /// Every holder, the one or each custodian.
+    pub fn owners(&self) -> &[DeadlineOwner] {
+        match self {
+            Self::One(owner) => std::slice::from_ref(owner),
+            Self::Custodians(custodians) => custodians,
+        }
+    }
+
+    /// The one holder, `None` for a split member place's custodians.
+    pub fn one(&self) -> Option<&DeadlineOwner> {
+        match self {
+            Self::One(owner) => Some(owner),
+            Self::Custodians(_) => None,
+        }
+    }
+}
+
+/// The holders of the reaction custody slots at a synthetic reaction address whose member place lies at `place` (SHARD-v2
+/// R73): a reaction address names no row, so it is never located as an ordinary row's key would be. A place one shard owns
+/// whole has that shard as its one holder, answered with the custody verdict of the place's anchor cell
+/// ([`deadline_owner_in`]), and `Home` holds a place at home. A place several shards own has each of them as a custodian, each
+/// answered with the custody verdict of the first cell it owns of the place, so a custodian that has not adopted the `Place`
+/// that gave it its cells is refused retryably ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)), as
+/// an ordinary row's holder is: until then the giver's slot may still be the exact one.
+pub fn reaction_holders_in(
+    placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
+    place: rtdb_value::id::Place, live: impl Fn(ShardId, Version) -> bool,
+) -> Result<DeadlineHolders> {
+    let runs = placement.owners_at(place, placement.version())?;
+    let mut first_cells: BTreeMap<ShardId, rtdb_value::cell::Cell> = BTreeMap::new();
+    for (range, owner) in &runs {
+        first_cells.entry(owner.shard).or_insert(rtdb_value::cell::Cell::At(range.start));
+    }
+    if first_cells.len() <= 1 {
+        return deadline_owner_in(placement, roots, home, place.anchor_cell(), live).map(DeadlineHolders::One);
+    }
+    first_cells.into_values().map(|cell| deadline_owner_in(placement, roots, home, cell, &live)).collect::<Result<Vec<_>>>()
+        .map(DeadlineHolders::Custodians)
+}
+
 /// The holder of the deadline slot of a row at `cell`, judged by the placement map alone (SHARD-v2 R63): the owner at the
 /// map's newest `Place`, the `Place` that gave it the cell and its epoch, and the database that holds its stream, answered
 /// only once the owner has adopted that `Place`.
@@ -543,24 +598,6 @@ pub struct DeadlineOwner {
 /// home's record of it landed. The interval after a committed `Place` is refused retryably
 /// ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)); a cell no `Place` ever moved, or one home owns, is
 /// answered at once. [`ShardReads::deadline_owner_of`] and the cell's hot-home replay of a head both answer through it.
-/// The holder of the reaction custody slot at a synthetic reaction address whose member place lies at `place` (SHARD-v2 R73):
-/// a reaction address names no row, so it is never located as an ordinary row's key would be. Custody is cell-scoped, each
-/// owner of a cell of the place holding its own slot of the cursor; a place one shard owns whole has that shard as its one
-/// holder, answered with the custody verdict of the place's anchor cell ([`deadline_owner_in`]), and `Home` holds a place at
-/// home. A place several shards own names no one holder by its address alone: refused retryably
-/// ([`REACTION_CUSTODY_SPLIT`](crate::errors::REACTION_CUSTODY_SPLIT)), so the pool's invitation and fired entry stay
-/// home-scoped and unlisted.
-pub fn reaction_owner_in(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
-    place: rtdb_value::id::Place, live: impl Fn(ShardId, Version) -> bool,
-) -> Result<DeadlineOwner> {
-    if place.cells().is_some() && placement.sole_owner_at(place, placement.version())?.is_none() {
-        return Err(Anomaly::from_code(crate::errors::REACTION_CUSTODY_SPLIT,
-            "Several shards own cells of the reaction's member place, each holding its own custody slot of the cursor"));
-    }
-    deadline_owner_in(placement, roots, home, place.anchor_cell(), live)
-}
-
 pub fn deadline_owner_in(
     placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
     cell: rtdb_value::cell::Cell, live: impl Fn(ShardId, Version) -> bool,
@@ -579,7 +616,7 @@ pub fn deadline_owner_in(
 }
 
 impl ShardReads {
-    /// The owner of the row stored at `row_key` of `table`, resolved from this placement map at its head
+    /// The holders of the slots stored at `row_key` of `table`, resolved from this placement map at its head
     /// (`owner_at(cell, head)`): the shard a due armed under `home` reaches when it fires, whichever shard armed it. A
     /// shard whose stream lives in home's log holds its slots in `home`; one with its own database holds them there. The
     /// row's cell is located by its table's placement in home's published head, and its slot lies at that cell (SHARD-v2
@@ -587,8 +624,9 @@ impl ShardReads {
     /// `Home`. Answers only once the owner has adopted the `Place` that gave it the cell ([`Self::deadline_owner_of`]).
     ///
     /// A synthetic reaction address (row-key prefix `0xffff`, the interest id, the member place) resolves by its member
-    /// place's custody ([`reaction_owner_in`], SHARD-v2 R73), never as an ordinary row's key.
-    pub fn deadline_owner(&self, home: uuid::Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<DeadlineOwner> {
+    /// place's custody ([`reaction_holders_in`], SHARD-v2 R73), never as an ordinary row's key: one holder where one shard
+    /// owns the place, each custodian where several do.
+    pub fn deadline_holders(&self, home: uuid::Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<DeadlineHolders> {
         let head = self.readers.get(&ShardId::HOME).and_then(|reader| reader.head());
         if let Some((member, _)) = rtdb_typed::submit::reaction::ReactionAddress::parts(row_key) {
             let place = match &head {
@@ -596,7 +634,7 @@ impl ShardReads {
                 None => rtdb_value::id::Place::Home,
             };
             let listed = head.as_ref().map_or(&[][..], |head| head.catalog().shard_roots());
-            return reaction_owner_in(&self.placement, listed, home, place, |shard, place| {
+            return reaction_holders_in(&self.placement, listed, home, place, |shard, place| {
                 self.readers.get(&shard).is_some_and(|reader| reader.adopted(place))
             });
         }
@@ -604,7 +642,7 @@ impl ShardReads {
             Some(head) => super::writer::row_cell(&head, table, row_key),
             None => rtdb_value::cell::Cell::Home,
         };
-        self.deadline_owner_of(home, cell)
+        self.deadline_owner_of(home, cell).map(DeadlineHolders::One)
     }
 
     /// [`Self::deadline_owner`] for a row at `cell`: the shard `owner_at(cell, head)` names, where the head is the

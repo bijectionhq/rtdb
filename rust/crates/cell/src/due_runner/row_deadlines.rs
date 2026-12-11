@@ -180,6 +180,33 @@ async fn fire_timer(
     Err(rtdb_log::log_error(Refusal::Busy))
 }
 
+/// Whether `holder`'s head holds `due`'s event in its slot, armed or fired and pending (SHARD-v2 R73): which custodian of a
+/// split reaction member place the due names, each custodian holding its own custody slot under the same address, and the
+/// event lying in at most one of them. A head whose deadline roots are settling or moving is retried; one that has ended
+/// or holds no deadline roots holds no event.
+pub(crate) async fn holds_event(registers: &Registers, logs: &PoolLog, pool: &Pool, holder: Db, due: &RowDeadlineTimer) -> Result<bool> {
+    let log = logs.database(holder.0);
+    let observed = match log.head().await {
+        Ok(observed) => observed,
+        Err(Refusal::NotFound) => return Ok(false),
+        Err(error) => return Err(rtdb_log::log_error(error)),
+    };
+    let roots = match RowDeadlineHead::from_head(&observed) {
+        Ok(RowDeadlineHead::Open(roots)) => roots,
+        Ok(RowDeadlineHead::Moving(_)) | Err(Refusal::Busy) => return Err(rtdb_log::log_error(Refusal::Busy)),
+        Ok(_) => return Ok(false),
+        Err(error) => return Err(rtdb_log::log_error(error)),
+    };
+    let memory = MemoryBudget::new(1 << 20);
+    let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, holder);
+    let row = RowAddress { table: due.table.clone(), row_key: due.row_key.clone() };
+    Ok(match index.slots(roots, &row).await?.get(&due.role) {
+        Some(rtdb_history::row_deadline::Slot::Armed(armed)) => armed.event_id == due.event_id,
+        Some(rtdb_history::row_deadline::Slot::FiredPending(fired)) => fired.armed.event_id == due.event_id,
+        None => false,
+    })
+}
+
 async fn settle_moved_invitation(log: &DatabaseLog, destination: &DbRef, moved: logkeeper_contract::HeadVersion) -> Result<bool> {
     let heads = log.scoped_heads.as_ref().ok_or_else(|| rtdb_log::log_error(Refusal::Unreachable))?;
     match heads.read(destination, None).await {
@@ -472,7 +499,9 @@ mod tests {
         struct Owner(Arc<std::sync::Mutex<Option<Db>>>);
         #[async_trait::async_trait]
         impl DeadlineOwners for Owner {
-            async fn deadline_database(&self, _: Db, _: &rtdb_value::id::TableRef, _: &[u8]) -> Result<Option<Db>> { Ok(*self.0.lock().unwrap()) }
+            async fn deadline_holders(&self, _: Db, _: &rtdb_value::id::TableRef, _: &[u8]) -> Result<Option<crate::head_access::SlotHolders>> {
+                Ok(self.0.lock().unwrap().map(|db| crate::head_access::SlotHolders::One(rtdb_format::log_record::shard::ShardId::HOME, db)))
+            }
         }
 
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -540,6 +569,98 @@ mod tests {
         });
     }
 
+    /// SHARD-v2 R73: a reaction custody address whose member place two shards own names both as custodians, each holding its
+    /// own slot of the cursor under the one address. A due is verified at the custodian whose slot holds its event and listed
+    /// once from it; the other custodian's slot, of another event, neither lists nor forgets it; a fire of the due fires at
+    /// that custodian; a due whose event no custodian holds is a quiet end. GUESSED fixture: the two custodians' databases
+    /// are bare logs whose deadline roots are staged by hand, as the test above stages them.
+    #[test]
+    fn a_split_reaction_place_s_due_is_verified_listed_and_fired_at_the_custodian_whose_slot_holds_its_event() {
+        use crate::head_access::{DeadlineOwners, HeadAccess, SlotHolders};
+        use rtdb_format::log_record::shard::ShardId;
+
+        struct SinglePool(PoolLog);
+        impl crate::PoolLogs for SinglePool {
+            fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
+        }
+        /// The two custodians of the split member place.
+        struct Custodians(SlotHolders);
+        #[async_trait::async_trait]
+        impl DeadlineOwners for Custodians {
+            async fn deadline_holders(&self, _: Db, _: &rtdb_value::id::TableRef, _: &[u8]) -> Result<Option<SlotHolders>> { Ok(Some(self.0.clone())) }
+        }
+
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+        let objects = rtdb_store::register::RegisterStore::in_memory().space().clone();
+        let pool = Pool::new("pool");
+        let (cell_id, pool_id) = (CellId::new("cell").unwrap(), PoolId::new(pool.as_str()).unwrap());
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
+        let registers = Registers::new(objects.clone());
+        let raw = Arc::new(FireStore {
+            inner: LogRegisters::new(registers.shared().objects().clone(), Arc::clone(&monotonic)),
+            fail_publication: Arc::new(AtomicBool::new(false)),
+            fail_adoption: None,
+        });
+        let tier = LogTier::new(
+            keepers.port([1; 32], NodeId(1), cell_id.clone(), pool_id.clone()), raw.clone(),
+            Placement::Static(keepers.members()), cell_id.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        ).unwrap().with_feed_key_lookup(raw);
+        let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
+            .with_scoped_heads(tier.scoped_heads());
+
+        let (home, one, two) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(13)), Db(Uuid::from_u128(14)));
+        let interest = Uuid::from_u128(0x7e);
+        let address = rtdb_typed::submit::reaction::ReactionAddress::new(TableRef::new("app", "lasting"), b"split", interest).unwrap();
+        let row = address.row().clone();
+        let timer = |shard: u32, event: u128| RowDeadlineTimer {
+            target: rtdb_fold_persisted::row_deadlines::DueTarget::Shard(ShardId(shard)),
+            table: row.table.clone(), row_key: row.row_key.clone(), role: rtdb_history::row_deadline::REACTION_PURPOSE.into(),
+            at_micros: 0, event_id: Uuid::from_u128(event),
+        };
+        // Each custodian arms its own slot of the cursor, under its own event.
+        let (at_one, at_two) = (timer(1, 21), timer(2, 22));
+        for (holder, armed) in [(one, &at_one), (two, &at_two)] {
+            let log = logs.database(holder.0);
+            let created = log.create(Bytes::from_static(b"root")).await.unwrap();
+            let memory = MemoryBudget::new(1 << 20);
+            let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, &pool, holder);
+            let mut slots = Slots::default();
+            slots.observe_reaction(1, || armed.event_id).unwrap();
+            let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
+            log.compare_row_deadline_roots(created, roots).await.unwrap();
+        }
+        assert!(holds_event(&registers, &logs, &pool, two, &at_two).await.unwrap(), "the event lies at its own custodian");
+        assert!(!holds_event(&registers, &logs, &pool, one, &at_two).await.unwrap(), "and at no other");
+
+        let heads = HeadAccess::new(registers.clone(), Arc::new(SinglePool(logs.clone())), None, Cell::new(cell_id.as_str()));
+        heads.install_deadline_owners(Arc::new(Custodians(SlotHolders::Custodians(vec![(ShardId(1), one), (ShardId(2), two)]))));
+        // The second custodian's due fires at the second custodian, its invitation and fired entry staying home's.
+        assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(two), &crate::due::RowDeadlineDue::from(&at_two)).await.unwrap());
+        let listed = heads.fired_row_deadlines_of(pool.as_str(), home, 8).await.unwrap();
+        assert_eq!(listed.len(), 1, "the due is listed once, from the custodian whose slot holds it fired");
+        assert_eq!(listed[0].row.slot.armed.event_id, at_two.event_id);
+        assert_eq!(listed[0].row.row, row);
+
+        // The first custodian's fire lists its own due beside it: two slots of one cursor, each listed from its custodian.
+        assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(one), &crate::due::RowDeadlineDue::from(&at_one)).await.unwrap());
+        let mut events: Vec<Uuid> = heads.fired_row_deadlines_of(pool.as_str(), home, 8).await.unwrap()
+            .into_iter().map(|due| due.row.slot.armed.event_id).collect();
+        events.sort();
+        assert_eq!(events, vec![at_one.event_id, at_two.event_id]);
+
+        // A due whose event no custodian holds is a quiet end at whichever custodian it is fired at.
+        let ended = timer(1, 23);
+        assert!(!holds_event(&registers, &logs, &pool, one, &ended).await.unwrap() && !holds_event(&registers, &logs, &pool, two, &ended).await.unwrap());
+        assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(one), &crate::due::RowDeadlineDue::from(&ended)).await.unwrap());
+        });
+    }
+
     /// SHARD-v2 R30: the paged fired-deadline read over two shard holders lists every slot once, in index order, across
     /// page boundaries and across a split between pages, and a caller refused a table sees none of its slots and tokens
     /// identical to those of a pool that holds none of them.
@@ -555,8 +676,9 @@ mod tests {
         struct Owners(Arc<std::sync::Mutex<BTreeMap<Vec<u8>, Db>>>);
         #[async_trait::async_trait]
         impl DeadlineOwners for Owners {
-            async fn deadline_database(&self, _: Db, _: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<Option<Db>> {
-                Ok(self.0.lock().unwrap().get(row_key).copied())
+            async fn deadline_holders(&self, _: Db, _: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<Option<crate::head_access::SlotHolders>> {
+                Ok(self.0.lock().unwrap().get(row_key).copied()
+                    .map(|db| crate::head_access::SlotHolders::One(rtdb_format::log_record::shard::ShardId::HOME, db)))
             }
         }
         /// A caller whose authority does not reach the table `ranges_b`.

@@ -1630,7 +1630,7 @@
    "rtdb.shard/placement-invalid",
    "rtdb.shard/placement-trimmed",
    "rtdb.shard/publish-scoped-erase",
-   "rtdb.shard/reaction-custody-split",
+   "rtdb.shard/reaction-restore-inexact",
    "rtdb.shard/read-empty",
    "rtdb.shard/reader-scope-not-admitted",
    "rtdb.shard/readmit",
@@ -13329,6 +13329,12 @@
     "proto.field rtdb.data.v1.StageRequest.lease_until_micros=7"
    ],
    "reason": "Rebase unlanded R71 StageRequest lease to tag 8 after R68 reserved tag 7 for standing"
+  },
+  {
+   "names": [
+    "error.code rtdb.shard/reaction-custody-split"
+   ],
+   "reason": "SHARD-v2 R73: a split member place names each owner as a custodian of the cursor; the retryable split refusal is gone"
   }
  ]
 }

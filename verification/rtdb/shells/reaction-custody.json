@@ -6,9 +6,9 @@
       ],
       "require": {
         "an owner's append projects each frame's own share against the enrollments its custody root holds at that frame's record offset (SHARD-v2 R73)": "let projected = match &self\\.owner \\{\\s*Some\\(owner\\) => owner\\.decision\\(&index\\.reaction_enrollments\\(roots\\)\\.await\\?\\)\\?,\\s*None => None,\\s*\\};\\s*let reactions = projected\\.as_ref\\(\\)\\.or\\(self\\.reactions\\.as_ref\\(\\)\\);",
-        "a participant's copy covers its custody slots without the guard, and the owner's own decision guards its cursor (SHARD-v2 R73, §4 X4)": "rtdb_format::log_record::Record::Shard\\(rtdb_format::log_record::shard::ShardRecord::Copy \\{ \\.\\. \\}\\) => ReactionCustody::Copied,\\s*_ => ReactionCustody::Decided,[\\s\\S]*?ReactionCustody::Decided => \\{[\\s\\S]*?if entry\\.principal != principal \\{[\\s\\S]*?decision\\.consume\\(address, \\*event, \\*through\\)\\?;\\s*\\}[\\s\\S]*?ReactionCustody::Copied => \\{[\\s\\S]*?if \\*through < decision\\.version\\(\\) \\{ decision\\.cover\\(address, \\*through\\); \\}",
         "a covered sibling custody slot ends its armed wake at the pool or re-arms its uncovered work in the same append (SHARD-v2 R73)": "match edit\\.apply_coverage\\(slots\\)\\?[\\s\\S]*?Covered::Ended\\(Slot::Armed\\(previous\\)\\) => \\{\\s*armed = None;\\s*if timers\\.remove\\(&timer_key\\)\\.is_none\\(\\) \\{\\s*ended\\.push\\([\\s\\S]*?Covered::Rearmed \\{ armed: next, \\.\\. \\} => armed = Some\\(next\\),",
-        "the in-memory owner append stages every frame's reactions on a copy and refuses a stale cursor before any of it commits (SHARD-v2 R73)": "let mut staged = reactions\\.clone\\(\\);[\\s\\S]*?staged\\.apply\\(decision, edit\\.target, &mut ended, &mut armed\\)\\?;\\s*\\}\\s*\\}\\s*\\*reactions = staged;"
+        "the in-memory owner append stages every frame's reactions on a copy and refuses a stale cursor before any of it commits (SHARD-v2 R73)": "let mut staged = reactions\\.clone\\(\\);[\\s\\S]*?staged\\.apply\\(decision, edit\\.target, &mut ended, &mut armed\\)\\?;[\\s\\S]*?\\}\\s*\\}\\s*\\*reactions = staged;",
+        "a participant's copy covers its custody slots without the guard, and the owner's own decision guards its cursor unless a held participant's slot holds the firing (SHARD-v2 R73, §4 X4)": "rtdb_format::log_record::Record::Shard\\(rtdb_format::log_record::shard::ShardRecord::Copy \\{ \\.\\. \\}\\) => ReactionCustody::Copied,\\s*_ => ReactionCustody::Decided\\(guarded\\.clone\\(\\)\\),[\\s\\S]*?ReactionCustody::Decided\\(guarded\\) => \\{[\\s\\S]*?if entry\\.principal != principal \\{[\\s\\S]*?if guarded\\.holds\\(\\*interest, place, \\*event\\) \\{[\\s\\S]*?decision\\.cover\\(address, \\*through\\);\\s*\\} else \\{\\s*decision\\.consume\\(address, \\*event, \\*through\\)\\?;\\s*\\}[\\s\\S]*?ReactionCustody::Copied => \\{[\\s\\S]*?if \\*through < decision\\.version\\(\\) \\{ decision\\.cover\\(address, \\*through\\); \\}"
       }
     },
     {
@@ -58,18 +58,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/read.rs"
-      ],
-      "require": {
-        "a synthetic reaction address resolves by its member place's custody, never as an ordinary row, and a split member place names no one holder (SHARD-v2 R73)": "if place\\.cells\\(\\)\\.is_some\\(\\) && placement\\.sole_owner_at\\(place, placement\\.version\\(\\)\\)\\?\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::REACTION_CUSTODY_SPLIT,[\\s\\S]*?if let Some\\(\\(member, _\\)\\) = rtdb_typed::submit::reaction::ReactionAddress::parts\\(row_key\\) \\{[\\s\\S]*?return reaction_owner_in\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "the hot-home replay resolves a synthetic reaction address by its member place's custody (SHARD-v2 R73)": "if let Some\\(\\(member, _\\)\\) = rtdb_typed::submit::reaction::ReactionAddress::parts\\(row_key\\) \\{\\s*let place = head\\.row_iids\\(table\\)\\.place\\(&rtdb_value::id::EntityId::Binary\\(member\\.to_vec\\(\\)\\)\\);\\s*let holder = rtdb_shard::reaction_owner_in\\(head\\.shard_placement\\(\\), head\\.shard_roots\\(\\), home, place, \\|_shard, _place\\| false\\)\\?;"
+        "the hot-home replay resolves a synthetic reaction address by its member place's custody (SHARD-v2 R73)": "if let Some\\(\\(member, _\\)\\) = rtdb_typed::submit::reaction::ReactionAddress::parts\\(row_key\\) \\{\\s*let place = head\\.row_iids\\(table\\)\\.place\\(&rtdb_value::id::EntityId::Binary\\(member\\.to_vec\\(\\)\\)\\);\\s*let holders = rtdb_shard::reaction_holders_in\\(head\\.shard_placement\\(\\), head\\.shard_roots\\(\\), home, place, \\|_shard, _place\\| false\\)\\?;\\s*return Ok\\(SlotHolders::of\\(&holders\\)\\);"
       }
     },
     {
@@ -77,7 +69,7 @@
         "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
-        "a reaction edit reaches every custody owner, each holding a share whatever it writes (SHARD-v2 R73)": "if super::reacts\\(&ready\\.transact\\) \\{\\s*shards\\.extend\\(placement\\.shards\\(\\)\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\);\\s*shards\\.insert\\(ShardId::HOME\\);\\s*\\}[\\s\\S]*?\\(reacts && participants\\.contains\\(&shard\\)\\)"
+        "a reaction edit reaches every custody owner, each holding a share whatever it writes (SHARD-v2 R73)": "if super::reacts\\(&ready\\.transact\\) \\{\\s*shards\\.extend\\(super::custody_owners\\(placement\\)\\);\\s*\\}[\\s\\S]*?\\(reacts && participants\\.contains\\(&shard\\)\\)"
       }
     },
     {
@@ -103,6 +95,149 @@
       "require": {
         "custody is cell-scoped: an owner observes the changes of its own cells, a split place included, and an enrollment only the changes ordered after it (SHARD-v2 R73, R57 §1)": "let at = decision\\.version\\(\\);[\\s\\S]*?if interests\\.enrolled_at\\.get\\(&interest\\.id\\)\\.is_some_and\\(\\|enrolled\\| \\*enrolled >= at\\) \\{ continue; \\}",
         "a covered sibling applies the existing R63 slot transition (SHARD-v2 R73)": "pub fn apply_coverage\\(&self, slots: &mut Slots\\) -> Result<Covered> \\{[\\s\\S]*?slots\\.cover_reaction\\(through\\.0, \\|\\| self\\.next_event\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "every custody owner of a reaction edit is home and every shard the map gives a range (SHARD-v2 R73, R57 §1)": "pub\\(crate\\) fn custody_owners\\(placement: &rtdb_fold_persisted::history::ShardPlacement\\) -> impl Iterator<Item = ShardId> \\+ '_ \\{\\s*placement\\.shards\\(\\)\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.chain\\(\\[ShardId::HOME\\]\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/publication.rs"
+      ],
+      "require": {
+        "a Publish whose parts or terminal carry reaction edits involves every custody owner and settles in the one reaction Xact (SHARD-v2 R73, R37, R57 §7)": "if crate::writer::reacts\\(&request\\) \\{\\s*involved\\.extend\\(crate::writer::custody_owners\\(placement\\)\\);\\s*\\}\\s*let request = if !scoped && involved\\.iter\\(\\)\\.all\\(\\|shard\\| \\*shard == ShardId::HOME\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scoped.rs"
+      ],
+      "require": {
+        "a scoped erase carrying reaction edits reaches every custody owner (SHARD-v2 R73, §5.1 K5)": "if super::reacts\\(&ready\\.transact\\) \\{\\s*participants\\.extend\\(super::custody_owners\\(&placement\\)\\);\\s*\\}\\s*self\\.transact_cross_from\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a database of shards stages a part carrying reaction edits only over a durable deadline index (SHARD-v2 R73, R37)": "if self\\.is_sharded\\(\\) && part\\.has_reaction_edits\\(\\) \\{\\s*self\\.require_reaction_index\\(\\)\\?;\\s*\\}",
+        "a database of shards publishes a terminal carrying reaction edits only over a durable deadline index (SHARD-v2 R73, R37)": "if self\\.is_sharded\\(\\) \\{\\s*if tail\\.is_some_and\\(rtdb_tx::publication::Part::has_reaction_edits\\) \\{\\s*self\\.require_reaction_index\\(\\)\\?;\\s*\\}",
+        "reaction edits require a durable deadline index (SHARD-v2 R73)": "fn require_reaction_index\\(&self\\) -> Result<\\(\\)> \\{\\s*if self\\.options\\.row_deadline_store\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::ROW_DEADLINE_TIMER,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory/across.rs"
+      ],
+      "require": {
+        "a publication across owners carrying reaction edits requires the publisher's unrestricted read authority, as inline Submit (SHARD-v2 R73, R37)": "if request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.has_reaction_edits\\(\\)\\) \\{\\s*rtdb_typed::submit::reaction::require_read_scope\\(request\\.read_scope\\(\\)\\)\\?;\\s*\\}\\s*request\\.request_memory = Some\\(memory\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/publication/directory/across.rs"
+      ],
+      "forbid": {
+        "no sharded Stage or Publish refuses reaction edits for want of custody owners (SHARD-v2 R73, R37, R57 §7)": "A sharded publication requires reaction support"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/read.rs"
+      ],
+      "require": {
+        "a synthetic reaction address resolves by its member place's custody, never as an ordinary row, and a split member place names each of its owners as a custodian, each judged on a cell it owns (SHARD-v2 R73, R57 §1)": "let runs = placement\\.owners_at\\(place, placement\\.version\\(\\)\\)\\?;[\\s\\S]*?first_cells\\.entry\\(owner\\.shard\\)\\.or_insert\\(rtdb_value::cell::Cell::At\\(range\\.start\\)\\);[\\s\\S]*?if first_cells\\.len\\(\\) <= 1 \\{[\\s\\S]*?\\.map\\(DeadlineHolders::Custodians\\)[\\s\\S]*?if let Some\\(\\(member, _\\)\\) = rtdb_typed::submit::reaction::ReactionAddress::parts\\(row_key\\) \\{[\\s\\S]*?return reaction_holders_in\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "a split reaction place's due is verified at the custodian whose slot holds its event, listed from it alone, and spurious only where no custodian holds it (SHARD-v2 R73)": "SlotHolders::Custodians\\(custodians\\) => self\\.custodian_standing\\(pool, due, custodians\\)\\.await\\?,[\\s\\S]*?FiredStanding::Pending \\{ writer_epoch, slot \\} => return Ok\\(FiredStanding::Pending \\{ writer_epoch, slot \\}\\),\\s*FiredStanding::Undecided => standing = FiredStanding::Undecided,\\s*FiredStanding::Spurious => \\{\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a split reaction place's due fires at the custodian whose slot holds its event, armed or fired, and where none does its firing ended quietly (SHARD-v2 R73)": "SlotHolders::Custodians\\(custodians\\) => \\{[\\s\\S]*?if row_deadlines::holds_event\\(&self\\.registers, &self\\.log, &self\\.pool, \\*database, &timer\\)\\.await\\? \\{\\s*return Ok\\(DeadlineHolder::at\\(\\*database\\)\\);[\\s\\S]*?Ok\\(DeadlineHolder::at\\(quiet\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "a custodian holds a due's event only where its slot holds that event armed or fired and pending (SHARD-v2 R73)": "Some\\(rtdb_history::row_deadline::Slot::Armed\\(armed\\)\\) => armed\\.event_id == due\\.event_id,\\s*Some\\(rtdb_history::row_deadline::Slot::FiredPending\\(fired\\)\\) => fired\\.armed\\.event_id == due\\.event_id,\\s*None => false,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "a custody slot answers a pending firing only while it holds the cursor's firing fired and unconsumed (SHARD-v2 R73)": "pub fn pending_firing\\(slots: &Slots\\) -> Option<Uuid> \\{\\s*match slots\\.get\\(REACTION_PURPOSE\\) \\{\\s*Some\\(Slot::FiredPending\\(fired\\)\\) => Some\\(fired\\.armed\\.event_id\\),\\s*_ => None,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "the coordinator places each advance's guard at the custody slot holding its firing, read once every participant answered its hold, and appends it beside its Xact (SHARD-v2 R73)": "self\\.port\\.xact_ready\\(v\\)[\\s\\S]*?Ok\\(Decided::Writes \\{ shares, receipt \\}\\) if answered\\.is_ok\\(\\) => match self\\.guarded_elsewhere\\(work, participants\\)\\.await \\{\\s*Ok\\(guarded\\) => \\(Ok\\(Decided::Writes \\{ shares, receipt \\}\\), guarded\\),\\s*Err\\(error\\) => \\(Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\), GuardedElsewhere::default\\(\\)\\),[\\s\\S]*?frames\\.push\\(ShardFrame::record\\(xact_at, record\\)\\.with_guarded\\(if committing \\{ guarded \\} else \\{ GuardedElsewhere::default\\(\\) \\}\\)\\);",
+        "a coordinator keeps the guard where its own slot holds the firing or it reads no custody, and names a participant only whose held slot holds that exact firing (SHARD-v2 R73)": "Ok\\(Some\\(event\\)\\) if event == advance\\.event => continue,\\s*Ok\\(_\\) => \\{\\}\\s*Err\\(_\\) => return Ok\\(GuardedElsewhere::default\\(\\)\\),\\s*\\}\\s*for held in &others \\{\\s*if self\\.port\\.custody_firing\\(\\*held, advance\\.interest, &advance\\.place\\)\\.await\\? == Some\\(advance\\.event\\) \\{\\s*guarded\\.insert\\(advance\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home_log.rs"
+      ],
+      "require": {
+        "a custody read answers the custodian database's own index at its head, home's where it names none (SHARD-v2 R73)": "let database = custodian\\.unwrap_or\\(sink\\.home\\.0\\);[\\s\\S]*?let log = seat\\.log\\.sibling\\(database\\);[\\s\\S]*?RowDeadlineIndex::new\\(&sink\\.objects, &sink\\.memory, &pool, rtdb_store::register::Db\\(database\\)\\);[\\s\\S]*?pending_firing\\(&index\\.slots\\(roots, address\\.row\\(\\)\\)\\.await\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/fork.rs"
+      ],
+      "require": {
+        "a restore of shards judges every custody root's exact reaction checkpoint at the cut before its record is begun (SHARD-v2 R73, R60 §4)": "require_exact_reactions\\(home,\\s*writers,\\s*restored\\.position\\)\\.await\\?;\\s*let\\s+pending\\s*=\\s*home\\.begin_global_after_slot\\(sections\\)\\.await\\?;",
+        "a custody root holding an enrollment at the cut that no checkpoint there records, or a Place above its checkpoint, refuses the restore (SHARD-v2 R73, R60 §4)": "if\\s+basis\\.unrecorded\\s*\\{\\s*return\\s+Err\\(reaction_restore_inexact\\([\\s\\S]*?let\\s+from\\s*=\\s*basis\\.checkpoint\\.unwrap_or\\(cut\\);[\\s\\S]*?if\\s+placement\\.placed_between\\(from\\.0,\\s*u64::MAX\\)\\s*\\{\\s*return\\s+Err\\(reaction_restore_inexact\\(",
+        "an owner whose custody lies in its own database and runs no writer here refuses the restore (SHARD-v2 R73, R60 §4)": "placement\\.own_streams\\(\\)\\.find\\(\\|\\(shard,\\s*_\\)\\|\\s*!here\\.contains\\(shard\\)\\s*&&\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)",
+        "home's own custody root adopts its checkpoint at the cut under the record's marker once the record commits (SHARD-v2 R73, R60 §4)": "let\\s+bound\\s*=\\s*pending\\.commit\\(\\)\\.await\\?;[\\s\\S]*?super::ShardPort::restore_reactions\\(home\\.as_ref\\(\\),\\s*restored\\.position,\\s*cap,\\s*marker,\\s*ShardId::HOME\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/adoption.rs"
+      ],
+      "require": {
+        "a shard applying a Restored adopts its own custody root's checkpoint at the cut, under the record's version, before it rebases (SHARD-v2 R73, R60 §4, R63)": "self\\.port\\.restore_reactions\\(position,\\s*Timestamp\\(cap\\),\\s*version,\\s*self\\.shard\\)\\.await\\?;[\\s\\S]*?self\\.rebase\\(restored\\.with_census\\(census\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "the in-memory custody records a checkpoint at each decision that changes it, and restores the checkpoint at the cut once per marker (SHARD-v2 R73, R60 §4)": "if staged != before \\{ checkpoints\\.push\\(\\(decision\\.version\\(\\), staged\\.clone\\(\\)\\)\\); \\}[\\s\\S]*?if checkpoints\\.last_key_value\\(\\)\\.is_none_or\\(\\|\\(latest, _\\)\\| \\*latest >= marker\\) \\{ return Vec::new\\(\\); \\}\\s*let historical = checkpoints\\.range\\(\\.\\.=cut\\)\\.next_back\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/reaction_cuts.rs"
+      ],
+      "require": {
+        "an enrollment applied at or below the cut that the checkpoint there does not record marks the restore basis unrecorded (SHARD-v2 R73, R60 §4)": "let unrecorded = later\\.into_iter\\(\\)\\.any\\(\\|entry\\| entry\\.enrolled_at <= cut && !held\\.contains\\(&entry\\.interest\\.id\\)\\);"
       }
     }
   ]

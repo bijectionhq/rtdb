@@ -265,7 +265,7 @@ async fn a_deadline_resolves_to_the_owner_of_its_place_at_home_s_head_whichever_
     // A typed row of a table no placement declares lies at home: its deadline resolves to home whoever armed it.
     let row = rtdb_value::place::row_key(b"home", b"r1");
     let items = rtdb_value::id::TableRef::new("app", "items");
-    assert_eq!(reads_of(&database, []).deadline_owner(home, &items, &row).unwrap().shard, ShardId::HOME);
+    assert_eq!(reads_of(&database, []).deadline_holders(home, &items, &row).unwrap().one().map(|owner| owner.shard), Some(ShardId::HOME));
 }
 
 #[tokio::test]

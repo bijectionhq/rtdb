@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use super::port::CommittedFrame;
 use super::slots::{DeadlineSlots, HandedExpiries, MovedPlaces};
 use super::{StreamTail, stream_shard};
-use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, DeadlineBatch, DeadlineEdits, DeadlineWriter, MemoryDeadlines, attempt_anomaly, settle as settle_deadlines};
+use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, GuardedElsewhere, DeadlineBatch, DeadlineEdits, DeadlineWriter, MemoryDeadlines, attempt_anomaly, settle as settle_deadlines};
 use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_log::append_capacity::AppendKind;
@@ -61,15 +61,17 @@ pub struct LoggedFrame {
     pub sections: rtdb_history::Entry,
     /// The automatic-expiry delta its owner's staging derived (SHARD-v2 R69), staged under this frame's append: never encoded.
     pub expiries: AutomaticExpiryEdits,
+    /// The cursor advances whose guard a held participant's custody slot judged (SHARD-v2 R73): never encoded.
+    pub guarded: GuardedElsewhere,
 }
 
 impl LoggedFrame {
     pub fn record(coordinates: FrameCoordinates, record: Record) -> Self {
-        Self { coordinates, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default() }
+        Self { coordinates, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
     }
 
     pub fn sections(coordinates: FrameCoordinates, sections: rtdb_history::Entry) -> Self {
-        Self { coordinates, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default() }
+        Self { coordinates, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default() }
     }
 
     /// The version of the frame at `at`.
@@ -224,6 +226,33 @@ pub trait HomeLog: Send + Sync {
             return Ok(());
         }
         Err(Anomaly::from_code(rtdb_writer::errors::ROW_DEADLINE_TIMER, "This log's database settles no row deadlines, so it cannot hold reaction enrollments"))
+    }
+
+    /// The event of the pending firing the custody slot of the cursor of `interest` at the member place `place` holds in
+    /// `custodian`, a database of this log's pool (`None`: home's, the database of shards), at its head now (SHARD-v2 R73): how a coordinator of a reaction `Xact`
+    /// learns, with every participant held, which custody owner holds the firing its cursor advance consumes. `None` where
+    /// the slot is armed or absent, or the custody root holds no enrollment of the interest. A log that reads no other
+    /// database refuses, and the coordinator keeps the guard at its own slot (fails closed).
+    async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
+        let _ = (custodian, interest, place);
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This log reads no other database's reaction custody"))
+    }
+
+    /// What an exact restore of this log's database's reaction custody to `cut` adopts (SHARD-v2 R73 at N > 1, R60 §4): the
+    /// custody root's checkpoint at or below the cut ([`rtdb_fold_persisted::row_deadlines::ReactionBasis`]), `None` where it
+    /// holds no reaction custody. A log that settles no deadlines holds none.
+    async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
+        let _ = cut;
+        Ok(None)
+    }
+
+    /// Rewinds this log's database's reaction custody to its exact checkpoint at `cut`, under the restore whose `Restored` frame
+    /// lies at `marker` and caps time at `cap` (SHARD-v2 R73 at N > 1, R60 §4, R63): the same transition the single owner's
+    /// restore stages (`RowDeadlineIndex::stage_reaction_rewind`), published in one head CAS, and each wake it arms anew armed
+    /// at the pool under `shard`. Once per marker: repeated, it changes nothing. A log that settles no deadlines holds none.
+    async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
+        let _ = (cut, cap, marker, shard);
+        Ok(())
     }
 
     /// `chain` linked over the evidence of every frame at `from..=through`, in log order: the chain a `RootPublish`
@@ -468,6 +497,73 @@ impl HomeLog for SegmentHomeLog {
         index.reaction_enrollments(roots).await
     }
 
+    /// Reads the custodian's deadline index at its head through this seat's pool (the index is pool storage, readable by any
+    /// seat of the pool, as the pool's fired-index check reads it): its custody root's enrollment of the interest locates the
+    /// cursor's custody address, and its slot there answers the pending firing.
+    async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
+        let Some(sink) = &self.deadlines else { return Ok(None) };
+        let database = custodian.unwrap_or(sink.home.0);
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let log = seat.log.sibling(database);
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        let roots = match log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)? {
+            RowDeadlineHead::Open(roots) => roots,
+            RowDeadlineHead::Moving(_) | RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Err(rtdb_log::log_error(Refusal::Busy)),
+        };
+        let pool = rtdb_store::register::Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(database));
+        let enrollments = index.reaction_enrollments(roots).await?;
+        let Some(address) = rtdb_writer::writer::row_deadlines::cursor_address(&enrollments, interest, place) else { return Ok(None) };
+        Ok(rtdb_writer::writer::row_deadlines::pending_firing(&index.slots(roots, address.row()).await?))
+    }
+
+    async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
+        let Some((index, roots)) = self.open_index().await? else { return Ok(None) };
+        index.reaction_restore_basis(roots, cut).await
+    }
+
+    /// Stages the rewind over the roots this database's frames settled, after any reservation an earlier append left is decided,
+    /// and publishes it in one head CAS; then arms each wake it re-armed under the pool's id of the database, `shard` its hint.
+    async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
+        let Some(sink) = &self.deadlines else { return Ok(()) };
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
+        rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
+        self.forget_enrollments();
+        for _ in 0..8 {
+            let observed = seat.log.head().await.map_err(rtdb_log::log_error)?;
+            let roots = match RowDeadlineHead::from_head(&observed) {
+                Ok(RowDeadlineHead::Open(roots)) => roots,
+                Ok(_) => return Err(rtdb_log::no_writer()),
+                Err(Refusal::Busy) => {
+                    rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
+                    continue;
+                }
+                Err(error) => return Err(rtdb_log::log_error(error)),
+            };
+            let (restored, rearmed) = index.stage_reaction_rewind(roots, cut, cap, marker).await?;
+            if restored == roots {
+                return Ok(());
+            }
+            let published = seat.log.compare_row_deadline_roots(observed, restored).await;
+            match published {
+                Ok(_) => {
+                    if let Some(reporter) = &sink.reporter {
+                        for timer in rtdb_fold_persisted::row_deadlines::armed_timers(&rearmed) {
+                            let due = RowDeadlineDue { target: rtdb_writer::due::DueTarget::Shard(shard), ..RowDeadlineDue::from(&timer) };
+                            reporter.arm_row_deadline(sink.home.0, &due).await?;
+                        }
+                    }
+                    return Ok(());
+                }
+                Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Busy)) => {}
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+        }
+        Err(rtdb_log::log_error(Refusal::Busy))
+    }
+
     /// Joins the giver's enrollments in one head CAS over the roots this database's frames settled: repeated with the same
     /// enrollments it changes nothing, an identical enrollment staged again keeping its version and stock.
     async fn adopt_reaction_enrollments(&self, enrollments: Vec<ReactionEnrollment>) -> Result<()> {
@@ -572,7 +668,7 @@ impl HomeLog for SegmentHomeLog {
                 // The deadlines a frame arms name the shard of its stream as their hint (SHARD-v2 R4). The owner's staged
                 // automatic-expiry delta settles under this append's reservation, with the frame (SHARD-v2 R69).
                 let shard = stream_shard(frame.coordinates.stream);
-                edited.push(DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &sink.keys, sink.reporter.is_some())?
+                edited.push(DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &sink.keys, sink.reporter.is_some(), &frame.guarded)?
                     .map(|edits| edits.by_shard(shard)));
             }
             if !edited.iter().flatten().any(DeadlineEdits::has_reaction_edits) && !self.holds_enrollments().await? {
@@ -722,6 +818,28 @@ impl MemoryHomeLog {
     /// The reaction enrollments this log's database's custody holds now (SHARD-v2 R73).
     pub fn reaction_enrollment_set(&self) -> Vec<ReactionEnrollment> { self.deadlines.reaction_enrollments() }
 
+    /// Fires the armed wake of the custody slot at `row` at `at_micros`, as the pool's due runner fires a Logkeeper database's
+    /// (SHARD-v2 R73), and answers its event; `None` where the slot holds no armed wake. Test fixture.
+    #[cfg(test)]
+    pub(crate) fn fire_armed_reaction(&self, row: &RowAddress, at_micros: i64) -> Option<uuid::Uuid> {
+        let mut slots = self.deadlines.reaction_slots().remove(row)?;
+        let Some(rtdb_history::row_deadline::Slot::Armed(armed)) = slots.get(REACTION_PURPOSE) else { return None };
+        slots.fire(REACTION_PURPOSE, armed.event_id, at_micros)?;
+        self.deadlines.adopt_reactions(&|held| held == row, &std::collections::BTreeMap::from([(row.clone(), slots)]));
+        Some(armed.event_id)
+    }
+
+    /// The event of the pending firing this log's database's custody slot of the cursor of `interest` at `place` holds now
+    /// (SHARD-v2 R73): what a pool read of this database's index answers ([`HomeLog::custody_firing`]).
+    pub fn custody_firing_here(&self, interest: uuid::Uuid, place: &[u8]) -> Option<uuid::Uuid> {
+        self.deadlines.custody_firing(interest, place)
+    }
+
+    /// Fires this log's database's custody slot at `row` armed under `event`, as the pool's fire publishes it (SHARD-v2 R73).
+    pub fn fire_reaction(&self, row: &rtdb_history::row_deadline::RowAddress, event: uuid::Uuid, witnessed_micros: i64) -> bool {
+        self.deadlines.fire_reaction(row, event, witnessed_micros).is_some()
+    }
+
     /// This log, its head carrying the version ceiling `ceiling` already (R60 RV3): as an older home left it.
     pub fn with_version_ceiling(self, ceiling: Version) -> Self {
         *self.ceiling.lock().unwrap_or_else(|error| error.into_inner()) = Some(ceiling);
@@ -823,6 +941,15 @@ impl HomeLog for MemoryHomeLog {
 
     async fn reaction_enrollments(&self) -> Result<Vec<ReactionEnrollment>> { Ok(self.deadlines.reaction_enrollments()) }
 
+    async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
+        Ok(self.deadlines.reaction_restore_basis(cut))
+    }
+
+    async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
+        let _rearmed = self.deadlines.restore_reactions(cut, cap, marker, rtdb_writer::due::DueTarget::Shard(shard));
+        Ok(())
+    }
+
     async fn adopt_reaction_enrollments(&self, enrollments: Vec<ReactionEnrollment>) -> Result<()> {
         self.deadlines.adopt_enrollments(enrollments);
         Ok(())
@@ -865,7 +992,7 @@ impl HomeLog for MemoryHomeLog {
         let mut edits = Vec::new();
         for frame in &frames {
             let shard = stream_shard(frame.coordinates.stream);
-            if let Some(edited) = DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &self.keys, true)? {
+            if let Some(edited) = DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &self.keys, true, &frame.guarded)? {
                 edits.push(edited.by_shard(shard));
             }
         }

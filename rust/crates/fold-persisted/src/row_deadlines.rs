@@ -1,5 +1,6 @@
 pub mod enrollments;
 mod reaction_cuts;
+pub use reaction_cuts::ReactionBasis;
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 

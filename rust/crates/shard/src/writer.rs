@@ -1530,6 +1530,14 @@ pub(super) fn reacts(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits())
 }
 
+/// Every custody owner of a reaction edit at `placement` (SHARD-v2 R73, R57 §1): home and every shard the map gives a range.
+/// Every owner holds the enrollments and their stock, and a logical cursor's custody slots lie at the owners of its member
+/// place's cells, which an advance names no table to locate by, so a reaction edit, inline, staged or published, reaches
+/// all of them in its one `Xact`.
+pub(crate) fn custody_owners(placement: &rtdb_fold_persisted::history::ShardPlacement) -> impl Iterator<Item = ShardId> + '_ {
+    placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME])
+}
+
 /// Whether `request` erases by unit, alone or beside writes: the physical-removal throttle never refuses it (SHARD-v2 §5.1 K11).
 pub(super) fn erases(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.erases())

@@ -57,7 +57,7 @@
       ],
       "require": {
         "a due's slot is resolved when it fires, by home's writer, and the hint names no database (SHARD-v2 R4)": "async fn fire_row_deadline\\([^{]*\\{\\s*let holder = self\\.work\\.deadline_holder\\(db, row\\)\\.await\\?;\\s*let _ = row_deadlines::fire_due\\([^;]+;[\\s\\S]*?if self\\.work\\.deadline_holder\\(db, row\\)\\.await\\?\\.database != holder\\.database \\{\\s*return Err\\(",
-        "the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)": "async fn current_deadline_owner\\([^{]*\\{\\s*if let Some\\(seated\\) = self\\.acts\\.residency\\(\\)\\.get\\(home\\)[\\s\\S]*?shard_reads\\(\\)\\.await\\?[\\s\\S]*?reads\\.deadline_owner\\(home\\.0, table, row_key\\)\\?[\\s\\S]*?reader_at_head\\(log, observed,[\\s\\S]*?deadline_owner_at_head\\(&head, home\\.0, table, row_key\\)[\\s\\S]*?let Some\\(\\(shard, database\\)\\) = self\\.current_deadline_owner\\(home, &row\\.table, &row\\.row_key\\)\\.await\\? else \\{\\s*let _ = self\\.acts\\.wake\\(home,"
+        "the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)": "async fn current_deadline_owner\\([^{]*\\{\\s*if let Some\\(seated\\) = self\\.acts\\.residency\\(\\)\\.get\\(home\\)[\\s\\S]*?shard_reads\\(\\)\\.await\\?[\\s\\S]*?reads\\.deadline_holders\\(home\\.0, table, row_key\\)\\?[\\s\\S]*?reader_at_head\\(log, observed,[\\s\\S]*?deadline_holders_at_head\\(&head, home\\.0, table, row_key\\)[\\s\\S]*?let Some\\(holders\\) = self\\.current_deadline_owner\\(home, &row\\.table, &row\\.row_key\\)\\.await\\? else \\{\\s*let _ = self\\.acts\\.wake\\(home,"
       }
     },
     {

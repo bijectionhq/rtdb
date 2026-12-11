@@ -29,7 +29,7 @@ use rtdb_tx::{
     transact::{GuardedWrite, OwnerSettlement, StagedUnitFoldSet},
 };
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::{DecisionVisibility, ReaderScopeToken}, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{error::Result, hash::Digest, labels::{DecisionVisibility, ReaderScopeToken}, timestamp::Timestamp, unit_digest::UnitDigest};
 
 use super::{Directory, abandon_key, entry_key, exhausted, expiry_key, invalid, manifest, moved, retained};
 
@@ -95,10 +95,6 @@ impl Directory<'_> {
         }
         let submit = publication::join(id.database, id.key.clone(), within, parts.iter().chain(tail))
             .map_err(|_| invalid("The publication parts do not form one submission"))?;
-        if submit.has_reaction_edits() {
-            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
-                "A sharded publication requires reaction support at its custody owners"));
-        }
         let placements = PublicationPlacements::new(&submit);
         for (address, part) in whole.keys().zip(&parts) {
             part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved())?;
@@ -142,6 +138,12 @@ impl Directory<'_> {
             .reuse_staged_guards(prefixes)?
             .settle_publication_across(settlements)?
             .with_publication_lease(live_until)?;
+        // SHARD-v2 R73, R37, R57 §7: the reaction edits the parts and the terminal carry are admitted as inline Submit admits them,
+        // on the publisher's admitted read authority, and settle in the one `Xact` over every custody owner, each owner's append
+        // projecting them into its own custody root.
+        if request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()) {
+            rtdb_typed::submit::reaction::require_read_scope(request.read_scope())?;
+        }
         request.request_memory = Some(memory);
         Ok(request)
     }

@@ -1730,7 +1730,7 @@ impl Home {
                 }
                 let index = accepted.len();
                 for frame in &batch.frames {
-                    frames.push((frame.version, index, frame.record.clone(), frame.sections.clone(), frame.expiries.clone()));
+                    frames.push((frame.version, index, frame.record.clone(), frame.sections.clone(), frame.expiries.clone(), frame.guarded.clone()));
                 }
                 accepted.push((batch, reply));
                 behalf.push(on_behalf);
@@ -1748,12 +1748,12 @@ impl Home {
         }
         frames.sort_by_key(|(version, ..)| *version);
         let first = self.log.next();
-        let logged = frames.iter().enumerate().map(|(offset, (version, index, record, sections, expiries))| {
+        let logged = frames.iter().enumerate().map(|(offset, (version, index, record, sections, expiries, guarded))| {
             let at = Lsn(first.0 + offset as u64);
             let (batch, _) = &accepted[*index];
             // Home's own decisions carry their automatic-expiry delta to the append that holds them (SHARD-v2 R69).
             coordinates(batch, *version, at).map(|coordinates| LoggedFrame {
-                coordinates, record: record.clone(), sections: sections.clone(), expiries: expiries.clone(),
+                coordinates, record: record.clone(), sections: sections.clone(), expiries: expiries.clone(), guarded: guarded.clone(),
             })
         }).collect::<Result<Vec<_>>>();
         let appended = match logged {
@@ -2292,6 +2292,21 @@ impl ShardPort for Home {
     /// Joins a giver's reaction enrollments into home's own custody root (SHARD-v2 R73): a merge into home.
     async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
         self.log.adopt_reaction_enrollments(enrollments).await
+    }
+
+    /// Reads the owner database's custody through home's own seat of the pool (SHARD-v2 R73).
+    async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
+        self.log.custody_firing(custodian, interest, place).await
+    }
+
+    /// Home's own custody root's basis for an exact restore (SHARD-v2 R73 at N > 1, R60 §4).
+    async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
+        self.log.reaction_restore_basis(cut).await
+    }
+
+    /// Rewinds home's own custody root to its exact checkpoint at `cut` (SHARD-v2 R73 at N > 1, R60 §4).
+    async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
+        self.log.restore_reactions(cut, cap, marker, shard).await
     }
 
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {

@@ -255,6 +255,15 @@ impl<'a> TransactionOrder<'a> {
 }
 
 impl WriterCore {
+    /// Refuses reaction edits where the database settles no row deadlines durably (SHARD-v2 R73): the enrollments and custody
+    /// slots they edit live in the durable deadline index, as `Plane::write_reaction` requires of an inline Submit.
+    fn require_reaction_index(&self) -> Result<()> {
+        if self.options.row_deadline_store.is_none() {
+            return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
+        }
+        Ok(())
+    }
+
     /// Stage one cell-keyed body against the caller's admitted staging stock.
     async fn stage_publication_part(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
@@ -264,9 +273,11 @@ impl WriterCore {
         use rtdb_tx::publication::StageLease;
 
         self.begin_publication(admission, id).await?;
+        // SHARD-v2 R73, R37, R57 §7: a database of shards stages a part carrying reaction edits at its owner under the admission
+        // inline Submit takes at N > 1 (`Plane::write_reaction`); the edits settle at Publish, in the one `Xact` over every custody
+        // owner, whose assembled decision judges the publisher's read authority.
         if self.is_sharded() && part.has_reaction_edits() {
-            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
-                "A sharded publication requires reaction support at its custody owners"));
+            self.require_reaction_index()?;
         }
         // A lease is admitted here, on the keepers' witness, before the part is staged anywhere; a database of shards enforces its
         // cutoff at the owner's own append, judged on home's witnessed grant time (SHARD-v2 R37, R71).
@@ -427,6 +438,9 @@ impl WriterCore {
         // A database of shards publishes the parts every owner holds as one `Xact` decision, home's receipt, settled at each
         // owner in its share (SHARD-v2 R37, R57 §7).
         if self.is_sharded() {
+            if tail.is_some_and(rtdb_tx::publication::Part::has_reaction_edits) {
+                self.require_reaction_index()?;
+            }
             let ground = self.ground_of(pages, self.options.staging_stock_bytes);
             let expiry = match order {
                 TransactionOrder::Granted { expiry, .. } => Some(expiry),
@@ -4227,6 +4241,20 @@ mod waiting_tests {
 
     use super::*;
     use super::transact_kind_tests::{add, erase, table};
+
+    /// SHARD-v2 R73, R37: the admission a database of shards stages and publishes reaction edits under, as `Plane::write_reaction`
+    /// admits an inline Submit's: a writer with no durable deadline index refuses them. GUESSED: the test cell's writer is unsharded,
+    /// and the predicate is exercised directly.
+    #[tokio::test]
+    async fn reaction_edits_require_a_durable_deadline_index() {
+        use crate::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.options.row_deadline_store = None;
+        assert_eq!(writer.require_reaction_index().unwrap_err().code, crate::errors::ROW_DEADLINE_TIMER);
+    }
 
     #[tokio::test]
     async fn publish_requires_every_staged_leg_live_at_its_grant() {

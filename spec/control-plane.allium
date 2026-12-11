@@ -1326,9 +1326,13 @@ value ReactionCustodyShare {
     -- SHARD-v2 R73 at N > 1: custody is cell-scoped, each owner holding its own slot of a logical cursor for the cells of the
     -- member place it owns, a split place included.
     -- An owner projects only its own decision or its own share of a cross-shard Xact, at that frame's record offset.
-    -- The owner's own decision guards a cursor advance; a participant's copy covers its own slots through the cursor.
+    -- The guard of a cursor advance is judged by the one custody slot that holds its pending firing.
+    -- The coordinator's own decision guards it, unless a held participant's slot holds that firing.
+    -- That participant's copy then consumes it, and the coordinator covers its own slot.
+    -- A participant's copy covers its own slots through the cursor.
     own_share: Boolean
     copied: Boolean
+    firing_elsewhere: Boolean
     guard_judged: Boolean
     covered_through: Integer
     observed_before: Integer
@@ -1342,9 +1346,21 @@ rule AReactionCustodyOwnerProjectsOnlyItsOwnShare {
     when: ReactionCustodyProjected(share)
     ensures:
         share.own_share = true
-        share.guard_judged = not share.copied
+        share.guard_judged = (not share.copied and not share.firing_elsewhere)
         if share.stale:
             share.append_committed = false
+}
+
+rule AReactionCursorIsGuardedWhereItsFiringLies {
+    -- SHARD-v2 R73 at N > 1: the coordinator reads each participant's custody slot once every participant answered its hold.
+    -- No participant appends between its predecessor and its copy, and a pool fire never ends a pending firing.
+    -- So the slot read is the slot each copy projects over: covering a slot that holds the firing consumes it.
+    -- An advance whose firing no custody slot holds is stale at the coordinator, and its Xact is a Refuse.
+    when: ReactionCustodyProjected(share)
+    requires: share.firing_elsewhere
+    ensures:
+        share.guard_judged = false
+        share.slot_ended = (share.covered_through >= share.observed_before)
 }
 
 rule AReactionCustodyCopyCoversWithoutTheGuard {
@@ -1377,6 +1393,55 @@ rule AReactionCustodyMovesWithTheLastCellAndKeepsTheGreatestObservation {
             handoff.kept_receiver_generation = (handoff.receiver_fired and not handoff.giver_fired)
             handoff.observed_after >= handoff.giver_observed
             handoff.observed_after >= handoff.receiver_observed
+}
+
+value ReactionCustodianResolution {
+    -- SHARD-v2 R73, R57 §1: the holders of a synthetic reaction address whose member place several shards own are those owners, its custodians.
+    -- A custody slot moves only with its giver's last cell of the place, so every custody slot of the place lies at one of its current owners.
+    -- One firing's event lies in at most one custodian's slot.
+    custodians: Integer
+    custodians_holding_event: Integer
+    verified_at_holder: Boolean
+    fired_at_holder: Boolean
+    listed: Integer
+    quiet_end: Boolean
+}
+
+rule ASplitReactionPlacesDueIsResolvedAtTheCustodianHoldingItsEvent {
+    when: ReactionCustodiansResolved(resolution)
+    requires: resolution.custodians > 1
+    ensures:
+        resolution.custodians_holding_event <= 1
+        if resolution.custodians_holding_event = 1:
+            resolution.verified_at_holder
+            resolution.fired_at_holder
+            resolution.listed <= 1
+        if resolution.custodians_holding_event = 0:
+            resolution.quiet_end
+            resolution.listed = 0
+}
+
+value ReactionCustodyRestore {
+    -- SHARD-v2 R73 at N > 1, R60 §4: a restore in place of a database of shards to the cut adopts, at each custody root, the
+    -- exact checkpoint the root's own appends recorded at or below the cut, under the Restored record's marker.
+    -- The checkpoint determines the root's custody at the cut only where every enrollment the root applied at or below the cut
+    -- is in it, no Place lies above it, and the root can be read here; otherwise the restore is refused before its record.
+    holds_custody: Boolean
+    unrecorded_enrollment: Boolean
+    place_above_checkpoint: Boolean
+    root_readable: Boolean
+    refused: Boolean
+    adopted_checkpoint: Boolean
+    kept_custody_above_cut: Boolean
+}
+
+rule AReactionCustodyRestoreAdoptsTheExactCheckpointOrRefuses {
+    when: ReactionCustodyRestored(restore)
+    ensures:
+        restore.refused = (restore.holds_custody
+            and (restore.unrecorded_enrollment or restore.place_above_checkpoint or not restore.root_readable))
+        restore.adopted_checkpoint = (restore.holds_custody and not restore.refused)
+        restore.kept_custody_above_cut = false
 }
 
 value FiredIndexEntry {

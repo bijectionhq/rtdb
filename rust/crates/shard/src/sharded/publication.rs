@@ -346,8 +346,14 @@ impl Sharded {
         // every settlement judged and installed in its owner's share, wherever the parts lie.
         let placement = home.meta.shard_placement();
         let settling: BTreeSet<ShardId> = request.owner_settlements().map(|owners| owners.keys().copied().collect()).unwrap_or_default();
-        let involved: BTreeSet<ShardId> = crate::writer::row_cells(&request, &home).into_iter()
+        let mut involved: BTreeSet<ShardId> = crate::writer::row_cells(&request, &home).into_iter()
             .map(|cell| placement.owner(cell).shard).chain(settling.iter().copied()).collect();
+        // SHARD-v2 R73, R37, R57 §7: reaction edits the parts or the terminal carry edit every custody root and advance a cursor's
+        // custody slots wherever they lie, so every custody owner is involved and the publication settles in the one reaction `Xact`
+        // over all of them, its manifest with it; at home alone only while home holds every place.
+        if crate::writer::reacts(&request) {
+            involved.extend(crate::writer::custody_owners(placement));
+        }
         let request = if !scoped && involved.iter().all(|shard| *shard == ShardId::HOME) {
             for (shard, settlement) in request.owner_settlements().into_iter().flatten() {
                 crate::staging::judge_owner_settlement(&self.writers[shard].head().clone(), settlement, request.reader_scope_token())?;

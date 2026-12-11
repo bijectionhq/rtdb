@@ -10482,7 +10482,7 @@ class ShellTests(unittest.TestCase):
             ("the transaction's own decision is withdrawn and the writes below v stay staged",
              "self.pipeline.withdraw_from(v.0);", "self.pipeline.withdraw();"),
             ("the writes ahead and the Xact are one append: no frame of the stream lies above v before the Xact",
-             "frames.push(ShardFrame::record(xact_at, record));", "frames.insert(0, ShardFrame::record(xact_at, record));"),
+             "frames.push(ShardFrame::record(xact_at, record).with_guarded(", "frames.insert(0, ShardFrame::record(xact_at, record).with_guarded("),
             ("the writes ahead and the Xact are one append: no frame of the stream lies above v before the Xact",
              "home_epoch: self.home_epoch, frames, released };", "home_epoch: self.home_epoch, frames, released: Vec::new() };"),
             ("the writes that landed with the Xact are acknowledged before its own share folds above them",
@@ -12689,7 +12689,7 @@ class ShellTests(unittest.TestCase):
              "    pub async fn append(\n        &self, edits: &DeadlineBatch", "    pub(crate) async fn append(\n        &self, edits: &DeadlineBatch"),
             (settles, "DeadlineBatch::from_frames(edited)", "None::<DeadlineBatch>"),
             (settles, "writer.append(&batch, &records, AppendKind::Other)", "writer.append(&batch, &records[..1], AppendKind::Other)"),
-            (settles, "DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &sink.keys, sink.reporter.is_some())?", "None"),
+            (settles, "DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &sink.keys, sink.reporter.is_some(), &frame.guarded)?", "None"),
             (joined, "            at = next(at)?;\n        }\n        if at == first",
              "            at = next(at)?;\n            if edited.last().is_some_and(Option::is_some) { break; }\n        }\n        if at == first"),
             ("a reservation an earlier seat left on the head is decided before a new one is made (SHARD-v2 R12)",
@@ -12747,9 +12747,9 @@ class ShellTests(unittest.TestCase):
             ("home's writer resolves the owner of the row's cell from its placement at its head, through owner_at (SHARD-v2 R4)",
              "let custody = placement.custody_at(cell, placement.version(), roots)?;", "let custody = placement.custody_at(cell, 0, roots)?;"),
             ("the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)",
-             "reads.deadline_owner(home.0, table, row_key)?", "reads.deadline_owner(home.0, table, &[])?"),
+             "reads.deadline_holders(home.0, table, row_key)?", "reads.deadline_holders(home.0, table, &[])?"),
             ("the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)",
-             "deadline_owner_at_head(&head, home.0, table, row_key)", "deadline_owner_at_head(&head, home.0, table, &[])"),
+             "deadline_holders_at_head(&head, home.0, table, row_key)", "deadline_holders_at_head(&head, home.0, table, &[])"),
             ("a due is fired against the database that holds its slot, and recorded under home (SHARD-v2 R4)",
              "&memory, pool, holder.database);\n    let row = RowAddress", "&memory, pool, db);\n    let row = RowAddress"),
         ):
@@ -13105,30 +13105,30 @@ class ShellTests(unittest.TestCase):
             ("a pending-dues page reads home's database and every owning shard database (SHARD-v2 R12)",
              ".chain(shards.iter().map(|held| (held.shard, held.db, held.roots)))", ".chain(std::iter::empty())"),
             ("a fired slot is listed only from the database of the shard that owns its row's place now, never from a giver's stale copy (SHARD-v2 R12)",
-             "if owner_of(&head, database, &row.row)?.0 != shard { continue; }", ""),
+             "if !holders_of(&head, database, &row.row)?.holds(shard) { continue; }", ""),
             ("a pending-dues cursor binds every owning database's roots (SHARD-v2 R12)",
              "pending_cursor_root(read.roots, &shard_roots, suspended)", "pending_cursor_root(read.roots, &[], suspended)"),
             ("a row's pending slot is read at the database of the shard that owns its place now (SHARD-v2 R12)",
-             "let (owner, db) = owner_of(&head, database, &row)?;", "let (owner, db) = (ShardId::HOME, Db(database));"),
+             "for (owner, db) in holders_of(&head, database, &row)?.holders() {", "for (owner, db) in [(ShardId::HOME, Db(database))] {"),
             ("a selected-row snapshot checks the routed holder's fired root even if home has no fires (R63)",
              "let writer_epoch = read.observed.writer_epoch;\n        let head = read.handle.current_head().await?;",
              "let writer_epoch = read.observed.writer_epoch;\n        if read.roots.fired.is_none() { return Ok((writer_epoch, BTreeMap::new())); }\n        let head = read.handle.current_head().await?;"),
             ("every shard that owns a place, and no merged one, has its database read (SHARD-v2 R12)",
              ".filter(|(shard, _)| !placement.ranges_of(*shard).is_empty())", ".filter(|(_, _)| true)"),
             ("the pool's fired-index check resolves the row's slot through the placement owner, and reads that owner's database (SHARD-v2 R12)",
-             "let Some(holder) = owners.deadline_database(due.db, &due.timer.table, &due.timer.row_key).await?",
-             "let Some(holder) = owners.deadline_database(due.db, &due.timer.table, &[]).await?"),
+             "let Some(holders) = owners.deadline_holders(due.db, &due.timer.table, &due.timer.row_key).await?",
+             "let Some(holders) = owners.deadline_holders(due.db, &due.timer.table, &[]).await?"),
             ("the pool's fired-index check resolves the row's slot through the placement owner, and reads that owner's database (SHARD-v2 R12)",
-             "self.standing_at(pool, due, holder).await?;", "self.standing_at(pool, due, due.db).await?;"),
+             "SlotHolders::One(_, holder) => self.standing_at(pool, due, *holder).await?,", "SlotHolders::One(_, holder) => self.standing_at(pool, due, due.db).await?,"),
             ("a slot whose owner cannot be resolved here is never judged spurious (SHARD-v2 R12)",
              "else {\n            return Ok(FiredStanding::Undecided);\n        };",
              "else {\n            return self.standing_at(pool, due, due.db).await;\n        };"),
             ("a slot whose owner cannot be resolved here is never judged spurious (SHARD-v2 R12)",
-             "if owners.deadline_database(due.db, &due.timer.table, &due.timer.row_key).await? != Some(holder) {", "if false {"),
+             "if owners.deadline_holders(due.db, &due.timer.table, &due.timer.row_key).await?.as_ref() != Some(&holders) {", "if false {"),
             ("the fired-index check reads the slots of the database it resolved, not the due's (SHARD-v2 R12)",
              "&memory, pool, holder);", "&memory, pool, due.db);"),
             ("the pool's owner resolver is the one a fire reads: home's writer names the owner of the row's place (SHARD-v2 R4, R12)",
-             "reads.deadline_owner(home.0, table, row_key)?", "reads.deadline_owner(home.0, table, &[])?"),
+             "reads.deadline_holders(home.0, table, row_key)?", "reads.deadline_holders(home.0, table, &[])?"),
             ("the node installs its placement-owner resolver into the pool's head access (SHARD-v2 R12)",
              "settings.heads.access().install_deadline_owners(agent.deadline_owners());", ""),
         ):
@@ -18024,10 +18024,33 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
+    def test_a_cursor_advance_is_guarded_at_the_custody_slot_holding_its_firing(self):
+        """SHARD-v2 R73 at N > 1: the guard of a cursor advance lies with the one custody slot holding its pending firing."""
+        shell = "reaction-custody"
+        placed = "the coordinator places each advance's guard at the custody slot holding its firing, read once every participant answered its hold, and appends it beside its Xact (SHARD-v2 R73)"
+        kept = "a coordinator keeps the guard where its own slot holds the firing or it reads no custody, and names a participant only whose held slot holds that exact firing (SHARD-v2 R73)"
+        read = "a custody read answers the custodian database's own index at its head, home's where it names none (SHARD-v2 R73)"
+        pending = "a custody slot answers a pending firing only while it holds the cursor's firing fired and unconsumed (SHARD-v2 R73)"
+        for law, original, mutants in (
+            (placed, "frames.push(ShardFrame::record(xact_at, record).with_guarded(if committing { guarded } else { GuardedElsewhere::default() }));",
+             ("frames.push(ShardFrame::record(xact_at, record).with_guarded(GuardedElsewhere::default()));",)),
+            (placed, "Ok(Decided::Writes { shares, receipt }) if answered.is_ok() => match self.guarded_elsewhere(work, participants).await {",
+             ("Ok(Decided::Writes { shares, receipt }) if false => match self.guarded_elsewhere(work, participants).await {",)),
+            (placed, "Err(error) => (Ok(Decided::Answered(Err(error))), GuardedElsewhere::default()),",
+             ("Err(_) => (Ok(Decided::Withdrawn), GuardedElsewhere::default()),",)),
+            (kept, "Ok(Some(event)) if event == advance.event => continue,", ("Ok(Some(_)) => continue,",)),
+            (kept, "Err(_) => return Ok(GuardedElsewhere::default()),", ("Err(_) => {}",)),
+            (kept, "if self.port.custody_firing(*held, advance.interest, &advance.place).await? == Some(advance.event) {",
+             ("if self.port.custody_firing(*held, advance.interest, &advance.place).await?.is_some() {",)),
+            (read, "let database = custodian.unwrap_or(sink.home.0);", ("let database = sink.home.0;",)),
+            (pending, "Some(Slot::FiredPending(fired)) => Some(fired.armed.event_id),", ("Some(slot) => Some(slot.schedule().event_id),",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_reaction_custody_is_cell_scoped_projected_by_each_owner_and_carried_with_the_last_cell(self):
         shell = "reaction-custody"
         projected = "an owner's append projects each frame's own share against the enrollments its custody root holds at that frame's record offset (SHARD-v2 R73)"
-        copied = "a participant's copy covers its custody slots without the guard, and the owner's own decision guards its cursor (SHARD-v2 R73, \u00a74 X4)"
+        copied = "a participant's copy covers its custody slots without the guard, and the owner's own decision guards its cursor unless a held participant's slot holds the firing (SHARD-v2 R73, \u00a74 X4)"
         covered = "a covered sibling custody slot ends its armed wake at the pool or re-arms its uncovered work in the same append (SHARD-v2 R73)"
         memory = "the in-memory owner append stages every frame's reactions on a copy and refuses a stale cursor before any of it commits (SHARD-v2 R73)"
         cells = "custody is cell-scoped: an owner observes the changes of its own cells, a split place included, and an enrollment only the changes ordered after it (SHARD-v2 R73, R57 \u00a71)"
@@ -18039,7 +18062,10 @@ class ShellTests(unittest.TestCase):
         enrolled = "a shard append projects reactions where its custody root holds an enrollment or a frame edits one, and reads the enrollments again after an edit (SHARD-v2 R73)"
         settled = "the in-memory owner append settles the frames' reactions before it commits any frame (SHARD-v2 R73)"
         joined = "a handoff joins the giver's enrollments into the receiver's custody root, and decides custody under its Place, before carrying slots (SHARD-v2 R73)"
-        resolved = "a synthetic reaction address resolves by its member place's custody, never as an ordinary row, and a split member place names no one holder (SHARD-v2 R73)"
+        resolved = "a synthetic reaction address resolves by its member place's custody, never as an ordinary row, and a split member place names each of its owners as a custodian, each judged on a cell it owns (SHARD-v2 R73, R57 \u00a71)"
+        verified = "a split reaction place's due is verified at the custodian whose slot holds its event, listed from it alone, and spurious only where no custodian holds it (SHARD-v2 R73)"
+        fired = "a split reaction place's due fires at the custodian whose slot holds its event, armed or fired, and where none does its firing ended quietly (SHARD-v2 R73)"
+        event = "a custodian holds a due's event only where its slot holds that event armed or fired and pending (SHARD-v2 R73)"
         replayed = "the hot-home replay resolves a synthetic reaction address by its member place's custody (SHARD-v2 R73)"
         reaches = "a reaction edit reaches every custody owner, each holding a share whatever it writes (SHARD-v2 R73)"
         barrier = "a reaction edit is an ordering barrier, decided and appended alone (SHARD-v2 R73)"
@@ -18047,7 +18073,9 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             (projected, "owner.decision(&index.reaction_enrollments(roots).await?)?", ("owner.decision(&[])?",)),
             (projected, "let reactions = projected.as_ref().or(self.reactions.as_ref());", ("let reactions = self.reactions.as_ref();",)),
-            (copied, "ShardRecord::Copy { .. }) => ReactionCustody::Copied,", ("ShardRecord::Copy { .. }) => ReactionCustody::Decided,",)),
+            (copied, "ShardRecord::Copy { .. }) => ReactionCustody::Copied,", ("ShardRecord::Copy { .. }) => ReactionCustody::Decided(guarded.clone()),",)),
+            (copied, "_ => ReactionCustody::Decided(guarded.clone()),", ("_ => ReactionCustody::Decided(GuardedElsewhere::default()),",)),
+            (copied, "if guarded.holds(*interest, place, *event) {", ("if true {",)),
             (copied, "if entry.principal != principal {", ("if false {",)),
             (copied, "if *through < decision.version() { decision.cover(address, *through); }", ("",)),
             (covered, "Covered::Rearmed { armed: next, .. } => armed = Some(next),", ("Covered::Rearmed { .. } => {}",)),
@@ -18073,12 +18101,22 @@ class ShellTests(unittest.TestCase):
             (settled, "let ended = self.deadlines.settle_all(&edits)?;", ("let ended = Vec::new();",)),
             (joined, "self.port.adopt_reaction_enrollments(giver.reaction_enrollments().await?).await?;", ("",)),
             (joined, ".with_custody(head.meta.shard_placement(), place.0);", (";",)),
-            (resolved, "placement.sole_owner_at(place, placement.version())?.is_none()", ("false",)),
-            (resolved, "return reaction_owner_in(&self.placement, listed, home, place,", ("let _ = reaction_owner_in(&self.placement, listed, home, place,",)),
+            (resolved, "if first_cells.len() <= 1 {", ("if true {",)),
+            (resolved, "first_cells.entry(owner.shard).or_insert(rtdb_value::cell::Cell::At(range.start));",
+             ("first_cells.entry(owner.shard).or_insert(place.anchor_cell());",)),
+            (resolved, "return reaction_holders_in(&self.placement, listed, home, place,", ("let _ = reaction_holders_in(&self.placement, listed, home, place,",)),
+            (verified, "SlotHolders::Custodians(custodians) => self.custodian_standing(pool, due, custodians).await?,",
+             ("SlotHolders::Custodians(custodians) => self.standing_at(pool, due, custodians[0].1).await?,",)),
+            (verified, "FiredStanding::Undecided => standing = FiredStanding::Undecided,", ("FiredStanding::Undecided => {}",)),
+            (fired, "if row_deadlines::holds_event(&self.registers, &self.log, &self.pool, *database, &timer).await? {", ("if true {",)),
+            (event, "Some(rtdb_history::row_deadline::Slot::Armed(armed)) => armed.event_id == due.event_id,",
+             ("Some(rtdb_history::row_deadline::Slot::Armed(_)) => true,",)),
+            (event, "Some(rtdb_history::row_deadline::Slot::FiredPending(fired)) => fired.armed.event_id == due.event_id,",
+             ("Some(rtdb_history::row_deadline::Slot::FiredPending(_)) => false,",)),
             (replayed, "let place = head.row_iids(table).place(&rtdb_value::id::EntityId::Binary(member.to_vec()));",
              ("let place = rtdb_value::id::Place::Home;",)),
             (reaches, "(reacts && participants.contains(&shard))", ("false",)),
-            (reaches, "            shards.insert(ShardId::HOME);\n        }\n        if shards.iter()", ("        }\n        if shards.iter()",)),
+            (reaches, "shards.extend(super::custody_owners(placement));", ("",)),
             (barrier, "Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await),",
              ("Some(participants) => replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await),",)),
             (barrier, "None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await),", ("None => batch.push(ready),",)),
@@ -18089,6 +18127,67 @@ class ShellTests(unittest.TestCase):
             "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key))",
             ("    rtdb_fold_persisted::history::ShardPlacement::default().require_sole_owner(rtdb_value::id::Place::Home)?;\n"
              "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key))",))
+
+    def test_a_staged_publication_carrying_reaction_edits_settles_in_one_xact_over_every_custody_owner(self):
+        """SHARD-v2 R73, R37, R57 §7: sharded Stage and Publish admit reaction edits as inline Submit does and settle them in the reaction Xact."""
+        shell = "reaction-custody"
+        owners = "every custody owner of a reaction edit is home and every shard the map gives a range (SHARD-v2 R73, R57 §1)"
+        published = "a Publish whose parts or terminal carry reaction edits involves every custody owner and settles in the one reaction Xact (SHARD-v2 R73, R37, R57 §7)"
+        scoped = "a scoped erase carrying reaction edits reaches every custody owner (SHARD-v2 R73, §5.1 K5)"
+        staged = "a database of shards stages a part carrying reaction edits only over a durable deadline index (SHARD-v2 R73, R37)"
+        terminal = "a database of shards publishes a terminal carrying reaction edits only over a durable deadline index (SHARD-v2 R73, R37)"
+        index = "reaction edits require a durable deadline index (SHARD-v2 R73)"
+        scope = "a publication across owners carrying reaction edits requires the publisher's unrestricted read authority, as inline Submit (SHARD-v2 R73, R37)"
+        for law, original, mutants in (
+            (owners, ".chain([ShardId::HOME])\n}", ("\n}",)),
+            (owners, "placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME])",
+             ("placement.shards().filter(|shard| placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME])",)),
+            (published, "            involved.extend(crate::writer::custody_owners(placement));\n", ("",)),
+            (published, "if crate::writer::reacts(&request) {\n            involved", ("if false {\n            involved",)),
+            (scoped, "            participants.extend(super::custody_owners(&placement));\n", ("",)),
+            (staged, "if self.is_sharded() && part.has_reaction_edits() {\n            self.require_reaction_index()?;",
+             ("if self.is_sharded() && part.has_reaction_edits() {\n            let _ = self.require_reaction_index();",)),
+            (terminal, "if tail.is_some_and(rtdb_tx::publication::Part::has_reaction_edits) {\n                self.require_reaction_index()?;",
+             ("if tail.is_none() {\n                self.require_reaction_index()?;",)),
+            (index, "if self.options.row_deadline_store.is_none() {\n            return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER,",
+             ("if false {\n            return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER,",)),
+            (scope, "rtdb_typed::submit::reaction::require_read_scope(request.read_scope())?;",
+             ("let _ = rtdb_typed::submit::reaction::require_read_scope(request.read_scope());",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(shell, "no sharded Stage or Publish refuses reaction edits for want of custody owners (SHARD-v2 R73, R37, R57 §7)",
+            "        let placements = PublicationPlacements::new(&submit);",
+            ("        if submit.has_reaction_edits() {\n            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,\n"
+             "                \"A sharded publication requires reaction support at its custody owners\"));\n        }\n"
+             "        let placements = PublicationPlacements::new(&submit);",))
+
+    def test_a_restore_of_shards_adopts_each_owner_s_exact_reaction_checkpoint_or_refuses(self):
+        # SHARD-v2 R73 at N > 1, R60 §4, R63: each custody root adopts its exact checkpoint at the cut, or the restore is refused.
+        shell = "reaction-custody"
+        judged = "a restore of shards judges every custody root's exact reaction checkpoint at the cut before its record is begun (SHARD-v2 R73, R60 §4)"
+        inexact = "a custody root holding an enrollment at the cut that no checkpoint there records, or a Place above its checkpoint, refuses the restore (SHARD-v2 R73, R60 §4)"
+        absent = "an owner whose custody lies in its own database and runs no writer here refuses the restore (SHARD-v2 R73, R60 §4)"
+        home = "home's own custody root adopts its checkpoint at the cut under the record's marker once the record commits (SHARD-v2 R73, R60 §4)"
+        applied = "a shard applying a Restored adopts its own custody root's checkpoint at the cut, under the record's version, before it rebases (SHARD-v2 R73, R60 §4, R63)"
+        memory = "the in-memory custody records a checkpoint at each decision that changes it, and restores the checkpoint at the cut once per marker (SHARD-v2 R73, R60 §4)"
+        unrecorded = "an enrollment applied at or below the cut that the checkpoint there does not record marks the restore basis unrecorded (SHARD-v2 R73, R60 §4)"
+        for law, original, mutants in (
+            (judged, "    require_exact_reactions(home, writers, restored.position).await?;\n", ("",)),
+            (inexact, "        if basis.unrecorded {", ("        if false {",)),
+            (inexact, "let from = basis.checkpoint.unwrap_or(cut);", ("let from = cut;",)),
+            (inexact, "        if placement.placed_between(from.0, u64::MAX) {", ("        if placement.placed_between(cut.0, cut.0) {",)),
+            (absent, "!here.contains(shard) && !placement.ranges_of(*shard).is_empty()", ("false && !placement.ranges_of(*shard).is_empty()",)),
+            (home, "    super::ShardPort::restore_reactions(home.as_ref(), restored.position, cap, marker, ShardId::HOME).await?;\n", ("",)),
+            (applied, "        self.port.restore_reactions(position, Timestamp(cap), version, self.shard).await?;\n", ("",)),
+            (applied, "self.port.restore_reactions(position, Timestamp(cap), version, self.shard)", ("self.port.restore_reactions(position, Timestamp(cap), position, self.shard)",)),
+            (memory, "if staged != before { checkpoints.push((decision.version(), staged.clone())); }", ("",)),
+            (memory, "if checkpoints.last_key_value().is_none_or(|(latest, _)| *latest >= marker) { return Vec::new(); }",
+             ("if checkpoints.last_key_value().is_none_or(|(latest, _)| *latest > marker) { return Vec::new(); }",)),
+            (memory, "let historical = checkpoints.range(..=cut).next_back()", ("let historical = checkpoints.range(..).next_back()",)),
+            (unrecorded, "entry.enrolled_at <= cut && !held.contains(&entry.interest.id)",
+             ("entry.enrolled_at < cut && !held.contains(&entry.interest.id)", "entry.enrolled_at <= cut")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_an_embedded_reaction_settles_with_its_rows_and_receipt(self):
         shell = "row-deadline-head"

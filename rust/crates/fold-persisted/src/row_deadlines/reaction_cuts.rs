@@ -11,6 +11,28 @@ use super::{RowDeadlineIndex, cow_tree, invalid, prefix_keys};
 const REACTION_CUT: u8 = 9;
 const FORMAT: u32 = 8;
 
+/// What one custody root's reaction history says of an exact restore to a cut (SHARD-v2 R73 at N > 1, R60 §4): the version of
+/// the checkpoint at or below the cut the restore adopts, `None` where the root's first reaction decision lies above it (it held
+/// nothing then), and whether the root holds an enrollment applied at or below the cut that the selected checkpoint does not
+/// record, which a custody handoff joined without a checkpoint of its own: the cut's custody is then not exactly known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReactionBasis {
+    pub checkpoint: Option<Version>,
+    pub unrecorded: bool,
+}
+
+impl ReactionBasis {
+    /// The basis of a custody root whose state at `cut` records the enrollment ids `held`, selected at `checkpoint`, where
+    /// `later` is every enrollment the root held after the cut, current and checkpointed.
+    pub fn judge<'a>(
+        checkpoint: Option<Version>, held: &BTreeSet<uuid::Uuid>,
+        later: impl IntoIterator<Item = &'a super::enrollments::ReactionEnrollment>, cut: Version,
+    ) -> Self {
+        let unrecorded = later.into_iter().any(|entry| entry.enrolled_at <= cut && !held.contains(&entry.interest.id));
+        Self { checkpoint, unrecorded }
+    }
+}
+
 impl RowDeadlineIndex<'_> {
     /// Retains the exact pre-index-write slot root in the slot tree under this reaction decision's version.
     /// The pointer and the state it authenticates settle with the same keeper append.
@@ -71,6 +93,23 @@ impl RowDeadlineIndex<'_> {
         if child.slots.is_none() { return Ok(child); }
         let child = self.stage_rows(child, slots).await?;
         self.record_reaction_cut(child, position).await
+    }
+
+    /// What an exact restore of this custody root to `cut` adopts ([`ReactionBasis`]): `None` where the root holds no reaction
+    /// custody at all, no enrollment and no checkpoint, so a restore has nothing of it to rewind.
+    pub async fn reaction_restore_basis(&self, roots: RowDeadlineRoots, cut: Version) -> Result<Option<ReactionBasis>> {
+        let mut later = self.reaction_enrollments(roots).await?;
+        let latest = self.reaction_cut(roots, Version(u64::MAX)).await?;
+        if latest.is_none() && later.is_empty() { return Ok(None); }
+        if let Some((_, newest)) = latest {
+            later.extend(self.reaction_enrollments(newest).await?);
+        }
+        let selected = self.reaction_cut(roots, cut).await?;
+        let held: BTreeSet<uuid::Uuid> = match selected {
+            Some((_, at_cut)) => self.reaction_enrollments(at_cut).await?.into_iter().map(|entry| entry.interest.id).collect(),
+            None => BTreeSet::new(),
+        };
+        Ok(Some(ReactionBasis::judge(selected.map(|(at, _)| at), &held, &later, cut)))
     }
 
     /// True if the selected restore has durable reaction history and its marker has yet to reclaim it.
@@ -158,6 +197,31 @@ mod tests {
         assert!(inherited.fired.is_none());
         assert_eq!(child.reaction_enrollment(inherited, id).await.unwrap().unwrap().principal, [1; 32]);
         assert_eq!(child.reaction_cut(inherited, Version(4)).await.unwrap().unwrap().0, Version(4));
+    }
+
+    /// SHARD-v2 R73 at N > 1, R60 §4: a custody root's basis for an exact restore names the checkpoint at or below the cut, holds
+    /// nothing where the root never reacted, and marks an enrollment applied at or below the cut that no checkpoint there records
+    /// (a handoff's adoption) as unrecorded.
+    #[tokio::test]
+    async fn a_custody_root_s_restore_basis_is_its_checkpoint_at_the_cut_and_flags_an_unrecorded_adoption() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 22);
+        let pool = Pool::new("pool");
+        let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
+        let table = TableName::new("app", "jobs").unwrap();
+        let interest = |id| ReactionInterest::new(Uuid::from_u128(id), table.clone(), None, None).unwrap();
+        assert_eq!(index.reaction_restore_basis(RowDeadlineRoots::default(), Version(9)).await.unwrap(), None);
+
+        let decided = index.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest(73), Version(2)).await.unwrap();
+        let decided = index.record_reaction_cut(decided, Version(2)).await.unwrap();
+        assert_eq!(index.reaction_restore_basis(decided, Version(1)).await.unwrap(),
+            Some(ReactionBasis { checkpoint: None, unrecorded: false }), "nothing was enrolled at the cut");
+        assert_eq!(index.reaction_restore_basis(decided, Version(3)).await.unwrap(),
+            Some(ReactionBasis { checkpoint: Some(Version(2)), unrecorded: false }));
+
+        let adopted = index.stage_reaction_enroll(decided, [2; 32], interest(74), Version(1)).await.unwrap();
+        assert_eq!(index.reaction_restore_basis(adopted, Version(3)).await.unwrap(),
+            Some(ReactionBasis { checkpoint: Some(Version(2)), unrecorded: true }), "the adopted enrollment is in no checkpoint at the cut");
     }
 
     #[tokio::test]

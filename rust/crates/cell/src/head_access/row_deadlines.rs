@@ -81,28 +81,60 @@ fn shard_databases(placement: &ShardPlacement) -> Vec<(ShardId, Db)> {
         .collect()
 }
 
-/// The shard that owns `row`'s cell at `placement`'s head, and the database that holds that shard's slots: home's own for
-/// home and for a shard whose stream lies in home's log (SHARD-v2 R4, R57 §1). A row's deadline slot lies at its base
-/// row's cell, never at the hash of its own key. Answered only once the owner has adopted the `Place` that gave it the cell
-/// (SHARD-v2 R63), refused retryably before.
-fn owner_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row: &RowAddress) -> Result<(ShardId, Db)> {
-    deadline_owner_at_head(head, home, &row.table, &row.row_key)
+/// Who holds the deadline slots one address names, and the database of each (SHARD-v2 R4, R12, R73): the one holder of an
+/// ordinary row's slots or of a reaction custody address whose member place one shard owns, or each custodian of a reaction
+/// custody address whose member place several shards own, each holding its own slot of the cursor under the same address.
+/// One firing's event lies in exactly one custodian's slot ([`rtdb_shard::DeadlineHolders`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SlotHolders {
+    One(ShardId, Db),
+    Custodians(Vec<(ShardId, Db)>),
 }
 
-/// The hot-home replay's holder of a row's deadline slot, read from the head's placement alone: the same verdict
-/// [`rtdb_shard::ShardReads::deadline_owner_of`] gives the seat that runs the shards ([`rtdb_shard::deadline_owner_in`]),
+impl SlotHolders {
+    /// Every holder, the one or each custodian, in shard order.
+    pub fn holders(&self) -> Vec<(ShardId, Db)> {
+        match self {
+            Self::One(shard, db) => vec![(*shard, *db)],
+            Self::Custodians(custodians) => custodians.clone(),
+        }
+    }
+
+    /// Whether `shard` holds slots at the address: the one holder, or one of the custodians.
+    pub fn holds(&self, shard: ShardId) -> bool { self.holders().iter().any(|(holder, _)| *holder == shard) }
+
+    /// The holders a shard runtime resolved ([`rtdb_shard::ShardReads::deadline_holders`]).
+    pub fn of(holders: &rtdb_shard::DeadlineHolders) -> Self {
+        match holders {
+            rtdb_shard::DeadlineHolders::One(owner) => Self::One(owner.shard, Db(owner.database)),
+            rtdb_shard::DeadlineHolders::Custodians(custodians) =>
+                Self::Custodians(custodians.iter().map(|owner| (owner.shard, Db(owner.database))).collect()),
+        }
+    }
+}
+
+/// The holders of `row`'s deadline slots at the head, and the database of each: home's own for home and for a shard whose
+/// stream lies in home's log (SHARD-v2 R4, R57 §1). A row's deadline slot lies at its base row's cell, never at the hash of
+/// its own key. Answered only once each holder has adopted the `Place` that gave it the cell (SHARD-v2 R63), refused
+/// retryably before.
+fn holders_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row: &RowAddress) -> Result<SlotHolders> {
+    deadline_holders_at_head(head, home, &row.table, &row.row_key)
+}
+
+/// The hot-home replay's holders of a row's deadline slots, read from the head's placement alone: the same verdict
+/// [`rtdb_shard::ShardReads::deadline_holders`] gives the seat that runs the shards ([`rtdb_shard::deadline_owner_in`]),
 /// from the head's placement map and the shard roots its catalog lists, which hold home's durable record of each receiver's
 /// `Adopted`. A cell the owner has not adopted is refused `rtdb.shard/deadline-holder-unadopted`, so a caller keeps its
 /// invitation and its fired-index record, and a slot missing after adoption is never mistaken for the interval.
-pub(crate) fn deadline_owner_at_head(
+pub(crate) fn deadline_holders_at_head(
     head: &rtdb_database::read_capture::CapturedHead, home: Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8],
-) -> Result<(ShardId, Db)> {
+) -> Result<SlotHolders> {
     // A synthetic reaction address names no row: it resolves by its member place's custody (SHARD-v2 R73), the same
-    // verdict the seat that runs the shards gives ([`rtdb_shard::reaction_owner_in`]).
+    // verdict the seat that runs the shards gives ([`rtdb_shard::reaction_holders_in`]): each custodian of a split place.
     if let Some((member, _)) = rtdb_typed::submit::reaction::ReactionAddress::parts(row_key) {
         let place = head.row_iids(table).place(&rtdb_value::id::EntityId::Binary(member.to_vec()));
-        let holder = rtdb_shard::reaction_owner_in(head.shard_placement(), head.shard_roots(), home, place, |_shard, _place| false)?;
-        return Ok((holder.shard, Db(holder.database)));
+        let holders = rtdb_shard::reaction_holders_in(head.shard_placement(), head.shard_roots(), home, place, |_shard, _place| false)?;
+        return Ok(SlotHolders::of(&holders));
     }
     // A typed row's cell is located by its table's placement in the head: `Home` for a table no placement declares.
     let cell = match rtdb_value::place::split_key(row_key) {
@@ -114,7 +146,7 @@ pub(crate) fn deadline_owner_at_head(
         None => rtdb_value::cell::Cell::Home,
     };
     let holder = rtdb_shard::deadline_owner_in(head.shard_placement(), head.shard_roots(), home, cell, |_, _| false)?;
-    Ok((holder.shard, Db(holder.database)))
+    Ok(SlotHolders::One(holder.shard, Db(holder.database)))
 }
 
 #[cfg(test)]
@@ -131,12 +163,13 @@ struct RowDeadlineRead {
     roots: RowDeadlineRoots,
 }
 
-/// Resolves the database that holds a row's deadline slot now: the database of the shard that owns the row's place at
-/// `home`'s head (SHARD-v2 R4, R12), the resolver a fire reads through (`ShardReads::deadline_owner`).
+/// Resolves the databases that hold a row's deadline slots now: the database of the shard that owns the row's place at
+/// `home`'s head (SHARD-v2 R4, R12), or of each custodian of a split reaction member place (R73), the resolver a fire reads
+/// through (`ShardReads::deadline_holders`).
 #[async_trait::async_trait]
 pub trait DeadlineOwners: Send + Sync {
     /// `None` where the placement cannot yet be resolved; `home` itself where `home` runs one shard.
-    async fn deadline_database(&self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<Option<Db>>;
+    async fn deadline_holders(&self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<Option<SlotHolders>>;
 }
 
 /// Decides whether a caller may see one fired deadline: the caller's authority over its table and database.
@@ -307,12 +340,30 @@ impl HeadAccess {
         let Some(owners) = self.owners.get() else {
             return self.standing_at(pool, due, due.db).await;
         };
-        let Some(holder) = owners.deadline_database(due.db, &due.timer.table, &due.timer.row_key).await? else {
+        let Some(holders) = owners.deadline_holders(due.db, &due.timer.table, &due.timer.row_key).await? else {
             return Ok(FiredStanding::Undecided);
         };
-        let standing = self.standing_at(pool, due, holder).await?;
-        if owners.deadline_database(due.db, &due.timer.table, &due.timer.row_key).await? != Some(holder) {
+        let standing = match &holders {
+            SlotHolders::One(_, holder) => self.standing_at(pool, due, *holder).await?,
+            SlotHolders::Custodians(custodians) => self.custodian_standing(pool, due, custodians).await?,
+        };
+        if owners.deadline_holders(due.db, &due.timer.table, &due.timer.row_key).await?.as_ref() != Some(&holders) {
             return Ok(FiredStanding::Undecided);
+        }
+        Ok(standing)
+    }
+
+    /// What the custodians of a split reaction member place say of `due` (SHARD-v2 R73): its event lies in at most one
+    /// custodian's slot, so it is listed from the one whose slot holds it fired and pending, and from no other; it stays
+    /// hidden while one still holds it armed or cannot be read, and is spurious only where none holds it.
+    async fn custodian_standing(&self, pool: &Pool, due: &FiredDue, custodians: &[(ShardId, Db)]) -> Result<FiredStanding> {
+        let mut standing = FiredStanding::Spurious;
+        for (_, custodian) in custodians {
+            match self.standing_at(pool, due, *custodian).await? {
+                FiredStanding::Pending { writer_epoch, slot } => return Ok(FiredStanding::Pending { writer_epoch, slot }),
+                FiredStanding::Undecided => standing = FiredStanding::Undecided,
+                FiredStanding::Spurious => {}
+            }
         }
         Ok(standing)
     }
@@ -393,16 +444,22 @@ impl HeadAccess {
         let index_of = |db: Db| RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, db);
         let mut pending = BTreeMap::new();
         for row in selected {
-            // The row's slot is where its place's owner holds it now, home's or a shard's own database (SHARD-v2 R12).
-            let (owner, db) = owner_of(&head, database, &row)?;
-            let roots = match shards.iter().find(|held| held.shard == owner) {
-                Some(held) => held.roots,
-                None => read.roots,
-            };
-            if roots.fired.is_none() { continue; }
-            let slots = index_of(db).slots(roots, &row).await?;
-            let fired = slots.pending().map(|(role, slot)| FiredRow { row: row.clone(), role: role.to_owned(), slot }).collect::<Vec<_>>();
-            if !fired.is_empty() && (owner != ShardId::HOME || row_is_visible(&head, &files, &row).await?) {
+            // The row's slot is where its place's owner holds it now, home's or a shard's own database (SHARD-v2 R12); a split
+            // reaction member place's custody slots are each custodian's own (R73), each read where it lies.
+            let mut fired = Vec::new();
+            for (owner, db) in holders_of(&head, database, &row)?.holders() {
+                let roots = match shards.iter().find(|held| held.shard == owner) {
+                    Some(held) => held.roots,
+                    None => read.roots,
+                };
+                if roots.fired.is_none() { continue; }
+                let slots = index_of(db).slots(roots, &row).await?;
+                let held: Vec<FiredRow> = slots.pending().map(|(role, slot)| FiredRow { row: row.clone(), role: role.to_owned(), slot }).collect();
+                if !held.is_empty() && (owner != ShardId::HOME || row_is_visible(&head, &files, &row).await?) {
+                    fired.extend(held);
+                }
+            }
+            if !fired.is_empty() {
                 pending.insert(row, fired);
             }
         }
@@ -476,7 +533,7 @@ impl HeadAccess {
                 let complete = scanned.len() < 64;
                 for row in scanned {
                     fired_after = Some(row.key());
-                    if owner_of(&head, database, &row.row)?.0 != shard { continue; }
+                    if !holders_of(&head, database, &row.row)?.holds(shard) { continue; }
                     // A shard's removal of a row ends its slots in the same append (R12): a slot its database holds is a
                     // live row's. Home's rows are read at home's cut, as at one shard.
                     if shard == ShardId::HOME && !row_is_visible(&head, &files, &row.row).await? { continue; }
@@ -506,8 +563,8 @@ impl HeadAccess {
                             },
                         };
                         if start_after.as_ref().is_none_or(|after| row.key() > *after) && selection.contains(&row.row) {
-                            match owner_of(&head, database, &row.row) {
-                                Ok((owner, _)) if owner == shard => deferred.push((shard, row)),
+                            match holders_of(&head, database, &row.row) {
+                                Ok(holders) if holders.holds(shard) => deferred.push((shard, row)),
                                 Ok(_) => {}
                                 Err(error) => return std::future::ready(Err(error)),
                             }
