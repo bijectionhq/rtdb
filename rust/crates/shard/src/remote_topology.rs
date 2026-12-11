@@ -311,7 +311,7 @@ pub async fn merge_remote(
             home_writer.note_census_before(handoff.place);
             home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
             // The giver's deadline slots come back with its places, before home adopts them (SHARD-v2 R12, V8).
-            home_writer.carry_slots(log.as_ref(), &handoff.places).await?;
+            home_writer.carry_slots(log.as_ref(), handoff.place, &handoff.places).await?;
             // The giver's head, read as a follower reads it, holds its carries whether or not its log still holds the erase.
             let followed = heads.durable_head(giver).await?.head;
             let carried = home_writer.carry_kept_totals(&followed, handoff.place, &handoff.places)?;

@@ -5309,14 +5309,14 @@ class ShellTests(unittest.TestCase):
         take = "a group is a prefix of the queue in arrival order: the first batch always, then batches within GROUP_FRAMES"
         run = ("every request that reaches one shard joins the batch in arrival order, an adapter submission included; "
                "a cross-shard request shares its append with the batch before it")
-        head = "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            // SHARD-v2 §5.1 K1: an erase by unit in a database that scopes its erases is one scoped `Xact`, never a gating global;\n            // the writes queued ahead of it run first as their own batch.\n            if let Some(units) = self.scoped_erase_of(&ready) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                replies.push(self.transact_scoped(&ready, &units).await);\n                continue;\n            }\n            match self.cross_participants(&ready, &claimed) {"
+        head = "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            // SHARD-v2 §5.1 K1: an erase by unit in a database that scopes its erases is one scoped `Xact`, never a gating global;\n            // the writes queued ahead of it run first as their own batch.\n            if let Some(units) = self.scoped_erase_of(&ready) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                replies.push(self.transact_scoped(&ready, &units).await);\n                continue;\n            }\n            // SHARD-v2 R73: a reaction edit is an ordering barrier, as at N = 1: the writes queued before it run as their own\n            // batch and it runs as its own, so a stale cursor guard its owner's append refuses refuses no other write.\n            if reacts(&ready.transact) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                match self.cross_participants(&ready, &claimed) {\n                    Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await),\n                    None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await),\n                }\n                continue;\n            }\n            match self.cross_participants(&ready, &claimed) {"
         for law, original, replacement in (
             (take, "if taken > 0 && frames + queued.batch.frames.len() > GROUP_FRAMES {", "if taken > 0 {"),
             (take, "        taken += 1;\n        frames += queued.batch.frames.len();\n", "        taken += 1;\n        break;\n"),
             ("a group holds at most today's group size", "const GROUP_FRAMES: usize = 64;", "const GROUP_FRAMES: usize = usize::MAX;"),
             ("a group's frames are laid out by version", "        frames.sort_by_key(|(version, ..)| *version);\n", ""),
             (run, head,
-             "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            if ready.transact.adapter_submit().is_some() {\n                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);\n            }\n            // SHARD-v2 §5.1 K1: an erase by unit in a database that scopes its erases is one scoped `Xact`, never a gating global;\n            // the writes queued ahead of it run first as their own batch.\n            if let Some(units) = self.scoped_erase_of(&ready) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                replies.push(self.transact_scoped(&ready, &units).await);\n                continue;\n            }\n            match self.cross_participants(&ready, &claimed) {"),
+             "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            if ready.transact.adapter_submit().is_some() {\n                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);\n            }\n            // SHARD-v2 §5.1 K1: an erase by unit in a database that scopes its erases is one scoped `Xact`, never a gating global;\n            // the writes queued ahead of it run first as their own batch.\n            if let Some(units) = self.scoped_erase_of(&ready) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                replies.push(self.transact_scoped(&ready, &units).await);\n                continue;\n            }\n            // SHARD-v2 R73: a reaction edit is an ordering barrier, as at N = 1: the writes queued before it run as their own\n            // batch and it runs as its own, so a stale cursor guard its owner's append refuses refuses no other write.\n            if reacts(&ready.transact) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                match self.cross_participants(&ready, &claimed) {\n                    Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await),\n                    None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await),\n                }\n                continue;\n            }\n            match self.cross_participants(&ready, &claimed) {"),
             (run, "                None => batch.push(ready),\n            }\n            if batch.len() == BATCH {",
              "                None => batch.push(ready),\n            }\n            if batch.len() == 1 {"),
             ("a batch is one grant request, one ask for each request admitted",
@@ -7166,8 +7166,8 @@ class ShellTests(unittest.TestCase):
         guard = "the guard names a shard a Place gave places under its own epoch, home excepted (SHARD-v2 §2)"
         body = "if self.shard == ShardId::HOME || (self.head().meta.shard_placement().epoch(self.shard) == Some(self.epoch) && !self.places().is_empty()) {"
         for law, original, replacement in (
-            (carry, "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {\n        self.require_placed()?;\n",
-             "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {\n"),
+            (carry, "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n        self.require_placed()?;\n",
+             "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n"),
             (adopted, "            return Ok(None);\n        }\n        self.require_placed()?;\n        let floor = (self.clock)();",
              "            return Ok(None);\n        }\n        let floor = (self.clock)();"),
             (readmit, "            return Ok(());\n        }\n        self.require_placed()?;\n        let census",
@@ -7445,9 +7445,9 @@ class ShellTests(unittest.TestCase):
         shell = "slice-handoff"
         for law, original, mutants in (
             ("a handoff moves a row, its deadline slot and its index entries by the cell of the base row, never by file prefix (SHARD-v2 R57 \u00a77, \u00a71)",
-             "pub fn holds(&self, row: &RowAddress) -> bool { self.holds_cell(self.places.cell(&row.table, &row.row_key)) }",
-             ("pub fn holds(&self, row: &RowAddress) -> bool { self.holds_cell(Cell::Home) }",
-              "pub fn holds(&self, row: &RowAddress) -> bool { self.holds_place(self.places.place(&row.table, &row.row_key)) }")),
+             "        self.holds_cell(self.places.cell(&row.table, &row.row_key))\n    }",
+             ("        self.holds_cell(Cell::Home)\n    }",
+              "        self.holds_place(self.places.place(&row.table, &row.row_key))\n    }")),
             ("a place-scoped aggregate moves only with the whole place, never with a slice of it (the giver keeps its partial, R57 \u00a73)",
              "Some(window) => PlacedRange::coalesced(&self.ranges).iter().any(|run| run.cells().is_some_and(|run| run.covers(&window))),",
              ("Some(window) => self.ranges.iter().any(|run| run.cells().is_some_and(|run| run.overlaps(&window))),",)),
@@ -12414,13 +12414,13 @@ class ShellTests(unittest.TestCase):
              "    pub async fn append(\n        &self, edits: &DeadlineBatch", "    pub(crate) async fn append(\n        &self, edits: &DeadlineBatch"),
             (settles, "DeadlineBatch::from_frames(edited)", "None::<DeadlineBatch>"),
             (settles, "writer.append(&batch, &records, AppendKind::Other)", "writer.append(&batch, &records[..1], AppendKind::Other)"),
-            (settles, "DeadlineEdits::of_frame(&frame.record, &frame.sections, &frame.expiries)?", "None"),
+            (settles, "DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &sink.keys, sink.reporter.is_some())?", "None"),
             (joined, "            at = next(at)?;\n        }\n        if at == first",
              "            at = next(at)?;\n            if edited.last().is_some_and(Option::is_some) { break; }\n        }\n        if at == first"),
             ("a reservation an earlier seat left on the head is decided before a new one is made (SHARD-v2 R12)",
              "settle_deadlines(&seat.log).await?;", ""),
             ("a memory log settles the deadline edits of the frames it appends in the same append, in frame order (SHARD-v2 R12)",
-             "let ended = self.deadlines.settle(&edits);", "let ended = Vec::new();"),
+             "let ended = self.deadlines.settle_all(&edits)?;", "let ended = Vec::new();"),
             ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
              "rtdb_tx::log_entry::share_transaction(share)?;", "rtdb_tx::log_entry::share_transaction(&[])?;"),
             ("a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)",
@@ -12453,7 +12453,8 @@ class ShellTests(unittest.TestCase):
             ("a deadline arms with the hint of the shard whose frame decided it (SHARD-v2 R4)",
              "let timer = |armed: Armed| RowDeadlineDue {\n                target,", "let timer = |armed: Armed| RowDeadlineDue {\n                target: DueTarget::Unsharded,"),
             ("home's deadline sink names home's database, whose id the pool knows (SHARD-v2 R4)",
-             "rtdb_store::register::Db(self.segment_log().database),\n        ))", "rtdb_store::register::Db(uuid::Uuid::nil()),\n        ))"),
+             "rtdb_store::register::Db(self.segment_log().database),\n            self.durable_transactions()",
+             "rtdb_store::register::Db(uuid::Uuid::nil()),\n            self.durable_transactions()"),
             ("a due's target is typed: unsharded, or a shard of a database of shards, never a shard number (SHARD-v2 R4)",
              "    Shard(ShardId),\n}", "    Shard(u32),\n}"),
             ("a due's target is typed: unsharded, or a shard of a database of shards, never a shard number (SHARD-v2 R4)",
@@ -12782,13 +12783,13 @@ class ShellTests(unittest.TestCase):
         shell = "shard-slots-move"
         for law, original, replacement in (
             ("a split's receiver carries the moved places' deadline slots into its own database before its Adopted (SHARD-v2 R12, SHARD-v1 V8)",
-             "receiver.carry_slots(giver_log, &handoff.places).await?;", ""),
+             "receiver.carry_slots(giver_log, handoff.place, &handoff.places).await?;", ""),
             ("a merge into home carries the giver's deadline slots before home's Adopted (SHARD-v2 R12, V8)",
-             "home_writer.carry_slots(port.log().as_ref(), &handoff.places).await?;", ""),
+             "home_writer.carry_slots(port.log().as_ref(), handoff.place, &handoff.places).await?;", ""),
             ("a receiver's port holds the moved slots in the database it appends to (SHARD-v2 R12, V8)",
              "self.log().adopt_slots(moved, slots).await", "Ok(())"),
             ("a merge driven from home carries the giver's slots, read from its taken-over database, before home's Adopted (SHARD-v2 R12, V8)",
-             "home_writer.carry_slots(log.as_ref(), &handoff.places).await?;", ""),
+             "home_writer.carry_slots(log.as_ref(), handoff.place, &handoff.places).await?;", ""),
             ("home's port holds the slots of a merge in home's own database (SHARD-v2 R12, V8)",
              "self.log.adopt_slots(moved, slots).await", "Ok(())"),
             ("a handoff reads the giver's slots of the moved places and gives them to the receiver's port (SHARD-v2 R12, V8)",
@@ -12803,8 +12804,8 @@ class ShellTests(unittest.TestCase):
             ("a handoff carries only the slots of the rows the moved places hold (SHARD-v2 R12, V8)",
              "slots.retain(|row, _| moved(row));", "slots.retain(|_, _| true);"),
             ("a receiver publishes the carried slots by one head CAS over the roots it holds, once per Place (SHARD-v2 R12, V8)",
-             "index.stage_handed(roots, slots.clone(), &|row| moved.holds(row)).await?;",
-             "index.stage_handed(roots, slots.clone(), &|_| false).await?;"),
+             "index.stage_handed(roots, incoming, &ordinary_rows).await?;",
+             "index.stage_handed(roots, incoming, &|_| false).await?;"),
             ("a receiver publishes the carried slots by one head CAS over the roots it holds, once per Place (SHARD-v2 R12, V8)",
              "match seat.log.compare_row_deadline_roots(observed, next).await {",
              "match seat.log.compare_row_deadline_roots(observed, roots).await {"),
@@ -12989,8 +12990,8 @@ class ShellTests(unittest.TestCase):
             (f"a validated SQL stage-only record is the one refusal a cross decision still turns into shares ({v})",
              "if refused && !stage && !recorded {", ("if refused && !stage {", "if refused {", "if false {")),
             (f"a stage is a share of every shard, though it writes no row ({v})",
-             "let writes = stage || settling.contains(&shard) || share.effects()",
-             ("let writes = settling.contains(&shard) || share.effects()", "let writes = true || share.effects()")),
+             "let writes = stage || settling.contains(&shard) ||",
+             ("let writes = settling.contains(&shard) ||", "let writes = true ||")),
             (f"a stage record is public only as the validation that constrains it to hidden strictly additive declarations ({v})",
              "{ validate_stage(self, head) }", ("{ Ok(true) }", "{ Ok(false) }")),
             (f"a stage is staged across owners and a declaration already staged is not staged again ({v})",
@@ -13475,8 +13476,7 @@ class ShellTests(unittest.TestCase):
             ("a coordinator's own Xact share, folded after its append, publishes its delta as a copy does (SHARD-v2 R69)",
              ".map(|applied| self.note_folded(&applied))", ".map(drop)"),
             ("an owner's append stages its frame's automatic-expiry delta under that append's reservation (SHARD-v2 R69)",
-             "DeadlineEdits::of_frame(&frame.record, &frame.sections, &frame.expiries)?.map(|edits| edits.by_shard(shard))",
-             "DeadlineEdits::of_frame(&frame.record, &frame.sections, &Default::default())?.map(|edits| edits.by_shard(shard))"),
+             "&frame.sections, &frame.expiries, &sink.keys", "&frame.sections, &Default::default(), &sink.keys"),
             ("an own-log append carries each frame's automatic-expiry delta to its log (SHARD-v2 R69)",
              "expiries: frame.expiries.clone(),", "expiries: Default::default(),"),
             ("a handoff carries the moved cells' automatic expiries in its slot snapshot, and the giver releases them once the receiver holds them (SHARD-v2 R69, R57 §1)",
@@ -13487,8 +13487,8 @@ class ShellTests(unittest.TestCase):
              "Self::staged(deadlines.into_iter().map(|deadline| (deadline, true)).collect(), 0)",
              "Self::staged(deadlines.into_iter().map(|deadline| (deadline, false)).collect(), 0)"),
             ("a shard frame's edits take the owner's staged delta with the frame's own removals and sweep (SHARD-v2 R69)",
-             "AutomaticExpiryEdits::of_transaction(&tx, staged.entries.clone(), staged.restore)?",
-             "AutomaticExpiryEdits::of_transaction(&tx, BTreeMap::new(), staged.restore)?"),
+             "AutomaticExpiryEdits::of_transaction(tx, staged.entries.clone(), staged.restore)?",
+             "AutomaticExpiryEdits::of_transaction(tx, BTreeMap::new(), staged.restore)?"),
             ("each owner's lane runs its own sweep when its own next expiry is due (SHARD-v2 R11, R69)",
              "match writer.sweep_row_expiry_page().await {", "match Ok::<bool, Anomaly>(false) {"),
             ("every owner derives the automatic-expiry delta of the rows it stages, one shard or many (SHARD-v2 R69)",
@@ -17679,7 +17679,7 @@ class ShellTests(unittest.TestCase):
         law = "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)"
         for original, mutants in (
             ("owner.decide(&tx, write.reaction_edits)?", ("ReactionDecision::new(write.version)",)),
-            ("interests.observe(tx, &self.head, &mut decision)?;", ("",)),
+            ("interests.observe(tx, self.head.snapshot().lineage_keys(), &mut decision)?;", ("",)),
             ("application = Self::with_reactions(application, decision);", ("let _ = decision;",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
@@ -17689,7 +17689,8 @@ class ShellTests(unittest.TestCase):
         for original, mutants in (
             ("if edits { self.reaction_edits(tx, &mut decision)?; }", ("",)),
             ("updated = self.interests_after(&decision.enrollments)?;", ("updated = self.interests_after(&[])?;",)),
-            ("interests.observe(tx, &self.head, &mut decision)?;", ("self.interests.observe(tx, &self.head, &mut decision)?;",)),
+            ("interests.observe(tx, self.head.snapshot().lineage_keys(), &mut decision)?;",
+             ("self.interests.observe(tx, self.head.snapshot().lineage_keys(), &mut decision)?;",)),
             ("interests.insert(interest.id, interest);", ("",)),
             ("interests.remove(id);", ("",)),
         ):
@@ -17699,7 +17700,7 @@ class ShellTests(unittest.TestCase):
         law = "the cursor must name its own enrollment and consume its firing in the selected append (R73)"
         for original, mutants in (
             ("let ops = submit.selected_ops(*branch)", ("let ops = submit.selected_ops(rtdb_typed::submit::Branch::Primary)",)),
-            ("if entry.principal != *principal {", ("if false {",)),
+            ("if entry.principal != principal {", ("if false {",)),
             ("decision.consume(address, *event, *through)?;", ("",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
@@ -17738,10 +17739,65 @@ class ShellTests(unittest.TestCase):
             ("decision.observe(address);", ("",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
-        self.check_rejected_replacements(
-            "row-deadline-head", "a place-addressed reaction requires the matched place's sole owner (R73)",
-            "head.meta.shard_placement().require_sole_owner(located).map(|_| ())", ("Ok(())",),
-        )
+
+    def test_reaction_custody_is_cell_scoped_projected_by_each_owner_and_carried_with_the_last_cell(self):
+        shell = "reaction-custody"
+        projected = "an owner's append projects each frame's own share against the enrollments its custody root holds at that frame's record offset (SHARD-v2 R73)"
+        copied = "a participant's copy covers its custody slots without the guard, and the owner's own decision guards its cursor (SHARD-v2 R73, \u00a74 X4)"
+        covered = "a covered sibling custody slot ends its armed wake at the pool or re-arms its uncovered work in the same append (SHARD-v2 R73)"
+        memory = "the in-memory owner append stages every frame's reactions on a copy and refuses a stale cursor before any of it commits (SHARD-v2 R73)"
+        cells = "custody is cell-scoped: an owner observes the changes of its own cells, a split place included, and an enrollment only the changes ordered after it (SHARD-v2 R73, R57 \u00a71)"
+        slot = "a sibling custody slot is covered through the cursor, and a handed slot reconciles to the firing generation and the maximum observed position (SHARD-v2 R73)"
+        last = "a reaction custody slot moves only with the giver's last cell of its member place (SHARD-v2 R73, R57 \u00a73.1)"
+        reconcile = "a receiver reconciles a handed reaction custody slot with its own, and keeps its own slots of cursors the giver hands none of (SHARD-v2 R73)"
+        enrolled = "a shard append projects reactions where its custody root holds an enrollment or a frame edits one, and reads the enrollments again after an edit (SHARD-v2 R73)"
+        settled = "the in-memory owner append settles the frames' reactions before it commits any frame (SHARD-v2 R73)"
+        joined = "a handoff joins the giver's enrollments into the receiver's custody root, and decides custody under its Place, before carrying slots (SHARD-v2 R73)"
+        resolved = "a synthetic reaction address resolves by its member place's custody, never as an ordinary row, and a split member place names no one holder (SHARD-v2 R73)"
+        replayed = "the hot-home replay resolves a synthetic reaction address by its member place's custody (SHARD-v2 R73)"
+        reaches = "a reaction edit reaches every custody owner, each holding a share whatever it writes (SHARD-v2 R73)"
+        barrier = "a reaction edit is an ordering barrier, decided and appended alone (SHARD-v2 R73)"
+        admitted = "the shard plane orders a reaction edit under the single-shard writer's admission (SHARD-v2 R73)"
+        for law, original, mutants in (
+            (projected, "owner.decision(&index.reaction_enrollments(roots).await?)?", ("owner.decision(&[])?",)),
+            (projected, "let reactions = projected.as_ref().or(self.reactions.as_ref());", ("let reactions = self.reactions.as_ref();",)),
+            (copied, "ShardRecord::Copy { .. }) => ReactionCustody::Copied,", ("ShardRecord::Copy { .. }) => ReactionCustody::Decided,",)),
+            (copied, "if *through < decision.version { decision.cover(address, *through); }", ("",)),
+            (covered, "Covered::Rearmed { armed: next, .. } => armed = Some(next),", ("Covered::Rearmed { .. } => {}",)),
+            (covered, "                            if timers.remove(&timer_key).is_none() {\n                                ended.push(",
+             ("                            if false {\n                                ended.push(",)),
+            (memory, "staged.apply(decision, edit.target, &mut ended, &mut armed)?;",
+             ("let _ = staged.apply(decision, edit.target, &mut ended, &mut armed);",)),
+            (cells, "owner.effects(), |table, key| coordinate_of(keys, table, key))", ("&[], |table, key| coordinate_of(keys, table, key))",)),
+            (slot, "if observed_through <= consumed_through {", ("if observed_through < consumed_through {", "if false {")),
+            (slot, "(kept, dropped, given.max(observed))", ("(kept, dropped, given)",)),
+            (slot, "&& !matches!(giver, Slot::FiredPending(_));", (";",)),
+            (last, "Ok(Some(giver)) => self.gives_partial(placement, giver, place, *at).unwrap_or(false),",
+             ("Ok(Some(giver)) => self.touches_place(&row.table, name),",)),
+            (last, "if ReactionAddress::parts(&row.row_key).is_some() { return self.holds_reaction(row); }", ("",)),
+            (reconcile, "let (merged, ended) = given.reconcile_reaction(&index.slots(roots, row).await?);",
+             ("let (merged, ended) = (given.clone(), None::<rtdb_history::row_deadline::Slot>);",)),
+            (reconcile, "let ordinary_rows = |row: &RowAddress| ReactionAddress::parts(&row.row_key).is_none() && moved.holds(row);",
+             ("let ordinary_rows = |row: &RowAddress| moved.holds(row);",)),
+            (enrolled, "        if edits_registry {\n            self.forget_enrollments();\n        }\n", ("",)),
+            (settled, "let ended = self.deadlines.settle_all(&edits)?;", ("let ended = Vec::new();",)),
+            (joined, "self.port.adopt_reaction_enrollments(giver.reaction_enrollments().await?).await?;", ("",)),
+            (joined, ".with_custody(head.meta.shard_placement(), place.0);", (";",)),
+            (resolved, "placement.sole_owner_at(place, placement.version())?.is_none()", ("false",)),
+            (resolved, "return reaction_owner_in(&self.placement, listed, home, place,", ("let _ = reaction_owner_in(&self.placement, listed, home, place,",)),
+            (replayed, "let place = head.row_iids(table).place(&rtdb_value::id::EntityId::Binary(member.to_vec()));",
+             ("let place = rtdb_value::id::Place::Home;",)),
+            (reaches, "(reacts && participants.contains(&shard))", ("false",)),
+            (reaches, "            shards.insert(ShardId::HOME);\n        }\n        if shards.iter()", ("        }\n        if shards.iter()",)),
+            (barrier, "Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await),",
+             ("Some(participants) => replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await),",)),
+            (barrier, "None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await),", ("None => batch.push(ready),",)),
+            (admitted, "if request.read_scope() != Some(&rtdb_value::labels::ReaderScope::Unrestricted) {", ("if false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(shell, "no sole-owner refusal of a split member place survives in the matcher (SHARD-v2 R73, R57 \u00a71)",
+            "        let at = decision.version;\n",
+            ("        let at = decision.version;\n        rtdb_fold_persisted::history::ShardPlacement::default().require_sole_owner(rtdb_value::id::Place::Home)?;\n",))
 
     def test_a_custody_duty_keeps_its_wake_separate_from_erasable_payload(self):
         shell = "row-deadline-head"

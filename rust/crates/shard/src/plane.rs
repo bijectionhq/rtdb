@@ -118,6 +118,23 @@ impl Plane for ShardPlane {
         shard_write(core, seal_jobs, request, origin).await
     }
 
+    /// Orders a reaction edit across its custody owners (SHARD-v2 R73): admitted as the single-shard writer admits it, then
+    /// routed as any write, where the shard writer decides it alone and runs it as one `Xact` over every custody owner
+    /// ([`crate::writer`]'s `cross_participants`). Each owner's append projects its own share: the coordinator's guards the
+    /// cursor and refuses a stale one before the `Xact` commits, and each participant's copy covers its own custody slots,
+    /// so a logical cursor spanning owners advances all of them at the one version, or none.
+    async fn write_reaction(&self, core: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {
+        if core.options().row_deadline_store.is_none() {
+            return origin.refuse(Anomaly::from_code(rtdb_writer::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
+        }
+        if request.read_scope() != Some(&rtdb_value::labels::ReaderScope::Unrestricted) {
+            return origin.refuse(Anomaly::from_code(
+                rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(),
+                "Reaction edits require unrestricted database read authority"));
+        }
+        shard_write(core, seal_jobs, request, origin).await
+    }
+
     async fn seal(&self, core: &mut WriterCore, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         shard_seal(core, receipt).await
     }
@@ -424,8 +441,9 @@ pub async fn shard_databases(opener: &DatabaseOpener, db_id: Uuid, home: rtdb_lo
     let protection = opener.record_protection(db_id).await?;
     let settings = opener.settings();
     let monotonic = Arc::clone(&settings.monotonic);
+    let keys = opener.lineage_keys(db_id).await?;
     let deadlines = opener.row_deadline_store().cloned().map(|objects| DeadlineSink::new(
-        objects, Arc::clone(&settings.memory), opener.due_reporter().cloned(), rtdb_store::register::Db(db_id),
+        objects, Arc::clone(&settings.memory), opener.due_reporter().cloned(), rtdb_store::register::Db(db_id), keys,
     ));
     let owners = opener.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(home.pool()));
     Ok(Arc::new(LogShardDatabases::new(

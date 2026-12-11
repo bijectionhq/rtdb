@@ -401,6 +401,11 @@ impl ShardPort for OwnLogPort {
         Ok(self.log().commit_window(Timestamp::MAX).await?.0)
     }
 
+    /// Joins a giver's reaction enrollments into this shard's own custody root (SHARD-v2 R73).
+    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
+        self.log().adopt_reaction_enrollments(enrollments).await
+    }
+
     /// One call to home per ask: the reports not yet sent, the hold acknowledgement and the grant travel together, and
     /// what home owes the shard instead of a grant comes back with the answer ([`HomeSide::grant_batch`]).
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
@@ -670,7 +675,7 @@ pub(super) async fn stage_adoption(
     receiver.take_named_floors(floors).await?;
     // The moved places' deadline slots arrive with the places, before the `Adopted` that makes the receiver their owner
     // (SHARD-v2 R12, V8).
-    receiver.carry_slots(giver_log, &handoff.places).await?;
+    receiver.carry_slots(giver_log, handoff.place, &handoff.places).await?;
     // So do its kept-total carries, read from the giver's head, root and tail, never from the tail alone: an erase the
     // giver's log was trimmed past leaves no frame to replay (SHARD-v2 ix-guard, R28).
     let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;
@@ -733,7 +738,7 @@ pub(super) async fn finish_merge_own(
         home_writer.note_census_before(handoff.place);
         home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
         // The giver's deadline slots come back with its places, before home adopts them (SHARD-v2 R12, V8).
-        home_writer.carry_slots(port.log().as_ref(), &handoff.places).await?;
+        home_writer.carry_slots(port.log().as_ref(), handoff.place, &handoff.places).await?;
         let carried = home_writer.carry_kept_totals(giver.head(), handoff.place, &handoff.places)?;
         let carried = home_writer.carry_staged_parts(giver.head(), handoff.place, &handoff.places).await? || carried;
         // The carries reach home's root, published, before the `Adopted` that a replay would otherwise find without them.
@@ -950,6 +955,21 @@ impl HomeLog for MemorySeat {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }
         self.database.log.stage_automatic_expiries(edits).await
+    }
+
+    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> {
+        self.database.log.reaction_enrollments().await
+    }
+
+    /// Adopts through this seat, or refuses `rtdb/writer-fenced`, as an append does.
+    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
+        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+            return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
+        }
+        if *self.database.seat.lock().unwrap_or_else(|error| error.into_inner()) != self.seat {
+            return Err(segment_log_error(SegmentLogError::Fenced));
+        }
+        self.database.log.adopt_reaction_enrollments(enrollments).await
     }
 
     async fn version_ceiling(&self) -> Result<Option<Version>> { self.database.log.version_ceiling().await }

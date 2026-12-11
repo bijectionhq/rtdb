@@ -214,7 +214,7 @@ async fn a_fresh_read_across_shards_never_answers_above_the_version_it_checked_c
 }
 
 /// The reads of a database whose shard writers are `readers`, over home's placement map as it stands.
-fn reads_of(database: &Database, readers: impl IntoIterator<Item = ShardReader>) -> ShardReads {
+pub(super) fn reads_of(database: &Database, readers: impl IntoIterator<Item = ShardReader>) -> ShardReads {
     ShardReads {
         readers: readers.into_iter().map(|reader| (reader.shard(), reader)).collect(),
         placement: database.home.placement(),

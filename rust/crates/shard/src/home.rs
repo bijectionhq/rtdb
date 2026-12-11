@@ -2286,6 +2286,11 @@ impl ShardPort for Home {
     /// A fresh keeper round of home's own log (SHARD-v2 R69, §6).
     async fn keeper_lower(&self) -> Result<Timestamp> { Ok(self.log.commit_window(Timestamp::MAX).await?.0) }
 
+    /// Joins a giver's reaction enrollments into home's own custody root (SHARD-v2 R73): a merge into home.
+    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
+        self.log.adopt_reaction_enrollments(enrollments).await
+    }
+
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
         self.grant_for(ask, false).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant through home's log answers every ask"))

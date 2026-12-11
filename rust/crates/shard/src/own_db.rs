@@ -363,6 +363,7 @@ impl OwnDbCore for rtdb_writer::WriterCore {
         // Home's database is the one the pool knows the deadlines of every shard under (SHARD-v2 R4).
         Some(super::DeadlineSink::new(
             objects, Arc::clone(&self.options().memory), self.options().due_reporter.clone(), rtdb_store::register::Db(self.segment_log().database),
+            self.durable_transactions().head().snapshot().lineage_keys().clone(),
         ))
     }
 }

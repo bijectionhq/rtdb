@@ -43,7 +43,7 @@
         "rust/crates/shard/src/home_log.rs"
       ],
       "require": {
-        "an owner's append stages its frame's automatic-expiry delta under that append's reservation (SHARD-v2 R69)": "DeadlineEdits::of_frame\\(&frame\\.record,\\s*&frame\\.sections,\\s*&frame\\.expiries\\)\\?\\.map\\(\\|edits\\|\\s*edits\\.by_shard\\(shard\\)\\)"
+        "an owner's append stages its frame's automatic-expiry delta under that append's reservation (SHARD-v2 R69)": "DeadlineEdits::of_owner_frame\\(&frame\\.record,\\s*&frame\\.sections,\\s*&frame\\.expiries,\\s*&sink\\.keys,\\s*sink\\.reporter\\.is_some\\(\\)\\)\\?\\s*\\.map\\(\\|edits\\|\\s*edits\\.by_shard\\(shard\\)\\)"
       }
     },
     {
@@ -68,7 +68,7 @@
       ],
       "require": {
         "a receiver's adoption of moved expiries only adds, so a handoff repeated after the giver's release loses nothing (SHARD-v2 R69)": "pub fn adopting\\(deadlines: impl IntoIterator<Item = ExpiryDeadline>\\) -> Self \\{\\s*Self::staged\\(deadlines\\.into_iter\\(\\)\\.map\\(\\|deadline\\|\\s*\\(deadline,\\s*true\\)\\)\\.collect\\(\\),\\s*0\\)",
-        "a shard frame's edits take the owner's staged delta with the frame's own removals and sweep (SHARD-v2 R69)": "let\\s+automatic\\s*=\\s*AutomaticExpiryEdits::of_transaction\\(&tx,\\s*staged\\.entries\\.clone\\(\\),\\s*staged\\.restore\\)\\?;"
+        "a shard frame's edits take the owner's staged delta with the frame's own removals and sweep (SHARD-v2 R69)": "let\\s+automatic\\s*=\\s*AutomaticExpiryEdits::of_transaction\\(tx,\\s*staged\\.entries\\.clone\\(\\),\\s*staged\\.restore\\)\\?;"
       }
     },
     {

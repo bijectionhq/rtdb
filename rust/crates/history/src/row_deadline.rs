@@ -51,6 +51,17 @@ pub enum Edit {
     Cancel { event_id: Uuid },
 }
 
+/// What [`Slots::cover_reaction`] did to a sibling custody slot of an advanced logical cursor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Covered {
+    /// No slot, or an armed one with work above the cursor.
+    Unchanged,
+    /// The slot was covered and ended: its armed timer or its fired entry ends.
+    Ended(Slot),
+    /// The fired slot had uncovered work: `ended` ends and `armed` is armed at once.
+    Rearmed { ended: Slot, armed: Armed },
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refusal {
     InvalidRole,
@@ -259,6 +270,55 @@ impl Slots {
         entry.insert(slot);
         Ok(Some(armed))
     }
+
+    /// Advance this custody slot of a logical cursor whose guard another custody slot of the same transaction judged
+    /// (SHARD-v2 R73 at N > 1): the handler read the whole logical place through `consumed_through`, so every change this
+    /// owner observed at or below it is covered. A covered wake ends, armed or fired; a fired one with uncovered work
+    /// re-arms at once under a fresh event; an armed one with uncovered work stays. Never refuses on the guard, which this
+    /// slot does not hold.
+    pub fn cover_reaction(&mut self, consumed_through: u64, new_event: impl FnOnce() -> Uuid) -> Result<Covered, Refusal> {
+        let Entry::Occupied(mut entry) = self.0.entry(REACTION_PURPOSE.to_owned()) else { return Ok(Covered::Unchanged) };
+        let IndexedSlot::Reaction { slot, observed_through } = *entry.get() else { return Err(Refusal::InvalidRole) };
+        if observed_through <= consumed_through {
+            entry.remove();
+            return Ok(Covered::Ended(slot));
+        }
+        match slot {
+            Slot::Armed(_) => Ok(Covered::Unchanged),
+            Slot::FiredPending(fired) => {
+                let (rearmed, armed) = Self::immediate_reaction(observed_through, fired.armed.event_id, new_event())?;
+                entry.insert(rearmed);
+                Ok(Covered::Rearmed { ended: slot, armed })
+            }
+        }
+    }
+
+    /// The one custody slot of a logical cursor at a receiver after a handoff hands it `self`, the giver's (SHARD-v2 R73,
+    /// R57 §3.1): the receiver may hold its own slot of the same cursor from the cells it already owned. The kept generation
+    /// is a pending firing when exactly one side has one, else the giver's, so a handler's guard in flight stays valid;
+    /// the observed position is the maximum of both, so no observed change is lost to the race. Answers the reconciled
+    /// slots and the generation it drops, whose timer or fired entry ends. Idempotent: reconciled again with the same giver
+    /// slot it answers the same slots, and drops nothing new (at most the same generation again, whose end is idempotent).
+    pub fn reconcile_reaction(&self, receiver: &Self) -> (Self, Option<Slot>) {
+        let reaction = |slots: &Self| match slots.0.get(REACTION_PURPOSE) {
+            Some(IndexedSlot::Reaction { slot, observed_through }) => Some((*slot, *observed_through)),
+            _ => None,
+        };
+        let (kept, dropped, observed) = match (reaction(self), reaction(receiver)) {
+            (None, None) => return (Self::default(), None),
+            (Some((slot, observed)), None) | (None, Some((slot, observed))) => (slot, None, observed),
+            (Some((giver, given)), Some((held, observed))) => {
+                let receiver_fired = matches!(held, Slot::FiredPending(_)) && !matches!(giver, Slot::FiredPending(_));
+                let (kept, other) = if receiver_fired { (held, giver) } else { (giver, held) };
+                let dropped = (other.schedule().event_id != kept.schedule().event_id).then_some(other);
+                (kept, dropped, given.max(observed))
+            }
+        };
+        (Self(BTreeMap::from([(REACTION_PURPOSE.to_owned(), IndexedSlot::Reaction { slot: kept, observed_through: observed })])), dropped)
+    }
+
+    /// Whether these slots hold a reaction custody slot.
+    pub fn holds_reaction(&self) -> bool { matches!(self.0.get(REACTION_PURPOSE), Some(IndexedSlot::Reaction { .. })) }
 
     fn immediate_reaction(observed_through: u64, previous: Uuid, event_id: Uuid) -> Result<(IndexedSlot, Armed), Refusal> {
         if event_id.is_nil() || event_id == previous { return Err(Refusal::StaleEvent); }
@@ -489,6 +549,58 @@ mod tests {
         assert_eq!(slots.consume_reaction(first, 15, || unreachable!()), Err(Refusal::StaleEvent));
         assert_eq!(slots.consume_reaction(next, 15, || unreachable!()), Ok(None));
         assert!(slots.is_empty());
+    }
+
+    #[test]
+    fn a_sibling_custody_slot_is_covered_by_a_cursor_guarded_elsewhere() {
+        let (first, next) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let mut quiet = Slots::default();
+        assert_eq!(quiet.cover_reaction(5, || unreachable!()), Ok(Covered::Unchanged));
+
+        let mut armed = Slots::default();
+        let arming = armed.observe_reaction(10, || first).unwrap().unwrap();
+        assert_eq!(armed.cover_reaction(9, || unreachable!()), Ok(Covered::Unchanged), "uncovered armed work stays armed");
+        assert_eq!(armed.cover_reaction(10, || unreachable!()), Ok(Covered::Ended(Slot::Armed(arming))));
+        assert!(armed.is_empty());
+
+        let mut fired = Slots::default();
+        fired.observe_reaction(10, || first).unwrap();
+        fired.observe_reaction(14, || unreachable!()).unwrap();
+        let firing = fired.fire(REACTION_PURPOSE, first, 20).unwrap();
+        assert_eq!(fired.cover_reaction(12, || next),
+            Ok(Covered::Rearmed { ended: Slot::FiredPending(firing), armed: Armed { at_micros: 0, event_id: next } }));
+        assert!(fired.fire(REACTION_PURPOSE, next, 30).is_some());
+        assert!(matches!(fired.cover_reaction(14, || unreachable!()), Ok(Covered::Ended(Slot::FiredPending(_)))));
+        assert!(fired.is_empty());
+    }
+
+    #[test]
+    fn a_handed_custody_slot_keeps_the_firing_generation_and_the_maximum_observed_position() {
+        let (given, held) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let mut giver = Slots::default();
+        giver.observe_reaction(10, || given).unwrap();
+        let giver_firing = giver.fire(REACTION_PURPOSE, given, 20).unwrap();
+        let mut receiver = Slots::default();
+        let receiver_arming = receiver.observe_reaction(15, || held).unwrap().unwrap();
+
+        let (merged, dropped) = giver.reconcile_reaction(&receiver);
+        assert_eq!(dropped, Some(Slot::Armed(receiver_arming)), "the receiver's newer arming ends");
+        assert_eq!(merged.get(REACTION_PURPOSE), Some(Slot::FiredPending(giver_firing)), "the firing in flight is kept");
+        let mut consumed = merged.clone();
+        assert_eq!(consumed.consume_reaction(given, 12, || Uuid::from_u128(3)).unwrap().map(|armed| armed.at_micros), Some(0),
+            "the receiver's observation at 15 survives the merge and re-arms past a cursor at 12");
+        assert_eq!(giver.reconcile_reaction(&merged), (merged.clone(), None), "reconciled again it changes nothing");
+
+        let mut quiet_giver = Slots::default();
+        quiet_giver.observe_reaction(30, || given).unwrap();
+        let mut fired_receiver = Slots::default();
+        fired_receiver.observe_reaction(5, || held).unwrap();
+        let receiver_firing = fired_receiver.fire(REACTION_PURPOSE, held, 9).unwrap();
+        let (merged, dropped) = quiet_giver.reconcile_reaction(&fired_receiver);
+        assert_eq!(merged.get(REACTION_PURPOSE), Some(Slot::FiredPending(receiver_firing)), "a pending firing on one side wins");
+        assert!(matches!(dropped, Some(Slot::Armed(armed)) if armed.event_id == given));
+        assert_eq!(quiet_giver.reconcile_reaction(&merged).0, merged, "reconciled again it answers the same slots");
+        assert_eq!(Slots::default().reconcile_reaction(&Slots::default()), (Slots::default(), None));
     }
 
     #[test]

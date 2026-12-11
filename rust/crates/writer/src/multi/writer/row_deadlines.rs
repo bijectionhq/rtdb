@@ -8,7 +8,7 @@ use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_log::{DatabaseLog, append_capacity::AppendKind, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}, segment_log::{AppendFailure, SeatedLog, SegmentLogError, append_group_ranges}},
-    rtdb_history::row_deadline::{Armed, Slot, Refusal as SlotRefusal},
+    rtdb_history::row_deadline::{Armed, Covered, Slot, Slots, Refusal as SlotRefusal},
 };
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
@@ -31,6 +31,9 @@ pub struct DeadlineEdits {
     transition: DeadlineTransition,
     automatic: AutomaticExpiryEdits,
     reactions: Option<ReactionDecision>,
+    /// The owner's own decision of a shard frame (SHARD-v2 R73 at N > 1), projected into its reactions against the custody
+    /// root the append stages over, at the frame's exact record offset.
+    owner: Option<OwnerProjection>,
     rewind: Option<ReactionRewind>,
     /// The shard whose frame decided them, which a deadline they arm names as its hint (SHARD-v2 R4); `Unsharded` for a
     /// database of one shard.
@@ -70,7 +73,10 @@ impl DeadlineEdits {
     }
 
     fn transaction(removals: RowRemovals, edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>) -> Self {
-        Self { removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), reactions: None, rewind: None, target: DueTarget::Unsharded }
+        Self {
+            removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), reactions: None,
+            owner: None, rewind: None, target: DueTarget::Unsharded,
+        }
     }
 
     /// Add the reactions the owner judged for this exact frame, even when it has no ordinary
@@ -99,26 +105,80 @@ impl DeadlineEdits {
     pub fn of_frame(
         record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
     ) -> Result<Option<Self>> {
-        let tx = match TransactionRecord::from_entry(sections)? {
-            Some(TransactionRecord::Tx(tx)) => tx,
-            None => match record {
-                rtdb_format::log_record::Record::Shard(record) => match record.share_of() {
-                    Some((_, share)) => {
-                        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share)?;
-                        tx
-                    }
-                    None => return Ok(None),
-                },
-                _ => return Ok(None),
-            },
-        };
-        let application = Self::of_transaction(&tx)?;
-        let automatic = AutomaticExpiryEdits::of_transaction(&tx, staged.entries.clone(), staged.restore)?;
+        let Some(tx) = Self::frame_transaction(record, sections)? else { return Ok(None) };
+        Self::of_frame_transaction(&tx, staged)
+    }
+
+    /// The edits of the transaction `tx` a frame carries, with `staged`, the owner's automatic-expiry delta of the frame.
+    fn of_frame_transaction(tx: &rtdb_tx::transact::ResolvedTransact, staged: &AutomaticExpiryEdits) -> Result<Option<Self>> {
+        let application = Self::of_transaction(tx)?;
+        let automatic = AutomaticExpiryEdits::of_transaction(tx, staged.entries.clone(), staged.restore)?;
         if automatic.is_empty() { return Ok(application); }
         Ok(Some(Self {
             automatic,
             ..application.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()))
         }))
+    }
+
+    /// [`Self::of_frame`], with the owner's reaction projection of the frame (SHARD-v2 R73 at N > 1): the owner that
+    /// appends the frame matches the effects of its own share against the enrollments of its own custody root, and
+    /// applies the frame's enrollment edits and cursor advances, in the same append, at the frame's record offset. A
+    /// participant's `Copy` covers its custody slots of an advanced cursor, which the coordinator's append guarded; any
+    /// other frame is the owner's own decision and guards its cursor advances, refusing a stale one before its append
+    /// commits. `keys` locates a row's placement coordinate. A refused, voided or empty share holds no transaction, so it
+    /// projects nothing; replay never appends, so nothing replayed projects either.
+    /// `staged` is the owner's automatic-expiry delta of the frame, as [`Self::of_frame`] settles it (SHARD-v2 R69).
+    pub fn of_owner_frame(
+        record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
+        keys: &rtdb_keys::lineage::LineageKeys, can_arm: bool,
+    ) -> Result<Option<Self>> {
+        let Some(tx) = Self::frame_transaction(record, sections)? else { return Ok(None) };
+        let custody = match record {
+            rtdb_format::log_record::Record::Shard(rtdb_format::log_record::shard::ShardRecord::Copy { .. }) => ReactionCustody::Copied,
+            _ => ReactionCustody::Decided,
+        };
+        let edits_registry = reaction_mutations(&tx)?.is_some_and(|(_, ops)| ops.iter().any(|edit| !matches!(edit, ReactionMutation::Advance { .. })));
+        let owner = OwnerProjection { tx: tx.clone(), keys: keys.clone(), custody, can_arm, edits_registry };
+        Ok(Some(Self {
+            owner: Some(owner),
+            ..Self::of_frame_transaction(&tx, staged)?.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()))
+        }))
+    }
+
+    /// Whether this frame's owner projection edits the custody root's enrollments (an enrollment or a withdrawal).
+    pub fn edits_reaction_registry(&self) -> bool { self.owner.as_ref().is_some_and(|owner| owner.edits_registry) }
+
+    /// Whether this frame's owner projection advances a reaction cursor or edits an enrollment: a frame the owner must
+    /// project even where its custody root holds no enrollment.
+    pub fn has_reaction_edits(&self) -> bool {
+        self.owner.as_ref().is_some_and(|owner| reaction_mutations(&owner.tx).ok().flatten().is_some())
+    }
+
+    /// These edits with no owner projection: what an owner whose custody root holds no enrollment appends for a frame
+    /// that edits none, which matches nothing. `None` where nothing else is left to settle.
+    pub fn without_projection(self) -> Option<Self> {
+        let edits = Self { owner: None, ..self };
+        (!edits.removals.is_empty() || !edits.edits.is_empty() || !edits.automatic.is_empty() || edits.reactions.is_some()
+            || edits.rewind.is_some()).then_some(edits)
+    }
+
+    /// The transaction a frame carries: its own, or the share of a cross-shard transaction it folds.
+    fn frame_transaction(
+        record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry,
+    ) -> Result<Option<rtdb_tx::transact::ResolvedTransact>> {
+        Ok(match TransactionRecord::from_entry(sections)? {
+            Some(TransactionRecord::Tx(tx)) => Some(tx),
+            None => match record {
+                rtdb_format::log_record::Record::Shard(record) => match record.share_of() {
+                    Some((_, share)) => {
+                        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share)?;
+                        Some(tx)
+                    }
+                    None => None,
+                },
+                _ => None,
+            },
+        })
     }
 
     fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<Self>> {
@@ -160,6 +220,8 @@ enum EnrollmentEdit {
 struct ReactionEdit {
     observed: bool,
     consumed: Option<(Uuid, Version)>,
+    /// A cursor guarded at another custody slot of the same transaction advanced through this position (SHARD-v2 R73).
+    covered: Option<Version>,
     next_event: Uuid,
 }
 
@@ -168,7 +230,7 @@ impl ReactionDecision {
 
     fn edit(&mut self, address: ReactionAddress) -> &mut ReactionEdit {
         self.slots.entry(address).or_insert_with(|| ReactionEdit {
-            observed: false, consumed: None, next_event: Uuid::new_v4(),
+            observed: false, consumed: None, covered: None, next_event: Uuid::new_v4(),
         })
     }
 
@@ -187,6 +249,132 @@ impl ReactionDecision {
         edit.consumed = Some((event, through));
         Ok(())
     }
+
+    /// Advance this owner's custody slot of a cursor that another owner's custody slot guards in the same cross-shard
+    /// transaction (SHARD-v2 R73): a participant's copy covers, and never refuses, since it must land (X4).
+    pub fn cover(&mut self, address: ReactionAddress, through: Version) {
+        let edit = self.edit(address);
+        edit.covered = Some(edit.covered.map_or(through, |covered| covered.max(through)));
+    }
+}
+
+/// Whose decision a shard frame's reactions are projected from (SHARD-v2 R73 at N > 1).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReactionCustody {
+    /// The owner's own ordered decision: its own transaction, or the coordinator's own share of its committed `Xact`.
+    /// A stale cursor guard, or an advance outside its enrollment, refuses the frame before its append commits.
+    Decided,
+    /// A participant's copy of a committed `Xact`: it must land (SHARD-v2 §4 X4), so a cursor advance covers its own
+    /// custody slots without the guard, which the coordinator's append judged.
+    Copied,
+}
+
+/// The owner's own share of a frame, which the append projects into its reactions against the custody root it stages over.
+#[derive(Clone)]
+struct OwnerProjection {
+    tx: rtdb_tx::transact::ResolvedTransact,
+    keys: rtdb_keys::lineage::LineageKeys,
+    custody: ReactionCustody,
+    /// Whether the owner's database reports to a timer sink, which an enrollment's later wakes need.
+    can_arm: bool,
+    edits_registry: bool,
+}
+
+impl OwnerProjection {
+    /// The owner's reaction decision for this frame over `enrollments`, the custody root's enrollments at the frame's
+    /// record offset; `None` where none is enrolled and the frame edits none.
+    fn decision(&self, enrollments: &[ReactionEnrollment]) -> Result<Option<ReactionDecision>> {
+        let mutations = reaction_mutations(&self.tx)?;
+        if enrollments.is_empty() && mutations.is_none() { return Ok(None); }
+        // The frame's own enrollment edits come first, so the interests it observes for are those after them, as the single
+        // owner decides (`OwnerReactions::decide`); a durable enrollment observes only changes ordered after it.
+        let mut decision = ReactionDecision::new(self.tx.receipt().basis.version());
+        let mut interests: BTreeMap<Uuid, (rtdb_typed::submit::reaction::ReactionInterest, Option<Version>)> =
+            enrollments.iter().map(|entry| (entry.interest.id, (entry.interest.clone(), Some(entry.enrolled_at)))).collect();
+        if let Some((principal, ops)) = mutations {
+            let registry: BTreeMap<Uuid, ReactionEnrollment> = enrollments.iter().map(|entry| (entry.interest.id, entry.clone())).collect();
+            reaction_edits(&ops, principal, &registry, self.can_arm, self.custody, &mut decision)?;
+            for edit in &decision.enrollments {
+                match edit {
+                    EnrollmentEdit::Enroll { interest, .. } => { interests.entry(interest.id).or_insert_with(|| (interest.clone(), None)); }
+                    EnrollmentEdit::Withdraw { id: withdrawn, .. } => { interests.remove(withdrawn); }
+                }
+            }
+        }
+        ReactionInterests::from_admitted(interests.into_values())?.observe(&self.tx, &self.keys, &mut decision)?;
+        Ok(Some(decision))
+    }
+}
+
+/// The authenticated principal and the reaction mutations of `tx`'s selected branch, `None` where it carries none.
+fn reaction_mutations(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<([u8; 32], Vec<ReactionMutation>)>> {
+    let Some(frame) = tx.adapter_frame().map(SubmitFrame::decode).transpose()? else { return Ok(None); };
+    let BatchOutcome::Writes { branch, .. } = frame.outcome() else { return Ok(None); };
+    let request = tx.canonical_request().ok_or_else(invalid_frame)?.decode()?;
+    let (principal, submit) = request.adapter_submit().ok_or_else(invalid_frame)?;
+    let ops = submit.selected_ops(*branch).ok_or_else(invalid_frame)?;
+    let edits: Vec<ReactionMutation> = ops.iter().filter_map(|op| match op {
+        Mutation::Reaction(edit) => Some(edit.clone()),
+        _ => None,
+    }).collect();
+    Ok((!edits.is_empty()).then_some((*principal, edits)))
+}
+
+/// Applies a submission's reaction mutations to `decision`: enrollment and withdrawal edits of the custody root, and each
+/// cursor advance at its custody slot, guarded where the owner decided it, covering where it copies the decision.
+fn reaction_edits(
+    ops: &[ReactionMutation], principal: [u8; 32], enrollments: &BTreeMap<Uuid, ReactionEnrollment>, can_arm: bool,
+    custody: ReactionCustody, decision: &mut ReactionDecision,
+) -> Result<()> {
+    let mut registry_edits = BTreeSet::new();
+    let mut advances = BTreeSet::new();
+    for edit in ops {
+        edit.check()?;
+        let id = edit.id();
+        match edit {
+            ReactionMutation::Enroll(interest) => {
+                if custody == ReactionCustody::Decided && !can_arm { return Err(timer_unavailable()); }
+                if advances.contains(&id) || !registry_edits.insert(id) {
+                    return Err(reaction_edit_refused("The submission edits the same reaction enrollment twice"));
+                }
+                decision.enrollments.push(EnrollmentEdit::Enroll { principal, interest: interest.clone() });
+            }
+            ReactionMutation::Withdraw(id) => {
+                if advances.contains(id) || !registry_edits.insert(*id) {
+                    return Err(reaction_edit_refused("The submission edits the same reaction enrollment twice"));
+                }
+                decision.enrollments.push(EnrollmentEdit::Withdraw { principal, id: *id });
+            }
+            ReactionMutation::Advance { interest, place, event, through } => {
+                if registry_edits.contains(interest) {
+                    return Err(reaction_edit_refused("A cursor cannot advance in an edit of its enrollment"));
+                }
+                advances.insert(*interest);
+                match custody {
+                    ReactionCustody::Decided => {
+                        let entry = enrollments.get(interest).ok_or_else(|| stale_reaction("The reaction enrollment is absent"))?;
+                        if entry.principal != principal {
+                            return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
+                                "The authenticated principal does not own the reaction interest"));
+                        }
+                        if *through < entry.enrolled_at || entry.interest.members.as_ref().is_some_and(|filter| !filter.admits(place)) {
+                            return Err(reaction_edit_refused("The cursor is outside its reaction enrollment"));
+                        }
+                        let address = ReactionAddress::new(entry.interest.table.table_ref(), place, *interest).ok_or_else(invalid_frame)?;
+                        decision.consume(address, *event, *through)?;
+                    }
+                    // The coordinator judged the guard, the principal and the enrollment: a copy covers what its own custody
+                    // root holds of the cursor, and an interest its root does not hold has no custody slot here.
+                    ReactionCustody::Copied => {
+                        let Some(entry) = enrollments.get(interest) else { continue };
+                        let Some(address) = ReactionAddress::new(entry.interest.table.table_ref(), place, *interest) else { continue };
+                        if *through < decision.version { decision.cover(address, *through); }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 struct ReactionRewind {
@@ -344,7 +532,7 @@ impl OwnerReactions {
             updated = self.interests_after(&decision.enrollments)?;
             &updated
         };
-        interests.observe(tx, &self.head, &mut decision)?;
+        interests.observe(tx, self.head.snapshot().lineage_keys(), &mut decision)?;
         Ok(decision)
     }
 
@@ -360,52 +548,8 @@ impl OwnerReactions {
     }
 
     fn reaction_edits(&self, tx: &rtdb_tx::transact::ResolvedTransact, decision: &mut ReactionDecision) -> Result<()> {
-        let Some(frame) = tx.adapter_frame().map(SubmitFrame::decode).transpose()? else { return Ok(()); };
-        let BatchOutcome::Writes { branch, .. } = frame.outcome() else { return Ok(()); };
-        let request = tx.canonical_request().ok_or_else(invalid_frame)?.decode()?;
-        let (principal, submit) = request.adapter_submit().ok_or_else(invalid_frame)?;
-        let ops = submit.selected_ops(*branch).ok_or_else(invalid_frame)?;
-        let mut registry_edits = BTreeSet::new();
-        let mut advances = BTreeSet::new();
-        for edit in ops.iter().filter_map(|op| match op {
-            Mutation::Reaction(edit) => Some(edit),
-            _ => None,
-        }) {
-            edit.check()?;
-            let id = edit.id();
-            match edit {
-                ReactionMutation::Enroll(interest) => {
-                    if !self.can_arm { return Err(timer_unavailable()); }
-                    if advances.contains(&id) || !registry_edits.insert(id) {
-                        return Err(reaction_edit_refused("The submission edits the same reaction enrollment twice"));
-                    }
-                    decision.enrollments.push(EnrollmentEdit::Enroll { principal: *principal, interest: interest.clone() });
-                }
-                ReactionMutation::Withdraw(id) => {
-                    if advances.contains(id) || !registry_edits.insert(*id) {
-                        return Err(reaction_edit_refused("The submission edits the same reaction enrollment twice"));
-                    }
-                    decision.enrollments.push(EnrollmentEdit::Withdraw { principal: *principal, id: *id });
-                }
-                ReactionMutation::Advance { interest, place, event, through } => {
-                    if registry_edits.contains(interest) {
-                        return Err(reaction_edit_refused("A cursor cannot advance in an edit of its enrollment"));
-                    }
-                    advances.insert(*interest);
-                    let entry = self.enrollments.get(interest).ok_or_else(|| stale_reaction("The reaction enrollment is absent"))?;
-                    if entry.principal != *principal {
-                        return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
-                            "The authenticated principal does not own the reaction interest"));
-                    }
-                    if *through < entry.enrolled_at || entry.interest.members.as_ref().is_some_and(|filter| !filter.admits(place)) {
-                        return Err(reaction_edit_refused("The cursor is outside its reaction enrollment"));
-                    }
-                    let address = ReactionAddress::new(entry.interest.table.table_ref(), place, *interest).ok_or_else(invalid_frame)?;
-                    decision.consume(address, *event, *through)?;
-                }
-            }
-        }
-        Ok(())
+        let Some((principal, ops)) = reaction_mutations(tx)? else { return Ok(()) };
+        reaction_edits(&ops, principal, &self.enrollments, self.can_arm, ReactionCustody::Decided, decision)
     }
 }
 
@@ -614,7 +758,14 @@ impl DeadlineEdits {
             roots = next;
         }
         let (mut rows, mut cancelled) = index.removed(roots, &self.removals).await?;
-        if let Some(reactions) = &self.reactions {
+        // The owner's projection reads the enrollments its custody root holds at this frame's record offset: an
+        // enrollment an earlier frame of the same append staged is the owner's from that frame on (SHARD-v2 R73).
+        let projected = match &self.owner {
+            Some(owner) => owner.decision(&index.reaction_enrollments(roots).await?)?,
+            None => None,
+        };
+        let reactions = projected.as_ref().or(self.reactions.as_ref());
+        if let Some(reactions) = reactions {
             for edit in &reactions.enrollments {
                 match edit {
                     EnrollmentEdit::Enroll { principal, interest } => {
@@ -668,7 +819,7 @@ impl DeadlineEdits {
                 timers.insert(timer_key, timer(armed));
             }
         }
-        if let Some(reactions) = &self.reactions {
+        if let Some(reactions) = reactions {
             for (address, edit) in &reactions.slots {
                 let row = address.row();
                 let slots = match rows.entry(row.clone()) {
@@ -684,6 +835,27 @@ impl DeadlineEdits {
                     armed = slots.consume_reaction(event, through.0, || edit.next_event)
                         .map_err(|error| stale_reaction(format!("The pending reaction wake could not be consumed: {error:?}")))?;
                 }
+                if let Some(through) = edit.covered {
+                    let timer_key = (row.clone(), REACTION_PURPOSE.to_owned());
+                    match slots.cover_reaction(through.0, || edit.next_event)
+                        .map_err(|error| reaction_edit_refused(format!("The reaction custody slot could not be covered: {error:?}")))?
+                    {
+                        Covered::Unchanged => {}
+                        // A covered armed wake ends at the pool, unless this same staging armed it; a covered firing ends
+                        // with its fired entry, which the slot change reports below.
+                        Covered::Ended(Slot::Armed(previous)) => {
+                            armed = None;
+                            if timers.remove(&timer_key).is_none() {
+                                ended.push(RowDeadlineDue {
+                                    target: self.target, table: row.table.clone(), row_key: row.row_key.clone(),
+                                    role: REACTION_PURPOSE.to_owned(), at_micros: previous.at_micros, event_id: previous.event_id,
+                                });
+                            }
+                        }
+                        Covered::Ended(Slot::FiredPending(_)) => armed = None,
+                        Covered::Rearmed { armed: next, .. } => armed = Some(next),
+                    }
+                }
                 if let Some(armed) = armed {
                     timers.insert((row.clone(), REACTION_PURPOSE.to_owned()), RowDeadlineDue {
                         target: self.target, table: row.table.clone(), row_key: row.row_key.clone(), role: REACTION_PURPOSE.to_owned(),
@@ -698,7 +870,7 @@ impl DeadlineEdits {
             table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         }).chain(cancelled.iter().map(RowDeadlineDue::from)));
-        let next = if let Some(reactions) = &self.reactions && next != predecessor {
+        let next = if let Some(reactions) = reactions && next != predecessor {
             index.record_reaction_cut(next, reactions.version).await?
         } else {
             next
@@ -800,9 +972,135 @@ pub struct MemoryDeadlines {
     slots: std::sync::Mutex<BTreeMap<(rtdb_value::id::TableRef, Vec<u8>, String), rtdb_history::row_deadline::Armed>>,
     /// The owner's automatic expiries (SHARD-v2 R69), as its index's time and row orders hold them.
     expiries: std::sync::Mutex<std::collections::BTreeSet<ExpiryDeadline>>,
+    /// The reaction custody this database holds (SHARD-v2 R73): its enrollments and its custody slots, as a Logkeeper
+    /// database's custody root holds them.
+    reactions: std::sync::Mutex<MemoryReactions>,
+}
+
+#[derive(Clone, Default)]
+struct MemoryReactions {
+    enrollments: BTreeMap<Uuid, ReactionEnrollment>,
+    slots: BTreeMap<RowAddress, Slots>,
+}
+
+impl MemoryReactions {
+    /// Applies one frame's reaction decision as the custody root's staging does, answering the wakes it ends and arms.
+    /// Refuses, changing nothing the caller keeps, on a stale cursor guard or a refused enrollment edit.
+    fn apply(&mut self, reactions: &ReactionDecision, target: DueTarget, ended: &mut Vec<RowDeadlineDue>, armed: &mut Vec<RowDeadlineDue>) -> Result<()> {
+        let due = |row: &RowAddress, slot: Armed| RowDeadlineDue {
+            target, table: row.table.clone(), row_key: row.row_key.clone(), role: REACTION_PURPOSE.to_owned(),
+            at_micros: slot.at_micros, event_id: slot.event_id,
+        };
+        for edit in &reactions.enrollments {
+            match edit {
+                EnrollmentEdit::Enroll { principal, interest } => match self.enrollments.get(&interest.id) {
+                    Some(prior) if prior.principal != *principal => return Err(Anomaly::from_code(
+                        Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), "The authenticated principal does not own the reaction interest")),
+                    Some(prior) if prior.interest != *interest => return Err(stale_reaction("The reaction interest id is already bound to another selection")),
+                    Some(_) => {}
+                    None => { self.enrollments.insert(interest.id, ReactionEnrollment { principal: *principal, interest: interest.clone(), enrolled_at: reactions.version }); }
+                },
+                EnrollmentEdit::Withdraw { principal, id } => {
+                    let Some(prior) = self.enrollments.get(id) else { continue };
+                    if prior.principal != *principal {
+                        return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
+                            "The authenticated principal does not own the reaction interest"));
+                    }
+                    self.enrollments.remove(id);
+                    let withdrawn: Vec<RowAddress> = self.slots.keys()
+                        .filter(|row| ReactionAddress::parts(&row.row_key).is_some_and(|(_, interest)| interest == *id)).cloned().collect();
+                    for row in withdrawn {
+                        if let Some(slot) = self.slots.remove(&row).and_then(|slots| slots.get(REACTION_PURPOSE)) {
+                            ended.push(due(&row, slot.schedule()));
+                        }
+                    }
+                }
+            }
+        }
+        for (address, edit) in &reactions.slots {
+            let row = address.row();
+            let slots = self.slots.entry(row.clone()).or_default();
+            let before = slots.get(REACTION_PURPOSE);
+            let changed_at = reactions.version.0;
+            if edit.observed {
+                slots.observe_reaction(changed_at, || edit.next_event)
+                    .map_err(|error| reaction_edit_refused(format!("The reaction wake could not be set: {error:?}")))?;
+            }
+            if let Some((guard, consumed)) = edit.consumed {
+                slots.consume_reaction(guard, consumed.0, || edit.next_event)
+                    .map_err(|error| stale_reaction(format!("The pending reaction wake could not be consumed: {error:?}")))?;
+            }
+            if let Some(covered) = edit.covered {
+                slots.cover_reaction(covered.0, || edit.next_event)
+                    .map_err(|error| reaction_edit_refused(format!("The reaction custody slot could not be covered: {error:?}")))?;
+            }
+            let after = slots.get(REACTION_PURPOSE);
+            if slots.is_empty() { self.slots.remove(row); }
+            if before != after {
+                if let Some(before) = before { ended.push(due(row, before.schedule())); }
+                if let Some(Slot::Armed(next)) = after { armed.push(due(row, next)); }
+            }
+        }
+        Ok(())
+    }
 }
 
 impl MemoryDeadlines {
+    /// Settles the edits of one append's frames in order, all or none (SHARD-v2 R73): a frame whose reaction projection
+    /// refuses (a stale cursor guard) refuses the whole append before anything of it commits, as the custody root's
+    /// reservation does. Answers the slots the edits ended, in frame order.
+    pub fn settle_all(&self, edits: &[DeadlineEdits]) -> Result<Vec<RowDeadlineDue>> {
+        let mut reactions = self.reactions.lock().unwrap_or_else(|error| error.into_inner());
+        let mut staged = reactions.clone();
+        let mut ended = Vec::new();
+        let mut armed = Vec::new();
+        for edit in edits {
+            let projected = match &edit.owner {
+                Some(owner) => owner.decision(&staged.enrollments.values().cloned().collect::<Vec<_>>())?,
+                None => None,
+            };
+            if let Some(decision) = projected.as_ref().or(edit.reactions.as_ref()) {
+                staged.apply(decision, edit.target, &mut ended, &mut armed)?;
+            }
+        }
+        *reactions = staged;
+        drop(reactions);
+        for edit in edits {
+            ended.extend(self.settle(edit));
+        }
+        Ok(ended)
+    }
+
+    /// The reaction custody slots this database holds now, by custody address (SHARD-v2 R73).
+    pub fn reaction_slots(&self) -> BTreeMap<RowAddress, Slots> {
+        self.reactions.lock().unwrap_or_else(|error| error.into_inner()).slots.clone()
+    }
+
+    /// The enrollments this database's custody holds now (SHARD-v2 R73).
+    pub fn reaction_enrollments(&self) -> Vec<ReactionEnrollment> {
+        self.reactions.lock().unwrap_or_else(|error| error.into_inner()).enrollments.values().cloned().collect()
+    }
+
+    /// Adopts a giver's enrollments beside this database's own, as a handoff carries them (SHARD-v2 R73): an identical
+    /// enrollment is kept as it stands.
+    pub fn adopt_enrollments(&self, enrollments: Vec<ReactionEnrollment>) {
+        let mut reactions = self.reactions.lock().unwrap_or_else(|error| error.into_inner());
+        for entry in enrollments {
+            reactions.enrollments.entry(entry.interest.id).or_insert(entry);
+        }
+    }
+
+    /// Makes the reaction custody slots of the rows `holds` names the reconciliation of `incoming`, the giver's, with this
+    /// database's own ([`Slots::reconcile_reaction`]).
+    pub fn adopt_reactions(&self, holds: &dyn Fn(&RowAddress) -> bool, incoming: &BTreeMap<RowAddress, Slots>) {
+        let mut reactions = self.reactions.lock().unwrap_or_else(|error| error.into_inner());
+        for (row, given) in incoming.iter().filter(|(row, _)| holds(row)) {
+            let held = reactions.slots.get(row).cloned().unwrap_or_default();
+            let (merged, _) = given.reconcile_reaction(&held);
+            if merged.is_empty() { reactions.slots.remove(row); } else { reactions.slots.insert(row.clone(), merged); }
+        }
+    }
+
     /// Settles `edits` and answers the slots its removals ended, in row and role order.
     pub fn settle(&self, edits: &DeadlineEdits) -> Vec<RowDeadlineDue> {
         let mut slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
@@ -966,5 +1264,69 @@ mod tests {
         assert_eq!(second.target, DueTarget::Shard(ShardId(2)));
         assert!(matches!(index.slots(next, address.row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::Armed(_))));
         assert!(matches!(index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::FiredPending(_))));
+    }
+
+    /// SHARD-v2 R73: a logical cursor spanning two owners advances both custody slots under the one guard. The coordinator's own
+    /// decision consumes its firing; the participant's copy covers its own slot through the same position, ending the armed
+    /// wake the cursor covers. A stale guard refuses the coordinator's staging, so no `Xact` commits and no copy is written.
+    #[tokio::test]
+    async fn a_cursor_spanning_owners_advances_every_custody_slot_under_one_guard() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let coordinator = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let participant = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(2)));
+        let address = ReactionAddress::new(TableRef::new("app", "jobs"), b"place", Uuid::from_u128(3)).unwrap();
+        let (mut timers, mut ended) = (Timers::new(), Vec::new());
+        let observe = |at: u64| {
+            let mut decision = ReactionDecision::new(Version(at));
+            decision.observe(address.clone());
+            DeadlineEdits::with_reactions(None, decision).unwrap()
+        };
+        let guarded = observe(10).stage(&coordinator, RowDeadlineRoots::default(), &mut timers, &mut ended).await.unwrap();
+        let fired = std::mem::take(&mut timers).into_values().next().unwrap();
+        let (guarded, _) = coordinator.stage_fire(guarded, address.row().clone(), REACTION_PURPOSE, fired.event_id, 200).await.unwrap().unwrap();
+        let covered = observe(9).stage(&participant, RowDeadlineRoots::default(), &mut timers, &mut ended).await.unwrap();
+        let participant_wake = std::mem::take(&mut timers).into_values().next().unwrap();
+
+        let mut stale = ReactionDecision::new(Version(12));
+        stale.consume(address.clone(), Uuid::from_u128(0xdead), Version(10)).unwrap();
+        assert!(DeadlineEdits::with_reactions(None, stale).unwrap().stage(&coordinator, guarded, &mut timers, &mut ended).await.is_err(),
+            "a stale guard refuses the coordinator's staging before its append");
+
+        let mut consume = ReactionDecision::new(Version(12));
+        consume.consume(address.clone(), fired.event_id, Version(10)).unwrap();
+        let consumed = DeadlineEdits::with_reactions(None, consume).unwrap().stage(&coordinator, guarded, &mut timers, &mut ended).await.unwrap();
+        let mut cover = ReactionDecision::new(Version(12));
+        cover.cover(address.clone(), Version(10));
+        let copied = DeadlineEdits::with_reactions(None, cover).unwrap().stage(&participant, covered, &mut timers, &mut ended).await.unwrap();
+        assert!(coordinator.slots(consumed, address.row()).await.unwrap().is_empty(), "the guarded firing is consumed");
+        assert!(participant.slots(copied, address.row()).await.unwrap().is_empty(), "the sibling slot the cursor covers ends");
+        assert!(ended.iter().any(|due| due.event_id == participant_wake.event_id), "the covered armed wake ends at the pool");
+        assert!(ended.iter().any(|due| due.event_id == fired.event_id), "the consumed firing ends");
+        assert!(timers.is_empty(), "no uncovered change re-arms");
+    }
+
+    /// SHARD-v2 R73: the in-memory owner append refuses a stale cursor guard before any of it commits, as the custody root's
+    /// reservation does: the frames before it in the same append change nothing either.
+    #[test]
+    fn the_in_memory_owner_append_refuses_a_stale_cursor_before_committing() {
+        let deadlines = MemoryDeadlines::default();
+        let address = ReactionAddress::new(TableRef::new("app", "jobs"), b"place", Uuid::from_u128(3)).unwrap();
+        let mut first = ReactionDecision::new(Version(10));
+        first.observe(address.clone());
+        deadlines.settle_all(&[DeadlineEdits::with_reactions(None, first).unwrap()]).unwrap();
+        let before = deadlines.reaction_slots();
+        assert!(matches!(before[address.row()].get(REACTION_PURPOSE), Some(Slot::Armed(_))));
+
+        let other = ReactionAddress::new(TableRef::new("app", "jobs"), b"other", Uuid::from_u128(3)).unwrap();
+        let mut earlier = ReactionDecision::new(Version(11));
+        earlier.observe(other.clone());
+        let mut stale = ReactionDecision::new(Version(12));
+        stale.consume(address.clone(), Uuid::from_u128(0xdead), Version(10)).unwrap();
+        let refused = deadlines.settle_all(&[
+            DeadlineEdits::with_reactions(None, earlier).unwrap(), DeadlineEdits::with_reactions(None, stale).unwrap(),
+        ]);
+        assert!(refused.is_err(), "an armed wake holds no firing to consume");
+        assert_eq!(deadlines.reaction_slots(), before, "nothing of the refused append committed");
     }
 }

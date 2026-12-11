@@ -1635,6 +1635,7 @@
    "rtdb.shard/placement-invalid",
    "rtdb.shard/placement-trimmed",
    "rtdb.shard/publish-scoped-erase",
+   "rtdb.shard/reaction-custody-split",
    "rtdb.shard/read-empty",
    "rtdb.shard/reader-scope-not-admitted",
    "rtdb.shard/readmit",

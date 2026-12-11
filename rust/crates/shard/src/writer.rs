@@ -408,6 +408,19 @@ impl ShardWriter {
                 replies.push(self.transact_scoped(&ready, &units).await);
                 continue;
             }
+            // SHARD-v2 R73: a reaction edit is an ordering barrier, as at N = 1: the writes queued before it run as their own
+            // batch and it runs as its own, so a stale cursor guard its owner's append refuses refuses no other write.
+            if reacts(&ready.transact) {
+                let neighbours = std::mem::take(&mut batch);
+                if !neighbours.is_empty() {
+                    replies.extend(self.transact_batch(&neighbours).await);
+                }
+                match self.cross_participants(&ready, &claimed) {
+                    Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await),
+                    None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await),
+                }
+                continue;
+            }
             match self.cross_participants(&ready, &claimed) {
                 // A write on several shards is a cross-shard transaction (SHARD-v1 §6). The writes before it decide at the
                 // head it reads and share its append.
@@ -1481,6 +1494,11 @@ pub(crate) fn row_cells(request: &GuardedWrite, head: &HeadState) -> Vec<RowCell
 pub(super) fn home_only(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_none() && request.anchor.is_home())
         || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
+}
+
+/// Whether `request` edits a reaction enrollment or advances a reaction cursor (SHARD-v2 R73).
+pub(super) fn reacts(request: &GuardedWrite) -> bool {
+    request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits())
 }
 
 /// Whether `request` erases by unit, alone or beside writes: the physical-removal throttle never refuses it (SHARD-v2 §5.1 K11).

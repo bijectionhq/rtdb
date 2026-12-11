@@ -37,6 +37,7 @@ mod owed_xshard;
 mod owner_erase;
 mod placed;
 mod quota;
+mod reactions;
 mod reads;
 mod named_floors;
 mod reservations;

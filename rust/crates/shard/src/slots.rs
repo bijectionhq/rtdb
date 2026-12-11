@@ -20,6 +20,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_history::row_deadline::Slots;
 use rtdb_tx::typed::placer::Locator;
+use rtdb_typed::submit::reaction::ReactionAddress;
 use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::{Place, TableRef}};
 
 /// The slots of some rows, as a head holds them.
@@ -34,12 +35,38 @@ pub type HandedExpiries = std::collections::BTreeSet<rtdb_fold_persisted::row_de
 pub struct MovedPlaces {
     ranges: Vec<PlacedRange>,
     places: Locator,
+    /// The placement map and the version of the `Place` this handoff runs under, which decide whether it hands over a
+    /// reaction custody slot (SHARD-v2 R73): `None` where the handoff carries no reaction custody.
+    custody: Option<(ShardPlacement, u64)>,
 }
 
 impl MovedPlaces {
     /// The places `ranges` name, with typed row names located by `places`, the placer bound to the head they are carried at.
     pub fn new(ranges: &[PlaceRange], places: Locator) -> Self {
-        Self { ranges: ranges.iter().map(PlacedRange::from).collect(), places }
+        Self { ranges: ranges.iter().map(PlacedRange::from).collect(), places, custody: None }
+    }
+
+    /// This handoff, run under the `Place` at `place` of `placement`, which decides the reaction custody it hands over.
+    pub fn with_custody(self, placement: &ShardPlacement, place: u64) -> Self {
+        Self { custody: Some((placement.clone(), place)), ..self }
+    }
+
+    /// Whether the handoff hands over the giver's reaction custody slot of the logical cursor at `row` (SHARD-v2 R73, R57
+    /// §3.1). Custody is cell-scoped: each owner holds its own slot of a cursor for the cells of the member place it owns,
+    /// so a handoff of part of the place leaves the giver's slot with the giver, and the receiver observes the cells it
+    /// takes in a slot of its own. The slot moves only with the giver's last cell of the place, the giver then owning none,
+    /// and the receiver reconciles it with any slot of its own ([`rtdb_history::row_deadline::Slots::reconcile_reaction`]).
+    /// A handoff with no custody decision hands over the slot of a place it moves whole.
+    pub fn holds_reaction(&self, row: &RowAddress) -> bool {
+        let Some((name, _)) = ReactionAddress::parts(&row.row_key) else { return false };
+        let place = self.place_of(&row.table, name);
+        match &self.custody {
+            Some((placement, at)) => match self.giver(placement, *at) {
+                Ok(Some(giver)) => self.gives_partial(placement, giver, place, *at).unwrap_or(false),
+                _ => false,
+            },
+            None => self.holds_place(place),
+        }
     }
 
     /// Whether the handoff moves the row at `cell`: row-scoped state (a row, its deadline slot, its index entries) moves by
@@ -66,8 +93,12 @@ impl MovedPlaces {
     /// Whether the handoff moves the logical place a kept-total carry lies at, named by its place bytes (R28).
     pub fn holds_carry(&self, table: &TableRef, place: &[u8]) -> bool { self.holds_place(self.places.place(table, place)) }
 
-    /// Whether the handoff moves the row `row`: the cell its base row lies at.
-    pub fn holds(&self, row: &RowAddress) -> bool { self.holds_cell(self.places.cell(&row.table, &row.row_key)) }
+    /// Whether the handoff moves the row `row`: the cell its base row lies at. A reaction custody address names no row: it
+    /// moves by [`Self::holds_reaction`], never by the cell an ordinary row of its key would lie at.
+    pub fn holds(&self, row: &RowAddress) -> bool {
+        if ReactionAddress::parts(&row.row_key).is_some() { return self.holds_reaction(row); }
+        self.holds_cell(self.places.cell(&row.table, &row.row_key))
+    }
 
     /// Whether the handoff moves some cell of `place`, whole or in part.
     pub fn touches_place(&self, table: &TableRef, name: &[u8]) -> bool {
@@ -229,6 +260,27 @@ mod tests {
         let owned = moved.owned_before(&placement, ShardId(1), Place::At([0x50, 0, 0, 0]), 20).unwrap();
         assert!(owned, "the giver owned cells of the half place just below the Place");
         assert!(!moved.owned_before(&placement, ShardId(2), Place::At([0x51, 0, 0, 0]), 20).unwrap());
+    }
+
+    /// SHARD-v2 R73: a reaction custody slot of a split place stays with a giver that keeps a cell of the place, and moves with
+    /// its last cell. Guessed fixture: `alpha` of `app.placed` lies at place 0x50 (`ONE`), whose upper half of cells shard 1
+    /// took from home at version 10.
+    #[test]
+    fn a_reaction_custody_slot_moves_with_the_givers_last_cell_of_its_place() {
+        use rtdb_format::log_record::shard::ShardRecord;
+        let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
+        let (low, high) = (0x50u64 << 56, 0x51u64 << 56);
+        let placement = ShardPlacement::default()
+            .fold_record(&ShardRecord::Place { places: vec![cells(low | 0x8000_0000, high)], shard: ShardId(1), epoch: 1, seat: None }, 10)
+            .unwrap();
+        let table = TableRef::new("app", "placed");
+        let custody = ReactionAddress::new(table.clone(), b"alpha", uuid::Uuid::from_u128(7)).unwrap().row().clone();
+        let part = MovedPlaces::new(&[cells(low | 0xC000_0000, high)], locator(placed_alpha)).with_custody(&placement, 30);
+        assert!(!part.holds(&custody), "shard 1 keeps cells of the place, and its custody slot with them");
+        let last = MovedPlaces::new(&[cells(low | 0x8000_0000, high)], locator(placed_alpha)).with_custody(&placement, 30);
+        assert!(last.holds(&custody), "the giver's last cell of the place hands its custody slot over");
+        let ordinary = RowAddress { table: table.clone(), row_key: rtdb_value::place::row_key(b"alpha", b"r1") };
+        assert_eq!(last.holds(&ordinary), last.holds_cell(last.places.cell(&table, &ordinary.row_key)), "an ordinary row still moves by its cell");
     }
 
     #[test]

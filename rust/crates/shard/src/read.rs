@@ -543,6 +543,24 @@ pub struct DeadlineOwner {
 /// home's record of it landed. The interval after a committed `Place` is refused retryably
 /// ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)); a cell no `Place` ever moved, or one home owns, is
 /// answered at once. [`ShardReads::deadline_owner_of`] and the cell's hot-home replay of a head both answer through it.
+/// The holder of the reaction custody slot at a synthetic reaction address whose member place lies at `place` (SHARD-v2 R73):
+/// a reaction address names no row, so it is never located as an ordinary row's key would be. Custody is cell-scoped, each
+/// owner of a cell of the place holding its own slot of the cursor; a place one shard owns whole has that shard as its one
+/// holder, answered with the custody verdict of the place's anchor cell ([`deadline_owner_in`]), and `Home` holds a place at
+/// home. A place several shards own names no one holder by its address alone: refused retryably
+/// ([`REACTION_CUSTODY_SPLIT`](crate::errors::REACTION_CUSTODY_SPLIT)), so the pool's invitation and fired entry stay
+/// home-scoped and unlisted.
+pub fn reaction_owner_in(
+    placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
+    place: rtdb_value::id::Place, live: impl Fn(ShardId, Version) -> bool,
+) -> Result<DeadlineOwner> {
+    if place.cells().is_some() && placement.sole_owner_at(place, placement.version())?.is_none() {
+        return Err(Anomaly::from_code(crate::errors::REACTION_CUSTODY_SPLIT,
+            "Several shards own cells of the reaction's member place, each holding its own custody slot of the cursor"));
+    }
+    deadline_owner_in(placement, roots, home, place.anchor_cell(), live)
+}
+
 pub fn deadline_owner_in(
     placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
     cell: rtdb_value::cell::Cell, live: impl Fn(ShardId, Version) -> bool,
@@ -567,8 +585,22 @@ impl ShardReads {
     /// row's cell is located by its table's placement in home's published head, and its slot lies at that cell (SHARD-v2
     /// R57 §1); with no home head published here nothing is placed that this runtime could resolve, and the row lies at
     /// `Home`. Answers only once the owner has adopted the `Place` that gave it the cell ([`Self::deadline_owner_of`]).
+    ///
+    /// A synthetic reaction address (row-key prefix `0xffff`, the interest id, the member place) resolves by its member
+    /// place's custody ([`reaction_owner_in`], SHARD-v2 R73), never as an ordinary row's key.
     pub fn deadline_owner(&self, home: uuid::Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<DeadlineOwner> {
-        let cell = match self.readers.get(&ShardId::HOME).and_then(|reader| reader.head()) {
+        let head = self.readers.get(&ShardId::HOME).and_then(|reader| reader.head());
+        if let Some((member, _)) = rtdb_typed::submit::reaction::ReactionAddress::parts(row_key) {
+            let place = match &head {
+                Some(head) => rtdb_tx::typed::placer::declared_place(head, table, member),
+                None => rtdb_value::id::Place::Home,
+            };
+            let listed = head.as_ref().map_or(&[][..], |head| head.catalog().shard_roots());
+            return reaction_owner_in(&self.placement, listed, home, place, |shard, place| {
+                self.readers.get(&shard).is_some_and(|reader| reader.adopted(place))
+            });
+        }
+        let cell = match head {
             Some(head) => super::writer::row_cell(&head, table, row_key),
             None => rtdb_value::cell::Cell::Home,
         };

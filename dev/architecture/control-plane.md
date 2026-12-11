@@ -420,6 +420,26 @@ A firing that survives the target cut stays pending, and a wake undone above the
 A retained terminal head keeps the inactive slot-root reference for forks.
 A fork projects the capped registry and its outstanding wakes, restricting inherited wakes to selected places for a filtered birth.
 Each inherited wake has a child-specific generation, and the Cold birth CAS installs its slots before the pool reconciles their invitations.
+
+### Reaction custody at N > 1 (SHARD-v2 R73)
+
+Reaction custody is cell-scoped (R57 §1).
+Each owner holds its own custody slot of a logical cursor for the cells of the member place it owns, a split place included, under the same custody address.
+Every custody owner holds the enrollments and their stock in its own custody root.
+An owner's append projects each frame into its reactions at the frame's record offset, against the enrollments its custody root holds there.
+The projection reads the owner's own decision, or its own share of a cross-shard `Xact`, and never another owner's effects.
+An enrollment observes only changes ordered after its enrollment version.
+The owner's own decision guards a cursor advance, and a stale guard refuses the append before any of it commits.
+A participant's copy must land (SHARD-v2 §4 X4), so it covers its own custody slots through the cursor without judging the guard.
+A covered slot ends its armed wake or its firing, and re-arms at once where it observed a change above the cursor.
+A reaction edit is an ordering barrier in the shard writer and runs as one `Xact` over every custody owner, so a logical cursor that spans owners advances all of its custody slots at one version, or none.
+The in-memory owner append stages every frame's reactions on a copy and refuses a stale cursor before it commits a frame.
+A handoff joins the giver's enrollments into the receiver's custody root before it carries slots.
+A custody slot moves only with the giver's last cell of its member place; a giver that keeps a cell keeps its slot.
+The receiver reconciles a handed slot with its own slot of the same cursor, keeping a pending firing where one side has one, else the giver's generation, and the greatest observed position of both.
+A synthetic reaction address resolves by its member place's custody, in the seat's resolver and in the hot-home replay alike.
+A member place one shard owns whole resolves to that shard under the custody verdict of its anchor cell.
+A member place several shards own names no single holder by its address, so it is refused retryably and its invitation and fired entry stay home-scoped and unlisted.
 An enrolled member selector uses explicit places or a place family.
 An optional half-open hash range uses the typed storage key's existing, lineage-keyed placement coordinate.
 The matcher sweeps sorted changed hashes and enrolled range starts, visiting each candidate interest once per affected place and emitting at most one observation.

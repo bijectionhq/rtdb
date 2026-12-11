@@ -113,8 +113,8 @@ async fn a_crash_at_each_step_of_a_range_filtered_handoff_resumes() {
     registry.join(&mut three);
     let giver_log = own_log_of(&database, ShardId(2)).await;
     // Crash after the slots were carried and before the Adopted: carrying again changes nothing.
-    three.carry_slots(giver_log.as_ref(), &handoff.places).await.unwrap();
-    three.carry_slots(giver_log.as_ref(), &handoff.places).await.unwrap();
+    three.carry_slots(giver_log.as_ref(), handoff.place, &handoff.places).await.unwrap();
+    three.carry_slots(giver_log.as_ref(), handoff.place, &handoff.places).await.unwrap();
     let adopted = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), two.head(), &handoff, &mut three, Version(0), ROOMY, None)
         .await.unwrap().unwrap();
     // Crash after the Adopted: a repeat appends nothing.

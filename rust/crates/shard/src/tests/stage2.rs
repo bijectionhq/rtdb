@@ -344,7 +344,7 @@ async fn a_receiver_prepared_and_never_placed_holds_nothing_and_is_selected_for_
     ).await.unwrap());
     let mut three = database.writer_on(ShardId(3), 1, Arc::clone(&port) as Arc<dyn ShardPort>).await;
     let giver = ports[&ShardId(1)].log();
-    assert!(three.carry_slots(giver.as_ref(), &[]).await.is_err(), "no slot is carried before the Place");
+    assert!(three.carry_slots(giver.as_ref(), Version(0), &[]).await.is_err(), "no slot is carried before the Place");
     let tail = rtdb_format::log_record::shard::AdoptedTail::Copied(Vec::new());
     assert!(three.append_adopted(Version(1), ShardId::HOME, None, tail).await.is_err(), "no Adopted is appended before the Place");
     assert!(databases.frames(database_of(3)).unwrap().is_empty(), "the receiver's database is still empty");

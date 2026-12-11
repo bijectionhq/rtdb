@@ -2,10 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_tx::{transact::{Effect, HeadState, ResolvedTransact}, typed::placer::{coordinate_of, place_in}};
+use rtdb_keys::lineage::LineageKeys;
+use rtdb_tx::{transact::{Effect, ResolvedTransact}, typed::placer::coordinate_of};
 use rtdb_typed::submit::reaction::{KeyHashRange, ReactionAddress, ReactionInterest};
-use rtdb_value::{error::Result, id::{EntityId, TableRef}, place::split_key, value::Value};
+use rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}, place::split_key, value::Value};
 use uuid::Uuid;
+
+use rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment;
 
 use super::{ReactionDecision, invalid_frame, reaction_edit_refused};
 
@@ -18,17 +21,29 @@ pub struct ReactionInterests(BTreeMap<TableRef, TableInterests>);
 struct TableInterests {
     ordered: Vec<ReactionInterest>,
     ranged: bool,
+    /// The version each interest was enrolled at, where the enrollment was read with it.
+    enrolled_at: BTreeMap<Uuid, Version>,
 }
 
 impl ReactionInterests {
     pub fn from_enrollments(enrollments: impl IntoIterator<Item = ReactionInterest>) -> Result<Self> {
+        Self::from_admitted(enrollments.into_iter().map(|interest| (interest, None)))
+    }
+
+    /// The durable enrollments of an owner's custody root, each observing only changes ordered after its enrollment.
+    pub fn from_durable(enrollments: &[ReactionEnrollment]) -> Result<Self> {
+        Self::from_admitted(enrollments.iter().map(|entry| (entry.interest.clone(), Some(entry.enrolled_at))))
+    }
+
+    pub(super) fn from_admitted(enrollments: impl IntoIterator<Item = (ReactionInterest, Option<Version>)>) -> Result<Self> {
         let mut ids = BTreeSet::new();
         let mut tables = BTreeMap::<_, TableInterests>::new();
-        for interest in enrollments {
+        for (interest, enrolled_at) in enrollments {
             interest.check()?;
             if !ids.insert(interest.id) { return Err(reaction_edit_refused("A reaction interest id is enrolled twice")); }
             let table = tables.entry(interest.table.table_ref()).or_default();
             table.ranged |= interest.range.is_some();
+            if let Some(enrolled_at) = enrolled_at { table.enrolled_at.insert(interest.id, enrolled_at); }
             table.ordered.push(interest);
         }
         for table in tables.values_mut() {
@@ -37,32 +52,29 @@ impl ReactionInterests {
         Ok(Self(tables))
     }
 
-    /// Call while deciding the frame, on the owner's own resolved effects (its share for an Xact).
-    /// The projected decision is ready for the same frame's deadline-root reservation.
-    pub fn decide(&self, owner: &ResolvedTransact, head: &HeadState) -> Result<ReactionDecision> {
+    /// Call while deciding the frame, on the owner's own resolved effects (its share for an Xact), with the database's
+    /// lineage keys, which locate a row's placement coordinate. Custody is cell-scoped (SHARD-v2 R73, R57 §1): an owner
+    /// observes a matched place through the changes of the cells it owns, a split place included, in its own custody
+    /// slot of the place; no other owner's effects ever reach it. The projected decision is ready for the same frame's
+    /// deadline-root reservation.
+    pub fn decide(&self, owner: &ResolvedTransact, keys: &LineageKeys) -> Result<ReactionDecision> {
         let mut decision = ReactionDecision::new(owner.receipt().basis.version());
-        self.observe(owner, head, &mut decision)?;
+        self.observe(owner, keys, &mut decision)?;
         Ok(decision)
     }
 
-    pub(super) fn observe(&self, owner: &ResolvedTransact, head: &HeadState, decision: &mut ReactionDecision) -> Result<()> {
-        let snapshot = head.snapshot();
-        let keys = snapshot.lineage_keys();
-        self.observe_effects(
-            decision, owner.effects(),
-            |table, key| coordinate_of(keys, table, key),
-            |table, place| {
-                let located = place_in(keys, snapshot.placement(table), place);
-                head.meta.shard_placement().require_sole_owner(located).map(|_| ())
-            },
-        )
+    /// Whether no interest is enrolled: a decision over this set observes nothing.
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    pub(super) fn observe(&self, owner: &ResolvedTransact, keys: &LineageKeys, decision: &mut ReactionDecision) -> Result<()> {
+        self.observe_effects(decision, owner.effects(), |table, key| coordinate_of(keys, table, key))
     }
 
     fn observe_effects(
         &self, decision: &mut ReactionDecision, effects: &[Effect], hash: impl Fn(&TableRef, &[u8]) -> u32,
-        admit_place: impl Fn(&TableRef, &[u8]) -> Result<()>,
     ) -> Result<()> {
         if self.0.is_empty() { return Ok(()); }
+        let at = decision.version;
         let mut groups = BTreeMap::<_, (&TableInterests, Vec<u32>)>::new();
         for effect in effects {
             let Some((table, key)) = changed_key(effect) else { continue; };
@@ -74,18 +86,16 @@ impl ReactionInterests {
         for ((table, place), (interests, mut hashes)) in groups {
             hashes.sort_unstable();
             let mut hashes = hashes.into_iter().peekable();
-            let mut admitted = false;
             for interest in &interests.ordered {
+                // An enrollment observes only the changes ordered after it (SHARD-v2 R73): an owner may append a frame
+                // below an enrollment it already reads.
+                if interests.enrolled_at.get(&interest.id).is_some_and(|enrolled| *enrolled >= at) { continue; }
                 if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
                 if let Some(range) = interest.range {
                     while hashes.peek().is_some_and(|key| *key < range.start()) {
                         let _ = hashes.next();
                     }
                     if hashes.peek().is_none_or(|key| u64::from(*key) >= range.end()) { continue; }
-                }
-                if !admitted {
-                    admit_place(table, place)?;
-                    admitted = true;
                 }
                 let address = ReactionAddress::new(table.clone(), place, interest.id).ok_or_else(invalid_frame)?;
                 decision.observe(address);
@@ -131,7 +141,7 @@ mod tests {
         let touch = |place, id| Effect::Delete { table: jobs.table_ref(), id: EntityId::Binary(row_key(place, &[id])), valid: Interval::ALL };
         let commit = [touch(b"a\0one", 1), touch(b"a\0one", 3), touch(b"a\0one", 3), touch(b"b\0two", 4)];
         let mut decision = ReactionDecision::new(Version(10));
-        matching.observe_effects(&mut decision, &commit, |_, key| u32::from(key[key.len() - 1]), |_, _| Ok(())).unwrap();
+        matching.observe_effects(&mut decision, &commit, |_, key| u32::from(key[key.len() - 1])).unwrap();
         let keys: BTreeSet<_> = decision.slots.keys().map(|address| {
             let (place, interest) = ReactionAddress::parts(&address.row().row_key).unwrap();
             (place.to_vec(), interest.as_u128())

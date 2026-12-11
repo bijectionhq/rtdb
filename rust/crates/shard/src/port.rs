@@ -472,6 +472,14 @@ pub trait ShardPort: Send + Sync {
     /// answers its newest witnessed lower bound.
     async fn keeper_lower(&self) -> Result<Timestamp> { Ok(self.witnessed_lower()) }
 
+    /// Joins a giver's reaction enrollments into the custody root of the database this port appends to (SHARD-v2 R73), before
+    /// the receiver's `Adopted`: every custody owner holds the enrollments and their stock. Idempotent. A port whose frames
+    /// lie in home's log holds them in the giver's database already, and takes none.
+    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
+        let _ = enrollments;
+        Ok(())
+    }
+
     /// Registers a follower or a feed with home, or renews its registration `held` (SHARD-v2 §3): the expiring
     /// registration home's backstop Mark waits on. A reader that sees only logs on a node other than home's calls this
     /// before it waits on a Mark, and again every third of the answered `ttl`; [`ShardPort::mark`] is its on-demand ask.

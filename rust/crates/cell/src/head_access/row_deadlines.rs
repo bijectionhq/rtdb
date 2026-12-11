@@ -97,6 +97,13 @@ fn owner_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row: &
 pub(crate) fn deadline_owner_at_head(
     head: &rtdb_database::read_capture::CapturedHead, home: Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8],
 ) -> Result<(ShardId, Db)> {
+    // A synthetic reaction address names no row: it resolves by its member place's custody (SHARD-v2 R73), the same
+    // verdict the seat that runs the shards gives ([`rtdb_shard::reaction_owner_in`]).
+    if let Some((member, _)) = rtdb_typed::submit::reaction::ReactionAddress::parts(row_key) {
+        let place = head.row_iids(table).place(&rtdb_value::id::EntityId::Binary(member.to_vec()));
+        let holder = rtdb_shard::reaction_owner_in(head.shard_placement(), head.shard_roots(), home, place, |_shard, _place| false)?;
+        return Ok((holder.shard, Db(holder.database)));
+    }
     // A typed row's cell is located by its table's placement in the head: `Home` for a table no placement declares.
     let cell = match rtdb_value::place::split_key(row_key) {
         Some((name, _)) => {

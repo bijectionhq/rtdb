@@ -5,7 +5,7 @@
         "rust/crates/shard/src/slots.rs"
       ],
       "require": {
-        "a handoff moves a row, its deadline slot and its index entries by the cell of the base row, never by file prefix (SHARD-v2 R57 §7, §1)": "pub fn holds\\(&self, row: &RowAddress\\) -> bool \\{ self\\.holds_cell\\(self\\.places\\.cell\\(&row\\.table, &row\\.row_key\\)\\) \\}",
+        "a handoff moves a row, its deadline slot and its index entries by the cell of the base row, never by file prefix (SHARD-v2 R57 §7, §1)": "pub fn holds\\(&self, row: &RowAddress\\) -> bool \\{\\s*if ReactionAddress::parts\\(&row\\.row_key\\)\\.is_some\\(\\) \\{ return self\\.holds_reaction\\(row\\); \\}\\s*self\\.holds_cell\\(self\\.places\\.cell\\(&row\\.table, &row\\.row_key\\)\\)\\s*\\}",
         "a place-scoped aggregate moves only with the whole place, never with a slice of it (the giver keeps its partial, R57 §3)": "Some\\(window\\) => PlacedRange::coalesced\\(&self\\.ranges\\)\\.iter\\(\\)\\.any\\(\\|run\\| run\\.cells\\(\\)\\.is_some_and\\(\\|run\\| run\\.covers\\(&window\\)\\)\\)"
       },
       "forbid": {

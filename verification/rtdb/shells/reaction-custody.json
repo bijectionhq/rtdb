@@ -1,0 +1,100 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "an owner's append projects each frame's own share against the enrollments its custody root holds at that frame's record offset (SHARD-v2 R73)": "let projected = match &self\\.owner \\{\\s*Some\\(owner\\) => owner\\.decision\\(&index\\.reaction_enrollments\\(roots\\)\\.await\\?\\)\\?,\\s*None => None,\\s*\\};\\s*let reactions = projected\\.as_ref\\(\\)\\.or\\(self\\.reactions\\.as_ref\\(\\)\\);",
+        "a participant's copy covers its custody slots without the guard, and the owner's own decision guards its cursor (SHARD-v2 R73, §4 X4)": "rtdb_format::log_record::Record::Shard\\(rtdb_format::log_record::shard::ShardRecord::Copy \\{ \\.\\. \\}\\) => ReactionCustody::Copied,\\s*_ => ReactionCustody::Decided,[\\s\\S]*?ReactionCustody::Decided => \\{[\\s\\S]*?decision\\.consume\\(address, \\*event, \\*through\\)\\?;\\s*\\}[\\s\\S]*?ReactionCustody::Copied => \\{[\\s\\S]*?if \\*through < decision\\.version \\{ decision\\.cover\\(address, \\*through\\); \\}",
+        "a covered sibling custody slot ends its armed wake at the pool or re-arms its uncovered work in the same append (SHARD-v2 R73)": "match slots\\.cover_reaction\\(through\\.0, \\|\\| edit\\.next_event\\)[\\s\\S]*?Covered::Ended\\(Slot::Armed\\(previous\\)\\) => \\{\\s*armed = None;\\s*if timers\\.remove\\(&timer_key\\)\\.is_none\\(\\) \\{\\s*ended\\.push\\([\\s\\S]*?Covered::Rearmed \\{ armed: next, \\.\\. \\} => armed = Some\\(next\\),",
+        "the in-memory owner append stages every frame's reactions on a copy and refuses a stale cursor before any of it commits (SHARD-v2 R73)": "let mut staged = reactions\\.clone\\(\\);[\\s\\S]*?staged\\.apply\\(decision, edit\\.target, &mut ended, &mut armed\\)\\?;\\s*\\}\\s*\\}\\s*\\*reactions = staged;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines/reactions.rs"
+      ],
+      "require": {
+        "custody is cell-scoped: an owner observes the changes of its own cells, a split place included, and an enrollment only the changes ordered after it (SHARD-v2 R73, R57 §1)": "pub fn decide\\(&self, owner: &ResolvedTransact, keys: &LineageKeys\\) -> Result<ReactionDecision> \\{[\\s\\S]*?pub\\(super\\) fn observe\\(&self, owner: &ResolvedTransact, keys: &LineageKeys, decision: &mut ReactionDecision\\) -> Result<\\(\\)> \\{\\s*self\\.observe_effects\\(decision, owner\\.effects\\(\\), \\|table, key\\| coordinate_of\\(keys, table, key\\)\\)\\s*\\}[\\s\\S]*?let at = decision\\.version;[\\s\\S]*?if interests\\.enrolled_at\\.get\\(&interest\\.id\\)\\.is_some_and\\(\\|enrolled\\| \\*enrolled >= at\\) \\{ continue; \\}"
+      },
+      "forbid": {
+        "no sole-owner refusal of a split member place survives in the matcher (SHARD-v2 R73, R57 §1)": "require_sole_owner"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/row_deadline.rs"
+      ],
+      "require": {
+        "a sibling custody slot is covered through the cursor, and a handed slot reconciles to the firing generation and the maximum observed position (SHARD-v2 R73)": "if observed_through <= consumed_through \\{\\s*entry\\.remove\\(\\);\\s*return Ok\\(Covered::Ended\\(slot\\)\\);[\\s\\S]*?let receiver_fired = matches!\\(held, Slot::FiredPending\\(_\\)\\) && !matches!\\(giver, Slot::FiredPending\\(_\\)\\);[\\s\\S]*?\\(kept, dropped, given\\.max\\(observed\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/slots.rs"
+      ],
+      "require": {
+        "a reaction custody slot moves only with the giver's last cell of its member place (SHARD-v2 R73, R57 §3.1)": "Ok\\(Some\\(giver\\)\\) => self\\.gives_partial\\(placement, giver, place, \\*at\\)\\.unwrap_or\\(false\\),[\\s\\S]*?if ReactionAddress::parts\\(&row\\.row_key\\)\\.is_some\\(\\) \\{ return self\\.holds_reaction\\(row\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home_log.rs"
+      ],
+      "require": {
+        "a receiver reconciles a handed reaction custody slot with its own, and keeps its own slots of cursors the giver hands none of (SHARD-v2 R73)": "let ordinary_rows = \\|row: &RowAddress\\| ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\) && moved\\.holds\\(row\\);[\\s\\S]*?let \\(merged, ended\\) = given\\.reconcile_reaction\\(&index\\.slots\\(roots, row\\)\\.await\\?\\);[\\s\\S]*?index\\.stage_handed\\(roots,\\s*incoming,\\s*&ordinary_rows\\)\\.await\\?;",
+        "a shard append projects reactions where its custody root holds an enrollment or a frame edits one, and reads the enrollments again after an edit (SHARD-v2 R73)": "if !edited\\.iter\\(\\)\\.flatten\\(\\)\\.any\\(DeadlineEdits::has_reaction_edits\\) && !self\\.holds_enrollments\\(\\)\\.await\\? \\{[\\s\\S]*?if edits_registry \\{\\s*self\\.forget_enrollments\\(\\);\\s*\\}",
+        "the in-memory owner append settles the frames' reactions before it commits any frame (SHARD-v2 R73)": "let ended = self\\.deadlines\\.settle_all\\(&edits\\)\\?;\\s*self\\.appends\\.lock\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/adoption.rs"
+      ],
+      "require": {
+        "a handoff joins the giver's enrollments into the receiver's custody root, and decides custody under its Place, before carrying slots (SHARD-v2 R73)": "\\.with_custody\\(head\\.meta\\.shard_placement\\(\\), place\\.0\\);\\s*self\\.port\\.adopt_reaction_enrollments\\(giver\\.reaction_enrollments\\(\\)\\.await\\?\\)\\.await\\?;\\s*for _ in 0\\.\\.SNAPSHOT_ATTEMPTS"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/read.rs"
+      ],
+      "require": {
+        "a synthetic reaction address resolves by its member place's custody, never as an ordinary row, and a split member place names no one holder (SHARD-v2 R73)": "if place\\.cells\\(\\)\\.is_some\\(\\) && placement\\.sole_owner_at\\(place, placement\\.version\\(\\)\\)\\?\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::REACTION_CUSTODY_SPLIT,[\\s\\S]*?if let Some\\(\\(member, _\\)\\) = rtdb_typed::submit::reaction::ReactionAddress::parts\\(row_key\\) \\{[\\s\\S]*?return reaction_owner_in\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "the hot-home replay resolves a synthetic reaction address by its member place's custody (SHARD-v2 R73)": "if let Some\\(\\(member, _\\)\\) = rtdb_typed::submit::reaction::ReactionAddress::parts\\(row_key\\) \\{\\s*let place = head\\.row_iids\\(table\\)\\.place\\(&rtdb_value::id::EntityId::Binary\\(member\\.to_vec\\(\\)\\)\\);\\s*let holder = rtdb_shard::reaction_owner_in\\(head\\.shard_placement\\(\\), head\\.shard_roots\\(\\), home, place, \\|_shard, _place\\| false\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "a reaction edit reaches every custody owner, each holding a share whatever it writes (SHARD-v2 R73)": "if super::reacts\\(&ready\\.transact\\) \\{\\s*shards\\.extend\\(placement\\.shards\\(\\)\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\);\\s*shards\\.insert\\(ShardId::HOME\\);\\s*\\}[\\s\\S]*?\\(reacts && participants\\.contains\\(&shard\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a reaction edit is an ordering barrier, decided and appended alone (SHARD-v2 R73)": "if reacts\\(&ready\\.transact\\) \\{\\s*let neighbours = std::mem::take\\(&mut batch\\);[\\s\\S]*?Some\\(participants\\) => replies\\.extend\\(self\\.transact_cross_after\\(&\\[\\], &ready, participants\\)\\.await\\),\\s*None => replies\\.extend\\(self\\.transact_batch\\(std::slice::from_ref\\(&ready\\)\\)\\.await\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "the shard plane orders a reaction edit under the single-shard writer's admission (SHARD-v2 R73)": "async fn write_reaction\\([\\s\\S]*?if core\\.options\\(\\)\\.row_deadline_store\\.is_none\\(\\) \\{[\\s\\S]*?if request\\.read_scope\\(\\) != Some\\(&rtdb_value::labels::ReaderScope::Unrestricted\\) \\{[\\s\\S]*?shard_write\\(core, seal_jobs, request, origin\\)\\.await"
+      }
+    }
+  ]
+}

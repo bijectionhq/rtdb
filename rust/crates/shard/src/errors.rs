@@ -12,6 +12,10 @@ pub const CERTIFICATE_INVALID: Code = Code::new("rtdb.shard/certificate-invalid"
 /// The shard that owns a row's place has not adopted the `Place` that gave it the place (SHARD-v2 R63): the interval between a
 /// committed `Place` and the receiver's durable `Adopted`, in which the giver's slot snapshot is the exact one. Retryable.
 pub const DEADLINE_HOLDER_UNADOPTED: Code = Code::new("rtdb.shard/deadline-holder-unadopted", Kind::Busy(BusyKind::Busy));
+/// A reaction custody address names a member place several shards own cells of (SHARD-v2 R73, R57 §1): each of them holds its
+/// own custody slot of the cursor under the same address, so the address alone names no one holder. Retryable: the caller keeps
+/// its invitation and its fired-index record home-scoped and unlisted until the place has one owner again.
+pub const REACTION_CUSTODY_SPLIT: Code = Code::new("rtdb.shard/reaction-custody-split", Kind::Busy(BusyKind::Busy));
 /// The giver's deadline slots kept changing under a handoff's snapshot (SHARD-v2 R63): a fire in flight on the giver landed
 /// after every snapshot the handoff took, so the receiver's slots were never the giver's final ones. The handoff is run again.
 pub const HANDOFF_SLOTS_RACED: Code = Code::new("rtdb.shard/handoff-slots-raced", Kind::Busy(BusyKind::Busy));

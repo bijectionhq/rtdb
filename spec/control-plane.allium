@@ -1321,6 +1321,63 @@ rule AReactionCursorRearmsForUncoveredWork {
         transition.replacement_eligible = (transition.consumed and transition.consumed_through < transition.observed_before)
 }
 
+value ReactionCustodyShare {
+    -- SHARD-v2 R73 at N > 1: custody is cell-scoped, each owner holding its own slot of a logical cursor for the cells of the
+    -- member place it owns, a split place included.
+    -- An owner projects only its own decision or its own share of a cross-shard Xact, at that frame's record offset.
+    -- The owner's own decision guards a cursor advance; a participant's copy covers its own slots through the cursor.
+    own_share: Boolean
+    copied: Boolean
+    guard_judged: Boolean
+    covered_through: Integer
+    observed_before: Integer
+    slot_ended: Boolean
+    replacement_eligible: Boolean
+    append_committed: Boolean
+    stale: Boolean
+}
+
+rule AReactionCustodyOwnerProjectsOnlyItsOwnShare {
+    when: ReactionCustodyProjected(share)
+    ensures:
+        share.own_share = true
+        share.guard_judged = not share.copied
+        if share.stale:
+            share.append_committed = false
+}
+
+rule AReactionCustodyCopyCoversWithoutTheGuard {
+    -- A copy must land (SHARD-v2 §4 X4); the coordinator's append judged the guard, so the copy covers and never refuses.
+    when: ReactionCustodyCovered(share)
+    requires: share.copied
+    ensures:
+        share.append_committed = true
+        share.slot_ended = (share.covered_through >= share.observed_before)
+        share.replacement_eligible = (share.covered_through < share.observed_before)
+}
+
+value ReactionCustodyHandoff {
+    -- A custody slot moves only with the giver's last cell of its member place, and the receiver reconciles it with its own.
+    gives_last_cell: Boolean
+    moved: Boolean
+    giver_fired: Boolean
+    receiver_fired: Boolean
+    kept_receiver_generation: Boolean
+    giver_observed: Integer
+    receiver_observed: Integer
+    observed_after: Integer
+}
+
+rule AReactionCustodyMovesWithTheLastCellAndKeepsTheGreatestObservation {
+    when: ReactionCustodyHanded(handoff)
+    ensures:
+        handoff.moved = handoff.gives_last_cell
+        if handoff.moved:
+            handoff.kept_receiver_generation = (handoff.receiver_fired and not handoff.giver_fired)
+            handoff.observed_after >= handoff.giver_observed
+            handoff.observed_after >= handoff.receiver_observed
+}
+
 value FiredIndexEntry {
     -- One entry of the pool's fired index (wave 46 R7): a fired row deadline named by its database, table, purpose, row key and event.
     -- An owner-scoped duty's database and row key name its custody member and place (R63).

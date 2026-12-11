@@ -721,6 +721,14 @@ impl ShardWriter {
         if let Some(settlements) = ready.transact.owner_settlements() {
             shards.extend(settlements.keys().copied());
         }
+        // A reaction edit reaches every custody owner in its share (SHARD-v2 R73, R57 §1): every owner holds the enrollments
+        // and their stock, so an enrollment or a withdrawal edits each custody root, and a logical cursor's covered cells are
+        // those of its member place, whose custody slots any owner of a cell of the place holds. An advance names no table to
+        // locate its place by, so every owner is asked; one holding no slot of the cursor covers nothing.
+        if super::reacts(&ready.transact) {
+            shards.extend(placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()));
+            shards.insert(ShardId::HOME);
+        }
         if shards.iter().all(|shard| *shard == self.shard) {
             return None;
         }
@@ -1383,11 +1391,15 @@ impl ShardWriter {
     ) -> Result<std::result::Result<Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, Decided>> {
         let placement = head.meta.shard_placement().clone();
         let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, self.shard]).chain(participants.iter().copied()).collect();
+        // A reaction edit is every participant's to apply to its own custody root, whatever rows it writes (SHARD-v2 R73).
+        let reacts = tx.canonical_request().map(|request| request.decode()).transpose()?
+            .is_some_and(|request| request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()));
         let mut shares = Vec::new();
         let mut missed = BTreeSet::new();
         for shard in every {
             let share = tx.retaining_places_and_routers(head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard }, self.typed_places)?;
-            let writes = stage || settling.contains(&shard) || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
+            let writes = stage || settling.contains(&shard) || (reacts && participants.contains(&shard))
+                || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
             if !writes && shard != self.shard {
                 continue;
             }

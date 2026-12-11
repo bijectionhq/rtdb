@@ -621,7 +621,7 @@ async fn a_split_carries_the_moved_cells_automatic_expiries_to_the_receiver_and_
     let receiver_log = own_log_of(&database, ShardId(2)).await;
     assert!(expiries_of(receiver_log.as_ref()).await.is_empty(), "the receiver holds no expiry before the handoff");
 
-    two.carry_slots(giver_log.as_ref(), &handoff.places).await.unwrap();
+    two.carry_slots(giver_log.as_ref(), handoff.place, &handoff.places).await.unwrap();
     let moved = crate::HandedExpiries::from([expiry(b"moved", 10), expiry(b"moved", 40)]);
     assert_eq!(expiries_of(receiver_log.as_ref()).await, moved, "the moved cells' automatic expiries travel with their slots, by cell (R69, R57)");
     assert_eq!(receiver_log.next_automatic_expiry().await.unwrap(), Some(10), "the receiver arms from its own index's minimum");
@@ -629,7 +629,7 @@ async fn a_split_carries_the_moved_cells_automatic_expiries_to_the_receiver_and_
         "the giver released what it handed over, and keeps the expiries of the cells it keeps");
 
     // Repeated after the giver's release, as a handoff that crashed before its `Adopted` is: the receiver keeps what it adopted.
-    two.carry_slots(giver_log.as_ref(), &handoff.places).await.unwrap();
+    two.carry_slots(giver_log.as_ref(), handoff.place, &handoff.places).await.unwrap();
     assert_eq!(expiries_of(receiver_log.as_ref()).await, moved, "a repeated handoff adopts nothing new and loses nothing");
     assert_eq!(expiries_of(giver_log.as_ref()).await, crate::HandedExpiries::from([expiry(b"kept", 20)]));
 }
@@ -670,7 +670,7 @@ async fn a_handoff_binds_the_givers_slot_snapshot_so_a_fire_after_it_is_taken_ag
     let fired = || crate::DeadlineSlots::from([(slot_row(b"moved"), armed_slots(10, 1)), (slot_row(b"other"), armed_slots(30, 2))]);
     // The first snapshot is overtaken by a fire; the second is the giver's final state.
     let giver = FiringGiver { inner: giver_log.clone(), script: vec![armed(), fired(), fired(), fired()], reads: Default::default() };
-    two.carry_slots(&giver, &handoff.places).await.unwrap();
+    two.carry_slots(&giver, handoff.place, &handoff.places).await.unwrap();
     assert_eq!(giver.reads.load(std::sync::atomic::Ordering::SeqCst), 4, "two snapshots, each read again after the receiver held it");
     assert_eq!(slots_of(receiver_log.as_ref()).await, std::collections::BTreeMap::from([(slot_row(b"moved").row_key, 10), (slot_row(b"other").row_key, 30)]),
         "the receiver holds the snapshot the giver still showed, not the one a fire overtook");
@@ -680,7 +680,7 @@ async fn a_handoff_binds_the_givers_slot_snapshot_so_a_fire_after_it_is_taken_ag
         inner: giver_log, reads: Default::default(),
         script: (0..16).map(|at| crate::DeadlineSlots::from([(slot_row(b"moved"), armed_slots(at, 1))])).collect(),
     };
-    let refused = two.carry_slots(&restless, &handoff.places).await.unwrap_err();
+    let refused = two.carry_slots(&restless, handoff.place, &handoff.places).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::HANDOFF_SLOTS_RACED);
     assert!(!two.adopted(handoff.place));
 }

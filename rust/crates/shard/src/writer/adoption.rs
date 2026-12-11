@@ -262,9 +262,17 @@ impl ShardWriter {
     /// the receiver adds them to its own index, and once the snapshot holds, the giver releases them, since its sweep reads
     /// its index by time and owns none of them from the `Place` on. The receiver's adoption only adds, so a handoff repeated
     /// after the giver's release keeps what the first adopted.
-    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {
+    ///
+    /// Reaction custody travels in the same step (SHARD-v2 R73): the giver's enrollments, which every custody owner holds
+    /// with their stock, join the receiver's first, so a frame the receiver appends from its `Adopted` on observes for them;
+    /// a reaction custody slot moves only with the giver's last cell of its place, decided under the `Place` at `place`
+    /// ([`MovedPlaces::holds_reaction`]), and the receiver reconciles it with its own, keeping the firing generation and the
+    /// maximum observed position of both (`HomeLog::adopt_slots`).
+    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {
         self.require_placed()?;
-        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
+        let head = self.pipeline.durable().head();
+        let moved = MovedPlaces::new(places, Locator::new(head, self.typed_places)).with_custody(head.meta.shard_placement(), place.0);
+        self.port.adopt_reaction_enrollments(giver.reaction_enrollments().await?).await?;
         for _ in 0..SNAPSHOT_ATTEMPTS {
             let slots = giver.moved_slots(&moved).await?;
             let expiries = giver.moved_expiries(&moved).await?;
