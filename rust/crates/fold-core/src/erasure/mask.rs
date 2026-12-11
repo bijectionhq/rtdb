@@ -125,6 +125,7 @@ pub struct LineageErasures {
     /// The units the chain's erases by unit closed, each by its domain-separated digest
     /// (`rtdb_value::unit_digest::UnitDigest`), with each unit's earliest recorded in-flight deadline.
     closed: BTreeMap<[u8; 32], Timestamp>,
+    purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     /// The legal deadline (`erase_by`) of each closed unit, the earliest where several erases closed it: the time by which the
     /// physical-removal job must have removed every version of the unit from the database's data and derived files (X20).
     due: BTreeMap<[u8; 32], Timestamp>,
@@ -451,8 +452,18 @@ impl LineageErasures {
         self.resolved.extend(other.resolved.iter().copied());
     }
 
+    /// The highest generation of this protection closed by the captured family ledger.
+    pub fn purged_generation(&self, protection: &[u8; 32]) -> Option<u64> {
+        self.purged_generations.get(protection)
+    }
+
+    pub fn close_generations(&mut self, purged: &rtdb_value::unit_digest::PurgedGenerations) {
+        self.purged_generations.join(purged);
+    }
+
     /// Adds every mask, closure and in-flight deadline `other` holds.
     fn merge(&mut self, other: &Self) {
+        self.close_generations(&other.purged_generations);
         for (&unit, &deadline) in &other.closed {
             self.close_units([unit], deadline);
         }

@@ -575,14 +575,15 @@ impl MemoryDatabase {
         }
         let erasing = if let Evidence::Applied { branch, erasures, .. } = &evidence && !erasures.is_empty() {
             self.reflect_history(&family).map_err(|_| Refusal::EvidenceUnavailable)?;
-            for operation in request.selected_ops(*branch).expect("a judged branch was submitted") {
+            let selected = request.selected_ops(*branch).expect("a judged branch was submitted");
+            for operation in selected {
                 if let Mutation::Erase(erase) = operation {
                     effects.closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit)));
                 }
             }
             self.masked_armings.extend(self.state.erased_armings(&effects.closed));
             family.record(self.timed_cut(position, &state), erasures, std::mem::take(&mut effects.closed), effects.held,
-                std::mem::take(&mut effects.kept_totals));
+                std::mem::take(&mut effects.kept_totals), crate::generation_floor::purged_generations(selected));
             true
         } else {
             false
@@ -1402,7 +1403,10 @@ impl ErasedUnits for PredecessorView<'_> {
 }
 
 impl Predecessor for PredecessorView<'_> {
-    fn generation_floors(&self) -> &crate::generation_floor::GenerationFloors { &self.db.state.generation_floors }
+    fn generation_floor(&self, protection: &[u8; 32]) -> crate::generation_floor::GenerationFloor {
+        self.db.state.generation_floors.get(protection)
+            .including_purge(self.family.purged_generation(DatabaseId(self.db.id), protection))
+    }
     fn head(&self) -> Head { self.db.head_at(self.db.head, self.db.state.time) }
     fn label_column(&self, table: &TableName) -> Option<&str> {
         self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
@@ -2027,6 +2031,22 @@ mod tests {
         let answer = complete(child.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None))
             .unwrap().result.answers.remove(0).answer;
         assert_eq!(answer, Answer::Count(1));
+    }
+
+    #[test]
+    fn generation_purge_exhausts_protection_in_a_live_fork() {
+        use crate::generation_floor::GenerationFloor;
+        use rtdb_value::unit_digest::GenerationUnit;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+        let last = GenerationUnit { protection: [5; 32], generation: u64::MAX };
+        apply(&mut db, 2, vec![Mutation::Erase(EraseUnits { units: [last.to_unit()].into(), permit: [1; 32], hold: None })]);
+        let request = Submit { database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: vec![3; 16], guards: vec![],
+            ops: vec![put(1, "stale", &last.to_unit())], alternative: None, within: None };
+        assert_eq!(child.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3)),
+            Err(Refusal::GenerationBelowFloor { mutation: 0, protection: last.protection, generation: u64::MAX, floor: GenerationFloor::Exhausted }));
     }
 
     #[test]

@@ -20636,13 +20636,28 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the selected arm checks new wrapping units before staging a put",
-            "view.generation_floors().require(&raised, &row.units, mutation)?;\n            }\n            unerased(view, &closing, &write, mutation)?;",
+            "raised.require(predecessor_floor, &row.units, mutation)?;\n            }\n            unerased(view, &closing, &write, mutation)?;",
             ("Ok(())?;\n            }\n            unerased(view, &closing, &write, mutation)?;",),
         )
         self.check_rejected_replacements(
             shell, "a generation floor change is visible to other owners before their grants",
             "if entry.sections.section(<rtdb_fold_persisted::history::GenerationFloorSection as Schema>::NAME).is_some() {",
             ("if false {",),
+        )
+        self.check_rejected_replacements(
+            shell, "commit admission joins the local floor with the captured family purge",
+            ".including_purge(self.family_erasures.purged_generation(protection))",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "merging family purges keeps the highest generation closed for each protection",
+            "*closed = (*closed).max(generation);",
+            ("*closed = generation;", "*closed = (*closed).min(generation);"),
+        )
+        self.check_rejected_replacements(
+            shell, "the committed erase ledger restores the purged generations",
+            "erased.close_generations(&self.purged_generations);",
+            ("",),
         )
         self.check_rejected_replacements(
             shell, "an exact generation purge raises only that protection to its successor",

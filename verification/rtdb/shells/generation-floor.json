@@ -6,7 +6,7 @@
       ],
       "require": {
         "an owner's generation floor never decreases": "let current = self\\.get\\(&protection\\);\\s*let raised = current\\.max\\(minimum\\);\\s*if raised != current \\{\\s*Arc::make_mut\\(&mut self\\.0\\)\\.insert\\(protection, raised\\);",
-        "a write below its current generation floor never commits": "for unit in units\\.iter\\(\\)\\.filter_map\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\) \\{\\s*let floor = self\\.get\\(&unit\\.protection\\)\\.max\\(raised\\.get\\(&unit\\.protection\\)\\);\\s*if !floor\\.admits\\(unit\\.generation\\) \\{\\s*return Err\\(Refusal::GenerationBelowFloor",
+        "a write below its current generation floor never commits": "for unit in units\\.iter\\(\\)\\.filter_map\\(\\|unit\\| GenerationUnit::from_unit\\(unit\\)\\) \\{\\s*let floor = predecessor\\(&unit\\.protection\\)\\.max\\(self\\.get\\(&unit\\.protection\\)\\);\\s*if !floor\\.admits\\(unit\\.generation\\) \\{\\s*return Err\\(Refusal::GenerationBelowFloor",
         "an exact generation purge raises only that protection to its successor": "pub fn close\\(&mut self, unit: GenerationUnit\\) \\{\\s*self\\.raise\\(unit\\.protection, GenerationFloor::after\\(unit\\.generation\\)\\);"
       }
     },
@@ -23,7 +23,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "the selected arm checks new wrapping units before staging a put": "for write in emitted \\{[\\s\\S]*?if let Write::Put \\{ row, \\.\\. \\} = &write && !matches!\\(op, Mutation::Erase\\(_\\)\\) \\{\\s*view\\.generation_floors\\(\\)\\.require\\(&raised, &row\\.units, mutation\\)\\?;\\s*\\}\\s*unerased\\(view, &closing, &write, mutation\\)\\?;"
+        "the selected arm checks new wrapping units before staging a put": "for write in emitted \\{[\\s\\S]*?if let Write::Put \\{ row, \\.\\. \\} = &write && !matches!\\(op, Mutation::Erase\\(_\\)\\) \\{\\s*raised\\.require\\(predecessor_floor, &row\\.units, mutation\\)\\?;\\s*\\}\\s*unerased\\(view, &closing, &write, mutation\\)\\?;"
       }
     },
     {
@@ -32,6 +32,30 @@
       ],
       "require": {
         "a generation floor change is visible to other owners before their grants": "if entry\\.sections\\.section\\(<rtdb_fold_persisted::history::GenerationFloorSection as Schema>::NAME\\)\\.is_some\\(\\) \\{\\s*return Ok\\(true\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "commit admission joins the local floor with the captured family purge": "self\\.generation_floors\\.get\\(protection\\)\\.including_purge\\(self\\.family_erasures\\.purged_generation\\(protection\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "the committed erase ledger restores the purged generations": "erased\\.close_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\), deadline\\);\\s*erased\\.close_generations\\(&self\\.purged_generations\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/unit_digest.rs"
+      ],
+      "require": {
+        "merging family purges keeps the highest generation closed for each protection": "let closed = self\\.0\\.entry\\(protection\\)\\.or_insert\\(generation\\);\\s*\\*closed = \\(\\*closed\\)\\.max\\(generation\\);"
       }
     }
   ]

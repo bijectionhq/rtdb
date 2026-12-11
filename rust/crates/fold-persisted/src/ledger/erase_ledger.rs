@@ -102,6 +102,9 @@ pub struct Entry {
     /// the ledger holds no plaintext unit: every database of the fork family refuses a later write of a row carrying
     /// one. Empty for an erase of whole subjects.
     pub units: Vec<[u8; 32]>,
+    /// Highest exact generation purged per protection digest, for descendants' commit admission.
+    #[serde(default, skip_serializing_if = "rtdb_value::unit_digest::PurgedGenerations::is_empty")]
+    pub purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     /// The family erases this entry resolves, each by its issuer and its position in the issuer's log: an entry of a
     /// fork family member, not of the erase's issuer, naming the versions of the member's own history that carry one of
     /// the erase's units. Empty for an erase the database issued itself, which every other member of its family owes
@@ -130,6 +133,7 @@ impl Entry {
         erased.record_boundaries(*issuer.as_bytes(), subjects);
         erased.record_inflight_until(self.t_e, deadline);
         erased.close_units(self.units.iter().copied(), deadline);
+        erased.close_generations(&self.purged_generations);
         erased.due_units(self.units.iter().copied(), self.erase_by);
         if self.resolves.is_empty() {
             erased.issue_family(*issuer.as_bytes(), position, self.units.iter().copied());
@@ -563,7 +567,7 @@ async fn write(
 ) -> Result<()> {
     write_entry(
         sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, resolves, scope, &[],
-        source_cursor, inflight, BTreeSet::new(), BTreeSet::new(),
+        source_cursor, inflight, BTreeSet::new(), BTreeSet::new(), Default::default(),
     ).await
 }
 
@@ -575,6 +579,7 @@ async fn write_entry(
     resolves: &[([u8; 16], u64)], scope: &[Uuid], shards: &[Uuid], source_cursor: Option<Cursor>, inflight: EraseInflight,
     kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+    purged_generations: rtdb_value::unit_digest::PurgedGenerations,
 ) -> Result<()> {
     type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>);
     let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
@@ -608,7 +613,7 @@ async fn write_entry(
     let shards = shards.iter().copied().collect::<BTreeSet<_>>().into_iter().map(|database| *database.as_bytes()).collect();
     ciborium::into_writer(&Entry {
         tables, t_e, erase_by, scope, source_cursor, inflight_micros, units, resolves, shards,
-        kept_totals, confirmed_kept_totals,
+        kept_totals, confirmed_kept_totals, purged_generations,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
@@ -667,17 +672,18 @@ impl EraseLedger {
     /// Writes `owed` through `sealing`, a writer under a publication keyring of the database's fork family; a retry
     /// rewrites the same entry, and one a racing writer sealed first stands.
     pub async fn write(&self, sealing: &UnitStore, owed: OwedEntry<'_>) -> Result<()> {
-        self.write_with_kept_totals(sealing, owed, BTreeSet::new()).await
+        self.write_with_kept_totals(sealing, owed, BTreeSet::new(), Default::default()).await
     }
 
     /// Seals the applied carry confirmations in the same entry as the erase.
     pub async fn write_with_kept_totals(
         &self, sealing: &UnitStore, owed: OwedEntry<'_>,
         kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+        purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     ) -> Result<()> {
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
-            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, kept_totals, BTreeSet::new(),
+            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, kept_totals, BTreeSet::new(), purged_generations,
         ).await
     }
 
@@ -685,10 +691,11 @@ impl EraseLedger {
     pub async fn write_with_confirmed_kept_totals(
         &self, sealing: &UnitStore, owed: OwedEntry<'_>,
         confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+        purged_generations: rtdb_value::unit_digest::PurgedGenerations,
     ) -> Result<()> {
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units,
-            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, BTreeSet::new(), confirmed_kept_totals,
+            owed.resolves, &owed.scope, &owed.shards, owed.source_cursor, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations,
         ).await
     }
 
@@ -993,7 +1000,7 @@ mod tests {
             source_cursor: None, inflight_micros: 3_600_000_000, units: Vec::new(), resolves: Vec::new(),
             shards: Vec::new(),
             kept_totals: BTreeSet::new(),
-            confirmed_kept_totals: BTreeSet::new(),
+            confirmed_kept_totals: BTreeSet::new(), purged_generations: Default::default(),
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
@@ -1102,7 +1109,7 @@ mod tests {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
             units: &[[9; 32]], resolves: &[], scope: vec![issuer], shards: vec![participant, unrelated],
             source_cursor: None, inflight: EraseInflight::DEFAULT,
-        }, BTreeSet::from([confirmation.clone()])).await.unwrap();
+        }, BTreeSet::from([confirmation.clone()]), Default::default()).await.unwrap();
         ledger.publish_and_mark(9).await.unwrap();
         let standing = entry(units.as_ref(), "test", issuer, 9).await.unwrap();
         assert!(standing.kept_totals.is_empty());

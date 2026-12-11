@@ -34,6 +34,7 @@ pub struct OwedNotice {
     /// The family erases a fork family member's resolution resolves, each by its issuer and position.
     resolves: Vec<([u8; 16], u64)>,
     kept_totals: BTreeSet<KeptTotalIdentity>,
+    purged_generations: rtdb_value::unit_digest::PurgedGenerations,
 }
 
 impl OwedNotice {
@@ -44,6 +45,13 @@ impl OwedNotice {
     pub fn units(&self) -> &[[u8; 32]] { &self.units }
     pub fn resolves(&self) -> &[([u8; 16], u64)] { &self.resolves }
     pub fn kept_totals(&self) -> &BTreeSet<KeptTotalIdentity> { &self.kept_totals }
+
+    pub fn purged_generations(&self) -> &rtdb_value::unit_digest::PurgedGenerations { &self.purged_generations }
+
+    pub fn with_purged_generations(mut self, purged: rtdb_value::unit_digest::PurgedGenerations) -> Self {
+        self.purged_generations = purged;
+        self
+    }
 
     pub fn with_kept_totals(mut self, totals: BTreeSet<KeptTotalIdentity>) -> Self {
         self.kept_totals = totals;
@@ -64,7 +72,7 @@ impl OwedNotice {
     }
 
     fn empty(at: Version, t_e: Timestamp) -> Self {
-        Self { at, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new() }
+        Self { at, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default() }
     }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for the `units` an erase by unit closed

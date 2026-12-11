@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::id::EntityId;
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,37 @@ impl UnitDigest {
             EntityId::Binary(bytes) => <[u8; 32]>::try_from(bytes.as_slice()).ok().map(Self),
             _ => None,
         }
+    }
+}
+
+/// The highest purged generation of each protection, named by its digest in the erase ledger.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PurgedGenerations(BTreeMap<UnitDigest, u64>);
+
+impl PurgedGenerations {
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    pub fn get(&self, protection: &[u8; 32]) -> Option<u64> {
+        if self.is_empty() { return None; }
+        self.0.get(&UnitDigest::of(protection)).copied()
+    }
+
+    fn record(&mut self, protection: UnitDigest, generation: u64) {
+        let closed = self.0.entry(protection).or_insert(generation);
+        *closed = (*closed).max(generation);
+    }
+
+    pub fn join(&mut self, other: &Self) {
+        for (&protection, &generation) in &other.0 { self.record(protection, generation); }
+    }
+}
+
+impl FromIterator<GenerationUnit> for PurgedGenerations {
+    fn from_iter<I: IntoIterator<Item = GenerationUnit>>(units: I) -> Self {
+        let mut purged = Self::default();
+        for unit in units { purged.record(UnitDigest::of(&unit.protection), unit.generation); }
+        purged
     }
 }
 

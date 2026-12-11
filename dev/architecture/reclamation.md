@@ -63,6 +63,8 @@ Restoring rows to an earlier cut and compacting their history preserve this regi
 The shared typed judge uses the ordered owner's floor and raises of the selected arm for every unit of a new wrapped put or add.
 `RaiseGenerationFloor` orders an inclusive minimum under unrestricted database authority.
 An exact generation purge orders the successor of that generation in the same decision, even if it finds no matching row.
+The committed family erase ledger names the largest purged generation by protection digest.
+An existing descendant or loss successor uses that ledger at its ordered predecessor, so it cannot admit a lower generation merely because its own root predates the purge.
 The transaction's floor metadata is staged with its other effects and a global floor change gates shard grants.
 A legal-hold capture keeps its original image, while the hold unit and any exact generation attachments continue to select the applicable purges.
 

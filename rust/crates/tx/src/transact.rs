@@ -1433,6 +1433,18 @@ impl ResolvedTransact {
     /// so every owner that folds it holds its own copy of its rows and of its receipt (R57 §3).
     pub fn is_router_change(&self) -> bool { self.receipt_namespace == Some(crate::typed::routers::router_namespace()) }
 
+    /// The exact protection generations purged by the committed arm, to publish with its family closure.
+    pub fn purged_generations(&self) -> Result<rtdb_value::unit_digest::PurgedGenerations> {
+        let Some(rtdb_typed::submit::Evidence::Applied { branch, erasures, .. }) = &self.receipt.adapter else {
+            return Ok(Default::default());
+        };
+        if erasures.is_empty() { return Ok(Default::default()); }
+        let request = self.request.as_ref().ok_or_else(invalid_record)?.decode()?;
+        let (_, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
+        let ops = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+        Ok(rtdb_typed::generation_floor::purged_generations(ops))
+    }
+
     pub fn receipt(&self) -> &Receipt { &self.receipt }
 
     pub fn tx_key(&self) -> TxKey {

@@ -734,13 +734,14 @@ fn materialize<'v, V: Predecessor>(
         _ => None,
     }).flatten().collect();
     let raised = GenerationFloors::of_arm(ops);
+    let predecessor_floor = |protection: &[u8; 32]| view.generation_floor(protection);
     let mut cancellations = Cancellations { commit_time: identity.time.0, ..Cancellations::default() };
     let mut writes = Vec::with_capacity(initial.len());
     let mut bound_changes = bounds::Changes::default();
     let mut condition_adds = Vec::with_capacity(condition.len());
     for (mutation, write) in initial.into_iter().enumerate() {
         if let Write::Put { row, .. } = &write {
-            view.generation_floors().require(&raised, &row.units, mutation).map_err(|refusal| {
+            raised.require(predecessor_floor, &row.units, mutation).map_err(|refusal| {
                 if condition.is_empty() { refusal } else { refusal.at(SubmitSite::Condition) }
             })?;
         }
@@ -964,7 +965,7 @@ fn materialize<'v, V: Predecessor>(
         for write in emitted {
             // A legal-hold capture retains an existing image. Its generation attachments select exact purges.
             if let Write::Put { row, .. } = &write && !matches!(op, Mutation::Erase(_)) {
-                view.generation_floors().require(&raised, &row.units, mutation)?;
+                raised.require(predecessor_floor, &row.units, mutation)?;
             }
             unerased(view, &closing, &write, mutation)?;
             cancellations.removes(view, ordinal, &write)?;

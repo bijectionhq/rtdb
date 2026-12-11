@@ -208,6 +208,7 @@ fn head(view: &View<'_>) -> Head {
 /// and its receipt.
 struct ViewPredecessor {
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
+    family_erasures: std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     head: Head,
     key: Vec<u8>,
     publication_manifest: Option<[u8; 32]>,
@@ -259,6 +260,7 @@ impl ViewPredecessor {
         };
         let mut predecessor = Self {
             generation_floors: view.meta().generation_floors().clone(),
+            family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key, publication_manifest: request.publication_manifest, receipt,
             definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(), bound_clearance: BTreeMap::new(),
@@ -528,7 +530,9 @@ impl super::TransactState {
 }
 
 impl Predecessor for ViewPredecessor {
-    fn generation_floors(&self) -> &rtdb_typed::generation_floor::GenerationFloors { &self.generation_floors }
+    fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor {
+        self.generation_floors.get(protection).including_purge(self.family_erasures.purged_generation(protection))
+    }
 
     fn head(&self) -> Head {
         self.head

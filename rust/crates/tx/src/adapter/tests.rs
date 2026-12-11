@@ -46,7 +46,7 @@ fn head() -> Head {
 }
 
 impl Predecessor for View {
-    fn generation_floors(&self) -> &rtdb_typed::generation_floor::GenerationFloors { &self.generation_floors }
+    fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor { self.generation_floors.get(protection) }
     fn head(&self) -> Head { head() }
 
     fn label_column(&self, table: &TableName) -> Option<&str> { self.label_columns.get(table).map(String::as_str) }
@@ -995,7 +995,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         }
     }
     impl Predecessor for Unread {
-        fn generation_floors(&self) -> &rtdb_typed::generation_floor::GenerationFloors { self.0.generation_floors() }
+        fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor { self.0.generation_floor(protection) }
         fn head(&self) -> Head { self.0.head() }
         fn label_column(&self, table: &TableName) -> Option<&str> { self.0.label_column(table) }
         fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> { self.0.receipt(principal, key) }

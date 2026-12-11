@@ -3262,6 +3262,31 @@ async fn a_fork_taken_before_or_after_a_root_erase_refuses_its_later_writes_of_t
     assert!(!adapter_rows(&before).await.iter().any(|(id, _)| id == b"late"), "the refused put landed nothing");
 }
 
+#[tokio::test]
+async fn generation_purge_raises_an_already_born_forks_floor() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_typed::generation_floor::GenerationFloor;
+    use rtdb_value::unit_digest::GenerationUnit;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let purged = GenerationUnit { protection: [8; 32], generation: 6 };
+    let purge = submission(&cell, &root, 1, vec![], vec![erase_unit(&purged.to_unit())]);
+    assert!(matches!(submit(&mut root, epoch, purge).await.adapter, Some(Evidence::Applied { .. })));
+
+    let below = GenerationUnit { generation: 5, ..purged };
+    let stale = submission(&cell, &fork, 1, vec![], vec![put_unit(b"stale", b"rejected", &below.to_unit())]);
+    assert_eq!(submit(&mut fork, fork_epoch, stale).await.adapter, Some(Evidence::Unrecorded(Refusal::GenerationBelowFloor {
+        mutation: 0, protection: purged.protection, generation: 5, floor: GenerationFloor::AtLeast(7),
+    })));
+    let successor = GenerationUnit { generation: 7, ..purged };
+    let current = submission(&cell, &fork, 2, vec![], vec![put_unit(b"current", b"retained", &successor.to_unit())]);
+    assert!(matches!(submit(&mut fork, fork_epoch, current).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(adapter_rows(&fork).await, [(b"current".to_vec(), b"retained".to_vec())]);
+}
+
 /// R5b: a fork created after the erase from a cut before it holds no marker in the history it inherits, and still
 /// refuses the unit.
 #[tokio::test]

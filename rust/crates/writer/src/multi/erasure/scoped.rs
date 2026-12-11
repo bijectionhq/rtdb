@@ -41,6 +41,7 @@ pub struct ScopedEraseEvidence {
     pub erased: BTreeSet<(TableRef, Iid, u64)>,
     pub versions: BTreeSet<(TableRef, Iid, EraseMark)>,
     pub kept_totals: BTreeSet<KeptTotalIdentity>,
+    pub purged_generations: rtdb_value::unit_digest::PurgedGenerations,
 }
 
 impl From<&OwedNotice> for ScopedEraseEvidence {
@@ -49,6 +50,7 @@ impl From<&OwedNotice> for ScopedEraseEvidence {
             erased: notice.erased().iter().cloned().collect(),
             versions: notice.versions().iter().cloned().collect(),
             kept_totals: notice.kept_totals().clone(),
+            purged_generations: notice.purged_generations().clone(),
         }
     }
 }
@@ -91,6 +93,7 @@ struct ReadyErase {
     erased: Vec<(TableRef, Iid, u64)>,
     versions: Vec<(TableRef, Iid, EraseMark)>,
     kept_totals: BTreeSet<KeptTotalIdentity>,
+    purged_generations: rtdb_value::unit_digest::PurgedGenerations,
 }
 
 impl ScopedEraseLedger {
@@ -165,12 +168,15 @@ impl ScopedEraseLedger {
                 }
                 ScopedEraseOutcome::Commit(scope) if erase.reports.len() == erase.grant.durable.participants.len() => {
                     let reports = || erase.reports.values();
+                    let mut purged_generations = rtdb_value::unit_digest::PurgedGenerations::default();
+                    for report in reports() { purged_generations.join(&report.purged_generations); }
                     return Some(ReadyErase {
                         grant: erase.grant.clone(),
                         scope: scope.clone(),
                         erased: reports().flat_map(|report| report.erased.iter().cloned()).collect(),
                         versions: reports().flat_map(|report| report.versions.iter().cloned()).collect(),
                         kept_totals: reports().flat_map(|report| report.kept_totals.iter().cloned()).collect(),
+                        purged_generations,
                     });
                 }
                 ScopedEraseOutcome::Commit(_) => return None,
@@ -219,7 +225,7 @@ impl ErasureView<'_> {
                 erased: &ready.erased, versions: &ready.versions, units: &ready.scope.units,
                 resolves: ready.scope.resolves.as_slice(), scope: lineage, shards: grant.shards.into_values().collect(),
                 source_cursor: grant.source_cursor, inflight: grant.inflight,
-            }, ready.kept_totals).await?;
+            }, ready.kept_totals, ready.purged_generations).await?;
             self.arm_after_erase(position).await?;
             self.arm_scoped_purge().await?;
             if ledger.publish_and_mark(position).await? != position {
@@ -266,6 +272,21 @@ mod tests {
     }
 
     fn scope() -> ScopedErase { grant(5).durable.scope() }
+
+    #[test]
+    fn scoped_generation_reports_join_by_the_highest_purged_generation() {
+        use rtdb_value::unit_digest::GenerationUnit;
+        let mut book = ScopedEraseLedger::recover(Uuid::nil(), None, [grant(5)]).unwrap();
+        let unit = |generation| GenerationUnit { protection: [8; 32], generation };
+        for (shard, generation) in [(ShardId(1), 7), (ShardId(2), 5)] {
+            let evidence = ScopedEraseEvidence {
+                purged_generations: [unit(generation)].into_iter().collect(),
+                ..Default::default()
+            };
+            book.report_commit(Version(5), shard, scope(), evidence).unwrap();
+        }
+        assert_eq!(book.next_ready().unwrap().purged_generations.get(&[8; 32]), Some(7));
+    }
 
     #[test]
     fn scoped_erase_waits_for_lower_outcomes_and_every_participant_report() {

@@ -704,7 +704,7 @@ impl TransactState {
             return Err(invalid_record());
         }
         check_publication(&tx.receipt, tx)?;
-        let (taints, owed) = taints(&meta, &tx.effects, &write, position)?;
+        let (taints, owed) = taints(&meta, tx, &tx.effects, &write, position)?;
         self.head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
         self.taint(taints, owed)?;
         Ok(tx.receipt.clone())
@@ -732,7 +732,7 @@ impl TransactState {
         if tx.appended.as_ref().is_some_and(|appended| !appended.routed && *appended != sections) {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
-        let (taints, owed) = taints(&meta, &effects, &write, cut.basis.position())?;
+        let (taints, owed) = taints(&meta, tx, &effects, &write, cut.basis.position())?;
         self.head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
         self.taint(taints, owed)?;
         Ok(Applied { receipt: Some(receipt), effects, staged: Some(write) })
@@ -765,7 +765,7 @@ impl TransactState {
 /// erase events name the subjects with the ordinals the fold orders them by. The units an erase by unit closes, its
 /// marker puts, are owed too, even by an erase that reached no version: the entry is how its fork family learns them.
 fn taints(
-    after: &DbHead, effects: &[Effect], write: &StagedWrite, position: u64,
+    after: &DbHead, tx: &ResolvedTransact, effects: &[Effect], write: &StagedWrite, position: u64,
 ) -> Result<(Vec<(rtdb_value::coord::Version, CatalogEvent)>, Option<OwedNotice>)> {
     let at = rtdb_value::coord::Version(position);
     let erased = write.erases()?;
@@ -801,7 +801,10 @@ fn taints(
             })
         })
     }).collect()));
-    Ok((taints.into_iter().map(|event| (at, event)).collect(), owed.filter(|_| !scoped)))
+    let owed = owed.filter(|_| !scoped).map(|notice| -> Result<_> {
+        Ok(notice.with_purged_generations(tx.purged_generations()?))
+    }).transpose()?;
+    Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 
 /// The bindings between a record's receipt and the source step only a dedicated command may carry.

@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_value::unit_digest::GenerationUnit;
+use rtdb_value::unit_digest::{GenerationUnit, PurgedGenerations};
 use serde::{Deserialize, Serialize};
 
 use crate::submit::{Mutation, Refusal};
@@ -18,6 +18,10 @@ impl GenerationFloor {
 
     pub fn after(generation: u64) -> Self {
         generation.checked_add(1).map_or(Self::Exhausted, Self::AtLeast)
+    }
+
+    pub fn including_purge(self, closed: Option<u64>) -> Self {
+        closed.map_or(self, |generation| self.max(Self::after(generation)))
     }
 
     pub fn admits(self, generation: u64) -> bool {
@@ -77,10 +81,10 @@ impl GenerationFloors {
 
     /// Admit each new wrapping unit at the ordered predecessor, including the selected arm's raises.
     pub fn require(
-        &self, raised: &Self, units: &std::collections::BTreeSet<Vec<u8>>, mutation: usize,
+        &self, predecessor: impl Fn(&[u8; 32]) -> GenerationFloor, units: &std::collections::BTreeSet<Vec<u8>>, mutation: usize,
     ) -> Result<(), Refusal> {
         for unit in units.iter().filter_map(|unit| GenerationUnit::from_unit(unit)) {
-            let floor = self.get(&unit.protection).max(raised.get(&unit.protection));
+            let floor = predecessor(&unit.protection).max(self.get(&unit.protection));
             if !floor.admits(unit.generation) {
                 return Err(Refusal::GenerationBelowFloor { mutation, protection: unit.protection, generation: unit.generation, floor });
             }
@@ -89,4 +93,12 @@ impl GenerationFloors {
     }
 
     pub fn entries(&self) -> &BTreeMap<[u8; 32], GenerationFloor> { &self.0 }
+}
+
+/// Only exact generations named by the selected arm's erases reach other members' floors.
+pub fn purged_generations(ops: &[Mutation]) -> PurgedGenerations {
+    ops.iter().filter_map(|op| match op {
+        Mutation::Erase(erase) => Some(erase.units.iter()),
+        _ => None,
+    }).flatten().filter_map(|unit| GenerationUnit::from_unit(unit)).collect()
 }

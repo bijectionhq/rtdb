@@ -35,6 +35,7 @@ struct Member {
     lease: Weak<MemberHistory>,
     terminal: bool,
     closed_units: BTreeSet<UnitDigest>,
+    purged_generations: rtdb_value::unit_digest::PurgedGenerations,
 }
 
 /// Weak access to the retained cuts while their database is alive.
@@ -100,7 +101,10 @@ impl Family {
                 "A fork requires a distinct database identity"));
         }
         let member = Arc::new(MemberHistory::default());
-        self.members.insert(id, Member { parent, lease: Arc::downgrade(&member), terminal: false, closed_units: BTreeSet::new() });
+        self.members.insert(id, Member {
+            parent, lease: Arc::downgrade(&member), terminal: false,
+            closed_units: BTreeSet::new(), purged_generations: Default::default(),
+        });
         Ok(member)
     }
 
@@ -110,6 +114,10 @@ impl Family {
 
     pub(super) fn closed_units(&self, id: DatabaseId) -> BTreeSet<UnitDigest> {
         self.lineage(id).flat_map(|(_, member)| member.closed_units.iter().copied()).collect()
+    }
+
+    pub(super) fn purged_generation(&self, id: DatabaseId, protection: &[u8; 32]) -> Option<u64> {
+        self.lineage(id).filter_map(|(_, member)| member.purged_generations.get(protection)).max()
     }
 
     pub(super) fn reflect<'s>(&self, id: DatabaseId, state: &'s State) -> Result<Cow<'s, CarryBook>> {
@@ -185,10 +193,12 @@ impl Family {
 
     pub(super) fn record(
         &mut self, erased: TimedCut, ids: &[[u8; 16]], units: BTreeSet<UnitDigest>, held: u64,
-        kept_totals: BTreeSet<KeptTotalIdentity>,
+        kept_totals: BTreeSet<KeptTotalIdentity>, purged: rtdb_value::unit_digest::PurgedGenerations,
     ) {
         let issuer = DatabaseId(erased.basis.database_id());
-        self.members.get_mut(&issuer).expect("an erase issuer is registered").closed_units.extend(units.iter().copied());
+        let issuer_member = self.members.get_mut(&issuer).expect("an erase issuer is registered");
+        issuer_member.closed_units.extend(units.iter().copied());
+        issuer_member.purged_generations.join(&purged);
         let members = self.members.iter().filter(|(id, member)| member.lease.strong_count() > 0
             && self.lineage(**id).any(|(ancestor, _)| ancestor == issuer))
             .map(|(id, member)| (*id, MemberPurge::Awaiting(member.lease.clone()))).collect();

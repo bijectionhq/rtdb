@@ -1065,7 +1065,7 @@ pub enum ChangeError {
 /// commit's time, which applies [`Row::live_at`](crate::model::Row::live_at) to every one.
 pub trait Predecessor: crate::erase::ErasedUnits {
     fn head(&self) -> Head;
-    fn generation_floors(&self) -> &crate::generation_floor::GenerationFloors;
+    fn generation_floor(&self, protection: &[u8; 32]) -> crate::generation_floor::GenerationFloor;
     fn label_column(&self, table: &TableName) -> Option<&str>;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.

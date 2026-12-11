@@ -138,6 +138,8 @@ entity WrappingGenerationWrite {
 
 -- The owner judges every wrapping unit of a put or add against the floor at commit, including raises of the selected arm.
 -- An exact generation purge raises the floor of its protection to at least the successor of the purged generation, in the same decision.
+-- The committed family erase ledger carries the highest exact generation purged under each protection digest.
+-- An already-born descendant or loss successor uses the maximum of its local floor and the successor of any generation purged in its captured family ledger.
 -- An explicit raise uses the requested inclusive minimum and requires unrestricted database authority.
 -- Refusing a write also refuses its floor raises, and a retry of an already committed write returns its original receipt.
 -- A capture made by an erase retains the original held image and does not create a new wrapping generation.
