@@ -17373,10 +17373,15 @@ class ShellTests(unittest.TestCase):
         )
 
         law = "fence-backed evidence binds the database, epoch, cut and chain"
-        for guard in ("self.writer_epoch == writer_epoch", "checkpoint.db.db == database",
-                      "checkpoint.genesis().db == checkpoint.db", "checkpoint.through == through",
-                      "checkpoint.chain == chain"):
-            self.check_rejected_replacements("seal-evidence", law, guard, ("true",))
+        for guard in ("checkpoint.bytes() != bytes", "claim.writer_epoch == 0",
+                      "writer_epoch != claim.writer_epoch", "checkpoint.db.db != DbId(u128::from_be_bytes(claim.database))",
+                      "checkpoint.genesis().db != checkpoint.db", "checkpoint.through != Lsn(claim.through)",
+                      "checkpoint.chain != claim.chain", "!matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"):
+            self.check_rejected_replacements("seal-evidence", law, guard, ("false",))
+        self.check_rejected_replacements(
+            "seal-evidence", "native fence-backed evidence passes all coordinates to the shared checkpoint binder",
+            "through: through.0, chain", ("through: through.0, chain: [0; 32]",),
+        )
 
     def test_fenced_receipts_bind_the_certified_cut_and_keep_batch_evidence_separate(self):
         for law, original, replacement in (
@@ -17515,9 +17520,22 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "seal-evidence", law, reseal, (reseal.replace("next.seal.reseals(before)", "true"),),
         )
-        link = "next.seal.previous_last == at.last && next.seal.previous == at.chain && next.seal.last > at.last"
+        link = "next.seal.previous_last == at.last\n                        && next.seal.previous == at.chain\n                        && next.seal.last > at.last"
         self.check_rejected_replacements(
-            "seal-evidence", law, link, (link.replace(" && next.seal.previous == at.chain", ""),),
+            "seal-evidence", law, link, (link.replace("\n                        && next.seal.previous == at.chain", ""),),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", law, "if next.segment != at.segment || !linked {", ("if !linked {",),
+        )
+        for check in ("seal.verifies_batch(&genesis.header())", "seal.span_valid(genesis.base)"):
+            self.check_rejected_replacements(
+                "seal-evidence", "a verified predecessor seal is signed under its genesis and spans a batch of its segment",
+                check, ("true",),
+            )
+        self.check_rejected_replacements(
+            "seal-evidence", "equivocation compares seals of the same segment",
+            "self.segment == other.segment && self.seal.equivocates(&other.seal)",
+            ("self.seal.equivocates(&other.seal)",),
         )
         keeper = "if seal.reseals(&before) {"
         self.check_rejected_replacements(

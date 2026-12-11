@@ -746,6 +746,14 @@ mod seal_terminal_tests {
         let receipt = proto::TerminalSealed::decode(receipt.encode_to_vec().as_slice()).unwrap();
         assert!(terminal_sealed(&receipt, &asked).is_ok());
         assert_eq!(seal_evidence::verify_terminal_fence(&receipt, &verifier), Ok(checkpoint.clone()));
+        let mut wrong_cut = receipt.clone();
+        wrong_cut.r#final.as_mut().unwrap().position += 1;
+        assert!(seal_evidence::terminal_fence(&wrong_cut).is_err());
+        let mut wrong_chain = receipt.clone();
+        let mut chain = wrong_chain.fenced_chain.to_vec();
+        chain[0] ^= 1;
+        wrong_chain.fenced_chain = chain.into();
+        assert!(seal_evidence::terminal_fence(&wrong_chain).is_err());
         assert!(seal_evidence::verify_terminal_fence(&proto::TerminalSealed { writer_epoch: Some(8), ..receipt.clone() }, &verifier).is_err());
         assert!(terminal_sealed(&proto::TerminalSealed { evidence: None, ..receipt.clone() }, &asked).is_err());
         let mut damaged = checkpoint.clone();

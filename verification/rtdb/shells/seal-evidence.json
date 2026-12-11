@@ -13,11 +13,11 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/writer_seal.rs"
+        "rust/crates/history/src/writer_evidence.rs"
       ],
       "require": {
-        "a verified predecessor seal is signed under its genesis and spans a batch of its segment": "if\\s+!seal\\.verifies_batch\\(\\&genesis\\.header\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(SealVerificationError::BadSignature\\);\\s+\\}\\s+if\\s+!seal\\.span_valid\\(genesis\\.base\\)\\s+\\{\\s+return\\s+Err\\(SealVerificationError::BadSpan\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+segment:\\s+genesis\\.id\\(\\),\\s+seal:\\s+\\*seal\\s+\\}\\)",
-        "the starting seal links to the exact prior end and later reseals preserve the span": "let\\s+linked\\s+=\\s+match\\s+before\\s+\\{\\s*Some\\(before\\)\\s+if\\s+next\\.seal\\.last\\s+==\\s+before\\.last\\s+=>\\s+next\\.seal\\.reseals\\(before\\),\\s*Some\\(before\\)\\s+=>\\s+next\\.seal\\.links_onto\\(before\\),\\s*None\\s+=>\\s+next\\.seal\\.previous_last\\s+==\\s+at\\.last\\s+\\&\\&\\s+next\\.seal\\.previous\\s+==\\s+at\\.chain\\s+\\&\\&\\s+next\\.seal\\.last\\s+>\\s+at\\.last,\\s*\\};\\s*if\\s+next\\.segment\\s+!=\\s+at\\.segment\\s+\\|\\|\\s+!linked\\s+\\{\\s*return\\s+false;\\s*\\}\\s*at\\s+=\\s+next\\.end\\(\\);\\s*before\\s+=\\s+Some\\(\\&next\\.seal\\);\\s*\\}\\s*at\\s+==\\s+\\*target",
+        "a verified predecessor seal is signed under its genesis and spans a batch of its segment": "if\\s+!seal\\.verifies_batch\\(\\&genesis\\.header\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(SealVerificationError::BadSignature\\);\\s+\\}\\s+if\\s+!seal\\.span_valid\\(genesis\\.base\\)\\s+\\{\\s+return\\s+Err\\(SealVerificationError::BadSpan\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+segment:\\s+genesis\\.id\\(\\),\\s+seal:\\s+\\*seal,?\\s+\\}\\)",
+        "the starting seal links to the exact prior end and later reseals preserve the span": "let\\s+linked\\s+=\\s+match\\s+before\\s+\\{\\s*Some\\(before\\)\\s+if\\s+next\\.seal\\.last\\s+==\\s+before\\.last\\s+=>\\s+next\\.seal\\.reseals\\(before\\),\\s*Some\\(before\\)\\s+=>\\s+next\\.seal\\.links_onto\\(before\\),\\s*None\\s+=>\\s+\\{\\s*next\\.seal\\.previous_last\\s+==\\s+at\\.last\\s+\\&\\&\\s+next\\.seal\\.previous\\s+==\\s+at\\.chain\\s+\\&\\&\\s+next\\.seal\\.last\\s+>\\s+at\\.last\\s*\\},?\\s*\\};\\s*if\\s+next\\.segment\\s+!=\\s+at\\.segment\\s+\\|\\|\\s+!linked\\s+\\{\\s*return\\s+false;\\s*\\}\\s*at\\s+=\\s+next\\.end\\(\\);\\s*before\\s+=\\s+Some\\(\\&next\\.seal\\);\\s*\\}\\s*at\\s+==\\s+\\*target",
         "equivocation compares seals of the same segment": "self\\.segment\\s+==\\s+other\\.segment\\s+\\&\\&\\s+self\\.seal\\.equivocates\\(\\&other\\.seal\\)"
       }
     },
@@ -209,7 +209,15 @@
       ],
       "require": {
         "fence-backed evidence verifies the bound checkpoint under trusted keeper identities": "let\\s+checkpoint\\s+=\\s+self\\.checkpoint_for\\(database,\\s+writer_epoch,\\s+through,\\s+chain\\)\\?;\\s+checkpoint\\.verify_evidence\\(verifier\\)\\.ok\\(\\)\\?;",
-        "fence-backed evidence binds the database, epoch, cut and chain": "\\(writer_epoch\\s+!=\\s+0\\s+\\&\\&\\s+self\\.writer_epoch\\s+==\\s+writer_epoch\\s+\\&\\&\\s+checkpoint\\.db\\.db\\s+==\\s+database\\s+\\&\\&\\s+checkpoint\\.genesis\\(\\)\\.db\\s+==\\s+checkpoint\\.db\\s+\\&\\&\\s+checkpoint\\.through\\s+==\\s+through\\s+\\&\\&\\s+checkpoint\\.chain\\s+==\\s+chain\\s+\\&\\&\\s+matches!\\(\\&checkpoint\\.evidence,\\s+CheckpointEvidence::Sealed\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\.then_some\\(checkpoint\\)"
+        "native fence-backed evidence passes all coordinates to the shared checkpoint binder": "pub fn checkpoint_for\\([^\\n]*\\{\\s*let claim = FenceClaim \\{ database: database\\.0\\.to_be_bytes\\(\\), writer_epoch, through: through\\.0, chain \\};\\s*Some\\(FencedCheckpoint::bind\\(claim, self\\.writer_epoch, &self\\.checkpoint\\)\\.ok\\(\\)\\?\\.into_checkpoint\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/fence_evidence.rs"
+      ],
+      "require": {
+        "fence-backed evidence binds the database, epoch, cut and chain": "let checkpoint = Checkpoint::decode\\(bytes\\)\\.ok_or\\(Invalid::Malformed\\)\\?;\\s*if checkpoint\\.bytes\\(\\) != bytes\\s*\\|\\| claim\\.writer_epoch == 0\\s*\\|\\| writer_epoch != claim\\.writer_epoch\\s*\\|\\| checkpoint\\.db\\.db != DbId\\(u128::from_be_bytes\\(claim\\.database\\)\\)\\s*\\|\\| checkpoint\\.genesis\\(\\)\\.db != checkpoint\\.db\\s*\\|\\| checkpoint\\.through != Lsn\\(claim\\.through\\)\\s*\\|\\| checkpoint\\.chain != claim\\.chain\\s*\\|\\| !matches!\\(&checkpoint\\.evidence, CheckpointEvidence::Sealed \\{ \\.\\. \\}\\)\\s*\\{\\s*return Err\\(Invalid::Seal\\);\\s*\\}\\s*Ok\\(Self\\(checkpoint\\)\\)"
       }
     },
     {
