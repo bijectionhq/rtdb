@@ -30,8 +30,10 @@ async fn participant_frontier(
             crate::errors::SHARD_EXACT_ROOT_MISSING, "Home's followed head gives the Xact participant no durable stream",
         ));
     };
+    // Stream registration identifies the reader. A loss successor can be named
+    // above the version it recovered, so that name gives no durable frontier.
     let checkpoint = home.catalog().shard_roots().iter().find(|root| root.shard == shard)
-        .map_or(Version(stream.since), |root| root.frontier);
+        .map_or(Version(0), |root| root.frontier);
     let checkpoint = checkpoint.max(merged.unwrap_or(Version(0)));
     let log = databases.reader(stream.database()).await?;
     let frames = own_tail(log.as_ref(), shard, checkpoint, Version(u64::MAX)).await?;

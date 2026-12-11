@@ -222,6 +222,32 @@ fn the_trim_floor_keeps_the_xact_of_an_open_transaction() {
     assert!(trim_due(&root(30, 90), Version(1), None, false, None), "once every participant's copy is durable nothing is held");
 }
 
+#[tokio::test]
+async fn local_xact_floor_keeps_a_decision_when_the_participant_has_only_a_stream_registration() {
+    let seated = seated().await;
+    let head = seated.writer.head();
+    let placement = seated.loopback.database.home.placement();
+    let successor_registration = Version(placement.stream_of(SHARD).unwrap().since);
+    assert!(successor_registration > Version(0));
+    assert!(head.catalog().shard_roots().iter().all(|root| root.shard != SHARD));
+    let databases = seated.loopback.shards();
+    assert!(crate::own_tail(databases.reader(seated.database).await.unwrap().as_ref(), SHARD, Version(0), Version(u64::MAX)).await.unwrap().is_empty());
+    let at = successor_registration.0;
+    let decision = CommittedFrame {
+        version: Version(at + 1), lsn: logkeeper_contract::Lsn(at + 1), sections: Default::default(),
+        record: Record::Shard(ShardRecord::Xact {
+            v: at, transaction: [8; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse,
+            writes: vec![Share { shard: SHARD, payload: vec![] }], scoped: None,
+        }),
+    };
+    let observed_home = head.clone().with_meta(Arc::new(head.meta.with_shard_placement(placement)));
+    let tail = crate::ReadTail(Arc::clone(&seated.loopback.database.log) as Arc<dyn HomeLog>);
+    assert_eq!(
+        crate::multi::trim::local_xact_floor(ShardId::HOME, &[decision], databases.as_ref(), &observed_home, &tail).await.unwrap(),
+        Some(successor_registration),
+    );
+}
+
 /// X9: shard 1 coordinates `Xact(v)` and home's copy has not landed. The seated trim keeps the segment that holds the
 /// `Xact` until home's copy is durable, then drops it.
 #[tokio::test]

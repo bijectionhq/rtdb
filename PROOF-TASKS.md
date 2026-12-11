@@ -3558,7 +3558,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - files: `rust/crates/shard/src/multi/trim.rs`, `multi/remote/seated.rs`, `multi/sharded.rs`, and `multi/home/handed.rs`.
 - obligation: The coordinator keeps each retained decision until every copy participant has durable evidence at or above the transaction's version. A read failure preserves the log and an empty share still owes a copy. The F1 adoption hold uses Home's published root inventory.
 - maps-to: R87 §2.4 and §2.12 X9, SHARD-v2 §4 and R60 §1 F1, `spec/shard.allium` X9, `verification/tla/CoordinatorTrimX9.tla`.
-- mutation-controls: Omit a participant, accept missing evidence, omit Refuse, or route trims to the old Home RPC.
+- mutation-controls: Omit a participant, accept missing evidence, substitute the Stream registration for the published root, omit Refuse, or route trims to the old Home RPC.
 - shell classifications: MOVED — own-wake, seated-trim, handed-trim, named-floor and shard-remote-run. LOST — none.
 
 ## R87 step 0b folded Control admission

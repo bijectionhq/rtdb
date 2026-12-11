@@ -12,6 +12,11 @@
       "name": "tlc-coordinator-trim-x9-ignore-participant",
       "config": "verification/tla/CoordinatorTrimX9IgnoreParticipant.cfg",
       "violation": "X9"
+    },
+    {
+      "name": "tlc-coordinator-trim-x9-trust-registration",
+      "config": "verification/tla/CoordinatorTrimX9TrustRegistration.cfg",
+      "violation": "X9"
     }
   ]
 }

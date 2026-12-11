@@ -23866,6 +23866,8 @@ class ShellTests(unittest.TestCase):
              "try_join_all(participants.into_iter().map", ("try_join_all(participants.into_iter().take(1).map",)),
             ("every participant must have durable evidence through the decision version (R87 X9)",
              "heads.get(shard).is_none_or(|head| head < *version)", ("heads.get(shard).is_some_and(|head| head < *version)",)),
+            ("participant stream registration is no durable copy evidence (R87 X9)",
+             ".map_or(Version(0), |root| root.frontier);", (".map_or(Version(stream.since), |root| root.frontier);",)),
             ("a retained decision names every copy share even when it refused (R87 X9)",
              "Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, .. }) if *owner == coordinator => Some(",
              ("Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, outcome: XactOutcome::Commit, .. }) if *owner == coordinator => Some(",)),
