@@ -62,7 +62,7 @@
         "rust/crates/shard/src/home_loss/successor.rs"
       ],
       "require": {
-        "the lost head's placement is the checkpoint's plus the placement records its log holds past it, and a database never placed has the N = 1 successor (SHARD-v2 R60 H3, G2)": "let\\s+tail\\s+=\\s+home_log\\.stream_end\\(ShardId::HOME,\\s+lost\\.frontier\\)\\.await\\?;\\s+let\\s+past\\s+=\\s+PlacementPast::fold\\(home\\.meta\\.shard_placement\\(\\),\\s+&tail\\)\\?;\\s+if\\s+!past\\.placed\\(\\)\\s+\\{\\s+return\\s+Ok\\(None\\);",
+        "the lost head's placement is the checkpoint's plus the placement records its log holds past it, and a database never placed has the N = 1 successor (SHARD-v2 R60 H3, G2)": "let\\s+tail:\\s+Vec<CommittedFrame>\\s+=\\s+retained\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s+frame\\.version\\s+>\\s+lost\\.frontier\\)\\.cloned\\(\\)\\.collect\\(\\);\\s+let\\s+past\\s+=\\s+PlacementPast::fold\\(home\\.meta\\.shard_placement\\(\\),\\s+&tail\\)\\?;\\s+if\\s+!past\\.placed\\(\\)\\s+\\{\\s+return\\s+Ok\\(None\\);",
         "a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)": "let\\s+placed\\s+=\\s+tail\\.iter\\(\\)\\.find\\(\\|frame\\|\\s+matches!\\(&frame\\.record,\\s+Record::Shard\\(record\\)\\s+if\\s+!matches!\\(record,\\s+ShardRecord::Reservation\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\);\\s+match\\s+placed\\s+\\{\\s+None\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Some\\(frame\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::SUCCESSOR_UNROOTED,"
       }
     },

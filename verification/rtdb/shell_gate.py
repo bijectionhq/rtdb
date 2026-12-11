@@ -12696,6 +12696,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_transient_seat_settles_decisions_below_the_checkpoint_and_replays_home_s_globals(self):
+        """SHARD-v2 R60 §2 H2, X6, X9: the lost home's stream and every survivor's are read from their first retained position, a
+        stream ends at its base root at least, and the retained global records through C fold into each survivor's replay."""
+        shell = "r60-dprime"
+        read = "X6 reads home's stream and every survivor's from the first retained position, below the checkpoint and the root as above (SHARD-v2 R60 §2 H2, X6, X9)"
+        end = "a survivor's stream ends at its last frame or its base root, whose frontier holds every copy at or below it (SHARD-v2 R60 §2 H2, X5, X6)"
+        globals_law = "a survivor's transient replay folds home's retained global records through C, never a shard record the checkpoint's map holds (SHARD-v2 R60 §2 H2)"
+        for law, original, replacement in (
+            # Home's decisions read above its checkpoint only.
+            (read, "home_log.stream_end(ShardId::HOME, Version(0)).await?;", "home_log.stream_end(ShardId::HOME, lost.frontier).await?;"),
+            # A survivor's own decisions read above its root only.
+            (read, "seat.survivor.shard, Version(0), Version(u64::MAX))", "seat.survivor.shard, after, Version(u64::MAX))"),
+            (read, ".chain(retained.iter().cloned())", ".chain(tail.iter().cloned())"),
+            # A copy a root already holds appended again, out of order.
+            (end, "map_or(rooted, |frame| frame.version).max(rooted);", "map_or(Version(0), |frame| frame.version);"),
+            # A shard record folded twice, or one above the cut.
+            (globals_law, "!matches!(frame.record, Record::Shard(_)) && ", ""),
+            (globals_law, "frame.version <= cut && !matches!", "!matches!"),
+            ("a survivor's replay folds those records above its base root, through C (SHARD-v2 R60 §2 H2)",
+             "writer.replay_stream(&through, above, cut).await?;", "writer.replay_stream(&through, Vec::new(), base.frontier).await?;"),
+            ("a survivor's replay folds those records above its base root, through C (SHARD-v2 R60 §2 H2)",
+             "global.version > base.frontier", "global.version > Version(0)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_lost_homes_successor_composes_its_deadlines_at_c_capped_on_the_version_line(self):
         """SHARD-v2 R60 P1 §4 seam D, RV2: D′'s deadline sources are its composition's at u = C, and every birth's cap is a version."""
         shell = "r60-dprime"

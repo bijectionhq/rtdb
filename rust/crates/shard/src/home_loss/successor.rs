@@ -27,10 +27,11 @@
 //!    owner database is referenced, every database a `Prepare` created is retired, and every listing's database is named for the
 //!    re-purge before `D′` serves (RE5(b)).
 //!
-//! Left, and stated: the lost home's own records below its durable checkpoint are read only as far as its reader seat reaches,
-//! above its newest root object. A survivor's transient replay therefore folds no global record of `(root, C]` but the placement
-//! the checkpoint's map holds (a definition it lacks fails the replay closed), and a decision home coordinated below its checkpoint
-//! is settled only where a surviving stream holds it.
+//! Below the checkpoint (X6 complete): the lost home's log is read through its reader seat from its first retained position, not
+//! from its checkpoint, and so is every survivor's own log. A decision a coordinator holds open (X9 keeps its segment until every
+//! participant's copy is durable) is therefore settled wherever it lies, below a root as above it, and the global records home
+//! appended in `(root, C]` (definitions, erases, restores) fold into each survivor's replay in version order; the placement
+//! records among them are the checkpoint's map's already and fold from nowhere else.
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
@@ -44,7 +45,7 @@ use rtdb_writer::{WriterCore, plane::{ComposedSuccessor, LostHome}};
 use uuid::Uuid;
 
 use crate::{
-    CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, HomeLog, LogShardDatabases, LoggedFrame, ShardDatabases, ShardFlush, ShardPort,
+    CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, HomeLog, LogShardDatabases, LoggedFrame, ShardDatabases, ShardFlush, ShardPort,
     ShardWriter, StreamRound, Bound, own_log::own_tail, seated::SeatedCore,
 };
 
@@ -93,7 +94,8 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     // 1. The placement at the lost head: the checkpoint's, then the log's past it. A tail that cannot be read proves nothing, and
     //    refuses with the read's own error.
     let home_log = databases.home_reader().await?;
-    let tail = home_log.stream_end(ShardId::HOME, lost.frontier).await?;
+    let retained = home_log.stream_end(ShardId::HOME, Version(0)).await?;
+    let tail: Vec<CommittedFrame> = retained.iter().filter(|frame| frame.version > lost.frontier).cloned().collect();
     let past = PlacementPast::fold(home.meta.shard_placement(), &tail)?;
     if !past.placed() {
         return Ok(None);
@@ -107,7 +109,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let mut seats = Vec::with_capacity(bound.survivors.len());
     for survivor in &bound.survivors {
         match databases.take_over(survivor.database).await {
-            Ok(log) => seats.push(TransientSeat { survivor: *survivor, log, frames: Vec::new() }),
+            Ok(log) => seats.push(TransientSeat { survivor: *survivor, log, base: None, coordinated: Vec::new(), frames: Vec::new() }),
             Err(error) if error.code == rtdb_log::errors::DATABASE_ENDED => {
                 let frontier = listed.iter().filter(|root| root.shard == survivor.shard).map(|root| root.frontier).max()
                     .ok_or_else(|| unflushed(survivor.shard))?;
@@ -118,13 +120,18 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     }
     let bound = HomeLossPlan::of(&past.placement, &listed, lost.frontier, &lost_owners, &past.prepared, Ok)?;
     // Each fenced stream, read back whole: final, since the takeover fenced every earlier seat.
+    //    The stream is read from its first retained position: the frames above its base root replay, and every one, below the root
+    //    too, may be a decision it coordinated that a participant's copy is still owed (X9 keeps it).
     for seat in &mut seats {
-        let base = base_root(store.as_ref(), &checkpoint_map, &listed, &seat.survivor, home.catalog().database_id()).await?;
-        let after = base.as_ref().map_or(Version(0), |root| root.frontier);
-        seat.frames = own_tail(seat.log.as_ref(), seat.survivor.shard, after, Version(u64::MAX)).await?;
+        seat.base = base_root(store.as_ref(), &checkpoint_map, &listed, &seat.survivor, home.catalog().database_id()).await?;
+        let after = seat.base.as_ref().map_or(Version(0), |root| root.frontier);
+        seat.coordinated = own_tail(seat.log.as_ref(), seat.survivor.shard, Version(0), Version(u64::MAX)).await?;
+        seat.frames = seat.coordinated.iter().filter(|frame| frame.version > after).cloned().collect();
     }
-    // X6: every committed decision at or below the bound naming a survivor above its own last frame, as a surviving stream holds it.
-    let coordinators: Vec<CommittedFrame> = seats.iter().flat_map(|seat| seat.frames.iter().cloned()).chain(tail.iter().cloned()).collect();
+    // X6: every committed decision at or below the bound naming a survivor above its own last frame, as a surviving stream holds it,
+    // each coordinator's retained stream whole, home's included, below its checkpoint as above it.
+    let coordinators: Vec<CommittedFrame> = seats.iter().flat_map(|seat| seat.coordinated.iter().cloned()).chain(retained.iter().cloned()).collect();
+    let globals = replayed_globals(&retained, bound.cut);
     let home_epoch = WriterEpoch(lost.log.head().await.map_err(rtdb_log::log_anomaly)?.version.0);
     let factory = core.seated_factory();
     let buffers = core.buffers();
@@ -133,8 +140,10 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let mut highest = lost.frontier.max(Version(lost.at));
     for seat in &mut seats {
         let shard = seat.survivor.shard;
-        let end = seat.frames.last().map(|frame| frame.version);
-        let owed = owed_copies(shard, end.unwrap_or(Version(0)), bound.cut, &coordinators);
+        // Its stream ends at its last frame or its base root, which holds every copy at or below its frontier (X5).
+        let rooted = seat.base.as_ref().map_or(Version(0), |root| root.frontier);
+        let end = seat.frames.last().map_or(rooted, |frame| frame.version).max(rooted);
+        let owed = owed_copies(shard, end, bound.cut, &coordinators);
         let epoch = checkpoint_map.epoch(shard).or(seat.survivor.epoch).unwrap_or(0);
         let copies = append_copies(seat.log.as_ref(), shard, epoch, home_epoch, &owed).await?;
         seat.frames.extend(copies);
@@ -143,9 +152,8 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
             // A survivor holding no cell at `C` is fenced and lists nothing: every frame of it lies above `C`.
             continue;
         }
-        let base = base_root(store.as_ref(), &checkpoint_map, &listed, &seat.survivor, home.catalog().database_id()).await?
-            .ok_or_else(|| unflushed(shard))?;
-        let root = seat.flush_to(&factory, &home, &base, &checkpoint_map, epoch, home_epoch, bound.cut).await?;
+        let base = seat.base.clone().ok_or_else(|| unflushed(shard))?;
+        let root = seat.flush_to(&factory, &home, &base, &checkpoint_map, &globals, epoch, home_epoch, bound.cut).await?;
         heads.push((shard, home.shard_root_head(&root).await?));
         roots.push((seat.survivor.database, root));
     }
@@ -213,6 +221,11 @@ pub(crate) async fn require_unplaced_since(core: &WriterCore, log: &rtdb_log::Da
 struct TransientSeat {
     survivor: Survivor,
     log: Arc<dyn HomeLog>,
+    /// The newest root the seat starts from ([`base_root`]).
+    base: Option<ShardRoot>,
+    /// Every frame of the stream the fenced database retains, below `base` too.
+    coordinated: Vec<CommittedFrame>,
+    /// The frames above `base`, and then the copies appended as X6 owes them.
     frames: Vec<CommittedFrame>,
 }
 
@@ -221,8 +234,8 @@ impl TransientSeat {
     /// map, then flushed. A stream holding nothing above `base` through `cut` keeps `base`, which covers it through `cut`.
     #[allow(clippy::too_many_arguments)]
     async fn flush_to(
-        &self, factory: &crate::SeatedFactory, home: &HeadState, base: &ShardRoot, map: &ShardPlacement, epoch: u64, home_epoch: WriterEpoch,
-        cut: Version,
+        &self, factory: &crate::SeatedFactory, home: &HeadState, base: &ShardRoot, map: &ShardPlacement, globals: &[GlobalRecord], epoch: u64,
+        home_epoch: WriterEpoch, cut: Version,
     ) -> Result<ShardRoot> {
         let through: Vec<CommittedFrame> = self.frames.iter().filter(|frame| frame.version > base.frontier && frame.version <= cut).cloned().collect();
         if through.is_empty() {
@@ -236,7 +249,8 @@ impl TransientSeat {
         let mut writer = ShardWriter::new(parts)?;
         writer.note_frame(base.frontier, Lsn(base.through.0));
         writer.note_rooted(base.frontier);
-        writer.replay_stream(&through, Vec::new(), base.frontier).await?;
+        let above: Vec<GlobalRecord> = globals.iter().filter(|global| global.version > base.frontier).cloned().collect();
+        writer.replay_stream(&through, above, cut).await?;
         writer.close_through(cut);
         let root = factory.transient_flush(home_epoch).flush(&mut writer, cut).await?;
         if root.shard != shard || root.frontier < cut {
@@ -244,6 +258,17 @@ impl TransientSeat {
         }
         Ok(root)
     }
+}
+
+/// The global records of home's retained stream a survivor's transient replay folds through `cut` (SHARD-v2 R60 §2 H2): those home ships to
+/// shards (definitions, erases, restores, census edits, floor raises, K-a carry folds), in version order. A shard record among them is
+/// no part of this list: the placement records of `(root, C]` are the checkpoint's map's already, which every transient replay opens
+/// over, and folding one twice is refused.
+fn replayed_globals(retained: &[CommittedFrame], cut: Version) -> Vec<GlobalRecord> {
+    retained.iter()
+        .filter(|frame| frame.version <= cut && !matches!(frame.record, Record::Shard(_)) && crate::home::ships_to_shards(&frame.record, &frame.sections))
+        .map(|frame| GlobalRecord { version: frame.version, record: frame.record.clone(), sections: frame.sections.clone() })
+        .collect()
 }
 
 /// `base` as the root of a stream fenced with nothing above it through `cut` (SHARD-v2 R60 §2 H2): its image is the owner's state
@@ -381,6 +406,39 @@ mod tests {
         ];
         let owed = owed_copies(ShardId(1), Version(10), Version(30), &coordinators);
         assert_eq!(owed, BTreeMap::from([(Version(12), b"owed".to_vec())]));
+    }
+
+    /// SHARD-v2 R60 §2 H2, X6, X9 (unrun): a decision home coordinated below its own checkpoint, still held open by a participant
+    /// whose root lies below it, is owed exactly where the participant's stream ends under the decision: a participant rooted at 10 is
+    /// owed the decision at 12, one rooted at 14 holds it in its root (X5), and the stream's own last frame counts as much as a root.
+    #[test]
+    fn a_decision_below_the_checkpoint_is_owed_to_a_survivor_whose_root_lies_below_it() {
+        let retained = vec![xact(12, 2, vec![(1, b"owed")], XactOutcome::Commit), xact(20, 2, vec![(1, b"later")], XactOutcome::Commit)];
+        let end = |rooted: u64, last: Option<u64>| Version(last.unwrap_or(rooted).max(rooted));
+        assert_eq!(owed_copies(ShardId(1), end(10, None), Version(30), &retained).keys().copied().collect::<Vec<_>>(), vec![Version(12), Version(20)]);
+        assert_eq!(owed_copies(ShardId(1), end(14, None), Version(30), &retained).keys().copied().collect::<Vec<_>>(), vec![Version(20)],
+            "a root at 14 holds the copy at 12");
+        assert_eq!(owed_copies(ShardId(1), end(10, Some(22)), Version(30), &retained), BTreeMap::new(), "a stream ending at 22 holds both copies");
+    }
+
+    /// SHARD-v2 R60 §2 H2 (unrun; guessed fixture: a beacon carrying a `CarriesFolded` section, which home ships to every owner): a
+    /// survivor's transient replay folds the global records of home's retained stream through the cut, in version order, and never a
+    /// shard record, which the checkpoint's map holds already.
+    #[test]
+    fn a_survivor_replays_home_s_retained_global_records_through_the_cut_and_no_shard_record() {
+        let carries = |through: u64| rtdb_history::Entry::new(vec![
+            rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::history::CarriesFolded { through: Version(through) }).unwrap().into_untyped(),
+        ]).unwrap();
+        let global = |version: u64| CommittedFrame { version: Version(version), lsn: Lsn(version), record: Record::Beacon, sections: carries(version) };
+        let retained = vec![
+            global(8),
+            CommittedFrame::record(Version(9), Lsn(9), Record::Shard(ShardRecord::Stream { shard: ShardId(1), database: A })),
+            global(12),
+            CommittedFrame::record(Version(13), Lsn(13), Record::Beacon),
+            global(40),
+        ];
+        let versions: Vec<u64> = replayed_globals(&retained, Version(30)).iter().map(|global| global.version.0).collect();
+        assert_eq!(versions, vec![8, 12], "the shard record, the plain beacon and the record above the cut are not replayed");
     }
 
     /// SHARD-v2 R60 H3, G2 (unrun; guessed fixture: a `Place` record in the tail folds into the checkpoint's absent map): the

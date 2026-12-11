@@ -3227,3 +3227,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: mechanical. `FrameHeader`, `FrameCoordinates`, `FrameAddress`, `RestoredControlFields` and their error codes now live in `rust/crates/history/src/frame_header.rs` (`rtdb_history::frame_header`, `rtdb_history::errors`), unchanged, so the shared certificate verifier in `rtdb-adapter-api` (Foundation only) can decode headers (R79 §3.3). Re-point the doc citations; no theorem changes.
 - maps-to: R79 NOTE-final §3.3, §10 seams; `verification/rtdb/shells/{frame-address,frame-commitment,frame-overhead,stream-order,multi-replay,fork-filter-opening,restore-scales}.json` (re-pointed).
 - mutation-controls: unchanged.
+
+## SHARD-v2 R60 §2 H2, X6: a decision below a lost home's checkpoint is settled from the retained streams
+
+- status: todo
+- files: `rust/crates/shard/src/home_loss/successor.rs` (`compose`, `replayed_globals`, `TransientSeat`).
+- obligation: (1) every committed `Xact(v)`, v at or below C, that a surviving stream or the lost home's retained stream holds and that names a survivor whose stream (its base root's frontier, or its last frame) ends below v, is appended to the survivor's own log as the copy home owed it, wherever the decision lies relative to any checkpoint; (2) a copy at or below the survivor's root frontier is never appended again (X5); (3) each survivor's transient replay folds the global records home's retained stream holds in (root, C], in version order, and no placement record the checkpoint's map holds.
+- maps-to: SHARD-v2 §4 X5, X6, X9, R60 §2 H2 (design-r60 NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_transient_seat_settles_decisions_below_the_checkpoint_and_replays_home_s_globals`.
