@@ -187,7 +187,7 @@ pub(crate) async fn read_typed_at(
         _ => None,
     };
     let answer_owners = source.placed.as_ref().map(|placed| {
-        crate::read_tokens::AnswerOwners::at(placed.heads.iter().map(|(shard, head)| (*shard, head.fold())))
+        crate::read_tokens::AnswerOwners::at(placed.heads.iter().map(|(shard, _)| *shard))
     });
     Ok(AdapterRows {
         cut, incarnation, local_sections,

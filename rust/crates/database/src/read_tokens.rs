@@ -107,7 +107,7 @@ impl ReadTokens {
         let (handle, body, recipe) = evidence.hold()?;
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
         let recipe = issuer.seal_read_token::<AnswerRecipeToken>(&recipe)?;
-        let handle = self.answers.hold(handle, body, owners).await?;
+        let handle = self.answers.hold(handle, body, evidence.erasure(), owners).await?;
         let sealed = issuer.seal_read_token::<AnswerReadToken>(&handle.to_bytes())?;
         issuer.check_readable().await?;
         Ok(AnswerObservation { sealed, recipe })

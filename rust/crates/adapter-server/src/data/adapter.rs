@@ -1459,9 +1459,9 @@ mod tests {
             use rtdb_database::DatabaseHandle;
             use rtdb_format::log_record::shard::{PlaceRange, ShardId};
             use rtdb_index::read_token::{AnswerHandle, AnswerReadToken};
-            use rtdb_shard::{HeldSet, WriterShards};
+            use rtdb_shard::WriterShards;
             use rtdb_typed::{model::{PlaceBy, TableDef, TableName}, submit as typed};
-            use rtdb_unit_store::{crypt::tokens::open_read_token, held_answers::HeldAnswers};
+            use rtdb_unit_store::{crypt::tokens::open_read_token, held_answers::{HeldAnswers, HeldManifest}};
 
             let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
             cell.create(DATABASE).await;
@@ -1520,12 +1520,13 @@ mod tests {
             let address = open_read_token::<AnswerReadToken>(DATABASE, raw.token_keys().as_ref(), &sealed).await.unwrap();
             let handle = AnswerHandle::from_bytes(&address).unwrap();
             let at_home = HeldAnswers::new(Arc::clone(cell.store()), DATABASE);
-            let manifest = HeldSet::decode(handle, &at_home.get(handle).await.unwrap()).unwrap();
-            assert_eq!(manifest.owners().collect::<Vec<_>>(), vec![ShardId::HOME, ShardId(1)]);
+            let manifest = HeldManifest::decode(handle, &at_home.get(handle).await.unwrap()).unwrap();
+            assert_eq!(manifest.parts().map(|(shard, _)| ShardId(shard)).collect::<Vec<_>>(), vec![ShardId::HOME, ShardId(1)]);
             let reads = raw.shard_reads().await.unwrap().unwrap();
             let owner_database = reads.placement.own_streams().find(|(shard, _)| *shard == ShardId(1)).unwrap().1.database();
             let at_owner = HeldAnswers::new(Arc::clone(cell.store()), owner_database);
-            assert!(!at_owner.get(manifest.part(ShardId(1)).unwrap()).await.unwrap().is_empty());
+            assert_eq!(manifest.part(1).unwrap().database, owner_database, "the manifest names the database its part was written to");
+            assert!(!at_owner.get(manifest.part(1).unwrap().handle).await.unwrap().is_empty());
             let guard = || Some(typed::Guard::Answer {
                 sealed: sealed.clone(), recipe: page.answers[0].answer_recipe.to_vec(),
             });
@@ -1739,33 +1740,32 @@ mod tests {
             assert_eq!(second.groups[0].events.len(), 1);
             assert_eq!(second.groups[0].events[0].interest, 11);
             assert_eq!(second.groups[0].events[0].id.as_ref(), &[1]);
-            if !placed_database {
-                send(5, vec![put(3, b"outside")], Vec::new()).await.unwrap();
-                let mut replies = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
-                let current = replies.next().await.unwrap().unwrap();
-                let handle = &current.answers[1].recorded_answer;
-                let recipe = &current.answers[1].answer_recipe;
-                let guard = || typed::Guard::Answer { sealed: handle.to_vec(), recipe: recipe.to_vec() };
-                let erase = |unit| typed::Mutation::Erase(typed::EraseUnits {
-                    units: [vec![unit]].into(), permit: [7; 32], hold: None,
-                });
-                let (outside, _) = send(6, vec![erase(3)], Vec::new()).await.unwrap();
-                assert!(matches!(outside.adapter, Some(typed::Evidence::Applied { .. })));
-                let (admitted, _) = send(7, Vec::new(), vec![guard()]).await.unwrap();
-                assert!(matches!(admitted.adapter, Some(typed::Evidence::Validated { .. })));
-                let mut memory = cell.memory.try_reserve(0).unwrap();
-                port.admit_held_witness(
-                    &proto::InterestAuthority::default(), handle, Some(recipe), true, Arc::get_mut(&mut memory).unwrap(),
-                ).await.unwrap();
+            // SHARD-v2 R52: placed answers redeem under the same dependency-scoped premise as answers one log served.
+            send(5, vec![put(3, b"outside")], Vec::new()).await.unwrap();
+            let mut replies = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
+            let current = replies.next().await.unwrap().unwrap();
+            let current_handle = &current.answers[1].recorded_answer;
+            let current_recipe = &current.answers[1].answer_recipe;
+            let guard = || typed::Guard::Answer { sealed: current_handle.to_vec(), recipe: current_recipe.to_vec() };
+            let erase = |unit| typed::Mutation::Erase(typed::EraseUnits {
+                units: [vec![unit]].into(), permit: [7; 32], hold: None,
+            });
+            let (outside, _) = send(6, vec![erase(3)], Vec::new()).await.unwrap();
+            assert!(matches!(outside.adapter, Some(typed::Evidence::Applied { .. })));
+            let (admitted, _) = send(7, Vec::new(), vec![guard()]).await.unwrap();
+            assert!(matches!(admitted.adapter, Some(typed::Evidence::Validated { .. })));
+            let mut memory = cell.memory.try_reserve(0).unwrap();
+            port.admit_held_witness(
+                &proto::InterestAuthority::default(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(),
+            ).await.unwrap();
 
-                let (inside, _) = send(8, vec![erase(1)], Vec::new()).await.unwrap();
-                assert!(matches!(inside.adapter, Some(typed::Evidence::Applied { .. })));
-                let (lapsed, _) = send(9, Vec::new(), vec![guard()]).await.unwrap();
-                assert!(matches!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness))));
-                assert!(matches!(port.admit_held_witness(
-                    &proto::InterestAuthority::default(), handle, Some(recipe), true, Arc::get_mut(&mut memory).unwrap(),
-                ).await, Err(Reason::InvalidReadWitness(_))));
-            }
+            let (inside, _) = send(8, vec![erase(1)], Vec::new()).await.unwrap();
+            assert!(matches!(inside.adapter, Some(typed::Evidence::Applied { .. })));
+            let (lapsed, _) = send(9, Vec::new(), vec![guard()]).await.unwrap();
+            assert!(matches!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness))));
+            assert!(matches!(port.admit_held_witness(
+                &proto::InterestAuthority::default(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(),
+            ).await, Err(Reason::InvalidReadWitness(_))));
             rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(cell.store()), DATABASE).purge().await.unwrap();
             assert!(matches!(port.admit_held_witness(
                 &proto::InterestAuthority::default(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(),

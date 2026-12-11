@@ -5,14 +5,22 @@
         "rust/crates/shard/src/held.rs"
       ],
       "require": {
-        "a held set names each part at its own cut and holds at least one (SHARD-v2 R42, R66)": "if\\s+parts\\.is_empty\\(\\)\\s+\\|\\|\\s+parts\\.values\\(\\)\\.any\\(\\|part\\|\\s+part\\.position\\s+!=\\s+position\\)\\s+\\{",
-        "a manifest decodes only under the address its body hashes to (SHARD-v2 R66)": "if\\s+AnswerHandle::from_body\\(address\\.position,\\s+body\\)\\s+!=\\s+address\\s+\\{",
-        "an owner's part is written to its own database before home's manifest names it (SHARD-v2 R42, R66)": "self\\.owner\\(shard\\)\\?\\.put\\(handle,\\s+body\\)\\.await\\?;\\s+handles\\.insert\\(shard,\\s+handle\\);\\s+\\}\\s+let\\s+set\\s+=\\s+HeldSet::new\\(position,\\s+certificate,\\s+handles\\)\\?;\\s+let\\s+address\\s+=\\s+set\\.address\\(\\);\\s+self\\.at\\(self\\.home\\)\\?\\.put\\(address,\\s+set\\.body\\(\\)\\)\\.await\\?;",
-        "a set is redeemed only under the erase certificate it was held under, so an erase invalidates its dependents (SHARD-v2 R52, R53)": "if\\s+set\\.certificate\\s+!=\\s+certificate\\s+\\{",
-        "a set is redeemed whole: every owner's part is read at its own database and a missing one refuses it (SHARD-v2 R66)": "parts\\.insert\\(\\*shard,\\s+self\\.owner\\(\\*shard\\)\\?\\.get\\(\\*handle\\)\\.await\\?\\.to_vec\\(\\)\\);",
+        "an owner's part is written to its own database, framed as a part, before home's manifest names that database (SHARD-v2 R42, R66)": "let\\s+body\\s+=\\s+HeldManifest::frame_part\\(&extent\\);\\s+let\\s+handle\\s+=\\s+AnswerHandle::from_body\\(position,\\s+&body\\);\\s+self\\.at\\(database\\)\\?\\.put\\(handle,\\s+body\\)\\.await\\?;\\s+placed\\.insert\\(shard\\.0,\\s+HeldPart\\s+\\{\\s+database,\\s+handle\\s+\\}\\);\\s+\\}\\s+let\\s+manifest\\s+=\\s+HeldManifest::new\\(position,\\s+placed\\)\\?;\\s+let\\s+address\\s+=\\s+manifest\\.address\\(\\);\\s+self\\.at\\(self\\.home\\)\\?\\.put\\(address,\\s+manifest\\.body\\(\\)\\)\\.await\\?;",
+        "a set is redeemed as the one record its manifest's parts join into (SHARD-v2 R66)": "let\\s+manifest\\s+=\\s+HeldManifest::decode\\(address,\\s+&home\\.get\\(address\\)\\.await\\?\\)\\?;\\s+let\\s+record\\s+=\\s+home\\.join\\(&manifest\\)\\.await\\?;",
         "a floor retires the holds of home and of every owner together, each below the one cut (SHARD-v2 R42)": "for\\s+database\\s+in\\s+self\\.owners\\.values\\(\\)\\.copied\\(\\)\\.collect::<std::collections::BTreeSet<Uuid>>\\(\\)\\s+\\{\\s+if\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.databases\\.held\\(database\\)\\s+\\{\\s+held\\.retire_before\\(floor\\)\\.await\\?;",
-        "home's shard is home's own database, whatever stream the placement names for it (SHARD-v2 R42)": "owners\\.insert\\(ShardId::HOME,\\s+home\\);",
-        "the common erase certificate folds every owner's erase fingerprint, in shard order (SHARD-v2 R52)": "\\.map\\(\\|\\(shard,\\s+head\\)\\|\\s+\\(shard,\\s+head\\.erasure_fingerprint\\(\\)\\)\\)\\.collect\\(\\);[\\s\\S]*?digest\\.update\\(fingerprint\\);"
+        "home's shard is home's own database, whatever stream the placement names for it (SHARD-v2 R42)": "owners\\.insert\\(ShardId::HOME,\\s+home\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/held_answers.rs"
+      ],
+      "require": {
+        "a held set names each part at its own cut and holds at least one (SHARD-v2 R42, R66)": "if\\s+parts\\.is_empty\\(\\)\\s+\\|\\|\\s+parts\\.values\\(\\)\\.any\\(\\|part\\|\\s+part\\.handle\\.position\\s+!=\\s+position\\)\\s+\\{",
+        "a manifest decodes only under the address its body hashes to (SHARD-v2 R66)": "if\\s+AnswerHandle::from_body\\(address\\.position,\\s+body\\)\\s+!=\\s+address\\s+\\{",
+        "a set is joined whole: every part is read in the database the manifest names and a missing one refuses it (SHARD-v2 R66)": "let\\s+Some\\(body\\)\\s+=\\s+Self::new\\(Arc::clone\\(&self\\.store\\),\\s+part\\.database\\)\\.find\\(part\\.handle\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+let\\s+Some\\(extent\\)\\s+=\\s+body\\.strip_prefix\\(PART_TAG\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};",
+        "the purge judges a placed record whole through its manifest, never a part alone (SHARD-v2 R53)": "if\\s+HeldManifest::is_part\\(&body\\)\\s+\\{\\s+return\\s+Ok\\(Judged::Keep\\);\\s+\\}[\\s\\S]*?let\\s+manifest\\s+=\\s+HeldManifest::decode\\(self\\.handle_at\\(key\\)\\?,\\s+&body\\)\\?;\\s+let\\s+Some\\(record\\)\\s+=\\s+self\\.try_join\\(&manifest\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(Judged::RemoveSet\\(manifest\\)\\)\\s+\\};\\s+Ok\\(if\\s+matches\\(&record\\)\\?\\s+\\{\\s+Judged::RemoveSet\\(manifest\\)\\s+\\}\\s+else\\s+\\{\\s+Judged::Keep\\s+\\}\\)",
+        "a reached manifest is retired first, then every part it names (SHARD-v2 R53)": "Judged::RemoveSet\\(manifest\\)\\s+=>\\s+\\{\\s+delete_missing_ok\\(&self\\.store,\\s+&key\\)\\.await\\?;\\s+for\\s+\\(_,\\s+part\\)\\s+in\\s+manifest\\.parts\\(\\)\\s+\\{\\s+let\\s+owner\\s+=\\s+Self::new\\(Arc::clone\\(&self\\.store\\),\\s+part\\.database\\);\\s+delete_missing_ok\\(&self\\.store,\\s+&owner\\.key\\(part\\.handle\\)\\?\\)\\.await\\?;"
       }
     },
     {

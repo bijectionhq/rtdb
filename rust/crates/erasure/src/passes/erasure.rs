@@ -714,7 +714,7 @@ impl Collector {
                         use rtdb_typed::recorded_answer::RecordedAnswer;
                         rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.storage.store()), database)
                             .purge_matching(|body| {
-                                // Placed custody still retires the whole manifest and its extents.
+                                // A placed record is judged whole through its manifest; an unrecognised body is retired.
                                 if !RecordedAnswer::is_held_body(body) { return Ok(true); }
                                 let erasure = RecordedAnswer::held_erasure(body)?;
                                 Ok(erasure.intersects(

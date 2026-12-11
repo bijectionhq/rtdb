@@ -193,14 +193,15 @@ entity TypedRead {
     -- Hosted guards and live registrations check the premise under the current admitted family mask before replay.
     -- Across owners, home holds the authenticated manifest and each pinned owner holds an extent of the dependency record at the same cut.
     -- A read served entirely by home's log uses that log's custody even when other tables in the database have been placed.
-    -- The manifest binds the erase certificate computed from the owner heads that answered the read.
-    -- Redemption requires every named extent under the current certificate and the authoritative floor.
-    -- A missing extent or a superseded erase certificate refuses the entire handle as InvalidReadWitness.
+    -- The manifest names the database each extent was written to, so an extent stays found after its owner moves or is retired.
+    -- Each extent is framed as a part, so no extent is ever read as a whole record or judged alone.
+    -- Redemption joins every named extent under the authoritative floor and checks the record's own erasure premise against every current owner's committed masks.
+    -- A missing extent or an erase intersecting the premise refuses the entire handle as InvalidReadWitness; an unrelated erase leaves it redeemable.
     -- The guard refuses a lapsed handle as InvalidReadWitness and preserves answer equality after re-evaluation.
     -- Collection releases held records below the authoritative floor.
     -- A restore retires prior-incarnation records.
     -- A family erase retires the single-log held records intersecting the erase under its purge work.
-    -- The placed manifest and extents still retire together under the owner certificate.
+    -- The family erase judges each placed record whole through its manifest and retires only an intersecting record, the manifest first and then every extent it names.
     -- The recorded answer compares its digest after a candidate change and retains the signed ranges and clocks of the observation.
     -- The summary inputs used to update live counts, groups and totals are absent from the recorded answer dependency.
     -- Projection, visibility and erase invalidations require a new read.

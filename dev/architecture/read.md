@@ -155,12 +155,13 @@ Place selectors and registry intervals are represented once in held evidence.
 Ordered redemption authenticates the handle and recipe and checks the held cut before accepting the guard.
 For a placed read, home holds a manifest that binds every participating owner's extent at the captured cut.
 Only reads that open an owner pin need placed custody, so a read served by home's log alone can issue its handle from a followed replica.
-Each extent is stored in its owner's database and the manifest binds the erase certificate of the heads that answered the read.
+Each extent is framed as a part and stored in its owner's database, and the manifest names that database, so the extent stays found after its owner moves or is retired.
 Both ordinary guards and failed-guard conflict evidence open the same authenticated handle through database custody.
-A missing extent, a retired cut or a superseded erase certificate is refused as `InvalidReadWitness`.
+Redemption joins the extents and checks the record's own erasure premise against every current owner's committed masks (SHARD-v2 R52).
+A missing extent, a retired cut or an intersecting erase is refused as `InvalidReadWitness`; an erase elsewhere in the database leaves the handle redeemable.
 The single-log floor and restore retire expired records.
 The R53 family purge retires single-log holds whose unit digests or version identities intersect that erase before recording settlement.
-Placed custody still retires all its manifest records and extents on that purge.
+The same purge judges a placed record whole through home's manifest and retires only an intersecting one, the manifest first and then every extent it names; an extent is never judged alone.
 Live subscription summary inputs may contain grouped values and are kept on the live witness path.
 The adapter advertises the handle as `typed.held-answer`.
 The node's shared read memory funds typed row seeks, section views, definitions and change pages, for both live and sealed reads.
