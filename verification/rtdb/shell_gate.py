@@ -3897,6 +3897,9 @@ class ShellTests(unittest.TestCase):
               "let legal_erasure_bound = self.legal_erasure_bound_secs; let _ = rtdb_host::config::parse_duration(&self.legal_erasure_bound)")),
             ("pub legal_erasure_bound: Duration,",
              ("pub legal_erasure_bound: Duration,\n    pub legal_erasure_bound_secs: u64,",)),
+            ("pub async fn admit(\n        &self,\n        caller: &CallerScope,",
+             ("fn stray_bound() { let legal_erasure_bound = configured.unwrap_or_default(); }\n"
+              "    pub async fn admit(\n        &self,\n        caller: &CallerScope,",)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
         for law, original, mutants in (
@@ -19238,6 +19241,9 @@ class ShellTests(unittest.TestCase):
              "self.work.erase(db).await?;", ("if !held { self.work.erase(db).await?; }",)),
             ("the predicate job completes from the exact retained terminal root",
              "decision.expected.position == through", ("decision.expected.position >= through",)),
+            ("the serving tier caps a hold before ordering the end",
+             "if evidence.retain_for > self.policy.max_window.as_secs() {",
+             ("if false {", "if evidence.retain_for >= self.policy.max_window.as_secs() {")),
         ):
             self.check_rejected_replacements("terminal-retention", law, original, changes)
             self.check_rejected_replacements("terminal-disposal", law, original, changes)

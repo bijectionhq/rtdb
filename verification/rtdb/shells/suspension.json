@@ -200,7 +200,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/desk.rs"
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
         "a retained retry outcome is returned before the lifecycle request drives again": "self\\.records\\.begin_receipt\\(pool,\\s*receipt_key,\\s*&initial\\)\\.await\\?[\\s\\S]*?match\\s+admit_receipt_step\\([\\s\\S]*?ReceiptAdmissionStep::Replay\\(outcome\\)\\s+=>\\s+return\\s+Ok\\(outcome\\),[\\s\\S]*?let\\s*outcome\\s*=\\s*work\\(created_fresh,\\s*confirmed_watermark\\)\\.await\\?;",

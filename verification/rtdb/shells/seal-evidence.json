@@ -290,7 +290,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/desk.rs"
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
         "a new terminal order dispatches through LifecycleDesk": "LifecycleRequest::SealTerminal\\s*\\{\\s*name,\\s*db,\\s*evidence,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*if\\s+evidence\\.database\\s*!=\\s*\\*db[\\s\\S]*?LifecycleAct::SealTerminal\\s*\\{\\s*name:\\s*name\\.clone\\(\\),\\s*db:\\s*\\*db,\\s*evidence:\\s*evidence\\.clone\\(\\)\\s*\\}"

@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/desk.rs"
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
         "admission checks the key against the pool's watermark before it writes a receipt or dispatches": "\\.map_or\\(i64::MIN,\\s*\\|t\\|\\s*t\\.value\\);\\s*receipt_key\\.check_admission\\(now_millis,\\s*self\\.max_future_skew_millis,\\s*watermark\\)\\?;[\\s\\S]*?self\\.records\\.begin_receipt\\(pool,\\s*receipt_key,\\s*\\&initial\\)\\.await\\?[\\s\\S]*?let\\s+confirmed_watermark\\s*=\\s*self\\s*\\.records\\s*\\.receipt_watermarks\\(\\)\\s*\\.read\\(\\&self\\.records\\.receipt_watermark_key\\(pool\\)\\?\\)\\s*\\.await\\?\\s*\\.map_or\\(i64::MIN,\\s*\\|t\\|\\s*t\\.value\\);\\s*let\\s+existing_view\\s*=\\s*existing\\.as_ref\\(\\)\\.map\\(\\|record\\|\\s*ExistingReceipt\\s*\\{\\s*fingerprint_matches:\\s*record\\.request_fingerprint\\s*==\\s*fingerprint,\\s*outcome:\\s*record\\.outcome\\.clone\\(\\),\\s*\\}\\);\\s*match\\s+admit_receipt_step\\(\\s*receipt_key\\.issued_at_millis,\\s*now_millis,\\s*self\\.max_future_skew_millis,\\s*confirmed_watermark,\\s*existing_view\\.as_ref\\(\\),\\s*\\)[\\s\\S]*?let\\s*outcome\\s*=\\s*work\\(created_fresh,\\s*confirmed_watermark\\)\\.await\\?;",
@@ -84,6 +84,7 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs",
         "rust/crates/cell/src/lifecycle/desk.rs",
         "rust/crates/cell/src/control.rs"
       ],

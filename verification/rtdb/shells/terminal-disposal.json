@@ -95,7 +95,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/desk.rs"
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
         "the serving tier caps a hold before ordering the end": "LifecycleRequest::SealTerminal\\s+\\{[\\s\\S]*?if\\s+evidence\\.retain_for\\s+>\\s+self\\.policy\\.max_window\\.as_secs\\(\\)\\s+\\{"

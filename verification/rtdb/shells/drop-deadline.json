@@ -245,6 +245,7 @@
         "rust/crates/host/src/control.rs",
         "rust/crates/host/src/spec.rs",
         "rust/crates/cell/src/control.rs",
+        "rust/crates/cell/src/lifecycle/desk/admission.rs",
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "forbid": {

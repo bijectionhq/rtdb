@@ -5,6 +5,7 @@ Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace:
 ## Scope and invariants
 
 `rtdb-cell` owns class-based control registers (`RegisterFamily`, with route and name-binding rows create-only for node roles), head-annex `Standing` (`Live | Parked | Suspended | Ended`), `LifecycleDesk` receipt idempotence under a single per-pool `expired_through` watermark, `MembershipAgent` conditional own-tag renewal (`Displaced` only on present foreign conflict; absent records rejoin by Absent-CAS), and three-valued lookups in a published `PoolView` (`PoolView::{by_writer_key, by_node}`: `Live | Absent | Unknown`, `Unknown` past the summary's refresh deadline).
+The desk's admission module checks caller authority and request policy before reserving a receipt, rechecks the pool watermark before dispatch, and returns the recorded outcome when a retry races with a completed receipt.
 `rtdb-cell` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
 A ledger database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `LEDGER_CLASS`, answered `Refusal.ledger_class`.
 The control plane enforces the shared `MAX_FORK_FILTER_ENTRIES = 64` bound from `rtdb-value::fork_filter`.

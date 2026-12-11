@@ -55,10 +55,17 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "move publication and source marking happen after the replayable receipt": "(?s)let outcome = self\\.with_receipt\\(pool_ref, receipt_key, now_millis, fingerprint, planned, move \\|created_fresh, watermark\\| async move \\{.*?\\}\\)\\.await\\?;\\s*// The keeper result is durable before publication\\.[\\s\\S]*?if let \\(LifecycleRequest::MovePool \\{ name, db, to_pool, \\.\\. \\}, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) = \\(request, &outcome\\)\\s+\\{\\s+self\\.finish_pool_move\\(&pool, name, db, to_pool, &Relocation::Lifecycle\\(receipt_key\\.clone\\(\\)\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "move publication and source marking happen after the replayable receipt": "(?s)let outcome = self\\.with_receipt\\(pool_ref, receipt_key, now_millis, fingerprint, planned, move \\|created_fresh, watermark\\| async move \\{.*?\\}\\)\\.await\\?;\\s*// The keeper result is durable before publication\\.[\\s\\S]*?if let \\(LifecycleRequest::MovePool \\{ name, db, to_pool, \\.\\. \\}, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) = \\(request, &outcome\\)\\s+\\{\\s+self\\.finish_pool_move\\(&pool, name, db, to_pool, &Relocation::Lifecycle\\(receipt_key\\.clone\\(\\)\\)\\)\\.await\\?;",
         "a moved source is still eligible for adoption on retry": "matches!\\(head\\.standing, Standing::Ended\\(decision\\) if !matches!\\(decision, TerminalDecision::Moved \\{ \\.\\. \\}\\)\\)"
       }
     },

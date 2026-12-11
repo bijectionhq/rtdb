@@ -492,7 +492,7 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
 
 #[tokio::test]
 async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standing_decisions() {
-    let (_, heads, _, _, desk) = harness();
+    let (records, heads, _, dispatcher, desk) = harness();
     let parent = Db(Uuid::from_u128(300));
     let child_a = Db(Uuid::from_u128(301));
     let child_b = Db(Uuid::from_u128(302));
@@ -549,16 +549,21 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
         retain_until_micros: None,
     };
     let ret_key = ReceiptKey { issued_at_millis: 3_005, principal: "alice".into(), key: "split-ret".into() };
+    let pool = Pool::new("p1");
+    let dispatches_before_refusal = dispatcher.dispatches.lock().len();
     let err = desk
         .admit(
             &caller,
             &ret_key,
             3_005,
-            LifecycleRequest::SealTerminal { name: DatabaseName::parse("orders").unwrap(), pool: Pool::new("p1"), db: parent, evidence: over_retained },
+            LifecycleRequest::SealTerminal { name: DatabaseName::parse("orders").unwrap(), pool: pool.clone(), db: parent, evidence: over_retained },
         )
         .await
         .unwrap_err();
-    assert_eq!(err.code.name, "rtdb.multi/terminal-retention");
+    assert_eq!(err.code, rtdb_cell::errors::TERMINAL_RETENTION);
+    let receipt_key = records.receipt_key(&pool, &ret_key).unwrap();
+    assert!(records.receipts().read(&receipt_key).await.unwrap().is_none());
+    assert_eq!(dispatcher.dispatches.lock().len(), dispatches_before_refusal);
 
     // Valid split terminal seals ordered children and ReplayTerminal answers Split with verified evidence.
     let split = TerminalSealEvidenceRecord {
