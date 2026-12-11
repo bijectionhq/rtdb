@@ -1979,13 +1979,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch), publication_key: vec![7; 16].into(),
         };
         let candidate = puts(7, &[row_at(b"b", b"staged")]);
-        let request = client.request(proto::StageRequest {
+        let request = client.request(proto::AdmitPublicationPartRequest {
             target: Some(target.clone()), part_name: Bytes::from_static(b"one"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part: Some(proto::PublicationPart { mutations: candidate.mutations, rows: candidate.rows, ..Default::default() }),
             ..Default::default()
         });
-        let held = client.client.stage(request).await.unwrap().into_inner();
+        let held = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let request = client.request(proto::PublishRequest {
             target: Some(target), manifest: held.manifest,
             terminal: Some(proto::PublicationPart { guards: vec![guard], ..Default::default() }),
@@ -2049,13 +2049,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
             writer_epoch: Some(epoch), publication_key: vec![81; 16].into(),
         };
         let candidate = puts(13, &[row_at(b"0", b"already occupied by another row")]);
-        let request = client.request(proto::StageRequest {
+        let request = client.request(proto::AdmitPublicationPartRequest {
             target: Some(target.clone()), part_name: Bytes::from_static(b"held-range"),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part: Some(proto::PublicationPart { mutations: candidate.mutations, rows: candidate.rows, ..Default::default() }),
             ..Default::default()
         });
-        let staged = client.client.stage(request).await.unwrap().into_inner();
+        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let tail = proto::Guard {
             guard: Some(proto::guard::Guard::Witnessed(tail.range_witness.unwrap())), answer_recipe: Bytes::new(),
         };
@@ -2110,7 +2110,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
             writer_epoch: Some(epoch), publication_key: vec![key; 16].into(),
         };
-        let stage = |publication, name: &'static [u8], row: Row| proto::StageRequest {
+        let stage = |publication, name: &'static [u8], row: Row| proto::AdmitPublicationPartRequest {
             target: Some(target(publication)),
             cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
             part_name: Bytes::from_static(name),
@@ -2128,10 +2128,10 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         let unprotected = |id| Row { units: Default::default(), ..row(id, b"") };
         let protected = client.request(stage(2, b"protected", row(b"p", b"private")));
-        let mut manifest = client.client.stage(protected).await.unwrap().into_inner().manifest;
+        let mut manifest = client.client.admit_publication_part(protected).await.unwrap().into_inner().manifest;
         for name in [b"a", b"b"] {
             let request = client.request(stage(2, name, unprotected(name)));
-            let staged = client.client.stage(request).await.unwrap().into_inner();
+            let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
             assert_ne!(manifest, staged.manifest);
             manifest = staged.manifest;
         }
@@ -2191,7 +2191,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(pages.message().await.unwrap().is_none());
 
         let request = client.request(stage(3, b"c", unprotected(b"c")));
-        let held = client.client.stage(request).await.unwrap().into_inner();
+        let held = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let publish = proto::PublishRequest {
             target: Some(target(3)),
             manifest: held.manifest,
@@ -2217,7 +2217,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(matches!(decode_status_refusal(&failed).unwrap().reason, Some(Reason::KeyConflict(_))));
 
         let request = client.request(stage(4, b"d", unprotected(b"d")));
-        let held = client.client.stage(request).await.unwrap().into_inner();
+        let held = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let abandon = proto::AbandonRequest { target: Some(target(4)), manifest: held.manifest };
         let request = client.request(abandon.clone());
         let released = client.client.abandon(request).await.unwrap().into_inner();
@@ -2233,7 +2233,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             })), ..Default::default()
         }];
         let request = client.request(guarded);
-        let staged = client.client.stage(request).await.unwrap().into_inner();
+        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let offered = proto::PublishRequest {
             target: Some(target(5)), manifest: staged.manifest,
             reserve_on_conflict: Some(proto::ReserveOnConflict {
@@ -2255,9 +2255,9 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(grant.lease_micros > 0);
         assert_eq!(count(&mut client, None).await, 3);
 
-        let replacement = proto::StageRequest { expected_part: Some(staged.part_digest), ..stage(5, b"e", unprotected(b"e")) };
+        let replacement = proto::AdmitPublicationPartRequest { expected_part: Some(staged.part_digest), ..stage(5, b"e", unprotected(b"e")) };
         let request = client.request(replacement);
-        let staged = client.client.stage(request).await.unwrap().into_inner();
+        let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let request = client.request(proto::PublishRequest {
             target: Some(target(5)), manifest: staged.manifest, reservation_ticket: grant.ticket, ..Default::default()
         });

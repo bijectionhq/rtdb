@@ -293,7 +293,7 @@ rule CommitTransaction {
 -- A signed observation supplies its authenticated dependency, including membership where present.
 -- A submission that yields to a live intersecting earlier turn can be deferred before it publishes effects.
 -- Hosted Submit, Stage, and unary and paged Publish admit a bounded standing with one nonempty opaque token set per writer clause.
--- Stage binds standing to the staged part digest; Publish supplies standing for the assembled decision.
+-- AdmitPublicationPart binds standing to the staged part digest; Publish supplies standing for the assembled decision.
 -- Empty standing denotes a public writer and still reaches the reservation book.
 -- It carries an optional reservation ticket from the ordering owner through the same request.
 -- The ticket names the issuing database, the turn's sequence and its lapse, and the ordering owner admits the turn under the submitting principal.
@@ -553,7 +553,7 @@ entity TypedSubmit {
 -- A successful receipt retains a commitment to the manifest, terminal part and time window.
 -- An exact retry returns that receipt at its original cut after the staged bodies are released.
 -- A changed terminal request under that key conflicts.
--- Data.Stage takes one typed append envelope under an authenticated publication target.
+-- Data.AdmitPublicationPart takes one typed append envelope under an authenticated publication target.
 -- Its acknowledgement carries the durable part digest and exact manifest.
 -- A moved part or manifest and an exhausted staging stock are distinct definite refusals.
 -- Data.Publish requires a current writer epoch and uses the existing SubmitReply receipt and seal contract.
@@ -563,8 +563,8 @@ entity TypedSubmit {
 -- Every page is covered by the serving writer binding and the request's delivery admission.
 -- Data.Publish takes only the manifest and optional history-time window as decision inputs.
 -- Data.Abandon acknowledges the released stock for the exact manifest.
--- Hosted single-log Stage accepts protected payloads under their staged allocation keys.
--- Hosted Stage still refuses a part that itself carries an erase.
+-- Hosted single-log part admission accepts protected payloads under their staged allocation keys.
+-- Hosted part admission refuses a part that itself carries an erase.
 -- Owners in the shard plane require ordered staged-key custody before admitting protected parts.
 
 entity TypedSubmitSession {
@@ -833,11 +833,11 @@ rule DefineTypedTable {
     -- A batch's definitions take effect at its start: its entry carries them ahead of its rows (history
     -- TransactionEntryLeadsWithItsMetadata), so a define and a put of another table keep their meaning in either order.
     -- Defining an undefined table starts a new generation.
-    -- Stage is an applied mutation with an ordinary receipt.
+    -- PrepareIndex is an applied mutation with an ordinary receipt.
     -- Define refuses IndexBuilding without writing when a needed stage is missing, expired or uncovered.
-    -- A replay of an applied Stage answers its original receipt and does not renew the lease.
+    -- A replay of an applied PrepareIndex answers its original receipt and does not renew the lease.
     -- Restaging uses a new submission, and Define is a separate submission.
-    -- The batch can contain at most one Define or Stage of each table across its mutation arms, including a governed definition.
+    -- The batch can contain at most one Define or PrepareIndex of each table across its mutation arms, including a governed definition.
     when: TypedTableDefined(table, fresh, position)
     ensures:
         table.defined = true
@@ -860,9 +860,9 @@ rule RefuseIncompatibleDefinition {
 
 
 -- R73: Data Submit carries enrollment, withdrawal and a guarded cursor advance as selected-branch reaction edits.
--- Stage holds reaction edits as bytes.
+-- Part admission holds reaction edits as bytes.
 -- At one owner, Publish joins those edits and its terminal edits into the same selected-branch decision as inline Submit.
--- Across owners, Stage requires a durable deadline index, and Publish requires unrestricted read authority over the joined edits.
+-- Across owners, part admission requires a durable deadline index, and Publish requires unrestricted read authority over the joined edits.
 -- Across owners, Publish settles its manifest and the joined edits in one Xact whose participants include every custody owner.
 -- The embedded decision uses the same reaction registry and slot transitions and publishes them with its rows and receipt.
 -- The enrollment receipt names the inclusive start version for matching changes, including changes in the enrollment commit.

@@ -862,7 +862,7 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             uncovered_fields: uncovered_fields.iter().cloned().collect(),
             ..table_def(def, visibility.as_ref())
         }),
-        Mutation::Stage { table: name, def, lease } => Kind::Stage(proto::mutation::Stage {
+        Mutation::PrepareIndex { table: name, def, lease } => Kind::PrepareIndex(proto::mutation::PrepareIndex {
             table: Some(table(name)), def: Some(table_def(def, None)),
             lease: Some(stage_lease(&lease.owner, lease.expires_at_micros)),
         }),
@@ -920,7 +920,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
                 None => Mutation::Define(def),
             } }
         }
-        Kind::Stage(stage) => {
+        Kind::PrepareIndex(stage) => {
             let table = table_name_of(stage.table)?;
             let definition = required(stage.def, "a stage's target definition")?;
             if definition.visibility_column.is_some() || !definition.uncovered_fields.is_empty() {
@@ -930,7 +930,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             if def.table != table {
                 return Err(invalid("A stage must project its named table"));
             }
-            Mutation::Stage { table, def, lease: stage_lease_of(stage.lease)? }
+            Mutation::PrepareIndex { table, def, lease: stage_lease_of(stage.lease)? }
         }
         Kind::DropTable(drop) => Mutation::DropTable {
             table: table_name_of(drop.table)?, permit: array(required(drop.permit, "a drop's permit")?, "drop permit")?,
@@ -1798,7 +1798,7 @@ mod tests {
     #[test]
     fn a_stage_mutation_round_trips_its_target_and_lease() {
         let Mutation::DefineGoverned { def, .. } = submit_value().ops.remove(0) else { panic!("definition") };
-        let sent = Mutation::Stage {
+        let sent = Mutation::PrepareIndex {
             table: def.table.clone(), def,
             lease: StageLease { owner: b"index-builder".to_vec(), expires_at_micros: 300 },
         };

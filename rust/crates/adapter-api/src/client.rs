@@ -26,7 +26,7 @@ pub mod data_paths {
     pub const READ: &str = "/rtdb.data.v1.Data/Read";
     pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
-    pub const STAGE: &str = "/rtdb.data.v1.Data/Stage";
+    pub const ADMIT_PUBLICATION_PART: &str = "/rtdb.data.v1.Data/AdmitPublicationPart";
     pub const PUBLISH: &str = "/rtdb.data.v1.Data/Publish";
     pub const PUBLISH_PAGES: &str = "/rtdb.data.v1.Data/PublishPages";
     pub const ABANDON: &str = "/rtdb.data.v1.Data/Abandon";
@@ -205,7 +205,7 @@ where
     unary!(retained_floor, data_paths::RETAINED_FLOOR, data::RetainedFloorRequest, data::RetainedFloorReply);
     unary!(restorable_floors, data_paths::RESTORABLE_FLOORS, data::RestorableFloorsRequest, data::RestorableFloorsReply);
     unary!(raise_floor, data_paths::RAISE_FLOOR, data::RaiseFloorRequest, data::RaiseFloorReply);
-    unary!(stage, data_paths::STAGE, data::StageRequest, data::StageReply);
+    unary!(admit_publication_part, data_paths::ADMIT_PUBLICATION_PART, data::AdmitPublicationPartRequest, data::AdmitPublicationPartReply);
     unary!(publish, data_paths::PUBLISH, data::PublishRequest, data::SubmitReply);
 
     /// Publishes one manifest and returns bounded slices of the retained reply.
@@ -370,7 +370,7 @@ mod tests {
         );
         client.read(data::ReadRequest::default()).await.unwrap_err();
         client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
-        client.stage(data::StageRequest::default()).await.unwrap_err();
+        client.admit_publication_part(data::AdmitPublicationPartRequest::default()).await.unwrap_err();
         client.publish(data::PublishRequest::default()).await.unwrap_err();
         client.publish_pages(data::PublishRequest::default()).await.unwrap_err();
         client.abandon(data::AbandonRequest::default()).await.unwrap_err();
@@ -389,7 +389,7 @@ mod tests {
         client.logical_census(data::LogicalCensusRequest::default()).await.unwrap_err();
         client.capabilities(data::Empty::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::STAGE, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
+            data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
             data_paths::PENDING_ROW_DUES, data_paths::HOLD, data_paths::UNHOLD, data_paths::HANDOFF,
             data_paths::ERASE_STATUS, data_paths::READ_INDEX, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,

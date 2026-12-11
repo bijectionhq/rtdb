@@ -127,7 +127,7 @@ impl NamedService for DataService {
 impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
-            data_paths::SUBMIT | data_paths::STAGE | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
+            data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
             | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX => Some(Route::Writer),
             data_paths::READ | data_paths::PLACE_CENSUS => Some(Route::Read),
@@ -1003,10 +1003,10 @@ impl DataService {
         }
     }
 
-    async fn stage(&self, request: Request<proto::StageRequest>) -> Result<Response<proto::StageReply>, Status> {
+    async fn admit_publication_part(&self, request: Request<proto::AdmitPublicationPartRequest>) -> Result<Response<proto::AdmitPublicationPartReply>, Status> {
         self.publication(request, |body| &body.target,
             |call, target, body, bytes| async move { call.stage_part(target, body, bytes).await },
-            |mut client, request| async move { client.stage(request).await },
+            |mut client, request| async move { client.admit_publication_part(request).await },
         ).await
     }
 
@@ -1372,7 +1372,7 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::SEALED_CHANGES => {
                 unary!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply, ReadCodec::default())
             }
-            data_paths::STAGE => unary!(service, request, stage, proto::StageRequest, proto::StageReply),
+            data_paths::ADMIT_PUBLICATION_PART => unary!(service, request, admit_publication_part, proto::AdmitPublicationPartRequest, proto::AdmitPublicationPartReply),
             data_paths::PUBLISH => unary!(service, request, publish, proto::PublishRequest, proto::SubmitReply),
             data_paths::PUBLISH_PAGES => {
                 struct Method(DataService);
@@ -1500,7 +1500,7 @@ mod tests {
     #[test]
     fn read_and_writer_calls_can_be_relayed_and_directory_calls_are_ordinary() {
         for path in [
-            data_paths::SUBMIT, data_paths::STAGE, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
+            data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::CHANGES, data_paths::ERASE_STATUS, data_paths::HOLD, data_paths::UNHOLD,
             data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
         ] {

@@ -112,7 +112,7 @@ pub fn table_to_wire(table: &TableName) -> proto::Table {
     proto::Table { schema: table.schema.clone(), name: table.name.clone() }
 }
 
-pub fn stage(wire: &proto::Stage) -> Result<Mutation, Status> {
+pub fn prepare_index(wire: &proto::PrepareIndex) -> Result<Mutation, Status> {
     let table = table(wire.table.as_ref())?;
     let DecodedDefinition { def, visibility, uncovered_fields } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing stage definition"))?)?;
     if def.table != table || visibility.is_some() || !uncovered_fields.is_empty() {
@@ -122,14 +122,14 @@ pub fn stage(wire: &proto::Stage) -> Result<Mutation, Status> {
         return Err(invalid("a stage owner holds at most 64 bytes"));
     }
     let expires_at_micros = wire.expires_at_micros.ok_or_else(|| invalid("missing stage lease expiry"))?;
-    Ok(Mutation::Stage {
+    Ok(Mutation::PrepareIndex {
         table, def, lease: StageLease { owner: wire.owner.to_vec(), expires_at_micros },
     })
 }
 
-pub fn stage_to_wire(table: &TableName, def: &TableDef, lease: &StageLease) -> proto::Mutation {
+pub fn prepare_index_to_wire(table: &TableName, def: &TableDef, lease: &StageLease) -> proto::Mutation {
     proto::Mutation {
-        op: Some(proto::mutation::Op::Stage(proto::Stage {
+        op: Some(proto::mutation::Op::PrepareIndex(proto::PrepareIndex {
             table: Some(table_to_wire(table)),
             def: Some(definition_to_wire(def, None)),
             owner: Bytes::copy_from_slice(&lease.owner),
@@ -175,7 +175,7 @@ pub fn described_to_wire(answer: &Described) -> proto::Described {
     proto::Described {
         def: Some(definition_with_coverage_to_wire(&answer.def, None, &answer.uncovered_fields)),
         added: answer.added.iter().map(|(name, position)| (name.clone(), *position)).collect(),
-        staged: answer.staged.iter().map(|stage| proto::described::Stage {
+        staged: answer.staged.iter().map(|stage| proto::described::PreparedIndex {
             name: stage.name.clone(),
             identity: Bytes::copy_from_slice(&stage.identity),
             owner: Bytes::copy_from_slice(&stage.owner),
@@ -957,9 +957,9 @@ mod tests {
         let table = TableName::new("app", "notes").unwrap();
         let def = definition(&proto::TableDef { table: Some(table_to_wire(&table)), ..Default::default() }).unwrap().def;
         let lease = StageLease { owner: b"owner".to_vec(), expires_at_micros: 300 };
-        let request = stage_to_wire(&table, &def, &lease);
-        let Some(proto::mutation::Op::Stage(wire)) = request.op else { panic!("stage") };
-        assert_eq!(stage(&wire).unwrap(), Mutation::Stage { table: table.clone(), def: def.clone(), lease });
+        let request = prepare_index_to_wire(&table, &def, &lease);
+        let Some(proto::mutation::Op::PrepareIndex(wire)) = request.op else { panic!("stage") };
+        assert_eq!(prepare_index(&wire).unwrap(), Mutation::PrepareIndex { table: table.clone(), def: def.clone(), lease });
 
         let query = describe_to_wire(&table);
         let decoded = self::query(&query).unwrap();

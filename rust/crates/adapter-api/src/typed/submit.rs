@@ -11,7 +11,7 @@ use rtdb_typed::submit::reaction::{KeyHashRange, ReactionInterest, ReactionMutat
 use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, unit_digest::GenerationUnit};
 use tonic::Status;
 
-use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, stage_to_wire, table_to_wire};
+use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, prepare_index_to_wire, table_to_wire};
 
 /// Wire form of an ordering owner's reservation ticket.
 pub fn reservation_ticket_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> proto::ReservationTicket {
@@ -169,7 +169,7 @@ fn mutations_to_wire<'a>(
             Mutation::DefineWithCoverage { def, visibility, uncovered_fields } => Op::Define(
                 super::definition_with_coverage_to_wire(def, visibility.as_ref().map(|v| v.column.as_str()), uncovered_fields),
             ),
-            Mutation::Stage { table, def, lease } => return Ok(stage_to_wire(table, def, lease)),
+            Mutation::PrepareIndex { table, def, lease } => return Ok(prepare_index_to_wire(table, def, lease)),
             Mutation::DropTable { table, permit } => Op::DropTable(proto::DropTable {
                 table: Some(table_to_wire(table)),
                 permit_digest: Bytes::copy_from_slice(permit),

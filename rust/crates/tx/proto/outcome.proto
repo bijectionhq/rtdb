@@ -1052,7 +1052,7 @@ message Mutation {
     optional bytes protection = 1;
     optional uint64 minimum = 2;
   }
-  message Stage {
+  message PrepareIndex {
     optional TypedTable table = 1;
     optional TypedTableDef def = 2;
     optional TypedStageLease lease = 3;
@@ -1125,7 +1125,7 @@ message Mutation {
     RowDeadlineEdit row_deadline = 7;
     SweepExpired sweep_expired = 8;
     Retract retract = 9;
-    Stage stage = 10;
+    PrepareIndex prepare_index = 10;
     MoveBounds move_bounds = 11;
     UniqueCondition require_unique = 12;
     ReactionEdit reaction = 13;

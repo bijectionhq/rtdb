@@ -278,7 +278,7 @@ impl Part {
     ) -> Result<(), PartError> {
         let ops: Vec<_> = ops.into_iter().collect();
         if scope != PartCell::HOME && ops.iter().any(|op| matches!(op,
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. }
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
             | Mutation::DropTable { .. } | Mutation::Erase(_))) {
             return Err(PartError::CellMismatch);
         }

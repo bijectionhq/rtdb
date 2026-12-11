@@ -352,7 +352,7 @@ pub enum Mutation {
     /// Create a table or evolve its definition while keeping its rows. The accepted definition ends its stages.
     Define(TableDef),
     DefineGoverned { def: TableDef, visibility: rtdb_value::labels::Visibility },
-    Stage { table: TableName, def: TableDef, lease: StageLease },
+    PrepareIndex { table: TableName, def: TableDef, lease: StageLease },
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8> },
@@ -619,7 +619,7 @@ pub fn row_addresses<'a>(
             }
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
             | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. } => {}
         }
     }
@@ -729,7 +729,7 @@ impl Submit {
         for op in self.all_ops() {
             match op {
                 Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => { tables.insert(def.table.clone()); }
-                Mutation::Stage { table, .. } | Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
+                Mutation::PrepareIndex { table, .. } | Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
                 | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
@@ -781,7 +781,7 @@ impl Submit {
             Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } =>
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
             | Mutation::RaiseGenerationFloor { .. } => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))

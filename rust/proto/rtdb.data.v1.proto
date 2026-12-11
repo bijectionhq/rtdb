@@ -10,7 +10,7 @@ package rtdb.data.v1;
 //                                       page, or one refusal
 //   /rtdb.data.v1.Data/Submit           bidi: SubmitRequest -> SubmitReply, in
 //                                       request order
-//   /rtdb.data.v1.Data/Stage            unary: StageRequest -> StageReply
+//   /rtdb.data.v1.Data/AdmitPublicationPart            unary: AdmitPublicationPartRequest -> AdmitPublicationPartReply
 //   /rtdb.data.v1.Data/Publish          unary: PublishRequest -> SubmitReply
 //   /rtdb.data.v1.Data/PublishPages     server stream: PublishRequest -> PublicationReplyPage
 //   /rtdb.data.v1.Data/Abandon          unary: AbandonRequest -> AbandonReply
@@ -795,7 +795,7 @@ message DropTable {
   bytes permit_digest = 2;
 }
 
-message Stage {
+message PrepareIndex {
   Table table = 1;
   TableDef def = 2;
   bytes owner = 3;
@@ -871,7 +871,7 @@ message Mutation {
     Floor floor = 7;
     RowDeadlineEdit row_deadline = 8;
     Retract retract = 9;
-    Stage stage = 10;
+    PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 11;
     ReactionEdit reaction = 12;
     RaiseGenerationFloor raise_generation_floor = 13;
@@ -1041,28 +1041,28 @@ message PublicationPart {
   repeated TableRows rows = 4;
 }
 
-message StageRequest {
+message AdmitPublicationPartRequest {
   PublicationTarget target = 1;
   PublicationCell cell = 2;
   bytes part_name = 3;
   // The SHA-256 digest of the part to replace. Absent for an insert.
   optional bytes expected_part = 4;
-  // One bounded append envelope. Stage has no row effects.
+  // One bounded append envelope. Admitting a part has no row effects.
   PublicationPart part = 5;
   // The admitted commit scope is bound to the staged part's digest.
   optional bytes reader_scope_token = 6;
   // Admitted standing is bound to the staged part. Publish supplies its own standing.
   repeated TokenSet standing = 7;
   // Lease this leg until an absolute keeper-time deadline. It must be in
-  // the next 30 seconds. Repeat Stage with the same body, expected_part
+  // the next 30 seconds. Admit the part again with the same body, expected_part
   // naming that body, and a later deadline to renew before it lapses.
   optional sint64 lease_until_micros = 8;
 }
 
-message StageReply {
+message AdmitPublicationPartReply {
   bytes part_digest = 1;
   bytes manifest = 2;
-  // Present for a leased Stage. The installed lease lasts at least until
+  // Present for a leased publication part. The installed lease lasts at least until
   // this acknowledged deadline; repeating an older request cannot shorten it.
   optional sint64 lease_until_micros = 3;
 }
@@ -1070,7 +1070,7 @@ message StageReply {
 message PublishRequest {
   // The target must name the current writer epoch.
   PublicationTarget target = 1;
-  // The exact SHA-256 manifest returned by Stage.
+  // The exact SHA-256 manifest returned by AdmitPublicationPart.
   bytes manifest = 2;
   HistoryWindow within = 3;
   SealKind seal_evidence = 4;
@@ -1828,7 +1828,7 @@ message SectionCoverage {
 }
 
 message Described {
-  message Stage {
+  message PreparedIndex {
     string name = 1;
     bytes identity = 2;
     bytes owner = 3;
@@ -1839,7 +1839,7 @@ message Described {
   }
   TableDef def = 1;
   map<string, uint64> added = 2;
-  repeated Stage staged = 3;
+  repeated PreparedIndex staged = 3;
 }
 
 message Answer {
@@ -3674,7 +3674,7 @@ service Data {
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
-  rpc Stage(StageRequest) returns (StageReply);
+  rpc AdmitPublicationPart(AdmitPublicationPartRequest) returns (AdmitPublicationPartReply);
   rpc Publish(PublishRequest) returns (SubmitReply);
   rpc PublishPages(PublishRequest) returns (stream PublicationReplyPage);
   rpc Abandon(AbandonRequest) returns (AbandonReply);

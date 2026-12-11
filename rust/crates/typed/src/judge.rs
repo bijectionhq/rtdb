@@ -657,7 +657,7 @@ fn stage(
 /// Whether `op` defines, drops or writes a table the escrowed bounds are held in ([`crate::bound`]).
 fn writes_bounds(op: &Mutation) -> bool {
     let table = match op {
-        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::Stage { def, .. } => &def.table,
+        Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => &def.table,
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
         Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
@@ -674,7 +674,7 @@ fn unique_schema_ops(submit: &Submit) -> Result<(), Refusal> {
         for (mutation, op) in ops.iter().enumerate() {
             let table = match op {
                 Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } => &def.table,
-                Mutation::Stage { table, .. } => table,
+                Mutation::PrepareIndex { table, .. } => table,
                 _ => continue,
             };
             if !tables.insert(table) {
@@ -820,7 +820,7 @@ fn materialize<'v, V: Predecessor>(
         let origin = bounds::Origin::Mutation(ordinal);
         let mut source = bounds::Source::Replace(origin);
         match op {
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::Stage { def, .. } => {
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => {
                 let visibility = match op {
                     Mutation::DefineGoverned { visibility, .. } => Some(visibility.clone()),
                     Mutation::DefineWithCoverage { visibility, .. } => visibility.clone(),
@@ -853,7 +853,7 @@ fn materialize<'v, V: Predecessor>(
                 crate::index_projection::admit_kept_totals(def, &uncovered_fields).map_err(|_| Refusal::ErasedAggregateField)?;
                 def.validate().map_err(|_| invalid())?;
                 match (op, committed) {
-                    (Mutation::Stage { table, lease, .. }, committed) => {
+                    (Mutation::PrepareIndex { table, lease, .. }, committed) => {
                         if *table != def.table || !lease.valid_at(identity.time.0) { return Err(invalid()); }
                         let committed = committed.ok_or_else(|| Refusal::UnknownTable { table: table.clone() })?;
                         let target = def.evolution(&committed.def).map_err(|_| incompatible())?;
@@ -1304,7 +1304,7 @@ impl SubmitJudge {
             Mutation::Define(_)
             | Mutation::DefineGoverned { .. }
             | Mutation::DefineWithCoverage { .. }
-            | Mutation::Stage { .. }
+            | Mutation::PrepareIndex { .. }
             | Mutation::DropTable { .. }
             | Mutation::Put { .. }
             | Mutation::Delete { .. }

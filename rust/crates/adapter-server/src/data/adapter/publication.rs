@@ -85,7 +85,7 @@ fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPa
 }
 
 fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize) -> Result<Part, Status> {
-    let part = lower_part(Verb::Stage, target, part, wire_bytes)?;
+    let part = lower_part(Verb::AdmitPublicationPart, target, part, wire_bytes)?;
     if part.carries_erasure() {
         return Err(unsupported_status("publication-erase", "A staged part cannot carry erasure"));
     }
@@ -111,28 +111,28 @@ impl WriteCall {
     }
 
     pub(in crate::data) async fn stage_part(
-        &self, target: PublicationTarget, request: proto::StageRequest, wire_bytes: usize,
-    ) -> Result<proto::StageReply, Status> {
+        &self, target: PublicationTarget, request: proto::AdmitPublicationPartRequest, wire_bytes: usize,
+    ) -> Result<proto::AdmitPublicationPartReply, Status> {
         let standing = crate::protocol::reservation_standing(&request.standing)
-            .map_err(|error| crate::protocol::reservation_descriptor_status(Verb::Stage, error))?;
+            .map_err(|error| crate::protocol::reservation_descriptor_status(Verb::AdmitPublicationPart, error))?;
         let key = PartKey { cell: cell(request.cell)?, name: request.part_name.to_vec() };
         fields::require(!key.name.is_empty() && key.name.len() <= rtdb_typed::model::MAX_KEY_BYTES, "The part name is outside its bounds")?;
         let expected = request.expected_part.as_deref().map(digest).transpose()?;
         let body = request.part.ok_or_else(|| invalid_request_status("A stage must contain its part"))?;
-        let (writer, id) = self.publication_binding(Verb::Stage, &target).await?;
+        let (writer, id) = self.publication_binding(Verb::AdmitPublicationPart, &target).await?;
         let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
         let clearance = self.principal.decision_visibility(self.database.name(), asserted).reader_scope_token();
         let lease = request.lease_until_micros.map(|until| StageLease::Requested { until: Timestamp(until) });
         let part = stage_body(&target, body, wire_bytes)?.with_reader_scope_token(clearance)
             .with_standing(standing).with_stage_lease(lease);
         self.admit_every_place(part.guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
-            .map_err(|reason| refusal(Verb::Stage, reason, false))?;
+            .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
         let staged = self.attachment().adapter_stage_publication(
             AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
             id, key, expected, part, &self.cancellation,
         )
-            .await.map_err(|error| writer_refusal(Verb::Stage, error))?;
-        Ok(proto::StageReply {
+            .await.map_err(|error| writer_refusal(Verb::AdmitPublicationPart, error))?;
+        Ok(proto::AdmitPublicationPartReply {
             part_digest: Bytes::copy_from_slice(&staged.part), manifest: Bytes::copy_from_slice(&staged.manifest),
             lease_until_micros: request.lease_until_micros,
         })

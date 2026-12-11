@@ -683,7 +683,7 @@ fn lower_mutations(
                     None => tx::Mutation::Define(def),
                 })
             }
-            Some(Op::Stage(wire)) => Ok(typed_wire::stage(wire)?),
+            Some(Op::PrepareIndex(wire)) => Ok(typed_wire::prepare_index(wire)?),
             Some(Op::RequireUnique(wire)) => Ok(tx::Mutation::RequireUnique(lower_unique(wire)?)),
             Some(Op::DropTable(drop)) => Ok(tx::Mutation::DropTable {
                 table: typed_wire::table(drop.table.as_ref())?,
@@ -896,7 +896,7 @@ mod tests {
                 ops: vec![
                     make_put(&table, b"primary", Value::List(vec![]), None, Some(tx::Instant::At(30))),
                     make_put(&another, b"other", Value::Struct(BTreeMap::new()), Some(tx::Instant::At(i64::MIN)), None),
-                    tx::Mutation::Stage {
+                    tx::Mutation::PrepareIndex {
                         table: table.clone(), def: def.clone(),
                         lease: StageLease { owner: b"builder".to_vec(), expires_at_micros: 120 },
                     },

@@ -340,7 +340,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     cell.at(3_000);
     let mut replacement = definition.clone();
     replacement.indexes[0] = text_index(vec!["label".into()]);
-    let stage = submission(&cell, &writer, 3, vec![], vec![adapter::Mutation::Stage {
+    let stage = submission(&cell, &writer, 3, vec![], vec![adapter::Mutation::PrepareIndex {
         table: replacement.table.clone(), def: replacement.clone(),
         lease: StageLease { owner: b"writer-test".to_vec(), expires_at_micros: 10_000 },
     }]);
