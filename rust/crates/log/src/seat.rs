@@ -1150,7 +1150,8 @@ mod tests {
         let root_bytes = Bytes::from_static(b"cp-root");
         let cp = cp_writer.checkpoint(Lsn(1), root_digest(&root_bytes), Lsn(0)).unwrap();
         *lock(&roots.0) = Some(FetchedRoot {
-            bytes: root_bytes, db: cp.db.clone(), through: cp.through, chain: cp.chain, basis: RootBasis::Checkpoint(cp.clone()),
+            bytes: root_bytes, db: cp.db.clone(), through: cp.through, chain: cp.chain,
+            basis: RootBasis::Checkpoint(Box::new(cp.clone())),
         });
         let cp_child_born = cp_child_log.create(Bytes::from_static(b"cp-child")).await.unwrap();
         let cp_keepers: Vec<_> = cp_writer.segment().genesis.members[..2].iter().map(|m| m.keeper).collect();

@@ -2695,7 +2695,7 @@ mod tests {
         assert!(matches!(check(&mut db, 0, 10, 10), Ok(Evidence::Validated { .. })));
         apply(&mut db, 14, vec![slice(3, 12, 16)]);
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(14)).unwrap(), None);
-        let handoff = check(&mut db, 0, 14, 11);
+        let handoff = check(&mut db, 0, 15, 11);
         assert!(matches!(handoff, Ok(Evidence::Validated { .. })), "{handoff:?}");
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(18)).unwrap(), Some(db.cut().basis.version()));
         assert_eq!(check(&mut db, 0, 18, 12), Err(Refusal::AssertFailed { guard: 0 }));

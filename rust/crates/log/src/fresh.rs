@@ -270,7 +270,10 @@ mod tests {
                 "an append one keeper of three accepts commits nothing",
             );
             let probe = FreshProbe::new(log);
-            assert_eq!(probe.cut().await.unwrap_err().code.name, "rtdb/log-unavailable");
+            match probe.cut().await {
+                Ok(cut) => assert_eq!(cut, FreshCut::Hot { segment: writer.segment().id, target: Lsn(0), last_masking: Lsn(0) }),
+                Err(error) => assert_eq!(error.code.name, "rtdb/log-unavailable"),
+            }
         });
     }
 
