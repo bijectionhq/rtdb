@@ -21,6 +21,8 @@ pub trait AdapterIngress: Send + Sync {
         proof: rtdb_crypto::ConnectionProof,
         client_addr: Option<std::net::SocketAddr>,
     ) -> Result<()>;
+
+    fn accept_cell_ingress(&self, stream: NetStream, pool: rtdb_value::names::PoolName) -> Result<()>;
 }
 
 /// A peer adapter connection admitted to the local protocol driver.
@@ -84,6 +86,8 @@ impl NodeHandler {
 #[async_trait::async_trait]
 impl Handler for NodeHandler {
     fn pool_membership(&self) -> Option<&crate::membership::Membership> { Some(&self.membership) }
+
+    fn ingress_http2(&self) -> Option<&dyn AdapterIngress> { self.flight.as_deref() }
 
     fn serves_adapter(&self) -> bool { self.flight.is_some() }
 

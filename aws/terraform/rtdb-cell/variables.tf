@@ -27,7 +27,7 @@ variable "node_pools" {
   nullable    = false
   validation {
     condition = alltrue([for pool, domain in var.node_pools :
-      can(regex("^[a-z0-9-]{1,63}$", pool)) && !contains(["control", "keepers"], pool) &&
+      can(regex("^[a-z0-9-]{1,63}$", pool)) && !contains(["control", "ingress", "keepers"], pool) &&
       can(regex("^[a-z0-9-]{1,63}$", domain))
     ])
     error_message = "Use data-pool and storage-domain names of 1–63 lowercase letters, digits or hyphens."
@@ -221,7 +221,7 @@ variable "genesis_pools" {
   nullable    = false
   validation {
     condition = alltrue([for class, pool in var.genesis_pools :
-      contains(keys(local.pool_classes), class) && can(regex("^[a-z0-9-]{1,38}$", pool)) && !contains(["control", "keepers"], coalesce(pool, "-"))
+      contains(keys(local.pool_classes), class) && can(regex("^[a-z0-9-]{1,38}$", pool)) && !contains(["control", "ingress", "keepers"], coalesce(pool, "-"))
     ])
     error_message = "Genesis pools must map release pool classes to valid data pool names."
   }

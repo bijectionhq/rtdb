@@ -29,7 +29,7 @@ variable "cell" {
   })
   validation {
     condition = alltrue([for pool, domain in var.cell.node_pools :
-      can(regex("^[a-z0-9-]{1,63}$", pool)) && !contains(["control", "keepers"], pool) &&
+      can(regex("^[a-z0-9-]{1,63}$", pool)) && !contains(["control", "ingress", "keepers"], pool) &&
       can(regex("^[a-z0-9-]{1,63}$", domain))
     ])
     error_message = "The cell's node_pools must contain valid data-pool and storage-domain names."
@@ -97,12 +97,12 @@ variable "pool" {
   description = <<-EOT
     The pool's name. Its task roles are `rtdb.<cell>.<pool>.node`, `.worker` and `.follower`, which the issuance
     function maps to the certificate's `{cell, pool}`; its nodes present `<pool>.<client hostname>` to clients. No pool
-    may be named `control`, the control plane's reserved pool, or `keepers`, Logkeeper's.
+    may be named `control`, `ingress`, or `keepers`.
   EOT
   type        = string
   validation {
-    condition     = can(regex("^[a-z0-9-]{1,63}$", var.pool)) && !contains(["control", "keepers"], var.pool)
-    error_message = "Name the pool with lowercase letters, digits or hyphens; control and keepers are reserved."
+    condition     = can(regex("^[a-z0-9-]{1,63}$", var.pool)) && !contains(["control", "ingress", "keepers"], var.pool)
+    error_message = "Name the pool with lowercase letters, digits or hyphens. The names control, ingress, and keepers are reserved."
   }
   validation {
     condition     = length("rtdb.${var.cell.cell}.${var.pool}.follower") <= 64

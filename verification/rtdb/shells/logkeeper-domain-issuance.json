@@ -5,7 +5,13 @@
         "rust/crates/identity-aws/src/lib.rs"
       ],
       "require": {
-        "only a data pool can receive the domain SAN": "let\\ data_pool\\ =\\ !subject\\.scope\\.is_control\\(\\)\\ \\&\\&\\ subject\\.scope\\.pool\\(\\)\\ !=\\ KEEPERS_POOL;"
+        "only a data pool can receive the domain SAN": "let domain = if subject\\.scope\\.is_data\\(\\) \\{"
+      }
+    },
+    {
+      "paths": ["rust/crates/identity/src/subject.rs"],
+      "require": {
+        "control, ingress and keepers are outside the data scope": "matches!\\(\\&self\\.pool, NodePool::Data\\(pool\\) if pool\\.as_str\\(\\) != logkeeper::KEEPERS_POOL\\)"
       }
     },
     {

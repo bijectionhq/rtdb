@@ -165,12 +165,15 @@ impl CellRouter {
     }
 
     pub fn pool_candidates(&self, name: &str, key: &str) -> Vec<String> {
+        self.ranked_members(name, key).map(|candidate| candidate.record.addr().to_owned()).collect()
+    }
+
+    /// Ranked members including the registered identity the ingress must authenticate before forwarding a call.
+    pub fn ranked_members(&self, name: &str, key: &str) -> impl Iterator<Item = Candidate> {
         self.membership
             .pool(&Pool::new(name))
             .into_iter()
             .flat_map(|snapshot| snapshot.rank(key, crate::wall_millis(self.wall.as_ref()), self.schemas.as_ref()))
-            .map(|candidate| candidate.record.addr().to_owned())
-            .collect()
     }
 
     /// The member whose writer key is `writer`.

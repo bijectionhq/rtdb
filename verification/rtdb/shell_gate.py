@@ -3304,8 +3304,10 @@ class ShellTests(unittest.TestCase):
         shell = "logkeeper-domain-issuance"
         for law, original, mutant in (
             ("only a data pool can receive the domain SAN",
-             'let data_pool = !subject.scope.is_control() && subject.scope.pool() != KEEPERS_POOL;',
-             'let data_pool = true;'),
+             'let domain = if subject.scope.is_data() {', 'let domain = if true {'),
+            ("control, ingress and keepers are outside the data scope",
+             'matches!(&self.pool, NodePool::Data(pool) if pool.as_str() != logkeeper::KEEPERS_POOL)',
+             '!self.is_control()'),
             ("admission checks the current pool binding against the deployed storage domain",
              '.filter(|bound| bound == expected)', '.filter(|_| true)'),
             ("the domain SAN uses the admitted binding",
@@ -23432,6 +23434,15 @@ class ShellTests(unittest.TestCase):
             "if now >= self.not_after || !self.pools.contains(target) {",
             ("if now >= self.not_after {", "if !self.pools.contains(target) {"),
         )
+
+    def test_cell_ingress_peer_requires_the_ingress_certificate_and_bound_request_origin(self):
+        shell = "cell-ingress"
+        self.check_rejected_replacements(shell, "only the same cell's ingress can assert a client origin",
+            "own.is_data() && own.cell == peer.scope.cell && peer.scope.is_ingress() && peer.role == PoolRole::Member",
+            ("own.is_data() && own.cell == peer.scope.cell && peer.role == PoolRole::Member",
+             "own.is_data() && peer.scope.is_ingress() && peer.role == PoolRole::Member"))
+        self.check_rejected_replacements(shell, "the relay refuses a request naming a different pool",
+            "if client.pool != connection.0.as_str() {", ("if false {",))
 
     def test_shell_exclusions_keep_only_the_bound_sources(self):
         with tempfile.TemporaryDirectory() as directory:

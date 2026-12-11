@@ -6,6 +6,19 @@
         "pool authority requires a signed client certificate of this cell": "self\\.verifier\\.verify_client\\(leaf, intermediates, UnixTime::since_unix_epoch\\(since_epoch\\)\\)[\\s\\S]*?if cell != Some\\(self\\.cell\\.as_str\\(\\)\\) \\|\\| pools\\.is_empty\\(\\) \\{\\s*return Err",
         "a request is authorized only for a live certificate's granted pool": "if now >= self\\.not_after \\|\\| !self\\.pools\\.contains\\(target\\) \\{\\s*return Err\\(invalid\\([^;]*;\\s*\\}\\s*Ok\\(self\\.key\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/cell/src/peer.rs"],
+      "require": {
+        "only the same cell's ingress can assert a client origin": "own\\.is_data\\(\\) && own\\.cell == peer\\.scope\\.cell && peer\\.scope\\.is_ingress\\(\\) && peer\\.role == PoolRole::Member",
+        "the dedicated ALPN checks that role before it serves": "if stream\\.alpn_protocol\\(\\) == Some\\(INGRESS_ALPN\\.as_bytes\\(\\)\\) \\{[\\s\\S]*?if !admits_ingress_http2\\(\\&scope, \\&peer\\) \\{\\s*return Err\\(open_forbidden\\(\\)\\);[\\s\\S]*?return ingress\\.accept_cell_ingress\\(stream, pool\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/grpc/src/origin.rs"],
+      "require": {
+        "the relay refuses a request naming a different pool": "if client\\.pool != connection\\.0\\.as_str\\(\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);"
+      }
     }
   ]
 }

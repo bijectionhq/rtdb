@@ -216,10 +216,22 @@ impl NodeIdentity {
     /// Sessions never resume, so every connection proves its key afresh.
     pub fn client_listener_config(&self) -> Result<ServerConfig> {
         let provider = self.inner.trust.provider();
-        let mut config = ServerConfig::builder_with_provider(Arc::clone(provider))
+        self.client_listener_with(rtdb_tls::validation::optional_client_possession(provider))
+    }
+
+    /// The cell ingress shares the renewable server identity and requires a separately trusted client certificate.
+    pub fn ingress_listener_config(&self, clients: &crate::ingress::ClientPoolTrust) -> Result<ServerConfig> {
+        if !self.scope().is_ingress() {
+            return Err(invalid("The cell ingress needs an ingress identity"));
+        }
+        self.client_listener_with(clients.tls_verifier())
+    }
+
+    fn client_listener_with(&self, clients: Arc<dyn rustls::server::danger::ClientCertVerifier>) -> Result<ServerConfig> {
+        let mut config = ServerConfig::builder_with_provider(Arc::clone(self.inner.trust.provider()))
             .with_safe_default_protocol_versions()
             .map_err(tls_error)?
-            .with_client_cert_verifier(rtdb_tls::validation::optional_client_possession(provider))
+            .with_client_cert_verifier(clients)
             .with_cert_resolver(Arc::new(Resolver(self.clone())));
         config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
         config.send_tls13_tickets = 0;

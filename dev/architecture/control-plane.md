@@ -17,6 +17,9 @@ A node's client front (`rtdb_edge::front`) terminates TLS for its pool's SNI nam
 The cell ingress route contract carries one `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin` metadata per RPC, including streaming RPCs.
 Its separately configured client CA certifies one `urn:rtdb:client-cell:<cell>` URI and one `urn:rtdb:client-pool:<pool>` URI for each allowed data pool.
 Routing admits only a certified pool and preserves the proved key for the target pool's capability admission.
+The home account's attested ingress process uses the reserved `ingress` identity and the cell's client DNS wildcard.
+Under `rtdb-pool-http2/1` a data node accepts a relay from that cell's ingress identity and checks the pool and client key carried by each routed RPC.
+The ingress identity carries no storage domain or operator authority.
 Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_deploy::config::Pgwire::{Served, Off}`, the `rtdb-pool` root's `pgwire` variable, wave 46 P4): off, the node runs no pgwire server and binds no pgwire listener, its engine settings name no `server` section, and a client offering both protocols speaks Flight SQL.
 
 The cell arms a `row_expiry` wake from the writer's settled park before sealing the Cold head.

@@ -432,6 +432,10 @@ impl AdapterIngress for PoolFlight {
     fn peer(&self, stream: rtdb_net::NetStream, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
         self.0.accept_pool_relay(stream, proof, remote)
     }
+
+    fn accept_cell_ingress(&self, stream: NetStream, pool: rtdb_value::names::PoolName) -> Result<()> {
+        self.0.accept_cell_ingress(stream, pool)
+    }
 }
 
 /// Assembles a node: its serving engine, storage domain, agent, client front and peer relay, as components of one

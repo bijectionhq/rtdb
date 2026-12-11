@@ -11,11 +11,14 @@ use uuid::Uuid;
 /// The pool of a cell's control plane: the only writer of `route/<cell>/`, and the only sender of lifecycle acts and
 /// operator requests to a pool's nodes. No database lives in it.
 pub const CONTROL_POOL: &str = "control";
+/// The cell's HTTPS ingress relay, with no database or storage domain.
+pub const INGRESS_POOL: &str = "ingress";
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub enum NodePool {
     Control,
+    Ingress,
     Data(PoolName),
 }
 
@@ -23,6 +26,7 @@ impl NodePool {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Control => CONTROL_POOL,
+            Self::Ingress => INGRESS_POOL,
             Self::Data(name) => name.as_str(),
         }
     }
@@ -32,8 +36,11 @@ impl TryFrom<String> for NodePool {
     type Error = Anomaly;
 
     fn try_from(name: String) -> Result<Self> {
-        if name == CONTROL_POOL { return Ok(Self::Control); }
-        PoolName::try_from(name).map(Self::Data)
+        match name.as_str() {
+            CONTROL_POOL => Ok(Self::Control),
+            INGRESS_POOL => Ok(Self::Ingress),
+            _ => PoolName::try_from(name).map(Self::Data),
+        }
     }
 }
 
@@ -41,6 +48,7 @@ impl From<NodePool> for String {
     fn from(pool: NodePool) -> Self {
         match pool {
             NodePool::Control => CONTROL_POOL.into(),
+            NodePool::Ingress => INGRESS_POOL.into(),
             NodePool::Data(name) => name.into(),
         }
     }
@@ -77,6 +85,12 @@ impl PoolAddress {
     pub fn pool(&self) -> &str { self.pool.as_str() }
 
     pub fn is_control(&self) -> bool { self.pool == NodePool::Control }
+
+    pub fn is_ingress(&self) -> bool { self.pool == NodePool::Ingress }
+
+    pub fn is_data(&self) -> bool {
+        matches!(&self.pool, NodePool::Data(pool) if pool.as_str() != logkeeper::KEEPERS_POOL)
+    }
 
     pub fn same_pool(&self, other: &Self) -> bool { self == other }
 }
@@ -120,11 +134,13 @@ impl ClientDomain {
         &self.0
     }
 
-    /// The hostname clients name for `scope`'s pool, `<pool>.<domain>`. The control pool serves no clients.
+    /// The DNS name certified for this scope's client listener.
     pub fn hostname(&self, scope: &PoolAddress) -> Option<String> {
         match &scope.pool {
             NodePool::Control => None,
-            NodePool::Data(pool) => Some(format!("{pool}.{}", self.0)),
+            NodePool::Ingress => Some(format!("*.{}", self.0)),
+            NodePool::Data(pool) if scope.is_data() => Some(format!("{pool}.{}", self.0)),
+            NodePool::Data(_) => None,
         }
     }
 }
@@ -162,8 +178,8 @@ impl NodeSubject {
 
     /// A read follower of `scope`'s data pool; the control pool has none.
     pub fn follower(node: NodeId, scope: PoolAddress) -> Result<Self> {
-        if scope.is_control() {
-            return Err(invalid("The control pool has no read follower"));
+        if !scope.is_data() {
+            return Err(invalid("Only a data pool has read followers"));
         }
         Ok(Self { node, scope, role: PoolRole::Follower })
     }

@@ -20,6 +20,7 @@ rtdb-format.workspace = true
 futures.workspace = true
 tokio-stream = "=0.1.19"
 http.workspace = true
+prost.workspace = true
 rtdb-auth.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
@@ -33,7 +34,6 @@ rtdb-wire = { workspace = true, features = ["grpc"] }
 tonic = "=0.14.5"
 
 [dev-dependencies]
-prost.workspace = true
 rtdb-tx.workspace = true
 
 [lints]

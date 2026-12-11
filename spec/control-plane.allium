@@ -433,6 +433,17 @@ rule IngressClientCertificateNamesPools {
         target_in_certificate
 }
 
+rule CellIngressRelayBindsTheRequestOrigin {
+    -- Only the attested cell ingress has the reserved ingress certificate and no data pool authority.
+    -- The private HTTPS relay on a data node accepts that certificate only from the same cell.
+    -- It accepts the conveyed request key only when the forwarded pool equals its own certified pool.
+    when: CellIngressRelayedRequestAdmitted(ingress_peer, same_cell, addressed_pool)
+    requires: ingress_peer and same_cell and addressed_pool
+
+    ensures:
+        addressed_pool
+}
+
 -- A zone's peer-cache roster carries the live member's advertised address on the same transport as the other node listeners.
 
 -- The peer listener offers adapter relay and shard carriage through distinct ALPN protocols, each with a separate opening frame.

@@ -62,7 +62,7 @@ impl TryFrom<String> for PoolName {
     type Error = Anomaly;
 
     fn try_from(name: String) -> Result<Self> {
-        if !valid_segment(&name) || name == "control" {
+        if !valid_segment(&name) || matches!(name.as_str(), "control" | "ingress") {
             return Err(Anomaly::from_code(crate::errors::INVALID_POOL_NAME, "A data pool requires 1 to 63 bytes of [a-z0-9-] and a non-reserved name"));
         }
         Ok(Self(name))

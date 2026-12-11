@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use rtdb_identity::subject::logkeeper::KEEPERS_POOL;
 use rtdb_effects::{WallClock, WallTime};
-use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, PoolAddress, Trust, Usage, PeerPolicy, PoolRole};
+use rtdb_identity::{CONTROL_POOL, INGRESS_POOL, Certified, NodeIdentity, PoolAddress, Trust, Usage, PeerPolicy, PoolRole};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -35,6 +35,7 @@ pub(crate) const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 /// The TLS server name a peer dials. Peers are verified by their certificate's URI SAN, never by DNS name.
 const PEER_SERVER_NAME: &str = "rtdb-peer";
 const ADAPTER_ALPN: &str = "rtdb-adapter/1";
+const INGRESS_ALPN: &str = "rtdb-pool-http2/1";
 const SHARD_ALPN: &str = "rtdb-shard/1";
 
 #[derive(Serialize, Deserialize)]
@@ -66,7 +67,7 @@ pub fn parse_db_id(text: &str) -> Result<DatabaseId> {
 /// Refuses `pool` as a data pool when it is reserved: the control pool ([`CONTROL_POOL`]) or the keepers'
 /// ([`KEEPERS_POOL`]). No database lives in either.
 pub fn data_pool(pool: &str) -> Result<rtdb_store::register::Pool> {
-    if pool == CONTROL_POOL || pool == KEEPERS_POOL {
+    if matches!(pool, CONTROL_POOL | INGRESS_POOL | KEEPERS_POOL) {
         return Err(Anomaly::from_code(crate::errors::RESERVED_POOL, format!("{pool} is a reserved pool name, not a data pool")));
     }
     Ok(rtdb_store::register::Pool::new(pool))
@@ -194,6 +195,9 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     if peer.role == rtdb_identity::PoolRole::Follower {
         return false;
     }
+    if peer.scope.is_ingress() || own.is_ingress() {
+        return false;
+    }
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::SourceLeaseReleased { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
@@ -218,6 +222,10 @@ fn admits_adapter(own: &PoolAddress, peer: &Certified) -> bool {
 fn admits_shard(own: &PoolAddress, peer: &Certified, shard: Option<u32>) -> bool {
     !own.is_control() && !peer.scope.is_control() && peer.scope.cell == own.cell
         && (peer.role == PoolRole::Member || (peer.scope.same_pool(own) && shard.is_none()))
+}
+
+fn admits_ingress_http2(own: &PoolAddress, peer: &Certified) -> bool {
+    own.is_data() && own.cell == peer.scope.cell && peer.scope.is_ingress() && peer.role == PoolRole::Member
 }
 
 pub async fn write_frame<T: Serialize>(stream: &mut (impl AsyncWrite + Unpin), value: &T) -> Result<()> {
@@ -314,6 +322,20 @@ impl Dialer {
         self.open(stream, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
     }
 
+    /// Dials one registered data member as the cell ingress, before a client request can leave the ingress.
+    pub async fn open_ingress_http2(&self, pool: &rtdb_value::names::PoolName, member: &crate::rank::Candidate) -> Result<NetStream> {
+        if !self.identity.scope().is_ingress() {
+            return Err(unauthenticated());
+        }
+        let (stream, peer) = self.dial_alpn(member.record.addr(), INGRESS_ALPN).await?;
+        if peer.scope.pool() != pool.as_str() || !peer.scope.is_data() || peer.role != PoolRole::Member
+            || peer.node.to_string() != member.record.node.as_str() || member.record.writer_key() != Some(peer.key)
+        {
+            return Err(Anomaly::from_code(crate::errors::PEER_IDENTITY, "The peer does not hold the routed member's identity"));
+        }
+        Ok(stream)
+    }
+
     pub async fn open_shard(&self, addr: &str, pool: &Pool, db_id: DatabaseId, shard: Option<u32>) -> Result<NetStream> {
         let (stream, peer) = self.dial_alpn(addr, SHARD_ALPN).await?;
         if peer.role != PoolRole::Member || peer.scope.pool() != pool.as_str() {
@@ -374,6 +396,8 @@ pub trait Handler: Send + Sync + 'static {
 
     fn pool_membership(&self) -> Option<&crate::membership::Membership> { None }
 
+    fn ingress_http2(&self) -> Option<&dyn node::AdapterIngress> { None }
+
     fn serves_adapter(&self) -> bool { false }
 
     async fn admit_adapter(&self, _peer: &Certified) -> Result<node::AdapterSession> {
@@ -421,6 +445,9 @@ pub async fn serve(
         if handler.serves_seat() {
             protocols.push(seat::ALPN.as_bytes().to_vec());
         }
+        if identity.scope().is_data() && handler.ingress_http2().is_some() {
+            protocols.push(INGRESS_ALPN.as_bytes().to_vec());
+        }
     }
     let gossip_tls = if handler.pool_membership().is_some() {
         let mut config = identity.server_only_config()?;
@@ -466,6 +493,18 @@ pub async fn serve(
                         let _ = incoming.try_send(stream);
                     }
                     return Ok(());
+                }
+                if stream.alpn_protocol() == Some(INGRESS_ALPN.as_bytes()) {
+                    let scope = identity.scope();
+                    if !admits_ingress_http2(&scope, &peer) {
+                        return Err(open_forbidden());
+                    }
+                    let pool = rtdb_value::names::PoolName::try_from(scope.pool().to_owned())?;
+                    let ingress = handler.ingress_http2().ok_or_else(open_forbidden)?;
+                    return ingress.accept_cell_ingress(stream, pool);
+                }
+                if peer.scope.is_ingress() || identity.scope().is_ingress() {
+                    return Err(open_forbidden());
                 }
                 let expires = stream.peer_deadline().expect("peer admission supplies an expiry");
                 let handling = async {
@@ -594,6 +633,24 @@ mod tests {
         assert!(!admits_operator_http2(&control, &node));
         assert!(!admits_operator_http2(&control, &foreign));
         assert!(!admits_operator_http2(&node, &control));
+    }
+
+    #[test]
+    fn a_cell_ingress_certificate_can_only_open_the_routed_client_listener() {
+        let ingress = certified(INGRESS_POOL);
+        let pool = certified("pool-a");
+        let control = certified(CONTROL_POOL);
+        let foreign = Certified { scope: PoolAddress::new("cell-b", INGRESS_POOL).unwrap(), ..ingress.clone() };
+        assert!(admits_ingress_http2(&pool.scope, &ingress));
+        for impostor in [&pool, &control, &foreign] {
+            assert!(!admits_ingress_http2(&pool.scope, impostor));
+        }
+        assert!(!admits_ingress_http2(&control.scope, &ingress));
+        assert!(!admits_adapter(&pool.scope, &ingress));
+        assert!(!admits_shard(&pool.scope, &ingress, None));
+        assert!(!seat::admits(&pool.scope, &ingress));
+        assert!(!admits_operator_http2(&control.scope, &ingress.scope));
+        assert!(!admits(&pool.scope, &ingress, &Request::Drain));
     }
 
     #[test]

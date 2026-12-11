@@ -32,7 +32,7 @@ use rustls::pki_types::CertificateDer;
 use rtdb_effects::WallClock;
 use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, NonZeroTimeout};
 use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, PoolAddress, SubjectCodec, Trust, Usage,
-    issuance::CertificateAuthority, subject::logkeeper::{DOMAIN_SAN_PREFIX, KEEPERS_POOL}};
+    issuance::CertificateAuthority, subject::logkeeper::DOMAIN_SAN_PREFIX};
 
 pub mod accounts;
 pub mod issuance;
@@ -85,8 +85,7 @@ async fn alternative_names(
     codec: &dyn SubjectCodec, clients: Option<&ClientDomain>, expected: &DomainName,
     bindings: &dyn PoolDomainSource, subject: &NodeSubject,
 ) -> Result<Vec<GeneralName>> {
-    let data_pool = !subject.scope.is_control() && subject.scope.pool() != KEEPERS_POOL;
-    let domain = if data_pool {
+    let domain = if subject.scope.is_data() {
         let bound = bindings.current(&subject.scope).await?
             .filter(|bound| bound == expected)
             .ok_or_else(|| Anomaly::from_code(rtdb_identity::errors::ISSUANCE_REFUSED, "The data pool is not bound to the issuer's storage domain"))?;
@@ -99,7 +98,7 @@ async fn alternative_names(
         .into_iter()
         .map(|uri| GeneralName::builder().uniform_resource_identifier(uri).build())
         .chain(domain)
-        .chain(clients.filter(|_| data_pool).and_then(|clients| clients.hostname(&subject.scope))
+        .chain(clients.and_then(|clients| clients.hostname(&subject.scope))
             .map(|host| GeneralName::builder().dns_name(host).build()))
         .collect())
 }
@@ -416,10 +415,14 @@ mod tests {
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(None)));
         let clients = ClientDomain::new("cell.example.com").unwrap();
         let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
-        for pool in ["control", KEEPERS_POOL] {
+        for (pool, dns) in [
+            ("control", None),
+            (rtdb_identity::subject::logkeeper::KEEPERS_POOL, None),
+            (rtdb_identity::INGRESS_POOL, Some("*.cell.example.com")),
+        ] {
             let subject = NodeSubject::member(node, PoolAddress::new("cell", pool).unwrap());
             let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &subject).await.unwrap();
-            assert!(names.iter().all(|name| name.dns_name().is_none()));
+            assert_eq!(names.iter().find_map(GeneralName::dns_name), dns);
             let uris = names.iter().filter_map(GeneralName::uniform_resource_identifier).collect::<Vec<_>>();
             assert_eq!(uris.len(), 3);
             assert_eq!(codec.decode(&mut uris.into_iter()).unwrap(), subject);

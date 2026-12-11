@@ -10,6 +10,13 @@ message PoolTarget {
   string pool = 1;
 }
 
+// Request metadata on the authenticated cell-ingress-to-node channel only.
+message RoutedClient {
+  bytes key = 1;      // SHA-256 of the client certificate key's DER SPKI.
+  string address = 2;  // Client socket address when known.
+  string pool = 3;     // Must equal the certified destination node's pool.
+}
+
 // Frame sent from an RTDB node to an mTLS-authenticated gateway listener over the reserved pgwire tag.
 message NodeFrame {
   oneof frame {

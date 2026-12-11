@@ -38,7 +38,7 @@ impl SubjectCodec for LogkeeperSubjectCodec {
         }
         match domains.as_slice() {
             [] => Ok(subject),
-            [domain] if !subject.scope.is_control() && subject.scope.pool() != KEEPERS_POOL => {
+            [domain] if subject.scope.is_data() => {
                 DomainName::try_from((*domain).to_owned()).map_err(|_| super::invalid("The certificate names an invalid storage domain"))?;
                 Ok(subject)
             }
@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn a_logkeeper_domain_san_is_read_only_on_a_data_pool_subject() {
         let node = NodeId::new(Uuid::from_u128(1)).unwrap();
-        for (pool, valid) in [("orders", true), ("control", false), (KEEPERS_POOL, false)] {
+        for (pool, valid) in [("orders", true), ("control", false), ("ingress", false), (KEEPERS_POOL, false)] {
             let subject = NodeSubject::member(node, PoolAddress::new("cell-a", pool).unwrap());
             let mut names = LogkeeperSubjectCodec.encode(&subject);
             names.push(format!("{DOMAIN_SAN_PREFIX}blue"));

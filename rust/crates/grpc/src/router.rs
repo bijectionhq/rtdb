@@ -9,7 +9,7 @@ use rtdb_value::error::Anomaly;
 use tonic::{body::Body, server::NamedService};
 use tower::{Service, util::BoxCloneSyncService};
 
-use crate::{admission::AdmittedService, server::ConnectionExtensions};
+use crate::{admission::AdmittedService, origin::{CellIngressConnection, take_routed_client}, server::ConnectionExtensions};
 
 type HttpService = BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>;
 type Response = Result<http::Response<Body>, Infallible>;
@@ -65,6 +65,12 @@ where
     fn call(&mut self, mut request: http::Request<B>) -> Self::Future {
         if let Some(ConnectionExtensions(extensions)) = request.extensions_mut().remove::<ConnectionExtensions>() {
             request.extensions_mut().extend(extensions);
+        }
+        let ingress = request.extensions_mut().remove::<CellIngressConnection>();
+        match take_routed_client(request.headers_mut(), ingress) {
+            Ok(Some(origin)) => { request.extensions_mut().insert(origin); }
+            Ok(None) => {}
+            Err(status) => return Box::pin(async move { Ok(status.into_http()) }),
         }
         let service = request.uri().path().strip_prefix('/')
             .and_then(|path| path.split_once('/'))

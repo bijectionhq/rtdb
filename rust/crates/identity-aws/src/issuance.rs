@@ -2,7 +2,7 @@ use std::{sync::Arc, time::SystemTime};
 
 use base64::Engine;
 use rtdb_identity::{
-    CONTROL_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
+    CONTROL_POOL, INGRESS_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
     accounts::{AccountId, CellAccountSource, CellAccountState},
     issuance::{CertificateAuthority, Issuance, PlatformAttestation},
     subject::logkeeper::KEEPERS_POOL,
@@ -43,8 +43,9 @@ impl PlatformAttestation for AwsAttestation {
         let parts: Vec<&str> = role_name.split('.').collect();
         let (cell, pool, role) = match parts.as_slice() {
             ["rtdb", cell, "control"] if home => (*cell, CONTROL_POOL, PoolRole::Member),
+            ["rtdb", cell, "ingress"] if home => (*cell, INGRESS_POOL, PoolRole::Member),
             ["rtdb", cell, pool, kind @ ("node" | "worker" | "follower")]
-                if *pool != CONTROL_POOL && *pool != KEEPERS_POOL =>
+                if !matches!(*pool, CONTROL_POOL | INGRESS_POOL | KEEPERS_POOL) =>
             {
                 (*cell, *pool, if *kind == "follower" { PoolRole::Follower } else { PoolRole::Member })
             }
@@ -245,7 +246,7 @@ mod tests {
     #[tokio::test]
     async fn only_a_follower_task_role_is_issued_a_certificate_naming_a_role() {
         let (_, issuance) = attestation();
-        for role in ["rtdb.cell-a.pool-1.node", "rtdb.cell-a.pool-2.worker", "rtdb.cell-a.control"] {
+        for role in ["rtdb.cell-a.pool-1.node", "rtdb.cell-a.pool-2.worker", "rtdb.cell-a.control", "rtdb.cell-a.ingress"] {
             let subject = issuance.subject(&caller(role)).await.unwrap();
             assert_eq!(subject.role, PoolRole::Member, "{role}");
             let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &subject);
@@ -263,10 +264,12 @@ mod tests {
         for role in [
             "rtdb.cell-a.node",
             "rtdb.cell-a.worker",
-            "rtdb.cell-a.ingress",
             "rtdb.cell-a.pool-1.ingress",
             "rtdb.cell-a.pool-1.control",
             "rtdb.cell-a.control.node",
+            "rtdb.cell-a.ingress.node",
+            "rtdb.cell-a.ingress.follower",
+            "rtdb.cell-b.ingress",
             "rtdb.cell-a.keepers.node",
             "rtdb.cell-a.keepers.worker",
             "rtdb.cell-a.keepers.follower",
@@ -285,6 +288,14 @@ mod tests {
         ] {
             assert!(issuance.subject(&caller(role)).await.is_err(), "{role}");
         }
+    }
+
+    #[tokio::test]
+    async fn only_the_cell_home_ingress_task_can_obtain_the_ingress_identity() {
+        let (_, issuance) = attestation();
+        let subject = issuance.subject(&caller("rtdb.cell-a.ingress")).await.unwrap();
+        assert!(subject.scope.is_ingress());
+        assert!(issuance.subject(&caller_in("222233334444", "rtdb.cell-a.ingress")).await.is_err());
     }
     #[tokio::test]
     async fn iam_event_without_a_body_refuses_with_a_typed_error() {

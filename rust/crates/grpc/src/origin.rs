@@ -5,7 +5,11 @@
 
 use std::net::SocketAddr;
 
-use rtdb_crypto::ConnectionProof;
+use prost::Message;
+use rtdb_crypto::{ConnectionProof, KeyDigest};
+use rtdb_value::names::PoolName;
+use rtdb_wire::gateway::v1::RoutedClient;
+use tonic::{Status, metadata::{MetadataMap, MetadataValue}};
 
 /// A gateway's request marker: its value is `forward` when the gateway routes the call's answers, so each answer is
 /// fenced by a routed cutoff, and the response carries that cutoff under the same name.
@@ -20,4 +24,78 @@ pub struct RequestOrigin {
     pub proof: ConnectionProof,
     pub remote: Option<SocketAddr>,
     pub relayed: bool,
+}
+
+pub(crate) const ROUTED_CLIENT_HEADER: &str = "x-rtdb-routed-client-bin";
+
+/// The destination pool authenticated by the private cell ingress ALPN.
+#[derive(Clone)]
+pub struct CellIngressConnection(pub PoolName);
+
+/// Convey the admitted TLS key on the authenticated ingress-to-pool channel.
+pub fn set_routed_client(headers: &mut http::HeaderMap, pool: &PoolName, key: KeyDigest, remote: Option<SocketAddr>) {
+    let client = RoutedClient {
+        key: key.to_vec(),
+        address: remote.map(|address| address.to_string()).unwrap_or_default(),
+        pool: pool.as_str().to_owned(),
+    };
+    let mut metadata = MetadataMap::from_headers(std::mem::take(headers));
+    metadata.insert_bin(ROUTED_CLIENT_HEADER, MetadataValue::from_bytes(&client.encode_to_vec()));
+    *headers = metadata.into_headers();
+}
+
+pub(crate) fn take_routed_client(headers: &mut http::HeaderMap, connection: Option<CellIngressConnection>) -> Result<Option<RequestOrigin>, Status> {
+    let Some(connection) = connection else {
+        if headers.contains_key(ROUTED_CLIENT_HEADER) {
+            return Err(routed_origin_refused());
+        }
+        return Ok(None);
+    };
+    let mut metadata = MetadataMap::from_headers(std::mem::take(headers));
+    let values = metadata.get_all_bin(ROUTED_CLIENT_HEADER);
+    let mut values = values.iter();
+    let value = values.next().ok_or_else(routed_origin_refused)?;
+    if values.next().is_some() {
+        return Err(routed_origin_refused());
+    }
+    let encoded = value.to_bytes().map_err(|_| routed_origin_refused())?;
+    let client = RoutedClient::decode(encoded).map_err(|_| routed_origin_refused())?;
+    if client.pool != connection.0.as_str() {
+        return Err(routed_origin_refused());
+    }
+    let key = client.key.try_into().map_err(|_| routed_origin_refused())?;
+    let remote = if client.address.is_empty() { None } else {
+        Some(client.address.parse().map_err(|_| routed_origin_refused())?)
+    };
+    metadata.remove_bin(ROUTED_CLIENT_HEADER);
+    *headers = metadata.into_headers();
+    // The cell ingress itself terminates client TLS. A same-pool member relay cannot assert this origin.
+    Ok(Some(RequestOrigin { proof: ConnectionProof::Keyed(key), remote, relayed: false }))
+}
+
+fn routed_origin_refused() -> Status {
+    let anomaly = rtdb_value::error::Anomaly::from_code(crate::errors::STATUS_FORBIDDEN, "Invalid cell ingress request origin");
+    rtdb_wire::grpc::anomaly(anomaly)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cell_ingress_rpc_origin_requires_the_trusted_channel_and_its_exact_pool() {
+        let pool = PoolName::try_from("orders".to_owned()).unwrap();
+        let other = PoolName::try_from("other".to_owned()).unwrap();
+        let client = [7; 32];
+        let remote = "192.0.2.1:12345".parse().unwrap();
+        let mut headers = http::HeaderMap::new();
+        set_routed_client(&mut headers, &pool, client, Some(remote));
+        assert!(take_routed_client(&mut headers.clone(), None).is_err());
+        assert!(take_routed_client(&mut headers.clone(), Some(CellIngressConnection(other))).is_err());
+        let connection = CellIngressConnection(pool);
+        let origin = take_routed_client(&mut headers, Some(connection.clone())).unwrap().unwrap();
+        assert_eq!(origin.proof, ConnectionProof::Keyed(client));
+        assert_eq!(origin.remote, Some(remote));
+        assert!(take_routed_client(&mut headers, Some(connection)).is_err());
+    }
 }

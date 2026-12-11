@@ -6,7 +6,7 @@ use rtdb_database::delivery::egress::{ConnectionEgress, EgressIo};
 use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallClock;
 use rtdb_grpc::{
-    origin::RequestOrigin,
+    origin::{CellIngressConnection, RequestOrigin},
     router::GrpcPathRouter,
     server::{ConnectionIngress, Incoming},
 };
@@ -52,9 +52,18 @@ impl ServerHandle {
     }
 
     fn serve_pooled(&self, stream: NetStream, origin: RequestOrigin) -> Result<()> {
+        self.serve_with_extensions(stream, origin, http::Extensions::new())
+    }
+
+    pub fn accept_cell_ingress(&self, stream: NetStream, pool: rtdb_value::names::PoolName) -> Result<()> {
+        let mut extensions = http::Extensions::new();
+        extensions.insert(CellIngressConnection(pool));
+        self.serve_with_extensions(stream, RequestOrigin::default(), extensions)
+    }
+
+    fn serve_with_extensions(&self, stream: NetStream, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
         let fence = Arc::new(ConnectionEgress::default());
         let stream = EgressIo::new(stream, Arc::clone(&fence));
-        let mut extensions = http::Extensions::new();
         extensions.insert(fence);
         self.ingress.serve(stream, origin, extensions)
     }
