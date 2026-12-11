@@ -209,10 +209,11 @@ impl HeadAccess {
 
     pub async fn swap_fence_lineage(
         &self, namespace: rtdb_typed::fence::FenceNamespace, proposal: &crate::fences::FenceLineageProposal,
-        units: &rtdb_unit_store::unit_store::UnitStore,
+        database: &rtdb_database::serving::PlacedDatabase,
     ) -> Result<crate::fences::FenceLineageSwap> {
+        let units = database.files().engine_files().object_store();
         crate::fences::FenceLineages::new(self.registers.shared().objects().clone(), self.cell.clone())
-            .swap(namespace, proposal, crate::fences::FenceSwapAuthority::Installation(units)).await
+            .swap(namespace, proposal, crate::fences::FenceSwapAuthority::Installation(units.as_ref())).await
     }
 
     pub async fn fence_enrollments(

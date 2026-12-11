@@ -83,6 +83,7 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
             Some(Op::ConfirmFences(wire)) => { rtdb_adapter_api::typed::fences::confirm(wire)?; }
             Some(Op::SetGlobal(wire)) => { rtdb_adapter_api::typed::global_key(&wire.key)?; }
             Some(Op::LineageStamp(wire)) => { rtdb_adapter_api::typed::fences::stamp(wire)?; }
+            Some(Op::EscrowTenure(wire)) => { rtdb_adapter_api::typed::escrow::escrow_movement_from_wire(wire)?; }
             None => return Err(invalid_request_status("missing adapter mutation").into()),
         }
         budget.operation(mutation)?;

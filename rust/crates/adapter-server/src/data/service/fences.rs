@@ -39,8 +39,7 @@ impl DataService {
         crate::protocol::database::admit(call.database_id(), &proposal.next.ledger.0).map_err(refused)?;
         self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
         run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
-        let units = call.database().placed().files().engine_files().object_store();
-        let swap = run(&admitted, heads.swap_fence_lineage(&proposal, units.as_ref()), RefusalEffect::MayHaveApplied)
+        let swap = run(&admitted, heads.swap_fence_lineage(&proposal, call.database().placed()), RefusalEffect::MayHaveApplied)
             .await?.map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
         Ok(Response::new(crate::protocol::fences::reply(swap)))
     }

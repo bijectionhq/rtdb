@@ -291,15 +291,15 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             match cause {
                 FenceRefusal::Fenced { fence, current } => Reason::Fenced(refusal::Fenced {
                     epoch: None,
-                    fence: Some(typed_wire::fences::id_to_wire(*fence)),
+                    fence: Some(typed_wire::fences::id_to_wire(fence)),
                     current: current.map(|state| typed_wire::fences::value_to_wire(state.value)),
                     raised_at: current.map(|state| state.raised_at.0),
                 }),
                 FenceRefusal::FencesUnconfirmed { fence } => Reason::FencesUnconfirmed(refusal::FencesUnconfirmed {
-                    fence: Some(typed_wire::fences::id_to_wire(*fence)),
+                    fence: Some(typed_wire::fences::id_to_wire(fence)),
                 }),
                 FenceRefusal::FencesUnenrolled { fence } => Reason::FencesUnenrolled(refusal::FencesUnenrolled {
-                    fence: Some(typed_wire::fences::id_to_wire(*fence)),
+                    fence: Some(typed_wire::fences::id_to_wire(fence)),
                 }),
             }
         }
