@@ -2,6 +2,8 @@
 
 The R77 place census seal uses the existing witnessed guard in Submit and Publish.
 At the ordered predecessor the writer counts places whose first surviving put lies above the census cut.
+Durable single-owner Submit and Publish and embedded Submit use the same premise admission and verdict in `rtdb_typed::place_census`.
+Each supplies the occupancy count from its own admitted predecessor sections.
 A nonzero count fails the assertion, while an additional version at a place already occupied at that cut leaves it true.
 A changed erase state invalidates the witness because it could have removed a put made after the cut.
 

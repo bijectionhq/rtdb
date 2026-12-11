@@ -51,6 +51,7 @@ use rtdb_index::{
 };
 
 mod deadlines;
+mod place_census;
 mod purge;
 mod retention;
 mod source;
@@ -714,6 +715,9 @@ impl MemoryDatabase {
     }
 
     fn admit_witness_interest(&self, interest: WitnessInterest, scope: &ReaderScope) -> Result<RegisteredWitness> {
+        if interest.evidence.footprint().place_census_premise().is_some() {
+            return Err(DerivedReadToken::invalid());
+        }
         interest.evidence.check_context(self.id, self.state.incarnation, scope)?;
         self.retained(interest.evidence.cut().basis.position()).map_err(|_| DerivedReadToken::invalid())?;
         Ok(RegisteredWitness(interest))
@@ -995,8 +999,11 @@ impl Table {
         let image = event.image(&self.def);
         derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
         if let Some(row) = &event.row {
-            self.unit_keys.extend(crate::erase::row_units(&self.def.def.table, row).iter()
-                .map(|unit| crate::seek::units_key(unit, &key)));
+            let table = &self.def.def.table;
+            let units = crate::erase::row_units(table, row);
+            self.unit_keys.extend(units.iter().map(|unit| crate::seek::units_key(unit, &key)));
+            let posting = rtdb_index::occupancy::posting(&row.place, event.version, event.at, units.iter().map(|unit| UnitDigest::of(unit)));
+            delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);
         }
         self.rows.entry(key).or_default().push(event);
     }
@@ -1382,6 +1389,9 @@ impl Predecessor for PredecessorView<'_> {
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
         let witness = self.db.open_witness(sealed).map_err(|_| Refusal::InvalidReadWitness)?;
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;
+        if let Some(premise) = witness.footprint().place_census_premise() {
+            return self.judge_place_census(&witness, premise).map_err(|_| Refusal::InvalidReadWitness);
+        }
         self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false).map_err(|_| Refusal::InvalidReadWitness)
     }
     fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
@@ -1563,6 +1573,123 @@ mod tests {
             valid_time: false, expires: false,
             place_by: None,
         })
+    }
+
+    fn census_put(place: &[u8], id: u8, unit: &[u8]) -> Mutation {
+        let Mutation::Put { table, mut row } = put(id, "occupied", unit) else { unreachable!() };
+        row.place = place.to_vec();
+        Mutation::Put { table, row }
+    }
+
+    fn census_page(
+        db: &MemoryDatabase, start: crate::place_census::Start, limit: usize,
+    ) -> Result<crate::place_census::Page> {
+        complete(db.place_census(crate::place_census::Request {
+            table: table(), limit: limit.try_into().unwrap(), start,
+        }, &ReaderScope::Unrestricted))
+    }
+
+    fn census_guard(db: &mut MemoryDatabase, time: u8, sealed: Vec<u8>) -> Result<Evidence, Refusal> {
+        let submit = Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+            guards: vec![Guard::Witnessed { sealed }], ops: Vec::new(), alternative: None, within: None,
+        };
+        db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    }
+
+    #[test]
+    fn embedded_place_census_pages_retained_history_and_guards_the_ordered_predecessor() {
+        use crate::place_census::{Next, Start};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.indexes.clear();
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let empty = census_page(&db, Start::Head, 1).unwrap();
+        assert!(empty.places.is_empty());
+        assert!(matches!(empty.next, Next::Witness(_)));
+
+        apply(&mut db, 2, vec![census_put(b"a", 1, b"x"), census_put(b"b", 2, b"y")]);
+        apply(&mut db, 3, vec![Mutation::Delete { table: table(), place: b"a".to_vec(), id: vec![1] }]);
+        let first = census_page(&db, Start::Head, 1).unwrap();
+        assert_eq!(first.places, vec![b"a".to_vec()]);
+        let Next::Continuation(cursor) = first.next else { panic!("expected a continuation") };
+
+        apply(&mut db, 4, vec![census_put(b"b", 3, b"y")]);
+        let second = census_page(&db, Start::Resume(cursor.clone()), 1).unwrap();
+        assert_eq!(second.cut, first.cut);
+        assert_eq!(second.places, vec![b"b".to_vec()]);
+        let Next::Witness(sealed) = second.next else { panic!("expected a witness") };
+        assert!(matches!(census_guard(&mut db, 5, sealed.clone()), Ok(Evidence::Validated { .. })));
+
+        apply(&mut db, 6, vec![census_put(b"c", 1, b"z")]);
+        let repeated = census_page(&db, Start::Resume(cursor), 2).unwrap();
+        assert_eq!(repeated.cut, first.cut);
+        assert_eq!(repeated.places, vec![b"b".to_vec()]);
+        assert_eq!(census_guard(&mut db, 7, sealed), Err(Refusal::AssertFailed { guard: 0 }));
+        assert_eq!(census_page(&db, Start::Head, 3).unwrap().places,
+            vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]);
+    }
+
+    #[test]
+    fn embedded_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() {
+        use crate::place_census::Start;
+        use rtdb_history::fork_filter::ForkFilterEntry;
+        use rtdb_value::place::Selector;
+
+        let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut parent, 1, vec![definition()]);
+        apply(&mut parent, 2, vec![census_put(b"a", 1, b"subject"), census_put(b"b", 2, b"other")]);
+        apply(&mut parent, 3, vec![Mutation::Delete { table: table(), place: b"a".to_vec(), id: vec![1] }]);
+        let cap = parent.cut().basis.position();
+        apply(&mut parent, 4, vec![census_put(b"parent-later", 3, b"other")]);
+
+        let filter = ForkFilter::new(vec![ForkFilterEntry::new(
+            table().table_ref(), Selector::Places([b"a".to_vec()].into()), None,
+        ).unwrap()]).unwrap();
+        let mut child = parent.fork([2; 16], cap, [8; 32], Some(&filter)).unwrap();
+        apply(&mut child, 5, vec![census_put(b"c", 4, b"other")]);
+        assert_eq!(census_page(&child, Start::At(cap), 8).unwrap().places, vec![b"a".to_vec()]);
+        assert_eq!(census_page(&child, Start::Head, 8).unwrap().places, vec![b"a".to_vec(), b"c".to_vec()]);
+
+        let first = census_page(&child, Start::Head, 1).unwrap();
+        let crate::place_census::Next::Continuation(cursor) = first.next else { panic!("expected a continuation") };
+        let last = census_page(&child, Start::Resume(cursor.clone()), 1).unwrap();
+        let crate::place_census::Next::Witness(sealed) = last.next else { panic!("expected a witness") };
+
+        apply(&mut parent, 6, vec![Mutation::Erase(EraseUnits {
+            units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None,
+        })]);
+        assert!(census_page(&child, Start::Resume(cursor), 1).is_err());
+        assert_eq!(census_guard(&mut child, 7, sealed), Err(Refusal::InvalidReadWitness));
+        assert_eq!(census_page(&child, Start::At(cap), 8).unwrap().places, Vec::<Vec<u8>>::new());
+        assert_eq!(census_page(&child, Start::Head, 8).unwrap().places, vec![b"c".to_vec()]);
+    }
+
+    #[test]
+    fn embedded_place_census_authenticates_the_cursor_and_binds_the_read_scope() {
+        use crate::place_census::{Next, Request, Start};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![census_put(b"a", 1, b"x"), census_put(b"b", 2, b"y")]);
+        let Next::Continuation(cursor) = census_page(&db, Start::Head, 1).unwrap().next else {
+            panic!("expected a continuation")
+        };
+        let wrong_scope = complete(db.place_census(Request {
+            table: table(), start: Start::Resume(cursor.clone()), limit: 1usize.try_into().unwrap(),
+        }, &ReaderScope::PublicOnly));
+        assert!(wrong_scope.is_err());
+
+        let mut tampered = cursor;
+        let byte = tampered.last_mut().unwrap();
+        *byte ^= 1;
+        assert!(census_page(&db, Start::Resume(tampered), 1).is_err());
+
+        let governed = complete(db.place_census(Request {
+            table: held_table().table, start: Start::Head, limit: 1usize.try_into().unwrap(),
+        }, &ReaderScope::PublicOnly));
+        assert_eq!(governed.err().unwrap().kind, Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
     }
 
     #[test]

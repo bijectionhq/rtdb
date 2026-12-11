@@ -1076,7 +1076,8 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
 
 #[tokio::test]
 async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() {
-    use rtdb_database::{DatabaseHandle, place_census::{Next, Request, Start}, serving::PlacedDatabase};
+    use rtdb_database::{DatabaseHandle, serving::PlacedDatabase};
+    use rtdb_typed::place_census::{Next, Request, Start};
     use rtdb_value::{coord::{DatabaseId, LogId}, labels::ReaderScope};
     use std::num::NonZeroUsize;
     use tokio_util::sync::CancellationToken;

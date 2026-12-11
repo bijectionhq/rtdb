@@ -5,7 +5,10 @@ Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Cr
 ## Retained place census
 
 `Data.PlaceCensus` selects one typed table under the current writer epoch and requires complete row-read authority for that table.
-It uses the same captured `PlacedDatabase` and custody delivery gate in the hosted and embedded serving paths.
+The hosted and embedded Data service uses the captured `PlacedDatabase` and its custody delivery gate.
+The in-process `MemoryDatabase::place_census` uses its retained state and the caller's admitted read scope.
+Both pass their indexed occupancy to `rtdb_typed::place_census` for keyset pagination, continuation validation and terminal witness construction.
+A fork contributes retained puts inherited through its birth cut under its filter, plus its own retained puts through the census cut.
 Each page reads the occupancy index at the opening page's cut and resumes strictly above the last place key.
 The continuation is authenticated under a database read-token key and binds the table, effective read authority, incarnation, erase state and retained file inventory.
 A change to that inventory, including a flush of the table, requires a fresh census.

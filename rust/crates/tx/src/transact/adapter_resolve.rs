@@ -8,6 +8,7 @@
 
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
+use rtdb_typed::place_census;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::index_key::{KeyRange, split_ordered_place};
 use rtdb_value::coord::{LogCut, LogId, Version};
@@ -892,21 +893,20 @@ fn witness_part_at(
             return Ok(None);
         }
         let table = witness.selection().table.table_ref();
-        let retained = meta.definition_at_version(&table, at.basis.version());
-        let current = meta.table(&table);
-        if premise.section.table != table || premise.erasure != view.head.erasure_fingerprint()
-            || !retained.is_some_and(|definition| !definition.dropped && definition.generation == premise.generation)
-            || !current.is_some_and(|definition| !definition.dropped && definition.generation == premise.generation)
-            || scope.for_table(meta.visibility(&table).is_some()) != RowAccess::All
-        {
-            return Ok(None);
-        }
-        let new = view.reads.count(ReadKey::Count {
-            table, range: CountRange::NewlyOccupiedPlaces { generation: premise.generation, since },
+        let predecessor = place_census::Predecessor {
+            version: head.basis.version(),
+            retained_generation: meta.definition_at_version(&table, at.basis.version())
+                .filter(|definition| !definition.dropped).map(|definition| definition.generation),
+            generation: meta.table(&table).filter(|definition| !definition.dropped).map(|definition| definition.generation),
+            erasure: view.head.erasure_fingerprint(),
+            access: scope.for_table(meta.visibility(&table).is_some()),
+        };
+        let judgment = predecessor.judge(&table, premise, since, |generation, since| {
+            view.reads.count(ReadKey::Count { table: table.clone(), range: CountRange::NewlyOccupiedPlaces { generation, since } })
         })?;
+        let place_census::Judgment::Checked { conflict } = judgment else { return Ok(None); };
         return Ok(Some(WitnessPart {
-            commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(),
-            conflict: (new != 0).then_some(head.basis.version()),
+            commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), conflict,
         }));
     }
     let predicate = witness.selection().predicate();

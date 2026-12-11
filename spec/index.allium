@@ -626,6 +626,7 @@ rule SettleRouterPurge {
 -- R77 occupies a place at a selected cut when a surviving retained put of that table generation names it and was written at or before the cut.
 -- Replacement, deletion, valid-time filtering and expiry leave a retained put's occupancy intact.
 -- Each put contributes one posting with its place, original version and opaque attachment digests.
+-- The embedded commit applies that posting in its ordinary section delta, so its retained cut and fork snapshots carry it.
 -- A lineage mask removes its erased versions and versions attached to a closed unit, including in ancestors.
 -- Merge derives occupancy from the puts it actually retains; a physical erasure patch drops the postings for erased versions.
 -- An inherited section is capped at the fork point, and a materialized fork derives the same postings from the versions its filter admits.

@@ -6,13 +6,14 @@ use rtdb_index::{
     occupancy,
     read_token::TokenPayload,
     section::IndexRead,
-    witness::{DerivedFootprint, WitnessEvidence},
+    witness::{DerivedFootprint, PlaceCensusPremise, WitnessEvidence},
 };
 use rtdb_value::{
-    coord::{Cut, TimedCut},
+    coord::{Cut, TimedCut, Version},
     error::{Anomaly, IncorrectKind, Kind, Result},
+    id::TableRef,
     index_key::KeyRange,
-    labels::ReaderScope,
+    labels::{ReaderScope, RowAccess},
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
@@ -200,5 +201,36 @@ impl UnsealedPage {
             Evidence::Witness(evidence) => Next::Witness(witness(evidence).await?),
         };
         Ok(Page { cut: self.cut, places: self.places, next })
+    }
+}
+
+/// Table evidence at the witness's admitted cut and at the ordered predecessor.
+pub struct Predecessor<'a> {
+    pub version: Version,
+    pub retained_generation: Option<u64>,
+    pub generation: Option<u64>,
+    pub erasure: [u8; 32],
+    pub access: RowAccess<'a>,
+}
+
+pub enum Judgment {
+    Invalid,
+    Checked { conflict: Option<Version> },
+}
+
+impl Predecessor<'_> {
+    /// Judge the authenticated premise against a complete occupancy index at this predecessor.
+    pub fn judge(
+        &self, table: &TableRef, premise: &PlaceCensusPremise, since: u64,
+        count_new: impl FnOnce(u64, u64) -> Result<u64>,
+    ) -> Result<Judgment> {
+        if &premise.section.table != table || premise.erasure != self.erasure
+            || self.retained_generation != Some(premise.generation) || self.generation != Some(premise.generation)
+            || self.access != RowAccess::All
+        {
+            return Ok(Judgment::Invalid);
+        }
+        let new = count_new(premise.generation, since)?;
+        Ok(Judgment::Checked { conflict: (new != 0).then_some(self.version) })
     }
 }

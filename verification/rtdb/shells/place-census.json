@@ -28,10 +28,38 @@
     },
     {
       "paths": [
+        "rust/crates/typed/src/place_census.rs"
+      ],
+      "require": {
+        "the ordered witnessed guard refuses newly occupied places over its predecessor (R77)": "(?s)let new = count_new\\(premise\\.generation, since\\)\\?;\\s*Ok\\(Judgment::Checked \\{ conflict: \\(new != 0\\)\\.then_some\\(self\\.version\\) \\}\\)",
+        "an ordered census premise binds the retained and predecessor table generation, erasure and complete authority (R77)": "(?s)if &premise\\.section\\.table != table \\|\\| premise\\.erasure != self\\.erasure\\s*\\|\\| self\\.retained_generation != Some\\(premise\\.generation\\) \\|\\| self\\.generation != Some\\(premise\\.generation\\)\\s*\\|\\| self\\.access != RowAccess::All\\s*\\{\\s*return Ok\\(Judgment::Invalid\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "the ordered witnessed guard refuses newly occupied places over its predecessor (R77)": "(?s)let new = view\\.reads\\.count\\(ReadKey::Count \\{\\s*table, range: CountRange::NewlyOccupiedPlaces \\{ generation: premise\\.generation, since \\},\\s*\\}\\)\\?;.*?conflict: \\(new != 0\\)\\.then_some\\(head\\.basis\\.version\\(\\)\\)"
+        "the durable single-owner guard uses the shared verdict and the ordered count (R77)": "(?s)let predecessor = place_census::Predecessor \\{\\s*version: head\\.basis\\.version\\(\\),.*?let judgment = predecessor\\.judge\\(&table, premise, since, \\|generation, since\\| \\{\\s*view\\.reads\\.count\\(ReadKey::Count \\{ table: table\\.clone\\(\\), range: CountRange::NewlyOccupiedPlaces \\{ generation, since \\} \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/memory.rs"
+      ],
+      "require": {
+        "every embedded retained put contributes an occupancy posting inside the commit delta (R77)": "(?s)if let Some\\(row\\) = &event\\.row \\{\\s*let table = &self\\.def\\.def\\.table;\\s*let units = crate::erase::row_units\\(table, row\\);.*?let posting = rtdb_index::occupancy::posting\\(&row\\.place, event\\.version, event\\.at, units\\.iter\\(\\)\\.map\\(\\|unit\\| UnitDigest::of\\(unit\\)\\)\\);\\s*delta\\.entry\\(rtdb_index::occupancy::key\\(table\\.table_ref\\(\\)\\)\\)\\.or_default\\(\\)\\.push\\(posting\\);",
+        "the embedded Submit judge recognizes the authenticated place census premise (R77)": "(?s)fn witness_conflict\\(&self, sealed: &\\[u8\\], time: Timestamp\\).*?self\\.db\\.open_witness\\(sealed\\).*?witness\\.check_context\\(self\\.db\\.id, self\\.db\\.state\\.incarnation, self\\.scope\\).*?if let Some\\(premise\\) = witness\\.footprint\\(\\)\\.place_census_premise\\(\\) \\{\\s*return self\\.judge_place_census\\(&witness, premise\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/memory/place_census.rs"
+      ],
+      "require": {
+        "the embedded page uses the shared census at the retained cut (R77)": "(?s)let state = self\\.retained\\(at\\)\\?;.*?let window = census\\.window\\(resume\\.as_ref\\(\\), self\\.retention\\.floor\\.to_be_bytes\\(\\), \\[0; 32\\], request\\.limit\\)\\?;\\s*let occupancy = state\\.occupancy_at\\(&request\\.table\\.table_ref\\(\\), window\\.range\\(\\), at, &erased\\)\\?;\\s*window\\.page\\(&occupancy\\.read\\(\\)\\)\\?\\.seal\\(",
+        "embedded occupancy masks closed units from indexed attachments (R77)": "if occupancy::closed\\(entry, \\|unit\\| erased\\.contains\\(&UnitDigest\\(\\*unit\\)\\)\\)\\? \\{\\s*hidden\\.push\\(entry\\.version\\);",
+        "the embedded guard uses the shared verdict and counts at the ordered predecessor (R77)": "(?s)match predecessor\\.judge\\(&table, premise, since, \\|generation, since\\| \\{\\s*let range = occupancy::after\\(None\\);\\s*let held = self\\.db\\.state\\.occupancy_at\\(&table, &range, self\\.db\\.head, self\\.erased\\)\\?;\\s*occupancy::count_new\\(&held\\.read\\(\\), &range, generation, since\\)"
       }
     },
     {
@@ -63,7 +91,7 @@
         "rust/crates/shard/src/census.rs"
       ],
       "require": {
-        "a placed census pins every owner of the database and certifies their cells at the cut (R77, SHARD-v2 R57 §4)": "let\\s*cut\\s*=\\s*self\\.pin_cut\\(\\&self\\.every_shard\\(\\),\\s*at\\)\\.await\\?;\\s*certify_inventory\\(\\&self\\.placement,\\s*cut\\.parts\\(\\)\\.map\\(\\|part\\|\\s*\\(part\\.shard\\(\\),\\s*part\\.head\\(\\)\\)\\),\\s*at\\)\\?;"
+        "a placed census pins every owner of the database and certifies their cells at the cut (R77, SHARD-v2 R57 \u00a74)": "let\\s*cut\\s*=\\s*self\\.pin_cut\\(\\&self\\.every_shard\\(\\),\\s*at\\)\\.await\\?;\\s*certify_inventory\\(\\&self\\.placement,\\s*cut\\.parts\\(\\)\\.map\\(\\|part\\|\\s*\\(part\\.shard\\(\\),\\s*part\\.head\\(\\)\\)\\),\\s*at\\)\\?;"
       }
     },
     {
@@ -71,7 +99,7 @@
         "rust/crates/shard/src/census.rs"
       ],
       "require": {
-        "the owners of a census tile every cell of the database, each named by its own pinned map (R77, SHARD-v2 R57 §4)": "let\\s*answers\\s*=\\s*owners\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*Answer::at_cut\\(placement,\\s*head\\.meta\\.shard_placement\\(\\),\\s*shard,\\s*at\\.0\\)\\)\\s*\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*require_tiling\\(placement,\\s*at\\.0,\\s*\\&CellRange::ALL,\\s*\\&answers\\)"
+        "the owners of a census tile every cell of the database, each named by its own pinned map (R77, SHARD-v2 R57 \u00a74)": "let\\s*answers\\s*=\\s*owners\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*Answer::at_cut\\(placement,\\s*head\\.meta\\.shard_placement\\(\\),\\s*shard,\\s*at\\.0\\)\\)\\s*\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*require_tiling\\(placement,\\s*at\\.0,\\s*\\&CellRange::ALL,\\s*\\&answers\\)"
       }
     },
     {
@@ -79,7 +107,7 @@
         "rust/crates/shard/src/census.rs"
       ],
       "require": {
-        "a posting counts only at the owner of its row's cell at the cut (R77, SHARD-v2 R57 §1)": "if\\s*custody\\(entry\\)\\?\\s*==\\s*shard\\s*\\{"
+        "a posting counts only at the owner of its row's cell at the cut (R77, SHARD-v2 R57 \u00a71)": "if\\s*custody\\(entry\\)\\?\\s*==\\s*shard\\s*\\{"
       }
     },
     {
@@ -87,7 +115,7 @@
         "rust/crates/shard/src/census.rs"
       ],
       "require": {
-        "the custody of an occupancy posting is its row's cell (R77, SHARD-v2 R57 §1)": "let\\s*cell\\s*=\\s*if\\s*by_cell\\s*\\{\\s*Cell::At\\(Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\s*\\}\\s*else\\s*\\{\\s*Cell::Home\\s*\\};"
+        "the custody of an occupancy posting is its row's cell (R77, SHARD-v2 R57 \u00a71)": "let\\s*cell\\s*=\\s*if\\s*by_cell\\s*\\{\\s*Cell::At\\(Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\s*\\}\\s*else\\s*\\{\\s*Cell::Home\\s*\\};"
       }
     },
     {
