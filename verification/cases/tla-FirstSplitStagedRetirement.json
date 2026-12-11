@@ -1,0 +1,17 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/FirstSplitStagedRetirement.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-first-split-staged-retirement",
+      "config": "verification/tla/FirstSplitStagedRetirement.cfg"
+    },
+    {
+      "name": "tlc-first-split-staged-retirement-skip-on-read-error",
+      "config": "verification/tla/FirstSplitStagedRetirementSkipOnReadError.cfg",
+      "violation": "OnlyProvenRetirementSkips"
+    }
+  ]
+}

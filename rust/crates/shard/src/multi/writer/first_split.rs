@@ -166,7 +166,7 @@ impl ShardWriter {
         let mut after: Option<Vec<u8>> = None;
         loop {
             let page = staging.directory()
-                .staged_registrations(head.meta.staging_root(), head.snapshot(), after.as_deref(), STAGED_PAGE).await?;
+                .staged_registrations(head.meta.staging_root(), head.snapshot(), after.as_deref(), STAGED_PAGE, staging.pages.as_ref()).await?;
             let Some((last, _)) = page.last() else { break };
             after = Some(last.clone());
             for (_, registrations) in page {

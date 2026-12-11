@@ -119,6 +119,14 @@ impl StagingRoot {
 }
 
 impl StagingPartRef {
+    /// The exact key-custodied allocations of this staged body, without opening it.
+    pub fn protected_payload_pages(&self) -> Option<&[RootRef]> {
+        match &self.body {
+            PartBody::Tree(_) => None,
+            PartBody::Protected(chunks) => Some(chunks),
+        }
+    }
+
     /// Allocations kept by this part. Protected payload pages can already be punctured.
     pub async fn reachable_pages(&self, pages: &dyn PageReader) -> Result<Vec<RootRef>> {
         match &self.body {

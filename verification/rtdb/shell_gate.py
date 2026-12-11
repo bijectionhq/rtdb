@@ -8668,6 +8668,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_first_split_scan_skips_only_proven_retired(self):
+        shell = "first-split-scan-skips-only-proven-retired"
+        for law, original, mutants in (
+            ("an unreadable staged part is skipped only with proof of retirement (R87 §8(b).1)",
+             "if self.retired_for_scan(&part, custody).await.unwrap_or(false) {",
+             ("if true {", "if self.retired_for_scan(&part, custody).await.unwrap_or(true) {")),
+            ("the part's protected payload pages must each prove retirement (R87 §8(b).1)",
+             "if !custody.staged_payload_retired(page).await? {", ("if false {",)),
+            ("the named allocation's punctures are witnessed before both regions settle (R87 §8(b).1)",
+             "if keys.lost_pages(&object, seal, page_count).await?.len() != page_count as usize {",
+             ("if false {",)),
+            ("the named allocation's punctures are witnessed before both regions settle (R87 §8(b).1)",
+             "Ok(matches!(keys.settle(seal.ring()).await?, KeyringRegions::Live | KeyringRegions::Retired))",
+             ("Ok(true)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_the_first_place_never_appends_before_home_s_registration_scan(self):
         """SHARD-v2 §5.1 K1, K3, X12 (R56): a database is scoped from its first Place, with no switch. Its first split's Prepare turns
         registration on for good, home's scan registers every pair its files and staged parts attach, and only then the Place

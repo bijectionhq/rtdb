@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
+      "require": {
+        "an unreadable staged part is skipped only with proof of retirement (R87 §8(b).1)": "let body = match self\\.read_body\\(&part\\)\\.await \\{\\s*Ok\\(body\\) => body,\\s*Err\\(error\\) => \\{\\s*if self\\.retired_for_scan\\(&part, custody\\)\\.await\\.unwrap_or\\(false\\) \\{\\s*parts\\.push\\(\\(row\\.key, Vec::new\\(\\)\\)\\);\\s*continue;\\s*\\}\\s*return Err\\(Anomaly::from_code\\(crate::errors::INCOMPLETE,",
+        "the part's protected payload pages must each prove retirement (R87 §8(b).1)": "let Some\\(pages\\) = part\\.protected_payload_pages\\(\\) else \\{ return Ok\\(false\\); \\};\\s*for page in pages \\{\\s*if !custody\\.staged_payload_retired\\(page\\)\\.await\\? \\{\\s*return Ok\\(false\\);\\s*\\}\\s*\\}\\s*Ok\\(true\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/publication.rs"
+      ],
+      "require": {
+        "the named allocation's punctures are witnessed before both regions settle (R87 §8(b).1)": "!ring\\.objects\\(\\)\\.any\\(\\|\\(ordinal, name\\)\\| ordinal == u32::from\\(seal\\.object\\) && name == object\\.as_str\\(\\)\\)[\\s\\S]*?if keys\\.lost_pages\\(&object, seal, page_count\\)\\.await\\?\\.len\\(\\) != page_count as usize \\{\\s*return Ok\\(false\\);\\s*\\}[\\s\\S]*?Ok\\(matches!\\(keys\\.settle\\(seal\\.ring\\(\\)\\)\\.await\\?, KeyringRegions::Live \\| KeyringRegions::Retired\\)\\)"
+      }
+    }
+  ]
+}

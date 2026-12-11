@@ -289,9 +289,10 @@ impl<'a> Directory<'a> {
     /// The open staged parts under `root` after the directory key `after` (from the first for `None`), at most `limit` of them,
     /// each by its directory key with every (unit, cell) its rows attach, as `snapshot`'s tables place them (SHARD-v2 §5.1 §6
     /// step 2, R56): what the first split's registration scan registers for the parts staged before the database registered units. A part
-    /// that carries no unit attaches nothing. Reads only: the root is left as it is.
+    /// that carries no unit attaches nothing. An unreadable protected body is covered only by durable retirement of its
+    /// keys (R87 §8(b).1). The root is left as it is.
     pub async fn staged_registrations(
-        &self, root: &StagingRoot, snapshot: &Snapshot, after: Option<&[u8]>, limit: usize,
+        &self, root: &StagingRoot, snapshot: &Snapshot, after: Option<&[u8]>, limit: usize, custody: &dyn super::StagingPages,
     ) -> Result<Vec<(Vec<u8>, Vec<(UnitDigest, rtdb_value::cell::Cell)>)>> {
         let Some(directory) = root.directory() else { return Ok(Vec::new()); };
         let start = after.map_or_else(Vec::new, |key| {
@@ -316,12 +317,33 @@ impl<'a> Directory<'a> {
                 parts.push((row.key, Vec::new()));
                 continue;
             }
-            let body = self.read_body(&part).await?;
+            let body = match self.read_body(&part).await {
+                Ok(body) => body,
+                Err(error) => {
+                    if self.retired_for_scan(&part, custody).await.unwrap_or(false) {
+                        parts.push((row.key, Vec::new()));
+                        continue;
+                    }
+                    return Err(Anomaly::from_code(crate::errors::INCOMPLETE,
+                        "A staged part in the split snapshot is unreadable without proof of durable retirement")
+                        .with_context("read-code", error.code.name.to_owned().into()));
+                }
+            };
             let units = body.validate_stage(snapshot, address.cell)
                 .map_err(|_| invalid("A staged part's writes lie outside its part's cell range"))?;
             parts.push((row.key, units.registrations().collect()));
         }
         Ok(parts)
+    }
+
+    async fn retired_for_scan(&self, part: &StagingPartRef, custody: &dyn super::StagingPages) -> Result<bool> {
+        let Some(pages) = part.protected_payload_pages() else { return Ok(false); };
+        for page in pages {
+            if !custody.staged_payload_retired(page).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Opaque directory keys indexed under a unit digest at the held root.

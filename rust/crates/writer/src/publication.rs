@@ -27,6 +27,9 @@ pub trait StagingPages: Send + Sync {
     /// read once every edit home posted a seat was appended. Only an operation over writers at rest calls it, so no edit that
     /// names a claimed payload is in flight.
     async fn retire_unheld_payloads(&self, roots: &[rtdb_fold_persisted::history::StagingRoot]) -> rtdb_value::error::Result<()>;
+
+    /// Proves that this exact protected payload's key is durably punctured in both regions.
+    async fn staged_payload_retired(&self, page: &rtdb_format::cow_page::RootRef) -> rtdb_value::error::Result<bool>;
 }
 
 /// An in-memory page store, which publishes no keyring: the staging ground of tests.
@@ -39,6 +42,10 @@ impl StagingPages for rtdb_fold_persisted::cow_tree::PackedPageStore {
     /// An in-memory store claims no key custody, so it holds no protected payload key to retire.
     async fn retire_unheld_payloads(&self, _roots: &[rtdb_fold_persisted::history::StagingRoot]) -> rtdb_value::error::Result<()> {
         Ok(())
+    }
+
+    async fn staged_payload_retired(&self, _page: &rtdb_format::cow_page::RootRef) -> rtdb_value::error::Result<bool> {
+        Ok(false)
     }
 }
 

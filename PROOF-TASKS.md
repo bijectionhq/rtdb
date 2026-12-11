@@ -3417,3 +3417,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve every durable tenure fence floor across succession by joining the owner's recovered head and surviving home, and at D′ by joining every surviving root independently of its row share at C.
 - maps-to: SHARD-v2 RC7, R84 F1 and F2.
 - mutation-controls: Use only one head at succession, skip roots that hold no cells at C, or retain predecessor confirmations.
+
+## R87 §8(b).1 first-split staged retirement
+
+- status: todo
+- files: `rust/crates/writer/src/publication/directory.rs` (`Directory::staged_registrations`, `retired_for_scan`), `rust/crates/writer/src/multi/writer/publication.rs` (`PublicationPages::staged_payload_retired`), `rust/crates/fold-persisted/src/history/staging/objects.rs` (`StagingPartRef::protected_payload_pages`).
+- obligation: `OnlyProvenRetirementSkips` requires proof that each exact named protected allocation has no readable pages in either region before an unreadable part can advance the scan cursor.
+  The scan refuses retryably on an unexplained read failure, missing key evidence or unsettled recovery copy.
+- maps-to: R87 §8(b).1, SHARD-v2 R37 and R56 X12, `spec/shard.allium` `AFirstPlaceFollowsHomesRegistrationScan`, `verification/tla/FirstSplitStagedRetirement.tla`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_first_split_scan_skips_only_proven_retired` and `tlc-first-split-staged-retirement-skip-on-read-error`.

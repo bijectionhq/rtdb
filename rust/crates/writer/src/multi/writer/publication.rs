@@ -163,6 +163,26 @@ impl crate::publication::StagingPages for PublicationPages {
     async fn retire_unheld_payloads(&self, roots: &[StagingRoot]) -> Result<()> {
         retire_unheld_payloads(&self.reader, self.database, self.epoch, self.lineage, roots).await
     }
+
+    async fn staged_payload_retired(&self, page: &RootRef) -> Result<bool> {
+        let object = ObjectKey::new(page.object_key())?;
+        let header = self.reader.header_of(&object).await?;
+        let seal = header.seal;
+        if header.length != page.length || seal.lineage != self.lineage {
+            return Ok(false);
+        }
+        let keys = self.reader.keys();
+        let ring = keys.fresh(&object, seal).await?;
+        if !ring.objects().any(|(ordinal, name)| ordinal == u32::from(seal.object) && name == object.as_str()) {
+            return Ok(false);
+        }
+        let page_count = header.page_count().max(1);
+        if keys.lost_pages(&object, seal, page_count).await?.len() != page_count as usize {
+            return Ok(false);
+        }
+        // The freshly witnessed punctures precede settlement, which acknowledges them in the recovery region.
+        Ok(matches!(keys.settle(seal.ring()).await?, KeyringRegions::Live | KeyringRegions::Retired))
+    }
 }
 
 impl WriterCore {
