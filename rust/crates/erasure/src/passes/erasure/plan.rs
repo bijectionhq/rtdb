@@ -580,6 +580,7 @@ mod tests {
         let model = Iid([4; 16]);
         let subjects = ErasedSubjects {
             t_e: rtdb_value::timestamp::Timestamp(2),
+            version: 2,
             tables: BTreeMap::new(),
             versions: BTreeMap::from([(router_models_table(), BTreeMap::from([(
                 model, BTreeSet::from([EraseMark { time: starting, version: 0, ordinal: 0 }]),
