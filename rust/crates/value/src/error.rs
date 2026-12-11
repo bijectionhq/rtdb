@@ -760,8 +760,8 @@ impl Kind {
 }
 
 /// An owner-declared error code bound to its `Kind` at declaration time.
-/// Its name is diagnostic: it is never decided on, and it does not leave the process (a decoded anomaly's code is its
-/// kind's own, [`Kind::code`]).
+/// A decoded anomaly's `Code` is its kind's own, [`Kind::code`]. A Busy refusal may also carry
+/// the producer's name for display and forwarding through another protocol.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Code {
     pub name: &'static str,
@@ -781,9 +781,11 @@ impl fmt::Display for Code {
 /// Structured, typed diagnostics carried by an `Anomaly`.
 /// Diagnostics never choose an action; `retry_after` is only the floor of a `Retry::Later` wait.
 /// Limit and outcome effect are facts of the kind (`Kind::limit`, `Kind::effect`), not diagnostics.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostics {
     pub retry_after: Option<Duration>,
+    #[serde(skip)]
+    busy_code: Option<String>,
 }
 
 /// The public root named by a refused capability chain, and the fresh admitted version if known.
@@ -798,8 +800,8 @@ pub struct RejectedGrantRoot<'a> {
 /// An anomaly: its kind is the client contract, its code and message are diagnostic.
 /// Category, retry action, limit and outcome effect are derived from `kind`, never stored beside it.
 /// `code` is the declared code it was raised from, whose kind is `kind` (a route or overload code carries the route's
-/// payload or the dimension in it). Only the kind crosses a process: an anomaly decoded from any carriage, serde or
-/// `rtdb.error.v1`, holds its kind's own code ([`Kind::code`]).
+/// payload or the dimension in it). A decoded anomaly holds its kind's own code ([`Kind::code`]).
+/// The declared Busy code can travel as a diagnostic without becoming a local `Code`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "Carried", from = "Carried")]
 pub struct Anomaly {
@@ -810,12 +812,11 @@ pub struct Anomaly {
     pub diagnostics: Diagnostics,
 }
 
-/// The serde carriage of an anomaly: its kind, message, context and diagnostics. The `code` it writes is the kind's own
-/// name (pass H D12), so a reader that still expects a code text decodes it; no reader takes the code from it.
+/// The serde carriage of an anomaly. `code` carries the producer's Busy diagnostic or the kind's own name.
 #[derive(Serialize, Deserialize)]
 struct Carried {
     kind: Kind,
-    #[serde(default, skip_deserializing)]
+    #[serde(default)]
     code: String,
     message: Option<String>,
     #[serde(with = "context")]
@@ -826,7 +827,8 @@ struct Carried {
 
 impl From<Anomaly> for Carried {
     fn from(anomaly: Anomaly) -> Self {
-        Self { code: anomaly.kind.name().to_owned(), kind: anomaly.kind, message: anomaly.message, context: anomaly.context,
+        Self { code: anomaly.busy_code().unwrap_or_else(|| anomaly.kind.name()).to_owned(),
+            kind: anomaly.kind, message: anomaly.message, context: anomaly.context,
             diagnostics: anomaly.diagnostics }
     }
 }
@@ -834,7 +836,7 @@ impl From<Anomaly> for Carried {
 impl From<Carried> for Anomaly {
     fn from(carried: Carried) -> Self {
         Self { code: carried.kind.code(), kind: carried.kind, message: carried.message, context: carried.context,
-            diagnostics: carried.diagnostics }
+            diagnostics: carried.diagnostics }.with_busy_code(carried.code)
     }
 }
 
@@ -873,6 +875,27 @@ impl Anomaly {
     /// Constructs an overload refusal: its kind carries the dimension and its code is the dimension's code.
     pub fn overloaded(dimension: Overload, message: impl Into<String>) -> Self {
         Self::from_code(Kind::Busy(BusyKind::Overloaded(dimension)).code(), message)
+    }
+
+    /// The producer's name for a non-overload Busy refusal, including when forwarded by a peer.
+    pub fn busy_code(&self) -> Option<&str> {
+        match self.kind {
+            Kind::Busy(BusyKind::Overloaded(_)) => None,
+            Kind::Busy(_) => Some(self.diagnostics.busy_code.as_deref().unwrap_or(self.code.name)),
+            _ => None,
+        }
+    }
+
+    /// Retain the diagnostic code received with a Busy kind. It cannot change the kind or its policy.
+    pub fn with_busy_code(mut self, code: String) -> Self {
+        if self.busy_code().is_some() && code != self.code.name && !code.is_empty() && !code.contains('\0') {
+            self.diagnostics.busy_code = Some(code);
+        }
+        self
+    }
+
+    pub fn diagnostic_code(&self) -> &str {
+        self.busy_code().unwrap_or(self.code.name)
     }
 
     /// The fit or full result of an ordered constraint, without occupancy or domain details.
@@ -1090,7 +1113,7 @@ impl Anomaly {
 
 impl fmt::Display for Anomaly {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.code.name)?;
+        f.write_str(self.diagnostic_code())?;
         if let Some(message) = &self.message { write!(f, ": {message}")?; }
         Ok(())
     }
@@ -1338,22 +1361,23 @@ mod tests {
     }
 
     #[test]
-    fn a_decoded_anomaly_keeps_its_kind_message_context_and_diagnostics_and_holds_its_kinds_code() {
+    fn a_decoded_anomaly_keeps_the_busy_diagnostic_without_changing_its_local_code() {
         let raised = Anomaly::from_code(TEST_EXHAUSTED, "detail")
             .with_context("table", "docs".into())
             .with_retry_after(Duration::from_millis(5));
         let json = serde_json::to_value(&raised).unwrap();
-        assert_eq!(json["code"], "rtdb.error/busy-resource-exhausted", "only the kind's own name is carried: {json}");
+        assert_eq!(json["code"], TEST_EXHAUSTED.name);
         let decoded = serde_json::from_value::<Anomaly>(json).unwrap();
         assert_eq!(decoded.kind, raised.kind);
         assert_eq!((decoded.message.as_deref(), decoded.context.get("table")), (Some("detail"), Some(&Value::from("docs"))));
         assert_eq!(decoded.retry_after(), Some(Duration::from_millis(5)));
         assert_eq!(decoded.code, Kind::Busy(BusyKind::ResourceExhausted).code());
         assert_eq!(decoded.code.name, "rtdb.error/busy-resource-exhausted");
-        assert_eq!(decoded, Anomaly { code: raised.kind.code(), ..raised.clone() });
+        assert_eq!(decoded.busy_code(), Some(TEST_EXHAUSTED.name));
+        assert_eq!(serde_json::to_value(&decoded).unwrap(), serde_json::to_value(&raised).unwrap());
         let recorded = serde_json::json!({"kind": Kind::Fault(FaultKind::Internal), "code": "rtdb.any/recorded-code", "message": "older record", "context": {}});
         assert_eq!(serde_json::from_value::<Anomaly>(recorded).unwrap().code, Kind::Fault(FaultKind::Internal).code(),
-            "a carried code text is never read back");
+            "a non-Busy kind holds only its own code");
         let absent = Anomaly { message: None, ..Anomaly::from_code(TEST_FAULT, "") };
         assert_eq!(serde_json::from_str::<Anomaly>(&serde_json::to_string(&absent).unwrap()).unwrap().message, None);
     }

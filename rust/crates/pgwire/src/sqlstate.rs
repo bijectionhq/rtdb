@@ -121,22 +121,24 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::ShardMoved => SqlState("XX000"),
         },
         Kind::Busy(leaf) => match leaf {
-            BusyKind::ErasurePending => SqlState("40001"),
-            BusyKind::ErasureBehind => SqlState("53000"),
-            BusyKind::EraseStagingHeld => SqlState("55000"),
-            BusyKind::FencesUnenrolled | BusyKind::FenceRegistersUnavailable
-            | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt => SqlState("55000"),
-            BusyKind::Busy
-            | BusyKind::Overloaded(_)
+            BusyKind::ErasurePending | BusyKind::NeedReads => SqlState("40001"),
+            BusyKind::Overloaded(rtdb_value::error::Overload::Connections) => SqlState("53300"),
+            BusyKind::Overloaded(_)
             | BusyKind::ResourceExhausted
-            | BusyKind::BasisAhead
             | BusyKind::StagingExhausted
             | BusyKind::FlushPressure
             | BusyKind::LogFull
-            | BusyKind::NeedReads
-            | BusyKind::SpanBusy
+            | BusyKind::ErasureBehind => SqlState("53000"),
+            BusyKind::SpanBusy => SqlState("55P03"),
+            BusyKind::Busy
+            | BusyKind::BasisAhead
+            | BusyKind::EraseStagingHeld
+            | BusyKind::FencesUnenrolled
+            | BusyKind::FenceRegistersUnavailable
+            | BusyKind::FenceRegisterBehind
+            | BusyKind::FenceRegisterRebuilt
             | BusyKind::UncertifiedCoverage
-            | BusyKind::ParkUnsettled => SqlState("XX000"),
+            | BusyKind::ParkUnsettled => SqlState("55000"),
         },
         Kind::Unavailable(leaf) => match leaf {
             UnavailableKind::ReadRestartsExhausted => SqlState("40001"),
@@ -188,17 +190,6 @@ pub const fn is_uncaught(kind: &Kind) -> bool {
                     | UnavailableKind::OutcomeUnknown
                     | UnavailableKind::LogUnavailable
                     | UnavailableKind::SegmentExpired
-            )
-            | Kind::Busy(
-                BusyKind::Busy
-                    | BusyKind::Overloaded(_)
-                    | BusyKind::ResourceExhausted
-                    | BusyKind::BasisAhead
-                    | BusyKind::FlushPressure
-                    | BusyKind::LogFull
-                    | BusyKind::NeedReads
-                    | BusyKind::UncertifiedCoverage
-                    | BusyKind::ParkUnsettled
             )
             | Kind::NotFound(
                 NotFoundKind::NotFound
@@ -294,12 +285,6 @@ mod tests {
             (Kind::Incorrect(IncorrectKind::NotDisposed), Kind::Incorrect(IncorrectKind::Invalid)),
             (Kind::Incorrect(IncorrectKind::NotEnded), Kind::Incorrect(IncorrectKind::Invalid)),
             (Kind::NotFound(NotFoundKind::NoHead), Kind::NotFound(NotFoundKind::NotFound)),
-            (Kind::Busy(BusyKind::FlushPressure), Kind::Busy(BusyKind::Busy)),
-            (Kind::Busy(BusyKind::LogFull), Kind::Busy(BusyKind::Busy)),
-            (Kind::Busy(BusyKind::NeedReads), Kind::Busy(BusyKind::Busy)),
-            (Kind::Busy(BusyKind::SpanBusy), Kind::Busy(BusyKind::Busy)),
-            (Kind::Busy(BusyKind::UncertifiedCoverage), Kind::Busy(BusyKind::Busy)),
-            (Kind::Busy(BusyKind::ParkUnsettled), Kind::Busy(BusyKind::Busy)),
             (Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Unavailable(UnavailableKind::Unavailable)),
             (Kind::Unavailable(UnavailableKind::SegmentExpired), Kind::Unavailable(UnavailableKind::Unavailable)),
             (Kind::Fault(FaultKind::PlainCommitment), Kind::Fault(FaultKind::Internal)),

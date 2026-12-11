@@ -85,6 +85,48 @@ mod tests {
     use crate::error::v1::OutcomeEffect as WireEffect;
 
     #[test]
+    fn grpc_retains_every_non_overload_busy_kind_and_its_producer_code() {
+        for (leaf, producer_code) in [
+            (BusyKind::Busy, "rtdb.shard/merge-folding"),
+            (BusyKind::Busy, "rtdb.shard/floor-untaken"),
+            (BusyKind::ResourceExhausted, "rtdb/memory-budget-exceeded"),
+            (BusyKind::StagingExhausted, "rtdb/staging-exhausted"),
+            (BusyKind::BasisAhead, "rtdb/basis-ahead"),
+            (BusyKind::ErasurePending, "rtdb/erasure-pending"),
+            (BusyKind::ErasureBehind, "rtdb/erasure-behind"),
+            (BusyKind::EraseStagingHeld, "rtdb.erasure/erase-staging-held"),
+            (BusyKind::FlushPressure, "rtdb/flush-pressure"),
+            (BusyKind::LogFull, "rtdb/log-full"),
+            (BusyKind::NeedReads, "rtdb/need-reads"),
+            (BusyKind::UncertifiedCoverage, "rtdb/uncertified-coverage"),
+            (BusyKind::ParkUnsettled, "rtdb/park-unsettled"),
+            (BusyKind::FencesUnenrolled, "rtdb/fences-unenrolled"),
+            (BusyKind::FenceRegistersUnavailable, "rtdb/fence-registers-unavailable"),
+            (BusyKind::FenceRegisterBehind, "rtdb/fence-register-behind"),
+            (BusyKind::FenceRegisterRebuilt, "rtdb/fence-register-rebuilt"),
+            (BusyKind::SpanBusy, "rtdb/span-busy"),
+        ] {
+            let kind = Kind::Busy(leaf);
+            let status = anomaly(Anomaly::from_code(ErrorCode::new(producer_code, kind.clone()), "busy"));
+            let decoded = decode_status_anomaly(&status).unwrap();
+            assert_eq!(decoded.kind, kind, "{producer_code}");
+            assert_eq!(decoded.busy_code(), Some(producer_code));
+            assert_eq!(detail(decoded).busy_code.as_deref(), Some(producer_code));
+        }
+    }
+
+    #[test]
+    fn grpc_overload_carries_its_dimension_without_a_busy_diagnostic() {
+        let native = Anomaly::overloaded(rtdb_value::error::Overload::Connections, "limit reached");
+        let mut wire = detail(native.clone());
+        assert_eq!(wire.busy_code, None);
+        wire.busy_code = Some("rtdb.shard/merge-folding".into());
+        let forwarded = error_codec::decode_anomaly(&wire);
+        assert_eq!(forwarded.kind, native.kind);
+        assert_eq!(forwarded.busy_code(), None);
+    }
+
+    #[test]
     fn interrupted_leaves_map_to_three_distinct_grpc_codes_and_effects() {
         for (leaf, grpc, effect) in [
             (

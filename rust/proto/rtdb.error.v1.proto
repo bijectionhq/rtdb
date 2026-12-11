@@ -253,8 +253,8 @@ message ErrorDiagnostics {
 }
 
 // Serialized in gRPC `rtdb-error-bin` metadata and native ABI error bytes. No SQLSTATE.
-// The kind is the client contract and the one identity on the wire (passes N §3.2, H D12): no code name crosses it; a
-// decoder's anomaly holds its kind's own code.
+// The kind is the client contract and determines retry and effect.
+// A non-overload Busy also carries the producer's diagnostic name.
 message Error {
   ErrorKind kind = 1;
   reserved 2;
@@ -279,4 +279,6 @@ message Error {
   optional string root_pool = 13;
   // Present exactly for ERROR_KIND_CONFLICT_RESERVATION_STOCK_EXHAUSTED.
   ReservationStockExhausted reservation_stock_exhausted = 14;
+  // For a non-overload Busy kind, the originating RTDB code copied through relays.
+  optional string busy_code = 15;
 }

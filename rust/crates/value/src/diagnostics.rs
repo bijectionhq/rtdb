@@ -24,7 +24,10 @@ impl<'a> From<&'a Anomaly> for JsonAnomaly<'a> {
     }
 }
 
-fn error_code(error: &Anomaly) -> Option<&'static str> { (!error.code.name.is_empty()).then_some(error.code.name) }
+fn error_code(error: &Anomaly) -> Option<&str> {
+    let code = error.diagnostic_code();
+    (!code.is_empty()).then_some(code)
+}
 
 struct JsonContext<'a> { entries: &'a BTreeMap<String, Value> }
 

@@ -315,7 +315,7 @@ fn native_reservation_stock(wire: &ReservationStockExhausted) -> Option<Reservat
 /// Canonical single encoder from Foundation `Anomaly` to `rtdb.error.v1.Error`.
 pub fn encode_anomaly(native: &Anomaly) -> Error {
     let kind = &native.kind;
-    let message = native.message.as_deref().unwrap_or(native.code.name);
+    let message = native.message.as_deref().unwrap_or_else(|| native.diagnostic_code());
     let root = native.rejected_grant_root();
     Error {
         kind: wire_kind(kind) as i32,
@@ -342,6 +342,7 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
             Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)) => Some(wire_reservation_stock(*exhaustion)),
             _ => None,
         },
+        busy_code: native.busy_code().map(str::to_owned),
     }
 }
 
@@ -539,9 +540,11 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::RouteNotSeat => Kind::Route(NativeRoute::NotSeat),
         ErrorKind::RouteNoWriter => Kind::Route(NativeRoute::NoWriter),
     };
-    // The effect and limit on the wire are renderings of the kind; the decoded kind is their one source. No code
-    // name crosses the wire: the decoded anomaly holds its kind's own code.
+    // The decoded kind is the source of the effect, the limit and the local Code.
     let mut anomaly = Anomaly::from_code(kind.code(), wire.message.clone());
+    if let Some(code) = &wire.busy_code {
+        anomaly = anomaly.with_busy_code(code.clone());
+    }
     if let Some(delay) = wire
         .diagnostics
         .as_ref()

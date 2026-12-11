@@ -37,8 +37,7 @@ fn grant_failure(error: Anomaly) -> Failure {
 }
 
 pub(crate) const STARTUP_LIMIT: usize = 10_000;
-/// ErrorResponse field carrying, in every detail format, the code of a refusal another node may take: this node does not
-/// hold the database, or it is stopping.
+/// ErrorResponse field carrying the code of a Busy, stopping or placement refusal in every detail format.
 pub const ANOMALY_CODE_FIELD: u8 = b'y';
 /// ErrorResponse fields of a `Moved` refusal, in every detail format: the pool that holds the database now and RTDB's
 /// route generation for that placement (decimal). A client re-pins to the pool's host name and reconnects.
@@ -163,7 +162,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         Ok(())
     }
     pub async fn error(&mut self, error: &Anomaly, fallback: PgType, fatal: bool) -> Step<()> {
-        let retained = error.message.as_ref().map_or(0, String::len).checked_add(error.code.name.len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))?;
+        let retained = error.message.as_ref().map_or(0, String::len).checked_add(error.diagnostic_code().len()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| protocol("Error detail too large"))?;
         let retained = error.context.iter().try_fold(retained, |bytes, (key, value)| bytes.checked_add(key.len()).and_then(|n| n.checked_add(json_bytes(value).ok()?)).ok_or_else(|| protocol("Error detail too large")))?;
         let _scratch = self.memory.reserve(retained.checked_mul(32).and_then(|n| n.checked_add(8192)).ok_or_else(|| protocol("Error detail too large"))?)?;
         let detail = rtdb_pg_codec::encode_error(error, fallback).ok().and_then(|bytes| String::from_utf8(bytes).ok());
@@ -173,6 +172,9 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         let mut fields = vec![(b'S', severity), (b'V', severity), (b'C', crate::error::frame_state(error)), (b'M', error.message.as_deref().unwrap_or(""))];
         if let Some(detail) = &detail { fields.push((b'D', detail)); }
         if let Some(hint) = &hint { fields.push((b'H', hint)); }
+        if let Some(code) = error.busy_code() {
+            fields.push((ANOMALY_CODE_FIELD, code));
+        }
         if matches!(error.kind, Kind::Route(RouteRefusal::NotHere { .. }) | Kind::Unavailable(UnavailableKind::Stopping)) {
             fields.push((ANOMALY_CODE_FIELD, error.kind.name()));
         }
@@ -254,6 +256,44 @@ mod tests {
                 assert_eq!(fields[&b'D'].as_bytes(), rtdb_pg_codec::encode_error(&error, fallback).unwrap());
                 assert_eq!(error.message, message);
                 assert_eq!(memory.used_bytes(), 0);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn busy_error_fields_carry_the_producer_code_and_kind_sqlstate() {
+        use rtdb_value::error::{BusyKind, Code};
+
+        for (leaf, producer_code, state) in [
+            (BusyKind::Busy, "rtdb.shard/merge-folding", "55000"),
+            (BusyKind::Busy, "rtdb.shard/floor-untaken", "55000"),
+            (BusyKind::ResourceExhausted, "rtdb/memory-budget-exceeded", "53000"),
+            (BusyKind::StagingExhausted, "rtdb/staging-exhausted", "53000"),
+            (BusyKind::BasisAhead, "rtdb/basis-ahead", "55000"),
+            (BusyKind::ErasurePending, "rtdb/erasure-pending", "40001"),
+            (BusyKind::ErasureBehind, "rtdb/erasure-behind", "53000"),
+            (BusyKind::EraseStagingHeld, "rtdb.erasure/erase-staging-held", "55000"),
+            (BusyKind::FlushPressure, "rtdb/flush-pressure", "53000"),
+            (BusyKind::LogFull, "rtdb/log-full", "53000"),
+            (BusyKind::NeedReads, "rtdb/need-reads", "40001"),
+            (BusyKind::UncertifiedCoverage, "rtdb/uncertified-coverage", "55000"),
+            (BusyKind::ParkUnsettled, "rtdb/park-unsettled", "55000"),
+            (BusyKind::FencesUnenrolled, "rtdb/fences-unenrolled", "55000"),
+            (BusyKind::FenceRegistersUnavailable, "rtdb/fence-registers-unavailable", "55000"),
+            (BusyKind::FenceRegisterBehind, "rtdb/fence-register-behind", "55000"),
+            (BusyKind::FenceRegisterRebuilt, "rtdb/fence-register-rebuilt", "55000"),
+            (BusyKind::SpanBusy, "rtdb/span-busy", "55P03"),
+        ] {
+            let error = Anomaly::from_code(Code::new(producer_code, Kind::Busy(leaf)), "busy");
+            for format in [PgType::Json, PgType::JsonLd, PgType::Transit] {
+                let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20)).through_gateway(true);
+                writer.error(&error, format, false).await.unwrap();
+                let bytes = writer.into_inner();
+                let fields = bytes[5..].split(|byte| *byte == 0);
+                assert!(fields.clone().any(|field| field.strip_prefix(b"C") == Some(state.as_bytes())), "{producer_code}");
+                assert!(fields.clone().any(|field| {
+                    field.strip_prefix(&[ANOMALY_CODE_FIELD]) == Some(producer_code.as_bytes())
+                }), "{producer_code}");
             }
         }
     }

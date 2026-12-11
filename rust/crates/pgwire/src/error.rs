@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn each_kind_reports_its_postgres_state_without_code_text_matching() {
         for (kind, expected) in [
-            (Kind::Busy(BusyKind::ResourceExhausted), "XX000"),
+            (Kind::Busy(BusyKind::ResourceExhausted), "53000"),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration)), "53400"),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)), "54000"),
             (Kind::Incorrect(IncorrectKind::NumericValueOutOfRange), "22003"),

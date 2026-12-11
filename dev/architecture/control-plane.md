@@ -15,6 +15,10 @@ The heads batch preserves request order and refuses duplicate identities or more
 Entries of one table select disjoint, non-adjacent rows; raw key ranges are not accepted.
 `rtdb-edge` serves ingress and peer relay through `rtdb-cell::routing::CellRouter`, which resolves `route/` and ranks a pool's published `PoolView`; no second routing port or pool-membership monitor exists.
 A node's client front (`rtdb_edge::front`) terminates TLS for its pool's SNI name and speaks the protocol the client's ALPN offers that the node serves, pgwire (`postgresql`) before Flight SQL (`h2`).
+The shared `rtdb.error.v1.Error` codec carries the producer's RTDB code for every non-overload Busy in `busy_code`, including through a relay.
+The decoded kind determines retry and effect and holds its own local code.
+Pgwire puts the producer's Busy code in `ErrorResponse` field `y` and derives SQLSTATE from the kind.
+An unmet prerequisite such as `rtdb.shard/merge-folding` or `rtdb.shard/floor-untaken` uses `55000`, while connection overload uses `53300`.
 The cell ingress route contract carries one `rtdb.gateway.v1.PoolTarget` in `x-rtdb-pool-target-bin` metadata per RPC, including streaming RPCs.
 Its separately configured client CA certifies one `urn:rtdb:client-cell:<cell>` URI and one `urn:rtdb:client-pool:<pool>` URI for each allowed data pool.
 Routing admits only a certified pool and preserves the proved key for the target pool's capability admission.

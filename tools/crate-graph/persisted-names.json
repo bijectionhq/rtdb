@@ -4549,6 +4549,7 @@
    "rtdb.data.v1.XactOpening.coordinator=2",
    "rtdb.data.v1.XactOpening.participants=3",
    "rtdb.data.v1.XactOpening.version=1",
+   "rtdb.error.v1.Error.busy_code=15",
    "rtdb.error.v1.Error.current_root_version=12",
    "rtdb.error.v1.Error.diagnostics=4",
    "rtdb.error.v1.Error.erased_unit=8",
