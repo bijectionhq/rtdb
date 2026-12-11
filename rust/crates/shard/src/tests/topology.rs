@@ -298,7 +298,7 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_listing_each_shard_s_root() {
     assert_eq!(roots.len(), 1);
     assert!(roots[0].frontier >= c, "every shard reaches the fork's version");
 
-    let child = child_catalog(home.head().catalog(), roots.clone()).unwrap();
+    let child = child_catalog(home.head().catalog(), roots.clone(), &placed_ranges(&placement), c).unwrap();
     assert_eq!(child.shard_roots(), &roots[..], "the child's catalog lists each parent shard's root");
     assert_eq!(child.places(), None, "the child is born at one shard, owning every place");
     assert!(database.log.frames().iter().all(|(_, frame)| !matches!(frame.record, Record::Shard(ShardRecord::Adopted { .. }))),
@@ -306,9 +306,47 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_listing_each_shard_s_root() {
 
     let alone = Database::new();
     let parent = alone.writer(ShardId::HOME, HOME_EPOCH.0).await;
-    let image = child_catalog(parent.head().catalog(), Vec::new()).unwrap();
+    let image = child_catalog(parent.head().catalog(), Vec::new(), &placed_ranges(&alone.home.placement()), Version(1)).unwrap();
     assert!(image.shard_roots().is_empty() && image.places().is_none(), "a fork of one shard is today's");
     assert!(roots_for_fork(&alone.home.placement(), &RootAt, &mut [], &[], Version(1)).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_fork_child_s_catalog_at_one_shard_is_the_parent_s_image_byte_for_byte() {
+    let alone = Database::new();
+    let parent = alone.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let placed = placed_ranges(&alone.home.placement());
+    assert!(placed.is_empty(), "a database of one shard places nothing");
+    let image = child_catalog(parent.head().catalog(), Vec::new(), &placed, Version(1)).unwrap();
+    assert_eq!(image.top_digest().unwrap(), parent.head().catalog().top_digest().unwrap(),
+        "N = 1: the child's catalog is the parent's image, byte for byte (R60 §8)");
+}
+
+#[tokio::test]
+async fn a_fork_child_lists_each_root_filtered_to_the_ranges_its_shard_holds_in_the_placement() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let one = database.writer(ShardId(1), 1).await;
+    let c = Version(1);
+    let placed = placed_ranges(&database.home.placement());
+    assert_eq!(placed.keys().copied().collect::<Vec<_>>(), vec![ShardId(1)], "P* names each shard that holds a range");
+
+    // GUESSED fixture: a stale listing of shard 1 that still names a range it gave away, and a root of shard 2, which P* does
+    // not place (a merged giver's last root).
+    let wide = ShardRoot { places: vec![quarter(0x40), quarter(0x80)], ..listed_root(one.head(), ShardId(1), c) };
+    let merged = ShardRoot { shard: ShardId(2), places: vec![quarter(0xc0)], ..listed_root(one.head(), ShardId(1), c) };
+    let child = child_catalog(home.head().catalog(), vec![wide.clone(), merged], &placed, c).unwrap();
+    assert_eq!(child.shard_roots().len(), 1, "a root whose shard holds nothing in P* is not listed");
+    assert_eq!(child.shard_roots()[0].shard, ShardId(1));
+    assert_eq!(child.shard_roots()[0].places, vec![quarter(0x40)], "each root is read only over the ranges its shard holds in P*");
+    assert_eq!(child.places(), None, "the child is born at one shard");
+
+    let behind = ShardRoot { frontier: Version(0), ..wide };
+    let refused = child_catalog(home.head().catalog(), vec![behind], &placed, c).unwrap_err();
+    assert_eq!(refused.code, crate::errors::FORK_UNFLUSHED, "every shard P* places lists a root at or above the fork's version");
+    let refused = child_catalog(home.head().catalog(), Vec::new(), &placed, c).unwrap_err();
+    assert_eq!(refused.code, crate::errors::FORK_UNFLUSHED, "a placed shard with no listed root is refused");
 }
 
 async fn restored(database: &Database, cap: i64, position: Version, shards: &[ShardId]) -> rtdb_history::Entry {

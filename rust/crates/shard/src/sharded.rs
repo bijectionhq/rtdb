@@ -1329,11 +1329,11 @@ impl Sharded {
         Ok(roots)
     }
 
-    /// The fork child's catalog from home's image, listing `roots` ([`child_catalog`]), while home's writer is at rest, as
-    /// [`Sharded::fork_roots`] leaves it.
-    pub fn fork_catalog(&self, roots: Vec<ShardRoot>) -> Result<BoundedCatalog> {
+    /// The fork child's catalog at `c` from home's image, listing `roots` filtered by the current placement (`P*`,
+    /// [`child_catalog`], R60 P1), while home's writer is at rest, as [`Sharded::fork_roots`] leaves it.
+    pub fn fork_catalog(&self, roots: Vec<ShardRoot>, c: Version) -> Result<BoundedCatalog> {
         let home_writer = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        child_catalog(home_writer.head().catalog(), roots)
+        child_catalog(home_writer.head().catalog(), roots, &super::placed_ranges(&self.home.placement()), c)
     }
 
     /// Sets the policy [`WriterCore::apply_placement_policy`] asks.

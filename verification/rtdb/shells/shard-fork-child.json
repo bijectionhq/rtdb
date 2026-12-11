@@ -1,0 +1,25 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/fork.rs"
+      ],
+      "require": {
+        "R60 P1: a fork child lists each root only over the ranges its shard holds in P*, and a root of a shard P* does not place is not listed": "let\\s+listed:\\s+Vec<ShardRoot>\\s+=\\s+roots\\.iter\\(\\)\\s*\\.filter_map\\(\\|root\\|\\s*placed\\.get\\(&root\\.shard\\)\\.and_then\\(\\|held\\|\\s*filtered_root\\(root,\\s*held\\)\\)\\)",
+        "R60 P1: each place of a listed root is cut to its overlap with a range its shard holds": "let\\s+\\(from,\\s+to\\)\\s+=\\s+\\(start\\.max\\(held_start\\),\\s+end\\.min\\(held_end\\)\\);\\s+if\\s+u128::from\\(from\\)\\s+<\\s+to\\s+\\{\\s+cells\\.push\\(PlacedRange::of_cells\\(from,\\s+to\\)\\);",
+        "R60 P1: every shard P* places lists a root at or above the fork's version, or the fork is refused": "if\\s+let\\s+Some\\(short\\)\\s+=\\s+placed\\.keys\\(\\)\\.find\\(\\|&&shard\\|\\s*!listed\\.iter\\(\\)\\.any\\(\\|root\\|\\s*root\\.shard\\s*==\\s*shard\\s*&&\\s*root\\.frontier\\s*>=\\s*c\\)\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::FORK_UNFLUSHED,",
+        "R60 §8: with no root to list and nothing placed, the child's catalog is the parent's image byte for byte": "if\\s+roots\\.is_empty\\(\\)\\s+&&\\s+placed\\.is_empty\\(\\)\\s+&&\\s+parent\\.places\\(\\)\\.is_none\\(\\)\\s+&&\\s+parent\\.shard_roots\\(\\)\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(parent\\.clone\\(\\)\\);\\s+\\}",
+        "R60 P1: the child is born at one shard, owning every place": "parent\\.with_places\\(None\\)\\?\\.with_shard_roots\\(listed\\)",
+        "R60 P1: a fork's P* names every shard other than home that holds a range in the current placement": "\\.filter\\(\\|&shard\\|\\s*shard\\s*!=\\s*ShardId::HOME\\)\\s*\\.map\\(\\|shard\\|\\s*\\(shard,\\s*placement\\.ranges_of\\(shard\\)\\)\\)\\s*\\.filter\\(\\|\\(_,\\s*ranges\\)\\|\\s*!ranges\\.is_empty\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "R60 P1: an awake fork's child catalog is filtered by the current placement at the fork's version": "child_catalog\\(home_writer\\.head\\(\\)\\.catalog\\(\\),\\s*roots,\\s*&super::placed_ranges\\(&self\\.home\\.placement\\(\\)\\),\\s*c\\)"
+      }
+    }
+  ]
+}

@@ -4151,6 +4151,33 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_a_fork_child_lists_each_root_filtered_by_the_placement_and_reaching_the_fork(self):
+        """R60 P1, §8: the child's catalog lists each root over the ranges its shard holds in P*, every placed shard reaches c."""
+        shell = "shard-fork-child"
+        for law, original, replacements in (
+            ("R60 P1: a fork child lists each root only over the ranges its shard holds in P*, and a root of a shard P* does not place is not listed",
+             ".filter_map(|root| placed.get(&root.shard).and_then(|held| filtered_root(root, held)))",
+             (".cloned()", ".filter_map(|root| placed.get(&root.shard).map(|_| root.clone()))")),
+            ("R60 P1: each place of a listed root is cut to its overlap with a range its shard holds",
+             "let (from, to) = (start.max(held_start), end.min(held_end));",
+             ("let (from, to) = (start, end);", "let (from, to) = (start.min(held_start), end.max(held_end));")),
+            ("R60 P1: every shard P* places lists a root at or above the fork's version, or the fork is refused",
+             "find(|&&shard| !listed.iter().any(|root| root.shard == shard && root.frontier >= c))",
+             ("find(|&&shard| !listed.iter().any(|root| root.shard == shard))", "find(|&&shard| !listed.iter().any(|root| root.frontier >= c))")),
+            ("R60 P1: every shard P* places lists a root at or above the fork's version, or the fork is refused",
+             "return Err(Anomaly::from_code(crate::errors::FORK_UNFLUSHED,", ("return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,",)),
+            ("R60 §8: with no root to list and nothing placed, the child's catalog is the parent's image byte for byte",
+             "if roots.is_empty() && placed.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() {",
+             ("if false {", "if roots.is_empty() && placed.is_empty() {")),
+            ("R60 P1: the child is born at one shard, owning every place",
+             "parent.with_places(None)?.with_shard_roots(listed)", ("parent.with_shard_roots(listed)", "parent.with_places(None)?.with_shard_roots(roots)")),
+            ("R60 P1: a fork's P* names every shard other than home that holds a range in the current placement",
+             ".filter(|(_, ranges)| !ranges.is_empty())", ("",)),
+            ("R60 P1: an awake fork's child catalog is filtered by the current placement at the fork's version",
+             "&super::placed_ranges(&self.home.placement()), c)", ("&BTreeMap::new(), c)", "&super::placed_ranges(&self.home.placement()), Version(0))")),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_an_idle_shard_records_home_s_restore(self):
         shell = "shard-restore"
         replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"

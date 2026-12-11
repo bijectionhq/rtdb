@@ -9,12 +9,15 @@
 //! - A restore is home's global `Restored` record (V6), which every shard applies before any later version. The procedure that
 //!   leads to it, the pause, the flush, the cut and the census, is [`crate::Sharded`]'s (SHARD-v2 R60 §4).
 //!
+//! - R60 P1: the child lists each root filtered to the ranges its shard holds in `P*`, and every shard `P*` places lists a
+//!   root at or above the fork's version ([`child_catalog`]).
+//!
 //! At N = 1 no shard is listed: the child's catalog is home's image as today, and a restore is today's.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, ShardRoot}, history::ShardPlacement};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, ShardRoot}, history::{PlacedRange, ShardPlacement}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use super::{Bound, Home, ShardFlush, ShardWriter};
@@ -57,14 +60,56 @@ pub async fn roots_for_fork(
     Ok(roots)
 }
 
-/// The fork child's catalog from `parent`, home's image at the fork's root: born at one shard, owning every place,
-/// and listing `roots`, each parent shard's root reaching the fork's version. With no root to list, the parent's image
-/// as today.
-pub fn child_catalog(parent: &BoundedCatalog, roots: Vec<ShardRoot>) -> Result<BoundedCatalog> {
-    if roots.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() {
+/// The ranges each shard other than home holds in `placement`: the `P*` a fork at the current placement filters its listed
+/// roots by (R60 P1). Home, and a shard that holds nothing, are not named.
+pub fn placed_ranges(placement: &ShardPlacement) -> BTreeMap<ShardId, Vec<PlacedRange>> {
+    placement.shards()
+        .filter(|&shard| shard != ShardId::HOME)
+        .map(|shard| (shard, placement.ranges_of(shard)))
+        .filter(|(_, ranges)| !ranges.is_empty())
+        .collect()
+}
+
+/// `root` read only over the cells its shard holds in `held` (R60 P1): each of its places cut to its overlap with a range
+/// of `held`, coalesced. `None` where nothing is left, so the root is not listed.
+fn filtered_root(root: &ShardRoot, held: &[PlacedRange]) -> Option<ShardRoot> {
+    let mut cells = Vec::new();
+    for place in &root.places {
+        let Some((start, end)) = place.cell_bounds() else { continue };
+        for range in held {
+            let Some((held_start, held_end)) = range.bounds() else { continue };
+            let (from, to) = (start.max(held_start), end.min(held_end));
+            if u128::from(from) < to {
+                cells.push(PlacedRange::of_cells(from, to));
+            }
+        }
+    }
+    let places: Vec<PlaceRange> = PlacedRange::coalesced(&cells).iter()
+        .filter_map(|range| range.bounds().map(|(start, end)| PlaceRange::of_cells(start, end)))
+        .collect();
+    (!places.is_empty()).then(|| ShardRoot { places, ..root.clone() })
+}
+
+/// The fork child's catalog from `parent`, home's image at the fork's root (R60 P1): born at one shard, owning every
+/// place, and listing each of `roots` filtered to the ranges its shard holds in `placed` (`P*`: [`placed_ranges`] of the
+/// current placement for a fork, the placement at the cut for a loss successor of home). A root whose shard holds nothing
+/// in `P*` is not listed. Every shard `P*` places lists a root at a frontier at or above `c`, or the fork is refused
+/// [`FORK_UNFLUSHED`]: a child born short of one would miss that shard's rows below `c`. With no root to list and nothing
+/// placed, the parent's image as today (N = 1, byte for byte).
+pub fn child_catalog(
+    parent: &BoundedCatalog, roots: Vec<ShardRoot>, placed: &BTreeMap<ShardId, Vec<PlacedRange>>, c: Version,
+) -> Result<BoundedCatalog> {
+    if roots.is_empty() && placed.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() {
         return Ok(parent.clone());
     }
-    parent.with_places(None)?.with_shard_roots(roots)
+    let listed: Vec<ShardRoot> = roots.iter()
+        .filter_map(|root| placed.get(&root.shard).and_then(|held| filtered_root(root, held)))
+        .collect();
+    if let Some(short) = placed.keys().find(|&&shard| !listed.iter().any(|root| root.shard == shard && root.frontier >= c)) {
+        return Err(Anomaly::from_code(crate::errors::FORK_UNFLUSHED,
+            format!("Shard {} lists no root reaching the fork's version; flush it and fork again", short.0)));
+    }
+    parent.with_places(None)?.with_shard_roots(listed)
 }
 
 /// Restores a database of more than one shard by home's global `sections`, carrying a Pass B `Restored` section (SHARD-v2 R60 §4):
