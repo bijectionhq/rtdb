@@ -64,6 +64,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
             }
             Ok(AdapterSubmission {
                 principal: array(required(adapter.principal, "a submission's principal")?, "principal")?,
+                work: None,
                 submit: typed::submit_of(adapter.submit)?,
                 publication_manifest: adapter.publication_manifest.map(|digest| array(digest, "publication manifest")).transpose()?,
                 publication_intent: adapter.publication_intent.map(|digest| array(digest, "publication intent")).transpose()?,

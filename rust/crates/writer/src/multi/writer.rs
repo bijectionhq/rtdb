@@ -832,7 +832,7 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), SpeculativeSubmit::default()).await
+        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, SpeculativeSubmit::default()).await
     }
 
     /// [`Self::adapter_submit`] under the caller's reservation `turn` (SHARD-v2 R40, K1): the attempt it holds and the class
@@ -841,12 +841,12 @@ impl WriterHandle {
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
-        turn: rtdb_typed::reservation::Turn, speculation: SpeculativeSubmit,
+        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let database = Uuid::from_bytes(self.database_id);
         let local = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
-        let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn)
+        let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         if request.turn().is_none() {
             let claims = self.verify_claims(&request, None).await;

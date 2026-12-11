@@ -44,6 +44,7 @@ pub use native::{
 };
 pub(crate) use native::{ConflictReservation, DecodedSubmit, SubmitOrder, lower_publication_part};
 pub(crate) use native::reservation_turn;
+pub(crate) use ports::SubmitAnswer;
 pub use retention::admit_read_floor;
 pub use status::{
     RefusalEffect, decode_status_refusal, effect_for, status_code, status_from_anomaly,

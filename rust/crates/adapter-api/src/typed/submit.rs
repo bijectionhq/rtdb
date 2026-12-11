@@ -94,6 +94,7 @@ pub fn submit_to_wire(
         reservation_ticket: None,
         reserve_on_conflict: None,
         reader_scope_token: reader_scope_token.map(|token| Bytes::copy_from_slice(&token.0)),
+        report_work: false,
     })
 }
 

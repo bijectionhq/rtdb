@@ -7796,8 +7796,8 @@ class ShellTests(unittest.TestCase):
             ("hosted submit decodes the caller ticket and opaque yield set once",
              "Ticket::new(database, ticket.sequence, lapse)", ("Ticket::new(database, ticket.sequence + 1, lapse)",)),
             ("the database adapter passes the turn to the writer",
-             "self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, speculation).await?",
-             ("self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), speculation).await?",
+             "self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, speculation).await?",
+             ("self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation).await?",
               "self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?")),
             ("every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)",
              "Ok(TurnOrder { turn: check.turn, defer: check.defer(changes, delta) })",
@@ -11365,7 +11365,7 @@ class ShellTests(unittest.TestCase):
             ("the judge reads the predecessor's rows only live at the commit's time",
              ".filter(|row| row.live_at(self.time)).collect();", ".collect();"),
             ("the judge's view is at the batch's assigned time",
-             "let judged = AtCommit { view, visibility, time: time.0 };", "let judged = AtCommit { view, visibility, time: observed.0 };"),
+             "let judged = AtCommit { view, visibility, work, time: time.0 };", "let judged = AtCommit { view, visibility, work, time: observed.0 };"),
             ("the batch's overlay answers a row only live at the commit's time",
              "self.stored(table, key)?.filter(|row| row.live_at(self.view.time))", "self.stored(table, key)?"),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
@@ -12815,8 +12815,8 @@ class ShellTests(unittest.TestCase):
                    "is a Refuse every participant copies (SHARD-v2 X3)")
         for law, original, replacement in (
             (judged, "Some(Ok(granted)) => Ok(granted),", "Some(Ok(_)) => Ok(now),"),
-            (judged, "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, assign) {",
-             "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now)) {"),
+            (judged, "SubmitJudge::judge_at_reporting(&predecessor, visibility, *principal, submit, now, fingerprint, assign, adapter.work.as_ref()) {",
+             "SubmitJudge::judge_at_reporting(&predecessor, visibility, *principal, submit, now, fingerprint, |_| Ok(now), adapter.work.as_ref()) {"),
             (answered,
              "return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));",
              "return Err(invalid_record());"),
@@ -16349,8 +16349,8 @@ class ShellTests(unittest.TestCase):
              "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
              "self.erase_status_bound(request).await"),
             ("typed erases check the writer scope before dispatch",
-             "else { self.bound_scope().await?; }\n        self.submit_bound(writer, order, decided).await",
-             "else {}\n        self.submit_bound(writer, order, decided).await"),
+             "else { self.bound_scope().await };",
+             "else { Ok(()) };"),
             ("typed erases check the writer scope before dispatch",
              "if basis_generation.is_some() && submit.erases() {\n            self.bound_scope().await?;\n        }",
              ""),
@@ -16588,8 +16588,8 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, speculation, &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, speculation, &self.cancellation"),
+             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, work, speculation, &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
@@ -17662,6 +17662,23 @@ class ShellTests(unittest.TestCase):
              "self.retire(|position| position < floor, None::<fn(&[u8]) -> Result<bool>>).await", ("self.retire(|position| position > floor, None::<fn(&[u8]) -> Result<bool>>).await",)),
         ):
             self.check_rejected_replacements("answer-guard", law, original, mutants)
+
+    def test_submit_refusal_work_follows_the_admitted_attempt(self):
+        for law, original, replacement in (
+            ("submit work counts only reached guards and mutations",
+             "if let Some(work) = view.work { work.guard_checked(); }", ""),
+            ("submit work counts only reached guards and mutations",
+             "if let Some(work) = judged.work { work.mutation_checked(); }", ""),
+            ("submit refusal work is bound to the admitted erasure snapshot and released under live authority",
+             "attachment.check_erased_since(&basis, &self.cancellation).await.is_ok()", "true"),
+            ("submit refusal work is bound to the admitted erasure snapshot and released under live authority",
+             "&& attachment.adapter_scope(writer.epoch.0, pool).await.is_ok()", ""),
+            ("submit refusal work is bound to the admitted erasure snapshot and released under live authority",
+             "!matches!(reason, Reason::ProtectedRowUnreadable(_) | Reason::Unauthorized(_))", "true"),
+            ("submit work is attached only to a refusal",
+             "mutation_checks: work.mutation_checks,", "mutation_checks: 0,"),
+        ):
+            self.check_rejected_replacements("adapter-judge-step", law, original, (replacement,))
 
     def test_held_answer_erase_premise_uses_admitted_dependencies(self):
         for law, original, replacement in (

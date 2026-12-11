@@ -421,6 +421,53 @@ fn answered(reply: &proto::SubmitReply) -> bool {
 }
 
 #[tokio::test]
+async fn submit_refusals_report_only_the_work_this_attempt_reached() {
+    let running = Running::start_with_data(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
+    ).await;
+    let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+    let bad_guard = |tag, report_work| proto::SubmitRequest {
+        guards: vec![proto::Guard {
+            guard: Some(proto::guard::Guard::Witnessed(Bytes::from_static(b"invalid"))),
+            answer_recipe: Bytes::new(),
+        }],
+        report_work,
+        ..ordered_submit("tenant", tag)
+    };
+    let closed_window = proto::SubmitRequest {
+        within: Some(proto::HistoryWindow { not_before_micros: None, before_micros: Some(1) }),
+        report_work: true,
+        ..ordered_submit("tenant", 53)
+    };
+    let replies = client.submit(vec![bad_guard(51, true), bad_guard(52, false), closed_window]).await.unwrap();
+    let [profiled, plain, recorded] = replies.as_slice() else { panic!("expected three refusals"); };
+    let refusal = |reply: &proto::SubmitReply| match &reply.outcome {
+        Some(proto::submit_reply::Outcome::Refusal(refusal)) => refusal.clone(),
+        other => panic!("expected refusal, got {other:?}"),
+    };
+    let profiled = refusal(profiled);
+    let plain = refusal(plain);
+    assert!(matches!(&profiled.reason, Some(proto::refusal::Reason::InvalidReadWitness(_))));
+    assert_eq!(profiled.reason, plain.reason);
+    assert!(plain.work.is_empty());
+    let [entry] = profiled.work.as_slice() else { panic!("expected one submit work entry"); };
+    let work = entry.submit.as_ref().unwrap();
+    assert!(work.receipt_checks > 0);
+    assert_eq!(work.witness_checks, 1);
+    assert!(work.guard_checks > 0);
+    assert_eq!(work.mutation_checks, 0);
+    assert_eq!((entry.rows_examined, entry.rows_returned), (0, 0));
+
+    let recorded = refusal(recorded);
+    assert!(recorded.recorded_cut.is_some());
+    let [entry] = recorded.work.as_slice() else { panic!("expected recorded refusal work"); };
+    let work = entry.submit.as_ref().unwrap();
+    assert!(work.receipt_checks > 0);
+    assert_eq!((work.witness_checks, work.guard_checks, work.mutation_checks), (0, 0, 0));
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn adapter_submit_binds_one_database_per_session_on_its_authenticated_placement() {
     let running = Running::start_with_data(
         Some("secret"),

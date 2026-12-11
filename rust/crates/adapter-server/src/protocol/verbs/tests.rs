@@ -41,7 +41,10 @@ where
         for request in requests {
             let wire_bytes = request.encoded_len();
             let decoded = DecodedSubmit::decode(&request, wire_bytes)?;
-            let submitted = session.submit(decoded, |writer, _| dispatch(writer, request, wire_bytes)).await?;
+            let submitted = session.submit(decoded, |writer, _| {
+                let dispatched = dispatch(writer, request, wire_bytes);
+                async move { SubmitAnswer { outcome: dispatched.await, work: None } }
+            }).await?;
             yield submitted.reply;
             if submitted.end_session {
                 break;
@@ -1096,7 +1099,9 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
         let request = submit(52);
         let decoded = crate::protocol::native::DecodedSubmit::decode(&request, 128).unwrap();
         let submitted = session.submit(decoded, |_, _|
-            std::future::ready(crate::protocol::native::receipt_submit(BOUND, &receipt))).await.unwrap();
+            std::future::ready(SubmitAnswer {
+                outcome: crate::protocol::native::receipt_submit(BOUND, &receipt), work: None,
+            })).await.unwrap();
         assert_eq!(submitted.reply.refusal_site, Some(wire as i32));
         assert_eq!(refusal_of(match submitted.reply.outcome {
             Some(proto::submit_reply::Outcome::Refusal(refusal)) => Some(refusal),

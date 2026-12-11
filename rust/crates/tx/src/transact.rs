@@ -81,6 +81,7 @@ pub struct Window {
 pub struct AdapterSubmission {
     pub principal: [u8; 32],
     pub submit: rtdb_typed::submit::Submit,
+    pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
     /// The caller's exact terminal operation, comparable after the staged bytes are released.
@@ -374,7 +375,7 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, submit, publication_manifest, publication_intent, publication_settlement: None, owner_settlements: None,
+                principal, submit, work: None, publication_manifest, publication_intent, publication_settlement: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false,
@@ -392,6 +393,13 @@ impl GuardedWrite {
         self
     }
 
+    pub fn with_submit_work(mut self, work: Option<rtdb_typed::submit::SubmitWork>) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.work = work;
+        }
+        self
+    }
+
     pub async fn open_adapter_witnesses(
         mut self, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
         answers: &dyn AnswerHolds,
@@ -403,12 +411,14 @@ impl GuardedWrite {
                 match guard {
                     Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
                         let opened = tokens::open_derived_witness(database, keys, sealed).await;
+                        if let Some(work) = &adapter.work { work.witness_checked(); }
                         adapter.witnesses.insert(sealed.clone(), opened);
                     }
                     Guard::Answer { sealed, recipe } => {
                         let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
                         if !adapter.answers.contains_key(&key) {
                             let opened = open_adapter_answer(database, keys, answers, sealed, recipe).await;
+                            if let Some(work) = &adapter.work { work.witness_checked(); }
                             adapter.answers.insert(key, opened);
                         }
                     }

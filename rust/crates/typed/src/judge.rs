@@ -6,7 +6,7 @@ use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL, SYSTEM_PRINCIPAL};
 use rtdb_index::total::Overflow;
-use crate::submit::{ExpiredEvent, UniqueCondition, UniqueRead};
+use crate::submit::{ExpiredEvent, SubmitWork, UniqueCondition, UniqueRead};
 use crate::{erase::held_image, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
@@ -113,6 +113,7 @@ fn retired(index: usize) -> impl Fn(ChangeError) -> Refusal {
 struct AtCommit<'v, V> {
     view: &'v V,
     visibility: &'v DecisionVisibility,
+    work: Option<&'v SubmitWork>,
     /// The batch's assigned history time.
     time: i64,
 }
@@ -172,6 +173,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
 /// A row expired at the commit's time is absent to an `absent` guard, and one that expired since an `unchanged`
 /// guard's basis conflicts with it at the head.
 fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Guard, index: usize) -> Result<Option<Version>, Refusal> {
+    if let Some(work) = view.work { work.guard_checked(); }
     if let Some(predicate) = guard.predicate() {
         let def = &view.definition(&predicate.table)?.ok_or_else(|| Refusal::UnknownTable { table: predicate.table.clone() })?.def;
         predicate.check(def).map_err(|_| Refusal::InvalidMutation { mutation: index })?;
@@ -280,6 +282,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd])
     let mut writes = Vec::with_capacity(adds.len());
     let mut rows: BTreeMap<_, Row> = BTreeMap::new();
     for (mutation, add) in adds.iter().enumerate() {
+        if let Some(work) = view.work { work.mutation_checked(); }
         if crate::bound::is_bound_table(&add.table) { return Err(Refusal::InvalidMutation { mutation }); }
         let def = &view.definition(&add.table)?.ok_or_else(|| Refusal::UnknownTable { table: add.table.clone() })?.def;
         checked_add(def, add, mutation)?;
@@ -750,6 +753,7 @@ fn materialize<'v, V: Predecessor>(
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
+        if let Some(work) = judged.work { work.mutation_checked(); }
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
         // The bound rows are the commit judge's alone (SHARD-v2 R59): no operation defines, drops or writes their tables.
         if writes_bounds(op) {
@@ -1106,6 +1110,20 @@ impl SubmitJudge {
         fingerprint: impl Fn(&Submit) -> Result<Digest, Refusal>,
         assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
     ) -> Result<Resolution, Refusal> {
+        Self::judge_at_reporting(view, visibility, principal, submit, observed, fingerprint, assign_time, None)
+    }
+
+    /// Judge the same request while reporting work on this attempt, including any refusal.
+    pub fn judge_at_reporting(
+        view: &impl Predecessor,
+        visibility: &DecisionVisibility,
+        principal: Digest,
+        submit: &Submit,
+        observed: Timestamp,
+        fingerprint: impl Fn(&Submit) -> Result<Digest, Refusal>,
+        assign_time: impl FnOnce(Option<i64>) -> Result<Timestamp, Refusal>,
+        work: Option<&SubmitWork>,
+    ) -> Result<Resolution, Refusal> {
         let fingerprint = |submit: &Submit| fingerprint(submit).map(|digest| visibility.bind_submit_fingerprint(digest));
         let head = view.head();
         if submit.database_id != head.cut.log.bytes() {
@@ -1131,6 +1149,7 @@ impl SubmitJudge {
             return Err(Refusal::InvalidMutation { mutation: 0 });
         }
         unique_schema_ops(submit)?;
+        if let Some(work) = work { work.receipt_checked(); }
         let receipt_state = match view.receipt(&principal, &submit.retry_key)? {
             None => judge_step::ReceiptState::Absent,
             Some(RetainedReceipt::Redacted { position }) => {
@@ -1181,7 +1200,7 @@ impl SubmitJudge {
             }));
         }
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
-        let judged = AtCommit { view, visibility, time: time.0 };
+        let judged = AtCommit { view, visibility, work, time: time.0 };
         let (branch, writes, ops) = selected(&judged, head, submit)?;
         if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {
             return Ok(Resolution::Validated { head, branch });

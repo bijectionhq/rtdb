@@ -324,6 +324,7 @@ pub(crate) struct SubmitOrder {
     pub(crate) basis: Option<SpeculativeGeneration>,
     pub(crate) reader_scope_token: Option<ReaderScopeToken>,
     pub(crate) reserve_on_conflict: Option<ConflictReservation>,
+    pub(crate) report_work: bool,
 }
 
 impl DecodedSubmit {
@@ -343,6 +344,7 @@ impl DecodedSubmit {
             basis: frame.basis,
             reader_scope_token,
             reserve_on_conflict,
+            report_work: request.report_work,
         });
         Ok(Self { database: frame.database, seal, basis: frame.basis, order })
     }

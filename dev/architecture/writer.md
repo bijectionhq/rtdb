@@ -48,6 +48,12 @@ The writer also reads affected counts because a scalar count records neither the
 It fetches missing first-round keys, reads affected keys when a whole table changes or catalog changes invalidate their selection, and reads all keys after a generation change or an expired overlay window.
 A write landing a row that carries units reads each unit's erased-unit marker among its first-round keys (`transact::state::read_keys`, `source_read_keys`), so an erase by unit staged since the snapshot touches it and the on-actor decision refuses the write `Erased{unit}` alone ([transaction.md](transaction.md)).
 Each write keeps its own receipt; a typed submit's Exact seal is the original seal of the batch holding its frame, and its reply carries that frame's inclusion proof (`rtdb.data.v1.Applied.frame`, a `FrameEvidence`).
+With `SubmitRequest.report_work`, a Submit refusal can carry one `Refusal.work` entry with its `QueryWork.submit` counters.
+The attempt counts the receipt lookups, witness checks, guard judgments and mutation judgments it reaches, including repeated judgments.
+The counters remain request-local and are never copied from a recorded receipt.
+Delivery rechecks the writer scope, caller authority and family erasure admission.
+Refusals for unreadable protected rows carry no counters.
+The adapter advertises this behavior as `typed.refusal-submit-work`.
 Both come from one `SealedFrame` (`rtdb-log` `sealed_frame`), the frame and its path under its batch's original seal: `WriteView::cut_evidence` reads it from the log (`frame_batch`) or the seal archive (`Archive::cut`), so a submit's reply, its retries and a read at its cut carry the same evidence.
 A write whose order fails at its decision is refused before deciding and takes no position.
 A burst keeps several batches in flight (Logkeeper API-v1 §5.4): `Authority::prepare` encodes and checks a batch without claiming, `Authority::send` claims and sends it through `SegmentLog::send`, and the burst holds each `Sent` in a FIFO, publishing the oldest as it lands.

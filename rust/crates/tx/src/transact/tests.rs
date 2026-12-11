@@ -169,6 +169,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
+            work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, owner_settlements: None, staged_unchanged: Default::default(),
             staged_absent: Default::default(),
             witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None, turn: Default::default(), unique_claims: None, closed_ancestors: false, submit: Submit {

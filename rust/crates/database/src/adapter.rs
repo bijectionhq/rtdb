@@ -117,15 +117,15 @@ impl DatabaseHandle {
         &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), Default::default()).await
+        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, Default::default()).await
     }
 
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
-        turn: rtdb_typed::reservation::Turn, speculation: rtdb_writer::adapter_submit::SpeculativeSubmit,
+        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: rtdb_writer::adapter_submit::SpeculativeSubmit,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let (receipt, seal) = self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, speculation).await?;
+        let (receipt, seal) = self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, speculation).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
         }, seal))

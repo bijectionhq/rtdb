@@ -51,6 +51,11 @@ pub enum SubmitResult {
     },
 }
 
+pub(crate) struct SubmitAnswer {
+    pub(crate) outcome: Outcome<SubmitResult>,
+    pub(crate) work: Option<rtdb_typed::submit::SubmitWorkReport>,
+}
+
 /// The writer an admitted submit exchange is bound to: its database, the log it appends to, and its epoch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WriterBinding {

@@ -32,6 +32,7 @@
     "typed.held-answer-interest-recipe",
     "typed.positioned-witness-events",
     "typed.refusal-query-work",
+    "typed.refusal-submit-work",
     "typed.live-section-repair",
     "typed.on-expire-fold",
     "typed.place-keyed-bounded-add",

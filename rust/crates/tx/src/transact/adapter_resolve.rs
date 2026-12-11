@@ -1818,7 +1818,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     // then every other block for a reclaim at one cut, each judged over the whole batch again, so a commit-time refusal is the
     // serial one. A row this view cannot reach lies at another shard, whose writer the decision must take part in.
     let resolved = loop {
-        match SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, assign) {
+        match SubmitJudge::judge_at_reporting(&predecessor, visibility, *principal, submit, now, fingerprint, assign, adapter.work.as_ref()) {
             Err(Refusal::BoundUnread { keys }) => {
                 if !predecessor.read_bound_rows(view, keys)? {
                     return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound needs a row another shard holds"));

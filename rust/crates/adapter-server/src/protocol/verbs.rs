@@ -33,7 +33,7 @@ use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldReques
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 
 use crate::protocol::{
-    APPEND_ENVELOPE, DecodedSubmit, RefusalEffect, SubmitOrder, Verb,
+    APPEND_ENVELOPE, DecodedSubmit, RefusalEffect, SubmitAnswer, SubmitOrder, Verb,
     interests::{Admission, InterestId, InterestIndex, Target, WitnessInterest},
     ports::{
         EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
@@ -78,27 +78,27 @@ impl SubmitSession {
         dispatch: impl FnOnce(WriterBinding, SubmitOrder) -> F,
     ) -> Result<Submitted, Status>
     where
-        F: Future<Output = Outcome<SubmitResult>>,
+        F: Future<Output = SubmitAnswer>,
     {
         use proto::{refusal::Reason, submit_reply::Outcome};
         let database = to_wire(request.database);
         let seal_kind = request.seal;
         let mut after_handoff = false;
-        let resolved = match &self.writer {
+        let SubmitAnswer { outcome: resolved, work } = match &self.writer {
             Ok(writer) if writer.database == request.database => match request.order {
                 Some(order) => {
                     after_handoff = true;
                     dispatch(*writer, order).await
                 }
-                None => Err(Reason::AppendEnvelopeExceeded(proto::Empty {})),
+                None => SubmitAnswer { outcome: Err(Reason::AppendEnvelopeExceeded(proto::Empty {})), work: None },
             },
-            Ok(writer) => Err(rebound(writer.database)),
-            Err(reason) => Err(reason.clone()),
+            Ok(writer) => SubmitAnswer { outcome: Err(rebound(writer.database)), work: None },
+            Err(reason) => SubmitAnswer { outcome: Err(reason.clone()), work: None },
         };
         let post = |error| status_after_handoff(Verb::Submit, error);
         let carried_genesis = &mut self.carried_genesis;
         let mut refusal_site = None;
-        let outcome = (|| -> Result<Outcome, Status> {
+        let mut outcome = (|| -> Result<Outcome, Status> {
             Ok(match resolved {
                 Ok(SubmitResult::Applied(mut applied)) => {
                     data::applied(&applied, &database)?;
@@ -130,6 +130,17 @@ impl SubmitSession {
             })
         })()
         .map_err(post)?;
+        if let (Outcome::Refusal(refusal), Some(work)) = (&mut outcome, work) {
+            refusal.work.push(proto::QueryWork {
+                submit: Some(proto::SubmitWork {
+                    receipt_checks: work.receipt_checks,
+                    witness_checks: work.witness_checks,
+                    guard_checks: work.guard_checks,
+                    mutation_checks: work.mutation_checks,
+                }),
+                ..Default::default()
+            });
+        }
         let end_session = self.writer.is_err() || matches!(&outcome, Outcome::Refusal(proto::Refusal {
             reason: Some(Reason::Unavailable(_)
                 | Reason::Fenced(_)

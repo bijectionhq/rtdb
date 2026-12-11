@@ -1,7 +1,7 @@
 //! The typed adapter submission (`dev/doc/typed-tables.adoc`): predicate guards and typed mutations over typed
 //! tables, decided at one ordered predecessor by [`crate::judge::SubmitJudge`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,36 @@ use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{Version, LogCut, Lo
 
 use crate::{filter::Predicate, model::{Defined, Row, SectionCoverage, StageLease, TableDef, TableName, Value as TypedValue}};
 use rtdb_value::place::row_key;
+
+/// Work performed for this attempt, excluded from receipts and the ordered request encoding.
+#[derive(Clone, Debug, Default)]
+pub struct SubmitWork(Arc<Mutex<SubmitWorkReport>>);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SubmitWorkReport {
+    pub receipt_checks: u64,
+    pub witness_checks: u64,
+    pub guard_checks: u64,
+    pub mutation_checks: u64,
+}
+
+impl SubmitWork {
+    pub fn report(&self) -> SubmitWorkReport { *self.0.lock().expect("submit work report") }
+
+    fn count(&self, field: impl FnOnce(&mut SubmitWorkReport) -> &mut u64) {
+        let mut report = self.0.lock().expect("submit work report");
+        let count = field(&mut report);
+        *count = count.saturating_add(1);
+    }
+
+    pub fn witness_checked(&self) { self.count(|report| &mut report.witness_checks); }
+
+    pub(crate) fn receipt_checked(&self) { self.count(|report| &mut report.receipt_checks); }
+
+    pub(crate) fn guard_checked(&self) { self.count(|report| &mut report.guard_checks); }
+
+    pub(crate) fn mutation_checked(&self) { self.count(|report| &mut report.mutation_checks); }
+}
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
 /// seal needs.

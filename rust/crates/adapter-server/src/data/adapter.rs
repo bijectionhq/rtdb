@@ -25,7 +25,7 @@ use crate::protocol::pages::{
 };
 use crate::protocol::{
     ChangeFeedPort, ConflictReservation, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
-    RowChangeResponse, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
+    RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
     interests::{Admission, InterestId, InterestIndex, WitnessInterest},
@@ -39,7 +39,8 @@ use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_database::feeds::AdapterReadDelivery;
-use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis};
+use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis, InflightBasis};
+use rtdb_typed::submit::SubmitWork;
 use rtdb_database::serving::{AdapterLifecyclePort, PlacedDatabase, ServingAttachment};
 use rtdb_tx::transact::LiveWitness;
 use rtdb_index::witness::WitnessEvidence;
@@ -947,6 +948,7 @@ impl WriteCall {
     async fn submit_bound(
         &self, writer: WriterBinding, order: SubmitOrder,
         decided: tokio::sync::oneshot::Sender<rtdb_writer::adapter_submit::Decided>,
+        work: Option<SubmitWork>,
     ) -> Outcome<SubmitResult> {
         let basis_generation = order.basis;
         let speculation = rtdb_writer::adapter_submit::SpeculativeSubmit { basis_generation, decided: Some(decided) };
@@ -974,7 +976,7 @@ impl WriteCall {
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, speculation, &self.cancellation,
+                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
@@ -1183,9 +1185,36 @@ impl WriteCall {
     /// One submission of the call's submit session, bound to `writer`.
     pub(crate) async fn submit(
         &self, writer: WriterBinding, order: SubmitOrder, decided: tokio::sync::oneshot::Sender<rtdb_writer::adapter_submit::Decided>,
-    ) -> Outcome<SubmitResult> {
-        if order.basis.is_some() { self.check_reader_authority().await?; } else { self.bound_scope().await?; }
-        self.submit_bound(writer, order, decided).await
+    ) -> SubmitAnswer {
+        let admitted = if order.basis.is_some() { self.check_reader_authority().await } else { self.bound_scope().await };
+        if let Err(reason) = admitted { return SubmitAnswer { outcome: Err(reason), work: None }; }
+        let basis = if order.report_work {
+            self.attachment().admitted_feed_head().await.ok().map(|head| InflightBasis::of(&head))
+        } else {
+            None
+        };
+        let work = basis.as_ref().map(|_| SubmitWork::default());
+        let outcome = self.submit_bound(writer, order, decided, work.clone()).await;
+        let refusal = match &outcome {
+            Err(reason) | Ok(SubmitResult::Refused { reason, .. }) => Some(reason),
+            _ => None,
+        };
+        let work = match basis.zip(work).zip(refusal) {
+            Some(((basis, work), reason)) if !matches!(reason, Reason::ProtectedRowUnreadable(_) | Reason::Unauthorized(_)) => {
+                let attachment = self.attachment();
+                let pool = self.principal.capability().map(|capability| capability.pool().as_str());
+                if attachment.check_erased_since(&basis, &self.cancellation).await.is_ok()
+                    && attachment.adapter_scope(writer.epoch.0, pool).await.is_ok()
+                    && self.check_reader_authority().await.is_ok()
+                {
+                    Some(work.report())
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        SubmitAnswer { outcome, work }
     }
 
     /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.
