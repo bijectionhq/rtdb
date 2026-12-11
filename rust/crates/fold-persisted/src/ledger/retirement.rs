@@ -253,7 +253,7 @@ mod tests {
         let entry = Entry {
             tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(60), scope: vec![database.0],
             inflight_micros: 3_600_000_000, units: vec![[8; 32]], resolves: vec![],
-            purged_generations: Default::default(), shards: vec![], kept_totals: BTreeSet::new(),
+            purged_generations: Default::default(), shards: vec![], anchors: BTreeSet::new(), kept_totals: BTreeSet::new(),
             confirmed_kept_totals: BTreeSet::new(),
         };
         let receipt = ArchivedPurge {
