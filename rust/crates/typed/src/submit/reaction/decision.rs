@@ -12,7 +12,11 @@ use rtdb_value::{
 use uuid::Uuid;
 
 use super::{ReactionAddress, AdmittedInterest, ReactionInterest, ReactionMutation, require_stock};
-use crate::submit::Mutation;
+use crate::{
+    changes::{DeclaredReactionKey, KeySelector},
+    model::{TableDef, TableName},
+    submit::Mutation,
+};
 
 /// The bounded enrollment view at the owner predecessor, with its matching index.
 #[derive(Clone, Default)]
@@ -36,6 +40,23 @@ impl ReactionRegistry {
     pub fn is_empty(&self) -> bool { self.entries.is_empty() }
 
     pub fn enrollments(&self) -> impl Iterator<Item = &AdmittedInterest> { self.entries.values() }
+
+    /// Resolve the distinct declared key columns protected by the active enrollment registry.
+    pub fn bind_declared_keys<'def>(
+        &self, mut definition: impl FnMut(&TableName) -> Option<&'def TableDef>,
+    ) -> Result<BTreeMap<TableName, Vec<DeclaredReactionKey>>> {
+        let columns: BTreeSet<_> = self.enrollments().filter_map(|entry| {
+            let KeySelector::DeclaredColumn(column) = entry.interest.keyed()?.key() else { return None; };
+            Some((&entry.interest.table, column.as_str()))
+        }).collect();
+        let mut keys = BTreeMap::<_, Vec<_>>::new();
+        for (table, column) in columns {
+            if let Some(definition) = definition(table) {
+                keys.entry(table.clone()).or_default().push(DeclaredReactionKey::bind(definition, column)?);
+            }
+        }
+        Ok(keys)
+    }
 
     /// Judge the selected edits first, then match the owner's resolved changes in the resulting registry.
     pub fn decide(

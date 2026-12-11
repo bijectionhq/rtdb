@@ -1,6 +1,7 @@
 //! Reads the retained state at the transaction predecessor.
 
 use super::*;
+use rtdb_typed::changes::DeclaredReactionKey;
 
 pub(super) struct PredecessorView<'a> {
     pub(super) db: &'a MemoryDatabase,
@@ -13,6 +14,7 @@ pub(super) struct PredecessorView<'a> {
     indexed_guards: BTreeMap<(Predicate, Option<Version>), Result<IndexedGuardSelection, IndexedGuardError>>,
     units: Vec<UnitVersion>,
     observed_arm: Option<rtdb_typed::submit::Branch>,
+    reaction_keys: BTreeMap<TableName, Vec<DeclaredReactionKey>>,
 }
 
 impl<'a> PredecessorView<'a> {
@@ -69,7 +71,7 @@ impl<'a> PredecessorView<'a> {
     pub(super) fn new(
         db: &'a MemoryDatabase, reflected: &'a CarryBook, clearance: &'a ClearanceIndex, submit: &Submit,
         erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, scope: &'a ReaderScope,
-    ) -> Self {
+    ) -> Result<Self, Refusal> {
         let requested = submit.erased_units();
         let mut units = Vec::new();
         if !requested.is_empty() {
@@ -87,12 +89,14 @@ impl<'a> PredecessorView<'a> {
                 }
             }
         }
+        let reaction_keys = db.state.reactions.bind_declared_keys(|table| db.state.tables.get(table).map(|stored| &stored.def.def))
+            .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         let mut view = Self {
             db, reflected, clearance, family, erased, scope, changes: Vec::new(), indexed_guards: BTreeMap::new(),
-            units, observed_arm: None,
+            units, observed_arm: None, reaction_keys,
         };
         view.read_guards(submit.selection_guards());
-        view
+        Ok(view)
     }
 
     pub(super) fn observe_arm(&mut self, submit: &Submit, branch: rtdb_typed::submit::Branch) {
@@ -182,6 +186,9 @@ impl Predecessor for PredecessorView<'_> {
         Ok(self.db.receipts.get(&(*principal, key.to_vec())).cloned())
     }
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.db.state.tables.get(table).map(|t| &t.def)) }
+    fn declared_reaction_keys(&self, table: &TableName) -> &[DeclaredReactionKey] {
+        self.reaction_keys.get(table).map_or(&[], Vec::as_slice)
+    }
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
         let time = self.db.state.time.unwrap_or(Timestamp::MIN).0;
         Ok(self.versions(table, key)?.iter().find(|row| row.valid.contains(time)).cloned())

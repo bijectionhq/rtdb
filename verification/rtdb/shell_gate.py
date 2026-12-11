@@ -23883,6 +23883,9 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, enrollment, "enrollment.require_principal(principal)?;", ("",))
         self.check_rejected_replacements(shell, enrollment, "enrollment.enrolled_at.0.checked_sub(1)",
             ("enrollment.enrolled_at.0.checked_sub(0)",))
+        self.check_rejected_replacements(shell,
+            "the embedded predecessor gives the ordered judge the keys bound by its registry (R74)",
+            "self.reaction_keys.get(table).map_or(&[], Vec::as_slice)", ("&[]",))
         ordered = "the keyed feed seeks the disjoint hash cover in original receipt order (R74)"
         projection = "keyed candidates use original positions and the ordinary visibility and mask projection (R74)"
         self.check_rejected_replacements(shell, ordered,

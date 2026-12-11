@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/embedded/src/memory/predecessor.rs"
+      ],
+      "require": {
+        "the embedded predecessor gives the ordered judge the keys bound by its registry (R74)": "(?s)let reaction_keys = db\\.state\\.reactions\\.bind_declared_keys\\(\\|table\\| db\\.state\\.tables\\.get\\(table\\)\\.map\\(\\|stored\\| &stored\\.def\\.def\\)\\).*?units, observed_arm: None, reaction_keys,.*?fn declared_reaction_keys\\(&self, table: &TableName\\).*?self\\.reaction_keys\\.get\\(table\\)\\.map_or\\(&\\[\\], Vec::as_slice\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
       ],
       "require": {

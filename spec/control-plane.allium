@@ -1364,6 +1364,8 @@ value ReactionSlotTransition {
     -- Only a successor with a matching event beyond its own constituent frontier gets a new due.
     -- Seeding a due seeks the newest matching receipt at each covered prefix without visiting the receipts before it.
     -- A declared column key supplied by an active enrollment is immutable for a row in the ordered predecessor.
+    -- The embedded predecessor binds distinct declared key columns from the active registry at its own cut.
+    -- Withdrawal releases the constraint when the last active enrollment using the column leaves the registry.
     -- Every retained valid-time slice supplies the same key evidence before a put can publish a replacement.
     -- A delete followed by a put in one arm does not remove that arm's key guard.
     -- HotKeySerialHandlerBound is one committed handler at a time for a single reaction, place and key.

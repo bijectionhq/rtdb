@@ -122,7 +122,7 @@ impl MemoryDatabase {
         let erased = family.closed_units(id);
         let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
         let clearance = self.state.reflected_clearance(&erased, family.erase_epoch()).map_err(|_| Refusal::EvidenceUnavailable)?;
-        let mut view = PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility.read_scope());
+        let mut view = PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility.read_scope())?;
         let resolution = loop {
             let verdict = SubmitJudge::judge_at(&view, visibility, principal, request, time, fingerprint, |previous| {
                 if let Some(previous) = previous && time.0 <= previous {

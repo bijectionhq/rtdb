@@ -2317,6 +2317,34 @@ fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore(
 }
 
 #[test]
+fn an_embedded_declared_reaction_key_comes_from_the_ordered_enrollment() {
+    use rtdb_typed::{changes::KeySelector, submit::reaction::{AdmittedInterest, ReactionInterest, ReactionMutation}};
+    use rtdb_value::{cell::KeyHashRange, error::ConflictKind};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition(), put(1, "east", b"fixture/u")]);
+    let id = uuid::Uuid::from_u128(74);
+    let interest = ReactionInterest::new_keyed(id, table(), None, KeySelector::DeclaredColumn("body".into()),
+        KeyHashRange::new(0, 1 << 32).unwrap()).unwrap();
+    let admitted = AdmittedInterest { principal: [4; 32], interest, enrolled_at: Version(1) };
+    let registry = ReactionRegistry::from_enrollments([admitted]).unwrap();
+    Arc::make_mut(&mut db.state).reactions = Arc::new(registry);
+
+    apply(&mut db, 2, vec![put(1, "east", b"fixture/u")]);
+    let before = db.cut();
+    let request = Submit {
+        database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![3; 16],
+        guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "west", b"fixture/u")],
+    };
+    assert!(matches!(db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3)),
+        Err(Refusal::Reaction(error)) if error.is(&Kind::Conflict(ConflictKind::KeyConflict))));
+    assert_eq!(db.cut(), before);
+
+    apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Withdraw(id))]);
+    assert!(matches!(apply(&mut db, 4, vec![put(1, "west", b"fixture/u")]), Evidence::Applied { .. }));
+}
+
+#[test]
 fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
     use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};

@@ -484,6 +484,8 @@ HotKeySerialHandlerBound is one committing handler per reaction, logical place a
 The ordered enrollment's key selector and initial range survive canonical request replay and the deadline checkpoint.
 The authenticated deadline read derives the initial lane's cursor from the commit before enrollment and uses enrollment itself as the first revision.
 Lane edits reopen the same binding and pass its selector into the successor receipt seek.
+The embedded ordered predecessor binds distinct declared columns from its active reaction registry and the table declaration at that cut.
+The last withdrawal for a column releases its guard for later submissions.
 There is no handler order across lanes.
 A reaction decision records its immutable slot root at its exact version as part of the same append reservation.
 Pool moves carry the roots those checkpoints name, copying shared pages once.
