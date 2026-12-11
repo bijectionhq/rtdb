@@ -85,6 +85,46 @@ async fn a_lost_home_of_two_shards_is_succeeded_by_one_composed_at_its_cut() {
     cell.logs().bear(SUCCESSOR, &cold).await.expect("D′'s birth root is a root a head is born on");
 }
 
+/// RV2, engine audit A9 (UNRUN; fixture as above, and guesses: `D′` is seated from its birth root at epoch 1 and serves a definition
+/// at a later time): `D′`'s first restore names `F′`, the first mark its birth records, as its predecessor, and the signed birth
+/// places its own line at exactly that version, which is how a restore chain reader authenticates the link no `Restored` frame holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restore_of_the_loss_successor_names_the_first_version_its_signed_birth_places() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let (cell, writer) = split_and_flushed(&clock).await;
+    let durable = rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap().unwrap();
+    drop(writer);
+    cell.logs().replace_keepers(200);
+    let log = cell.logs().observer(DATABASE);
+    let reader = cell.reader(DATABASE).await;
+    let (cold, _, _) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300)).await.unwrap();
+    cell.logs().bear(SUCCESSOR, &cold).await.unwrap();
+
+    let successor = cell.writer(SUCCESSOR, 1).await;
+    let epoch = successor.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(successor.database_id())).bytes();
+    clock.store(400, Ordering::SeqCst);
+    let later = adapter::Mutation::Define(TableDef {
+        table: TableName::new("app", "later").unwrap(),
+        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: Vec::new(), valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+    });
+    let (written, _) = successor.adapter_submit(
+        epoch, [7; 32], adapter::Submit { database_id, retry_key: vec![7; 16], guards: vec![], ops: vec![later], alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+    clock.store(500, Ordering::SeqCst);
+    successor.restore_to(Timestamp(written.system_time.0 - 1), None).await.expect("D′ restores in place");
+
+    let successor_log = cell.logs().observer(SUCCESSOR);
+    let observed = successor_log.observe_head().await.unwrap();
+    let birth = observed.fork_birth(&successor_log.db).unwrap().expect("D′ carries its signed birth");
+    let first = birth.frame.opening.header.succession_first(birth.witness.genesis.base).expect("D′'s birth places its line at F′");
+    let restore = observed.last_restore(&successor_log.db).unwrap().expect("D′'s restore publishes its marker");
+    assert_eq!(restore.previous_marker(), Some(first), "D′'s first restore names F′, which its signed birth authenticates");
+    assert!(restore.marker_version() > first);
+}
+
 /// H2 (guess: a write through the lost home's survivor after the successor's birth is refused by the takeover's fence): the
 /// transient seat fences the surviving shard's orphaned writer, so nothing it acknowledges lands after `D′` was composed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

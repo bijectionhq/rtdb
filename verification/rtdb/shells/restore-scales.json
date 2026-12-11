@@ -73,6 +73,30 @@
         "a sharded restore's predecessor resolves through the restore index to its signed opening, or is the successor's birth mark (SHARD-v2 R60 §4, L6, engine audit A9)": "if head\\.meta\\.birth_succession\\(\\) == Some\\(marker\\) \\{\\s+return Ok\\(Some\\(marker\\)\\);\\s+\\}[\\s\\S]*?if rtdb_unit_store::receipt_seals::restore_marker\\(store\\.as_ref\\(\\), &domain, &db, marker\\)\\.await\\?\\.is_some\\(\\) \\{\\s+return Ok\\(Some\\(marker\\)\\);\\s+\\}[\\s\\S]*?core\\.forks\\(\\)\\.publish_restore_marker\\(lsn\\)\\.await\\?;\\s+match rtdb_unit_store::receipt_seals::restore_marker\\(store\\.as_ref\\(\\), &domain, &db, marker\\)\\.await\\? \\{\\s+Some\\(_\\) => Ok\\(Some\\(marker\\)\\),\\s+None => Err\\(unresolved\\(\\)\\),\\s+\\}",
         "the restore context carries the authenticated predecessor (SHARD-v2 R60 §4, L6)": "let predecessor = restore_predecessor\\(core, &publication\\)\\.await\\?;[\\s\\S]*?commit_time: core\\.commit_time\\(\\)\\.await\\?,\\s+predecessor,\\s+\\}\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/frame_header.rs"
+      ],
+      "require": {
+        "a loss successor's signed birth places its first version F′ above its log position, and only its (SHARD-v2 R60 RV2)": "pub fn succession_first\\(&self, base: Lsn\\) -> Option<Version> \\{\\s+let Self::Genesis \\{ birth: Birth::Forked\\(fork\\), coordinates, \\.\\. \\} = self else \\{ return None \\};\\s+if !matches!\\(fork\\.origin\\(\\), crate::lineage::ForkOrigin::SucceedsLoss \\{ start: crate::lineage::LossStart::At\\(_\\), \\.\\. \\}\\) \\{\\s+return None;\\s+\\}\\s+coordinates\\.version\\(base\\)\\.ok\\(\\)\\.filter\\(\\|first\\| first\\.0 > base\\.0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/seal_history.rs"
+      ],
+      "require": {
+        "a restore's predecessor is a Restored opening the index resolves, or the successor's birth whose F′ it is (SHARD-v2 R60 RV2, A9)": "if let Some\\(restore\\) = rtdb_unit_store::receipt_seals::restore_marker\\(self\\.store\\.as_ref\\(\\), &self\\.domain, &log\\.db, version\\)\\.await\\? \\{\\s+return Ok\\(Predecessor::Restored\\(restore\\)\\);\\s+\\}\\s+match self\\.kept_any_birth\\(log\\)\\.await\\? \\{\\s+Some\\(birth\\) if birth\\.frame\\.opening\\.header\\.succession_first\\(birth\\.witness\\.genesis\\.base\\) == Some\\(version\\) => \\{\\s+Ok\\(Predecessor::Succession\\(birth\\)\\)\\s+\\}\\s+_ => Err\\(HistoryError::Unsealable\\),\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/floors.rs"
+      ],
+      "require": {
+        "a predecessor at the successor's birth mark retired the birth incarnation (SHARD-v2 R60 RV2)": "Some\\(version\\) => match history\\.predecessor\\(log, version\\)\\.await\\? \\{\\s+crate::seal_history::Predecessor::Restored\\(previous\\) => \\{\\s+let previous = previous\\.marker_position\\(\\);\\s+if previous >= entry\\.marker_position\\(\\) \\{ return Err\\(HistoryError::Discontinuous\\); \\}\\s+Some\\(previous\\)\\s+\\}\\s+crate::seal_history::Predecessor::Succession\\(_\\) => None,"
+      }
     }
   ]
 }

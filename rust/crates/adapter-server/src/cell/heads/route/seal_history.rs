@@ -92,6 +92,9 @@ impl BoundHeads {
             rtdb_cell::seal_history::ChainEnd::Floor(floor) => proto::restore_chain_page::End::Floor(
                 crate::cell::heads::floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(Empty {}))?,
             ),
+            rtdb_cell::seal_history::ChainEnd::Succession(birth) => proto::restore_chain_page::End::Succession(
+                crate::protocol::seal_evidence::fork_birth(&birth).map_err(|error| refusal(&error))?,
+            ),
         };
         Ok(proto::RestoreChainPage { entries, end: Some(end) })
     }

@@ -218,6 +218,9 @@ message RestoreChainPage {
     rtdb.data.v1.Empty birth = 3;
     // The chain reached the database's restorable floor; earlier openings lie below this authenticated floor.
     RestorableFloor floor = 4;
+    // The oldest entry's previous marker is the first version of a loss successor's own line, which its signed SucceedsLoss
+    // birth places above its log position and no Restored record holds: the chain reached that birth.
+    ForkBirthEvidence succession = 5;
   }
 }
 

@@ -2958,6 +2958,7 @@
    "rtdb.cell.v1.RestoreChainPage.entries=1",
    "rtdb.cell.v1.RestoreChainPage.floor=4",
    "rtdb.cell.v1.RestoreChainPage.next_marker=2",
+   "rtdb.cell.v1.RestoreChainPage.succession=5",
    "rtdb.cell.v1.RestoreChainReply.page=1",
    "rtdb.cell.v1.RestoreChainReply.refusal=2",
    "rtdb.cell.v1.RestoreChainRequest.database_id=1",

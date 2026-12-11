@@ -443,6 +443,19 @@ impl FrameHeader {
         }
     }
 
+    /// `F′`, where this is the signed birth, at the genesis base `base`, of the successor `D′` of a lost home of shards (SHARD-v2
+    /// R60 RV2, A6): a `SucceedsLoss` birth from the lost checkpoint whose coordinates place its frame at a version above its log
+    /// position, the first version of `D′`'s own line. `D′`'s birth head records the interval `(C, F′)` as the first mark of its
+    /// restore chain, which no `Restored` frame holds, so a restore of `D′` names `F′` as its predecessor and a chain reader
+    /// authenticates that link by this birth. `None` for every other birth, whose line continues at its log positions.
+    pub fn succession_first(&self, base: Lsn) -> Option<Version> {
+        let Self::Genesis { birth: Birth::Forked(fork), coordinates, .. } = self else { return None };
+        if !matches!(fork.origin(), crate::lineage::ForkOrigin::SucceedsLoss { start: crate::lineage::LossStart::At(_), .. }) {
+            return None;
+        }
+        coordinates.version(base).ok().filter(|first| first.0 > base.0)
+    }
+
     pub fn coordinates(&self) -> FrameCoordinates {
         match self {
             Self::Genesis { coordinates, .. } => *coordinates,
@@ -745,6 +758,23 @@ mod tests {
 
     fn genesis(birth: Birth, coordinates: FrameCoordinates) -> FrameHeader {
         FrameHeader::Genesis { birth, coordinates, digest: [3; 32] }
+    }
+
+    #[test]
+    fn only_a_loss_successor_birth_placed_above_its_log_position_names_its_first_version() {
+        let point = ForkPoint { cut: TimedCut { basis: Cut::new([1; 16], 30), system_time: Timestamp(300) }, filter: None };
+        let successor = |start| Birth::Forked(ForkedBirth::new(DatabaseId([2; 16]), ForkOrigin::SucceedsLoss {
+            lost: DatabaseId([1; 16]), start,
+        }).unwrap());
+        let base = Lsn(10);
+        let placed = FrameCoordinates::aligned_at(base, Version(51)).unwrap();
+        assert_eq!(genesis(successor(LossStart::At(point)), placed).succession_first(base), Some(Version(51)), "D′'s F′");
+        assert_eq!(genesis(successor(LossStart::At(point)), FrameCoordinates::default()).succession_first(base), None,
+            "a successor whose line continues at its log positions has no F′");
+        assert_eq!(genesis(successor(LossStart::Empty), placed).succession_first(base), None, "an empty successor starts no line above");
+        assert_eq!(genesis(forked(30, Timestamp(300), None), placed).succession_first(base), None, "a fork child is no successor");
+        assert_eq!(genesis(created(), placed).succession_first(base), None);
+        assert_eq!(continuing(ContinuingTime::Untimed, placed).succession_first(base), None);
     }
 
     #[test]

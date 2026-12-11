@@ -302,6 +302,83 @@ fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
     assert_eq!(verify_fork_filter_opening(&evidence, &retired_single), Err(SealRefused::Malformed));
 }
 
+/// The signed `SucceedsLoss` birth of the loss successor `child`, its frame placed at the version `first` above its genesis base 1
+/// (SHARD-v2 R60 RV2): `F′`, the first version of its own line.
+fn succession_birth_evidence(child: [u8; 16], first: u64) -> proto::ForkBirthEvidence {
+    use rtdb_history::frame_header::{FrameCoordinates, FrameHeader, FrameOpening};
+    use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
+    use rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
+    let signer = Signer::generate();
+    let mut genesis = genesis(&signer, 1, Predecessor::Empty);
+    genesis.db.db = DbId(u128::from_be_bytes(child));
+    genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
+    let point = ForkPoint { cut: TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(20) }, filter: None };
+    let opening = FrameOpening {
+        header: FrameHeader::Genesis {
+            coordinates: FrameCoordinates::aligned_at(Lsn(1), Version(first)).unwrap(), digest: [3; 32],
+            birth: Birth::Forked(ForkedBirth::new(DatabaseId(child), ForkOrigin::SucceedsLoss {
+                lost: DatabaseId([1; 16]), start: LossStart::At(point),
+            }).unwrap()),
+        },
+        record_leaf: [5; 32],
+    };
+    let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
+    let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
+    let witness = WriterSeal { genesis, seal: Some(seal) };
+    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap()).unwrap()
+}
+
+#[test]
+fn a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version() {
+    use proto::restore_chain_page::End;
+    use rtdb_history::frame_header::RestoredControlFields;
+
+    let writer = Signer::generate();
+    let seg = genesis(&writer, 1, Predecessor::Empty);
+    let db_id = seg.db.db.0.to_be_bytes();
+    let fields = RestoredControlFields {
+        marker_position: Lsn(9),
+        marker_version: rtdb_value::coord::Version(9),
+        cap_position: rtdb_value::coord::Version(6),
+        cap_time_micros: Some(6),
+        previous_marker: Some(rtdb_value::coord::Version(4)),
+        restore_time_micros: Some(6),
+    };
+    let entry = sealed_restore_entry(&writer, &seg, fields, [0xc3; 32]);
+    let page = |end| proto::RestoreChainPage { entries: vec![entry.clone()], end: Some(end) };
+    let succession = succession_birth_evidence(db_id, 4);
+
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(End::Succession(succession.clone()))),
+        Ok((vec![fields], VerifiedChainEnd::Succession(4))),
+    );
+    assert_eq!(
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(4), &proto::RestoreChainPage {
+            entries: Vec::new(), end: Some(End::Succession(succession.clone())),
+        }),
+        Ok((Vec::new(), VerifiedChainEnd::Succession(4))),
+        "a page asked from F′ itself ends at the birth",
+    );
+    for (end, why) in [
+        (End::Succession(succession_birth_evidence(db_id, 5)), "a successor birth at another first version"),
+        (End::Succession(succession_birth_evidence([8; 16], 4)), "another database's successor birth"),
+        (End::Succession(birth_evidence(db_id, [9; 16], 4, Some(4), None)), "a fork child's birth, which starts no line above"),
+        (End::Birth(proto::Empty {}), "a plain birth after an entry that names a predecessor"),
+    ] {
+        assert_eq!(
+            verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(end)),
+            Err(SealRefused::Discontinuous),
+            "{why}",
+        );
+    }
+    assert_eq!(
+        verify_restore_chain_reply(&db_id, None, &proto::RestoreChainPage { entries: Vec::new(), end: Some(End::Succession(succession)) }),
+        Err(SealRefused::Discontinuous),
+        "a page read from the head with no entry never ends at a successor's birth",
+    );
+}
+
 fn sealed_restore_entry(
     signer: &Signer,
     seg: &SegmentGenesis,
