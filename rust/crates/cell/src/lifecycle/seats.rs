@@ -1241,6 +1241,9 @@ impl Seats {
             DurablePoint::Fork { .. } | DurablePoint::Empty => {
                 // Never flushed: its durable placement is the birth root's, which names no shard (`require_unplaced_birth`).
                 rtdb_writer::require_unplaced_birth(&durable_root)?;
+                // A split after the birth is in the log past it, which the birth root cannot show (SHARD-v2 R60 guard, G2).
+                let born_at = match &durable { DurablePoint::Fork { cap, .. } => logkeeper_contract::Lsn(cap.0), _ => logkeeper_contract::Lsn(0) };
+                self.databases.reader_database(DatabaseId::from(lost.0)).await?.refuse_sharded_since(born_at).await?;
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, birth_time).await?
             }

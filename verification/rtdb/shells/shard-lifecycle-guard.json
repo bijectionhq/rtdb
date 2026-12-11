@@ -18,7 +18,10 @@
         "a fork point refuses a database of shards before any effect": "pub\\s+async\\s+fn\\s+fork_point\\(\\&mut\\s+self,\\s+time:\\s+Timestamp\\)\\s+\\->\\s+Result<PinnedRoot>\\s+\\{\\s+Box::pin\\(async\\s+move\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+fork\\s+point\"\\)\\?;",
         "a fork pin refuses a database of shards before any effect": "pub\\s+async\\s+fn\\s+fork\\(\\&mut\\s+self,\\s+child:\\s+DatabaseId,\\s+at:\\s+u64\\)\\s+\\->\\s+Result<\\(u64,\\s+\\[u8;\\s+32\\]\\)>\\s+\\{\\s+Box::pin\\(async\\s+move\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+fork\"\\)\\?;",
         "a declared-loss successor of a running database of shards is refused before any read": "if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+declared\\-loss\\s+successor\"\\)\\?;\\s+\\}",
-        "a parked database's fork and loss successor refuse once its root is loaded and close the opened edge": "if\\s+let\\s+Err\\(refused\\)\\s+=\\s+self\\.refuse_sharded\\(\"A\\s+fork\\s+or\\s+declared\\-loss\\s+successor\"\\)\\s+\\{\\s+rtdb_unit_store::crypt::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\),\\s+parent,\\s+child\\)\\.await\\?;\\s+return\\s+Err\\(refused\\);\\s+\\}"
+        "a parked database's fork and loss successor refuse once its root is loaded and close the opened edge": "if\\s+let\\s+Err\\(refused\\)\\s+=\\s+self\\.refuse_sharded\\(\"A\\s+fork\\s+or\\s+declared\\-loss\\s+successor\"\\)\\s+\\{\\s+rtdb_unit_store::crypt::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\),\\s+parent,\\s+child\\)\\.await\\?;\\s+return\\s+Err\\(refused\\);\\s+\\}",
+        "a retained root refuses a database of shards before it flushes or publishes (G1)": "pub\\s+async\\s+fn\\s+retained_root\\(\\&mut\\s+self,\\s+at:\\s+Option<u64>\\)\\s+\\->\\s+Result<\\(u64,\\s+\\[u8;\\s+32\\]\\)>\\s+\\{\\s+Box::pin\\(async\\s+move\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+retained\\s+root\"\\)\\?;",
+        "a declared loss reads the log past its newest checkpoint before the fork over its root (G2)": "self\\.refuse_sharded_since\\(Lsn\\(durable\\.through\\.0\\)\\)\\.await\\?;\\s+let\\s+point\\s+=\\s+self\\.fork_over\\(root,\\s+child,\\s+ForkFrom::Head\\)",
+        "the tail scan refuses any frame of another stream and any shard record but a reservation event": "!matches!\\(entry\\.coordinates\\.stream,\\s+FrameStream::Home\\)\\s+\\|\\|\\s+matches!\\(&entry\\.record,\\s+Record::Shard\\(record\\)\\s+if\\s+!matches!\\(record,\\s+ShardRecord::Reservation\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)"
       }
     },
     {
@@ -43,7 +46,8 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a loss successor of a Fork or Empty durable point passes the birth root through the placement proof before its successor root is written": "DurablePoint::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+DurablePoint::Empty\\s+=>\\s+\\{[^\\n]*\\n[^\\n]*\\n\\s*rtdb_writer::require_unplaced_birth\\(\\&durable_root\\)\\?;\\s*let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);"
+        "a loss successor of a Fork or Empty durable point passes the birth root through the placement proof before its successor root is written": "DurablePoint::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+DurablePoint::Empty\\s+=>\\s+\\{[^\\n]*\\n[^\\n]*\\n\\s*rtdb_writer::require_unplaced_birth\\(\\&durable_root\\)\\?;\\s*//[^\\n]*\\n\\s*let\\s+born_at\\s+=[^\\n]*\\n\\s*self\\.databases\\.reader_database\\(DatabaseId::from\\(lost\\.0\\)\\)\\.await\\?\\.refuse_sharded_since\\(born_at\\)\\.await\\?;\\s*let\\s+buffers\\s+=\\s+self\\.databases\\.opener\\(\\)\\.buffers\\(\\);",
+        "a never-flushed loss reads the log past its birth for a shard record before its successor root is written (a split after birth, G2)": "refuse_sharded_since\\(born_at\\)\\.await\\?;"
       }
     },
     {
@@ -51,7 +55,7 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "a fork child drops the parent's shard placement, born at one shard, which is why a Fork durable point is never sharded": "_,\\s+//\\s+\\(2\\)\\s+the\\s+shard\\s+placement:\\s+the\\s+child\\s+is\\s+born\\s+at\\s+one\\s+shard\\s+\\(SHARD\\-v1\\s+\u00a78\\)"
+        "a fork child drops the parent's shard placement, born at one shard, which is why a Fork durable point is never sharded": "_,\\s+//\\s+\\(2\\)\\s+the\\s+shard\\s+placement:\\s+the\\s+child\\s+is\\s+born\\s+at\\s+one\\s+shard\\s+\\(SHARD\\-v1\\s+§8\\)"
       }
     },
     {

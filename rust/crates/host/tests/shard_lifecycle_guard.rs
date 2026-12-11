@@ -66,6 +66,9 @@ async fn fork_restore_and_declared_loss_of_a_database_of_shards_are_refused() {
     let basis = writer.fork_root(CHILD, ForkFrom::Head).await.unwrap();
     let durable = basis.parent.clone();
 
+    // A database of one shard holds no shard record past its durable point (guess: the fixture's tail is readable).
+    writer.refuse_sharded_since(logkeeper_contract::Lsn(durable.through.0)).await.expect("N = 1 has no shard record in its tail");
+
     writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
         start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
@@ -75,6 +78,11 @@ async fn fork_restore_and_declared_loss_of_a_database_of_shards_are_refused() {
     refused(writer.fork_point(defined).await);
     refused(writer.restore_to(defined, None).await);
     refused(writer.fork_lost(&durable, CHILD, defined).await);
+    // G1: a retained root flushes and publishes on the one appender's own writer, so it refuses at N > 1 too.
+    refused(writer.retained_root(None).await);
+    // G2: the durable point `durable` is the N = 1 checkpoint taken before the split, whose root names no placement. The
+    // split's `Place` is in the log past it, so the tail scan alone refuses the loss that would orphan the shard databases.
+    refused(writer.refuse_sharded_since(logkeeper_contract::Lsn(durable.through.0)).await);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

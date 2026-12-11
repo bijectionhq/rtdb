@@ -25,6 +25,9 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_fold_per
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
+use rtdb_format::log_record::{Record, shard::ShardRecord};
+use rtdb_tx::log_entry::RecordLog;
+use rtdb_log::{frame_header::FrameStream, segment_log::{FindTxError, segment_log_error}};
 use rtdb_fold_persisted::placed_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, RootRef};
 
 mod census;
@@ -120,6 +123,36 @@ impl Forks<'_> {
             ));
         }
         Ok(())
+    }
+
+    /// Refuses `rtdb.shard/restore-unsupported-sharded` when the log past `after` holds a record that a database of more than
+    /// one shard appends: a frame of another shard's stream, or any shard record but a reservation event, which a database
+    /// of one shard holds without a placement (SHARD-v2 R60 guard, G2). A declared loss continues the newest durable point
+    /// `after`, and the placement at the head is that point's plus what the log appended past it: a database that split
+    /// after its newest checkpoint is sharded though the checkpoint's root names no placement, and its successor would
+    /// orphan the shard databases outside the R53 window and the K11 erase plan. A tail that cannot be read proves nothing,
+    /// so it refuses with the read's own error.
+    pub async fn refuse_sharded_since(&self, after: Lsn) -> Result<()> {
+        let log = &self.database.db_log;
+        let end = log.head().await.map_err(segment_log_error)?;
+        let from = Lsn(after.0.saturating_add(1));
+        if from > end {
+            return Ok(());
+        }
+        let placed = log.find_tx(from..=end, |lsn, bytes| {
+            let entry = log.decode(lsn, bytes)?;
+            Ok(!matches!(entry.coordinates.stream, FrameStream::Home)
+                || matches!(&entry.record, Record::Shard(record) if !matches!(record, ShardRecord::Reservation { .. })))
+        }).await;
+        match placed {
+            Ok(None) => Ok(()),
+            Ok(Some(at)) => Err(Anomaly::from_code(
+                crate::errors::RESTORE_UNSUPPORTED_SHARDED,
+                format!("The log holds a shard record at {} past the durable point; a declared-loss successor of a database of more than one shard is not supported yet", at.0),
+            )),
+            Err(FindTxError::Scan(error)) => Err(super::flush::flush_chain_scan_error(error)),
+            Err(FindTxError::Predicate(error)) => Err(error),
+        }
     }
 
     /// Writes a fork's selected rows and catalog before its birth root can point at them.
@@ -258,6 +291,7 @@ impl Forks<'_> {
     /// top-page digest. Nothing holds it: a fork holds the root it reads through its edge.
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
+            self.refuse_sharded("A retained root")?;
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
             if at.is_none() {
@@ -534,6 +568,8 @@ impl Forks<'_> {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
             }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
+            // The durable placement is the head's: the checkpoint's root and the log past it (SHARD-v2 R60 guard, G2).
+            self.refuse_sharded_since(Lsn(durable.through.0)).await?;
             let point = self.fork_over(root, child, ForkFrom::Head).await?;
             let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.

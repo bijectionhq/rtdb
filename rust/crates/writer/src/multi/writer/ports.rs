@@ -108,6 +108,7 @@ pub(super) enum WriterControl {
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
     FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
+    RefuseShardedSince { after: Lsn, reply: Reply<()> },
     ForkLost { durable: Checkpoint, child: Uuid, birth_time: Timestamp, reply: Reply<(ColdImage, RootBasis)> },
     ResolveRestoreTime { log: DatabaseLog, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
@@ -509,6 +510,10 @@ impl WriterControl {
             }
             Self::SharedBirth { child, origin, window, staging, reply } => {
                 let result = db.forks().shared_birth(child, &origin, window, staging.as_ref()).await;
+                finish(db, status, reply, result);
+            }
+            Self::RefuseShardedSince { after, reply } => {
+                let result = db.forks().refuse_sharded_since(after).await;
                 finish(db, status, reply, result);
             }
             Self::ForkLost { durable, child, birth_time, reply } => {
@@ -1044,6 +1049,12 @@ impl WriterHandle {
     ) -> Result<ColdImage> {
         let origin = Box::new(origin.clone());
         self.call_control(|reply| WriterControl::SharedBirth { child, origin, window, staging, reply }).await
+    }
+
+    /// Refuses `rtdb.shard/restore-unsupported-sharded` when this parked database's log past `after` holds a shard record
+    /// (SHARD-v2 R60 guard, G2): the proof a never-flushed declared loss is of a database of one shard.
+    pub async fn refuse_sharded_since(&self, after: Lsn) -> Result<()> {
+        self.call_control(|reply| WriterControl::RefuseShardedSince { after, reply }).await
     }
 
     pub async fn fork_lost(&self, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis)> {
