@@ -216,21 +216,17 @@ mod tests {
 
     #[test]
     fn the_head_annex_v4_round_trips_control_section_and_refuses_older_versions() {
-        let value = HeadAnnex {
-            floor: RestorableFloor { position: 9, time_micros: Some(-1) },
-            collected_before: 0,
-            collection_candidate: None,
-            row_deadlines: RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) },
-            row_deadline_append: RowDeadlineAppend::new(
-                Lsn(10),
-                [3; 32],
-                RowDeadlineRoots { slots: Some([4; 32]), fired: Some([5; 32]) },
-            ),
-            retained_deadline_slots: Some([6; 32]),
-            control: Bytes::from_static(b"standing-payload"),
-            version_ceiling: None,
-            lineage_stamps: BTreeSet::new(),
+        let value = full();
+        let retired = HeadAnnex {
+            row_deadlines: RowDeadlineRoots { slots: None, fired: value.row_deadlines.fired },
+            row_deadline_append: None,
+            retained_deadline_slots: value.row_deadlines.slots,
+            ..value.clone()
         };
+        let terminal = retired.encode();
+        assert!(terminal.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
+        assert_eq!(HeadAnnex::decode(&terminal), Some(retired));
+
         let encoded = value.encode();
         assert!(encoded.len() <= logkeeper_contract::MAX_HEAD_ANNEX);
         assert_eq!(HeadAnnex::decode(&encoded), Some(value));
@@ -283,7 +279,6 @@ mod tests {
         }
         bytes.extend_from_slice(&16u16.to_be_bytes());
         bytes.extend_from_slice(b"standing-payload");
-        bytes.extend_from_slice(&[6; 32]);
         bytes
     }
 
@@ -298,7 +293,7 @@ mod tests {
                 [3; 32],
                 RowDeadlineRoots { slots: Some([4; 32]), fired: Some([5; 32]) },
             ),
-            retained_deadline_slots: Some([6; 32]),
+            retained_deadline_slots: None,
             control: Bytes::from_static(b"standing-payload"),
             version_ceiling: None,
             lineage_stamps: BTreeSet::new(),
