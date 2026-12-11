@@ -999,10 +999,11 @@ pub enum RetainedReceipt {
     Expired,
 }
 
-/// A stored version: its system time and its event ordinal there, which name it in its row's history.
+/// A stored version's time and transaction version, followed by its ordinal within that commit.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct VersionAt {
     pub system_from: Timestamp,
+    pub version: u64,
     pub ordinal: u64,
 }
 

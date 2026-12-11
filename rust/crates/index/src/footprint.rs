@@ -181,7 +181,7 @@ mod tests {
     fn entry(key: &[u8], sign: Sign, length: i64) -> SignedEntry {
         SignedEntry {
             key: key.to_vec(), sign, at: 1, time: 1, payload: vec![],
-            version: VersionId { iid: [0; 16], system_from: 1, ordinal: 0 },
+            version: VersionId { iid: [0; 16], system_from: 1, version: 0, ordinal: 0 },
             summary: Summary { rows: 1, length, sums: vec![] },
         }
     }

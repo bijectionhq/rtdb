@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
 use prost::Message;
-use rtdb_index::{section::SectionKey, text::epochs::{ErasePartition, SourceErase, TextLabel}};
+use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{ErasePartition, SourceErase, TextLabel}};
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
@@ -142,6 +142,7 @@ impl Schema for TextEraseCorrections {
             database: Some(self.cut.basis.database_id().to_vec()),
             version: Some(self.cut.basis.position()),
             clock: Some(self.cut.system_time.0),
+            source_identity_revision: Some(VersionId::ENCODING_REVISION),
             partitions: codec().serialize(&self.places).map_err(|_| invalid())?,
             source_transitions: if self.sources.is_empty() { Vec::new() }
                 else { codec().serialize(&self.sources).map_err(|_| invalid())? },
@@ -149,7 +150,9 @@ impl Schema for TextEraseCorrections {
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        Self::decode_frame(proto::TextEraseCorrections::decode(bytes).map_err(|_| invalid())?)
+        let frame = proto::TextEraseCorrections::decode(bytes).map_err(|_| invalid())?;
+        if frame.source_identity_revision != Some(VersionId::ENCODING_REVISION) { return Err(invalid()); }
+        Self::decode_frame(frame)
     }
 }
 

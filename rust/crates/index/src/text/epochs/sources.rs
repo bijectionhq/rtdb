@@ -37,8 +37,8 @@ impl Sources {
     }
 
     pub(super) fn versions_of(&self, iid: [u8; 16]) -> impl Iterator<Item = VersionId> + '_ {
-        let first = VersionId { iid, system_from: i64::MIN, ordinal: 0 };
-        let last = VersionId { iid, system_from: i64::MAX, ordinal: u64::MAX };
+        let first = VersionId { iid, system_from: i64::MIN, version: 0, ordinal: 0 };
+        let last = VersionId { iid, system_from: i64::MAX, version: u64::MAX, ordinal: u64::MAX };
         self.0.range(first..=last).map(|(version, _)| *version)
     }
 
@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn a_retracted_source_retains_its_prior_numeric_contribution_at_the_restore_cap() -> Result<()> {
-        let version = VersionId { iid: [1; 16], system_from: 100, ordinal: 2 };
+        let version = VersionId { iid: [1; 16], system_from: 100, version: 0, ordinal: 2 };
         let label = Some([2; 32]);
         let term = [3; 32].to_vec();
         let delta = |sign| PartitionDelta {

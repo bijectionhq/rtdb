@@ -7,7 +7,7 @@ use rtdb_index::{derive::{Asserted, IndexTarget, ProjectableImage}, projection::
 use rtdb_value::{error::Result, id::Iid, time::Interval};
 
 pub fn version_of(event: &StoredEvent) -> VersionId {
-    VersionId { iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal() }
+    event.header().version().into()
 }
 
 fn span(valid: &Interval) -> (i64, i64) { (valid.lower().0, valid.upper().0) }

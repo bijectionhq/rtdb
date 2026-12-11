@@ -195,6 +195,12 @@ pub struct SlotWrite {
     version: Option<rtdb_value::position::TxId>,
 }
 
+impl SlotWrite {
+    pub(crate) fn coordinate(self) -> (Timestamp, u64) {
+        (self.time, self.version.and_then(|version| u64::try_from(version.0).ok()).unwrap_or_default())
+    }
+}
+
 impl From<rtdb_value::time::EventHeader> for SlotWrite {
     fn from(event: rtdb_value::time::EventHeader) -> Self {
         Self { time: event.system_from, version: event.position.map(|position| position.transaction) }

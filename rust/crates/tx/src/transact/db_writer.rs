@@ -302,7 +302,7 @@ impl<'a> Reads<'a> {
         let events = self.point(table, self.entity_iid(table, id)?)?;
         Ok(events.iter()
             .filter(|event| matches!(event.operation, StoredOperation::Erase)
-                || !erasures.hides(table, event.iid, event.system_from, event.header().ordinal(), event.valid_time))
+                || !erasures.hides(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal(), event.valid_time))
             .map_while(Version::from_event).collect())
     }
 
@@ -520,7 +520,7 @@ pub(crate) fn authenticate_kept_event(
 ) -> Result<()> {
     let generation = meta.table(erased.table).map(|definition| definition.generation);
     let owner = base.meta.shard_placement().owner(kept_event_cell(base, erased.table, erased.iid)).shard;
-    let ended = rtdb_fold_core::erasure::EraseMark { time: Timestamp(event.version.0), ordinal: event.version.1 };
+    let ended = rtdb_fold_core::erasure::EraseMark { time: Timestamp(event.version.0), version: event.version.1, ordinal: event.version.2 };
     if event.database != cut.basis.database_id() || event.ended_at != cut.basis.position() {
         return Err(kept_event_forged("A kept event names another ending record"));
     }
@@ -756,7 +756,7 @@ fn stage_over(
                     }
                     let iid = crate::typed::placer::row_iid(base.snapshot().lineage_keys(), &class, &table, &event.key)?;
                     if iid.0 != event.version.iid || event.deadline > cut.system_time.0
-                        || event.version.system_from >= cut.system_time.0
+                        || (event.version.system_from, event.version.version) >= (cut.system_time.0, cut.basis.position())
                         || !rtdb_value::place::split_key(&event.key).is_some_and(|(name, _)| name == place)
                     {
                         return Err(kept_event_forged("An expiry fold names a different place, row, or expiry than its ending permits"));
@@ -766,7 +766,7 @@ fn stage_over(
                         let identity = rtdb_index::kept_total::KeptEvent {
                             database: cut.basis.database_id(), ended_at: cut.basis.position(), owner: owner.0,
                             table: table.clone(), generation, projection: *projection, place: place.clone(), row: iid.0,
-                            version: (event.version.system_from, event.version.ordinal), deadline: Some(event.deadline),
+                            version: (event.version.system_from, event.version.version, event.version.ordinal), deadline: Some(event.deadline),
                         };
                         meta = match &event.group {
                             Some(group) => meta.settle_expiry_contribution(&identity, &group.contribution(*projection, true), cut.system_time, floor)?,

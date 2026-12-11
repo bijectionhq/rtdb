@@ -558,7 +558,7 @@ mod tests {
         let rows = SAMPLE_LIMIT + 73;
         let version = |i: usize| VersionId {
             iid: (i as u128).to_be_bytes(),
-            system_from: i as i64,
+            system_from: i as i64, version: 0,
             ordinal: 0,
         };
         for i in 0..rows {

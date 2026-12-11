@@ -19,7 +19,7 @@ struct EraseSelection {
 pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) -> Result<TextEraseSources> {
     let snapshot = base.snapshot();
     let whole = write.erases()?.into_iter().map(|(table, iid, ordinal)| {
-        ((table, iid), EraseMark { time: write.tx_key().system_time, ordinal })
+        ((table, iid), EraseMark { time: write.tx_key().system_time, version: u64::try_from(write.tx_key().tx_id.0).unwrap_or_default(), ordinal })
     }).collect::<BTreeMap<_, _>>();
     let mut places = BTreeMap::<_, EraseSelection>::new();
     for effect in effects {
@@ -44,7 +44,7 @@ pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) ->
             let selection = places.entry((table, place)).or_default();
             if let Effect::EraseVersions { versions, .. } = effect {
                 selection.exact.extend(versions.iter().map(|mark| VersionId {
-                    iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal,
+                    iid: iid.0, system_from: mark.time.0, version: mark.version, ordinal: mark.ordinal,
                 }));
             } else {
                 let mark = whole.get(&(table.clone(), iid)).ok_or_else(invalid_record)?;
@@ -62,7 +62,7 @@ pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) ->
                 let mut retired: BTreeSet<_> = selection.exact.iter().copied().filter(|version| own.contains_source(*version)).collect();
                 for (iid, mark) in &selection.through {
                     retired.extend(own.source_versions(iid.0).take_while(|source| {
-                        mark.covers(Timestamp(source.system_from), source.ordinal)
+                        mark.covers(Timestamp(source.system_from), source.version, source.ordinal)
                     }));
                 }
                 if !retired.is_empty() {
@@ -77,7 +77,7 @@ pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) ->
             let mut retired = selection.exact.clone();
             for (iid, mark) in &selection.through {
                 retired.extend(epochs.source_versions(iid.0).take_while(|source| {
-                    mark.covers(Timestamp(source.system_from), source.ordinal)
+                    mark.covers(Timestamp(source.system_from), source.version, source.ordinal)
                 }));
             }
             corrections.insert((key.clone(), place.clone()), SourceErase { retired, changes: BTreeMap::new() });

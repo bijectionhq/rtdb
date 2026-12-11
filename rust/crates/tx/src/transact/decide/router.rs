@@ -209,8 +209,8 @@ pub(in crate::transact) fn erase_models(
         let mut affected = None;
         for event in events {
             let rtdb_format::event::StoredOperation::Put(model) = &event.operation else { continue };
-            let mark = rtdb_fold_core::erasure::EraseMark { time: event.system_from, ordinal: event.header().ordinal() };
-            if erasures.slot(&table, event.iid, mark.time, mark.ordinal).is_some() { continue; }
+            let mark = rtdb_fold_core::erasure::EraseMark { time: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() };
+            if erasures.slot(&table, event.iid, mark.time, mark.version, mark.ordinal).is_some() { continue; }
             versions.push(mark);
             if training_units(model)?.any(|unit| units.contains(&unit)) {
                 let id = model.get("_id").ok_or_else(invalid_router_record)?.entity_id()?;

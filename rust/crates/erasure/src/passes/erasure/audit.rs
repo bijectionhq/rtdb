@@ -179,8 +179,7 @@ impl<'a> ContentAudit<'a> {
                     let bytes = store.read_object(&key, ObjectRead::Whole).await?;
                     let section = rtdb_index::section::Section::decode(&bytes)?;
                     let holds = section.entries().iter().any(|entry| {
-                        erased.slot(table, rtdb_value::id::Iid(entry.version.iid), rtdb_value::timestamp::Timestamp(entry.version.system_from),
-                            entry.version.ordinal).is_some()
+                        erased.slot(table, rtdb_value::id::Iid(entry.version.iid), rtdb_value::timestamp::Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_some()
                     });
                     self.settle(name, holds, 1).await?
                 }

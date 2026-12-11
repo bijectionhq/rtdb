@@ -183,8 +183,8 @@ pub fn published_text_statistics_at_clock(
         return Ok(None);
     }
     if erasures.table(&key.table).is_some_and(|table| {
-        table.exact().any(|(_, _, erased_at)| erased_at > system_time)
-            || table.marks().any(|(_, mark)| mark.time > system_time)
+        table.exact().any(|(_, _, erased_at)| erased_at > (system_time, at.0))
+            || table.marks().any(|(_, mark)| (mark.time, mark.version) > (system_time, at.0))
     }) {
         return Ok(None);
     }
@@ -454,7 +454,7 @@ mod tests {
     fn a_punctured_page_reads_absent_only_where_the_masks_hide_every_version_it_may_hold() {
         let head = head();
         let mut erased = LineageErasures::default();
-        erased.add(&ErasedSubjects { t_e: Timestamp(20), tables: BTreeMap::from([(docs(), BTreeMap::from([(Iid([5; 16]), u64::MAX)]))]), versions: BTreeMap::new() });
+        erased.add(&ErasedSubjects { t_e: Timestamp(20), version: 0, tables: BTreeMap::from([(docs(), BTreeMap::from([(Iid([5; 16]), u64::MAX)]))]), versions: BTreeMap::new() });
         let read = read(&head.with_lineage_erasures(Arc::new(erased)), None, head.cut()).unwrap();
         read.explain_missing_page(&docs(), &page(5, 5, (10, 20))).unwrap();
         let unreadable = |page: MissingPage| read.explain_missing_page(&docs(), &page).unwrap_err().code.name;

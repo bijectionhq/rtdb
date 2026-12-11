@@ -394,9 +394,10 @@ impl<'a> Candidate<'a> {
         let placement = self.meta.shard_placement();
         let events = self.view.reads.point(table, iid)?;
         let source = events.iter().find(|source| source.system_from == visible.system_from && source.valid_time == visible.valid
+            && super::db_writer::event_version(source) == visible.position
             && matches!(&source.operation, rtdb_format::event::StoredOperation::Put(cells) if cells == stored)).ok_or_else(forged)?;
         let version = rtdb_fold_persisted::index::derive::version_of(source);
-        if !versions.iter().any(|mark| mark.time == visible.system_from && mark.ordinal == version.ordinal) {
+        if !versions.iter().any(|mark| mark.time == visible.system_from && mark.version == version.version && mark.ordinal == version.ordinal) {
             return Err(forged());
         }
         let image = index_projection::Image { row: cells::row(&defined, key, visible.valid, stored)?, version };
@@ -407,7 +408,7 @@ impl<'a> Candidate<'a> {
                 database: self.cut.basis.database_id(), ended_at: self.cut.basis.position(),
                 owner: placement.owner(super::db_writer::kept_event_cell(self.view.head, table, iid)).shard.0,
                 table: table.clone(), generation, projection: section.identity, place: place.to_vec(), row: iid.0,
-                version: (version.system_from, version.ordinal), deadline,
+                version: (version.system_from, version.version, version.ordinal), deadline,
             });
             Ok(super::db_writer::KeptCount { index: name.to_owned(), projection: section.identity, event, group })
         }).collect()

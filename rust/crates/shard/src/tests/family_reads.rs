@@ -247,7 +247,7 @@ async fn an_inherited_kept_event_settles_once_and_only_at_the_owner_of_its_cell(
     let evidence = CellOwnerEvidence { database: [1; 16], at: 9, owner: ShardId(2), predecessor: Some(ShardId(1)) };
     let ended = KeptEvent {
         database: [1; 16], ended_at: 9, owner: 2, table, generation, projection: [7; 32], place: b"eu".to_vec(), row: [5; 16],
-        version: (100, 3), deadline: None,
+        version: (100, 8, 3), deadline: None,
     };
     let foreign = settle_inherited(&meta, ShardId(1), &evidence, &ended, Timestamp(100), Timestamp::MIN).unwrap();
     assert!(matches!(foreign, InheritedSettlement::Foreign { owner: ShardId(2) }), "the giver never counts what the receiver owns");

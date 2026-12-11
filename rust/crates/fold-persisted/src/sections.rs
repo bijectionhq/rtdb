@@ -292,7 +292,7 @@ fn masked_row_to_proto(row: &crate::history::MaskedRow) -> proto::MaskedRowEntry
         schema: Some(row.table.schema.clone()), table: Some(row.table.table.clone()), generation: Some(row.generation),
         place: Some(row.place.clone()),
         cell: match row.cell { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(cell) },
-        row: Some(row.row.to_vec()), version_time: Some(row.version.0), version_ordinal: Some(row.version.1), deadline: row.deadline,
+        row: Some(row.row.to_vec()), version_time: Some(row.version.0), version_position: Some(row.version.1), version_ordinal: Some(row.version.2), deadline: row.deadline,
         projections: row.projections.iter().map(|projection| projection.to_vec()).collect(),
         groups: row.groups.iter().map(|group| proto::MaskedGroupEntry {
             projection: Some(group.projection.to_vec()), expiry_folded: Some(group.expiry_folded),
@@ -307,8 +307,8 @@ fn masked_subject_to_proto(
 ) -> proto::MaskedSubjectEntry {
     proto::MaskedSubjectEntry {
         schema: Some(table.schema.clone()), table: Some(table.table.clone()), row: Some(iid.0.to_vec()),
-        through_time: marks.through.map(|mark| mark.time.0), through_ordinal: marks.through.map(|mark| mark.ordinal),
-        exact: marks.exact.iter().map(|mark| proto::MaskedVersionMark { time: Some(mark.time.0), ordinal: Some(mark.ordinal) }).collect(),
+        through_time: marks.through.map(|mark| mark.time.0), through_version: marks.through.map(|mark| mark.version), through_ordinal: marks.through.map(|mark| mark.ordinal),
+        exact: marks.exact.iter().map(|mark| proto::MaskedVersionMark { time: Some(mark.time.0), version: Some(mark.version), ordinal: Some(mark.ordinal) }).collect(),
     }
 }
 
@@ -317,13 +317,13 @@ fn masked_subject_of_proto(
 ) -> Result<((rtdb_value::id::TableRef, rtdb_value::id::Iid), crate::history::InheritedEraseMarks)> {
     use rtdb_fold_core::erasure::EraseMark;
     let missing = || invalid("A lineage mask subject requires its table, its row and whole marks");
-    let through = match (subject.through_time, subject.through_ordinal) {
-        (Some(time), Some(ordinal)) => Some(EraseMark { time: rtdb_value::timestamp::Timestamp(time), ordinal }),
-        (None, None) => None,
+    let through = match (subject.through_time, subject.through_version, subject.through_ordinal) {
+        (Some(time), Some(version), Some(ordinal)) => Some(EraseMark { time: rtdb_value::timestamp::Timestamp(time), version, ordinal }),
+        (None, None, None) => None,
         _ => return Err(missing()),
     };
-    let exact = subject.exact.into_iter().map(|mark| match (mark.time, mark.ordinal) {
-        (Some(time), Some(ordinal)) => Ok(EraseMark { time: rtdb_value::timestamp::Timestamp(time), ordinal }),
+    let exact = subject.exact.into_iter().map(|mark| match (mark.time, mark.version, mark.ordinal) {
+        (Some(time), Some(version), Some(ordinal)) => Ok(EraseMark { time: rtdb_value::timestamp::Timestamp(time), version, ordinal }),
         _ => Err(missing()),
     }).collect::<Result<std::collections::BTreeSet<_>>>()?;
     if through.is_none() && exact.is_empty() { return Err(missing()); }
@@ -357,7 +357,7 @@ fn masked_row_of_proto(row: proto::MaskedRowEntry) -> Result<crate::history::Mas
         place,
         cell: row.cell.map_or(rtdb_value::cell::Cell::Home, rtdb_value::cell::Cell::At),
         row: row.row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?,
-        version: (row.version_time.ok_or_else(missing)?, row.version_ordinal.ok_or_else(missing)?),
+        version: (row.version_time.ok_or_else(missing)?, row.version_position.ok_or_else(missing)?, row.version_ordinal.ok_or_else(missing)?),
         deadline: row.deadline,
         projections,
         groups,
@@ -593,7 +593,7 @@ mod tests {
             erases: vec![(DatabaseId([1; 16]), Version(5)), (DatabaseId([2; 16]), Version(9))],
             rows: vec![crate::history::MaskedRow {
                 table: rtdb_value::id::TableRef::new("app", "rows"), generation: 2, place: b"eu".to_vec(), cell: rtdb_value::cell::Cell::At(7),
-                row: [3; 16], version: (90, 1), deadline: Some(500), projections: vec![[7; 32], [8; 32]],
+                row: [3; 16], version: (90, 8, 1), deadline: Some(500), projections: vec![[7; 32], [8; 32]],
                 groups: vec![crate::history::MaskedGroup {
                     projection: [8; 32], expiry_folded: true,
                     group: rtdb_index::kept_total::KeptGroup::new(rtdb_value::index_key::ordered_place(b"eu"), vec![i128::MIN, 5]).unwrap(),
@@ -601,12 +601,12 @@ mod tests {
             }],
             subjects: crate::history::MaskedTextSubjects::from([
                 ((rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::id::Iid([3; 16])), crate::history::InheritedEraseMarks {
-                    through: Some(rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(80), ordinal: 2 }),
-                    exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(95), ordinal: 4 }]),
+                    through: Some(rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(80), version: 0, ordinal: 2 }),
+                    exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(95), version: 0, ordinal: 4 }]),
                 }),
                 ((rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::id::Iid([4; 16])), crate::history::InheritedEraseMarks {
                     through: None,
-                    exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(96), ordinal: 1 }]),
+                    exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(96), version: 0, ordinal: 1 }]),
                 }),
             ]),
         };
@@ -671,7 +671,7 @@ mod tests {
         let cut = TimedCut { basis: Cut::new([1; 16], 12), system_time: Timestamp(120) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
         // Guessed fixture: rows 1 and 2 lie at cells this owner owns, row 3 at another owner's.
-        let row = |id: u8| VersionId { iid: [id; 16], system_from: 100, ordinal: 1 };
+        let row = |id: u8| VersionId { iid: [id; 16], system_from: 100, version: 0, ordinal: 1 };
         let mine = |iid: [u8; 16]| iid[0] != 3;
         let document = |sign| (None, PartitionDelta {
             corpus: CorpusDelta { documents: sign, length: sign, frequencies: Default::default() }, ..PartitionDelta::default()

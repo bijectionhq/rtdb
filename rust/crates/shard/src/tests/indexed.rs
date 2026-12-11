@@ -645,7 +645,7 @@ async fn a_read_of_a_split_place_returns_its_anchor_s_published_value() {
     let history = PlaceEpochs::from_corpus(Version(1), corpus).unwrap().history();
     install(&mut owners.one, &owners.key, b"alpha", history);
     let mut partial = two.head().meta.as_ref().clone();
-    let moved = rtdb_index::projection::VersionId { iid: [0x50; 16], system_from: 1, ordinal: 1 };
+    let moved = rtdb_index::projection::VersionId { iid: [0x50; 16], system_from: 1, version: 1, ordinal: 1 };
     let retracted = (None, rtdb_index::text::epochs::PartitionDelta {
         corpus: CorpusDelta { documents: -1, length: -10, frequencies: Default::default() }, ..Default::default()
     });
@@ -933,7 +933,7 @@ async fn an_anchor_s_tick_samples_a_place_only_where_the_sum_drifted_from_the_pu
 
     let head = owners.one.head().clone();
     let mut meta = head.meta.as_ref().clone();
-    let row = VersionId { iid: [7; 16], system_from: 1, ordinal: 1 };
+    let row = VersionId { iid: [7; 16], system_from: 1, version: 1, ordinal: 1 };
     let document = (None, PartitionDelta { corpus: CorpusDelta { documents: 1, length: 10, frequencies: Default::default() }, expiries: Default::default() });
     meta.fold_text_partial(&key, b"alpha", owners.at, &std::collections::BTreeMap::from([(row, document)])).unwrap();
     owners.one.rebase(head.with_meta(Arc::new(meta))).unwrap();
@@ -1083,7 +1083,7 @@ async fn a_place_born_split_with_no_set_is_found_by_its_partials_and_publishes_o
     let mut meta = head.meta.with_handed_text_epochs(
         |table, name| *table == key.table && name == b"alpha", &Vec::new(), &Vec::new(),
     );
-    let row = VersionId { iid: [7; 16], system_from: 1, ordinal: 1 };
+    let row = VersionId { iid: [7; 16], system_from: 1, version: 1, ordinal: 1 };
     let document = (None, PartitionDelta { corpus: CorpusDelta { documents: 1, length: 10, frequencies: Default::default() }, expiries: Default::default() });
     meta.fold_text_partial(&key, b"alpha", owners.at, &std::collections::BTreeMap::from([(row, document)])).unwrap();
     owners.one.rebase(head.with_meta(Arc::new(meta))).unwrap();
@@ -1125,7 +1125,7 @@ async fn a_sharded_inherited_mask_corrects_df_and_length_at_whole_and_split_plac
     let owners = Owners::open().await;
     let key = owners.key.clone();
     let term = [7u8; 32];
-    let row = |id: u8| VersionId { iid: [id; 16], system_from: 50, ordinal: 1 };
+    let row = |id: u8| VersionId { iid: [id; 16], system_from: 50, version: 1, ordinal: 1 };
     let document = |length: i128| (None, PartitionDelta {
         corpus: CorpusDelta { documents: 1, length, frequencies: BTreeMap::from([(term.to_vec(), 1)]) }, expiries: Default::default(),
     });
@@ -1144,7 +1144,7 @@ async fn a_sharded_inherited_mask_corrects_df_and_length_at_whole_and_split_plac
     let at = one.cut().basis.position().max(home.cut().basis.position()) + 1;
 
     let subjects = masked_text_subjects(&[ErasedSubjects {
-        t_e: Timestamp(110),
+        t_e: Timestamp(110), version: 7,
         tables: BTreeMap::from([(key.table.clone(), BTreeMap::from([(Iid(row(1).iid), 2), (Iid(row(3).iid), 2)]))]),
         versions: BTreeMap::new(),
     }]);

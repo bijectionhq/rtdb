@@ -387,7 +387,7 @@ mod tests {
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("public", "docs"), generation: 1, identity: [2; 32] };
-        let version = VersionId { iid: [3; 16], system_from: 90, ordinal: 1 };
+        let version = VersionId { iid: [3; 16], system_from: 90, version: 0, ordinal: 1 };
         let delta = |sign| BTreeMap::from([(version, (None, PartitionDelta {
             corpus: CorpusDelta { documents: sign, length: 3 * sign, frequencies: BTreeMap::new() },
             expiries: BTreeMap::from([(200, sign)]),

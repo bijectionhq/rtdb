@@ -397,7 +397,7 @@ impl rtdb_tx::transact::OwnerKept for OwnerPartials {
         Ok(Some(owners))
     }
 
-    fn places(&self, section: &rtdb_index::section::SectionKey, through: Timestamp) -> Vec<Vec<u8>> {
+    fn places(&self, section: &rtdb_index::section::SectionKey, through: (Timestamp, u64)) -> Vec<Vec<u8>> {
         let places: BTreeSet<Vec<u8>> = self.heads.iter()
             .flat_map(|(_, head)| head.meta.kept_erased_places(section, through).map(<[u8]>::to_vec).collect::<Vec<_>>())
             .collect();
@@ -406,7 +406,7 @@ impl rtdb_tx::transact::OwnerKept for OwnerPartials {
 
     /// Each owner's partial of the place, own and absorbed, merged by admission time (never one owner's alone). Only the owners of
     /// the place at the pinned predecessor contribute, as a read sums them ([`crate::tiling`]).
-    fn timeline(&self, section: &rtdb_index::section::SectionKey, place: &[u8], through: Timestamp) -> Result<Vec<(Timestamp, u64)>> {
+    fn timeline(&self, section: &rtdb_index::section::SectionKey, place: &[u8], through: (Timestamp, u64)) -> Result<Vec<(Timestamp, u64)>> {
         let at = self.locator.place(&section.table, place);
         let owners = self.placement.owner_shards_at(at, self.before.0)?;
         let mut merged: BTreeMap<Timestamp, u64> = BTreeMap::new();

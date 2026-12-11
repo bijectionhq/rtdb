@@ -166,7 +166,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
             let memory = MemoryBudget::new(1 << 24);
             let snap = if erase {
                 let mut masks = LineageErasures::clone(snapshot.lineage_erasures());
-                masks.erase_through(&docs(), erased_iid, EraseMark { time: SYSTEM, ordinal: 0 });
+                masks.erase_through(&docs(), erased_iid, EraseMark { time: SYSTEM, version: 0, ordinal: 0 });
                 snapshot.with_lineage_erasures(Arc::new(masks))
             } else {
                 snapshot

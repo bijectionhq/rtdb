@@ -95,7 +95,7 @@ fn asserted(
     let mut covered: Vec<(i64, i64)> = Vec::new();
     let mut asserted = Vec::new();
     for event in history {
-        let slot = erasures.slot(table, event.iid, event.system_from, event.header().ordinal());
+        let slot = erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal());
         if !matches!(event.operation, StoredOperation::Erase) && slot == Some(Slot::Erased) { continue; }
         let stored = match &event.operation {
             StoredOperation::Put(stored) if generation > 0 && cells::written_position(stored).is_none_or(|at| at < generation) => continue,
@@ -543,12 +543,12 @@ pub(crate) fn republish_erased_corpora(
     let cut = meta.head();
     let mut erasures = snapshot.lineage_erasures().as_ref().clone();
     for (table, iid, ordinal) in write.erases()? {
-        erasures.erase_through(&table, iid, EraseMark { time: cut.system_time, ordinal });
+        erasures.erase_through(&table, iid, EraseMark { time: cut.system_time, version: cut.basis.position(), ordinal });
     }
     for effect in effects {
         if let Effect::EraseVersions { table, iid, versions, .. } = effect {
             for version in versions {
-                erasures.erase_version(table, *iid, *version, cut.system_time);
+                erasures.erase_version(table, *iid, *version, (cut.system_time, cut.basis.position()));
             }
         }
     }
@@ -735,7 +735,7 @@ pub fn witness_commits(
 /// signed keys and statistics matter and no source identity leaves the judge.
 pub fn witness_expiry(defined: &Defined, generation: u64, row: Row, at: u64, time: i64) -> IndexDelta {
     let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
-    let image = Image { row, version: VersionId { iid: [0; 16], system_from: time, ordinal: 0 } };
+    let image = Image { row, version: VersionId { iid: [0; 16], system_from: time, version: 0, ordinal: 0 } };
     index_targets(defined, generation, time).map(|target| {
         let mut entries = Vec::new();
         signed(&target, (at, time), &image, Sign::Minus, &[slice], true, &mut entries);
@@ -1148,7 +1148,7 @@ mod tests {
         let evidence = encoded.decode()?;
 
         let mut masks = LineageErasures::default();
-        masks.erase_version(&table, previous.iid, EraseMark { time: previous.system_from, ordinal: previous.header().ordinal() }, Timestamp(40));
+        masks.erase_version(&table, previous.iid, EraseMark { time: previous.system_from, version: previous.header().version().transaction_version().0, ordinal: previous.header().ordinal() }, (Timestamp(40), 0));
         let masked = base.with_lineage_erasures(Arc::new(masks));
         let mut replayed = masked.meta.advance(now)?;
         let missing = Histories { definition, previous: None };
@@ -1199,7 +1199,7 @@ mod tests {
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let mut genesis = rtdb_fold_persisted::history::DbHead::genesis([1; 16]).advance(before)?;
         // The receiver's partial after a delete of a moved row the giver still counts: one document below zero.
-        let moved = rtdb_index::projection::VersionId { iid: [9; 16], system_from: 1, ordinal: 1 };
+        let moved = rtdb_index::projection::VersionId { iid: [9; 16], system_from: 1, version: 0, ordinal: 1 };
         let retracted = (None, PartitionDelta {
             corpus: CorpusDelta { documents: -1, length: -2, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
         });
@@ -1258,8 +1258,8 @@ mod tests {
         });
         let mut masks = LineageErasures::default();
         masks.erase_version(&target.key.table, erased.iid, rtdb_fold_core::erasure::EraseMark {
-            time: erased.system_from, ordinal: erased.header().ordinal(),
-        }, Timestamp(30));
+            time: erased.system_from, version: erased.header().version().transaction_version().0, ordinal: erased.header().ordinal(),
+        }, (Timestamp(30), 3));
         let histories = [vec![erased], vec![kept]];
         let rebuilt = place_corpus(&defined, &target, b"home", TimedCut {
             basis: Cut::new([1; 16], 3), system_time: Timestamp(30),

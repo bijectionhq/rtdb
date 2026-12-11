@@ -58,7 +58,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     let snapshot = state.value().snapshot();
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
     let (scan, _, memory) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
-    let erase_mark = EraseMark { time: Timestamp(110), ordinal: 0 };
+    let erase_mark = EraseMark { time: Timestamp(110), version: 0, ordinal: 0 };
 
     let database = |erasures: &[(TableRef, Iid, EraseMark)]| {
         DatabaseSnapshot::from_read(
@@ -188,8 +188,8 @@ async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keep
     let snapshot = masked_snapshot(
         state.value().snapshot(),
         &[
-            (table.clone(), keys[0], EraseMark { time: Timestamp(100), ordinal: 1 }),
-            (table.clone(), keys[1], EraseMark { time: Timestamp(100), ordinal: 0 }),
+            (table.clone(), keys[0], EraseMark { time: Timestamp(100), version: 0, ordinal: 1 }),
+            (table.clone(), keys[1], EraseMark { time: Timestamp(100), version: 0, ordinal: 0 }),
         ],
     );
     let database = DatabaseSnapshot::from_read(
@@ -236,7 +236,7 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
 
     let snapshot = masked_snapshot(
         state.value().snapshot(),
-        &[(table.clone(), events[1].iid, EraseMark { time: erase_time, ordinal: 0 })],
+        &[(table.clone(), events[1].iid, EraseMark { time: erase_time, version: 0, ordinal: 0 })],
     );
     let database = DatabaseSnapshot::from_read(
         rtdb_fold_persisted::read::over_bare_snapshot(snapshot),

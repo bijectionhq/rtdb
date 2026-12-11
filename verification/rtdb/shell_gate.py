@@ -1308,7 +1308,7 @@ class ShellTests(unittest.TestCase):
              "erasures.has_inherited_unit_masks() && crate::snapshot::unit_mask_column(erasures, &key.table).is_some()",
              ("false",)),
             ("published epochs cannot substitute for sections when they lack the unit or historical mask",
-             "table.exact().any(|(_, _, erased_at)| erased_at > system_time)",
+             "table.exact().any(|(_, _, erased_at)| erased_at > (system_time, at.0))",
              ("false",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -1603,10 +1603,10 @@ class ShellTests(unittest.TestCase):
         ordered = "the live ordered judge combines retained kept counts under the same place authority"
         for law, original, mutants in (
             (selected, "entry.time >= valid_until || !projection.keys.contains_candidate(&key)", ("false",)),
-            (selected, "!observed.insert((place.clone(), entry.time))", ("false",)),
-            (selected, "kept_at(section, &place, Timestamp(entry.time))", ("kept_at(section, &place, Timestamp::MAX)",)),
+            (selected, "!observed.insert((place.clone(), entry.time, entry.at))", ("false",)),
+            (selected, "kept_at(section, &place, Timestamp(entry.time), entry.at)", ("kept_at(section, &place, Timestamp::MAX)",)),
             (ordered, "!owned(place) || !rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)", ("!owned(place)",)),
-            (ordered, "meta.kept_count_at(section, place, time)", ("None",)),
+            (ordered, "meta.kept_count_at(section, place, (time, version))", ("None",)),
             (ordered, "*writes = with_carries;", ("drop(with_carries);",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
@@ -1796,7 +1796,7 @@ class ShellTests(unittest.TestCase):
             (moving, "clock_at_valid_boundary(self.start.0, valid_at, slice.to)", ("None",)),
             (seed, ".summary_places().filter(|place| owned(place))", (".summary_places()",)),
             (seed, "!event_after(event, at)", ("true", "event.system_from <= at.system_time")),
-            (seed, "meta.kept_count_timeline(section, place, at.system_time)", ("meta.kept_count_timeline(section, place, view.cut.system_time)",)),
+            (seed, "meta.kept_count_timeline(section, place, (at.system_time, at.basis.position()))", ("meta.kept_count_timeline(section, place, view.cut.system_time)",)),
             (fixed, "end <= time || admission.is_some_and(|from| end <= from)", ("end < time || admission.is_some_and(|from| end <= from)",)),
             (fixed, "inverse.sign = match entry.sign { Sign::Plus => Sign::Minus, Sign::Minus => Sign::Plus };", ("inverse.sign = entry.sign;",)),
             (fixed, "entries.extend(self.pending.remove(&time).into_iter().flatten());", ("self.pending.remove(&time);",)),
@@ -1866,7 +1866,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
-            "erasures.erase_version(table, *iid, *version, cut.system_time);",
+            "erasures.erase_version(table, *iid, *version, (cut.system_time, cut.basis.position()));",
             ("",),
         )
         self.check_rejected_replacements(
@@ -1952,7 +1952,7 @@ class ShellTests(unittest.TestCase):
             ("an inherited erase corrects only retained source versions covered by its ledger suffix",
              "*through = (*through).max(Some(mark));", ("*through = Some(mark);",)),
             ("an inherited erase retires the prefix its ledger covers and the versions it names exactly, among those a place holds",
-             "mark.covers(Timestamp(version.system_from), version.ordinal)", ("mark.time.0 >= version.system_from",)),
+             "mark.covers(Timestamp(version.system_from), version.version, version.ordinal)", ("mark.time.0 >= version.system_from",)),
             ("an inherited erase retires the prefix its ledger covers and the versions it names exactly, among those a place holds",
              ".filter(|version| held.contains(version))", ("",)),
             ("source-backed replay verifies the numeric evidence before installing retired sources",
@@ -2130,7 +2130,9 @@ class ShellTests(unittest.TestCase):
             ("a grouped live carry requires its exact event in the record",
              "family::typed::kept_group_of(group, &source.place)", "family::typed::kept_group_of(group, b\"anywhere\")"),
             ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
-             "|| !event.unexpired_at(at.0) || carry.expiry_folded()", "|| carry.expiry_folded()"),
+             "|| !event.unexpired_at(at.system_time.0) || carry.expiry_folded()", "|| carry.expiry_folded()"),
+            ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
+             "(event.version.0, event.version.1) >= (at.system_time.0, event.ended_at)", "event.version.0 >= at.system_time.0"),
             ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
              ".filter(|((_, _, at, live_erase, _), _)| !live_erase && at.0 < floor)", ".filter(|((_, _, at, _, _), _)| at.0 < floor)"),
         ):
@@ -3225,7 +3227,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_captured_erases_cannot_be_widened_to_the_whole_time(self):
-        mark = "EraseMark { time: subjects.t_e, ordinal: *ordinal }"
+        mark = "EraseMark { time: subjects.t_e, version: subjects.version, ordinal: *ordinal }"
         self.check_rejected_replacements(
             "captured-erasure", "a ledger erase masks each subject through its recorded ordinal",
             mark, ("EraseMark::through(subjects.t_e)",),
@@ -3234,25 +3236,25 @@ class ShellTests(unittest.TestCase):
     def test_a_ledger_erase_cannot_be_compared_by_time_only(self):
         for law, original, replacements in (
             ("a ledger erase masks each subject through its recorded ordinal",
-             "EraseMark { time: subjects.t_e, ordinal: *ordinal }", ("EraseMark { time: subjects.t_e, ordinal: u64::MAX }",)),
+             "EraseMark { time: subjects.t_e, version: subjects.version, ordinal: *ordinal }", ("EraseMark { time: subjects.t_e, version: subjects.version, ordinal: u64::MAX }",)),
             ("a ledger page records each subject's erase ordinal", "subjects: Vec<([u8; 16], u64)>,", ("iids: Vec<[u8; 16]>,",)),
             ("a subject erased twice in one transaction keeps its later ordinal",
              "*latest = (*latest).max(*ordinal);", ("*latest = (*latest).min(*ordinal);",)),
             ("the owed entry names the staged erase events with their ordinals",
              "let erased = write.erases()?;", ("let erased = Vec::new();",)),
             ("the erase pass slots a version only through its subject's erase ordinal",
-             "(system_from, ordinal) <= (self.t_e, *erased)", ("system_from <= self.t_e",)),
+             "(system_from, version, ordinal) <= (self.t_e, self.version, *erased)", ("system_from <= self.t_e",)),
             ("the erase pass slots a version only through its subject's erase ordinal",
              "versions.contains(&version)", ("!versions.is_empty()",)),
             ("the erase pass patches each block through the erase's own subject slots",
-             "subjects.slot(site.table, iid, system_from, ordinal)", ("Some(rtdb_fold_core::erasure::Slot::Tombstone)",)),
+             "subjects.slot(site.table, iid, system_from, version, ordinal)", ("Some(rtdb_fold_core::erasure::Slot::Tombstone)",)),
             ("the matching IID uses the version coordinate",
-             "versions.get(&EraseMark { time: system_from, ordinal })",
+             "versions.get(&EraseMark { time: system_from, version, ordinal })",
              ("versions.values().next().filter(|_| system_from.0 >= 0)",)),
             ("the matching IID uses the version coordinate",
-             "self.tombstoned_at(iid, system_from, ordinal).map(|_| Slot::Tombstone)", ("None",)),
+             "self.tombstoned_at(iid, system_from, version, ordinal).map(|_| Slot::Tombstone)", ("None",)),
             ("a ledger page records each subject's erase ordinal",
-             "versions: Vec<([u8; 16], i64, u64)>,", ("versions: Vec<([u8; 16], i64)>,",)),
+             "versions: Vec<([u8; 16], i64, u64, u64)>,", ("versions: Vec<([u8; 16], i64)>,",)),
             ("the owed entry names the staged erase events with their ordinals",
              "taints.extend(exact);", ("drop(exact);",)),
         ):
@@ -3261,8 +3263,8 @@ class ShellTests(unittest.TestCase):
     def test_an_erase_by_unit_keeps_its_exact_versions_in_the_ledger_scope_and_masks(self):
         for shell, law, original, replacement in (
             ("predicate-erasure", "the entry subjects preserve both whole subjects and exact versions",
-             "ErasedSubjects { t_e: entry.t_e, tables, versions };",
-             "ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::new(), versions };"),
+             "ErasedSubjects { t_e: entry.t_e, version: position, tables, versions };",
+             "ErasedSubjects { t_e: entry.t_e, version: position, tables: BTreeMap::new(), versions };"),
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
              "versions: owed.versions(),", "versions: &[],"),
             ("placed-row-keys", "a placed delete never masks",
@@ -3285,10 +3287,11 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_the_mask_uses_both_coordinates_and_includes_the_erase_boundary(self):
-        includes = "(system_from, ordinal) <= (self.time, self.ordinal)"
+        includes = "(system_from, version, ordinal) <= (self.time, self.version, self.ordinal)"
         self.check_rejected_replacements(
             "captured-erasure", "an erase covers a version through its event coordinate",
-            includes, (includes.replace("<=", "<"), "system_from <= self.time"),
+            includes, (includes.replace("<=", "<"), "system_from <= self.time",
+                       "(system_from, ordinal) <= (self.time, self.ordinal)"),
         )
 
     def test_sealing_cannot_reuse_the_creation_assignment(self):
@@ -6329,7 +6332,7 @@ class ShellTests(unittest.TestCase):
         statistic = f"no consumer reads a text statistic from one partial by label ({law_ref})"
         holder = f"no consumer holds an OwnerPartial: partials are consumed only as a sum ({law_ref})"
         counts = f"no consumer reads a kept count's own or absorbed partial on its own, only the merged timeline or the sum over every owner ({law_ref})"
-        read_for = "                for (at, count) in head.fold().meta.kept_count_timeline(key, place, self.cut.system_time) {"
+        read_for = "                for (at, count) in head.fold().meta.kept_count_timeline(key, place, (self.cut.system_time, self.cut.basis.position())) {"
         for law, original, mutants in (
             (accessor, "    meta.shard_placement().is_split(place) || meta.holds_text_partials(key, name)",
              ("    meta.shard_placement().is_split(place) || meta.own_text_partial(key, name).is_ok_and(|own| own.is_some())",
@@ -6388,7 +6391,7 @@ class ShellTests(unittest.TestCase):
              "            Some(set) if !set.is_history() => Ok(Some(Arc::new(OwnerPartial::of_whole(set)?))),",
              ("            Some(set) => Ok(Some(Arc::new(OwnerPartial::of_whole(set)?))),",)),
             ("the owner partials persist in their own snapshot field, apart from the sets and histories (SHARD-v2 R57 §3.1)",
-             "Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, owner_partials, history_corrections, ..Default::default() }.encode_to_vec())",
+             "Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, owner_partials, history_corrections, source_identity_revision: Some(VersionId::ENCODING_REVISION), ..Default::default() }.encode_to_vec())",
              ("Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, history_corrections, ..Default::default() }.encode_to_vec())",)),
             ("a shared SQL text place takes this owner's deltas into its own partial before any set, seed or recount (SHARD-v2 R57 §3.1)",
              "                if shared_text_place(meta, &target.key, &place, located) {",
@@ -8491,8 +8494,8 @@ class ShellTests(unittest.TestCase):
              "if self.index.erasure.settled_events.contains_key(&key) {\n            return Ok(self.clone());\n        }",
              ("", "if false {\n            return Ok(self.clone());\n        }")),
             ("a settled event is recorded in the ledger with its count",
-             "erasure.settled_events.insert(key, time);\n        erasure.compact_settlements(floor);",
-             ("let _ = (key, time);\n        erasure.compact_settlements(floor);", "erasure.settled_events.insert(key, time);")),
+             "erasure.settled_events.insert(key, (cut.system_time, cut.basis.position()));\n        erasure.compact_settlements(floor);",
+             ("let _ = (key, time);\n        erasure.compact_settlements(floor);", "erasure.settled_events.insert(key, (cut.system_time, cut.basis.position()));")),
             ("every kept event is authenticated against its sealed record and the applying head before anything settles (SHARD-v2 R44)",
              "authenticate_kept_event(base, &meta, cut, &erased, count, event)?;",
              ("let _ = authenticate_kept_event(base, &meta, cut, &erased, count, event);",)),
@@ -8518,9 +8521,9 @@ class ShellTests(unittest.TestCase):
              "erasure.settled_corrections.insert(key, time);\n        erasure.compact_settlements(floor);",
              ("let _ = (key, time);\n        erasure.compact_settlements(floor);", "erasure.settled_corrections.insert(key, time);")),
             ("compaction only below the floor: the settled-event ledger drops exactly the entries settled below the history floor, since a cut below it is retired and never re-applied (SHARD-v2 R44)",
-             "self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, time)| *time >= floor).collect();",
-             ("self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, time)| *time > floor).collect();",
-              "self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, time)| *time < floor).collect();",
+             "self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, (time, _))| *time >= floor).collect();",
+             ("self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, (time, _))| *time > floor).collect();",
+              "self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, (time, _))| *time < floor).collect();",
               "self.settled_events = Default::default();")),
             ("compaction only below the floor: the corrections ledger drops exactly the entries settled below the history floor (SHARD-v2 R51)",
              "self.settled_corrections = std::mem::take(&mut self.settled_corrections).into_iter().filter(|(_, time)| *time >= floor).collect();",
@@ -16978,7 +16981,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "an IID masked only through an earlier admission still misses the next one",
-            "through.is_none_or(|through| through < *t_e).then_some((through, *t_e))",
+            "through.is_none_or(|through| through < mark).then_some((through.map(|mark| mark.time), mark.time))",
             ("through.is_none().then_some((through, *t_e))",),
         )
         self.check_rejected_replacements(
@@ -17709,7 +17712,7 @@ class ShellTests(unittest.TestCase):
             ("nonnull operation children receive only surviving offsets",
              "rows.push(if slot.is_some() { 0 } else {", "rows.push(if slot == &Some(Slot::Erased) { 0 } else {"),
             ("redaction selects non erase versions by their full coordinates",
-             "let kind = slot(header.iid, header.system_from, header.ordinal());",
+             "let kind = slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal());",
              "let kind = slot(header.iid, header.system_from, 0);"),
             ("redaction selects non erase versions by their full coordinates",
              "if header.op == EventOp::Erase { continue; }", ""),
@@ -19261,13 +19264,13 @@ class ShellTests(unittest.TestCase):
              "if !super::adapter_resolve::verify_expiry_transfers(self.view, table, *projection, events, cut.system_time)?",
              "if false"),
             ("expiry evidence contains the predecessor version ordinal and its elapsed deadline",
-             "iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal(),",
+             "iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),",
              "iid: event.iid.0, system_from: event.system_from.0, ordinal: 0,"),
             ("a logged folded count exactly matches its submit frame",
              "written != effected || folded != applied_folds",
              "written != effected"),
             ("a family resolution transfers only its current expired event into the same lowered effects",
-             ".filter(|event| versions.contains(&VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() }))",
+             ".filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))",
              ".filter(|_| true)"),
             ("a family resolution transfers only its current expired event into the same lowered effects",
              "expired_put(&key, ended, at)?", "expired_put(&key, ended, Timestamp::MAX)?"),
@@ -19648,7 +19651,7 @@ class ShellTests(unittest.TestCase):
             ("an expiry prefix merges admitted grouped residue before narrowing its sums",
              "grouped = grouped.add_expiry(&carry)?;", "let _ = carry;"),
             ("live matching cancels an expiry retraction only at its authenticated transfer cut",
-             "meta.kept_event_admitted_at(&identity) == Some(Timestamp(entry.time))", "meta.kept_event_admitted_at(&identity).is_some()"),
+             "meta.kept_event_admitted_at(&identity) == Some((Timestamp(entry.time), entry.at))", "meta.kept_event_admitted_at(&identity).is_some()"),
         ):
             self.check_rejected_replacements("expiry-folded-total", law, original, (replacement,))
 
@@ -19657,6 +19660,8 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
              "event.unexpired_at(ended_at.0)", "event.unexpired_at(at.0)"),
+            ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
+             "(event.version.0, event.version.1) >= (ended_at.0, event.ended_at)", "event.version.0 >= ended_at.0"),
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
              "carry.projection() != event.projection", "false"),
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
@@ -19676,7 +19681,7 @@ class ShellTests(unittest.TestCase):
              ".filter(|((_, _, at, _, _), _)| *at <= through)\n            .try_fold",
              ".filter(|((_, _, at, _, _), _)| at.0 <= through.0)\n            .try_fold"),
             ("a fork inherits the grouped residues only through its parent's selected cut",
-             "grouped_expiry_carries: grouped_expiry_carries.through(cut.unwrap_or(*head)),", "grouped_expiry_carries: grouped_expiry_carries.clone(),"),
+             "grouped_expiry_carries: grouped_expiry_carries.through(selected),", "grouped_expiry_carries: grouped_expiry_carries.clone(),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -19684,7 +19689,7 @@ class ShellTests(unittest.TestCase):
         shell = "expiry-folded-total"
         for law, original, replacement in (
             ("only expiry-folded counts are compacted at checkpoint",
-             "*at < floor && Projection::is_expiry_folded_count(&section.identity)", "*at < floor"),
+             "at.0 < floor && Projection::is_expiry_folded_count(&section.identity)", "at.0 < floor"),
             ("compaction combines an exact count per place strictly below the floor",
              "kept.range(start..end)", "kept.range(start..=end)"),
             ("compaction combines an exact count per place strictly below the floor",
@@ -19753,7 +19758,7 @@ class ShellTests(unittest.TestCase):
             ("inherited masks capture exact version erases and require the mask to end the selected source version",
              ".chain(erased.exact().map(|(iid, _, _)| iid))", ""),
             ("inherited masks capture exact version erases and require the mask to end the selected source version",
-             "if !erased.erases(iid, from, ordinal) { continue; }", ""),
+             "if !erased.erases(iid, from, version, ordinal) { continue; }", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -375,7 +375,7 @@ mod tests {
         use rtdb_index::{projection::VersionId, section::{Sign, Summary, ValidSlice}, spatial::covering_key};
         use rtdb_value::index_key::ordered_bytes;
 
-        let version = VersionId { iid: [7; 16], system_from: 10, ordinal: 1 };
+        let version = VersionId { iid: [7; 16], system_from: 10, version: 0, ordinal: 1 };
         let posting = |body: &[u8]| {
             let mut key = ordered_place(b"");
             KeyCodec::encode_atom(AtomRef::Text("east"), &mut key);

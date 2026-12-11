@@ -164,6 +164,7 @@ It nets that read's transaction-local events with the retained sections and appl
   The folded head also has a grouped carry register keyed by projection section, ordered place and group, and settlement time.
   It checkpoints counts and signed 256-bit measure coefficients in `rtdb.fold.GroupedExpiryCarries` so combining owner partials can apply the overflow policy after all contributions.
   Each admission records its settlement time and version, and exact reads and forks admit only coordinates through their captured cut.
+  Signed assertions and retractions identify their source by IID, system time, transaction version and within-commit ordinal.
   It combines only expiry admissions of the same ordered group below the retained history floor.
   Live erase admissions retain their valid-time boundaries through compaction.
   A fork caps the inherited register at the selected parent cut.

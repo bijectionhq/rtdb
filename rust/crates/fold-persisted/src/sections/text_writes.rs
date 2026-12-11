@@ -4,16 +4,16 @@ use std::collections::BTreeMap;
 
 use bincode::Options;
 use prost::Message;
-use rtdb_index::{section::SectionKey, text::epochs::SourceDeltas};
+use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::SourceDeltas};
 use rtdb_value::{
     coord::{Cut, TimedCut},
     error::{Anomaly, Result},
-    schema::{Ancestor, Schema, SchemaId},
+    schema::{Schema, SchemaId},
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{proto, schemas::{TEXT_WRITE_UPDATES_ID, TEXT_WRITE_UPDATES_NAME, TYPED_TEXT_WRITE_UPDATES_ID}};
+use crate::{proto, schemas::{TEXT_WRITE_UPDATES_ID, TEXT_WRITE_UPDATES_NAME}};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TextWriteEdit {
@@ -122,13 +122,8 @@ impl TextWriteUpdates {
         Ok(Some(Self::new(self.cut, projections, sql)?))
     }
 
-    fn decode_typed(bytes: &[u8]) -> Result<Self> {
-        let frame = proto::TextWriteUpdates::decode(bytes).map_err(|_| invalid())?;
-        if !frame.sql_projections.is_empty() { return Err(invalid()); }
-        Self::decode_frame(frame)
-    }
-
     fn decode_frame(frame: proto::TextWriteUpdates) -> Result<Self> {
+        if frame.source_identity_revision != Some(VersionId::ENCODING_REVISION) { return Err(invalid()); }
         let database = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
         let basis = Cut::new(database, frame.version.ok_or_else(invalid)?);
         let system_time = Timestamp(frame.clock.ok_or_else(invalid)?);
@@ -147,15 +142,13 @@ impl TextWriteUpdates {
 impl Schema for TextWriteUpdates {
     const NAME: &'static str = TEXT_WRITE_UPDATES_NAME;
     const ID: SchemaId = TEXT_WRITE_UPDATES_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[
-        Ancestor { id: TYPED_TEXT_WRITE_UPDATES_ID, decode_and_upgrade: Self::decode_typed },
-    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::TextWriteUpdates {
             database: Some(self.cut.basis.database_id().to_vec()),
             version: Some(self.cut.basis.position()),
             clock: Some(self.cut.system_time.0),
+            source_identity_revision: Some(VersionId::ENCODING_REVISION),
             projections: codec().serialize(&self.projections).map_err(|_| invalid())?,
             sql_projections: if self.sql.is_empty() { Vec::new() } else { codec().serialize(&self.sql).map_err(|_| invalid())? },
         }.encode_to_vec())

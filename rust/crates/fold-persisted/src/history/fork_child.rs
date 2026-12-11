@@ -138,7 +138,8 @@ impl DbHead {
         let Head { index: fresh, rest: (_, fresh_census, fresh_placement) } = fresh;
         let fresh = Arc::unwrap_or_clone(fresh);
         let mut erasure_at_birth = super::Erasure::default();
-        let through = cut.map_or(head.system_time, |cut| cut.system_time);
+        let selected = cut.unwrap_or(*head);
+        let through = (selected.system_time, selected.basis.position());
         erasure_at_birth.kept_counts = erasure.kept_counts.iter()
             .filter(|((_, _, at), _)| *at <= through)
             .map(|(key, rows)| (key.clone(), *rows)).collect();
@@ -148,7 +149,7 @@ impl DbHead {
             admitted: admitted.clone(),
             retention: Retention { window_micros: *history_window_micros, raised: *raised, ..Retention::default() },
             erasure: erasure_at_birth,
-            grouped_expiry_carries: grouped_expiry_carries.through(cut.unwrap_or(*head)),
+            grouped_expiry_carries: grouped_expiry_carries.through(selected),
             live,
             ..fresh
         };

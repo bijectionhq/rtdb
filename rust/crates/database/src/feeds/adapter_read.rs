@@ -570,7 +570,7 @@ impl SectionSource for DurableSections<'_> {
             let mut merged: BTreeMap<Timestamp, u64> = BTreeMap::new();
             for owner in self.owners_of(&key.table, place)? {
                 let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;
-                for (at, count) in head.fold().meta.kept_count_timeline(key, place, self.cut.system_time) {
+                for (at, count) in head.fold().meta.kept_count_timeline(key, place, (self.cut.system_time, self.cut.basis.position())) {
                     *merged.entry(at).or_default() += count;
                 }
             }
@@ -581,9 +581,9 @@ impl SectionSource for DurableSections<'_> {
 
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]> {
         if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&key.table)) {
-            let time = self.cut.system_time;
+            let cut = (self.cut.system_time, self.cut.basis.position());
             let places = placed.heads.iter().flat_map(move |(owner, head)| {
-                head.fold().meta.kept_erased_places(key, time)
+                head.fold().meta.kept_erased_places(key, cut)
                     // Listed once, at the first owner of the place: each owner of a split place holds a partial of it.
                     .filter(move |place| self.owners_of(&key.table, place).is_ok_and(|owners| owners.first() == Some(owner)))
             });

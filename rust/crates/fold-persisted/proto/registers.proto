@@ -127,6 +127,7 @@ message ErasureSnapshot {
     // Set together on a partial absorbed from another owner (SHARD-v2 R57 §3.1): its origin shard and the version of the `Place` that moved it.
     optional uint32 origin_shard = 8;
     optional uint64 origin_version = 9;
+    optional uint64 admitted_version = 10;
   }
   // One entry of the settle-once ledger (SHARD-v2 R44): a kept event settled at its projection section and place, by its
   // identity, and the system time it was settled at.
@@ -138,6 +139,7 @@ message ErasureSnapshot {
     bytes place = 5;
     bytes event = 6;
     sint64 time = 7;
+    optional uint64 admitted_version = 8;
   }
   repeated EraseDeadlineEntry deadlines = 1;
   optional uint64 closed_through = 2;

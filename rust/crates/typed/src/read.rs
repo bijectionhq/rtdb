@@ -1843,6 +1843,7 @@ fn ranking_digest(ranked: &[Hit<'_>], slices: bool) -> [u8; 32] {
             Document::Stored { version, slice, .. } => {
                 digest.update([0]);
                 digest.update(version.system_from.to_be_bytes());
+                digest.update(version.version.to_be_bytes());
                 digest.update(version.ordinal.to_be_bytes());
                 if slices {
                     digest.update(slice.from.to_be_bytes());

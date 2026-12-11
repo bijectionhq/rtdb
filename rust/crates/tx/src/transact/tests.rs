@@ -870,7 +870,7 @@ fn an_expiry_fold_is_kept_by_the_owner_that_swept_and_not_replayed_by_a_receiver
     );
     let event = rtdb_typed::submit::ExpiredEvent {
         key: rtdb_value::place::row_key(b"alpha", b"event"),
-        version: rtdb_index::projection::VersionId { iid: [9; 16], system_from: 3, ordinal: 7 },
+        version: rtdb_index::projection::VersionId { iid: [9; 16], system_from: 3, version: 0, ordinal: 7 },
         deadline: 8,
         group: None,
     };
@@ -970,8 +970,8 @@ async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
     let (place, cell) = sql_placed(&keys, &table, &class, &id, None)?;
     let Place::At(prefix) = cell.place() else { panic!("expected a placed row") };
     let iid = rtdb_fold_persisted::live::row_iid(&keys, &table, &class, &id, None)?;
-    let mark = EraseMark { time: Timestamp(19), ordinal: 1 };
-    let source = VersionId { iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal };
+    let mark = EraseMark { time: Timestamp(19), version: 0, ordinal: 1 };
+    let source = VersionId { iid: iid.0, system_from: mark.time.0, version: mark.version, ordinal: mark.ordinal };
     let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
     let owner = ShardId(1);
     let place_end = u32::from_be_bytes(prefix).checked_add(1).map(u32::to_be_bytes);
@@ -1020,7 +1020,7 @@ async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
     let share = share.with_owner_text_erase(TextEraseCorrections::try_decode(&encoded)?)?;
     assert!(share.clone().with_owner_text_erase(evidence).is_err());
     let mut masks = LineageErasures::default();
-    masks.erase_version(&table, iid, mark, erase.system_time);
+    masks.erase_version(&table, iid, mark, (erase.system_time, erase.basis.position()));
     let mut replay = TransactState::new(head.with_lineage_erasures(Arc::new(masks)), memory);
     replay.apply_prefetched(&buffers, erase.basis.position(), TransactionRecord::Tx(share)).await?;
     let corrected = replay.head().meta.text_epochs(&key, &place).unwrap();
@@ -1090,8 +1090,8 @@ fn ordered_erase_replay(
     }
     let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
     let iid = head.snapshot().row_iid(&table, &id, locality.as_ref().map(|(_, cells)| cells))?;
-    let mark = EraseMark { time: Timestamp(19), ordinal: 1 };
-    let source = VersionId { iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal };
+    let mark = EraseMark { time: Timestamp(19), version: 0, ordinal: 1 };
+    let source = VersionId { iid: iid.0, system_from: mark.time.0, version: mark.version, ordinal: mark.ordinal };
     let kept = VersionId { iid: [9; 16], ..source };
     let sources = [source, kept].into_iter().map(|version| (version, (None, PartitionDelta {
         corpus: CorpusDelta { documents: 1, length: 3, frequencies: BTreeMap::new() },
@@ -1126,7 +1126,7 @@ fn ordered_erase_replay(
         ]));
     }
     let mut masks = LineageErasures::default();
-    masks.erase_version(&table, iid, mark, erase.system_time);
+    masks.erase_version(&table, iid, mark, (erase.system_time, erase.basis.position()));
     let mut replay = TransactState::new(head.with_lineage_erasures(Arc::new(masks)), memory);
     assert!(replay.index_reads(&record).is_empty());
     replay.apply(erase.basis.position(), record)?;
@@ -1176,7 +1176,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     let iid = head.snapshot().row_iid(&table, &id, None)?;
     let effects = vec![Effect::EraseVersions {
         table, id, iid,
-        versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(19), ordinal: 0 }],
+        versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(19), version: 0, ordinal: 0 }],
         ends_visible: false, kept_counts: Default::default(),
     }];
     let metadata = Metadata::default();
@@ -1288,8 +1288,8 @@ fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() ->
 fn owner_evidence_is_request_local_and_an_unopened_answer_is_not_collected() {
     struct NoPartials;
     impl OwnerKept for NoPartials {
-        fn places(&self, _: &rtdb_index::section::SectionKey, _: Timestamp) -> Vec<Vec<u8>> { Vec::new() }
-        fn timeline(&self, _: &rtdb_index::section::SectionKey, _: &[u8], _: Timestamp) -> Result<Vec<(Timestamp, u64)>> { Ok(Vec::new()) }
+        fn places(&self, _: &rtdb_index::section::SectionKey, _: (Timestamp, u64)) -> Vec<Vec<u8>> { Vec::new() }
+        fn timeline(&self, _: &rtdb_index::section::SectionKey, _: &[u8], _: (Timestamp, u64)) -> Result<Vec<(Timestamp, u64)>> { Ok(Vec::new()) }
         fn grouped(
             &self, _: &rtdb_index::section::SectionKey, _: &[u8], _: &[u8], _: rtdb_value::coord::TimedCut, _: Timestamp, width: usize,
         ) -> Result<rtdb_index::section::WideSummary> { Ok(rtdb_index::section::WideSummary::zero(width)) }
@@ -1329,11 +1329,11 @@ fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before
     let meta = head.meta.define(table.clone(), rtdb_fold_persisted::meta::BranchTable::default(), Timestamp::MIN).unwrap();
     let generation = meta.table(&table).unwrap().generation;
     let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 4), system_time: Timestamp(50) };
-    let versions = vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(20), ordinal: 1 }];
+    let versions = vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(20), version: 0, ordinal: 1 }];
     let erased = ErasedRow { table: &table, place: b"eu", iid: rtdb_value::id::Iid([6; 16]), versions: &versions };
     let event = KeptEvent {
         database: [1; 16], ended_at: 4, owner: 0, table: table.clone(), generation, projection: [4; 32], place: b"eu".to_vec(),
-        row: [6; 16], version: (20, 1), deadline: Some(90),
+        row: [6; 16], version: (20, 0, 1), deadline: Some(90),
     };
     let count = KeptCount { index: "total".into(), projection: [4; 32], event: Some(event.clone()), group: None };
     authenticate_kept_event(&head, &meta, cut, &erased, &count, &event).unwrap();
@@ -1346,7 +1346,7 @@ fn a_kept_event_naming_another_cut_owner_row_or_an_expired_row_is_refused_before
         KeptEvent { projection: [5; 32], ..event.clone() },
         KeptEvent { place: b"us".to_vec(), ..event.clone() },
         KeptEvent { row: [7; 16], ..event.clone() },
-        KeptEvent { version: (20, 2), ..event.clone() },
+        KeptEvent { version: (20, 0, 2), ..event.clone() },
         KeptEvent { deadline: Some(50), ..event.clone() },
     ];
     for forged in forged {

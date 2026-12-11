@@ -1,11 +1,11 @@
 //! The erases a database reads under (IDEAL §4): those in its own erase ledger and in its lineage's, each ancestor's and
 //! each lost database id's it succeeds, issued before or after the fork alike.
 //!
-//! An entity erased at `(t_e, ordinal)` reads as absent at every cut for every version whose `(system time, ordinal)`
+//! An entity erased at `(t_e, version, ordinal)` reads as absent at every cut for every version whose `(system time, version, ordinal)`
 //! is at or below it, including a descendant's own later versions up to it; a version written after it, even at `t_e`
 //! itself, is new data.
 //!
-//! An erase by unit names exact versions instead: each version it erased, by its own `(system time, ordinal)`, reads as a
+//! An erase by unit names exact versions instead: each version it erased, by its own `(system time, version, ordinal)`, reads as a
 //! tombstone over its own valid-time slice, and every other version of its entity reads as before.
 //!
 //! An erase by unit also closes its units for the whole fork family: the units every erase the chain's ledgers hold
@@ -24,10 +24,11 @@ use crate::ancestry::Ancestor;
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
-/// `(t_e, ordinal)` is erased; each exact version, named by its own system time and event ordinal, is erased alone.
+/// `(t_e, version, ordinal)` is erased; each exact version, named by its own system time and event ordinal, is erased alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ErasedSubjects {
     pub t_e: Timestamp,
+    pub version: u64,
     pub tables: BTreeMap<TableRef, BTreeMap<Iid, u64>>,
     pub versions: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<EraseMark>>>,
 }
@@ -71,11 +72,11 @@ impl ErasedSubjects {
 
     /// What replaces the version of `iid` in `table` at `system_from` and event ordinal `ordinal`, where the erase
     /// reaches it.
-    pub fn slot(&self, table: &TableRef, iid: Iid, system_from: Timestamp, ordinal: u64) -> Option<Slot> {
-        if self.of(table).and_then(|subjects| subjects.get(&iid)).is_some_and(|erased| (system_from, ordinal) <= (self.t_e, *erased)) {
+    pub fn slot(&self, table: &TableRef, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64) -> Option<Slot> {
+        if self.of(table).and_then(|subjects| subjects.get(&iid)).is_some_and(|erased| (system_from, version, ordinal) <= (self.t_e, self.version, *erased)) {
             return Some(Slot::Erased);
         }
-        let version = EraseMark { time: system_from, ordinal };
+        let version = EraseMark { time: system_from, version, ordinal };
         self.versions_of(table).and_then(|versions| versions.get(&iid)).is_some_and(|versions| versions.contains(&version))
             .then_some(Slot::Tombstone)
     }
@@ -97,6 +98,8 @@ pub struct LineageErasures {
     tables: BTreeMap<TableRef, ErasedIids>,
     /// This database's feed boundaries for its exact erases, including its resolutions of ancestor erases.
     exact_boundaries: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<(Version, Timestamp)>>>,
+    /// This database's feed boundaries for its whole-subject erases.
+    whole_boundaries: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<(Version, Timestamp)>>>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
     /// reading database owes a resolution of its own history.
     family: BTreeMap<([u8; 16], u64), BTreeSet<[u8; 32]>>,
@@ -123,20 +126,21 @@ pub struct LineageErasures {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ErasedIids {
     erased: BTreeMap<Iid, EraseMark>,
-    versions: BTreeMap<Iid, BTreeMap<EraseMark, Timestamp>>,
+    versions: BTreeMap<Iid, BTreeMap<EraseMark, (Timestamp, u64)>>,
 }
 
-/// Where an erase sits in its database's event order, `(system time, ordinal)` compared lexicographically: it covers
+/// Where an erase sits in its database's event order, `(system time, version, ordinal)` compared lexicographically: it covers
 /// every version at or below it, so a put later in the same system time re-inserts its entity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct EraseMark {
     pub time: Timestamp,
+    pub version: u64,
     pub ordinal: u64,
 }
 
 impl EraseMark {
     /// Whether this erase covers a version at `system_from` with event ordinal `ordinal`.
-    pub fn covers(self, system_from: Timestamp, ordinal: u64) -> bool { (system_from, ordinal) <= (self.time, self.ordinal) }
+    pub fn covers(self, system_from: Timestamp, version: u64, ordinal: u64) -> bool { (system_from, version, ordinal) <= (self.time, self.version, self.ordinal) }
 }
 
 /// What a page whose key is lost holds, as its unsealed summary bounds it.
@@ -154,34 +158,34 @@ impl ErasedIids {
     /// Whether a non-erase version of `iid` at `system_from` and event ordinal `ordinal` reads as absent. An exactly
     /// erased version is hidden too, so that no reader shows its value; a reader that can, reads it as a tombstone over
     /// its own valid-time slice instead ([`Self::slot`]).
-    pub fn hides(&self, iid: Iid, system_from: Timestamp, ordinal: u64, _valid: Interval) -> bool {
-        self.erases(iid, system_from, ordinal)
+    pub fn hides(&self, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64, _valid: Interval) -> bool {
+        self.erases(iid, system_from, version, ordinal)
     }
 
     /// Whether an erase covers a non-erase version of `iid` at `system_from` and event ordinal `ordinal`, through its
     /// entity or exactly.
-    pub fn erases(&self, iid: Iid, system_from: Timestamp, ordinal: u64) -> bool {
-        self.slot(iid, system_from, ordinal).is_some()
+    pub fn erases(&self, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64) -> bool {
+        self.slot(iid, system_from, version, ordinal).is_some()
     }
 
     /// What a non-erase version of `iid` at `system_from` and event ordinal `ordinal` reads as once erased: nothing,
     /// where an erase of its entity covers it, and a tombstone over its own valid-time slice, where an erase by unit
     /// named it exactly; `None` where no erase reaches it.
-    pub fn slot(&self, iid: Iid, system_from: Timestamp, ordinal: u64) -> Option<Slot> {
-        if self.erased.get(&iid).is_some_and(|mark| mark.covers(system_from, ordinal)) {
+    pub fn slot(&self, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64) -> Option<Slot> {
+        if self.erased.get(&iid).is_some_and(|mark| mark.covers(system_from, version, ordinal)) {
             return Some(Slot::Erased);
         }
-        self.tombstoned_at(iid, system_from, ordinal).map(|_| Slot::Tombstone)
+        self.tombstoned_at(iid, system_from, version, ordinal).map(|_| Slot::Tombstone)
     }
 
     /// The admission time of the erase that named the version of `iid` at `system_from` and event ordinal `ordinal`
     /// exactly, where one did.
-    pub fn tombstoned_at(&self, iid: Iid, system_from: Timestamp, ordinal: u64) -> Option<Timestamp> {
-        self.versions.get(&iid).and_then(|versions| versions.get(&EraseMark { time: system_from, ordinal })).copied()
+    pub fn tombstoned_at(&self, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64) -> Option<(Timestamp, u64)> {
+        self.versions.get(&iid).and_then(|versions| versions.get(&EraseMark { time: system_from, version, ordinal })).copied()
     }
 
     /// The exactly erased versions of each iid, each with its erase's admission time.
-    pub fn exact(&self) -> impl Iterator<Item = (Iid, EraseMark, Timestamp)> + '_ {
+    pub fn exact(&self) -> impl Iterator<Item = (Iid, EraseMark, (Timestamp, u64))> + '_ {
         self.versions.iter().flat_map(|(iid, versions)| versions.iter().map(move |(version, t_e)| (*iid, *version, *t_e)))
     }
 
@@ -206,7 +210,7 @@ impl ErasedIids {
         let (iid, upper) = page.iids;
         if iid != upper { return false; }
         let (_, newest) = page.system_from;
-        self.erased.get(&iid).is_some_and(|mark| mark.covers(newest, u64::MAX))
+        self.erased.get(&iid).is_some_and(|mark| mark.covers(newest, u64::MAX, u64::MAX))
     }
 }
 
@@ -220,23 +224,34 @@ impl LineageErasures {
     /// Adds one erase's subjects, each covered through its erase's ordinal at the admission time, and its exact versions.
     pub fn add(&mut self, subjects: &ErasedSubjects) {
         for (table, iids) in &subjects.tables {
-            for (iid, ordinal) in iids { self.erase_through(table, *iid, EraseMark { time: subjects.t_e, ordinal: *ordinal }); }
+            for (iid, ordinal) in iids { self.erase_through(table, *iid, EraseMark { time: subjects.t_e, version: subjects.version, ordinal: *ordinal }); }
         }
         for (table, iids) in &subjects.versions {
             for (iid, versions) in iids {
-                for version in versions { self.erase_version(table, *iid, *version, subjects.t_e); }
+                for version in versions { self.erase_version(table, *iid, *version, (subjects.t_e, subjects.version)); }
             }
         }
     }
 
-    /// An exact ledger entry's feed events are ordered by its own position, separately from the visibility masks.
-    pub fn record_exact_boundary(&mut self, subjects: &ErasedSubjects, at: Version) {
+    /// A ledger entry's feed events are ordered by its own position, separately from the visibility masks.
+    pub fn record_boundaries(&mut self, subjects: &ErasedSubjects) {
+        let at = Version(subjects.version);
+        for (table, iids) in &subjects.tables {
+            let boundaries = self.whole_boundaries.entry(table.clone()).or_default();
+            for &iid in iids.keys() {
+                boundaries.entry(iid).or_default().insert((at, subjects.t_e));
+            }
+        }
         for (table, iids) in &subjects.versions {
             let boundaries = self.exact_boundaries.entry(table.clone()).or_default();
             for &iid in iids.keys() {
                 boundaries.entry(iid).or_default().insert((at, subjects.t_e));
             }
         }
+    }
+
+    pub fn whole_boundaries(&self, table: &TableRef) -> Option<&BTreeMap<Iid, BTreeSet<(Version, Timestamp)>>> {
+        self.whole_boundaries.get(table)
     }
 
     pub fn exact_boundaries(&self, table: &TableRef) -> Option<&BTreeMap<Iid, BTreeSet<(Version, Timestamp)>>> {
@@ -324,7 +339,7 @@ impl LineageErasures {
 
     /// Masks exactly the version of `iid` in `table` at `version`, erased by an erase admitted at `t_e`; the earliest
     /// such erase is kept.
-    pub fn erase_version(&mut self, table: &TableRef, iid: Iid, version: EraseMark, t_e: Timestamp) {
+    pub fn erase_version(&mut self, table: &TableRef, iid: Iid, version: EraseMark, t_e: (Timestamp, u64)) {
         let earliest = self.tables.entry(table.clone()).or_default().versions.entry(iid).or_default().entry(version).or_insert(t_e);
         *earliest = (*earliest).min(t_e);
     }
@@ -338,10 +353,15 @@ impl LineageErasures {
     /// Adds every erase `other`, the reading database's own ledger, holds, and every family erase it resolved.
     pub fn extend(&mut self, other: &Self) {
         self.merge(other);
-        for (table, rows) in &other.exact_boundaries {
-            let boundaries = self.exact_boundaries.entry(table.clone()).or_default();
-            for (&iid, positions) in rows {
-                boundaries.entry(iid).or_default().extend(positions.iter().copied());
+        for (own, added) in [
+            (&mut self.whole_boundaries, &other.whole_boundaries),
+            (&mut self.exact_boundaries, &other.exact_boundaries),
+        ] {
+            for (table, rows) in added {
+                let boundaries = own.entry(table.clone()).or_default();
+                for (&iid, positions) in rows {
+                    boundaries.entry(iid).or_default().extend(positions.iter().copied());
+                }
             }
         }
         self.resolved.extend(other.resolved.iter().copied());
@@ -379,7 +399,7 @@ impl LineageErasures {
         for (erase, units) in &other.family { self.family.entry(*erase).or_default().extend(units.iter().copied()); }
         for (table, iids) in &other.tables {
             let whole = iids.erased.values().map(|mark| mark.time);
-            let Some(latest) = whole.chain(iids.exact().map(|(_, _, t_e)| t_e)).max() else { continue };
+            let Some(latest) = whole.chain(iids.exact().map(|(_, _, (t_e, _))| t_e)).max() else { continue };
             let t_e = self.inherited.entry(table.clone()).or_insert(latest);
             *t_e = (*t_e).max(latest);
         }
@@ -419,16 +439,16 @@ impl LineageErasures {
         }
         let mut missed: BTreeSet<(Option<Timestamp>, Timestamp)> = self.tables.iter().flat_map(|(table, iids)| {
             let held = held.tables.get(table);
-            iids.erased.iter().map(|(iid, mark)| (iid, &mark.time)).filter_map(move |(iid, t_e)| {
-                let through = held.and_then(|held| held.t_e(*iid));
-                through.is_none_or(|through| through < *t_e).then_some((through, *t_e))
+            iids.marks().filter_map(move |(iid, mark)| {
+                let through = held.and_then(|held| held.mark(iid));
+                through.is_none_or(|through| through < mark).then_some((through.map(|mark| mark.time), mark.time))
             })
         }).collect();
         // An exact version `held` does not mask is missed since no erase of it at all.
         missed.extend(self.tables.iter().flat_map(|(table, iids)| {
             let held = held.tables.get(table);
-            iids.exact().filter(move |(iid, version, _)| held.is_none_or(|held| held.tombstoned_at(*iid, version.time, version.ordinal).is_none()))
-                .map(|(_, _, t_e)| (None, t_e))
+            iids.exact().filter(move |(iid, version, _)| held.is_none_or(|held| held.tombstoned_at(*iid, version.time, version.version, version.ordinal).is_none()))
+                .map(|(_, _, (t_e, _))| (None, t_e))
         }));
         missed.into_iter().filter_map(|(through, t_e)| {
             let from = through.map_or(Unbounded, Excluded);
@@ -470,20 +490,20 @@ impl LineageErasures {
 
     /// Whether a non-erase version of `iid` in `table` at `system_from` and event ordinal `ordinal`
     /// is erased by this mask.
-    pub fn erases(&self, table: &TableRef, iid: Iid, system_from: Timestamp, ordinal: u64) -> bool {
-        self.table(table).is_some_and(|iids| iids.erases(iid, system_from, ordinal))
+    pub fn erases(&self, table: &TableRef, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64) -> bool {
+        self.table(table).is_some_and(|iids| iids.erases(iid, system_from, version, ordinal))
     }
 
     /// What a non-erase version of `iid` in `table` at `system_from` and event ordinal `ordinal` reads as once erased;
     /// `None` where no erase reaches it.
-    pub fn slot(&self, table: &TableRef, iid: Iid, system_from: Timestamp, ordinal: u64) -> Option<Slot> {
-        self.table(table).and_then(|iids| iids.slot(iid, system_from, ordinal))
+    pub fn slot(&self, table: &TableRef, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64) -> Option<Slot> {
+        self.table(table).and_then(|iids| iids.slot(iid, system_from, version, ordinal))
     }
 
     /// Whether a non-erase version of `iid` in `table` at `system_from` and event ordinal `ordinal`, valid over `valid`,
     /// reads as absent.
-    pub fn hides(&self, table: &TableRef, iid: Iid, system_from: Timestamp, ordinal: u64, valid: Interval) -> bool {
-        self.table(table).is_some_and(|iids| iids.hides(iid, system_from, ordinal, valid))
+    pub fn hides(&self, table: &TableRef, iid: Iid, system_from: Timestamp, version: u64, ordinal: u64, valid: Interval) -> bool {
+        self.table(table).is_some_and(|iids| iids.hides(iid, system_from, version, ordinal, valid))
     }
 
     /// Whether the masks hide every version a page of `table` whose key is lost may hold.
@@ -493,10 +513,11 @@ impl LineageErasures {
 
     pub fn is_empty(&self) -> bool { self.tables.values().all(ErasedIids::is_empty) && self.closed.is_empty() }
 
-    /// How many subjects, exact versions, exact feed boundaries and closed units the ledger view holds.
+    /// How many subjects, exact versions, feed boundaries and closed units the ledger view holds.
     pub fn subjects(&self) -> usize {
         let masked: usize = self.tables.values().map(|iids| iids.erased.len() + iids.versions.values().map(BTreeMap::len).sum::<usize>()).sum();
-        let boundaries: usize = self.exact_boundaries.values().flat_map(BTreeMap::values).map(BTreeSet::len).sum();
+        let boundaries: usize = self.exact_boundaries.values().chain(self.whole_boundaries.values())
+            .flat_map(BTreeMap::values).map(BTreeSet::len).sum();
         masked + boundaries + self.closed.len()
     }
 
@@ -517,7 +538,7 @@ mod tests {
     use super::*;
 
     fn erase(t_e: i64, table: &TableRef, iids: &[u8]) -> ErasedSubjects {
-        ErasedSubjects { t_e: Timestamp(t_e), tables: BTreeMap::from([(table.clone(), iids.iter().map(|byte| (Iid([*byte; 16]), u64::MAX)).collect())]), versions: BTreeMap::new() }
+        ErasedSubjects { t_e: Timestamp(t_e), version: 0, tables: BTreeMap::from([(table.clone(), iids.iter().map(|byte| (Iid([*byte; 16]), u64::MAX)).collect())]), versions: BTreeMap::new() }
     }
 
     #[test]
@@ -538,43 +559,82 @@ mod tests {
         assert_eq!(erased.inherited_t_e(&docs), None, "a database's own erases are folded from its log");
 
         let all = Interval::ALL;
-        assert!(erased.hides(&docs, Iid([1; 16]), Timestamp(20), 0, all));
-        assert!(!erased.hides(&docs, Iid([1; 16]), Timestamp(21), 0, all), "a version after the latest erase is new data");
-        assert!(erased.hides(&docs, Iid([2; 16]), Timestamp(30), 0, all));
-        assert!(!erased.hides(&docs, Iid([3; 16]), Timestamp(0), 0, all));
-        assert!(!erased.hides(&notes, Iid([1; 16]), Timestamp(0), 0, all), "an erase names its table");
+        assert!(erased.hides(&docs, Iid([1; 16]), Timestamp(20), 0, 0, all));
+        assert!(!erased.hides(&docs, Iid([1; 16]), Timestamp(21), 0, 0, all), "a version after the latest erase is new data");
+        assert!(erased.hides(&docs, Iid([2; 16]), Timestamp(30), 0, 0, all));
+        assert!(!erased.hides(&docs, Iid([3; 16]), Timestamp(0), 0, 0, all));
+        assert!(!erased.hides(&notes, Iid([1; 16]), Timestamp(0), 0, 0, all), "an erase names its table");
         assert_eq!(erased.by_mark(&docs), BTreeMap::from([
-            (EraseMark { time: Timestamp(20), ordinal: u64::MAX }, BTreeSet::from([Iid([1; 16])])),
-            (EraseMark { time: Timestamp(30), ordinal: u64::MAX }, BTreeSet::from([Iid([2; 16])])),
+            (EraseMark { time: Timestamp(20), version: 0, ordinal: u64::MAX }, BTreeSet::from([Iid([1; 16])])),
+            (EraseMark { time: Timestamp(30), version: 0, ordinal: u64::MAX }, BTreeSet::from([Iid([2; 16])])),
         ]));
         assert!(LineageErasures::none().is_empty());
+    }
+
+    #[test]
+    fn exact_and_whole_erases_distinguish_tied_commits_with_the_same_ordinal() {
+        let table = TableRef::new("public", "docs");
+        let iid = Iid([1; 16]);
+        let time = Timestamp(20);
+        let source = EraseMark { time, version: 5, ordinal: 1 };
+        let mut masks = LineageErasures::default();
+        masks.erase_version(&table, iid, source, (time, 6));
+        assert_eq!(masks.slot(&table, iid, time, 5, 1), Some(Slot::Tombstone));
+        assert_eq!(masks.slot(&table, iid, time, 7, 1), None);
+
+        masks.erase_through(&table, iid, EraseMark { time, version: 6, ordinal: 0 });
+        assert_eq!(masks.slot(&table, iid, time, 5, 1), Some(Slot::Erased));
+        assert_eq!(masks.slot(&table, iid, time, 7, 1), None);
+    }
+
+    #[test]
+    fn whole_ledger_feed_boundaries_keep_each_tied_admission() {
+        let table = TableRef::new("public", "docs");
+        let iid = Iid([1; 16]);
+        let time = Timestamp(20);
+        let mut own = LineageErasures::default();
+        for version in [5, 6] {
+            let subjects = ErasedSubjects {
+                t_e: time, version, tables: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, 0)]))]),
+                versions: BTreeMap::new(),
+            };
+            own.add(&subjects);
+            own.record_boundaries(&subjects);
+        }
+        let mut masks = LineageErasures::default();
+        masks.extend(&own);
+        assert_eq!(masks.whole_boundaries(&table).unwrap()[&iid], BTreeSet::from([(Version(5), time), (Version(6), time)]));
+        assert_eq!(masks.subjects(), 3);
+        let mut descendant = LineageErasures::default();
+        descendant.extend_inherited(&own);
+        assert!(descendant.whole_boundaries(&table).is_none());
     }
 
     #[test]
     fn exact_erases_invalidate_at_the_reading_databases_resolution_position() {
         let table = TableRef::new("public", "docs");
         let iid = Iid([1; 16]);
-        let version = EraseMark { time: Timestamp(10), ordinal: 1 };
+        let version = EraseMark { time: Timestamp(10), version: 0, ordinal: 1 };
         let subjects = ErasedSubjects {
-            t_e: Timestamp(20), tables: BTreeMap::new(),
+            t_e: Timestamp(20), version: 8, tables: BTreeMap::new(),
             versions: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, BTreeSet::from([version]))]))]),
         };
         let mut ancestor = LineageErasures::default();
         ancestor.add(&subjects);
-        ancestor.record_exact_boundary(&subjects, Version(8));
+        ancestor.record_boundaries(&subjects);
 
         let mut child = LineageErasures::default();
         child.extend_inherited(&ancestor);
         assert!(child.exact_boundaries(&table).is_none());
-        assert_eq!(child.table(&table).unwrap().tombstoned_at(iid, version.time, version.ordinal), Some(Timestamp(20)));
+        assert_eq!(child.table(&table).unwrap().tombstoned_at(iid, version.time, version.version, version.ordinal), Some((Timestamp(20), 8)));
 
-        let resolution = ErasedSubjects { t_e: Timestamp(30), ..subjects };
+        let resolution = ErasedSubjects { t_e: Timestamp(30), version: 11, ..subjects };
         let mut local = LineageErasures::default();
         local.add(&resolution);
-        local.record_exact_boundary(&resolution, Version(11));
+        local.record_boundaries(&resolution);
         child.extend(&local);
         assert_eq!(child.exact_boundaries(&table).unwrap()[&iid], BTreeSet::from([(Version(11), Timestamp(30))]));
-        assert_eq!(child.table(&table).unwrap().tombstoned_at(iid, version.time, version.ordinal), Some(Timestamp(20)));
+        assert_eq!(child.table(&table).unwrap().tombstoned_at(iid, version.time, version.version, version.ordinal), Some((Timestamp(20), 8)));
     }
 
     #[test]
@@ -667,11 +727,11 @@ mod tests {
         let docs = TableRef::new("public", "docs");
         let iid = Iid([1; 16]);
         let mut masks = LineageErasures::default();
-        masks.erase_through(&docs, iid, EraseMark { time: Timestamp(32), ordinal: 1 });
+        masks.erase_through(&docs, iid, EraseMark { time: Timestamp(32), version: 0, ordinal: 1 });
         let all = Interval::ALL;
-        assert!(masks.hides(&docs, iid, Timestamp(32), 0, all), "an earlier ordinal at the erase's time");
-        assert!(!masks.hides(&docs, iid, Timestamp(32), 2, all), "a later ordinal at the erase's time re-inserts");
-        assert!(masks.hides(&docs, iid, Timestamp(31), u64::MAX, all));
+        assert!(masks.hides(&docs, iid, Timestamp(32), 0, 0, all), "an earlier ordinal at the erase's time");
+        assert!(!masks.hides(&docs, iid, Timestamp(32), 0, 2, all), "a later ordinal at the erase's time re-inserts");
+        assert!(masks.hides(&docs, iid, Timestamp(31), 0, u64::MAX, all));
         assert!(!masks.explains(&docs, &MissingPage {
             iids: (iid, iid), system_from: (Timestamp(30), Timestamp(32)), valid: (Timestamp(0), Timestamp(100)),
         }), "a lost page may hold a later put at the erase's time");
@@ -682,41 +742,41 @@ mod tests {
         let docs = TableRef::new("public", "docs");
         let iid = Iid([1; 16]);
         let mut ancestor = LineageErasures::default();
-        ancestor.add(&ErasedSubjects { t_e: Timestamp(32), tables: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, 1)]))]), versions: BTreeMap::new() });
+        ancestor.add(&ErasedSubjects { t_e: Timestamp(32), version: 0, tables: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, 1)]))]), versions: BTreeMap::new() });
         let mut descendant = LineageErasures::default();
         descendant.extend_inherited(&ancestor);
         let all = Interval::ALL;
-        assert!(descendant.hides(&docs, iid, Timestamp(32), 0, all), "a put ordered before the erase");
-        assert!(!descendant.hides(&docs, iid, Timestamp(32), 2, all), "a put ordered after the erase re-inserts");
-        assert_eq!(descendant.by_mark(&docs), BTreeMap::from([(EraseMark { time: Timestamp(32), ordinal: 1 }, BTreeSet::from([iid]))]));
+        assert!(descendant.hides(&docs, iid, Timestamp(32), 0, 0, all), "a put ordered before the erase");
+        assert!(!descendant.hides(&docs, iid, Timestamp(32), 0, 2, all), "a put ordered after the erase re-inserts");
+        assert_eq!(descendant.by_mark(&docs), BTreeMap::from([(EraseMark { time: Timestamp(32), version: 0, ordinal: 1 }, BTreeSet::from([iid]))]));
     }
 
     #[test]
     fn an_exact_erase_masks_only_the_versions_it_names_and_tombstones_them_in_place() {
         let docs = TableRef::new("public", "docs");
         let iid = Iid([1; 16]);
-        let (kept, erased) = (EraseMark { time: Timestamp(10), ordinal: 0 }, EraseMark { time: Timestamp(20), ordinal: 3 });
+        let (kept, erased) = (EraseMark { time: Timestamp(10), version: 0, ordinal: 0 }, EraseMark { time: Timestamp(20), version: 0, ordinal: 3 });
         let subjects = ErasedSubjects {
-            t_e: Timestamp(30), tables: BTreeMap::new(),
+            t_e: Timestamp(30), version: 0, tables: BTreeMap::new(),
             versions: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, BTreeSet::from([erased]))]))]),
         };
-        assert_eq!(subjects.slot(&docs, iid, erased.time, erased.ordinal), Some(Slot::Tombstone));
-        assert_eq!(subjects.slot(&docs, iid, kept.time, kept.ordinal), None, "a version of the same entity it does not name");
+        assert_eq!(subjects.slot(&docs, iid, erased.time, erased.version, erased.ordinal), Some(Slot::Tombstone));
+        assert_eq!(subjects.slot(&docs, iid, kept.time, kept.version, kept.ordinal), None, "a version of the same entity it does not name");
         assert_eq!(subjects.reach(&docs), Some(BTreeMap::from([(iid, u64::MAX)])));
         let mut masks = LineageErasures::default();
         masks.add(&subjects);
         let all = Interval::ALL;
-        assert!(masks.hides(&docs, iid, erased.time, erased.ordinal, all));
-        assert!(!masks.hides(&docs, iid, kept.time, kept.ordinal, all));
-        assert!(!masks.hides(&docs, iid, Timestamp(40), 0, all), "a later version is new data");
-        assert_eq!(masks.slot(&docs, iid, erased.time, erased.ordinal), Some(Slot::Tombstone));
-        assert_eq!(masks.table(&docs).unwrap().tombstoned_at(iid, erased.time, erased.ordinal), Some(Timestamp(30)));
+        assert!(masks.hides(&docs, iid, erased.time, erased.version, erased.ordinal, all));
+        assert!(!masks.hides(&docs, iid, kept.time, kept.version, kept.ordinal, all));
+        assert!(!masks.hides(&docs, iid, Timestamp(40), 0, 0, all), "a later version is new data");
+        assert_eq!(masks.slot(&docs, iid, erased.time, erased.version, erased.ordinal), Some(Slot::Tombstone));
+        assert_eq!(masks.table(&docs).unwrap().tombstoned_at(iid, erased.time, erased.version, erased.ordinal), Some((Timestamp(30), 0)));
         assert_eq!(masks.subjects(), 1);
         assert!(!masks.explains(&docs, &MissingPage {
             iids: (iid, iid), system_from: (Timestamp(20), Timestamp(20)), valid: (Timestamp(0), Timestamp(100)),
         }), "an exact erase explains no lost page");
-        masks.erase_through(&docs, iid, EraseMark { time: Timestamp(50), ordinal: u64::MAX });
-        assert_eq!(masks.slot(&docs, iid, erased.time, erased.ordinal), Some(Slot::Erased), "a later erase of the entity covers it");
+        masks.erase_through(&docs, iid, EraseMark { time: Timestamp(50), version: 0, ordinal: u64::MAX });
+        assert_eq!(masks.slot(&docs, iid, erased.time, erased.version, erased.ordinal), Some(Slot::Erased), "a later erase of the entity covers it");
     }
 
     #[test]

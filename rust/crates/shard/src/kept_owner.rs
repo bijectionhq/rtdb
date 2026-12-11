@@ -168,7 +168,7 @@ mod tests {
     fn event(owner: u32) -> KeptEvent {
         KeptEvent {
             database: [1; 16], ended_at: 9, owner, table: rtdb_value::id::TableRef::new("app", "rows"), generation: 1,
-            projection: [7; 32], place: b"eu".to_vec(), row: [5; 16], version: (100, 3), deadline: Some(500),
+            projection: [7; 32], place: b"eu".to_vec(), row: [5; 16], version: (100, 8, 3), deadline: Some(500),
         }
     }
 
@@ -206,10 +206,10 @@ mod tests {
             .define(table.clone(), BranchTable::default(), Timestamp::MIN).unwrap();
         let generation = meta.table(&table).unwrap().generation;
         let total = |head: &DbHead, projection: u8| head.kept_erased_total(
-            &SectionKey { table: table.clone(), generation, identity: [projection; 32] }, b"eu", Timestamp::MAX, Timestamp::MAX,
+            &SectionKey { table: table.clone(), generation, identity: [projection; 32] }, b"eu", (Timestamp::MAX, u64::MAX), Timestamp::MAX,
         ).unwrap().count;
         let row = |id: u8, deadline: Option<i64>, generation: u64| MaskedRow {
-            table: table.clone(), generation, place: b"eu".to_vec(), cell: Cell::Home, row: [id; 16], version: (90, 1), deadline,
+            table: table.clone(), generation, place: b"eu".to_vec(), cell: Cell::Home, row: [id; 16], version: (90, 4, 1), deadline,
             projections: vec![[7; 32], [8; 32]], groups: Vec::new(),
         };
         // The evidence is owned values: no image, no cell content.
@@ -251,10 +251,10 @@ mod tests {
             .fold_shard_record(&place(3, 3), 10).unwrap();
         let generation = base.table(&table).unwrap().generation;
         let total = |head: &DbHead| head.kept_erased_total(
-            &SectionKey { table: table.clone(), generation, identity: [7; 32] }, b"eu", Timestamp::MAX, Timestamp::MAX,
+            &SectionKey { table: table.clone(), generation, identity: [7; 32] }, b"eu", (Timestamp::MAX, u64::MAX), Timestamp::MAX,
         ).unwrap().count;
         let row = |id: u8, cell: Cell| MaskedRow {
-            table: table.clone(), generation, place: b"eu".to_vec(), cell, row: [id; 16], version: (90, 1), deadline: None,
+            table: table.clone(), generation, place: b"eu".to_vec(), cell, row: [id; 16], version: (90, 4, 1), deadline: None,
             projections: vec![[7; 32]], groups: Vec::new(),
         };
         let cell = |number: u32, coordinate: u32| Cell::in_place(rtdb_value::id::Place::At(number.to_be_bytes()), coordinate);
@@ -305,7 +305,7 @@ mod tests {
         };
         let cell = Cell::in_place(rtdb_value::id::Place::At(1u32.to_be_bytes()), 1);
         let row = |id: u8, deadline: Option<i64>, amount: i128| MaskedRow {
-            table: table.clone(), generation, place: b"eu".to_vec(), cell, row: [id; 16], version: (90, 1), deadline,
+            table: table.clone(), generation, place: b"eu".to_vec(), cell, row: [id; 16], version: (90, 4, 1), deadline,
             projections: vec![kept, folded],
             groups: vec![
                 MaskedGroup { projection: kept, expiry_folded: false, group: group(amount) },

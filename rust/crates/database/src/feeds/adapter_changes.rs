@@ -457,7 +457,7 @@ async fn collect_touches(
             let Some(newest) = events.first() else { continue };
             let erase_end = || Some([key.as_slice(), &[0u8][..]].concat());
             // The latest erase of the key at or below the head: its own erase events and the lineage's erase ledgers.
-            let ledger = erasures.time(newest.iid);
+            let inherited_erase = erasures.inherited_time(newest.iid);
             let mut latest = None;
             for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
                 let at = match recorded_position(event) {
@@ -466,13 +466,15 @@ async fn collect_touches(
                 };
                 latest = latest.max(Some(at).filter(|at| *at <= through));
             }
-            if let Some(time) = ledger {
+            if let Some(time) = inherited_erase {
                 let at = position_at(head, storage, &mut positions, time).await?;
                 latest = latest.max(Some(at).filter(|at| *at <= through));
             }
             let latest_exact = erasures.exact_boundaries_of(newest.iid)
                 .map(|(at, _)| at.0).filter(|at| *at <= through).max();
-            let latest_erasure = latest.max(latest_exact);
+            let latest_whole = erasures.whole_boundaries_of(newest.iid)
+                .map(|(at, _)| at.0).filter(|at| *at <= through).max();
+            let latest_erasure = latest.max(latest_exact).max(latest_whole);
             latest_erasures.insert(key.as_slice(), latest_erasure);
             // Newest first: an erase hides every put at or below it, and a scoped delete is delivered only after a put
             // the scope could read.
@@ -510,7 +512,20 @@ async fn collect_touches(
                 };
                 changes.push((index, event, at, receipt, change));
             }
-            if let Some(t_e) = ledger.filter(|t_e| includes_time(*t_e)) {
+            for (at, time) in erasures.whole_boundaries_of(newest.iid).filter(|(at, _)| includes(at.0)) {
+                if events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && recorded_position(event) == Some(at.0)) {
+                    continue;
+                }
+                let receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
+                if request.retains_event(at.0, receipt) && within_frontier(at.0, receipt) {
+                    touches.push(AdapterTouch {
+                        at: at.0, event_key: receipt, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
+                        visible: readable_before(head, table, events, time, Some(at.0), scope),
+                        before: Vec::new(), withheld, latest_erasure,
+                    });
+                }
+            }
+            if let Some(t_e) = inherited_erase.filter(|t_e| includes_time(*t_e)) {
                 if !events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && event.system_from == t_e) {
                     let at = position_at(head, storage, &mut positions, t_e).await?.max(first);
                     let receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
@@ -584,13 +599,16 @@ async fn collect_touches(
         let possible_iids = possible_erasure_iids(&row_iids, lo, hi.as_deref());
         let point = possible_iids.start() == possible_iids.end();
         let needs_range_erase = |iid: &Iid| possible_iids.contains(iid) && !named.contains(iid);
-        let unnamed = erasures.entries()
+        let unnamed = erasures.inherited_entries()
             .filter(|(iid, t_e)| includes_time(*t_e) && needs_range_erase(iid))
             .map(|(_, t_e)| t_e).collect::<BTreeSet<_>>();
         let mut range_erases = BTreeMap::new();
         for t_e in unnamed {
             let at = position_at(head, storage, &mut positions, t_e).await?.max(first);
             range_erases.insert(at, (t_e, None));
+        }
+        for (_, whole) in erasures.whole_boundaries().filter(|(iid, _)| needs_range_erase(iid)) {
+            range_erases.extend(whole.iter().filter(|(at, _)| includes(at.0)).map(|(at, time)| (at.0, (*time, Some(at.0)))));
         }
         for (_, exact) in erasures.exact_boundaries().filter(|(iid, _)| needs_range_erase(iid)) {
             range_erases.extend(exact.iter().filter(|(at, _)| includes(at.0)).map(|(at, time)| (at.0, (*time, Some(at.0)))));

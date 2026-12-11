@@ -29,4 +29,6 @@ message TextEpochsSnapshot {
   // place, the erase's decision and the owner, and the anchor's settle-once ledger of those it applied, bincode-encoded.
   // Empty where no erase corrected a split place.
   bytes history_corrections = 9;
+  // The format of the source identities inside the opaque payloads. Required for positioned sources.
+  optional uint32 source_identity_revision = 10;
 }

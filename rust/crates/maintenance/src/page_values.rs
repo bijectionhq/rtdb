@@ -41,17 +41,17 @@ pub struct PageRedaction {
 /// trie and the reader order by, and nothing of its document: the put leg loses the row, so no offset, validity bit or
 /// byte of the value is left, and a governed row's entity key is emptied.
 pub fn redact_event_page(
-    batch: &RecordBatch, hides: impl Fn(Iid, Timestamp, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
+    batch: &RecordBatch, hides: impl Fn(Iid, Timestamp, u64, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PageRedaction>> {
-    slot_event_page(batch, |iid, at, ordinal| hides(iid, at, ordinal).then_some(Slot::Erased), calculate_blooms, seed, memory)
+    slot_event_page(batch, |iid, at, version, ordinal| hides(iid, at, version, ordinal).then_some(Slot::Erased), calculate_blooms, seed, memory)
 }
 
 /// `batch`, an event page, with each non-erase version `slot` names, by iid, system time and event ordinal, replaced by
 /// the slot it names: an erase over all valid time, or a delete over the version's own valid-time slice; `None` where it
 /// names none. Either slot keeps what [`redact_event_page`] says a slot keeps, and nothing of the document.
 pub fn slot_event_page(
-    batch: &RecordBatch, slot: impl Fn(Iid, Timestamp, u64) -> Option<Slot>, calculate_blooms: bool, seed: StatsSeed,
+    batch: &RecordBatch, slot: impl Fn(Iid, Timestamp, u64, u64) -> Option<Slot>, calculate_blooms: bool, seed: StatsSeed,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PageRedaction>> {
     let events = EventBatch::new(batch.clone())?;
@@ -60,7 +60,7 @@ pub fn slot_event_page(
     for row in 0..events.len() {
         let header = events.header(row)?;
         if header.op == EventOp::Erase { continue; }
-        let kind = slot(header.iid, header.system_from, header.ordinal());
+        let kind = slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal());
         // A delete is a tombstone already, and carries no value to remove.
         if let Some(kind) = kind.filter(|kind| !(*kind == Slot::Tombstone && header.op == EventOp::Delete)) {
             slots.push(row);
@@ -140,15 +140,15 @@ pub struct PatchedBlock {
 /// Block `block` of the file `decoder` reads, held in `bytes`, with every version `hides` names replaced by an erase slot
 /// and re-encoded to the original block's lengths; `None` where it hides none.
 pub fn patch_block(
-    decoder: &PageDecoder, block: usize, bytes: Vec<u8>, hides: impl Fn(Iid, Timestamp, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
+    decoder: &PageDecoder, block: usize, bytes: Vec<u8>, hides: impl Fn(Iid, Timestamp, u64, u64) -> bool, calculate_blooms: bool, seed: StatsSeed,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PatchedBlock>> {
-    patch_block_slots(decoder, block, bytes, |iid, at, ordinal| hides(iid, at, ordinal).then_some(Slot::Erased), calculate_blooms, seed, memory)
+    patch_block_slots(decoder, block, bytes, |iid, at, version, ordinal| hides(iid, at, version, ordinal).then_some(Slot::Erased), calculate_blooms, seed, memory)
 }
 
 /// [`patch_block`] with every version `slot` names replaced by the slot it names ([`slot_event_page`]).
 pub fn patch_block_slots(
-    decoder: &PageDecoder, block: usize, bytes: Vec<u8>, slot: impl Fn(Iid, Timestamp, u64) -> Option<Slot>, calculate_blooms: bool, seed: StatsSeed,
+    decoder: &PageDecoder, block: usize, bytes: Vec<u8>, slot: impl Fn(Iid, Timestamp, u64, u64) -> Option<Slot>, calculate_blooms: bool, seed: StatsSeed,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PatchedBlock>> {
     let (range, metadata) = (decoder.page_range(block)?, decoder.page_metadata_range(block)?);
@@ -250,7 +250,7 @@ mod tests {
         let batch = page("secret");
         let budget = MemoryBudget::new(0);
         let error = redact_event_page(
-            &batch, |iid, _, _| iid == ERASED, false, rtdb_keys::memory::stats_seed(), &budget,
+            &batch, |iid, _, _, _| iid == ERASED, false, rtdb_keys::memory::stats_seed(), &budget,
         ).unwrap_err();
         assert_eq!(error.kind, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
         assert_eq!(budget.used_bytes(), 0);
@@ -284,7 +284,7 @@ mod tests {
     }
 
     fn redact(batch: &RecordBatch) -> PageRedaction {
-        redact_event_page(batch, |iid, at, _| iid == ERASED && at <= Timestamp(25), true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap()
+        redact_event_page(batch, |iid, at, _, _| iid == ERASED && at <= Timestamp(25), true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap()
             .expect("the page holds an erased version")
     }
 
@@ -306,9 +306,9 @@ mod tests {
 
     #[test]
     fn a_page_the_erase_does_not_reach_is_left_unpatched() {
-        let hides_none = redact_event_page(&page("secret"), |iid, _, _| iid == Iid([3; 16]), true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap();
+        let hides_none = redact_event_page(&page("secret"), |iid, _, _, _| iid == Iid([3; 16]), true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap();
         assert!(hides_none.is_none());
-        let after = redact_event_page(&page("secret"), |iid, at, _| iid == ERASED && at <= Timestamp(15), true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap();
+        let after = redact_event_page(&page("secret"), |iid, at, _, _| iid == ERASED && at <= Timestamp(15), true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap();
         assert!(after.is_none(), "a version written after t_e is new data");
     }
 
@@ -333,7 +333,7 @@ mod tests {
         assert_ne!(rebuilt, original, "the erased value set the page's maximum and was in its bloom");
     }
 
-    fn hides(iid: Iid, at: Timestamp, _: u64) -> bool { iid == ERASED && at <= Timestamp(25) }
+    fn hides(iid: Iid, at: Timestamp, _: u64, _: u64) -> bool { iid == ERASED && at <= Timestamp(25) }
 
     /// A three-block file whose middle block holds the erased version.
     fn three_blocks() -> (Vec<RecordBatch>, Vec<u8>) {

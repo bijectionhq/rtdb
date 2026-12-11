@@ -29,6 +29,7 @@ message MaskedRowEntry {
   repeated bytes projections = 10;
   // Additive (SHARD-v2 R44): the payload-free group of each grouped projection among `projections`. Empty for count-only totals.
   repeated MaskedGroupEntry groups = 11;
+  optional uint64 version_position = 12;
 }
 
 // A masked row's contribution to one grouped kept total: its ordered place and group and its exact coefficients (SHARD-v2 R44).
@@ -51,11 +52,13 @@ message MaskedSubjectEntry {
   optional uint64 through_ordinal = 5;
   // The versions the erases name exactly, each by its own system time and event ordinal.
   repeated MaskedVersionMark exact = 6;
+  optional uint64 through_version = 7;
 }
 
 message MaskedVersionMark {
   optional int64 time = 1;
   optional uint64 ordinal = 2;
+  optional uint64 version = 3;
 }
 
 // Records inherited ancestor erasures applied to this database's fold.

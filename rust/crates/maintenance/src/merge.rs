@@ -651,7 +651,7 @@ impl SegmentCompactor {
                     // delete over its own valid-time slice, so what it overlaid stays overlaid.
                     events.retain_mut(|event| {
                         if event.op == EventOp::Erase { return true; }
-                        match mask.slot(&job.table, event.iid, event.system_from, event.header().ordinal()) {
+                        match mask.slot(&job.table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()) {
                             None => true,
                             Some(rtdb_fold_core::erasure::Slot::Tombstone) => {
                                 event.op = EventOp::Delete;
@@ -765,7 +765,7 @@ impl SegmentCompactor {
             charges.push(charge);
         }
         for history in histories.values_mut() {
-            history.sort_by_key(|event| std::cmp::Reverse((event.system_from, event.header().ordinal())));
+            history.sort_by_key(|event| std::cmp::Reverse((event.system_from, event.header().version().transaction_version().0, event.header().ordinal())));
         }
         for (index, events) in output_events {
             let output = outputs[index].pruned_sections.as_mut().expect("pruned outputs have section admission");
@@ -1110,8 +1110,8 @@ mod tests {
         let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_positions: false };
         let table = TableRef::new("public", "docs");
         let mut erased = LineageErasures::default();
-        erased.erase_through(&table, Iid([1; 16]), EraseMark { time: Timestamp(10), ordinal: u64::MAX });
-        erased.erase_through(&table, Iid([4; 16]), EraseMark { time: Timestamp(10), ordinal: u64::MAX });
+        erased.erase_through(&table, Iid([1; 16]), EraseMark { time: Timestamp(10), version: 0, ordinal: u64::MAX });
+        erased.erase_through(&table, Iid([4; 16]), EraseMark { time: Timestamp(10), version: 0, ordinal: u64::MAX });
         erased.read_own_through(Some(5));
         let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
         assert!(input.admitted() < Version(5), "the input is tainted by the erase");

@@ -175,7 +175,7 @@ rule CommitTransaction {
 -- Whole-row unit coverage admits only input-independent counts.
 -- A fresh Home definition can authorize uncovered fields for grouped keys and sums kept by expiry or live erasure.
 -- The ordered write that removes an expired event retracts its signed entry and adds its payload-free count to the same projection and logical place at one cut.
--- Each carry names the original event's row iid, version ordinal, system time and deadline, authenticated at the ordered predecessor.
+-- Each carry names the original event's row iid, system time, transaction version, event ordinal and deadline, authenticated at the ordered predecessor.
 -- The owner of that row's cell settles the event once, including when a replacement ends it before a sweep.
 -- For an admitted projection with uncovered group or measure inputs, the carry retains the ordered group and exact signed coefficients of the predecessor event.
 -- A receiver of the cell obtains an earlier owner's settled contributions only through the carry handoff.

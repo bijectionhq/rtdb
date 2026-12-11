@@ -30,7 +30,7 @@
         "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
       ],
       "require": {
-        "an attachment-only tombstone preserves its original event as redacted": "Some\\(Slot::Tombstone\\) if masks\\.slot\\(table, event\\.iid, event\\.system_from, event\\.header\\(\\)\\.ordinal\\(\\)\\)\\.is_none\\(\\) => \\{\\s*Some\\(StoredEvent \\{ operation: StoredOperation::Redacted, \\.\\.event \\}\\)\\s*\\}"
+        "an attachment-only tombstone preserves its original event as redacted": "Some\\(Slot::Tombstone\\) if masks\\.slot\\(table, event\\.iid, event\\.system_from, event\\.header\\(\\)\\.version\\(\\)\\.transaction_version\\(\\)\\.0, event\\.header\\(\\)\\.ordinal\\(\\)\\)\\.is_none\\(\\) => \\{\\s*Some\\(StoredEvent \\{ operation: StoredOperation::Redacted, \\.\\.event \\}\\)\\s*\\}"
       }
     },
     {
@@ -48,7 +48,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "published epochs cannot substitute for sections when they lack the unit or historical mask": "if erasures\\.has_inherited_unit_masks\\(\\) && crate::snapshot::unit_mask_column\\(erasures, &key\\.table\\)\\.is_some\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*if erasures\\.table\\(&key\\.table\\)\\.is_some_and\\(\\|table\\| \\{\\s*table\\.exact\\(\\)\\.any\\(\\|\\(_, _, erased_at\\)\\| erased_at > system_time\\)\\s*\\|\\| table\\.marks\\(\\)\\.any\\(\\|\\(_, mark\\)\\| mark\\.time > system_time\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
+        "published epochs cannot substitute for sections when they lack the unit or historical mask": "if erasures\\.has_inherited_unit_masks\\(\\) && crate::snapshot::unit_mask_column\\(erasures, &key\\.table\\)\\.is_some\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*if erasures\\.table\\(&key\\.table\\)\\.is_some_and\\(\\|table\\| \\{\\s*table\\.exact\\(\\)\\.any\\(\\|\\(_, _, erased_at\\)\\| erased_at > \\(system_time, at\\.0\\)\\)\\s*\\|\\| table\\.marks\\(\\)\\.any\\(\\|\\(_, mark\\)\\| \\(mark\\.time, mark\\.version\\) > \\(system_time, at\\.0\\)\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
       }
     },
     {
@@ -66,11 +66,11 @@
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {
-        "an erase covers a version through its event coordinate": "pub\\s+fn\\s+covers\\(self,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*\\(system_from,\\s*ordinal\\)\\s*<=\\s*\\(self\\.time,\\s*self\\.ordinal\\)\\s*\\}",
-        "the matching IID uses the version coordinate": "pub\\s+fn\\s+erases\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*self\\.slot\\(iid,\\s*system_from,\\s*ordinal\\)\\.is_some\\(\\)\\s*\\}(?:\\s*///[^\\n]*)*\\s*pub\\s+fn\\s+slot\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*Option<Slot>\\s*\\{\\s*if\\s+self\\.erased\\.get\\(&iid\\)\\.is_some_and\\(\\|mark\\|\\s*mark\\.covers\\(system_from,\\s*ordinal\\)\\)\\s*\\{\\s*return\\s+Some\\(Slot::Erased\\);\\s*\\}\\s*self\\.tombstoned_at\\(iid,\\s*system_from,\\s*ordinal\\)\\.map\\(\\|_\\|\\s*Slot::Tombstone\\)\\s*\\}(?:\\s*///[^\\n]*)*\\s*pub\\s+fn\\s+tombstoned_at\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*Option<Timestamp>\\s*\\{\\s*self\\.versions\\.get\\(&iid\\)\\.and_then\\(\\|versions\\|\\s*versions\\.get\\(&EraseMark\\s*\\{\\s*time:\\s*system_from,\\s*ordinal\\s*\\}\\)\\)\\.copied\\(\\)\\s*\\}",
+        "an erase covers a version through its event coordinate": "pub\\s+fn\\s+covers\\(self,\\s*system_from:\\s*Timestamp,\\s*version:\\s*u64,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*\\(system_from,\\s*version,\\s*ordinal\\)\\s*<=\\s*\\(self\\.time,\\s*self\\.version,\\s*self\\.ordinal\\)\\s*\\}",
+        "the matching IID uses the version coordinate": "pub\\s+fn\\s+erases\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*version:\\s*u64,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*self\\.slot\\(iid,\\s*system_from,\\s*version,\\s*ordinal\\)\\.is_some\\(\\)\\s*\\}(?:\\s*///[^\\n]*)*\\s*pub\\s+fn\\s+slot\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*version:\\s*u64,\\s*ordinal:\\s*u64\\)\\s*->\\s*Option<Slot>\\s*\\{\\s*if\\s+self\\.erased\\.get\\(&iid\\)\\.is_some_and\\(\\|mark\\|\\s*mark\\.covers\\(system_from,\\s*version,\\s*ordinal\\)\\)\\s*\\{\\s*return\\s+Some\\(Slot::Erased\\);\\s*\\}\\s*self\\.tombstoned_at\\(iid,\\s*system_from,\\s*version,\\s*ordinal\\)\\.map\\(\\|_\\|\\s*Slot::Tombstone\\)\\s*\\}(?:\\s*///[^\\n]*)*\\s*pub\\s+fn\\s+tombstoned_at\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*version:\\s*u64,\\s*ordinal:\\s*u64\\)\\s*->\\s*Option<\\(Timestamp, u64\\)>\\s*\\{\\s*self\\.versions\\.get\\(&iid\\)\\.and_then\\(\\|versions\\|\\s*versions\\.get\\(&EraseMark\\s*\\{\\s*time:\\s*system_from,\\s*version,\\s*ordinal\\s*\\}\\)\\)\\.copied\\(\\)\\s*\\}",
         "each table and IID retain their maximum erase coordinate": "let\\s+latest\\s+=\\s+self\\.tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.erased\\.entry\\(iid\\)\\.or_insert\\(mark\\);\\s*\\*latest\\s+=\\s*\\(\\*latest\\)\\.max\\(mark\\);",
-        "a ledger erase masks each subject through its recorded ordinal": "for\\s+\\(iid,\\s+ordinal\\)\\s+in\\s+iids\\s+\\{\\s+self\\.erase_through\\(table,\\s+\\*iid,\\s+EraseMark\\s+\\{\\s+time:\\s+subjects\\.t_e,\\s+ordinal:\\s+\\*ordinal\\s+\\}\\);\\s+\\}",
-        "the erase pass slots a version only through its subject's erase ordinal": "pub\\s+fn\\s+slot\\(&self,\\s+table:\\s+&TableRef,\\s+iid:\\s+Iid,\\s+system_from:\\s+Timestamp,\\s+ordinal:\\s+u64\\)\\s+->\\s+Option<Slot>\\s+\\{\\s+if\\s+self\\.of\\(table\\)\\.and_then\\(\\|subjects\\|\\s+subjects\\.get\\(&iid\\)\\)\\.is_some_and\\(\\|erased\\|\\s+\\(system_from,\\s+ordinal\\)\\s+<=\\s+\\(self\\.t_e,\\s+\\*erased\\)\\)\\s+\\{\\s+return\\s+Some\\(Slot::Erased\\);\\s+\\}\\s+let\\s+version\\s+=\\s+EraseMark\\s+\\{\\s+time:\\s+system_from,\\s+ordinal\\s+\\};\\s+self\\.versions_of\\(table\\)\\.and_then\\(\\|versions\\|\\s+versions\\.get\\(&iid\\)\\)\\.is_some_and\\(\\|versions\\|\\s+versions\\.contains\\(&version\\)\\)\\s+\\.then_some\\(Slot::Tombstone\\)\\s+\\}"
+        "a ledger erase masks each subject through its recorded ordinal": "for\\s+\\(iid,\\s+ordinal\\)\\s+in\\s+iids\\s+\\{\\s+self\\.erase_through\\(table,\\s+\\*iid,\\s+EraseMark\\s+\\{\\s+time:\\s+subjects\\.t_e,\\s+version:\\s+subjects\\.version,\\s+ordinal:\\s+\\*ordinal\\s+\\}\\);\\s+\\}",
+        "the erase pass slots a version only through its subject's erase ordinal": "pub\\s+fn\\s+slot\\(&self,\\s+table:\\s+&TableRef,\\s+iid:\\s+Iid,\\s+system_from:\\s+Timestamp,\\s+version:\\s+u64,\\s+ordinal:\\s+u64\\)\\s+->\\s+Option<Slot>\\s+\\{\\s+if\\s+self\\.of\\(table\\)\\.and_then\\(\\|subjects\\|\\s+subjects\\.get\\(&iid\\)\\)\\.is_some_and\\(\\|erased\\|\\s+\\(system_from,\\s+version,\\s+ordinal\\)\\s+<=\\s+\\(self\\.t_e,\\s+self\\.version,\\s+\\*erased\\)\\)\\s+\\{\\s+return\\s+Some\\(Slot::Erased\\);\\s+\\}\\s+let\\s+version\\s+=\\s+EraseMark\\s+\\{\\s+time:\\s+system_from,\\s+version,\\s+ordinal\\s+\\};\\s+self\\.versions_of\\(table\\)\\.and_then\\(\\|versions\\|\\s+versions\\.get\\(&iid\\)\\)\\.is_some_and\\(\\|versions\\|\\s+versions\\.contains\\(&version\\)\\)\\s+\\.then_some\\(Slot::Tombstone\\)\\s+\\}"
       }
     },
     {
@@ -79,7 +79,7 @@
       ],
       "require": {
         "decoded row masks match any attached unit by digest": "units\\.iter\\(\\)\\.any\\(\\|unit\\| matches!\\(unit\\.as_ref\\(\\), Value::Binary\\(unit\\) if masks\\.closes\\(&UnitDigest::of\\(unit\\)\\.0\\)\\)\\)",
-        "a directly masked put becomes a tombstone without a coordinate match": "masks\\.slot\\(table, event\\.iid, event\\.system_from, event\\.header\\(\\)\\.ordinal\\(\\)\\)\\.or_else\\(\\|\\| \\{[\\s\\S]*?contains_closed_unit\\(masks, units\\)\\.then_some\\(Slot::Tombstone\\)",
+        "a directly masked put becomes a tombstone without a coordinate match": "masks\\.slot\\(table, event\\.iid, event\\.system_from, event\\.header\\(\\)\\.version\\(\\)\\.transaction_version\\(\\)\\.0, event\\.header\\(\\)\\.ordinal\\(\\)\\)\\.or_else\\(\\|\\| \\{[\\s\\S]*?contains_closed_unit\\(masks, units\\)\\.then_some\\(Slot::Tombstone\\)",
         "a tombstone keeps the original valid slice and discards the payload": "Some\\(Slot::Tombstone\\) => Some\\(StoredEvent \\{ operation: StoredOperation::Delete, \\.\\.event \\}\\)"
       }
     },
@@ -121,7 +121,7 @@
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
-        "a ledger page records each subject's erase ordinal": "struct\\s+Page\\s+\\{\\s+subjects:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+u64\\)>,\\s+versions:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+i64,\\s+u64\\)>,\\s+\\}",
+        "a ledger page records each subject's erase ordinal": "struct\\s+Page\\s+\\{\\s+subjects:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+u64\\)>,\\s+versions:\\s+Vec<\\(\\[u8;\\s+16\\],\\s+i64,\\s+u64,\\s+u64\\)>,\\s+\\}",
         "masking reads reject both a prepared suffix and a missing marked entry": "positions\\.truncate\\(positions\\.partition_point\\(\\|position\\| \\*position <= through\\)\\);\\s*if positions\\.last\\(\\) != Some\\(&through\\) \\{\\s*return Err",
         "physical purge captures a masking mark before selecting the committed prefix": "pub async fn purge_positions[\\s\\S]*?let mark = self\\.read\\(issuer\\)\\.await\\?;\\s*let positions = listed\\(store, &self\\.domain, issuer\\)\\.await\\?;[\\s\\S]*?Some\\(through\\) => committed_prefix\\(positions, issuer, through\\)\\?,\\s*None => Vec::new\\(\\),[\\s\\S]*?let prepared = positions\\.len\\(\\) < count;",
         "both fresh capture and remasking use the marked ledger prefix": "Some\\(mark\\) => listed_through\\(store, domain, \\*db, \\*mark\\)\\.await\\?,[\\s\\S]*?for position in listed_through\\(store, domain, db, mark\\)\\.await\\?\\.into_iter\\(\\)",
@@ -159,7 +159,7 @@
         "rust/crates/erasure/src/passes/erasure/patch.rs"
       ],
       "require": {
-        "the erase pass patches each block through the erase's own subject slots": "let\\s+slot\\s+=\\s+\\|iid:\\s+rtdb_value::id::Iid,\\s+system_from:\\s+Timestamp,\\s+ordinal:\\s+u64\\|\\s+subjects\\.slot\\(site\\.table,\\s+iid,\\s+system_from,\\s+ordinal\\);\\s+let\\s+Some\\(block\\)\\s+=\\s+patch_block_slots\\(&decoder,\\s+block,\\s+bytes,\\s+slot,\\s+blooming\\.contains\\(&block\\),\\s+site\\.seed,\\s+memory\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};"
+        "the erase pass patches each block through the erase's own subject slots": "let\\s+slot\\s+=\\s+\\|iid:\\s+rtdb_value::id::Iid,\\s+system_from:\\s+Timestamp,\\s+version:\\s+u64,\\s+ordinal:\\s+u64\\|\\s*\\{\\s*subjects\\.slot\\(site\\.table,\\s+iid,\\s+system_from,\\s+version,\\s+ordinal\\)\\s*\\};\\s+let\\s+Some\\(block\\)\\s+=\\s+patch_block_slots\\(&decoder,\\s+block,\\s+bytes,\\s+slot,\\s+blooming\\.contains\\(&block\\),\\s+site\\.seed,\\s+memory\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};"
       }
     }
   ]

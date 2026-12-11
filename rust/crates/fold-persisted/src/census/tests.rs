@@ -325,7 +325,7 @@ fn census_inherited_erase_recounts_through_the_event_ordinal_and_the_valid_time_
         })?;
     }
     let mut masks = LineageErasures::default();
-    masks.erase_through(&table, subject, EraseMark { time: at, ordinal: 1 });
+    masks.erase_through(&table, subject, EraseMark { time: at, version: 0, ordinal: 1 });
     for time in [at, later] {
         census.advance(time)?;
         let mut visible = BTreeMap::<Iid, (&[u8], RowSize)>::new();

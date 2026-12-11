@@ -772,7 +772,7 @@ impl Collector {
                                 Ok(erasure.intersects(
                                     |unit| entry.units.contains(&unit.0),
                                     |table, version| subjects.slot(
-                                        table, rtdb_value::id::Iid(version.iid), Timestamp(version.system_from), version.ordinal,
+                                        table, rtdb_value::id::Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal,
                                     ).is_some(),
                                 ))
                             }).await?;

@@ -79,7 +79,7 @@ mod tests {
     #[test]
     fn retained_occupancy_posting_carries_only_place_version_and_opaque_attachments() {
         let unit = UnitDigest::of(b"closed unit");
-        let version = VersionId { iid: [1; 16], system_from: 7, ordinal: 3 };
+        let version = VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 3 };
         let posting = posting(b"tenant\0branch", version, 6, [unit]);
         assert_eq!(posting.key, ordered_place(b"tenant\0branch"));
         assert_eq!(posting.version, version);
@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn retained_occupancy_seeks_distinct_places_and_keeps_old_versions() {
-        let version = |ordinal| VersionId { iid: [1; 16], system_from: 7, ordinal };
+        let version = |ordinal| VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal };
         let sections = [Section::new(vec![
             posting(b"a", version(0), 1, []), posting(b"a", version(1), 2, []),
             posting(b"a\0", version(2), 3, []), posting(b"a\0", version(3), 5, []),
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn retained_occupancy_premise_distinguishes_new_places_from_new_puts() {
-        let version = |ordinal| VersionId { iid: [1; 16], system_from: 7, ordinal };
+        let version = |ordinal| VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal };
         let sections = [Section::new(vec![
             posting(b"held", version(0), 1, []), posting(b"held", version(1), 3, []),
             posting(b"new", version(2), 4, []), posting(b"new", version(3), 5, []),

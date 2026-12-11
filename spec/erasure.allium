@@ -64,10 +64,11 @@ entity ScopedErasePublication {
 -- The purge receipt includes those owner-specific confirmations directly from the entry.
 
 value ErasedVersion {
-    -- One stored version an erase by unit reached, named by its system time and event ordinal in its row's history.
+    -- One stored version an erase by unit reached, named by its system time, transaction version and within-commit ordinal in its row's history.
     table: String
     row_key: Bytes
     system_from: Integer
+    source_version: history/Version
     ordinal: Integer
     valid_from: Integer
     valid_to: Integer
@@ -376,7 +377,7 @@ rule FamilyEraseCompletesInTwoPhases {
 
 rule LedgerCarriesExactVersions {
     -- The batch stages no event for an erase by unit.
-    -- The erase ledger entry it owes names each erased version by table, iid, system time and ordinal, beside the whole
+    -- The erase ledger entry it owes names each erased version by table, iid, system time, transaction version and ordinal, beside the whole
     -- subjects of other erases, and the digest of each unit it closed, and is written before the erase is acknowledged.
     -- Every database of the fork family masks exactly those versions once it reads the entry.
     when: UnitEraseCommitted(erase)

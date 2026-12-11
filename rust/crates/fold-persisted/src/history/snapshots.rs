@@ -373,20 +373,20 @@ impl Schema for Erasure {
                 database_id: Some(ancestor.to_vec()),
                 position: Some(*position),
             }).collect(),
-            kept_counts: self.kept_counts.iter().map(|((key, place, time), rows)| proto::erasure_snapshot::KeptCount {
+            kept_counts: self.kept_counts.iter().map(|((key, place, (time, at)), rows)| proto::erasure_snapshot::KeptCount {
                 schema: Some(key.table.schema.clone()), table: Some(key.table.table.clone()),
                 generation: Some(key.generation), projection: Some(key.identity.to_vec()),
-                place: Some(place.clone()), time: Some(time.0), rows: Some(*rows),
+                place: Some(place.clone()), time: Some(time.0), admitted_version: Some(*at), rows: Some(*rows),
                 origin_shard: None, origin_version: None,
-            }).chain(self.absorbed_counts.iter().map(|((key, place, shard, version, time), rows)| proto::erasure_snapshot::KeptCount {
+            }).chain(self.absorbed_counts.iter().map(|((key, place, shard, version, (time, at)), rows)| proto::erasure_snapshot::KeptCount {
                 schema: Some(key.table.schema.clone()), table: Some(key.table.table.clone()),
                 generation: Some(key.generation), projection: Some(key.identity.to_vec()),
-                place: Some(place.clone()), time: Some(time.0), rows: Some(*rows),
+                place: Some(place.clone()), time: Some(time.0), admitted_version: Some(*at), rows: Some(*rows),
                 origin_shard: Some(*shard), origin_version: Some(*version),
             })).collect(),
-            settled_events: self.settled_events.iter().map(|((key, place, event), time)| proto::erasure_snapshot::SettledEvent {
+            settled_events: self.settled_events.iter().map(|((key, place, event), (time, at))| proto::erasure_snapshot::SettledEvent {
                 schema: key.table.schema.clone(), table: key.table.table.clone(), generation: key.generation,
-                projection: key.identity.to_vec(), place: place.clone(), event: event.to_vec(), time: time.0,
+                projection: key.identity.to_vec(), place: place.clone(), event: event.to_vec(), time: time.0, admitted_version: Some(*at),
             }).collect(),
             settled_corrections: self.settled_corrections.iter().map(|((version, owner), time)| proto::erasure_snapshot::SettledCorrection {
                 version: *version, owner: *owner, time: time.0,
@@ -425,11 +425,12 @@ impl Schema for Erasure {
                 identity: id32(count.projection, "a kept count's projection")?,
             };
             let place = required(count.place, "a kept count's place")?;
-            let time = Timestamp(required(count.time, "a kept count's time")?);
+            let at = (Timestamp(required(count.time, "a kept count's time")?),
+                required(count.admitted_version, "a kept count's admission version")?);
             let rows = required(count.rows, "a kept count's rows")?;
             let repeated = match (count.origin_shard, count.origin_version) {
-                (None, None) => kept_counts.insert((key, place, time), rows).is_some(),
-                (Some(shard), Some(version)) => absorbed_counts.insert((key, place, shard, version, time), rows).is_some(),
+                (None, None) => kept_counts.insert((key, place, at), rows).is_some(),
+                (Some(shard), Some(version)) => absorbed_counts.insert((key, place, shard, version, at), rows).is_some(),
                 _ => return Err(invalid("An absorbed kept count names its origin shard and its Place version, or neither")),
             };
             if rows == 0 || repeated {
@@ -444,7 +445,7 @@ impl Schema for Erasure {
                 identity: id32(Some(settled.projection), "a settled event's projection")?,
             };
             let event = id32(Some(settled.event), "a settled event's identity")?;
-            if settled_events.insert((key, settled.place, event), Timestamp(settled.time)).is_some() {
+            if settled_events.insert((key, settled.place, event), (Timestamp(settled.time), required(settled.admitted_version, "a settlement version")?)).is_some() {
                 return Err(invalid("An erasure snapshot settles an event twice at one place"));
             }
         }

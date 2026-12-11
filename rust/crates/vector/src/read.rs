@@ -249,7 +249,7 @@ mod tests {
         payload.extend(binary_code(&rounded));
         payload.extend(i64::MAX.to_be_bytes());
         let entry = SignedEntry {
-            key: Vec::new(), version: VersionId { iid: [1; 16], system_from: 1, ordinal: 0 },
+            key: Vec::new(), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },
             at: 1, time: 1, sign: Sign::Plus, payload, summary: Summary::default(),
         };
         let distance = score(&entry, &probe).unwrap();

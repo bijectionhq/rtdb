@@ -39,7 +39,7 @@ impl PointGatherer<'_> {
         self.partition
             .lineage_erasures()
             .table(&self.scan.table.name.table)
-            .is_some_and(|masks| masks.erases(row.version.iid, row.version.system_from, row.version.ordinal()))
+            .is_some_and(|masks| masks.erases(row.version.iid, row.version.system_from, row.version.transaction_version().0, row.version.ordinal()))
     }
 
     pub(crate) async fn gather_point_rows(

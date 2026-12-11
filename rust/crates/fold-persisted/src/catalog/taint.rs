@@ -116,7 +116,7 @@ mod tests {
         let (taints, owed) = Taint::erased(Version(7), Timestamp(70), erased.clone());
         assert_eq!(taints, [docs, notes].map(|table| CatalogEvent::Erase(Taint { table, at: Version(7) })));
         assert_eq!(owed, Some(OwedNotice { erased: erased.clone(), ..OwedNotice::empty(Version(7), Timestamp(70)) }));
-        let version = EraseMark { time: Timestamp(40), ordinal: 2 };
+        let version = EraseMark { time: Timestamp(40), version: 0, ordinal: 2 };
         let (more, exact) = OwedNotice::with_versions(owed, Version(7), Timestamp(70), vec![(TableRef::new("public", "docs"), Iid([4; 16]), version), (TableRef::new("public", "tags"), Iid([5; 16]), version)]);
         assert_eq!(more, [CatalogEvent::Erase(Taint { table: TableRef::new("public", "tags"), at: Version(7) })], "a table the erase tainted already is not tainted twice");
         assert_eq!(exact.unwrap().versions().len(), 2);
@@ -128,7 +128,7 @@ mod tests {
         let alone = OwedNotice::with_units(None, Version(9), Timestamp(90), vec![[1; 32]]).expect("a closure alone owes an entry");
         assert_eq!((alone.at(), alone.t_e(), alone.units()), (Version(9), Timestamp(90), &[[1; 32]][..]));
         assert!(alone.erased().is_empty() && alone.versions().is_empty());
-        let version = EraseMark { time: Timestamp(40), ordinal: 2 };
+        let version = EraseMark { time: Timestamp(40), version: 0, ordinal: 2 };
         let (_, exact) = OwedNotice::with_versions(None, Version(9), Timestamp(90), vec![(TableRef::new("public", "docs"), Iid([4; 16]), version)]);
         let both = OwedNotice::with_units(exact, Version(9), Timestamp(90), vec![[1; 32], [2; 32]]).unwrap();
         assert_eq!((both.versions().len(), both.units().len()), (1, 2));
@@ -142,7 +142,7 @@ mod tests {
             .expect("a resolution owes its entry");
         assert_eq!((alone.resolves(), alone.units()), (&[(root, 4)][..], &[[7; 32]][..]));
         assert!(alone.versions().is_empty() && alone.erased().is_empty());
-        let version = EraseMark { time: Timestamp(40), ordinal: 2 };
+        let version = EraseMark { time: Timestamp(40), version: 0, ordinal: 2 };
         let (_, exact) = OwedNotice::with_versions(None, Version(12), Timestamp(120), vec![(TableRef::new("public", "docs"), Iid([4; 16]), version)]);
         let both = OwedNotice::with_resolution(exact, Version(12), Timestamp(120), vec![((root, 4), vec![[7; 32]])]).unwrap();
         assert_eq!((both.versions().len(), both.resolves().len()), (1, 1));

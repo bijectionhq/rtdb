@@ -76,7 +76,7 @@ impl CensusFold {
         let id = (table_id, event.iid);
         self.advance_timeline(at)?;
         let system_from = event.system_from;
-        let ordinal = event.header().ordinal();
+        let coordinate = event.header().version();
         match event.operation {
             StoredOperation::Put(cells) => {
                 use rtdb_value::value::Value;
@@ -94,7 +94,7 @@ impl CensusFold {
                     _ => 0,
                 };
                 let (key, size) = super::measure(table, definition, cells)?;
-                let contribution = Contribution { size, counter, system_from, ordinal };
+                let contribution = Contribution { size, counter, system_from, version: coordinate.transaction_version().0, ordinal: coordinate.ordinal() };
                 self.put_version(id, table, &key, counter_slots, event.valid_time, contribution)
             }
             StoredOperation::Delete => self.delete_at(id, at, event.valid_time),
@@ -150,7 +150,7 @@ impl CensusFold {
     /// Puts a version of the row of `table` at storage key `key`.
     pub fn put(&mut self, id: RowId, table: &TableRef, key: &[u8], at: Timestamp, valid: Interval, size: RowSize) -> Result<()> {
         self.advance(at)?;
-        let contribution = Contribution { size, counter: 0, system_from: at, ordinal: 0 };
+        let contribution = Contribution { size, counter: 0, system_from: at, version: 0, ordinal: 0 };
         self.put_version(id, table, key, Vec::new(), valid, contribution)
     }
 
@@ -191,13 +191,13 @@ impl CensusFold {
     /// Whether this head's visible version of the row is among the versions the ledger masks.
     pub(crate) fn removes_visible_row(&self, id: RowId, masks: &rtdb_fold_core::erasure::ErasedIids) -> bool {
         self.rows.get(&id).and_then(|row| row.timeline.contribution()).is_some_and(|version| {
-            masks.erases(id.1, version.system_from, version.ordinal)
+            masks.erases(id.1, version.system_from, version.version, version.ordinal)
         })
     }
 
     /// The version row `iid` of the table `table` contributes now: its system time and event ordinal. No content.
-    pub fn visible_version(&self, table: Iid, iid: Iid) -> Option<(Timestamp, u64)> {
-        self.rows.get(&(table, iid)).and_then(|row| row.timeline.contribution()).map(|version| (version.system_from, version.ordinal))
+    pub fn visible_version(&self, table: Iid, iid: Iid) -> Option<(Timestamp, u64, u64)> {
+        self.rows.get(&(table, iid)).and_then(|row| row.timeline.contribution()).map(|version| (version.system_from, version.version, version.ordinal))
     }
 
     pub(crate) fn visible_row(&self, id: RowId) -> bool {

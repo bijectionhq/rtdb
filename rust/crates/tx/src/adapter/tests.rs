@@ -525,7 +525,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     let erased_a = row(b"a", "ada", &[b"subject"]);
     view.rows.insert((table(), erased_a.key()), vec![erased_a.clone()]);
     let version = |row: Row, at: i64| UnitVersion {
-        table: table(), version: VersionAt { system_from: Timestamp(at), ordinal: 0 }, row, origin: 2,
+        table: table(), version: VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }, row, origin: 2,
     };
     view.unit_versions = vec![version(erased_a, 50), version(row(b"b", "old", &[b"subject"]), 40)];
     let erase = Mutation::Erase(EraseUnits {
@@ -537,7 +537,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     assert_eq!(held, 2, "each erased version is held");
     let erased = |id: &[u8], at: i64, ends_visible| Write::Erase {
         table: table(), key: row_key(b"home", id), permit: [1; 32], units: [b"subject".to_vec()].into(),
-        versions: vec![VersionAt { system_from: Timestamp(at), ordinal: 0 }], ends_visible,
+        versions: vec![VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }], ends_visible,
     };
     assert!(writes.contains(&erased(b"a", 50, true)), "the visible version carrying the unit is erased, and the row reads absent");
     assert!(writes.contains(&erased(b"b", 40, false)), "an older version carrying the unit is erased alone");
@@ -553,7 +553,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
         source.place = place.to_vec();
         view.rows.insert((table(), source.key()), vec![source.clone()]);
         view.unit_versions.push(UnitVersion {
-            table: table(), version: VersionAt { system_from: Timestamp(50), ordinal: 0 }, row: source, origin: 2,
+            table: table(), version: VersionAt { system_from: Timestamp(50), version: 0, ordinal: 0 }, row: source, origin: 2,
         });
     }
     let erase = Mutation::Erase(EraseUnits {
@@ -661,7 +661,7 @@ fn an_indexed_table_writes_only_rows_and_an_evolving_definition_drops_an_index_a
     let erased = row(b"b", "old", &[b"subject"]);
     view.rows.insert((table(), erased.key()), vec![erased.clone()]);
     view.unit_versions = vec![UnitVersion {
-        table: table(), version: VersionAt { system_from: Timestamp(50), ordinal: 0 }, row: erased, origin: 2,
+        table: table(), version: VersionAt { system_from: Timestamp(50), version: 0, ordinal: 0 }, row: erased, origin: 2,
     }];
     let erase = Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
@@ -1337,7 +1337,7 @@ fn a_typed_delete_cancels_every_deadline_on_its_row_and_its_receipt_lists_them()
 fn an_erase_by_unit_cancels_the_deadlines_of_a_row_whose_visible_version_it_erases_only() {
     let mut view = holding_deadlines(&[b"a", b"b"]);
     let version = |id: &[u8], at: i64| UnitVersion {
-        table: table(), version: VersionAt { system_from: Timestamp(at), ordinal: 0 }, row: row(id, "old", &[b"subject"]), origin: 2,
+        table: table(), version: VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }, row: row(id, "old", &[b"subject"]), origin: 2,
     };
     view.unit_versions = vec![version(b"a", 50)];
     let current = row(b"b", "bob", &[]);

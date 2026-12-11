@@ -391,7 +391,7 @@ fn kept_event(event: &rtdb_index::kept_total::KeptEvent) -> proto::effect::erase
     use proto::effect::erase_versions::kept_count::{Event, event::Deadline};
     Event {
         database: event.database.to_vec(), ended_at: event.ended_at, owner: event.owner, generation: event.generation,
-        version_time: event.version.0, version_ordinal: event.version.1,
+        version_time: event.version.0, source_version: Some(event.version.1), version_ordinal: event.version.2,
         deadline: event.deadline.map(|micros| Deadline { micros }), id: event.id().to_vec(),
     }
 }
@@ -409,7 +409,7 @@ fn kept_event_of(
         .ok_or_else(|| super::db_writer::kept_event_forged("A kept event names a row with no logical place"))?;
     let decoded = rtdb_index::kept_total::KeptEvent {
         database: array(event.database, "kept event database")?, ended_at: event.ended_at, owner: event.owner, table: table.clone(),
-        generation: event.generation, projection, place: place.to_vec(), row: iid.0, version: (event.version_time, event.version_ordinal),
+        generation: event.generation, projection, place: place.to_vec(), row: iid.0, version: (event.version_time, required(event.source_version, "a kept event's source version")?, event.version_ordinal),
         deadline: event.deadline.map(|deadline| deadline.micros),
     };
     if event.id != decoded.id() {
@@ -497,7 +497,7 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
         }),
         Effect::EraseVersions { table, id, iid: erased, versions, ends_visible, kept_counts } => Kind::EraseVersions(message::EraseVersions {
             table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(erased),
-            versions: versions.iter().map(|mark| proto::EraseMark { time: Some(mark.time.0), ordinal: Some(mark.ordinal) }).collect(),
+            versions: versions.iter().map(|mark| proto::EraseMark { time: Some(mark.time.0), ordinal: Some(mark.ordinal), version: Some(mark.version) }).collect(),
             ends_visible: Some(*ends_visible),
             kept_counts: kept_counts.iter().map(|count| message::erase_versions::KeptCount {
                 index: Some(count.index.clone()), projection: Some(count.projection.to_vec()),
@@ -568,7 +568,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             Effect::EraseVersions {
                 table, id, iid,
                 versions: erase.versions.into_iter().map(|mark| Ok(rtdb_fold_core::erasure::EraseMark {
-                    time: timestamp_of(mark.time, "an erased version's time")?, ordinal: required(mark.ordinal, "an erased version's ordinal")?,
+                    time: timestamp_of(mark.time, "an erased version's time")?, version: required(mark.version, "an erased version's transaction")?, ordinal: required(mark.ordinal, "an erased version's ordinal")?,
                 })).collect::<Result<_>>()?,
                 ends_visible: required(erase.ends_visible, "whether an erase ends its row's visible version")?,
                 kept_counts,
@@ -648,7 +648,7 @@ mod tests {
             Effect::EraseIid { table: table.clone(), id: EntityId::Integer(3), iid: Iid([6; 16]) },
             Effect::EraseVersions {
                 table: table.clone(), id: EntityId::Integer(-3), iid: Iid([7; 16]),
-                versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(4), ordinal: 1 }],
+                versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(4), version: 0, ordinal: 1 }],
                 ends_visible: true,
                 kept_counts: Default::default(),
             },
@@ -813,14 +813,14 @@ mod tests {
         let key = rtdb_value::place::row_key(b"eu", b"r1");
         let event = rtdb_index::kept_total::KeptEvent {
             database: [7; 16], ended_at: 3, owner: 1, table: table.clone(), generation: 2, projection: [4; 32], place: b"eu".to_vec(),
-            row: [6; 16], version: (20, 1), deadline: Some(90),
+            row: [6; 16], version: (20, 0, 1), deadline: Some(90),
         };
         let mut group = rtdb_value::index_key::ordered_place(b"eu");
         assert!(rtdb_value::index_key::ordered_field(&rtdb_value::index_key::FieldValue::Int64(8), &mut group));
         let group = rtdb_index::kept_total::KeptGroup::new(group, vec![-9]).unwrap();
         let erase = Effect::EraseVersions {
             table: table.clone(), id: EntityId::Binary(key), iid: Iid([6; 16]),
-            versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(20), ordinal: 1 }], ends_visible: true,
+            versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(20), version: 0, ordinal: 1 }], ends_visible: true,
             kept_counts: std::collections::BTreeSet::from([super::super::db_writer::KeptCount {
                 index: "total".into(), projection: [4; 32], event: Some(event.clone()), group: Some(group),
             }]),

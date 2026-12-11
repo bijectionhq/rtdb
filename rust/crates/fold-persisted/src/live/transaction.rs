@@ -1263,10 +1263,10 @@ mod chunk_tests {
         for (at, written) in [(1, event(1, put())), (2, event(2, StoredOperation::Erase)), (3, event(3, put()))] {
             live = live.append(&TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[written], &StructFields::new(), &memory).unwrap())), Timestamp(at)).unwrap();
         }
-        let mark = |at: i64| rtdb_fold_core::erasure::EraseMark { time: Timestamp(at), ordinal: 0 };
+        let mark = |at: i64| rtdb_fold_core::erasure::EraseMark { time: Timestamp(at), version: 0, ordinal: 0 };
         assert_eq!(live.erases().unwrap(), vec![(iid, mark(2))]);
         let mut erased = rtdb_fold_core::erasure::LineageErasures::default();
-        erased.add(&rtdb_fold_core::erasure::ErasedSubjects { t_e: Timestamp(2), tables: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, 0)]))]), versions: BTreeMap::new() });
+        erased.add(&rtdb_fold_core::erasure::ErasedSubjects { t_e: Timestamp(2), version: 0, tables: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, 0)]))]), versions: BTreeMap::new() });
         let (masked, _) = live.masking_erased(&erased, &memory).unwrap().expect("the put before the erase is masked");
         assert_eq!(masked.erases().unwrap(), vec![(iid, mark(1)), (iid, mark(2))], "the version after the erase is new data");
     }

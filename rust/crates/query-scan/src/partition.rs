@@ -875,7 +875,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             }
             let mut header = head.header;
             if header.op != EventOp::Erase {
-                match erased.and_then(|masks| masks.slot(header.iid, header.system_from, header.ordinal())) {
+                match erased.and_then(|masks| masks.slot(header.iid, header.system_from, header.version().transaction_version().0, header.ordinal())) {
                     Some(Slot::Erased) => continue,
                     Some(Slot::Tombstone) => header.op = EventOp::Delete,
                     None => {

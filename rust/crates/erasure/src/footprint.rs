@@ -276,7 +276,7 @@ mod tests {
 
     fn subjects() -> (TableRef, ErasedSubjects) {
         let table = TableRef::new("public", "docs");
-        let erased = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into(), versions: Default::default() };
+        let erased = ErasedSubjects { t_e: Timestamp(100), version: 0, tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into(), versions: Default::default() };
         (table, erased)
     }
 

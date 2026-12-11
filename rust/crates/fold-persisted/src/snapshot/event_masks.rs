@@ -31,7 +31,7 @@ pub fn borrowed_event_unit_masked(
 /// The masking operation for this version, including a direct match against its attached units.
 pub fn stored_event_slot(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> Option<Slot> {
     if matches!(event.operation, StoredOperation::Erase) { return None }
-    masks.slot(table, event.iid, event.system_from, event.header().ordinal()).or_else(|| {
+    masks.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).or_else(|| {
         let StoredOperation::Put(cells) = &event.operation else { return None };
         let units = cells.get(unit_mask_column(masks, table)?)?;
         contains_closed_unit(masks, units).then_some(Slot::Tombstone)
@@ -49,7 +49,7 @@ pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &Sto
 pub fn masked_stored_event(masks: &LineageErasures, table: &TableRef, event: StoredEvent) -> Option<StoredEvent> {
     match stored_event_slot(masks, table, &event) {
         None => Some(event),
-        Some(Slot::Tombstone) if masks.slot(table, event.iid, event.system_from, event.header().ordinal()).is_none() => {
+        Some(Slot::Tombstone) if masks.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).is_none() => {
             Some(StoredEvent { operation: StoredOperation::Redacted, ..event })
         }
         Some(Slot::Tombstone) => Some(StoredEvent { operation: StoredOperation::Delete, ..event }),

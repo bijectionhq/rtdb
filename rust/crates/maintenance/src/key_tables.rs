@@ -212,10 +212,10 @@ pub(crate) async fn put_section(
     })
 }
 
-/// The events one merge output holds, by iid, system time and ordinal: tracked where a merge splits rows over several
+/// The events one merge output holds, by iid, system time, version and ordinal: tracked where a merge splits rows over several
 /// outputs and carries index sections, so each entry goes with the output holding the event that wrote it.
 pub(crate) struct Written {
-    events: BTreeSet<(Iid, i64, u64)>,
+    events: BTreeSet<(Iid, i64, u64, u64)>,
     charge: Arc<MemoryReservation>,
 }
 
@@ -228,27 +228,27 @@ impl Written {
     }
 
     pub(crate) fn insert(&mut self, event: &PageEvent) -> Result<()> {
-        if !self.events.insert((event.iid, event.system_from.0, event.header().ordinal())) { return Ok(()); }
+        if !self.events.insert((event.iid, event.system_from.0, event.header().version().transaction_version().0, event.header().ordinal())) { return Ok(()); }
         let bytes = self.events.len().saturating_mul(WRITTEN_EVENT_BYTES);
         let charge = Arc::get_mut(&mut self.charge).ok_or_else(|| crate::invalid("A merge output's written events are shared"))?;
         if bytes > charge.bytes() { charge.grow_to(bytes.max(charge.bytes().saturating_mul(2)))?; }
         Ok(())
     }
 
-    /// The ordinal of this output's first event of `iid` at system time `time`.
-    fn first_at(&self, iid: Iid, time: i64) -> Option<u64> {
-        self.events.range((iid, time, 0)..=(iid, time, u64::MAX)).next().map(|(.., ordinal)| *ordinal)
+    /// The ordinal of this output's first event of `iid` written in the commit at `time` and `version`.
+    fn first_at(&self, iid: Iid, time: i64, version: u64) -> Option<u64> {
+        self.events.range((iid, time, version, 0)..=(iid, time, version, u64::MAX)).next().map(|(.., ordinal)| *ordinal)
     }
 
     /// This output's newest event of `iid`.
-    fn newest(&self, iid: Iid) -> Option<(i64, u64)> {
-        self.events.range((iid, i64::MIN, 0)..=(iid, i64::MAX, u64::MAX)).next_back().map(|(_, time, ordinal)| (*time, *ordinal))
+    fn newest(&self, iid: Iid) -> Option<(i64, u64, u64)> {
+        self.events.range((iid, i64::MIN, 0, 0)..=(iid, i64::MAX, u64::MAX, u64::MAX)).next_back().map(|(_, time, version, ordinal)| (*time, *version, *ordinal))
     }
 }
 
 /// Which of a merge's outputs (`written`, in publication order; `None` where the merge writes one output and tracks
 /// nothing) carries `entry`: the output holding the event that wrote it. An original assertion follows its version.
-/// A retraction or a surviving slice asserted in a later commit follows the row at that commit's system time.
+/// A retraction or a surviving slice asserted in a later commit follows the row at the exact writing commit.
 /// An entry whose writing event the merge
 /// did not keep (one an erase in the same row hid, whose version every read masks) goes with the row's newest kept
 /// event, and with the last output, the current one, where the merge kept none of the row.
@@ -256,12 +256,12 @@ pub(crate) fn carrier(entry: &SignedEntry, written: &[Option<Written>]) -> usize
     let last = written.len().saturating_sub(1);
     if written.len() <= 1 { return last; }
     let iid = Iid(entry.version.iid);
-    let version = (entry.version.system_from, entry.version.ordinal);
+    let version = (entry.version.system_from, entry.version.version, entry.version.ordinal);
     let writer = match entry.sign {
-        Sign::Plus if entry.time == version.0 => {
-            held(written, |output| output.events.contains(&(iid, version.0, version.1)).then_some(version)).next()
+        Sign::Plus if (entry.time, entry.at) == (version.0, version.1) => {
+            held(written, |output| output.events.contains(&(iid, version.0, version.1, version.2)).then_some(version)).next()
         }
-        Sign::Plus | Sign::Minus => held(written, |output| output.first_at(iid, entry.time).map(|ordinal| (entry.time, ordinal)))
+        Sign::Plus | Sign::Minus => held(written, |output| output.first_at(iid, entry.time, entry.at).map(|ordinal| (entry.time, entry.at, ordinal)))
             .min_by_key(|(order, _)| *order),
     };
     writer.or_else(|| held(written, |output| output.newest(iid)).max_by_key(|(order, _)| *order))
@@ -270,8 +270,8 @@ pub(crate) fn carrier(entry: &SignedEntry, written: &[Option<Written>]) -> usize
 
 /// Each tracked output's index with what `find` reads of it.
 fn held<'a>(
-    written: &'a [Option<Written>], find: impl Fn(&Written) -> Option<(i64, u64)> + 'a,
-) -> impl Iterator<Item = ((i64, u64), usize)> + 'a {
+    written: &'a [Option<Written>], find: impl Fn(&Written) -> Option<(i64, u64, u64)> + 'a,
+) -> impl Iterator<Item = ((i64, u64, u64), usize)> + 'a {
     written.iter().enumerate().filter_map(move |(index, output)| output.as_ref().and_then(&find).map(|order| (order, index)))
 }
 
@@ -281,24 +281,24 @@ mod tests {
 
     use super::*;
 
-    fn written(events: &[(u8, i64, u64)]) -> Option<Written> {
+    fn written(events: &[(u8, i64, u64, u64)]) -> Option<Written> {
         let memory = MemoryBudget::new(1 << 20);
         Some(Written {
-            events: events.iter().map(|(iid, time, ordinal)| (Iid([*iid; 16]), *time, *ordinal)).collect(),
+            events: events.iter().map(|(iid, time, version, ordinal)| (Iid([*iid; 16]), *time, *version, *ordinal)).collect(),
             charge: memory.reserve(0).unwrap(),
         })
     }
 
     fn entry(iid: u8, version: i64, time: i64, sign: Sign) -> SignedEntry {
         SignedEntry {
-            key: vec![iid], version: VersionId { iid: [iid; 16], system_from: version, ordinal: 0 }, at: 1, time, sign,
+            key: vec![iid], version: VersionId { iid: [iid; 16], system_from: version, version: version as u64, ordinal: 0 }, at: time as u64, time, sign,
             payload: Vec::new(), summary: Summary { rows: 1, length: 0, sums: Vec::new() },
         }
     }
 
     #[test]
     fn each_entry_goes_with_the_output_holding_the_event_that_wrote_it() {
-        let outputs = [written(&[(1, 10, 0)]), written(&[(1, 20, 0), (2, 30, 0)])];
+        let outputs = [written(&[(1, 10, 10, 0)]), written(&[(1, 20, 20, 0), (2, 30, 30, 0)])];
         assert_eq!(carrier(&entry(1, 10, 10, Sign::Plus), &outputs), 0, "an assertion goes with its version");
         assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), &outputs), 1, "a retraction goes with the event that ended it");
         assert_eq!(carrier(&entry(1, 10, 20, Sign::Plus), &outputs), 1, "a surviving fragment goes with the event that split its slice");
@@ -306,5 +306,8 @@ mod tests {
         assert_eq!(carrier(&entry(2, 5, 5, Sign::Plus), &outputs), 1, "an entry whose event was not kept goes with its row's newest");
         assert_eq!(carrier(&entry(3, 5, 5, Sign::Plus), &outputs), 1, "a row the merge kept none of goes with the last output");
         assert_eq!(carrier(&entry(1, 10, 20, Sign::Minus), &[None]), 0, "one output carries everything");
+        let tied = [written(&[(1, 10, 10, 0)]), written(&[(1, 10, 11, 0)])];
+        let retraction = SignedEntry { at: 11, ..entry(1, 10, 10, Sign::Minus) };
+        assert_eq!(carrier(&retraction, &tied), 1);
     }
 }

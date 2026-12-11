@@ -1012,7 +1012,7 @@ async fn a_split_carries_the_kept_totals_of_the_moved_places_though_the_givers_l
     let giver_log = own_log_of(&database, ShardId(1)).await;
     // The erase that counted these lies below the giver's root: no frame of its log holds it, so a replay of the tail finds none.
     let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
-    let at = |place: &[u8]| (key.clone(), place.to_vec(), Timestamp(100));
+    let at = |place: &[u8]| (key.clone(), place.to_vec(), (Timestamp(100), 1));
     let giver_holds: KeptCarries = KeptCarries::from([(at(b"moved"), 3), (at(b"kept"), 1)]);
     let head = one.head().clone();
     let meta = head.meta.with_handed_carries(|_, _| true, &giver_holds).unwrap();
@@ -1028,7 +1028,7 @@ async fn a_split_carries_the_kept_totals_of_the_moved_places_though_the_givers_l
         two.head().meta.moved_carries(|_, _| true), KeptCarries::from([(at(b"moved"), 3)]),
         "the receiver's carry for the moved places equals the giver's, and no other place's",
     );
-    assert_eq!(two.head().meta.kept_erased_total(&key, b"moved", Timestamp(100), Timestamp::MAX).unwrap().count, 3,
+    assert_eq!(two.head().meta.kept_erased_total(&key, b"moved", (Timestamp(100), 1), Timestamp::MAX).unwrap().count, 3,
         "a purge reads the moved place's total at its new owner");
     assert_eq!(one.head().meta.moved_carries(|_, _| true), giver_holds, "the giver keeps what it held");
 
@@ -1061,10 +1061,10 @@ async fn an_answer_guards_kept_total_sums_the_partials_of_the_places_owners_only
     let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
     one.catch_up().await.unwrap();
     let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
-    let at = |place: &[u8], time: i64| (key.clone(), place.to_vec(), Timestamp(time));
+    let at = |place: &[u8], time: i64, version| (key.clone(), place.to_vec(), (Timestamp(time), version));
     // Home shows a stale partial of `moved`, which shard 1 owns at the cut, and holds `other`'s own.
-    hold(&mut home, &KeptCarries::from([(at(b"moved", 100), 7), (at(b"other", 100), 2)]));
-    hold(&mut one, &KeptCarries::from([(at(b"moved", 100), 3), (at(b"moved", 200), 4)]));
+    hold(&mut home, &KeptCarries::from([(at(b"moved", 100, 1), 7), (at(b"other", 100, 1), 2)]));
+    hold(&mut one, &KeptCarries::from([(at(b"moved", 100, 1), 3), (at(b"moved", 100, 2), 4)]));
     let before = one.head().cut().basis.version();
     let partials = OwnerPartials {
         heads: vec![(ShardId::HOME, home.head().clone()), (ShardId(1), one.head().clone())],
@@ -1072,12 +1072,12 @@ async fn an_answer_guards_kept_total_sums_the_partials_of_the_places_owners_only
         locator: rtdb_tx::typed::placer::Locator::new(home.head(), slot_places),
         before,
     };
-    let through = Timestamp(1_000);
+    let through = (Timestamp(100), 2);
     assert_eq!(partials.places(&key, through), vec![b"moved".to_vec(), b"other".to_vec()], "each place is listed once");
-    assert_eq!(partials.timeline(&key, b"moved", through).unwrap(), vec![(Timestamp(100), 3), (Timestamp(200), 4)],
+    assert_eq!(partials.timeline(&key, b"moved", through).unwrap(), vec![(Timestamp(100), 7)],
         "the owner's partial alone: a non-owner's remnant is never summed");
     assert_eq!(partials.timeline(&key, b"other", through).unwrap(), vec![(Timestamp(100), 2)]);
-    assert_eq!(partials.timeline(&key, b"moved", Timestamp(150)).unwrap(), vec![(Timestamp(100), 3)], "only what was counted by the cut's time");
+    assert_eq!(partials.timeline(&key, b"moved", (Timestamp(100), 1)).unwrap(), vec![(Timestamp(100), 3)], "the later admission at the same time is excluded");
 }
 
 /// A receiver holds nothing before the `Place` that names it (`require_placed`), carries included.
@@ -1131,7 +1131,7 @@ impl crate::ShardDatabases for JournalDatabases<'_> {
 fn giver_carries() -> rtdb_fold_persisted::history::KeptCarries {
     let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
     rtdb_fold_persisted::history::KeptCarries::from([
-        ((key.clone(), b"moved".to_vec(), Timestamp(100)), 3), ((key, b"kept".to_vec(), Timestamp(100)), 1),
+        ((key.clone(), b"moved".to_vec(), (Timestamp(100), 1)), 3), ((key, b"kept".to_vec(), (Timestamp(100), 1)), 1),
     ])
 }
 
@@ -1384,18 +1384,18 @@ async fn a_split_place_s_kept_total_sums_the_giver_s_and_the_receiver_s_partials
     one.catch_up().await.unwrap();
     two.catch_up().await.unwrap();
     let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
-    let at = |time: i64| (key.clone(), b"split".to_vec(), Timestamp(time));
-    hold_carries(&mut one, &KeptCarries::from([(at(100), 3)]));
-    hold_carries(&mut two, &KeptCarries::from([(at(200), 1)]));
+    let at = |time: i64, version| (key.clone(), b"split".to_vec(), (Timestamp(time), version));
+    hold_carries(&mut one, &KeptCarries::from([(at(100, 1), 3)]));
+    hold_carries(&mut two, &KeptCarries::from([(at(200, 2), 1)]));
     let partials = OwnerPartials {
         heads: vec![(ShardId::HOME, home.head().clone()), (ShardId(1), one.head().clone()), (ShardId(2), two.head().clone())],
         placement: database.home.placement(),
         locator: rtdb_tx::typed::placer::Locator::new(home.head(), split_places),
         before: two.head().cut().basis.version(),
     };
-    assert_eq!(partials.timeline(&key, b"split", Timestamp(1_000)).unwrap(), vec![(Timestamp(100), 3), (Timestamp(200), 1)],
+    assert_eq!(partials.timeline(&key, b"split", (Timestamp(1_000), 2)).unwrap(), vec![(Timestamp(100), 3), (Timestamp(200), 1)],
         "the place's total is the giver's partial and the receiver's, each counted once");
-    assert_eq!(partials.timeline(&key, b"split", Timestamp(150)).unwrap(), vec![(Timestamp(100), 3)],
+    assert_eq!(partials.timeline(&key, b"split", (Timestamp(150), 2)).unwrap(), vec![(Timestamp(100), 3)],
         "the receiver's erase is not counted at a time before it");
 }
 
@@ -1415,10 +1415,10 @@ async fn an_absorbed_partial_is_set_once_by_a_handoff_and_its_replay() {
     two.catch_up().await.unwrap();
     let giver_log = own_log_of(&database, ShardId(1)).await;
     let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
-    let at = |time: i64| (key.clone(), b"split".to_vec(), Timestamp(time));
-    hold_carries(&mut one, &KeptCarries::from([(at(100), 3)]));
-    hold_carries(&mut two, &KeptCarries::from([(at(200), 2)]));
-    let total = |writer: &ShardWriter| writer.head().meta.kept_erased_total(&key, b"split", Timestamp(1_000), Timestamp::MAX).unwrap().count;
+    let at = |time: i64, version| (key.clone(), b"split".to_vec(), (Timestamp(time), version));
+    hold_carries(&mut one, &KeptCarries::from([(at(100, 1), 3)]));
+    hold_carries(&mut two, &KeptCarries::from([(at(200, 2), 2)]));
+    let total = |writer: &ShardWriter| writer.head().meta.kept_erased_total(&key, b"split", (Timestamp(1_000), 2), Timestamp::MAX).unwrap().count;
 
     let handoff = split(&database.home, &mut one, ShardId(2), vec![split_half(false)]).await.unwrap();
     adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None)
@@ -1447,9 +1447,9 @@ async fn a_kept_event_the_giver_settled_settles_nothing_at_the_receiver_after_a_
     let key = rtdb_index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
     let event = KeptEvent {
         database: [0; 16], ended_at: 1, owner: 1, table: TableRef::new("app", "items"), generation: 1, projection: [7; 32],
-        place: b"split".to_vec(), row: [0x50; 16], version: (100, 0), deadline: None,
+        place: b"split".to_vec(), row: [0x50; 16], version: (100, 1, 0), deadline: None,
     };
-    let settled = SettledEvents::from([((key.clone(), b"split".to_vec(), event.id()), Timestamp(100))]);
+    let settled = SettledEvents::from([((key.clone(), b"split".to_vec(), event.id()), (Timestamp(100), 1))]);
     let head = one.head().clone();
     let meta = head.meta.with_carried_settlements(|_, _| true, &settled);
     one.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
@@ -1459,7 +1459,7 @@ async fn a_kept_event_the_giver_settled_settles_nothing_at_the_receiver_after_a_
     adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None)
         .await.unwrap().unwrap();
     assert!(two.head().meta.kept_event_settled(&event), "the giver's settle-once ledger moved with the place");
-    let total = |meta: &rtdb_fold_persisted::history::DbHead| meta.kept_erased_total(&key, b"split", Timestamp::MAX, Timestamp::MAX).unwrap().count;
+    let total = |meta: &rtdb_fold_persisted::history::DbHead| meta.kept_erased_total(&key, b"split", (Timestamp::MAX, u64::MAX), Timestamp::MAX).unwrap().count;
     let again = two.head().meta.settle_kept_event(&KeptEvent { owner: 2, ended_at: 9, ..event.clone() }, Timestamp::MIN).unwrap();
     assert_eq!(total(&again), total(&*two.head().meta), "the receiver settles nothing for an event the giver settled");
     two.carry_kept_totals(one.head(), handoff.place, &[split_half(false)]).unwrap();

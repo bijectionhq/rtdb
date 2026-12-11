@@ -495,9 +495,9 @@ mod tests {
         let rows = TableRef::new("app", "rows");
         let model = router_models_table();
         let iid = Iid([4; 16]);
-        let version = EraseMark { time: Timestamp(10), ordinal: 1 };
+        let version = EraseMark { time: Timestamp(10), version: 0, ordinal: 1 };
         let mut subjects = ErasedSubjects {
-            t_e: Timestamp(20), tables: BTreeMap::new(), versions: BTreeMap::from([
+            t_e: Timestamp(20), version: 0, tables: BTreeMap::new(), versions: BTreeMap::from([
                 (rows.clone(), BTreeMap::from([(iid, BTreeSet::from([version]))])),
                 (model.clone(), BTreeMap::from([(iid, BTreeSet::from([version]))])),
             ]),
@@ -523,7 +523,7 @@ mod tests {
             t_e: rtdb_value::timestamp::Timestamp(2),
             tables: BTreeMap::new(),
             versions: BTreeMap::from([(router_models_table(), BTreeMap::from([(
-                model, BTreeSet::from([EraseMark { time: starting, ordinal: 0 }]),
+                model, BTreeSet::from([EraseMark { time: starting, version: 0, ordinal: 0 }]),
             )]))]),
         };
         let vectors = TableRef::new("app", "vectors");
@@ -583,7 +583,7 @@ mod tests {
     #[tokio::test]
     async fn every_derived_file_the_footprint_reaches_that_was_planned_before_the_erase_is_held_whatever_its_kind() {
         let table = TableRef::new("public", "docs");
-        let subjects = ErasedSubjects { t_e: Timestamp(100), tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into(), versions: Default::default() };
+        let subjects = ErasedSubjects { t_e: Timestamp(100), version: 0, tables: [(table.clone(), [(Iid([7; 16]), 0)].into())].into(), versions: Default::default() };
         let erased = Erased { issuer: ISSUER, position: 6, subjects: &subjects, closed_units: &[] };
 
         let reached = file(7, 7, vec![

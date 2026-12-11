@@ -12,7 +12,7 @@
       "paths": ["rust/crates/typed/src/memory.rs"],
       "require": {
         "embedded read capture takes the mask and grouped residue from the same family view": "(?s)let \\(erased, carries\\) = \\{\\s*let family = self\\.erasures\\.lock\\(\\).*?\\(family\\.closed_units\\(id\\), family\\.reflect\\(id, state\\)\\?\\).*?let mut source = source::MemorySections::new\\(self\\.id, cut, scope, state, &carries, &erased\\);",
-        "embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection": "(?s)chain_update\\(version\\.iid\\)\\s*\\.chain_update\\(version\\.system_from\\.to_be_bytes\\(\\)\\)\\.chain_update\\(version\\.ordinal\\.to_be_bytes\\(\\)\\).*?let event = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), digest\\);\\s*if self\\.settled\\.contains_key\\(&event\\) \\{ return Ok\\(false\\); \\}.*?self\\.admit_group\\(section, group, time\\)\\?;.*?self\\.settled\\.insert\\(event, time\\);",
+        "embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection": "(?s)chain_update\\(version\\.iid\\)\\s*\\.chain_update\\(version\\.system_from\\.to_be_bytes\\(\\)\\)\\.chain_update\\(version\\.version\\.to_be_bytes\\(\\)\\)\\.chain_update\\(version\\.ordinal\\.to_be_bytes\\(\\)\\).*?let event = \\(section\\.clone\\(\\), place\\.to_vec\\(\\), digest\\);\\s*if self\\.settled\\.contains_key\\(&event\\) \\{ return Ok\\(false\\); \\}.*?self\\.admit_group\\(section, group, time\\)\\?;.*?self\\.settled\\.insert\\(event, time\\);",
         "embedded forks keep only the inherited carry admissions through the selected time": "(?s)let through = state\\.time\\.unwrap_or\\(Timestamp::MIN\\);\\s*if state\\.carries\\.settled\\.values\\(\\)\\.any\\(\\|time\\| \\*time > through\\).*?\\.cap\\(through\\);.*?fn cap\\(&mut self, through: Timestamp\\) \\{\\s*self\\.kept_counts\\.retain\\(\\|\\(_, _, at\\), _\\| \\*at <= through\\);\\s*self\\.grouped\\.retain\\(\\|\\(_, _, at\\), _\\| \\*at <= through\\)"
       }
     },
@@ -29,10 +29,10 @@
       "require": {
         "a kept event settles once per (event, place): the settle-once ledger is keyed by the place and the event's identity (SHARD-v2 R44)": "let key = \\(section, event\\.place\\.clone\\(\\), event\\.id\\(\\)\\);",
         "an event the ledger holds settles nothing, so applying it again is a no-op": "if self\\.index\\.erasure\\.settled_events\\.contains_key\\(&key\\) \\{\\s*return Ok\\(self\\.clone\\(\\)\\);\\s*\\}",
-        "a settled event is recorded in the ledger with its count": "erasure\\.settled_events\\.insert\\(key, time\\);\\s*erasure\\.compact_settlements\\(floor\\);",
+        "a settled event is recorded in the ledger with its count": "erasure\\.settled_events\\.insert\\(key, \\(cut\\.system_time, cut\\.basis\\.position\\(\\)\\)\\);\\s*erasure\\.compact_settlements\\(floor\\);",
         "an owner's corrections settle once per (decision version, owner) (SHARD-v2 R51)": "let key = \\(evidence\\.cut\\(\\)\\.basis\\.position\\(\\), owner\\);\\s*if self\\.index\\.erasure\\.settled_corrections\\.contains_key\\(&key\\) \\{\\s*return Ok\\(self\\.clone\\(\\)\\);\\s*\\}",
         "applied corrections are recorded in the ledger": "erasure\\.settled_corrections\\.insert\\(key, time\\);\\s*erasure\\.compact_settlements\\(floor\\);",
-        "compaction only below the floor: the settled-event ledger drops exactly the entries settled below the history floor, since a cut below it is retired and never re-applied (SHARD-v2 R44)": "self\\.settled_events = std::mem::take\\(&mut self\\.settled_events\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, time\\)\\| \\*time >= floor\\)\\.collect\\(\\);",
+        "compaction only below the floor: the settled-event ledger drops exactly the entries settled below the history floor, since a cut below it is retired and never re-applied (SHARD-v2 R44)": "self\\.settled_events = std::mem::take\\(&mut self\\.settled_events\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, \\(time, _\\)\\)\\| \\*time >= floor\\)\\.collect\\(\\);",
         "compaction only below the floor: the corrections ledger drops exactly the entries settled below the history floor (SHARD-v2 R51)": "self\\.settled_corrections = std::mem::take\\(&mut self\\.settled_corrections\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(_, time\\)\\| \\*time >= floor\\)\\.collect\\(\\);"
       }
     },
@@ -141,7 +141,7 @@
       ],
       "require": {
         "the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)": "let\\s*open\\s*=\\s*self\\.clone\\(\\)\\.with_snapshot\\(self\\.snapshot\\(\\)\\.clone\\(\\)\\.with_lineage_erasures\\(unmasked\\)\\);",
-        "inherited masks capture exact version erases and require the mask to end the selected source version": "(?s)erased\\.marks\\(\\)\\.map\\(\\|\\(iid, _\\)\\| iid\\)\\s*\\.chain\\(erased\\.exact\\(\\)\\.map\\(\\|\\(iid, _, _\\)\\| iid\\)\\)\\.collect\\(\\);.*?if !erased\\.erases\\(iid, from, ordinal\\) \\{ continue; \\}"
+        "inherited masks capture exact version erases and require the mask to end the selected source version": "(?s)erased\\.marks\\(\\)\\.map\\(\\|\\(iid, _\\)\\| iid\\)\\s*\\.chain\\(erased\\.exact\\(\\)\\.map\\(\\|\\(iid, _, _\\)\\| iid\\)\\)\\.collect\\(\\);.*?if !erased\\.erases\\(iid, from, version, ordinal\\) \\{ continue; \\}"
       }
     },
     {

@@ -38,7 +38,7 @@
       "require": {
         "an owner of a shared place folds its rows' signed deltas into its own partial, never a set, and its whole set stays only as the published history (SHARD-v2 R57 §3.1)": "(?s)\\A(?=.*?let next = own\\.as_deref\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\.apply\\(at, changes\\)\\?;\\s*self\\.install_own_partial\\(key, place, next\\);)(?=.*?fn install_own_partial\\([^)]*\\) \\{.*?epochs\\.replace\\(key\\.clone\\(\\), place\\.to_vec\\(\\), Arc::new\\(set\\.history\\(\\)\\)\\);\\s*\\}\\s*epochs\\.partials\\.insert\\(\\(key\\.clone\\(\\), place\\.to_vec\\(\\), None\\), Arc::new\\(next\\)\\);)",
         "an owner's partial is its register's, else the exact counts of the whole set it held, never a history (SHARD-v2 R57 §3.1)": "match self\\.text_epochs\\(key, place\\) \\{\\s*Some\\(set\\) if !set\\.is_history\\(\\) => Ok\\(Some\\(Arc::new\\(OwnerPartial::of_whole\\(set\\)\\?\\)\\)\\),\\s*_ => Ok\\(None\\),\\s*\\}",
-        "the owner partials persist in their own snapshot field, apart from the sets and histories (SHARD-v2 R57 §3.1)": "Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_source_histories, owner_partials, history_corrections, \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\)"
+        "the owner partials persist in their own snapshot field, apart from the sets and histories (SHARD-v2 R57 §3.1)": "Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_source_histories, owner_partials, history_corrections, source_identity_revision: Some\\(VersionId::ENCODING_REVISION\\), \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\)"
       }
     },
     {

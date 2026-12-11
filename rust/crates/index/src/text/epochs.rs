@@ -1240,7 +1240,7 @@ mod tests {
     fn sql_source_reconciliation_keeps_old_samples_and_clears_the_due_boundary() -> Result<()> {
         use crate::projection::VersionId;
 
-        let old = VersionId { iid: [1; 16], system_from: 100, ordinal: 1 };
+        let old = VersionId { iid: [1; 16], system_from: 100, version: 0, ordinal: 1 };
         let kept = VersionId { iid: [2; 16], ..old };
         let stable = delta(CorpusDelta { documents: 1, length: 1, frequencies: BTreeMap::new() });
         let before = PlaceEpochs::from_sources(cut(10, 100), None, BTreeMap::from([

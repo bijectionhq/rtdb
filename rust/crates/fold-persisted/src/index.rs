@@ -67,7 +67,7 @@ impl HeadSection {
 
     /// The entries whose keys lie in `range`, as a section.
     pub fn within(&self, (lo, hi): &KeyRange) -> Section {
-        let start = (lo.clone(), VersionId { iid: [0; 16], system_from: i64::MIN, ordinal: 0 }, 0, Sign::Minus);
+        let start = (lo.clone(), VersionId { iid: [0; 16], system_from: i64::MIN, version: 0, ordinal: 0 }, 0, Sign::Minus);
         Section::new(self.entries.range(start..)
             .take_while(|((key, ..), _)| hi.is_empty() || key.as_slice() < hi.as_slice())
             .map(|(_, entry)| entry.clone())
@@ -87,7 +87,7 @@ impl HeadSection {
 
 /// Whether the lineage's erase ledgers hide `version` of `table`: erased with its entity, or erased exactly.
 pub fn hidden(erased: &LineageErasures, table: &TableRef, version: &VersionId) -> bool {
-    erased.slot(table, Iid(version.iid), Timestamp(version.system_from), version.ordinal).is_some()
+    erased.slot(table, Iid(version.iid), Timestamp(version.system_from), version.version, version.ordinal).is_some()
 }
 
 /// The sections a read of one index at one cut reads, owned, with the erase mask over them: a statistics phase and a
@@ -611,7 +611,7 @@ mod tests {
 
     fn entry(key: &[u8], iid: u8, at: u64, sign: Sign) -> SignedEntry {
         SignedEntry {
-            key: key.to_vec(), version: VersionId { iid: [iid; 16], system_from: i64::from(iid), ordinal: 0 }, at,
+            key: key.to_vec(), version: VersionId { iid: [iid; 16], system_from: i64::from(iid), version: 0, ordinal: 0 }, at,
             time: i64::try_from(at).unwrap_or(i64::MAX), sign,
             payload: Vec::new(), summary: Summary { rows: 1, length: 0, sums: Vec::new() },
         }

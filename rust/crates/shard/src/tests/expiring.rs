@@ -172,8 +172,8 @@ async fn a_row_lookup_answers_version_cell_place_deadline_and_kept_membership_an
     let (table, iid) = locate(&counted, b"r1");
     let row = head.row_lookup(&storage, &table, iid, &rtdb_tx::typed::cells::StoredGroups).await.unwrap().expect("a counted row the head holds is found");
     let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), &table);
-    let (from, ordinal) = head.meta.census_fold().visible_version(table_id, iid).expect("the census holds its visible version");
-    assert_eq!(row.version, (from.0, ordinal), "the version is the census's own");
+    let (from, version, ordinal) = head.meta.census_fold().visible_version(table_id, iid).expect("the census holds its visible version");
+    assert_eq!(row.version, (from.0, version, ordinal), "the version is the census's own");
     assert_eq!(row.cell, rtdb_value::cell::Cell::Home, "a table placed at home has its rows in the home cell");
     assert_eq!(row.place, b"home".to_vec());
     assert!(row.deadline.is_some_and(|deadline| deadline > from.0), "the admitted deadline is the row's expiry, after its version");

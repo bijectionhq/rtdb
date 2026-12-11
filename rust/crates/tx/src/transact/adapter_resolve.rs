@@ -777,7 +777,7 @@ fn answer_changed(
         None => sought_rows(view, defined, &selection)?,
     };
     if matches!(query.shape, rtdb_typed::query::Shape::Total { .. }) {
-        let through = view.cut.system_time;
+        let through = (view.cut.system_time, view.cut.basis.position());
         let generation = view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation);
         let admits_carry = |place: &[u8]| rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place);
         let agrees = answer.agrees_total(defined, generation, rows.iter(), time, access, label, |section, valid_until| {
@@ -961,7 +961,7 @@ fn witness_part_at(
     let mut keys = if data_empty { BTreeSet::new() } else { changed_rows(view, &predicate.table, admitted_places, Version(since))? };
     keys.retain(|key| owned_row(key));
     let histories = points(view, &table, keys)?;
-    if history_erased_since(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at.system_time)? {
+    if history_erased_since(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at)? {
         return stale(conflict);
     }
     let place_selection = witness.footprint().is_place_selection() || row_scope.is_some();
@@ -1001,9 +1001,9 @@ fn witness_part_at(
                     let identity = rtdb_index::kept_total::KeptEvent {
                         database: view.cut.basis.database_id(), ended_at: entry.at, owner: 0,
                         table: section.table.clone(), generation, projection: section.identity, place,
-                        row: entry.version.iid, version: (entry.version.system_from, entry.version.ordinal), deadline: Some(deadline),
+                        row: entry.version.iid, version: (entry.version.system_from, entry.version.version, entry.version.ordinal), deadline: Some(deadline),
                     };
-                    (meta.kept_event_admitted_at(&identity) == Some(Timestamp(entry.time))).then(|| {
+                    (meta.kept_event_admitted_at(&identity) == Some((Timestamp(entry.time), entry.at))).then(|| {
                         let mut carry = entry.clone();
                         carry.sign = rtdb_index::section::Sign::Plus;
                         carry
@@ -1016,9 +1016,9 @@ fn witness_part_at(
     };
     if matches!(use_as, Use::Live) {
         for writes in commits.values_mut() {
-            if let std::borrow::Cow::Owned(with_carries) = witness.footprint().with_kept_counts(writes, predicate.valid.section_window(), |section, place, time| {
+            if let std::borrow::Cow::Owned(with_carries) = witness.footprint().with_kept_counts(writes, predicate.valid.section_window(), |section, place, time, version| {
                 if !owned(place) || !rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place) { return None; }
-                meta.kept_count_at(section, place, time)
+                meta.kept_count_at(section, place, (time, version))
             })? {
                 *writes = with_carries;
             }
@@ -1104,7 +1104,7 @@ fn witness_part_at(
             if moving {
                 let places: BTreeSet<_> = witness.footprint().summary_places().collect();
                 for place in places.iter().filter(|place| owned(place) && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place)) {
-                    for (time, count) in meta.kept_count_timeline(section, place, at.system_time) {
+                    for (time, count) in meta.kept_count_timeline(section, place, (at.system_time, at.basis.position())) {
                         summary_slices.extend(witness.footprint().kept_summary_entries(place, at.basis.version(), time, count));
                     }
                 }
@@ -1132,12 +1132,13 @@ fn witness_part_at(
 }
 
 fn history_erased_since<'a>(
-    view: &View<'_>, table: &TableRef, keys: impl Iterator<Item = &'a [u8]>, since: Timestamp,
+    view: &View<'_>, table: &TableRef, keys: impl Iterator<Item = &'a [u8]>, since: Cut,
 ) -> Result<bool> {
     let Some(masks) = view.head.snapshot().lineage_erasures().table(table) else { return Ok(false); };
+    let since = (since.system_time, since.basis.position());
     for key in keys {
         let iid = view.reads.entity_iid(table, &entity_id(key))?;
-        if masks.mark(iid).is_some_and(|mark| mark.time > since)
+        if masks.mark(iid).is_some_and(|mark| (mark.time, mark.version) > since)
             || masks.exact().any(|(erased, _, time)| erased == iid && time > since)
         {
             return Ok(true);
@@ -1174,7 +1175,7 @@ fn membership_commits(
         owns.is_none_or(|owns| owns(table, place, Some(key)))
     }));
     let histories = points(view, table, keys)?;
-    if history_erased_since(view, table, histories.iter().map(|(key, _)| key.as_slice()), at.system_time)? {
+    if history_erased_since(view, table, histories.iter().map(|(key, _)| key.as_slice()), at)? {
         return Ok(None);
     }
     let visibility = view.meta().visibility(table);
@@ -1450,7 +1451,7 @@ fn unmasked(view: &View<'_>, table: &TableRef, events: &[StoredEvent]) -> Vec<St
         StoredOperation::Erase => Some(event.clone()),
         StoredOperation::Put(stored) if generation > 0
             && cells::written_position(stored).is_none_or(|position| position < generation) => None,
-        _ => match erasures.slot(table, event.iid, event.system_from, event.header().ordinal()) {
+        _ => match erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()) {
             None => Some(event.clone()),
             Some(Slot::Tombstone) => Some(tombstone(event)),
             Some(Slot::Erased) => None,
@@ -1474,7 +1475,7 @@ fn expired_put(key: &[u8], event: &StoredEvent, at: Timestamp) -> Result<Option<
     let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
     let Some(deadline) = cells::expiry(stored)?.filter(|expiry| *expiry <= at.0) else { return Ok(None); };
     let version = rtdb_index::projection::VersionId {
-        iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal(),
+        iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
     };
     Ok(Some(ExpiredEvent { key: key.to_vec(), version, deadline, group: None }))
 }
@@ -1691,6 +1692,7 @@ fn place_changes_after(
         Err(error) => return Ok(Err(error)),
     };
     let basis = Cut { basis: Basis::new(head.basis.database_id(), since.0), system_time: after };
+    let boundary = (after, basis.basis.position());
     let latest = Version(head.basis.position());
     let table = def.table.table_ref();
     let erasures = view.head.snapshot().lineage_erasures();
@@ -1702,20 +1704,20 @@ fn place_changes_after(
         // conflicts at their own places and nowhere else in the table. A version an erase by unit named at or before the
         // basis reads as the tombstone it is from then on.
         let erased = erasures.table(&table);
-        let exactly = |event: &StoredEvent| erased.and_then(|erased| erased.tombstoned_at(event.iid, event.system_from, event.header().ordinal()));
+        let exactly = |event: &StoredEvent| erased.and_then(|erased| erased.tombstoned_at(event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()));
         let owned: Vec<StoredEvent> = events.iter().filter_map(|event| match &event.operation {
             StoredOperation::Erase => Some(event.clone()),
             StoredOperation::Put(stored) if generation > 0
                 && cells::written_position(stored).is_none_or(|position| position < generation) => None,
             _ if erased.and_then(|erased| erased.mark(event.iid))
-                .is_some_and(|mark| mark.time <= after && mark.covers(event.system_from, event.header().ordinal())) => None,
-            _ if exactly(event).is_some_and(|t_e| t_e <= after) => Some(tombstone(event)),
+                .is_some_and(|mark| (mark.time, mark.version) <= boundary && mark.covers(event.system_from, event.header().version().transaction_version().0, event.header().ordinal())) => None,
+            _ if exactly(event).is_some_and(|at| at <= boundary) => Some(tombstone(event)),
             _ => Some(event.clone()),
         }).collect();
         let events: Vec<&StoredEvent> = owned.iter().collect();
         let erased_since = erased.and_then(|erased| events.first().and_then(|event| erased.mark(event.iid)))
-            .is_some_and(|mark| mark.time > after)
-            || events.iter().any(|event| exactly(event).is_some_and(|t_e| t_e > after));
+            .is_some_and(|mark| (mark.time, mark.version) > boundary)
+            || events.iter().any(|event| exactly(event).is_some_and(|at| at > boundary));
         let later: Vec<&StoredEvent> = events.iter().copied().filter(|event| event_after(event, basis)).collect();
         if later.is_empty() && !erased_since { continue; }
         let at = |event: &StoredEvent| {
@@ -1806,7 +1808,7 @@ fn carrying_versions(
                 let StoredOperation::Put(stored) = &event.operation else { continue };
                 let row = cells::row(defined, id, event.valid_time, stored)?;
                 if carries(&row) {
-                    let version = VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() };
+                    let version = VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() };
                     let origin = cells::written_position(stored).unwrap_or(0);
                     found.push(UnitVersion { table: defined.def.table.clone(), version, row, origin });
                 }
@@ -1834,7 +1836,7 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
         let events = unmasked(view, &table_ref, view.reads.point(&table_ref, iid)?);
         let ended = events.iter()
             .find(|event| matches!(event.operation, StoredOperation::Erase) || event.valid_time.contains(at))
-            .filter(|event| versions.contains(&VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() }))
+            .filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))
             .filter(|event| matches!(&event.operation, StoredOperation::Put(_)));
         let mut expired = Vec::new();
         let defined = &definitions[&table];
@@ -1851,7 +1853,7 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
     for (table, key, versions, carried, ends_visible, expired) in rows {
         ops.push(LoweredOp::EraseVersions {
             table: table.table_ref(), id: entity_id(&key),
-            versions: versions.into_iter().map(|version| EraseMark { time: version.system_from, ordinal: version.ordinal }).collect(),
+            versions: versions.into_iter().map(|version| EraseMark { time: version.system_from, version: version.version, ordinal: version.ordinal }).collect(),
             permit_digest: None,
             ends_visible,
         });
@@ -2208,7 +2210,7 @@ pub(super) fn lower(
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 ops.push(LoweredOp::EraseVersions {
                     table: table.table_ref(), id: entity_id(key),
-                    versions: versions.iter().map(|version| EraseMark { time: version.system_from, ordinal: version.ordinal }).collect(),
+                    versions: versions.iter().map(|version| EraseMark { time: version.system_from, version: version.version, ordinal: version.ordinal }).collect(),
                     permit_digest: Some(*permit),
                     ends_visible: *ends_visible,
                 });
@@ -2334,7 +2336,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                     (_, adapter::Write::FoldExpired { table, events, .. }) => {
                         !events.is_empty() && events.iter().all(|event| {
                             let row = (table, event.key.clone());
-                            let version = VersionAt { system_from: Timestamp(event.version.system_from), ordinal: event.version.ordinal };
+                            let version = VersionAt { system_from: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
                             event.deadline <= receipt.system_time.0 && (ended_rows.contains(&row) || erased_versions.contains(&(row, version)))
                         })
                     }
@@ -2529,7 +2531,7 @@ mod tests {
         };
         let witness = WitnessEvidence::new(cut, 0, &rtdb_value::labels::ReaderScope::Unrestricted, selection, footprint, Timestamp(50));
         let grant = SignedEntry {
-            key, version: VersionId { iid: [1; 16], system_from: 60, ordinal: 0 },
+            key, version: VersionId { iid: [1; 16], system_from: 60, version: 0, ordinal: 0 },
             at: 6, time: 60, sign: Sign::Plus, payload: Vec::new(), summary: Summary { rows: 1, ..Summary::default() },
         };
         let part = |commits| WitnessPart {
@@ -2572,7 +2574,7 @@ mod tests {
             let mut key = prefix(grant);
             assert!(ordered_field(&FieldValue::Binary(b"family\0member"), &mut key));
             SignedEntry {
-                key, version: VersionId { iid: [1; 16], system_from: 60, ordinal: 0 },
+                key, version: VersionId { iid: [1; 16], system_from: 60, version: 0, ordinal: 0 },
                 at: 6, time: 60, sign, payload: Vec::new(), summary: Summary { rows: 1, ..Summary::default() },
             }
         };
@@ -2611,7 +2613,7 @@ mod tests {
         let witness = WitnessEvidence::new(cut, 0, &rtdb_value::labels::ReaderScope::Unrestricted, selection, footprint, Timestamp(60));
         let write = |place: &[u8], at: u64| -> (u64, (IndexDelta, bool)) {
             let entry = SignedEntry {
-                key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: at as i64, ordinal: 0 },
+                key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: at as i64, version: at, ordinal: 0 },
                 at, time: at as i64, sign: Sign::Minus, payload: Vec::new(), summary: Summary::default(),
             };
             (at, (BTreeMap::from([(key.clone(), vec![entry])]), false))
@@ -2752,13 +2754,13 @@ mod tests {
             (table().table_ref(), key.clone(), 1),
             (Index::Changes.of(&table()), index::changes_key(&place, 8, b"a"), 0),
         ]));
-        let version = adapter::VersionAt { system_from: Timestamp(5), ordinal: 2 };
+        let version = adapter::VersionAt { system_from: Timestamp(5), version: 0, ordinal: 2 };
         let erase = adapter::Write::Erase {
             table: table(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
         };
         let lowered = lower(&[erase], &BTreeSet::new(), 9, Timestamp(20), &|_| false).unwrap();
         assert!(lowered.iter().any(|op| matches!(op, LoweredOp::EraseVersions { versions, .. }
-            if *versions == [EraseMark { time: Timestamp(5), ordinal: 2 }])), "an erase by unit names exactly its versions");
+            if *versions == [EraseMark { time: Timestamp(5), version: 0, ordinal: 2 }])), "an erase by unit names exactly its versions");
         assert!(!lowered.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::Erase { table: erased, .. }) if *erased == table().table_ref())),
             "and never erases the row whole");
         assert_eq!(written(&lowered), BTreeSet::from([
@@ -2847,7 +2849,7 @@ mod tests {
         assert_eq!(deletes[0].1, vec![PlacedEntity { id: EntityId::Binary(key.clone()), locality: locality(b"tenant") }]);
         assert!(!deleted.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::Delete { table: deleted, .. }) if *deleted == table.table_ref())),
             "a placed row is never deleted by its _id alone");
-        let version = adapter::VersionAt { system_from: Timestamp(5), ordinal: 2 };
+        let version = adapter::VersionAt { system_from: Timestamp(5), version: 0, ordinal: 2 };
         let erase = adapter::Write::Erase {
             table: table.clone(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
         };

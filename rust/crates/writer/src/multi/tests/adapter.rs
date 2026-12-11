@@ -69,7 +69,7 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_projection() {
     let iid = head.snapshot().row_iid(&table, &EntityId::Binary(adapter_key(b"source")), None).unwrap();
     let row = head.row_lookup(&writer.buffers(), &table, iid, &rtdb_tx::typed::cells::StoredGroups).await.unwrap().unwrap();
     let mut parent = LineageErasures::default();
-    parent.erase_version(&table, iid, EraseMark { time: Timestamp(row.version.0), ordinal: row.version.1 }, Timestamp(2_000));
+    parent.erase_version(&table, iid, EraseMark { time: Timestamp(row.version.0), version: row.version.1, ordinal: row.version.2 }, (Timestamp(2_000), 0));
     let mut masks = LineageErasures::default();
     masks.extend_inherited(&parent);
     let evidence = head.capture_masked_rows(&writer.buffers(), &masks, &rtdb_tx::typed::cells::StoredGroups).await.unwrap();

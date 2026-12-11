@@ -158,10 +158,10 @@ pub enum OwnerJudgment {
 /// that collected the owners' heads at the decision's predecessor supplies it with an answer guard's judgment.
 pub trait OwnerKept: Send + Sync {
     /// The places of `section` some owner holds a kept count of at or before `through`, each listed once.
-    fn places(&self, section: &rtdb_index::section::SectionKey, through: Timestamp) -> Vec<Vec<u8>>;
+    fn places(&self, section: &rtdb_index::section::SectionKey, through: (Timestamp, u64)) -> Vec<Vec<u8>>;
     /// The kept counts of `place` at or before `through`, by admission time, summed over the owners of the place.
     /// Refused where the owners of the place at the pinned predecessor cannot be named: a partial is never left out.
-    fn timeline(&self, section: &rtdb_index::section::SectionKey, place: &[u8], through: Timestamp) -> rtdb_value::error::Result<Vec<(Timestamp, u64)>>;
+    fn timeline(&self, section: &rtdb_index::section::SectionKey, place: &[u8], through: (Timestamp, u64)) -> rtdb_value::error::Result<Vec<(Timestamp, u64)>>;
     /// The grouped residue under the ordered `prefix` of `place` (its place and group fields) of `section` at `cut`, admitted
     /// before `valid_until`, summed over the owners of the place at the pinned predecessor before any overflow applies
     /// (SHARD-v2 R44, R57 §3.1). Refused where the owners of the place cannot be named: a partial is never left out.

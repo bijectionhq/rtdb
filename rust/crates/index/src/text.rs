@@ -72,7 +72,7 @@ mod tests {
     use rtdb_value::index_key::{ordered_bytes, ordered_place};
 
     fn corpus_entry(place: &[u8], term: Option<&[u8]>, sign: Sign, length: i64) -> SignedEntry {
-        let version = VersionId { iid: [1; 16], system_from: 7, ordinal: 1 };
+        let version = VersionId { iid: [1; 16], system_from: 7, version: 0, ordinal: 1 };
         let mut key = ordered_place(place);
         key.push(if term.is_some() { TEXT_TERM } else { TEXT_DOCUMENT });
         if let Some(term) = term { ordered_bytes(term, &mut key); }

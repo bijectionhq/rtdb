@@ -505,7 +505,7 @@ pub async fn erased_pages_of(
             let header = events.header(row)?;
             // The erase that masks a version is the marker every reader masks by, and carries no value of it; a version
             // an erase by unit named is held until it is a payload-free tombstone.
-            let held = match subjects.slot(table, page_iids.get(row)?, header.system_from, header.ordinal()) {
+            let held = match subjects.slot(table, page_iids.get(row)?, header.system_from, header.version().transaction_version().0, header.ordinal()) {
                 Some(Slot::Erased) => header.op != EventOp::Erase,
                 Some(Slot::Tombstone) => header.op != EventOp::Erase && header.op != EventOp::Delete,
                 None => false,

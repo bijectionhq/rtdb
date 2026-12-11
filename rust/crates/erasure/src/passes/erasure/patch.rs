@@ -194,7 +194,9 @@ impl<'a> Patcher<'a> {
             }
             let bytes = store.read_object(site.view, ObjectRead::Range(range)).await?.to_vec();
             // A whole subject's versions become erase slots, and each version an erase by unit named a tombstone.
-            let slot = |iid: rtdb_value::id::Iid, system_from: Timestamp, ordinal: u64| subjects.slot(site.table, iid, system_from, ordinal);
+            let slot = |iid: rtdb_value::id::Iid, system_from: Timestamp, version: u64, ordinal: u64| {
+                subjects.slot(site.table, iid, system_from, version, ordinal)
+            };
             let Some(block) = patch_block_slots(&decoder, block, bytes, slot, blooming.contains(&block), site.seed, memory)? else { continue };
             let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
             let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
@@ -232,7 +234,7 @@ impl<'a> Patcher<'a> {
             }
             let section = rtdb_index::section::Section::decode(&bytes)?;
             let kept = section.retaining(|entry| {
-                subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from), entry.version.ordinal).is_none()
+                subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_none()
             });
             if kept.entries().len() == section.entries().len() {
                 sections.push(held.clone());

@@ -9,4 +9,6 @@ message TextWriteUpdates {
   optional sint64 clock = 3;
   bytes projections = 4;
   bytes sql_projections = 5;
+  // The format of the source identities inside the opaque payloads. Required for positioned sources.
+  optional uint32 source_identity_revision = 6;
 }

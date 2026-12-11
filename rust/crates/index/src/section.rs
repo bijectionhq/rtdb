@@ -484,7 +484,7 @@ impl SummaryBlock {
 }
 
 /// The tag every stored section starts with.
-const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x01";
+const SECTION_FORMAT: &[u8; 8] = b"rtdbix\x00\x02";
 
 fn corrupt(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::CORRUPT_SECTION, message) }
 
@@ -758,7 +758,7 @@ mod tests {
 
     fn entry(key: &[u8], version: u8, at: u64, sign: Sign, rows_sum: i128) -> SignedEntry {
         SignedEntry {
-            key: key.to_vec(), version: VersionId { iid: [version; 16], system_from: i64::from(version), ordinal: 0 }, at,
+            key: key.to_vec(), version: VersionId { iid: [version; 16], system_from: i64::from(version), version: 0, ordinal: 0 }, at,
             time: i64::try_from(at).unwrap_or(i64::MAX) * 10, sign, payload: Vec::new(),
             summary: Summary { rows: 1, length: 0, sums: vec![rows_sum] },
         }
@@ -794,7 +794,7 @@ mod tests {
                 entry(b"a1", 2, 4, Sign::Minus, 0), entry(b"a3", 3, 4, Sign::Minus, 0),
             ]),
         ];
-        let mask = EraseMask::new([VersionId { iid: [5; 16], system_from: 5, ordinal: 0 }]);
+        let mask = EraseMask::new([VersionId { iid: [5; 16], system_from: 5, version: 0, ordinal: 0 }]);
         let range = prefix_range(b"a".to_vec());
         let historical = read(&sections, 3, &mask);
         assert_eq!(historical.entries(&range, ScanDirection::Forward)
@@ -810,11 +810,11 @@ mod tests {
         let sections = [Section::new(vec![
             entry(b"a1", 1, 5, Sign::Plus, 10), entry(b"a1", 1, 9, Sign::Minus, 10), entry(b"a2", 2, 9, Sign::Plus, 3),
         ])];
-        let mask = EraseMask::new([VersionId { iid: [2; 16], system_from: 2, ordinal: 0 }]);
+        let mask = EraseMask::new([VersionId { iid: [2; 16], system_from: 2, version: 0, ordinal: 0 }]);
         let all = prefix_range(b"a".to_vec());
         assert!(read(&sections, 9, &mask).scan(&all).is_empty());
         assert_eq!(read(&sections, 9, &mask).summary(&all, 1), WideSummary::zero(1));
-        let erased_first = EraseMask::new([VersionId { iid: [1; 16], system_from: 1, ordinal: 0 }]);
+        let erased_first = EraseMask::new([VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 }]);
         assert_eq!(read(&sections, 6, &erased_first).summary(&all, 1), WideSummary::zero(1));
     }
 

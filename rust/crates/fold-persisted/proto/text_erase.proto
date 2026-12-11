@@ -11,4 +11,6 @@ message TextEraseCorrections {
   bytes partitions = 4;
   // Exact retired source identities and ordinary signed source edits for each corrected place.
   bytes source_transitions = 5;
+  // The format of the source identities inside the opaque payloads. Required for positioned sources.
+  optional uint32 source_identity_revision = 6;
 }

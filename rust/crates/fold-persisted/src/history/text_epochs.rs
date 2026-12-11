@@ -9,7 +9,7 @@ use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{Eras
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Ancestor, Schema, SchemaId}, timestamp::Timestamp};
 
 use super::{DbHead, HistoryCorrection};
-use crate::{proto, schemas::{UNCORRECTED_TEXT_EPOCHS_ID, AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, PARTIAL_SETS_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, SOURCE_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::{TextEraseCorrections, TextEraseSources}};
+use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::{TextEraseCorrections, TextEraseSources}};
 
 /// Where a partial an owner holds of a place came from (SHARD-v2 R57 §3.1): the giver's shard and the version of the `Place`
 /// that moved it to this owner. Never the shard alone, so a round trip of the same shards never overwrites one absorption
@@ -84,7 +84,7 @@ pub fn masked_text_subjects(suffix: &[ErasedSubjects]) -> MaskedTextSubjects {
     for subjects in suffix {
         for (table, rows) in &subjects.tables {
             for (&iid, &ordinal) in rows {
-                let mark = EraseMark { time: subjects.t_e, ordinal };
+                let mark = EraseMark { time: subjects.t_e, version: subjects.version, ordinal };
                 let through = &mut selected.entry((table.clone(), iid)).or_default().through;
                 *through = (*through).max(Some(mark));
             }
@@ -103,10 +103,10 @@ impl InheritedEraseMarks {
     /// the ledger covers and the versions it names exactly.
     fn retired(&self, iid: Iid, held: &[VersionId]) -> BTreeSet<VersionId> {
         let whole = held.iter().copied().take_while(|version| {
-            self.through.is_some_and(|mark| mark.covers(Timestamp(version.system_from), version.ordinal))
+            self.through.is_some_and(|mark| mark.covers(Timestamp(version.system_from), version.version, version.ordinal))
         });
         let exact = self.exact.iter().map(|mark| VersionId {
-            iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal,
+            iid: iid.0, system_from: mark.time.0, version: mark.version, ordinal: mark.ordinal,
         }).filter(|version| held.contains(version));
         whole.chain(exact).collect()
     }
@@ -902,18 +902,6 @@ impl Schema for TextEpochs {
     const ID: SchemaId = TEXT_EPOCHS_SNAPSHOT_ID;
     const ANCESTORS: &'static [Ancestor<Self>] = &[
         Ancestor {
-            id: UNCORRECTED_TEXT_EPOCHS_ID,
-            decode_and_upgrade: Self::decode_uncorrected,
-        },
-        Ancestor {
-            id: PARTIAL_SETS_TEXT_EPOCHS_ID,
-            decode_and_upgrade: Self::decode_partial_sets,
-        },
-        Ancestor {
-            id: SOURCE_TEXT_EPOCHS_ID,
-            decode_and_upgrade: Self::decode_sources,
-        },
-        Ancestor {
             id: UNPARTITIONED_TEXT_EPOCHS_ID,
             decode_and_upgrade: Self::decode_unpartitioned,
         },
@@ -949,12 +937,12 @@ impl Schema for TextEpochs {
             let settled: BTreeMap<_, _> = self.settled.iter().collect();
             codec().serialize(&(owed, settled)).map_err(|_| invalid())?
         };
-        Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, owner_partials, history_corrections, ..Default::default() }.encode_to_vec())
+        Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, owner_partials, history_corrections, source_identity_revision: Some(VersionId::ENCODING_REVISION), ..Default::default() }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        let mut epochs = Self::decode_uncorrected_snapshot(&snapshot)?;
+        let mut epochs = Self::decode_positioned_snapshot(&snapshot)?;
         if !snapshot.history_corrections.is_empty() {
             let bytes = &snapshot.history_corrections;
             let (owed, settled): (BTreeMap<CorrectionKey, Arc<PublishedCorrection>>, BTreeMap<CorrectionKey, Version>) =
@@ -968,15 +956,10 @@ impl Schema for TextEpochs {
 }
 
 impl TextEpochs {
-    /// The layout before the owners' historical corrections (SHARD-v2 R57 §3.1, R51): none was owed or settled.
-    fn decode_uncorrected(bytes: &[u8]) -> Result<Self> {
-        let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.history_corrections.is_empty() { return Err(invalid()); }
-        Self::decode_uncorrected_snapshot(&snapshot)
-    }
-
-    fn decode_uncorrected_snapshot(snapshot: &proto::TextEpochsSnapshot) -> Result<Self> {
-        if !snapshot.absorbed_partials.is_empty() { return Err(invalid()); }
+    fn decode_positioned_snapshot(snapshot: &proto::TextEpochsSnapshot) -> Result<Self> {
+        if snapshot.source_identity_revision != Some(VersionId::ENCODING_REVISION) || !snapshot.absorbed_partials.is_empty() {
+            return Err(invalid());
+        }
         let mut epochs = Self::decode_own(snapshot)?;
         if !snapshot.owner_partials.is_empty() {
             let bytes = &snapshot.owner_partials;
@@ -998,33 +981,6 @@ impl TextEpochs {
         let bytes = &snapshot.partitions_with_source_histories;
         let places: BTreeMap<_, _> = codec().with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| invalid())?;
         Ok(Self::from_images(places))
-    }
-
-    /// The layout before origin-keyed partials (SHARD-v2 R57 §3.1): every set is the owner's own, and none was absorbed.
-    fn decode_sources(bytes: &[u8]) -> Result<Self> {
-        let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.absorbed_partials.is_empty() || !snapshot.owner_partials.is_empty() || !snapshot.history_corrections.is_empty() {
-            return Err(invalid());
-        }
-        Self::decode_own(&snapshot)
-    }
-
-    /// The layout before the owner-partial register (SHARD-v2 R57 §3.1): an absorbed partial was kept as the giver's whole
-    /// set, under its origin. Each becomes the exact signed partial of that set's live counts ([`OwnerPartial::of_whole`]).
-    fn decode_partial_sets(bytes: &[u8]) -> Result<Self> {
-        let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.owner_partials.is_empty() || !snapshot.history_corrections.is_empty() { return Err(invalid()); }
-        let mut epochs = Self::decode_own(&snapshot)?;
-        if !snapshot.absorbed_partials.is_empty() {
-            let bytes = &snapshot.absorbed_partials;
-            let absorbed: BTreeMap<(SectionKey, Vec<u8>, PartialOrigin), Arc<PlaceEpochs>> =
-                codec().with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| invalid())?;
-            if absorbed.is_empty() { return Err(invalid()); }
-            epochs.partials = absorbed.into_iter().map(|((key, place, origin), set)| {
-                Ok(((key, place, Some(origin)), Arc::new(OwnerPartial::of_whole(&set)?)))
-            }).collect::<Result<_>>()?;
-        }
-        Ok(epochs)
     }
 
     fn decode_unpartitioned(bytes: &[u8]) -> Result<Self> {
@@ -1149,7 +1105,7 @@ mod tests {
         use rtdb_index::projection::VersionId;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
-        let source = VersionId { iid: [4; 16], system_from: 100, ordinal: 2 };
+        let source = VersionId { iid: [4; 16], system_from: 100, version: 0, ordinal: 2 };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
         let delta = |sign| PartitionDelta {
             corpus: CorpusDelta { documents: sign, length: 3 * sign, frequencies: BTreeMap::new() },
@@ -1193,6 +1149,18 @@ mod tests {
     }
 
     #[test]
+    fn text_checkpoint_requires_the_positioned_source_identity_revision() -> Result<()> {
+        let encoded = TextEpochs::default().encode()?;
+        let mut frame = proto::TextEpochsSnapshot::decode(encoded.as_slice()).unwrap();
+        assert_eq!(frame.source_identity_revision, Some(VersionId::ENCODING_REVISION));
+        assert!(TextEpochs::try_decode(&encoded).is_ok());
+
+        frame.source_identity_revision = None;
+        assert!(TextEpochs::try_decode(&frame.encode_to_vec()).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn text_statistics_erase_evidence_round_trips_and_folds_at_its_bound_cut() -> Result<()> {
         use rtdb_index::text::epochs::SourceErase;
         use rtdb_value::schema::Framed;
@@ -1204,7 +1172,7 @@ mod tests {
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
         let place = b"here".to_vec();
         let foreign = b"there".to_vec();
-        let row = |id| VersionId { iid: [id; 16], system_from: 100, ordinal: 1 };
+        let row = |id| VersionId { iid: [id; 16], system_from: 100, version: 0, ordinal: 1 };
         let documents = (0..10).map(|id| (row(id), (None, PartitionDelta {
             corpus: CorpusDelta { documents: 1, length: 2, frequencies: BTreeMap::new() },
             ..PartitionDelta::default()
@@ -1235,7 +1203,7 @@ mod tests {
         use rtdb_value::schema::Framed;
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
-        let version = |id, time| VersionId { iid: [id; 16], system_from: time, ordinal: 1 };
+        let version = |id, time| VersionId { iid: [id; 16], system_from: time, version: 0, ordinal: 1 };
         let erase = version(1, 100);
         let kept = version(2, 100);
         let replacement = version(1, 110);
@@ -1287,9 +1255,9 @@ mod tests {
         let table = TableRef::new("app", "docs");
         let legacy = TableRef::new("app", "legacy");
         let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
-        let a = VersionId { iid: [1; 16], system_from: 50, ordinal: 1 };
-        let b = VersionId { iid: [2; 16], system_from: 50, ordinal: 1 };
-        let newer = VersionId { iid: a.iid, system_from: 110, ordinal: 3 };
+        let a = VersionId { iid: [1; 16], system_from: 50, version: 0, ordinal: 1 };
+        let b = VersionId { iid: [2; 16], system_from: 50, version: 0, ordinal: 1 };
+        let newer = VersionId { iid: a.iid, system_from: 110, version: 0, ordinal: 3 };
         let contribution = |documents, length| (None, PartitionDelta {
             corpus: CorpusDelta { documents, length, frequencies: BTreeMap::new() },
             ..PartitionDelta::default()
@@ -1315,18 +1283,18 @@ mod tests {
         head.install_text_epochs(key.clone(), b"rewound".to_vec(), rewound);
         let suffix = [
             ErasedSubjects {
-                t_e: Timestamp(110),
+                t_e: Timestamp(110), version: 0,
                 tables: BTreeMap::from([
                     (table.clone(), BTreeMap::from([(Iid(a.iid), 2)])),
                     (legacy.clone(), BTreeMap::from([(Iid(a.iid), 2)])),
                 ]),
                 versions: BTreeMap::from([(table.clone(), BTreeMap::from([(Iid(b.iid), BTreeSet::from([
-                    EraseMark { time: Timestamp(50), ordinal: 1 },
-                    EraseMark { time: Timestamp(57), ordinal: 1 },
+                    EraseMark { time: Timestamp(50), version: 0, ordinal: 1 },
+                    EraseMark { time: Timestamp(57), version: 0, ordinal: 1 },
                 ]))]))]),
             },
             ErasedSubjects {
-                t_e: Timestamp(49),
+                t_e: Timestamp(49), version: 0,
                 tables: BTreeMap::from([(table.clone(), BTreeMap::from([(Iid(a.iid), 1)]))]),
                 versions: BTreeMap::new(),
             },
@@ -1388,7 +1356,7 @@ mod tests {
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
-        let row = |id| VersionId { iid: [id; 16], system_from: 10, ordinal: 1 };
+        let row = |id| VersionId { iid: [id; 16], system_from: 10, version: 0, ordinal: 1 };
         let document = |sign| (None, PartitionDelta {
             corpus: CorpusDelta { documents: sign, length: 4 * sign, frequencies: BTreeMap::new() },
             ..PartitionDelta::default()
@@ -1431,7 +1399,7 @@ mod tests {
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
-        let documents = (0..200u8).map(|id| (VersionId { iid: [id; 16], system_from: 10, ordinal: 1 }, (None, PartitionDelta {
+        let documents = (0..200u8).map(|id| (VersionId { iid: [id; 16], system_from: 10, version: 0, ordinal: 1 }, (None, PartitionDelta {
             corpus: CorpusDelta { documents: 1, length: 10, frequencies: BTreeMap::new() },
             ..PartitionDelta::default()
         }))).collect();
@@ -1442,7 +1410,7 @@ mod tests {
         let anchor = anchor.advance(cut(12, 120))?;
         // Another owner grew the place by 100 documents: the sum at the pinned cut is outside the band.
         let own = OwnerPartial::of_whole(&whole)?;
-        let grown = (0..100u8).map(|id| (VersionId { iid: [id; 16], system_from: 11, ordinal: 1 }, (None, PartitionDelta {
+        let grown = (0..100u8).map(|id| (VersionId { iid: [id; 16], system_from: 11, version: 0, ordinal: 1 }, (None, PartitionDelta {
             corpus: CorpusDelta { documents: 1, length: 10, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
         }))).collect();
         let other = OwnerPartial::default().apply(Version(11), &grown)?;
@@ -1488,7 +1456,7 @@ mod tests {
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
-        let row = |id| VersionId { iid: [id; 16], system_from: 10, ordinal: 1 };
+        let row = |id| VersionId { iid: [id; 16], system_from: 10, version: 0, ordinal: 1 };
         let document = (None, PartitionDelta {
             corpus: CorpusDelta { documents: 1, length: 4, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
         });
@@ -1522,7 +1490,7 @@ mod tests {
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
-        let row = |id| VersionId { iid: [id; 16], system_from: 10, ordinal: 1 };
+        let row = |id| VersionId { iid: [id; 16], system_from: 10, version: 0, ordinal: 1 };
         let document = (None, PartitionDelta {
             corpus: CorpusDelta { documents: 1, length: 4, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
         });
@@ -1578,8 +1546,8 @@ mod tests {
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let table = TableRef::new("app", "docs");
         let key = SectionKey { table: table.clone(), identity: [3; 32], generation: 2 };
-        let a = VersionId { iid: [1; 16], system_from: 50, ordinal: 1 };
-        let b = VersionId { iid: [2; 16], system_from: 50, ordinal: 1 };
+        let a = VersionId { iid: [1; 16], system_from: 50, version: 0, ordinal: 1 };
+        let b = VersionId { iid: [2; 16], system_from: 50, version: 0, ordinal: 1 };
         let contribution = |documents, length| (None, PartitionDelta {
             corpus: CorpusDelta { documents, length, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
         });
@@ -1589,7 +1557,7 @@ mod tests {
         )?;
         head.fold_text_partial(&key, b"split", Version(10), &BTreeMap::from([(a, contribution(1, 3)), (b, contribution(1, 4))]))?;
         let suffix = [ErasedSubjects {
-            t_e: Timestamp(110),
+            t_e: Timestamp(110), version: 0,
             tables: BTreeMap::from([(table.clone(), BTreeMap::from([(Iid(a.iid), 2)]))]),
             versions: BTreeMap::new(),
         }];
@@ -1622,7 +1590,7 @@ mod tests {
 
         let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
         let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
-        let row = |id| VersionId { iid: [id; 16], system_from: 10, ordinal: 1 };
+        let row = |id| VersionId { iid: [id; 16], system_from: 10, version: 0, ordinal: 1 };
         let document = (None, PartitionDelta {
             corpus: CorpusDelta { documents: 1, length: 4, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
         });

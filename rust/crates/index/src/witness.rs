@@ -413,7 +413,7 @@ impl<A: Clone> DerivedFootprint<A> {
     /// These count-only entries belong to this judgment and never enter a stored index.
     pub fn with_kept_counts<'a>(
         &self, writes: &'a IndexDelta, valid: ValidSlice,
-        mut kept_at: impl FnMut(&SectionKey, &[u8], Timestamp) -> Option<u64>,
+        mut kept_at: impl FnMut(&SectionKey, &[u8], Timestamp, u64) -> Option<u64>,
     ) -> Result<Cow<'a, IndexDelta>> where A: SummaryMatch {
         let mut combined = Cow::Borrowed(writes);
         let valid_until = self.total_time.filter(|time| time.frame.moving_valid_time).map_or(valid.to, |_| i64::MAX);
@@ -425,11 +425,11 @@ impl<A: Clone> DerivedFootprint<A> {
                 let Some((place, _)) = split_ordered_place(&entry.key) else { continue; };
                 let key = ordered_place(&place);
                 if entry.time >= valid_until || !projection.keys.contains_candidate(&key)
-                    || !observed.insert((place.clone(), entry.time))
+                    || !observed.insert((place.clone(), entry.time, entry.at))
                 {
                     continue;
                 }
-                let Some(count) = kept_at(section, &place, Timestamp(entry.time)) else { continue; };
+                let Some(count) = kept_at(section, &place, Timestamp(entry.time), entry.at) else { continue; };
                 combined.to_mut().entry(section.clone()).or_default()
                     .extend(self.kept_summary_entries(&place, Version(entry.at), Timestamp(entry.time), count));
             }
@@ -440,7 +440,7 @@ impl<A: Clone> DerivedFootprint<A> {
     /// Kept counts have a valid start at their commit time and no expiry or removal.
     pub fn kept_summary_entries(&self, place: &[u8], at: Version, time: Timestamp, count: u64) -> impl Iterator<Item = SignedEntry> {
         let key = ordered_place(place);
-        let version = crate::projection::VersionId { iid: [0; 16], system_from: time.0, ordinal: 0 };
+        let version = crate::projection::VersionId { iid: [0; 16], system_from: time.0, version: 0, ordinal: 0 };
         let limit = i64::MAX as u64;
         let (full, rest) = (count / limit, count % limit);
         std::iter::repeat_n(i64::MAX, full as usize).chain((rest != 0).then_some(rest as i64))
@@ -755,7 +755,7 @@ mod tests {
             assert!(ordered_field(&FieldValue::Binary(member), &mut key));
             assert!(ordered_field(&FieldValue::Bool(true), &mut key));
             key.extend(ordered_place(&[b'g', at]));
-            let version = VersionId { iid: [at; 16], system_from: i64::from(at), ordinal: 0 };
+            let version = VersionId { iid: [at; 16], system_from: i64::from(at), version: 0, ordinal: 0 };
             version.encode(&mut key);
             valid.append(&mut key);
             SignedEntry {
@@ -792,7 +792,7 @@ mod tests {
         let max = i256::from_i128(i128::MAX);
         let mut held = TotalWitness::new(&WideSummary { rows: 1, length: 0, sums: vec![max] }, Overflow::Clamp);
         let signed = |sum| SignedEntry {
-            key: Vec::new(), version: VersionId { iid: [1; 16], system_from: 1, ordinal: 0 },
+            key: Vec::new(), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },
             at: 2, time: 2, sign: Sign::Plus, payload: vec![], summary: Summary { rows: 0, length: 0, sums: vec![sum] },
         };
         assert_eq!(held.commit([&signed(5)].into_iter()), Effect::Stable);
@@ -807,17 +807,17 @@ mod tests {
         let footprint = DerivedFootprint::summary(section.clone(), vec![prefix_range(key.clone())],
             TotalWitness::new(&WideSummary::zero(0), Overflow::Refuse));
         let minus = |ordinal| SignedEntry {
-            key: key.clone(), version: VersionId { iid: [1; 16], system_from: 1, ordinal },
+            key: key.clone(), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal },
             at: 2, time: 20, sign: Sign::Minus, payload: vec![], summary: Summary { rows: 1, ..Summary::default() },
         };
         let delta = IndexDelta::from([(section.clone(), vec![minus(0), minus(1)])]);
-        let kept_at = |key: &SectionKey, place: &[u8], time| {
-            (key == &section && place == b"selected" && time == Timestamp(20)).then_some(2)
+        let kept_at = |key: &SectionKey, place: &[u8], time, at| {
+            (key == &section && place == b"selected" && time == Timestamp(20) && at == 2).then_some(2)
         };
         let judge = |writes: &IndexDelta| footprint.matcher(Use::Live).commit(writes, false, |_, _| true, |_| true);
         assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSlice { from: i64::MIN, to: i64::MAX }, kept_at).unwrap()), Effect::Stable);
         assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSlice { from: 19, to: 20 }, kept_at).unwrap()), Effect::Recheck);
-        assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSlice { from: i64::MIN, to: i64::MAX }, |_, _, _| None).unwrap()), Effect::Recheck);
+        assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSlice { from: i64::MIN, to: i64::MAX }, |_, _, _, _| None).unwrap()), Effect::Recheck);
     }
 
     #[test]
@@ -830,7 +830,7 @@ mod tests {
             Footprint::keys(vec![prefix_range(ordered_place(&keep))]),
         );
         let signed = |place: &[u8]| SignedEntry {
-            key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: 1, ordinal: 0 },
+            key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },
             at: 2, time: 2, sign: Sign::Minus, payload: vec![], summary: Summary::default(),
         };
         let misses = BTreeMap::from([(key.clone(), vec![signed(b"other")]), (replaced, vec![signed(&keep)])]);
@@ -858,7 +858,7 @@ mod tests {
         ).with_text_epochs(BTreeMap::from([((section.clone(), place.clone()), selected.clone())]));
         let writes = |suffix: &[u8]| BTreeMap::from([(section.clone(), vec![SignedEntry {
             key: [ordered_place(&place), suffix.to_vec()].concat(),
-            version: VersionId { iid: [1; 16], system_from: 9, ordinal: 0 },
+            version: VersionId { iid: [1; 16], system_from: 9, version: 0, ordinal: 0 },
             at: 9, time: 9, sign: Sign::Plus, payload: vec![], summary: Summary::default(),
         }])]);
         let unrelated = writes(b"/document/new");
@@ -886,7 +886,7 @@ mod tests {
         let footprint = DerivedFootprint::<TotalWitness>::ranges(text.clone(), vec![text_range])
             .combine(DerivedFootprint::<TotalWitness>::ranges(vector.clone(), vec![vector_range]));
         let entry = |place: &[u8]| SignedEntry {
-            key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: 1, ordinal: 0 },
+            key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 },
             at: 2, time: 2, sign: Sign::Plus, payload: vec![], summary: Summary::default(),
         };
         let crossed = BTreeMap::from([(text.clone(), vec![entry(b"vector-place")]), (vector.clone(), vec![entry(b"text-place")])]);

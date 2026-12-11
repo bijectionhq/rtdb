@@ -8,8 +8,8 @@ use rtdb_value::coord::TimedCut as Cut;
 
 use crate::{history::DbHead, meta::Map};
 
-/// The kept counts of some logical places, keyed as a head holds them: projection section, place, admission time.
-pub type KeptCarries = std::collections::BTreeMap<(SectionKey, Vec<u8>, Timestamp), u64>;
+/// The kept counts of some logical places, keyed as a head holds them: projection section, place and admission coordinate.
+pub type KeptCarries = std::collections::BTreeMap<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>;
 
 /// The most open erases the fold keeps apart; past it, a new erase lowers the newest one's deadline instead, which is
 /// earlier for every erase it then stands for.
@@ -33,17 +33,17 @@ pub(crate) struct Erasure {
     /// Highest ancestor erase ledger position acknowledged on this database's fold, by ancestor database id.
     pub(crate) applied_lineage_erases: Map<[u8; 16], u64>,
     /// The signed summary residue, indexed by projection, logical place and admission time.
-    pub(crate) kept_counts: Map<(SectionKey, Vec<u8>, Timestamp), u64>,
+    pub(crate) kept_counts: Map<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>,
     /// The kept-count partials this head absorbed from the owners that handed it their last cell of a place (SHARD-v2 R57 §3.1),
     /// keyed by projection section, place, origin shard, the version of the `Place` that moved them, and admission time: the
     /// key is never the origin alone, so a G to S to G to S round trip never overwrites, and a replayed handoff sets the same
     /// entries. Summed with `kept_counts` at the place, never carried apart from it.
-    pub(crate) absorbed_counts: Map<(SectionKey, Vec<u8>, u32, u64, Timestamp), u64>,
+    pub(crate) absorbed_counts: Map<(SectionKey, Vec<u8>, u32, u64, (Timestamp, u64)), u64>,
     /// The settle-once ledger (SHARD-v2 R44): each kept event this head's partial settled, keyed by projection section,
     /// logical place and the event's identity ([`rtdb_index::kept_total::KeptEvent::id`]), with the system time it was
     /// settled at. An event it holds is never counted again at the place: not by a replay, a repeated copy or share, nor
     /// after a handoff, which carries the entries of the places it moves ([`DbHead::with_carried_settlements`]).
-    pub(crate) settled_events: Map<(SectionKey, Vec<u8>, [u8; 32]), Timestamp>,
+    pub(crate) settled_events: Map<(SectionKey, Vec<u8>, [u8; 32]), (Timestamp, u64)>,
     /// The settle-once ledger of owner corrections (SHARD-v2 R51): each owner's numeric text-erase corrections this head
     /// applied, keyed by the version of the decision (the `Xact`'s, or the erase's own) and the owner whose evidence they
     /// are, with the system time they were applied at. A correction it holds is never applied again.
@@ -60,8 +60,8 @@ impl Erasure {
     /// above the floor may still be replayed, so its entry stays: the compaction never removes an entry at or above the
     /// floor, and the ledger is bounded by the history the head retains.
     pub(crate) fn compact_settlements(&mut self, floor: Timestamp) {
-        if self.settled_events.values().any(|time| *time < floor) {
-            self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, time)| *time >= floor).collect();
+        if self.settled_events.values().any(|(time, _)| *time < floor) {
+            self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, (time, _))| *time >= floor).collect();
         }
         if self.settled_corrections.values().any(|time| *time < floor) {
             self.settled_corrections = std::mem::take(&mut self.settled_corrections).into_iter().filter(|(_, time)| *time >= floor).collect();
@@ -70,7 +70,7 @@ impl Erasure {
 }
 
 /// The settle-once ledger entries of some logical places, keyed as a head holds them: projection section, place, event identity.
-pub type SettledEvents = std::collections::BTreeMap<(SectionKey, Vec<u8>, [u8; 32]), Timestamp>;
+pub type SettledEvents = std::collections::BTreeMap<(SectionKey, Vec<u8>, [u8; 32]), (Timestamp, u64)>;
 
 /// What an inherited family mask ends of one counted row, captured at the row's owner **before** the mask makes the row's image
 /// unreachable (SHARD-v2 R44): the identity of the counted event and its expiry evidence, with no content. A folded total's signed
@@ -88,8 +88,8 @@ pub struct MaskedRow {
     pub cell: rtdb_value::cell::Cell,
     /// The row's iid.
     pub row: [u8; 16],
-    /// The visible version the mask ends: its system time in microseconds and its event ordinal.
-    pub version: (i64, u64),
+    /// The visible version the mask ends: its system time, transaction version and event ordinal.
+    pub version: (i64, u64, u64),
     /// The row's admitted expiry deadline in microseconds, `None` for a row that does not expire.
     pub deadline: Option<i64>,
     /// The identity of each kept-total projection section counting the row.
@@ -192,9 +192,9 @@ impl DbHead {
             return Ok(self.clone());
         }
         let mut next = admit(&key.0)?;
-        let time = next.head().system_time;
+        let cut = next.head();
         let erasure = &mut next.index_mut().erasure;
-        erasure.settled_events.insert(key, time);
+        erasure.settled_events.insert(key, (cut.system_time, cut.basis.position()));
         erasure.compact_settlements(floor);
         Ok(next)
     }
@@ -204,7 +204,7 @@ impl DbHead {
         self.kept_event_admitted_at(event).is_some()
     }
 
-    pub fn kept_event_admitted_at(&self, event: &rtdb_index::kept_total::KeptEvent) -> Option<Timestamp> {
+    pub fn kept_event_admitted_at(&self, event: &rtdb_index::kept_total::KeptEvent) -> Option<(Timestamp, u64)> {
         let section = SectionKey { table: event.table.clone(), identity: event.projection, generation: event.generation };
         self.index.erasure.settled_events.get(&(section, event.place.clone(), event.id())).copied()
     }
@@ -242,12 +242,13 @@ impl DbHead {
             rtdb_index::errors::CORRUPT_SECTION, "A kept count names no table generation",
         ))?;
         let section = SectionKey { table: table.clone(), identity: projection, generation: definition.generation };
-        let key = (section, place.to_vec(), self.head().system_time);
+        let cut = self.head();
+        let key = (section, place.to_vec(), (cut.system_time, cut.basis.position()));
         let mut next = self.clone();
         let kept = &mut next.index_mut().erasure.kept_counts;
         let rows = kept.get(&key).copied().unwrap_or_default().checked_add(count).ok_or_else(kept_count_overflow)?;
         if Projection::is_expiry_folded_count(&projection) {
-            compact_folded_place(kept, &key.0, place, floor.min(key.2));
+            compact_folded_place(kept, &key.0, place, floor.min(key.2.0));
         }
         kept.insert(key, rows);
         Ok(next)
@@ -258,7 +259,7 @@ impl DbHead {
     pub(crate) fn compact_expiry_carries(&self, floor: Timestamp) -> Self {
         let floor = floor.min(self.head().system_time);
         let places: std::collections::BTreeSet<_> = self.index.erasure.kept_counts.iter()
-            .filter(|((section, _, at), _)| *at < floor && Projection::is_expiry_folded_count(&section.identity))
+            .filter(|((section, _, at), _)| at.0 < floor && Projection::is_expiry_folded_count(&section.identity))
             .map(|((section, place, _), _)| (section, place))
             .collect();
         let mut next = self.clone();
@@ -272,39 +273,39 @@ impl DbHead {
     }
 
     pub fn kept_erased_total(
-        &self, section: &SectionKey, place: &[u8], through: Timestamp, valid_until: Timestamp,
+        &self, section: &SectionKey, place: &[u8], through: (Timestamp, u64), valid_until: Timestamp,
     ) -> Result<rtdb_index::total::KeptTotal> {
         rtdb_index::total::kept_total(self.kept_count_timeline(section, place, through), valid_until)
     }
 
     /// The kept counts of `place` up to `through`, own and absorbed, in time order: this owner's partial of the place, whole
     /// (SHARD-v2 R57 §3.1). A reader sums the partials of every owner of the place at the cut, never one owner's alone.
-    pub fn kept_count_timeline(&self, section: &SectionKey, place: &[u8], through: Timestamp) -> impl Iterator<Item = (Timestamp, u64)> + '_ {
-        let lo = (section.clone(), place.to_vec(), Timestamp::MIN);
+    pub fn kept_count_timeline(&self, section: &SectionKey, place: &[u8], through: (Timestamp, u64)) -> impl Iterator<Item = (Timestamp, u64)> + '_ {
+        let lo = (section.clone(), place.to_vec(), (Timestamp::MIN, 0));
         let hi = (section.clone(), place.to_vec(), through);
         let mut merged: std::collections::BTreeMap<Timestamp, u64> = std::collections::BTreeMap::new();
         for ((_, _, at), count) in self.index.erasure.kept_counts.range(lo..=hi) {
-            *merged.entry(*at).or_default() += count;
+            *merged.entry(at.0).or_default() += count;
         }
         for ((_, _, _, _, at), count) in self.absorbed_in(section, place) {
             if *at <= through {
-                *merged.entry(*at).or_default() += count;
+                *merged.entry(at.0).or_default() += count;
             }
         }
         merged.into_iter()
     }
 
     /// The partials absorbed at `place` of `section`, whatever their origin.
-    fn absorbed_in<'a>(&'a self, section: &SectionKey, place: &[u8]) -> impl Iterator<Item = (&'a (SectionKey, Vec<u8>, u32, u64, Timestamp), &'a u64)> + 'a {
-        let lo = (section.clone(), place.to_vec(), 0u32, 0u64, Timestamp::MIN);
-        let hi = (section.clone(), place.to_vec(), u32::MAX, u64::MAX, Timestamp::MAX);
+    fn absorbed_in<'a>(&'a self, section: &SectionKey, place: &[u8]) -> impl Iterator<Item = (&'a (SectionKey, Vec<u8>, u32, u64, (Timestamp, u64)), &'a u64)> + 'a {
+        let lo = (section.clone(), place.to_vec(), 0u32, 0u64, (Timestamp::MIN, 0));
+        let hi = (section.clone(), place.to_vec(), u32::MAX, u64::MAX, (Timestamp::MAX, u64::MAX));
         self.index.erasure.absorbed_counts.range(lo..=hi)
     }
 
     /// The count that transferred to the carry at this commit's exact system time: own and absorbed.
-    pub fn kept_count_at(&self, section: &SectionKey, place: &[u8], time: Timestamp) -> Option<u64> {
-        let own = self.index.erasure.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied();
-        let absorbed: u64 = self.absorbed_in(section, place).filter(|((_, _, _, _, at), _)| *at == time).map(|(_, count)| *count).sum();
+    pub fn kept_count_at(&self, section: &SectionKey, place: &[u8], at: (Timestamp, u64)) -> Option<u64> {
+        let own = self.index.erasure.kept_counts.get(&(section.clone(), place.to_vec(), at)).copied();
+        let absorbed: u64 = self.absorbed_in(section, place).filter(|((_, _, _, _, coordinate), _)| *coordinate == at).map(|(_, count)| *count).sum();
         match (own, absorbed) {
             (None, 0) => None,
             (own, absorbed) => Some(own.unwrap_or_default() + absorbed),
@@ -379,9 +380,9 @@ impl DbHead {
         next
     }
 
-    pub fn kept_erased_places<'a>(&'a self, section: &'a SectionKey, through: Timestamp) -> impl Iterator<Item = &'a [u8]> {
-        let lo = (section.clone(), Vec::new(), Timestamp::MIN);
-        let absorbed_lo = (section.clone(), Vec::new(), 0u32, 0u64, Timestamp::MIN);
+    pub fn kept_erased_places<'a>(&'a self, section: &'a SectionKey, through: (Timestamp, u64)) -> impl Iterator<Item = &'a [u8]> {
+        let lo = (section.clone(), Vec::new(), (Timestamp::MIN, 0));
+        let absorbed_lo = (section.clone(), Vec::new(), 0u32, 0u64, (Timestamp::MIN, 0));
         let own = self.index.erasure.kept_counts.range(lo..)
             .take_while(move |((key, _, _), _)| key == section)
             .filter_map(move |((_, place, time), _)| (*time <= through).then_some(place.as_slice()));
@@ -411,9 +412,9 @@ impl DbHead {
     }
 }
 
-fn compact_folded_place(kept: &mut Map<(SectionKey, Vec<u8>, Timestamp), u64>, section: &SectionKey, place: &[u8], floor: Timestamp) {
-    let start = (section.clone(), place.to_vec(), Timestamp::MIN);
-    let end = (section.clone(), place.to_vec(), floor);
+fn compact_folded_place(kept: &mut Map<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>, section: &SectionKey, place: &[u8], floor: Timestamp) {
+    let start = (section.clone(), place.to_vec(), (Timestamp::MIN, 0));
+    let end = (section.clone(), place.to_vec(), (floor, 0));
     let mut keys = Vec::new();
     let mut total = 0u64;
     for (key, &rows) in kept.range(start..end) {
@@ -505,7 +506,7 @@ mod tests {
         use rtdb_value::schema::Schema;
         let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
         let mut meta = erase(&DbHead::genesis(INC), 5, 100);
-        meta.index_mut().erasure.kept_counts.insert((key.clone(), b"home".to_vec(), Timestamp(100)), 2);
+        meta.index_mut().erasure.kept_counts.insert((key.clone(), b"home".to_vec(), (Timestamp(100), 0)), 2);
         let snapshot = meta.erasure().encode().unwrap();
         let restored = Erasure::try_decode(&snapshot).unwrap();
         meta.index_mut().erasure = restored;
@@ -515,8 +516,21 @@ mod tests {
             (b"home".as_slice(), 100, 100, 0),
             (b"away".as_slice(), 100, i64::MAX, 0),
         ] {
-            assert_eq!(meta.kept_erased_total(&key, place, Timestamp(through), Timestamp(until)).unwrap().count, count);
+            assert_eq!(meta.kept_erased_total(&key, place, (Timestamp(through), u64::MAX), Timestamp(until)).unwrap().count, count);
         }
+    }
+
+    #[test]
+    fn exact_kept_counts_exclude_later_admissions_at_the_same_time() {
+        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
+        let mut head = erase(&DbHead::genesis(INC), 5, 100);
+        for (version, rows) in [(4, 2), (5, 3)] {
+            head.index_mut().erasure.kept_counts.insert((key.clone(), b"home".to_vec(), (Timestamp(100), version)), rows);
+        }
+        let total = |version| head.kept_erased_total(&key, b"home", (Timestamp(100), version), Timestamp::MAX).unwrap().count;
+        assert_eq!(total(4), 2);
+        assert_eq!(total(5), 5);
+        assert_eq!(head.kept_count_at(&key, b"home", (Timestamp(100), 5)), Some(3));
     }
 
     /// SHARD-v2 R57 §3.1: a receiver that owns other cells of a place absorbs the giver's partial beside its own, keyed by
@@ -525,17 +539,17 @@ mod tests {
     fn an_absorbed_partial_is_added_to_the_owners_own_and_is_set_not_added_by_a_replay() {
         use rtdb_value::schema::Schema;
         let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
-        let at = |place: &[u8], time: i64| (key.clone(), place.to_vec(), Timestamp(time));
+        let at = |place: &[u8], time: i64| (key.clone(), place.to_vec(), (Timestamp(time), 0));
         let mut meta = erase(&DbHead::genesis(INC), 5, 100);
         meta.index_mut().erasure.kept_counts.insert(at(b"home", 100), 2);
         let everywhere = |_: &TableRef, _: &[u8]| true;
         let giver = KeptCarries::from([(at(b"home", 100), 3), (at(b"home", 150), 1)]);
 
         let absorbed = meta.with_absorbed_carries(everywhere, (1, 10), &giver);
-        let total = |head: &DbHead| head.kept_erased_total(&key, b"home", Timestamp(200), Timestamp::MAX).unwrap().count;
+        let total = |head: &DbHead| head.kept_erased_total(&key, b"home", (Timestamp(200), u64::MAX), Timestamp::MAX).unwrap().count;
         assert_eq!(total(&meta), 2);
         assert_eq!(total(&absorbed), 2 + 3 + 1, "the owner's total is its own partial and the absorbed one");
-        assert_eq!(absorbed.kept_count_at(&key, b"home", Timestamp(100)), Some(5));
+        assert_eq!(absorbed.kept_count_at(&key, b"home", (Timestamp(100), 0)), Some(5));
         assert_eq!(total(&absorbed.with_absorbed_carries(everywhere, (1, 10), &giver)), 6, "a replayed absorption sets the same entries");
         assert_eq!(total(&absorbed.with_absorbed_carries(everywhere, (1, 20), &giver)), 10, "another Place version of the same shards adds, never overwrites");
         assert_eq!(total(&absorbed.with_absorbed_carries(everywhere, (1, 10), &KeptCarries::new())), 2, "an absorption under its own key is set to what the giver holds");
@@ -551,7 +565,7 @@ mod tests {
     #[test]
     fn a_handed_carry_replaces_the_own_and_absorbed_partials_of_the_moved_places() {
         let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
-        let at = |place: &[u8], time: i64| (key.clone(), place.to_vec(), Timestamp(time));
+        let at = |place: &[u8], time: i64| (key.clone(), place.to_vec(), (Timestamp(time), 0));
         let mut meta = erase(&DbHead::genesis(INC), 5, 100);
         meta.index_mut().erasure.kept_counts.insert(at(b"home", 100), 2);
         let everywhere = |_: &TableRef, _: &[u8]| true;
@@ -584,7 +598,7 @@ mod tests {
         for section in [&folded, &folded_kept, &ordinary] {
             for place in [b"home".as_slice(), b"away".as_slice()] {
                 for (time, rows) in [(10, 1), (20, 2), (30, 4), (40, 8)] {
-                    meta.index_mut().erasure.kept_counts.insert((section.clone(), place.to_vec(), Timestamp(time)), rows);
+                    meta.index_mut().erasure.kept_counts.insert((section.clone(), place.to_vec(), (Timestamp(time), 0)), rows);
                 }
             }
         }
@@ -597,17 +611,17 @@ mod tests {
         assert_eq!(restored.moved_carries(|_, _| true).len(), 20);
         for section in [&folded, &folded_kept] {
             for place in [b"home".as_slice(), b"away".as_slice()] {
-                assert_eq!(restored.kept_count_at(section, place, Timestamp(10)), None);
-                assert_eq!(restored.kept_count_at(section, place, Timestamp(20)), Some(3));
-                assert_eq!(restored.kept_count_at(section, place, floor), Some(4));
-                assert_eq!(restored.kept_count_at(section, place, Timestamp(40)), Some(8));
+                assert_eq!(restored.kept_count_at(section, place, (Timestamp(10), 0)), None);
+                assert_eq!(restored.kept_count_at(section, place, (Timestamp(20), 0)), Some(3));
+                assert_eq!(restored.kept_count_at(section, place, (floor, 0)), Some(4));
+                assert_eq!(restored.kept_count_at(section, place, (Timestamp(40), 0)), Some(8));
                 for through in [floor, Timestamp(39), Timestamp(40), Timestamp(50)] {
-                    let old = meta.kept_erased_total(section, place, through, Timestamp::MAX).unwrap().count;
-                    assert_eq!(restored.kept_erased_total(section, place, through, Timestamp::MAX).unwrap().count, old);
+                    let old = meta.kept_erased_total(section, place, (through, u64::MAX), Timestamp::MAX).unwrap().count;
+                    assert_eq!(restored.kept_erased_total(section, place, (through, u64::MAX), Timestamp::MAX).unwrap().count, old);
                 }
             }
         }
-        assert_eq!(restored.kept_erased_total(&ordinary, b"home", floor, Timestamp(20)).unwrap().count, 1);
+        assert_eq!(restored.kept_erased_total(&ordinary, b"home", (floor, u64::MAX), Timestamp(20)).unwrap().count, 1);
     }
 
     #[test]
@@ -633,10 +647,10 @@ mod tests {
         iid[..8].copy_from_slice(&cell.to_be_bytes());
         let row = MaskedRow {
             table: table.clone(), generation, place: b"one".to_vec(), cell: Cell::At(cell), row: iid,
-            version: (80, 2), deadline: Some(100), projections: vec![folded, drops_expiry], groups: Vec::new(),
+            version: (80, 3, 2), deadline: Some(100), projections: vec![folded, drops_expiry], groups: Vec::new(),
         };
         let count = |head: &DbHead, identity| head.kept_erased_total(
-            &SectionKey { table: table.clone(), generation, identity }, &row.place, Timestamp::MAX, Timestamp::MAX,
+            &SectionKey { table: table.clone(), generation, identity }, &row.place, (Timestamp::MAX, u64::MAX), Timestamp::MAX,
         ).unwrap().count;
         let early = meta.settle_inherited_expiry(ShardId(1), 7, Timestamp(99), &row, Timestamp::MIN).unwrap();
         assert_eq!(count(&early, folded), 0);
@@ -700,10 +714,10 @@ mod tests {
         let generation = meta.table(&table).unwrap().generation;
         let event = KeptEvent {
             database: INC, ended_at: 5, owner: 1, table: table.clone(), generation, projection: [7; 32], place: b"eu".to_vec(),
-            row: [5; 16], version: (90, 0), deadline: None,
+            row: [5; 16], version: (90, 0, 0), deadline: None,
         };
         let section = SectionKey { table: table.clone(), generation, identity: [7; 32] };
-        let total = |head: &DbHead| head.kept_erased_total(&section, b"eu", Timestamp::MAX, Timestamp::MAX).unwrap().count;
+        let total = |head: &DbHead| head.kept_erased_total(&section, b"eu", (Timestamp::MAX, u64::MAX), Timestamp::MAX).unwrap().count;
 
         let settled = meta.settle_kept_event(&event, Timestamp::MIN).unwrap();
         assert_eq!(total(&settled), 1);
@@ -754,11 +768,11 @@ mod tests {
         let mut erasure = Erasure::default();
         let section = |n: u8| SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [n; 32] };
         for (n, time) in [(1u8, 10i64), (2, 20), (3, 30)] {
-            erasure.settled_events.insert((section(n), b"eu".to_vec(), [n; 32]), Timestamp(time));
+            erasure.settled_events.insert((section(n), b"eu".to_vec(), [n; 32]), (Timestamp(time), u64::from(n)));
             erasure.settled_corrections.insert((u64::from(n), 1), Timestamp(time));
         }
         erasure.compact_settlements(Timestamp(20));
-        let kept: Vec<_> = erasure.settled_events.values().copied().collect();
+        let kept: Vec<_> = erasure.settled_events.values().map(|(time, _)| *time).collect();
         assert_eq!(kept, vec![Timestamp(20), Timestamp(30)], "an entry at the floor stays, one below it goes");
         assert_eq!(erasure.settled_corrections.keys().copied().collect::<Vec<_>>(), vec![(2, 1), (3, 1)]);
         erasure.compact_settlements(Timestamp(20));

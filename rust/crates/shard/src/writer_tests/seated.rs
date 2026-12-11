@@ -768,7 +768,7 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     // Another database of the chain erased the row through every version: the erase is inherited, so it names the
     // table's sketches too.
     let mut inherited = LineageErasures::default();
-    inherited.erase_through(&docs, iid, EraseMark { time: Timestamp::MAX, ordinal: u64::MAX });
+    inherited.erase_through(&docs, iid, EraseMark { time: Timestamp::MAX, version: u64::MAX, ordinal: u64::MAX });
     let mut erased = LineageErasures::default();
     erased.extend_inherited(&inherited);
     let erased = Arc::new(erased);
@@ -1411,7 +1411,7 @@ async fn a_non_home_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_ro
     let rows = RowIids::new(head.snapshot().lineage_keys().table(&docs), head.snapshot().placement(&docs).clone());
     let iid = rows.of(&erased_id, None).unwrap();
     let mut inherited = LineageErasures::default();
-    inherited.erase_through(&docs, iid, EraseMark { time: Timestamp::MAX, ordinal: u64::MAX });
+    inherited.erase_through(&docs, iid, EraseMark { time: Timestamp::MAX, version: u64::MAX, ordinal: u64::MAX });
     let mut erased = LineageErasures::default();
     erased.extend_inherited(&inherited);
 

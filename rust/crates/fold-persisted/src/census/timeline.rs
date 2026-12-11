@@ -10,13 +10,14 @@ pub(super) struct Contribution {
     pub(super) size: RowSize,
     pub(super) counter: i64,
     pub(super) system_from: Timestamp,
+    pub(super) version: u64,
     pub(super) ordinal: u64,
 }
 
 // Also behind `Aggregate::replace`, which test recounts outside this crate call.
 impl Contribution {
     pub(super) fn measured(size: RowSize) -> Self {
-        Self { size, counter: 0, system_from: Timestamp(0), ordinal: 0 }
+        Self { size, counter: 0, system_from: Timestamp(0), version: 0, ordinal: 0 }
     }
 }
 
@@ -38,7 +39,7 @@ impl RowTimeline {
     pub(super) fn contribution(&self) -> Option<Contribution> { self.current }
 
     pub(super) fn covered_by(&self, mark: rtdb_fold_core::erasure::EraseMark) -> bool {
-        self.current.is_some_and(|contribution| mark.covers(contribution.system_from, contribution.ordinal))
+        self.current.is_some_and(|contribution| mark.covers(contribution.system_from, contribution.version, contribution.ordinal))
     }
 
     pub fn next_change(&self) -> Option<Timestamp> { self.changes.first_key_value().map(|(time, _)| *time) }
@@ -62,7 +63,7 @@ impl RowTimeline {
 
     /// Applies a put or delete in event order at the transaction's system time.
     pub fn write(&mut self, time: Timestamp, valid: Interval, size: Option<RowSize>) -> Result<()> {
-        self.write_version(time, valid, size.map(|size| Contribution { size, counter: 0, system_from: time, ordinal: 0 }))
+        self.write_version(time, valid, size.map(|size| Contribution { size, counter: 0, system_from: time, version: 0, ordinal: 0 }))
     }
 
     pub(super) fn write_version(
@@ -129,7 +130,7 @@ impl RowTimeline {
     }
 
     pub(super) fn erase_through(&mut self, mark: rtdb_fold_core::erasure::EraseMark) -> bool {
-        self.mask(|contribution| mark.covers(contribution.system_from, contribution.ordinal))
+        self.mask(|contribution| mark.covers(contribution.system_from, contribution.version, contribution.ordinal))
     }
 
     fn mask(&mut self, covered: impl Fn(Contribution) -> bool) -> bool {

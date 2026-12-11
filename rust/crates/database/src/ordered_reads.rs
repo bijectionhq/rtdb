@@ -83,7 +83,7 @@ impl<'a> OrderedRanges<'a> {
 
     /// The residue is part of the authenticated head at the same cut as the row sections.
     pub fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_index::total::KeptTotal> {
-        self.head.meta.kept_erased_total(key, place, self.cut.system_time, valid_until)
+        self.head.meta.kept_erased_total(key, place, (self.cut.system_time, self.cut.basis.position()), valid_until)
     }
 
     pub fn grouped_carries(
@@ -93,7 +93,7 @@ impl<'a> OrderedRanges<'a> {
     }
 
     pub fn kept_erased_places<'b>(&'b self, key: &'b SectionKey) -> impl Iterator<Item = &'b [u8]> {
-        self.head.meta.kept_erased_places(key, self.cut.system_time)
+        self.head.meta.kept_erased_places(key, (self.cut.system_time, self.cut.basis.position()))
     }
 
     pub fn text_statistics(
@@ -151,12 +151,23 @@ impl<'a> RangeErasures<'a> {
         self.head.snapshot().iids(self.table).of(id)
     }
 
-    pub fn time(&self, iid: Iid) -> Option<Timestamp> {
-        self.masks.table(self.table).and_then(|erased| erased.t_e(iid))
+    pub fn inherited_time(&self, iid: Iid) -> Option<Timestamp> {
+        let mark = self.masks.table(self.table)?.mark(iid)?;
+        let positioned = (rtdb_value::coord::Version(mark.version), mark.time);
+        (!self.whole_boundaries_of(iid).any(|boundary| boundary == positioned)).then_some(mark.time)
     }
 
-    pub fn entries(&self) -> impl Iterator<Item = (Iid, Timestamp)> + '_ {
-        self.masks.table(self.table).into_iter().flat_map(|erased| erased.iter())
+    pub fn inherited_entries(&self) -> impl Iterator<Item = (Iid, Timestamp)> + '_ {
+        self.masks.table(self.table).into_iter().flat_map(|erased| erased.marks())
+            .filter_map(|(iid, _)| self.inherited_time(iid).map(|time| (iid, time)))
+    }
+
+    pub fn whole_boundaries(&self) -> impl Iterator<Item = (Iid, &BTreeSet<(rtdb_value::coord::Version, Timestamp)>)> + '_ {
+        self.masks.whole_boundaries(self.table).into_iter().flatten().map(|(&iid, positions)| (iid, positions))
+    }
+
+    pub fn whole_boundaries_of(&self, iid: Iid) -> impl Iterator<Item = (rtdb_value::coord::Version, Timestamp)> + '_ {
+        self.masks.whole_boundaries(self.table).and_then(|boundaries| boundaries.get(&iid)).into_iter().flatten().copied()
     }
 
     pub fn exact_boundaries(&self) -> impl Iterator<Item = (Iid, &BTreeSet<(rtdb_value::coord::Version, Timestamp)>)> + '_ {

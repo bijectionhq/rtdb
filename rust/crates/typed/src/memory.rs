@@ -820,7 +820,7 @@ impl MemoryDatabase {
                         .cloned().map(|mut write| { write.sign = Sign::Plus; write }).collect();
                     entries.extend(transfers);
                 }
-                let writes = witness.footprint().with_kept_counts(&writes, selection.valid.section_window(), |section, place, time| {
+                let writes = witness.footprint().with_kept_counts(&writes, selection.valid.section_window(), |section, place, time, _| {
                     if !rtdb_index::total::admits_carry(access, label.is_some_and(|label| label.column == crate::model::PLACE), place) { return None; }
                     entry.state.carries.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
                 })?.into_owned();
@@ -1034,7 +1034,7 @@ impl CarryBook {
         &mut self, section: SectionKey, place: &[u8], version: VersionId, group: Option<&KeptGroup>, time: Timestamp,
     ) -> Result<bool> {
         let digest = Sha256::new_with_prefix(b"rtdb.memory/kept-event/v1\0").chain_update(version.iid)
-            .chain_update(version.system_from.to_be_bytes()).chain_update(version.ordinal.to_be_bytes()).finalize().into();
+            .chain_update(version.system_from.to_be_bytes()).chain_update(version.version.to_be_bytes()).chain_update(version.ordinal.to_be_bytes()).finalize().into();
         let event = (section.clone(), place.to_vec(), digest);
         if self.settled.contains_key(&event) { return Ok(false); }
         if let Some(group) = group {
@@ -1237,7 +1237,7 @@ impl State {
         iid.update(database);
         iid.update(table.to_string());
         iid.update(&key);
-        let version = VersionId { iid: iid.finalize()[..16].try_into().expect("iid width"), system_from: time, ordinal: ordinal as u64 };
+        let version = VersionId { iid: iid.finalize()[..16].try_into().expect("iid width"), system_from: time, version: at, ordinal: ordinal as u64 };
         let changed = changes.entry(table.clone()).or_default();
         if let Some(events) = storage.rows.get(&key) {
             changed.images.extend(storage.visible(events, |event| event.erased(erased)).into_iter()
@@ -1258,7 +1258,7 @@ impl State {
 
 impl UnitVersion {
     fn at(version: VersionId) -> crate::submit::VersionAt {
-        crate::submit::VersionAt { system_from: Timestamp(version.system_from), ordinal: version.ordinal }
+        crate::submit::VersionAt { system_from: Timestamp(version.system_from), version: version.version, ordinal: version.ordinal }
     }
 }
 

@@ -557,6 +557,7 @@ fn held_copy(hold: &crate::submit::Hold, source: &crate::submit::UnitVersion) ->
         digest.update(part);
     }
     digest.update(source.version.system_from.0.to_be_bytes());
+    digest.update(source.version.version.to_be_bytes());
     digest.update(source.version.ordinal.to_be_bytes());
     let id: Digest = digest.finalize().into();
     Row {

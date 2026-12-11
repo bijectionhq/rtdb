@@ -101,9 +101,9 @@ impl AnswerObservation {
     }
 }
 
-const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x02";
-const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x02";
-const SIGNED_VECTOR_ENCODING: &[u8] = b"rtdb.held-answer.vector\x02";
+const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x03";
+const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x03";
+const SIGNED_VECTOR_ENCODING: &[u8] = b"rtdb.held-answer.vector\x03";
 const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
 
 pub fn recipe_digest(recipe: &[u8]) -> Digest {
@@ -444,7 +444,7 @@ impl RecordedAnswer {
         {
             let range = crate::seek::ordered_prefix(&row.place, group).ok_or_else(AnswerReadToken::invalid)?;
             let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
-            let image = Image { row: row.clone(), version: VersionId { iid: [0; 16], system_from: 0, ordinal: 0 } };
+            let image = Image { row: row.clone(), version: VersionId { iid: [0; 16], system_from: 0, version: 0, ordinal: 0 } };
             signed(&target, (0, 0), &image, Sign::Plus, &[slice], true, &mut entries);
             for entry in entries.drain(..).filter(|entry| entry.key.starts_with(&range.0)) {
                 summary = summary.add(&entry.signed_summary());

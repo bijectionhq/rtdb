@@ -169,6 +169,11 @@ pub struct RowVersion {
 }
 
 impl RowVersion {
+    /// The transaction version, or zero when the source has no recorded transaction.
+    pub fn transaction_version(self) -> Version {
+        self.position.and_then(|position| u64::try_from(position.transaction.0).ok()).map_or(Version(0), Version)
+    }
+
     /// Its order among the events of its system time: the position's ordinal, or the commit position of an event
     /// written with none.
     pub fn ordinal(self) -> u64 {

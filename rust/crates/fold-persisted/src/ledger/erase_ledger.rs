@@ -128,7 +128,7 @@ impl Entry {
     fn read_into(&self, erased: &mut LineageErasures, issuer: Uuid, position: u64, subjects: &ErasedSubjects) -> Result<()> {
         let deadline = self.inflight()?.deadline(self.t_e);
         erased.add(subjects);
-        erased.record_exact_boundary(subjects, rtdb_value::coord::Version(position));
+        erased.record_boundaries(subjects);
         erased.record_inflight_until(self.t_e, deadline);
         erased.close_units(self.units.iter().copied(), deadline);
         erased.due_units(self.units.iter().copied(), self.erase_by);
@@ -164,7 +164,7 @@ impl Entry {
 #[derive(Serialize, Deserialize)]
 struct Page {
     subjects: Vec<([u8; 16], u64)>,
-    versions: Vec<([u8; 16], i64, u64)>,
+    versions: Vec<([u8; 16], i64, u64, u64)>,
 }
 
 /// One page of an entry: its whole subjects, each with its erase's event ordinal, and its exact versions.
@@ -480,7 +480,7 @@ async fn page(store: &UnitStore, domain: &str, issuer: Uuid, position: u64, tabl
     let Page { subjects, versions } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
     Ok((
         subjects.into_iter().map(|(iid, ordinal)| (Iid(iid), ordinal)).collect(),
-        versions.into_iter().map(|(iid, time, ordinal)| (Iid(iid), EraseMark { time: Timestamp(time), ordinal })).collect(),
+        versions.into_iter().map(|(iid, time, version, ordinal)| (Iid(iid), EraseMark { time: Timestamp(time), version, ordinal })).collect(),
     ))
 }
 
@@ -499,7 +499,7 @@ pub async fn subjects(store: &UnitStore, domain: &str, issuer: Uuid, position: u
             }
         }
     }
-    let subjects = ErasedSubjects { t_e: entry.t_e, tables, versions };
+    let subjects = ErasedSubjects { t_e: entry.t_e, version: position, tables, versions };
     Ok((entry, subjects))
 }
 
@@ -542,7 +542,7 @@ async fn write_entry(
     let mut tables = Vec::new();
     for (index, (table, (subjects, exact))) in by_table.into_iter().enumerate() {
         let subjects: Vec<([u8; 16], u64)> = subjects.into_iter().map(|(iid, ordinal)| (iid.0, ordinal)).collect();
-        let exact: Vec<([u8; 16], i64, u64)> = exact.into_iter().map(|(iid, version)| (iid.0, version.time.0, version.ordinal)).collect();
+        let exact: Vec<([u8; 16], i64, u64, u64)> = exact.into_iter().map(|(iid, version)| (iid.0, version.time.0, version.version, version.ordinal)).collect();
         let pages: Vec<Page> = subjects.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: chunk.to_vec(), versions: Vec::new() })
             .chain(exact.chunks(LEDGER_PAGE_SUBJECTS).map(|chunk| Page { subjects: Vec::new(), versions: chunk.to_vec() }))
             .collect();
@@ -1132,8 +1132,8 @@ mod tests {
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), child, Some(marks.clone()));
         let erasures = reader.refresh(&[child, parent], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
         let captured = reader.read_mark().unwrap();
-        assert!(erasures.erases(&docs, first, Timestamp(10), 0));
-        assert!(!erasures.erases(&docs, second, Timestamp(15), 0));
+        assert!(erasures.erases(&docs, first, Timestamp(10), 0, 0));
+        assert!(!erasures.erases(&docs, second, Timestamp(15), 0, 0));
         assert!(reader.remasked(&captured, &erasures, 1024 * SUBJECT_BYTES).await.unwrap().is_none());
 
         write(store.as_ref(), "test", parent, 2, Timestamp(15), Timestamp(25), &[(docs.clone(), second, 0)], &[], &[], &[], &[parent, child], None, EraseInflight::default())
@@ -1141,8 +1141,8 @@ mod tests {
         marks.advance(parent, MaskingMark { erase: Some(2) }).await.unwrap();
 
         let remasked = reader.remasked(&captured, &erasures, 1024 * SUBJECT_BYTES).await.unwrap().unwrap();
-        assert!(remasked.erases(&docs, first, Timestamp(10), 0));
-        assert!(remasked.erases(&docs, second, Timestamp(15), 0));
+        assert!(remasked.erases(&docs, first, Timestamp(10), 0, 0));
+        assert!(remasked.erases(&docs, second, Timestamp(15), 0, 0));
     }
 
     #[tokio::test]
@@ -1280,7 +1280,7 @@ mod tests {
         let reader = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), fork, Some(marks.clone()));
         let table = TableRef::new("public", "docs");
         let iid = Iid([4; 16]);
-        let exact = EraseMark { time: Timestamp(10), ordinal: 3 };
+        let exact = EraseMark { time: Timestamp(10), version: 0, ordinal: 3 };
         write(store.as_ref(), "test", root, 6, Timestamp(20), Timestamp(90), &[(table.clone(), iid, 5)],
             &[], &[], &[], &[root, fork], None, EraseInflight::DEFAULT).await?;
         write(store.as_ref(), "test", root, 8, Timestamp(30), Timestamp(90), &[],
@@ -1353,20 +1353,20 @@ mod tests {
         assert_eq!(owed, vec![rtdb_fold_core::erasure::FamilyErase { issuer: *root.as_bytes(), position: 3, units: BTreeSet::from([gone]) }]);
         assert_eq!(resolution(store.as_ref(), "test", member, root, 3).await.unwrap(), None);
 
-        let version = EraseMark { time: Timestamp(20), ordinal: 1 };
+        let version = EraseMark { time: Timestamp(20), version: 0, ordinal: 1 };
         let docs = TableRef::new("public", "docs");
         write(store.as_ref(), "test", member, 7, Timestamp(70), Timestamp(99), &[], &[(docs.clone(), Iid([5; 16]), version)], &[gone],
             &[(*root.as_bytes(), 3)], &[member, grandchild], None, EraseInflight::default()).await.unwrap();
         marks.advance(member, MaskingMark { erase: Some(7) }).await.unwrap();
         let resolved = reader.refresh(&[member, root], limit, AncestorMarks::Fresh).await.unwrap();
         assert!(resolved.unresolved().is_empty(), "the member's own entry resolves the erase");
-        assert_eq!(resolved.slot(&docs, Iid([5; 16]), version.time, version.ordinal), Some(rtdb_fold_core::erasure::Slot::Tombstone),
+        assert_eq!(resolved.slot(&docs, Iid([5; 16]), version.time, version.version, version.ordinal), Some(rtdb_fold_core::erasure::Slot::Tombstone),
             "the member's own version carrying the unit reads as a tombstone");
         assert_eq!(resolution(store.as_ref(), "test", member, root, 3).await.unwrap(), Some(7));
 
         let below = ErasureReader::new(Arc::clone(&store) as Arc<UnitStore>, "test".into(), grandchild, Some(marks.clone()));
         let inherited = below.refresh(&[grandchild, member, root], limit, AncestorMarks::Fresh).await.unwrap();
         assert_eq!(inherited.unresolved().len(), 1, "a member's resolution is no resolution of its fork's own history");
-        assert!(inherited.erases(&docs, Iid([5; 16]), version.time, version.ordinal), "the fork reads its parent's version as erased");
+        assert!(inherited.erases(&docs, Iid([5; 16]), version.time, version.version, version.ordinal), "the fork reads its parent's version as erased");
     }
 }

@@ -202,7 +202,7 @@ impl DbHead {
         &self, event: &KeptEvent, carry: &KeptContribution, ended_at: Timestamp, floor: Timestamp,
     ) -> Result<Self> {
         let at = self.head().system_time;
-        if ended_at > at || event.version.0 >= ended_at.0 || event.unexpired_at(ended_at.0)
+        if ended_at > at || (event.version.0, event.version.1) >= (ended_at.0, event.ended_at) || event.unexpired_at(ended_at.0)
             || !carry.expiry_folded()
             || Projection::is_expiry_folded_count(&event.projection)
         {
@@ -212,8 +212,8 @@ impl DbHead {
     }
 
     pub fn settle_erased_contribution(&self, event: &KeptEvent, carry: &KeptContribution, floor: Timestamp) -> Result<Self> {
-        let at = self.head().system_time;
-        if event.version.0 >= at.0 || !event.unexpired_at(at.0) || carry.expiry_folded() {
+        let at = self.head();
+        if (event.version.0, event.version.1) >= (at.system_time.0, event.ended_at) || !event.unexpired_at(at.system_time.0) || carry.expiry_folded() {
             return Err(invalid("A live erase carry must name an unexpired predecessor"));
         }
         self.settle_grouped_contribution(event, carry, floor, true)
@@ -348,7 +348,7 @@ mod tests {
             head = head.advance(TimedCut { basis: Cut::new(database, position), system_time: Timestamp(time) }).unwrap();
             let event = KeptEvent {
                 database, ended_at: position, owner: 0, table: table.clone(), generation: section.generation,
-                projection: section.identity, place: b"home".to_vec(), row, version: (1, 0), deadline: None,
+                projection: section.identity, place: b"home".to_vec(), row, version: (1, 0, 0), deadline: None,
             };
             head = head.settle_erased_contribution(&event, &carry, Timestamp::MIN).unwrap()
                 .settle_erased_contribution(&event, &carry, Timestamp::MIN).unwrap();
@@ -378,7 +378,7 @@ mod tests {
         let event = |position, group| KeptEvent {
             database, ended_at: position, owner: 0, table: table.clone(), generation: section.generation,
             projection: section.identity, place: b"home".to_vec(), row: [group; 16],
-            version: (1, 0), deadline: Some(5),
+            version: (1, 0, 0), deadline: Some(5),
         };
         let max = 10_i128.pow(38) - 1;
         let old = admitted.contribution(&EventRow { place: b"home", group: 7, amount: max }).unwrap();

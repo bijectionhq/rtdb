@@ -30,8 +30,8 @@ async fn a_cross_shard_erase_settles_each_owners_text_corrections_once_per_decis
         let iid = head.snapshot().row_iid(&table, &entity, None).unwrap();
         let place = sql_place_key(&table, &class, &entity, None).unwrap();
         let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), &table);
-        let (from, ordinal) = head.meta.census_fold().visible_version(table_id, iid).expect("the owner folded its row");
-        let source = VersionId { iid: iid.0, system_from: from.0, ordinal };
+        let (from, version, ordinal) = head.meta.census_fold().visible_version(table_id, iid).expect("the owner folded its row");
+        let source = VersionId { iid: iid.0, system_from: from.0, version, ordinal };
         let delta = PartitionDelta { corpus: CorpusDelta { documents: 1, length: 3, frequencies: BTreeMap::new() }, expiries: BTreeMap::new() };
         let mut meta = head.meta.admit_schemas(
             SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID),

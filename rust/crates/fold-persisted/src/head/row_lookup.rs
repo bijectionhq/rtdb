@@ -2,7 +2,7 @@
 //!
 //! An inherited family mask ends rows the owner holds. The kept totals those rows count are settled from the identity of each
 //! counted event and its expiry evidence, which only the owner's head holds and which the mask makes unreachable. This reads
-//! that evidence off the head **before** the mask applies, and returns no content: the row's version ordinal, its cell and
+//! that evidence off the head **before** the mask applies, and returns no content: the row's version and ordinal, its cell and
 //! place, its admitted deadline and the kept-total sections counting it, with the payload-free group of each grouped one. The
 //! row's cells are read inside the lookup to find its place, deadline and groups and never leave it.
 
@@ -33,8 +33,8 @@ pub trait StoredKeptGroups: Send + Sync {
 /// What a head holds of one row, without its content.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowLookup {
-    /// The visible version: its system time in microseconds and its event ordinal.
-    pub version: (i64, u64),
+    /// The visible version: its system time, transaction version and event ordinal.
+    pub version: (i64, u64, u64),
     /// The row's cell.
     pub cell: Cell,
     /// The row's logical place.
@@ -84,9 +84,10 @@ impl HeadState {
         }).collect();
         let projections: Vec<[u8; 32]> = kept.iter().map(|(_, _, key)| key.identity).collect();
 
-        let (from, ordinal) = version;
+        let (from, version, ordinal) = version;
         let Some((cells, valid)) = rows.point(table, iid)?.iter()
-            .filter(|event| event.system_from == from && event.header().ordinal() == ordinal)
+            .filter(|event| event.system_from == from && event.header().version().transaction_version().0 == version
+                && event.header().ordinal() == ordinal)
             .find_map(|event| match &event.operation { StoredOperation::Put(cells) => Some((cells, event.valid_time)), _ => None })
             else { return Ok(None) };
         let Some(Value::Binary(key) | Value::FixedSizeBinary(key)) = cells.get("_id") else { return Ok(None) };
@@ -100,7 +101,7 @@ impl HeadState {
         } else {
             None
         };
-        let stored = VersionId { iid: iid.0, system_from: from.0, ordinal };
+        let stored = VersionId { iid: iid.0, system_from: from.0, version, ordinal };
         let mut grouped = Vec::new();
         for (_, projection, section) in &kept {
             if let Some(group) = groups.group(&defined, projection, key, valid, stored, cells)? {
@@ -109,7 +110,7 @@ impl HeadState {
             }
         }
         let cell = if self.snapshot().placement(table).is_home() { Cell::Home } else { Cell::At(iid.cell()) };
-        Ok(Some(RowLookup { version: (from.0, ordinal), cell, place: place.to_vec(), deadline, projections, groups: grouped }))
+        Ok(Some(RowLookup { version: (from.0, version, ordinal), cell, place: place.to_vec(), deadline, projections, groups: grouped }))
     }
 
     /// The evidence of every row the inherited `masks` end on this head, captured before they apply: for each row a mask erases
@@ -126,8 +127,8 @@ impl HeadState {
             let subjects: BTreeSet<_> = erased.marks().map(|(iid, _)| iid)
                 .chain(erased.exact().map(|(iid, _, _)| iid)).collect();
             for iid in subjects {
-                let Some((from, ordinal)) = self.meta.census_fold().visible_version(table_id, iid) else { continue };
-                if !erased.erases(iid, from, ordinal) { continue; }
+                let Some((from, version, ordinal)) = self.meta.census_fold().visible_version(table_id, iid) else { continue };
+                if !erased.erases(iid, from, version, ordinal) { continue; }
                 let Some(row) = self.row_lookup(storage, table, iid, groups).await? else { continue };
                 if row.projections.is_empty() { continue; }
                 captured.push(MaskedRow {

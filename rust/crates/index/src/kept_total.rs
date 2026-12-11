@@ -144,8 +144,8 @@ pub struct KeptEvent {
     pub place: Vec<u8>,
     /// The row's iid.
     pub row: [u8; 16],
-    /// The ended version: its system time, in microseconds, and its event ordinal.
-    pub version: (i64, u64),
+    /// The ended version: its system time, transaction version and event ordinal.
+    pub version: (i64, u64, u64),
     /// The row's expiry deadline at the ending cut, in microseconds.
     pub deadline: Option<i64>,
 }
@@ -159,7 +159,7 @@ impl KeptEvent {
             digest.update((bytes.len() as u64).to_be_bytes());
             digest.update(bytes);
         }
-        let mut digest = Sha256::new_with_prefix(b"rtdb.kept/event/v1\0");
+        let mut digest = Sha256::new_with_prefix(b"rtdb.kept/event/v2\0");
         digest.update(self.database);
         field(&mut digest, self.table.schema.as_bytes());
         field(&mut digest, self.table.table.as_bytes());
@@ -169,6 +169,7 @@ impl KeptEvent {
         digest.update(self.row);
         digest.update(self.version.0.to_be_bytes());
         digest.update(self.version.1.to_be_bytes());
+        digest.update(self.version.2.to_be_bytes());
         match self.deadline {
             Some(deadline) => {
                 digest.update([1]);
@@ -257,17 +258,18 @@ mod tests {
     fn a_kept_event_identity_commits_to_the_counted_event_and_its_expiry_evidence() {
         let event = KeptEvent {
             database: [1; 16], ended_at: 9, owner: 2, table: TableRef::new("app", "rows"), generation: 1, projection: [7; 32],
-            place: b"eu".to_vec(), row: [5; 16], version: (100, 3), deadline: Some(500),
+            place: b"eu".to_vec(), row: [5; 16], version: (100, 0, 3), deadline: Some(500),
         };
         assert_eq!(KeptEvent { ended_at: 10, owner: 3, ..event.clone() }.id(), event.id(), "the same event, ended again");
-        let changed: [KeptEvent; 8] = [
+        let changed = [
             KeptEvent { database: [2; 16], ..event.clone() },
             KeptEvent { table: TableRef::new("app", "other"), ..event.clone() },
             KeptEvent { generation: 2, ..event.clone() },
             KeptEvent { projection: [8; 32], ..event.clone() },
             KeptEvent { place: b"us".to_vec(), ..event.clone() },
             KeptEvent { row: [6; 16], ..event.clone() },
-            KeptEvent { version: (100, 4), ..event.clone() },
+            KeptEvent { version: (100, 1, 3), ..event.clone() },
+            KeptEvent { version: (100, 0, 4), ..event.clone() },
             KeptEvent { deadline: None, ..event.clone() },
         ];
         for other in &changed {

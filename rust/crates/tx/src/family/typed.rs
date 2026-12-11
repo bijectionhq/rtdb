@@ -1359,12 +1359,13 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
 }
 
 fn version_at(version: &VersionAt) -> proto::VersionAt {
-    proto::VersionAt { system_from: Some(version.system_from.0), ordinal: Some(version.ordinal) }
+    proto::VersionAt { system_from: Some(version.system_from.0), ordinal: Some(version.ordinal), version: Some(version.version) }
 }
 
 fn version_at_of(version: proto::VersionAt) -> Result<VersionAt> {
     Ok(VersionAt {
         system_from: Timestamp(required(version.system_from, "a version's system time")?),
+        version: required(version.version, "the originating transaction version")?,
         ordinal: required(version.ordinal, "a version's ordinal")?,
     })
 }
@@ -1393,7 +1394,7 @@ pub(crate) fn folded_expiry(name: &TableName, place: &[u8], projection: &[u8; 32
         table: Some(table(name)), place: Some(place.to_vec()), projection: Some(projection.to_vec()),
         events: events.iter().map(|event| proto::folded_expiry::Event {
             key: Some(event.key.clone()), iid: Some(event.version.iid.to_vec()),
-            version: Some(version_at(&VersionAt { system_from: Timestamp(event.version.system_from), ordinal: event.version.ordinal })),
+            version: Some(version_at(&VersionAt { system_from: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal })),
             deadline_micros: Some(event.deadline),
             group: event.group.as_ref().map(kept_group),
         }).collect(),
@@ -1417,7 +1418,7 @@ pub(crate) fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, 
         let source = version_at_of(required(event.version, "an expired event's version")?)?;
         let version = rtdb_index::projection::VersionId {
             iid: array(required(event.iid, "an expired event's iid")?, "iid")?,
-            system_from: source.system_from.0,
+            system_from: source.system_from.0, version: source.version,
             ordinal: source.ordinal,
         };
         let group = event.group.map(|group| kept_group_of(group, &place)).transpose()?;
@@ -1765,7 +1766,7 @@ mod tests {
         assert!(ordered_field(&FieldValue::Int64(8), &mut key));
         let event = ExpiredEvent {
             key: rtdb_value::place::row_key(place, b"event"),
-            version: VersionId { iid: [1; 16], system_from: 7, ordinal: 3 },
+            version: VersionId { iid: [1; 16], system_from: 7, version: 0, ordinal: 3 },
             deadline: 9,
             group: KeptGroup::new(key, vec![i128::MIN, 17]),
         };
@@ -1784,7 +1785,7 @@ mod tests {
     fn folded_expiry_round_trips_exact_ordered_row_versions() {
         let event = |name, ordinal| ExpiredEvent {
             key: rtdb_value::place::row_key(b"one", name),
-            version: rtdb_index::projection::VersionId { iid: [2; 16], system_from: 7, ordinal },
+            version: rtdb_index::projection::VersionId { iid: [2; 16], system_from: 7, version: 0, ordinal },
             deadline: 9,
             group: None,
         };

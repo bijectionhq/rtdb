@@ -92,10 +92,10 @@ pub enum Document<'r> {
 }
 
 impl Document<'_> {
-    fn slice_order(self) -> (i64, i64, u64) {
+    fn slice_order(self) -> (i64, i64, u64, u64) {
         match self {
-            Self::Stored { version, slice, .. } => (slice.from, version.system_from, version.ordinal),
-            Self::Staged(row) => (row.valid.from, 0, 0),
+            Self::Stored { version, slice, .. } => (slice.from, version.system_from, version.version, version.ordinal),
+            Self::Staged(row) => (row.valid.from, 0, 0, 0),
         }
     }
 }

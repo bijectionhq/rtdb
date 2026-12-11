@@ -1303,8 +1303,8 @@ pub async fn folded_row_deadlines(
         }
         let id = head.deadline_row_ids(&row)?;
         if cut.basis == head.cut().basis && census.time() == cut.system_time && !census.visible_row(id) { continue; }
-        let masked = masks.table(&row.table).and_then(|erased| erased.t_e(id.1));
-        slots.retain(|role, _| !masked.is_some_and(|t_e| armed_at.get(&(row.clone(), role.clone())).is_some_and(|at| t_e >= at.time)));
+        let masked = masks.table(&row.table).and_then(|erased| erased.mark(id.1));
+        slots.retain(|role, _| !masked.is_some_and(|erase| armed_at.get(&(row.clone(), role.clone())).is_some_and(|at| (erase.time, erase.version) >= at.coordinate())));
         if !slots.is_empty() { rows.insert(row, slots); }
     }
     Ok(rows)

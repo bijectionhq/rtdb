@@ -221,7 +221,7 @@ mod tests {
 
     fn cut(at: u64) -> TimedCut { TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(at as i64) } }
 
-    fn row(id: u8, at: i64) -> VersionId { VersionId { iid: [id; 16], system_from: at, ordinal: 1 } }
+    fn row(id: u8, at: i64) -> VersionId { VersionId { iid: [id; 16], system_from: at, version: 0, ordinal: 1 } }
 
     fn document(label: TextLabel, sign: i128, terms: &[[u8; 32]]) -> (TextLabel, PartitionDelta) {
         (label, PartitionDelta {
@@ -264,7 +264,7 @@ mod tests {
         let term = [7; 32];
         let mut sources = BTreeMap::new();
         for id in 0..=255u8 {
-            for at in 1..=16 { sources.insert(VersionId { iid: [id; 16], system_from: at, ordinal: 1 }, document(label, 1, &[term])); }
+            for at in 1..=16 { sources.insert(VersionId { iid: [id; 16], system_from: at, version: 0, ordinal: 1 }, document(label, 1, &[term])); }
         }
         let set = PlaceEpochs::from_sources(cut(1), Some("label"), sources).unwrap();
         let giver = OwnerPartial::of_whole(&set).unwrap();

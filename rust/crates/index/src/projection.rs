@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use rtdb_value::index_key::{FieldValue, KeyRange, ordered_bytes, ordered_field, ordered_place, prefix_range};
 use rtdb_text::Analyzer;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, time::RowVersion};
 use sha2::{Digest as _, Sha256};
 
 use super::section::{Sign, SignedEntry, Summary};
@@ -18,22 +18,33 @@ pub enum RouterScheme {
     LearnedPerPlace,
 }
 
-/// One row version: the entity it belongs to and the event that wrote it, its system time and its ordinal there.
+/// One row version: the entity it belongs to and the event that wrote it, its system time, transaction version and within-commit ordinal.
 /// An erase names the versions it erases this way, so every entry and retraction carrying one is hidden by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct VersionId {
     pub iid: [u8; 16],
     pub system_from: i64,
+    pub version: u64,
     pub ordinal: u64,
 }
 
+impl From<RowVersion> for VersionId {
+    fn from(row: RowVersion) -> Self {
+        Self { iid: row.iid.0, system_from: row.system_from.0, version: row.transaction_version().0, ordinal: row.ordinal() }
+    }
+}
+
 impl VersionId {
-    /// The fixed-width encoding a section stores: the iid, then the system time and ordinal big-endian.
-    pub const ENCODED: usize = 32;
+    /// Revision of the identity in persisted source maps.
+    pub const ENCODING_REVISION: u32 = 2;
+
+    /// The fixed-width encoding a section stores: the iid, then the system time, version and ordinal in big-endian order.
+    pub const ENCODED: usize = 40;
 
     pub fn encode(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.iid);
         out.extend_from_slice(&self.system_from.to_be_bytes());
+        out.extend_from_slice(&self.version.to_be_bytes());
         out.extend_from_slice(&self.ordinal.to_be_bytes());
     }
 
@@ -41,7 +52,7 @@ impl VersionId {
         let mut iid = [0; 16];
         iid.copy_from_slice(&bytes[..16]);
         let word = |at: usize| <[u8; 8]>::try_from(&bytes[at..at + 8]).unwrap_or_default();
-        Self { iid, system_from: i64::from_be_bytes(word(16)), ordinal: u64::from_be_bytes(word(24)) }
+        Self { iid, system_from: i64::from_be_bytes(word(16)), version: u64::from_be_bytes(word(24)), ordinal: u64::from_be_bytes(word(32)) }
     }
 }
 
@@ -482,7 +493,7 @@ mod tests {
     impl RowImage for Version {
         fn place(&self) -> &[u8] { &self.place }
         fn id(&self) -> &[u8] { &self.id }
-        fn version(&self) -> VersionId { VersionId { iid: [self.digest; 16], system_from: i64::from(self.digest), ordinal: 0 } }
+        fn version(&self) -> VersionId { VersionId { iid: [self.digest; 16], system_from: i64::from(self.digest), version: 0, ordinal: 0 } }
         fn field(&self, column: &str) -> FieldValue<'_> {
             match self.fields.get(column) {
                 None => FieldValue::Null,
@@ -533,8 +544,8 @@ mod tests {
         let after = version(2, [("rank", Owned::Int(9))]);
         let delta = ordered.delta((7, 70), Some(&before), Some(&after), &FlatRouting);
         assert_eq!(delta.iter().map(|entry| (entry.sign, entry.version, entry.at)).collect::<Vec<_>>(), [
-            (Sign::Minus, VersionId { iid: [1; 16], system_from: 1, ordinal: 0 }, 7),
-            (Sign::Plus, VersionId { iid: [2; 16], system_from: 2, ordinal: 0 }, 7),
+            (Sign::Minus, VersionId { iid: [1; 16], system_from: 1, version: 0, ordinal: 0 }, 7),
+            (Sign::Plus, VersionId { iid: [2; 16], system_from: 2, version: 0, ordinal: 0 }, 7),
         ]);
         let net = delta.iter().fold(WideSummary::zero(1), |sum, entry| sum.add(&entry.signed_summary()));
         assert_eq!(net.sums[0].to_i128(), Some(5));
@@ -555,8 +566,15 @@ mod tests {
 
     #[test]
     fn a_version_id_round_trips_its_fixed_width_encoding_in_order() {
-        let low = VersionId { iid: [3; 16], system_from: -5, ordinal: 2 };
-        let high = VersionId { iid: [3; 16], system_from: 7, ordinal: 0 };
+        let low = VersionId { iid: [3; 16], system_from: -5, version: 0, ordinal: 2 };
+        let high = VersionId { iid: [3; 16], system_from: 7, version: 0, ordinal: 0 };
+        let tied = VersionId { version: 1, ..high };
+        let mut first = Vec::new();
+        let mut second = Vec::new();
+        high.encode(&mut first);
+        tied.encode(&mut second);
+        assert!(high < tied);
+        assert_ne!(first, second);
         for version in [low, high] {
             let mut bytes = Vec::new();
             version.encode(&mut bytes);

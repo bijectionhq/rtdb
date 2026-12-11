@@ -13,7 +13,7 @@ value Projection {
     vector: Boolean
 }
 
--- A version is named by its entity's iid and the event that wrote it (system time and ordinal), so an erase names the
+-- A version is named by its entity's iid and the event that wrote it (system time, transaction version and ordinal), so an erase names the
 -- entries it hides exactly as it names the rows.
 value RowVersion {
     place: Bytes
@@ -239,7 +239,7 @@ rule ReadTotal {
 -- Aggregate-only typed checkpoints rebuild from the same commit's surviving versions.
 -- No published image produced by erasure may carry statistics from an erased version.
 -- A reader with an ancestor mask ahead of the installed fold uses its exact admitted section corpus, and an affected witnessed epoch is stale.
--- When a reflecting owner is given the newly committed ancestor ledger subjects, its correction plan names only retained source versions covered by the exact marks and the time and ordinal bounds of whole-row marks.
+-- When a reflecting owner is given the newly committed ancestor ledger subjects, its correction plan names only retained source versions covered by the exact marks and the time, version and ordinal bounds of whole-row marks.
 -- The retained checkpoint contains private lineage-keyed label and term identities.
 
 -- A kept total may retain a count and measures over fields outside every erasable unit's coverage.

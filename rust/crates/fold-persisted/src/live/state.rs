@@ -292,7 +292,7 @@ impl LiveTable {
             for row in 0..batch.len() {
                 let header = batch.header(row)?;
                 if header.op == EventOp::Erase {
-                    erases.push((header.iid, rtdb_fold_core::erasure::EraseMark { time: header.system_from, ordinal: header.ordinal() }));
+                    erases.push((header.iid, rtdb_fold_core::erasure::EraseMark { time: header.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() }));
                 }
             }
         }
@@ -316,7 +316,7 @@ impl LiveTable {
                     }
                     Some(Slot::Tombstone) if !matches!(event.operation, StoredOperation::Delete) => {
                         tombstones.insert(VersionId {
-                            iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal(),
+                            iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
                         });
                         event.operation = StoredOperation::Delete;
                         event.entity_key = None;
@@ -1339,7 +1339,7 @@ mod tests {
             .append(&TableWrite::new(StructFields::new(), Some(rows)), at).unwrap();
         let signed = |event: &StoredEvent, sign| SignedEntry {
             key: event.iid.0.to_vec(), version: VersionId {
-                iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal(),
+                iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
             },
             at: 1, time: event.system_from.0, sign, payload: vec![1], summary: Default::default(),
         };

@@ -276,7 +276,7 @@ mod tests {
         assert!(book.next_ready().is_none());
         book.observe_outcome(Version(5), ScopedEraseOutcome::Commit(scope())).unwrap();
         let table = TableRef::new("public", "t");
-        let version = (table, Iid([6; 16]), EraseMark { time: Timestamp(1), ordinal: 2 });
+        let version = (table, Iid([6; 16]), EraseMark { time: Timestamp(1), version: 0, ordinal: 2 });
         let evidence = ScopedEraseEvidence { versions: BTreeSet::from([version.clone()]), ..Default::default() };
         for _ in 0..2 {
             book.report_commit(Version(5), ShardId(1), scope(), evidence.clone()).unwrap();
