@@ -38,7 +38,6 @@ macro_rules! lexicon_table {
         type_names: [$($ty:literal),* $(,)?],
         function_names: [$($fun:literal),* $(,)?],
         unreserved: [$($unres:literal),* $(,)?],
-        aliases: [$(($alias_from:literal => $alias_to:literal)),* $(,)?],
     ) => {
         const ALL_KEYWORDS: &[Keyword] = &[
             $(Keyword { canonical: $res, class: KeywordClass::Reserved },)*
@@ -47,9 +46,6 @@ macro_rules! lexicon_table {
             $(Keyword { canonical: $unres, class: KeywordClass::Unreserved },)*
         ];
 
-        const ALIASES: &[(&str, &str)] = &[
-            $(($alias_from, $alias_to),)*
-        ];
     };
 }
 
@@ -67,7 +63,7 @@ lexicon_table! {
         "IN", "INNER", "INSERT", "INTERSECT", "INTO", "IS",
         "JOIN",
         "LATERAL", "LEADING", "LEFT", "LIKE", "ILIKE", "LIMIT",
-        "LOCAL_DATE", "LOCAL_TIME", "LOCAL_TIMESTAMP",
+        "LOCAL_DATE", "LOCALTIME", "LOCALTIMESTAMP",
         "NATURAL", "NOT", "NULL",
         "OFFSET", "ON", "ONLY", "OR", "ORDER", "OUTER", "OVER",
         "PLACING", "PRIMARY",
@@ -145,34 +141,15 @@ lexicon_table! {
         "YEAR",
         "ZONE",
     ],
-    aliases: [
-        ("ANALYSE" => "ANALYZE"),
-        ("LOCALDATE" => "LOCAL_DATE"),
-        ("LOCALTIME" => "LOCAL_TIME"),
-        ("LOCALTIMESTAMP" => "LOCAL_TIMESTAMP"),
-        ("PG_EXPANDARRAY" => "_PG_EXPANDARRAY"),
-    ],
 }
 
 impl Lexicon {
-    /// Looks up a keyword case-insensitively, resolving spelling aliases to their canonical keyword.
+    /// Looks up an SQL keyword case-insensitively.
     pub fn lookup(word: &str) -> Option<Keyword> {
-        if let Some(kw) = ALL_KEYWORDS
-            .iter()
-            .find(|kw| word.eq_ignore_ascii_case(kw.canonical))
-        {
-            return Some(*kw);
-        }
-        if let Some((_, canonical)) = ALIASES
-            .iter()
-            .find(|(spelling, _)| word.eq_ignore_ascii_case(spelling))
-        {
-            return ALL_KEYWORDS.iter().find(|kw| kw.canonical == *canonical).copied();
-        }
-        None
+        ALL_KEYWORDS.iter().find(|keyword| word.eq_ignore_ascii_case(keyword.canonical)).copied()
     }
 
-    /// Returns `true` if `word` is any RTDB SQL keyword or keyword alias (case-insensitive).
+    /// Returns `true` if `word` is an RTDB SQL keyword.
     pub fn is_keyword(word: &str) -> bool {
         Self::lookup(word).is_some()
     }
@@ -252,7 +229,7 @@ mod tests {
         assert_eq!(quote_ident("normal"), "normal");
         assert_eq!(quote_ident("_name"), "_name");
         assert_eq!(quote_ident("select"), "\"select\"");
-        assert_eq!(quote_ident("analyse"), "\"analyse\"");
+        assert_eq!(quote_ident("analyse"), "analyse");
         assert_eq!(quote_ident("local_date"), "\"local_date\"");
         assert_eq!(quote_ident("clock_time"), "\"clock_time\"");
         assert_eq!(quote_ident("Foo"), "\"Foo\"");
@@ -269,10 +246,12 @@ mod tests {
     }
 
     #[test]
-    fn lexicon_aliases_resolve_to_canonical_keywords() {
-        assert_eq!(Lexicon::lookup("ANALYSE").unwrap().canonical, "ANALYZE");
-        assert_eq!(Lexicon::lookup("localtimestamp").unwrap().canonical, "LOCAL_TIMESTAMP");
-        assert_eq!(Lexicon::lookup("LOCALDATE").unwrap().canonical, "LOCAL_DATE");
-        assert_eq!(Lexicon::lookup("localtime").unwrap().canonical, "LOCAL_TIME");
+    fn lexicon_admits_one_spelling_per_keyword() {
+        for canonical in ["ANALYZE", "LOCAL_DATE", "LOCALTIME", "LOCALTIMESTAMP", "_PG_EXPANDARRAY"] {
+            assert_eq!(Lexicon::lookup(canonical).unwrap().canonical, canonical);
+        }
+        for alternate in ["ANALYSE", "LOCALDATE", "LOCAL_TIME", "LOCAL_TIMESTAMP", "PG_EXPANDARRAY"] {
+            assert!(!Lexicon::is_keyword(alternate));
+        }
     }
 }

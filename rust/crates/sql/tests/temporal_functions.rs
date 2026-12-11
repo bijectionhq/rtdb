@@ -78,7 +78,7 @@ async fn now_uses_the_query_clock_in_each_form() {
 
 #[tokio::test]
 async fn sql_clock_aliases_capture_zone_metadata_at_command_preparation() {
-    let rows = query("SELECT CURRENT_DATE,LOCAL_DATE,CURRENT_TIME(0),LOCAL_TIME(0),CURRENT_TIMESTAMP(0),LOCAL_TIMESTAMP(0),CURRENT_TIMEZONE","+05:45").await.unwrap();
+    let rows = query("SELECT CURRENT_DATE,LOCAL_DATE,CURRENT_TIME(0),LOCALTIME(0),CURRENT_TIMESTAMP(0),LOCALTIMESTAMP(0),CURRENT_TIMEZONE","+05:45").await.unwrap();
     assert_eq!(rows,[vec![V::DateDay(0),V::DateDay(0),V::Time { value: 0,unit: U::Second,bit_width: 32 },V::Time { value: 20700,unit: U::Second,bit_width: 32 },V::Timestamp { value: 0,unit: U::Second,timezone: Some("+05:45".into()) },V::Timestamp { value: 20700,unit: U::Second,timezone: None },V::Utf8("+05:45".into())]]);
     let context = context("UTC");
     for zone in ["UTC","Europe/Paris"] {
@@ -102,7 +102,7 @@ fn sql_temporal_admission_rejects_dynamic_fields_zones_and_nonliteral_strides() 
 #[test]
 fn query_setting_syntax_retains_temporal_functions_as_unevaluated_values() {
     let context = context("UTC");
-    for expression in ["CURRENT_TIMESTAMP(9)","LOCAL_TIME(3)","CURRENT_TIMEZONE()","DATE_TRUNC(month,DATE '2024-03-19')","DATE_BIN(INTERVAL '1' DAY,TIMESTAMP '2024-01-01T00:00Z')","RANGE_BINS(INTERVAL '1' DAY,PERIOD(TIMESTAMP '2024-01-01T00:00Z',TIMESTAMP '2024-01-02T00:00Z'))","EXTRACT(YEAR FROM $1)"] {
+    for expression in ["CURRENT_TIMESTAMP(9)","LOCALTIME(3)","CURRENT_TIMEZONE()","DATE_TRUNC(month,DATE '2024-03-19')","DATE_BIN(INTERVAL '1' DAY,TIMESTAMP '2024-01-01T00:00Z')","RANGE_BINS(INTERVAL '1' DAY,PERIOD(TIMESTAMP '2024-01-01T00:00Z',TIMESTAMP '2024-01-02T00:00Z'))","EXTRACT(YEAR FROM $1)"] {
         let prepared = prepare(&format!("SETTING CLOCK_TIME={expression} SELECT 1"),&context.catalog,&PrepareOptions::default()).unwrap();
         assert!(matches!(prepared.settings.clock_time,Some(rtdb_plan::SettingValue::Unevaluated { .. })),"{expression}");
     }
@@ -111,12 +111,12 @@ fn query_setting_syntax_retains_temporal_functions_as_unevaluated_values() {
 #[test]
 fn temporal_sql_grammar_is_identical_in_query_and_setting_expressions() {
     let context = context("UTC");
-    for expression in ["CURRENT_TIMESTAMP(-1)","CURRENT_TIMESTAMP(+1)","CURRENT_TIMESTAMP(NULL)","CURRENT_TIMESTAMP(1+1)","CURRENT_TIMESTAMP(1.0)","CURRENT_TIMESTAMP($1)","CURRENT_TIME()","LOCAL_TIME()","LOCAL_TIMESTAMP()","DATE_TRUNC(\"month\",NULL)","DATE_TRUNC(DOW,NULL)","DATE_TRUNC(day,NULL,NULL)","DATE_TRUNC(day,NULL,$1)","EXTRACT(MILLISECOND FROM NULL)","EXTRACT(CENTURY FROM NULL)","EXTRACT(YEAR,NULL)","EXTRACT('YEAR' FROM NULL)","EXTRACT(\"YEAR\" FROM NULL)"] {
+    for expression in ["CURRENT_TIMESTAMP(-1)","CURRENT_TIMESTAMP(+1)","CURRENT_TIMESTAMP(NULL)","CURRENT_TIMESTAMP(1+1)","CURRENT_TIMESTAMP(1.0)","CURRENT_TIMESTAMP($1)","CURRENT_TIME()","LOCALTIME()","LOCALTIMESTAMP()","DATE_TRUNC(\"month\",NULL)","DATE_TRUNC(DOW,NULL)","DATE_TRUNC(day,NULL,NULL)","DATE_TRUNC(day,NULL,$1)","EXTRACT(MILLISECOND FROM NULL)","EXTRACT(CENTURY FROM NULL)","EXTRACT(YEAR,NULL)","EXTRACT('YEAR' FROM NULL)","EXTRACT(\"YEAR\" FROM NULL)"] {
         for source in [format!("SELECT {expression}"),format!("SETTING SNAPSHOT_TIME={expression} SELECT 1")] {
             assert!(prepare(&source,&context.catalog,&PrepareOptions::default()).is_err(),"{source}");
         }
     }
-    for expression in ["NOW","NOW()","NOW(3)","CURRENT_TIMESTAMP()","CURRENT_TIME","LOCAL_TIME(9)","LOCAL_TIMESTAMP(0)","DATE_TRUNC('DOW',NULL)","DATE_TRUNC(NANOSECOND,NULL)","DATE_TRUNC(day,NULL,'UTC')","EXTRACT(EPOCH FROM NULL)"] {
+    for expression in ["NOW","NOW()","NOW(3)","CURRENT_TIMESTAMP()","CURRENT_TIME","LOCALTIME(9)","LOCALTIMESTAMP(0)","DATE_TRUNC('DOW',NULL)","DATE_TRUNC(NANOSECOND,NULL)","DATE_TRUNC(day,NULL,'UTC')","EXTRACT(EPOCH FROM NULL)"] {
         for source in [format!("SELECT {expression}"),format!("SETTING SNAPSHOT_TIME={expression} SELECT 1")] {
             prepare(&source,&context.catalog,&PrepareOptions::default()).unwrap();
         }
