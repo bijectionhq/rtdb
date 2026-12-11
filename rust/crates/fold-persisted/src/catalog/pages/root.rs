@@ -615,6 +615,12 @@ impl BoundedCatalog {
     /// [`BoundedCatalog::with_adopted_sketches`] gives it.
     pub fn top_digest(&self) -> Result<Digest> { self.top_page().map(|(_, digest)| digest) }
 
+    /// Whether this image's top page is written in [`PAGE_FORMAT_MASKED`] (SHARD-v2 R60 P1 §5, §8): exactly when it holds a
+    /// merge, pending or composed, or a table with a masked file. Never for a database never placed (BYTES).
+    pub fn writes_masked_format(&self) -> Result<bool> {
+        Ok(MaskedTail::of(&self.root.merges, self.tables.masked(&self.schema)?).is_some())
+    }
+
     fn top_page(&self) -> Result<(Bytes, Digest)> {
         let masked = MaskedTail::of(&self.root.merges, self.tables.masked(&self.schema)?);
         let top = TopPage {

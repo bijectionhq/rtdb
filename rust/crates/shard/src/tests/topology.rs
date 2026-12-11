@@ -324,6 +324,8 @@ async fn a_fork_child_s_catalog_at_one_shard_is_the_parent_s_image_byte_for_byte
     let image = child_catalog(parent.head().catalog(), Vec::new(), &placed, Version(1)).unwrap();
     assert_eq!(image.top_digest().unwrap(), parent.head().catalog().top_digest().unwrap(),
         "N = 1: the child's catalog is the parent's image, byte for byte (R60 §8)");
+    assert!(!image.writes_masked_format().unwrap() && image.pending_merges().is_empty() && image.composed_merges().is_empty()
+        && !image.holds_masked_files(), "N = 1: a never-placed child never composes or masks (R60 P1 §8, BYTES)");
 }
 
 #[tokio::test]

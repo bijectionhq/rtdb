@@ -678,6 +678,9 @@ impl BoundedCatalog {
     /// Whether the merge whose `Place` is at `place` was composed into this catalog, at its `Adopted`.
     pub fn merge_composed(&self, place: Version) -> bool { self.root.merges.composed.contains_key(&place) }
 
+    /// The merges composed into this catalog: each `Place`'s version and the version of the `Adopted` that composed it.
+    pub fn composed_merges(&self) -> &BTreeMap<Version, Version> { &self.root.merges.composed }
+
     /// A merge's composition at its `Adopted` (SHARD-v2 R60 P1 §3), folded at `at`, the `Adopted`'s version, for the merge
     /// pending at `place`, out of `giver`: the giver's root that the `Adopted` names. Every table of either catalog is
     /// composed ([`TableCat::compose_merge`]) under the cells the merge moves, none for a table placed at `Home`; the merge

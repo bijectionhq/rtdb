@@ -617,6 +617,8 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 /// - no record is an `Xact`, a `Copy`, a `Place`, `Prepare`, `Stream`, `Mark` or `Adopted` (SHARD-v2 §9: no Mark, lease, `Xact`,
 ///   hold, `Place`, extra database or epoch record at N = 1);
 /// - no root a `RootPublish` names lists shard roots (`shards`);
+/// - no such root is in the masked page format, holds a merge pending or composed, or reads any file masked (SHARD-v2 R60
+///   P1 §8, BYTES: a never-placed database never composes or masks);
 /// - every `Beacon` is one of three shapes. Anything else is named as a failure:
 ///   - a genesis frame (`OpenedBody::Created`, `EmptyLoss`, `Forked`);
 ///   - the record carrier of a sections entry (`OpenedBody::Sections`);
@@ -696,6 +698,17 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                     ).await?;
                     if !head.catalog().shard_roots().is_empty() {
                         broken.push(format!("frame at {position}: its root lists {} shard roots at N = 1", head.catalog().shard_roots().len()));
+                    }
+                    // BYTES (SHARD-v2 R60 P1 §8): a never-placed database never composes or masks, so its top page keeps
+                    // the unmasked format, no merge pends or is composed, and every file is read whole.
+                    let catalog = head.catalog();
+                    if catalog.writes_masked_format()? || !catalog.pending_merges().is_empty() || !catalog.composed_merges().is_empty() {
+                        broken.push(format!("frame at {position}: its root is in the masked format or holds a merge at N = 1"));
+                    }
+                    for table in catalog.tables().cloned().collect::<Vec<_>>() {
+                        if catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.owned().iter().any(Option::is_some) {
+                            broken.push(format!("frame at {position}: its root reads a file of {table} masked at N = 1"));
+                        }
                     }
                 }
             }

@@ -11973,6 +11973,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_never_placed_database_never_composes_or_masks(self):
+        """SHARD-v2 R60 P1 §8, BYTES: the N = 1 structural law covers the masked format, merges and masks."""
+        shell = "owned-mask"
+        law = "the N = 1 structural law refuses a root in the masked format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES)"
+        for original, replacement in (
+            ("if catalog.writes_masked_format()? || !catalog.pending_merges().is_empty()", "if !catalog.pending_merges().is_empty()"),
+            (" || !catalog.composed_merges().is_empty() {", " {"),
+            ("catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.owned().iter().any(Option::is_some)", "catalog.masked_files(&table) != 0"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_rejected_replacements(shell, "the masked-format predicate is the encoder's own choice (SHARD-v2 R60 P1 §8)",
+            "Ok(MaskedTail::of(&self.root.merges, self.tables.masked(&self.schema)?).is_some())", ("Ok(false)",))
+
     def test_a_place_folds_into_the_placement_map(self):
         shell = "shard-placement"
         ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"

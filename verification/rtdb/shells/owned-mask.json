@@ -30,7 +30,8 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "the masked format is chosen exactly when the image holds a merge or a masked table, so N = 1 keeps its bytes (SHARD-v2 R60 P1 §8)": "let\\s+masked\\s*=\\s*MaskedTail::of\\(&self\\.root\\.merges,\\s*self\\.tables\\.masked\\(&self\\.schema\\)\\?\\);\\s*let\\s+top\\s*=\\s*TopPage\\s*\\{\\s*format:\\s*if\\s+masked\\.is_some\\(\\)\\s*\\{\\s*PAGE_FORMAT_MASKED\\s*\\}\\s*else\\s*\\{\\s*PAGE_FORMAT\\s*\\}"
+        "the masked format is chosen exactly when the image holds a merge or a masked table, so N = 1 keeps its bytes (SHARD-v2 R60 P1 §8)": "let\\s+masked\\s*=\\s*MaskedTail::of\\(&self\\.root\\.merges,\\s*self\\.tables\\.masked\\(&self\\.schema\\)\\?\\);\\s*let\\s+top\\s*=\\s*TopPage\\s*\\{\\s*format:\\s*if\\s+masked\\.is_some\\(\\)\\s*\\{\\s*PAGE_FORMAT_MASKED\\s*\\}\\s*else\\s*\\{\\s*PAGE_FORMAT\\s*\\}",
+        "the masked-format predicate is the encoder's own choice (SHARD-v2 R60 P1 §8)": "pub\\s*fn\\s*writes_masked_format\\(\\&self\\)\\s*\\->\\s*Result<bool>\\s*\\{\\s*Ok\\(MaskedTail::of\\(\\&self\\.root\\.merges,\\s*self\\.tables\\.masked\\(\\&self\\.schema\\)\\?\\)\\.is_some\\(\\)\\)"
       }
     },
     {
@@ -139,6 +140,14 @@
       "require": {
         "collection's page walk reaches every mask page a table page names, resident or read from the store (SHARD-v2 R60 P1 §6)": "Some\\(body\\)\\s*=>\\s*body\\.leaves\\.values\\(\\)\\.chain\\(body\\.masks\\.values\\(\\)\\)\\.copied\\(\\)\\.collect\\(\\),[\\s\\S]*?page\\.leaves\\.into_iter\\(\\)\\.chain\\(page\\.masks\\)\\.map\\(\\|\\(_,\\s*page\\)\\|\\s*page\\.into_ref\\(\\)\\)\\.collect\\(\\)",
         "a table read from the store restores each leaf's masks from the mask page beside it (SHARD-v2 R60 P1 §5)": "let\\s*mask:\\s*MaskPage\\s*=\\s*decode\\(\\&raw\\)\\?;[\\s\\S]*?mask\\.restore\\(Arc::make_mut\\(leaf\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/model/differential.rs"
+      ],
+      "require": {
+        "the N = 1 structural law refuses a root in the masked format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES)": "if\\s*catalog\\.writes_masked_format\\(\\)\\?\\s*\\|\\|\\s*!catalog\\.pending_merges\\(\\)\\.is_empty\\(\\)\\s*\\|\\|\\s*!catalog\\.composed_merges\\(\\)\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?if\\s*catalog\\.masked_files\\(\\&table\\)\\s*!=\\s*0\\s*\\|\\|\\s*catalog\\.tries\\(\\&table\\)\\.await\\?\\.owned\\(\\)\\.iter\\(\\)\\.any\\(Option::is_some\\)\\s*\\{"
       }
     }
   ]
