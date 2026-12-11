@@ -169,6 +169,11 @@ pub trait OwnerKept: Send + Sync {
         &self, section: &rtdb_index::section::SectionKey, place: &[u8], prefix: &[u8], cut: rtdb_value::coord::TimedCut,
         valid_until: Timestamp, width: usize,
     ) -> rtdb_value::error::Result<rtdb_index::section::WideSummary>;
+    /// The head, at the pinned predecessor, of the one owner that holds every one of `places` of `table` (SHARD-v2 R38): the
+    /// owner evidence a signed section or ranked answer is replayed on. `None` where no one owner holds them all (a place split
+    /// across owners, or places of several owners): the evidence is missing, which judges the answer an invalid witness, never
+    /// unchanged. No places at all is the deciding owner's own.
+    fn answer_owner(&self, table: &TableRef, places: &BTreeSet<Vec<u8>>) -> rtdb_value::error::Result<Option<rtdb_fold_persisted::head::HeadState>>;
 }
 
 /// The refusal of the ordering owner's reservation `refusal` (SHARD-v2 R40, K1), as a typed error: a lapsed turn ends

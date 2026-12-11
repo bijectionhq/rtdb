@@ -18738,6 +18738,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_placed_signed_answers_replay_on_their_one_owner(self):
+        shell = "answer-owners"
+        for law, original, mutants in (
+            ("a flagged signed answer of a placed database replays on the head of the one owner of its places at the pin, and none is missing evidence (SHARD-v2 R38)",
+             "None => return Ok(WitnessCheck::Invalid),\n            },", ("None => None,\n            },",)),
+            ("the one owner of a signed answer's places is named at the pinned predecessor, and places of several owners or an uncollected owner name none (SHARD-v2 R38)",
+             "owners.iter().next().filter(|_| owners.len() == 1)", ("owners.iter().next()",)),
+            ("the one owner of a signed answer's places is named at the pinned predecessor, and places of several owners or an uncollected owner name none (SHARD-v2 R38)",
+             "if owner.replace(shard).is_some_and(|previous| previous != shard) {", ("if owner.replace(shard).is_some_and(|_| false) {",)),
+            ("a decision with peers serves its signed answer replays between its read rounds (SHARD-v2 R38)",
+             "replays.read_at(&head, buffers, admission).await?;", ("drop(replays);",)),
+            ("a signed answer replay reads the owner head it was pinned to, the decider's own only at a single log (SHARD-v2 R38)",
+             "observation.compare(owner.as_ref().unwrap_or(head), buffers, &self.memory, admission)",
+             ("observation.compare(head, buffers, &self.memory, admission)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_ticket_redeems_once_at_home_and_a_staged_publish_takes_its_turn(self):
         shell = "reservation-order"
         for law, original, mutants in (

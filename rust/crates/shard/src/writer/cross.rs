@@ -51,7 +51,7 @@ use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_tx::request::Request;
 use rtdb_tx::time_window::WindowFit;
-use rtdb_tx::transact::{Decision, Effect, Receipt, GuardedWrite, TransactState, TransactionRecord};
+use rtdb_tx::transact::{Decision, Effect, Receipt, GuardedWrite, TransactState, TransactionRecord, answer_replay::AnswerReplays};
 use rtdb_writer::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};
@@ -372,6 +372,22 @@ pub(crate) struct OwnerPartials {
 }
 
 impl rtdb_tx::transact::OwnerKept for OwnerPartials {
+    /// The head of the one owner of every place a signed answer reads, at the pin (SHARD-v2 R38): the owner evidence its signed
+    /// section or ranked replay runs on. Places of several owners, a place split across owners, or an owner whose head was not
+    /// collected at the pin have no such evidence: `None`, which judges the answer an invalid witness. No places is the decider's.
+    fn answer_owner(&self, table: &rtdb_value::id::TableRef, places: &BTreeSet<Vec<u8>>) -> Result<Option<HeadState>> {
+        let mut owner: Option<ShardId> = None;
+        for place in places {
+            let owners = self.placement.owner_shards_at(self.locator.place(table, place), self.before.0)?;
+            let Some(&shard) = owners.iter().next().filter(|_| owners.len() == 1) else { return Ok(None) };
+            if owner.replace(shard).is_some_and(|previous| previous != shard) {
+                return Ok(None);
+            }
+        }
+        let Some(shard) = owner.or_else(|| self.heads.first().map(|(own, _)| *own)) else { return Ok(None) };
+        Ok(self.heads.iter().find(|(held, _)| *held == shard).map(|(_, head)| head.clone()))
+    }
+
     fn places(&self, section: &rtdb_index::section::SectionKey, through: Timestamp) -> Vec<Vec<u8>> {
         let places: BTreeSet<Vec<u8>> = self.heads.iter()
             .flat_map(|(_, head)| head.meta.kept_erased_places(section, through).map(<[u8]>::to_vec).collect::<Vec<_>>())
@@ -438,9 +454,12 @@ pub fn assemble_unique_claims(
 /// Today's read rounds (`resolve_rounds`), each round's keys read where they lie (§6.3 step 3): this shard's own at its
 /// head, every other shard's exactly at the version below the decision's ([`PeerContext`]). Without peers, and at
 /// N = 1, it is `resolve_rounds` itself.
+///
+/// `answers` are the signed answer replays the decision's guard judge requests (SHARD-v2 R38), served between its read rounds,
+/// each on the head of the one owner of its places that the judge pinned at `v - 1`; only a decision with peers takes them.
 pub(super) async fn resolve_across(
     pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, own: ShardId, request: &GuardedWrite,
-    admission: &mut Admission, decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+    admission: &mut Admission, answers: &AnswerReplays, decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let head = pipeline.read_head(request)?;
     let keys = pipeline.read_keys(request, None);
@@ -449,7 +468,7 @@ pub(super) async fn resolve_across(
         let decide = failing_closed(head, own, decide);
         return resolve_rounds(pipeline, buffers, request, None, admission, decide).await;
     };
-    resolve_keys_across(pipeline, buffers, peers, head, keys, admission, decide).await
+    resolve_keys_across(pipeline, buffers, peers, head, keys, Some(answers), admission, decide).await
 }
 
 /// [`resolve_across`] for a kernel request that is no write: a fork family member's resolution of a family erase (R5c),
@@ -462,7 +481,7 @@ pub(super) async fn resolve_kernel_across(
 ) -> Result<Decision> {
     let (head, keys) = pipeline.read_keys_for(kernel, None)?;
     match peers {
-        Some(peers) => resolve_keys_across(pipeline, buffers, peers, head, keys, admission, decide).await,
+        Some(peers) => resolve_keys_across(pipeline, buffers, peers, head, keys, None, admission, decide).await,
         None => {
             require_peers_for(&head, &keys, own)?;
             let decide = failing_closed(head.clone(), own, decide);
@@ -488,7 +507,7 @@ fn failing_closed(
 /// The read rounds of [`resolve_across`], from the head the decision reads at and its first-round `keys`.
 async fn resolve_keys_across(
     pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: PeerContext<'_>, head: HeadState, mut keys: BTreeSet<ReadKey>,
-    admission: &mut Admission, mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
+    answers: Option<&AnswerReplays>, admission: &mut Admission, mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     // The coordinator folded every raise below its grant (A13): a decision whose `v - 1` lies below the floor is refused.
     retired_below(head.meta.raised_floor(), peers.before)?;
@@ -537,7 +556,14 @@ async fn resolve_keys_across(
         let decided = pipeline.within_room(admission.staging_room(), |pipeline| decide(pipeline, &set))?;
         reads = Some(set);
         match decided {
-            Decision::NeedReads(more) => keys = more,
+            Decision::NeedReads(more) => {
+                // SHARD-v2 R38: a flagged signed answer is replayed before the next round, on the head its one owner held at the
+                // pin (the decision's own where it owns every place); the judge asked for it with no more keys.
+                if let Some(replays) = answers {
+                    replays.read_at(&head, buffers, admission).await?;
+                }
+                keys = more;
+            }
             decided @ Decision::Append { .. } => {
                 admission.hold_staged(pipeline.newest_staged_bytes())?;
                 return Ok(decided);
@@ -1210,10 +1236,17 @@ impl ShardWriter {
             floor,
             rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places),
         );
+        // SHARD-v2 R38: only a decision that reads its peers serves signed answer replays between its rounds.
+        let answers = AnswerReplays::new(self.pipeline.durable().memory());
+        let context = if peers.is_some() {
+            rtdb_tx::decide::DecisionContext { write: context.write.with_answer_replays(&answers), ..context }
+        } else {
+            context
+        };
         // SHARD-v2 R40: the candidate of a decision that carries a reservation turn, over every owner's rows at `v - 1`.
         let ordered = request.turn().is_some();
         let mut candidate = None;
-        let decided = resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, admission,
+        let decided = resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, admission, &answers,
             |pipeline, reads: &ReadSet| {
                 let base = if ordered { Some(pipeline.read_head(request)?) } else { None };
                 let decided = rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)?;

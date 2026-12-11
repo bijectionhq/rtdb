@@ -732,6 +732,10 @@ fn answer_changed(
     };
     if answer.requires_local_signed_replay() {
         let Some((replays, key)) = replay else { return Ok(WitnessCheck::Invalid); };
+        // A family's members across owners are not in one owner's index: a database of shards has no evidence for them here.
+        if members.is_none() && owner_kept.is_some() && !query.predicate.families.is_empty() {
+            return Ok(WitnessCheck::Invalid);
+        }
         let places = match members {
             Some(places) => places,
             None => {
@@ -740,8 +744,17 @@ fn answer_changed(
                 selection.with_members(members)
             }
         };
+        // SHARD-v2 R38: a database of shards replays the signed answer on the head its one owner held at the pinned predecessor;
+        // with no one owner of every place the evidence is missing, never unchanged.
+        let owner = match owner_kept {
+            Some(owners) => match owners.answer_owner(&table.table_ref(), &places)? {
+                Some(head) => Some(head),
+                None => return Ok(WitnessCheck::Invalid),
+            },
+            None => None,
+        };
         let agrees = replays.request(key, || super::answer_replay::Observation {
-            answer: answer.clone(), defined: defined.clone(),
+            owner, answer: answer.clone(), defined: defined.clone(),
             generation: view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation),
             places,
             scope: scope.clone(), visibility: label.map(str::to_owned), time,

@@ -1767,3 +1767,38 @@ async fn a_declared_loss_pauses_writes_and_its_succession_moves_the_shard_to_its
     database.home.end_losses();
     assert_eq!(database.home.restoring_cut(), None);
 }
+
+/// SHARD-v2 R38 (wr-order handoff, placed signed replay): a flagged signed section or ranked answer is replayed on the head of the
+/// one owner of every place it reads at the pinned predecessor: shard 1's for `moved`, home's for `other`, the decider's own for no
+/// place. Places of two owners have no one owner's evidence, nor does an owner whose head the pin did not collect: `None`, which
+/// judges the answer an invalid witness rather than unchanged. (Fixture guessed, unrun: shard 1 owns `moved` by `slot_places`,
+/// home owns `other`.)
+#[tokio::test]
+async fn a_signed_answer_replays_on_the_one_owner_of_its_places_at_the_pin() {
+    use std::collections::BTreeSet;
+    use rtdb_tx::transact::OwnerKept;
+    use crate::writer::OwnerPartials;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let home = database.writer(ShardId::HOME, HOME_EPOCH.0).await.with_typed_places(slot_places);
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    one.catch_up().await.unwrap();
+    let table = TableRef::new("app", "items");
+    let before = one.head().cut().basis.version();
+    let pinned = |heads: Vec<(ShardId, rtdb_fold_persisted::head::HeadState)>| OwnerPartials {
+        heads,
+        placement: database.home.placement(),
+        locator: rtdb_tx::typed::placer::Locator::new(home.head(), slot_places),
+        before,
+    };
+    let both = pinned(vec![(ShardId::HOME, home.head().clone()), (ShardId(1), one.head().clone())]);
+    let places = |names: &[&[u8]]| names.iter().map(|name| name.to_vec()).collect::<BTreeSet<_>>();
+    let owner_of = |partials: &OwnerPartials, names: &[&[u8]]| partials.answer_owner(&table, &places(names)).unwrap().map(|head| head.cut());
+
+    assert_eq!(owner_of(&both, &[b"moved"]), Some(one.head().cut()), "the owner of the place at the pin answers");
+    assert_eq!(owner_of(&both, &[b"other"]), Some(home.head().cut()));
+    assert_eq!(owner_of(&both, &[]), Some(home.head().cut()), "no place is the decider's own");
+    assert_eq!(owner_of(&both, &[b"moved", b"other"]), None, "places of two owners have no one owner's evidence");
+    let home_only = pinned(vec![(ShardId::HOME, home.head().clone())]);
+    assert_eq!(owner_of(&home_only, &[b"moved"]), None, "an owner the pin did not collect is missing evidence");
+}

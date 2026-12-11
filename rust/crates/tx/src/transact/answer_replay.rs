@@ -29,6 +29,9 @@ enum Read {
 }
 
 pub(super) struct Observation {
+    /// The head of the one owner holding every place it reads at the pinned predecessor (SHARD-v2 R38), which a database of shards
+    /// collected; `None` replays on the decider's own head, the single log's.
+    pub owner: Option<HeadState>,
     pub answer: RecordedAnswer,
     pub defined: Defined,
     pub generation: u64,
@@ -57,8 +60,9 @@ impl AnswerReplays {
             reads.extract_if(.., |_, read| matches!(read, Read::Requested(_))).collect()
         };
         for (key, read) in pending {
-            let Read::Requested(observation) = read else { unreachable!("pending answer read") };
-            let agrees = observation.compare(head, buffers, &self.memory, admission).await?;
+            let Read::Requested(mut observation) = read else { unreachable!("pending answer read") };
+            let owner = observation.owner.take();
+            let agrees = observation.compare(owner.as_ref().unwrap_or(head), buffers, &self.memory, admission).await?;
             self.reads.lock().expect("decision answer reads").insert(key, Read::Compared(agrees));
         }
         Ok(())

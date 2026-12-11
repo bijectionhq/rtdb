@@ -9,7 +9,9 @@
         "the signed kept-count partials of the same owners at the same pin accompany an answer (SHARD-v2 R45)": "let partials = OwnerPartials \\{ heads, placement, locator: locator\\.clone\\(\\), before \\};",
         "only the owners of a place at the pinned predecessor contribute its partial, never a giver's remnant": "if !owners\\.contains\\(shard\\) \\{\\s*continue;\\s*\\}",
         "the owners of a place are named at the pinned predecessor, and a place whose owners cannot be named refuses": "let owners = self\\.placement\\.owner_shards_at\\(at, self\\.before\\.0\\)\\?;",
-        "every owner's partial of a place is summed, own and absorbed, merged by admission time": "\\*merged\\.entry\\(time\\)\\.or_default\\(\\) \\+= count;"
+        "every owner's partial of a place is summed, own and absorbed, merged by admission time": "\\*merged\\.entry\\(time\\)\\.or_default\\(\\) \\+= count;",
+        "the one owner of a signed answer's places is named at the pinned predecessor, and places of several owners or an uncollected owner name none (SHARD-v2 R38)": "let owners = self\\.placement\\.owner_shards_at\\(self\\.locator\\.place\\(table, place\\), self\\.before\\.0\\)\\?;\\s*let Some\\(&shard\\) = owners\\.iter\\(\\)\\.next\\(\\)\\.filter\\(\\|_\\| owners\\.len\\(\\) == 1\\) else \\{ return Ok\\(None\\) \\};\\s*if owner\\.replace\\(shard\\)\\.is_some_and\\(\\|previous\\| previous != shard\\) \\{\\s*return Ok\\(None\\);",
+        "a decision with peers serves its signed answer replays between its read rounds (SHARD-v2 R38)": "Decision::NeedReads\\(more\\) => \\{[\\s\\S]*?if let Some\\(replays\\) = answers \\{\\s*replays\\.read_at\\(&head, buffers, admission\\)\\.await\\?;"
       }
     },
     {
@@ -19,7 +21,16 @@
       "require": {
         "the decision takes the owners' judgment of an answer guard's witness in place of its own head's": "request\\.owner_judgments\\.get\\(sealed\\)\\.copied\\(\\), request\\.owner_kept\\.as_ref\\(\\)\\.map\\(\\|kept\\| kept\\.0\\.as_ref\\(\\)\\),",
         "a placed database's residue is the sum of every owner's partial, never the deciding head's alone": "if let Some\\(owners\\) = owner_kept \\{",
-        "an owner's timeline is refused rather than left out": "owners\\.timeline\\(section, &place, through\\)\\?\\.into_iter\\(\\)"
+        "an owner's timeline is refused rather than left out": "owners\\.timeline\\(section, &place, through\\)\\?\\.into_iter\\(\\)",
+        "a flagged signed answer of a placed database replays on the head of the one owner of its places at the pin, and none is missing evidence (SHARD-v2 R38)": "let owner = match owner_kept \\{\\s*Some\\(owners\\) => match owners\\.answer_owner\\(&table\\.table_ref\\(\\), &places\\)\\? \\{\\s*Some\\(head\\) => Some\\(head\\),\\s*None => return Ok\\(WitnessCheck::Invalid\\),\\s*\\},\\s*None => None,\\s*\\};\\s*let agrees = replays\\.request\\(key, \\|\\| super::answer_replay::Observation \\{\\s*owner,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/answer_replay.rs"
+      ],
+      "require": {
+        "a signed answer replay reads the owner head it was pinned to, the decider's own only at a single log (SHARD-v2 R38)": "let owner = observation\\.owner\\.take\\(\\);\\s*let agrees = observation\\.compare\\(owner\\.as_ref\\(\\)\\.unwrap_or\\(head\\), buffers, &self\\.memory, admission\\)\\.await\\?;"
       }
     }
   ]

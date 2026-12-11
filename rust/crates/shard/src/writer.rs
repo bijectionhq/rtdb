@@ -981,7 +981,11 @@ impl ShardWriter {
             // SHARD-v2 R40: a decision that carries a reservation turn keeps its candidate, which home's book orders it by.
             let ordered = request.turn().is_some();
             let mut candidate = None;
-            let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission,
+            // SHARD-v2 R38: a flagged signed answer is replayed between the read rounds on its one owner's head at the pin; only a
+            // decision that reads its peers serves the replays.
+            let answers = rtdb_tx::transact::answer_replay::AnswerReplays::new(self.pipeline.durable().memory());
+            let replaying = peers.is_some();
+            let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission, &answers,
                 |pipeline, reads: &ReadSet| {
                     let base = if ordered { Some(pipeline.read_head(request)?) } else { None };
                     let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
@@ -990,6 +994,11 @@ impl ShardWriter {
                         window_now,
                         rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places).with_single_shard(self.shard),
                     );
+                    let context = if replaying {
+                        rtdb_tx::decide::DecisionContext { write: context.write.with_answer_replays(&answers), ..context }
+                    } else {
+                        context
+                    };
                     let decided = rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)?;
                     if let (Some(base), Decision::Append { position, .. }) = (&base, &decided) {
                         candidate = Some(turns::candidate(pipeline, reads, base, *position)?);

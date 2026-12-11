@@ -1205,6 +1205,9 @@ fn owner_evidence_is_request_local_and_an_unopened_answer_is_not_collected() {
         fn grouped(
             &self, _: &rtdb_index::section::SectionKey, _: &[u8], _: &[u8], _: rtdb_value::coord::TimedCut, _: Timestamp, width: usize,
         ) -> Result<rtdb_index::section::WideSummary> { Ok(rtdb_index::section::WideSummary::zero(width)) }
+        fn answer_owner(
+            &self, _: &rtdb_value::id::TableRef, _: &BTreeSet<Vec<u8>>,
+        ) -> Result<Option<rtdb_fold_persisted::head::HeadState>> { Ok(None) }
     }
     let plain = request_value(vec![7; 16]);
     let mut judged = plain.clone()
