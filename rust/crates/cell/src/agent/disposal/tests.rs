@@ -210,6 +210,10 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | crate::records::ControlFamily::CensusFence
             | crate::records::ControlFamily::ReservationLimits
             | crate::records::ControlFamily::GrantRoots
+            | crate::records::ControlFamily::FenceEnrollment
+            | crate::records::ControlFamily::FenceLineage
+            | crate::records::ControlFamily::FenceInstallation
+            | crate::records::ControlFamily::FenceRebuild
             | crate::records::ControlFamily::PoolSigner => {}
         }
     }
