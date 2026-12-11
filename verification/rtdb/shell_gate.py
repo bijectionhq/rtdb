@@ -24241,6 +24241,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_sliced_placement_wire_refuses_a_lossy_definition(self):
+        self.check_rejected_replacements(
+            "sliced-places",
+            "a sliced declaration cannot fall through to ordinary typed placement (tenancy §A.1)",
+            "placement.slice != proto::table_def::place_by::Slice::Row as i32 || placement.tenancy_namespace.is_some()",
+            ("false", "placement.slice != proto::table_def::place_by::Slice::Row as i32"),
+        )
+
     def test_sliced_place_primitives(self):
         for law, original, mutants in (
             ("SL1 reads eight lowercase hexadecimal member digits in order",

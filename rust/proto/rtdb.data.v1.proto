@@ -297,6 +297,12 @@ message TableDef {
   message PlaceBy {
     reserved 1;
     reserved "column";
+    enum Slice {
+      SLICE_ROW = 0;
+      SLICE_MEMBER_COORDINATE = 1;
+    }
+    Slice slice = 2;
+    optional bytes tenancy_namespace = 3;
   }
 
   Table table = 1;

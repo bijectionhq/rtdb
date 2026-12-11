@@ -287,6 +287,11 @@ pub fn reader_scope_token(bytes: &[u8]) -> Result<ReaderScopeToken, Status> {
 
 pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
     use proto::index_def::Kind;
+    if def.place_by.as_ref().is_some_and(|placement| {
+        placement.slice != proto::table_def::place_by::Slice::Row as i32 || placement.tenancy_namespace.is_some()
+    }) {
+        return Err(invalid("Sliced placement requires durable sliced table declarations"));
+    }
     let visibility = def.visibility.as_ref().map(|vis| Visibility { column: vis.column.clone() });
     let uncovered_fields: std::collections::BTreeSet<_> = def.uncovered_fields.iter().cloned().collect();
     if uncovered_fields.len() != def.uncovered_fields.len() { return Err(invalid("duplicate uncovered field")); }
@@ -435,7 +440,7 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
         valid_time: def.valid_time,
         expires: def.expires,
         visibility: visibility.map(|column| proto::table_def::Visibility { column: column.to_owned() }),
-        place_by: def.place_by.as_ref().map(|_| proto::table_def::PlaceBy {}),
+        place_by: def.place_by.as_ref().map(|_| proto::table_def::PlaceBy::default()),
         uncovered_fields: uncovered_fields.iter().cloned().collect(),
     }
 }
@@ -988,7 +993,7 @@ mod tests {
         let table = TableName::new("app", "placed").unwrap();
         let wire = proto::TableDef {
             table: Some(table_to_wire(&table)),
-            place_by: Some(proto::table_def::PlaceBy {}),
+            place_by: Some(proto::table_def::PlaceBy::default()),
             ..Default::default()
         };
         let DecodedDefinition { def, .. } = definition(&wire).unwrap();
@@ -996,6 +1001,28 @@ mod tests {
         assert_eq!(definition_to_wire(&def, None), wire);
         let unplaced = proto::TableDef { place_by: None, ..wire.clone() };
         assert_eq!(definition(&unplaced).unwrap().def.place_by, None);
+    }
+
+    #[test]
+    fn sliced_placement_wire_fields_cannot_silently_admit_an_ordinary_definition() {
+        use prost::Message;
+        use proto::table_def::{PlaceBy as WirePlaceBy, place_by::Slice};
+        assert_eq!(WirePlaceBy::default().encode_to_vec(), Vec::<u8>::new());
+
+        let namespaced = WirePlaceBy {
+            slice: Slice::MemberCoordinate as i32,
+            tenancy_namespace: Some(vec![7; 32]),
+        };
+        let bytes = namespaced.encode_to_vec();
+        assert_eq!(&bytes[..4], &[0x10, 1, 0x1a, 32]);
+        assert_eq!(WirePlaceBy::decode(bytes.as_slice()).unwrap(), namespaced);
+
+        let table = Some(table_to_wire(&TableName::new("app", "placed").unwrap()));
+        for placement in [namespaced.clone(), WirePlaceBy { tenancy_namespace: None, ..namespaced.clone() },
+            WirePlaceBy { slice: Slice::Row as i32, ..namespaced }, WirePlaceBy { slice: 42, ..Default::default() }]
+        {
+            assert!(definition(&proto::TableDef { table: table.clone(), place_by: Some(placement), ..Default::default() }).is_err());
+        }
     }
 
     #[test]

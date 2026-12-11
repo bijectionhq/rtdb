@@ -15,6 +15,14 @@
       "require": {
         "SL2 uses the separate length-framed sliced family domain": "pub fn slice_place\\([^\\n]*\\{\\s*let mut context = self\\.0\\.ids\\.place\\.hmac\\.context\\(\\);\\s*context\\.update\\(b\"rtdb/slice/v1\\\\0\"\\);\\s*context\\.update\\(&\\(group\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*context\\.update\\(group\\.as_bytes\\(\\)\\);\\s*context\\.update\\(&\\(family\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*context\\.update\\(family\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/typed.rs"
+      ],
+      "require": {
+        "a sliced declaration cannot fall through to ordinary typed placement (tenancy \u00a7A.1)": "pub fn definition\\(def: &proto::TableDef\\)[^\\n]*\\n[^\\n]*\\n\\s*if def\\.place_by\\.as_ref\\(\\)\\.is_some_and\\(\\|placement\\| \\{\\s*placement\\.slice != proto::table_def::place_by::Slice::Row as i32 \\|\\| placement\\.tenancy_namespace\\.is_some\\(\\)\\s*\\}\\) \\{\\s*return Err\\(invalid\\(\"Sliced placement requires durable sliced table declarations\"\\)\\);"
+      }
     }
   ]
 }
