@@ -3,7 +3,10 @@
 
 use rtdb_index::router::invalid_record;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+
+use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
+use rtdb_unit_store::cache::BufferPool;
 
 use rtdb_fold_persisted::index::masked_router_sections;
 use rtdb_index::router::CommittedRouter;
@@ -14,7 +17,7 @@ use rtdb_index::generation::router_section_identity;
 use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_value::{coord::{Cut, Version}, error::{Anomaly, Result}, id::EntityId, ordered::StructFields, value::Value};
+use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::EntityId, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
 
 use crate::transact::TxKey;
@@ -233,6 +236,23 @@ pub(crate) fn training_units(cells: &StructFields<Value>) -> Result<impl Iterato
 }
 
 
+
+/// Reads committed lifecycle, model and calibration rows at an admitted cut.
+pub async fn committed_vector_routers(
+    head: &HeadState, storage: &Arc<BufferPool>, cut: TimedCut, admission: &mut Admission,
+) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
+    use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
+
+    let lifecycle = router_generations_table();
+    if !head.snapshot().contains_table(&lifecycle) { return Ok(Vec::new()); }
+    let models = router_models_table();
+    let keys = [&lifecycle, &models].into_iter().map(|table| ReadKey::Range {
+        table: table.clone(), lo: Vec::new(), hi: Vec::new(),
+    }).collect();
+    let reads = prefetch(head, storage, &keys, cut, admission).await?;
+    let histories = |table| reads.range(table, &[], &[]).map(|rows| rows.iter().map(|(_, events)| events.clone()).collect::<Vec<_>>());
+    committed_routers(&histories(&lifecycle)?, &histories(&models)?, head.snapshot())
+}
 
 pub fn committed_routers(
     lifecycle: &[Vec<StoredEvent>], models: &[Vec<StoredEvent>], snapshot: &Snapshot,

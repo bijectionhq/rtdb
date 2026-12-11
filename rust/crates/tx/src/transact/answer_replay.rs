@@ -14,7 +14,7 @@ use rtdb_value::{error::Result, hash::Digest, labels::ReaderScope, timestamp::Ti
 
 use crate::typed::derive::TypedDerivation;
 
-mod text;
+mod ranked;
 
 /// A decision-local exchange between the synchronous guard judge and its ordered reader.
 /// Every loaded answer is consumed only in rounds at the same predecessor and assigned time.
@@ -68,7 +68,7 @@ impl Observation {
     async fn compare(self, head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, admission: &mut Admission) -> Result<bool> {
         let query = self.answer.query();
         if !self.answer.is_aggregate_page() {
-            return text::compare(self, head, buffers, memory, admission).await;
+            return ranked::compare(self, head, buffers, memory, admission).await;
         }
         let access = self.scope.for_table(self.visibility.is_some());
         let Some(replay) = AggregateReplay::new(

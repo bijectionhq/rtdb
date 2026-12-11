@@ -17,7 +17,7 @@ impl rtdb_vector::RouterRecords for VectorRouterRecords {
         let read = context.partition.read();
         // The routers of the owner's pinned head, read at the cut's version and its one time (SHARD-v2 ix-routers).
         let cut = rtdb_value::coord::TimedCut { basis: read.cut().basis, system_time: context.partition.cut_time() };
-        rtdb_database::ordered_reads::committed_vector_routers(read.head(), context.storage, cut, admission).await
+        rtdb_tx::typed::routers::committed_vector_routers(read.head(), context.storage, cut, admission).await
     }
 }
 

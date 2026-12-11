@@ -17492,13 +17492,27 @@ class ShellTests(unittest.TestCase):
     def test_answer_guard_replays_text_from_the_signed_predecessor(self):
         for law, original, replacement in (
             ("live and recorded text pages share the signed scoring path and use the recorded logical boundary",
-             "TextBoundary::Recorded(cut) => query.text_replay_window(cut.basis),", "TextBoundary::Recorded(_) => window_without_cursor(),"),
+             "RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis),", "RankBoundary::Recorded(_) => window_without_cursor(),"),
             ("live and recorded text pages share the signed scoring path and use the recorded logical boundary",
              "text.score(source, &corpus, &query.staged, partition)?;", "Vec::new();"),
             ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
              "cut.basis.version(), cut.system_time, self.clock, limit)", "cut.basis.version(), cut.system_time, cut.system_time, limit)"),
             ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
              "let resident = head.make_resident(std::slice::from_ref(&table)).await?;", "let resident = head.clone();"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
+    def test_signed_answer_guard_replays_vector_and_fused_rank_evidence(self):
+        for law, original, replacement in (
+            ("vector and fused replay use the signed serving scorers and the original logical cursor",
+             "Self::Recorded(cut) => query.vector_replay_rank(def, cut),", "Self::Recorded(cut) => query.vector_rank(def, cut, generation),"),
+            ("vector and fused replay use the signed serving scorers and the original logical cursor",
+             "RankBoundary::Recorded(_) => query.fuse_replay_rank(cut, text_page, vector_page, served),",
+             "RankBoundary::Recorded(_) => query.fuse_rank(cut, generation, text_page, vector_page, served),"),
+            ("a router model or calibration change can reach a scoped ranked observation without changing rows",
+             "router_model_change(view, answer)?", "None"),
+            ("a router model or calibration change can reach a scoped ranked observation without changing rows",
+             "if selected.contains(&scope.place) && answer.witness().footprint().sections().any", "if answer.witness().footprint().sections().any"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -17527,7 +17541,7 @@ class ShellTests(unittest.TestCase):
             ("an approximate vector observation captures and replays only the scoped exact-flat path",
              "Answer::Nearest { page, served } if served.exact =>", "Answer::Nearest { page, served } =>"),
             ("an approximate vector observation captures and replays only the scoped exact-flat path",
-             "bound: served.bound, examined: served.examined", "bound: served.bound, examined: 0"),
+             "recall, bound: served.bound, examined: served.examined", "recall, bound: served.bound, examined: 0"),
             ("a spatial answer replay excludes the same logical cursor row",
              "After::Row(position) => self.order.compare_prefix(score, &row.id, &row.place, position),",
              "After::Row(position) => compare(position),"),

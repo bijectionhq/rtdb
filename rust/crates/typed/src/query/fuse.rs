@@ -51,6 +51,19 @@ impl Query {
 
     pub fn fuse_rank<R: Clone>(
         &self, cut: TimedCut, generation: [u8; 32],
+        text_page: RankedPage<(Row, R)>, vector_page: RankedPage<(Row, R)>, served: VectorServed,
+    ) -> Result<Answer<(Row, R)>, String> {
+        self.fuse_rank_in(cut, Some(generation), text_page, vector_page, served)
+    }
+
+    pub(crate) fn fuse_replay_rank<R: Clone>(
+        &self, cut: TimedCut, text_page: RankedPage<(Row, R)>, vector_page: RankedPage<(Row, R)>, served: VectorServed,
+    ) -> Result<Answer<(Row, R)>, String> {
+        self.fuse_rank_in(cut, None, text_page, vector_page, served)
+    }
+
+    fn fuse_rank_in<R: Clone>(
+        &self, cut: TimedCut, generation: Option<[u8; 32]>,
         mut text_page: RankedPage<(Row, R)>, mut vector_page: RankedPage<(Row, R)>, served: VectorServed,
     ) -> Result<Answer<(Row, R)>, String> {
         let Shape::Fuse { text, vector, project, limit, after } = &self.shape else { unreachable!() };
@@ -68,11 +81,14 @@ impl Query {
                 *score += 1.0 / (RANK_OFFSET + f64::from(rank));
             }
         }
-        let ranks: Vec<_> = candidates.iter().map(|(key, (_, _, score, ranks))| (key, F64(*score), ranks.text, ranks.vector)).collect();
-        let ranking = self.ranked_digest(cut, project, *limit, (3u8, text, vector, ranks));
-        let mut window = RankedWindow::new(
-            RankOrder::Fused, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into(),
-        )?;
+        let mut window = match generation {
+            Some(generation) => {
+                let ranks: Vec<_> = candidates.iter().map(|(key, (_, _, score, ranks))| (key, F64(*score), ranks.text, ranks.vector)).collect();
+                let ranking = self.ranked_digest(cut, project, *limit, (3u8, text, vector, ranks));
+                RankedWindow::new(RankOrder::Fused, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?
+            }
+            None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into()),
+        };
         for (row, extra, score, ranks) in candidates.into_values() {
             window.add(&row, &(extra, ranks), F64(score));
         }

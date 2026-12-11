@@ -3,13 +3,25 @@
     {
       "paths": ["rust/crates/typed/src/read.rs"],
       "require": {
-        "live and recorded text pages share the signed scoring path and use the recorded logical boundary": "(?s)text_page\\(&ServingText\\(captured\\), TextBoundary::Captured\\(cut\\),.*?pub async fn replay_text.*?if access == RowAccess::Hidden.*?text_page\\(source, TextBoundary::Recorded\\(cut\\),.*?text\\.score\\(source, &corpus, &query\\.staged, partition\\)\\?;.*?TextBoundary::Recorded\\(cut\\) => query\\.text_replay_window\\(cut\\.basis\\),"
+        "vector and fused replay use the signed serving scorers and the original logical cursor": "(?s)vector_ann_answer\\(\\s*captured, boundary, defined, query.*?let \\(plan, ranking\\) = boundary\\.vector_rank\\(query, &defined\\.def, generation\\.finalize\\(\\)\\.into\\(\\)\\)\\?;.*?let text_answer = text_page\\(\\s*captured, boundary, defined, &text_query.*?let vector_answer = vector_page\\(\\s*captured, boundary, defined, &vector_query.*?RankBoundary::Recorded\\(_\\) => query\\.fuse_replay_rank\\(cut, text_page, vector_page, served\\),.*?Self::Recorded\\(cut\\) => query\\.vector_replay_rank\\(def, cut\\),"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/answer_replay/text.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "text replay uses signed predecessor sections and admits the published corpus at the assigned clock": "(?s)let resident = head\\.make_resident\\(std::slice::from_ref\\(&table\\)\\)\\.await\\?;.*?published_text_statistics_at_clock\\(self\\.head, self\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), key, place, terms, access,\\s*cut\\.basis\\.version\\(\\), cut\\.system_time, self\\.clock, limit\\).*?repaired_sections_at\\(self\\.head\\.snapshot\\(\\), self\\.buffers, key, range, self\\.head\\.cut\\(\\)\\.basis\\.position\\(\\),"
+        "a router model or calibration change can reach a scoped ranked observation without changing rows": "(?s)first\\.is_none\\(\\) && access == RowAccess::All && answer\\.uses_rank_routers\\(\\) \\{\\s*router_model_change\\(view, answer\\)\\?.*?model_id\\(cells\\)\\?\\.scope;\\s*if selected\\.contains\\(&scope\\.place\\) && answer\\.witness\\(\\)\\.footprint\\(\\)\\.sections\\(\\)\\.any\\(\\|key\\| \\{\\s*key\\.table == scope\\.table && key\\.generation == scope\\.table_generation && key\\.identity == scope\\.projection"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/read.rs"],
+      "require": {
+        "live and recorded text pages share the signed scoring path and use the recorded logical boundary": "(?s)text_page\\(&ServingRanked\\(captured\\), RankBoundary::Captured\\(cut\\),.*?pub async fn replay_ranked.*?let boundary = RankBoundary::Recorded\\(cut\\);.*?Shape::Text \\{ \\.\\. \\} => text_page\\(source, boundary,.*?access == RowAccess::Hidden.*?text\\.score\\(source, &corpus, &query\\.staged, partition\\)\\?;.*?RankBoundary::Recorded\\(cut\\) => query\\.text_replay_window\\(cut\\.basis\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/answer_replay/ranked.rs"],
+      "require": {
+        "text replay uses signed predecessor sections and admits the published corpus at the assigned clock": "(?s)let resident = head\\.make_resident\\(std::slice::from_ref\\(&table\\)\\)\\.await\\?;.*?published_text_statistics_at_clock\\(self\\.head, self\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), key, place, terms, access,\\s*cut\\.basis\\.version\\(\\), cut\\.system_time, self\\.clock, limit\\).*?repaired_sections_at\\(self\\.head\\.snapshot\\(\\), self\\.buffers, key, range, cut,"
       }
     },
     {
@@ -126,7 +138,7 @@
         "spatial replay scores admitted rows after applying the staged overlay": "(?s)fn agrees_spatial.*?if def\\.valid_time \\{ return Ok\\(false\\); \\}.*?let additions = admitted_staged_rows\\(&self\\.query, time, access, visibility\\);.*?spatial_replay_window\\(self\\.witness\\.cut\\(\\)\\.basis\\);.*?rows_with_staged\\(&self\\.query, rows\\.map\\(\\|row\\| \\(row, &\\(\\)\\)\\), additions, &\\(\\)\\).*?probe\\.row_score\\(row\\).*?digest\\(&Answer::Ranked\\(window\\.finish\\(\\)\\)\\)\\? == Some\\(self\\.digest\\)",
         "spatial observations compare logical positions and scores": "(?s)Answer::Ranked\\(page\\) => AnswerValue::Spatial \\{.*?\\(projected\\(row\\), \\*score\\),?\\s*.*?resume: logical_rank_resume\\(page\\),.*?fn logical_rank_resume.*?\\(position\\.score, position\\.id\\.as_slice\\(\\), position\\.place\\.as_slice\\(\\)\\)",
         "vector replay uses the exact ranked scorer and keeps its candidate count": "(?s)fn agrees_exact_vector.*?self\\.query\\.exact_vector_replay\\(def, self\\.witness\\.cut\\(\\)\\.basis\\).*?rows_with_staged.*?rank\\.add\\(row, &\\(\\), None\\)\\?;.*?digest\\(&rank\\.finish\\(\\)\\)\\?.*?Answer::Nearest \\{ page, served \\} if served\\.exact && served\\.mode == Nearness::Exact.*?AnswerValue::ExactVector \\{ rows, resume, examined: served\\.examined \\}",
-        "an approximate vector observation captures and replays only the scoped exact-flat path": "(?s)let access = scope\\.for_table\\(answer\\.visibility_column\\.is_some\\(\\)\\);\\s*if !Self::admits_vector_mode\\(query, access\\) \\{ return Ok\\(None\\); \\}.*?Shape::Vector \\{ near, \\.\\. \\} => matches!\\(near, Some\\(Nearness::Exact\\)\\) \\|\\| matches!\\(access, RowAccess::Labels\\(_\\)\\).*?if def\\.valid_time \\|\\| !Self::admits_vector_mode\\(&self\\.query, access\\) \\{ return Ok\\(false\\); \\}.*?Answer::Nearest \\{ page, served \\} if served\\.exact => \\{.*?AnswerValue::ScopedFlatVector \\{ rows, resume: logical_rank_resume\\(page\\), recall, bound: served\\.bound, examined: served\\.examined \\}"
+        "an approximate vector observation captures and replays only the scoped exact-flat path": "(?s)let access = scope\\.for_table\\(answer\\.visibility_column\\.is_some\\(\\)\\);\\s*let signed_vector = Self::is_signed_vector_query\\(query\\) && access == RowAccess::All;\\s*if !signed_vector && !Self::admits_vector_mode\\(query, access\\) \\{ return Ok\\(None\\); \\}.*?Shape::Vector \\{ near, \\.\\. \\} => matches!\\(near, Some\\(Nearness::Exact\\)\\) \\|\\| matches!\\(access, RowAccess::Labels\\(_\\)\\).*?if def\\.valid_time \\|\\| !Self::admits_vector_mode\\(&self\\.query, access\\) \\{ return Ok\\(false\\); \\}.*?Answer::Nearest \\{ page, served \\} if served\\.exact => \\{.*?AnswerValue::ScopedFlatVector \\{ rows, resume: logical_rank_resume\\(page\\), recall, bound: served\\.bound, examined: served\\.examined \\}"
       }
     },
     {

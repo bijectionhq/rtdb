@@ -36,6 +36,7 @@ pub struct RecordedAnswer {
     spans_places: bool,
     erasures: Digest,
     aggregate_page: bool,
+    signed_vector: bool,
 }
 
 /// The retained part of an answer observation. It carries no replay operands or result values.
@@ -63,6 +64,7 @@ impl AnswerObservation {
 
 const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x01";
 const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x01";
+const SIGNED_VECTOR_ENCODING: &[u8] = b"rtdb.held-answer.vector\x01";
 const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
 
 pub fn recipe_digest(recipe: &[u8]) -> Digest {
@@ -80,6 +82,8 @@ enum AnswerValue<'a> {
     ExactVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, examined: u64 },
     ScopedFlatVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, recall: F64, bound: F64, examined: u64 },
     AggregatePage { fragment: &'a AggregateFragment, position: Option<&'a SectionPosition> },
+    ApproximateVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, mode: Nearness, bound: F64, examined: u64 },
+    Fused { rows: Vec<(Row, F64, Option<u32>, Option<u32>)>, resume: Option<(F64, &'a [u8], &'a [u8])>, vector: (Nearness, bool, F64, u64) },
 }
 
 impl RecordedAnswer {
@@ -94,7 +98,7 @@ impl RecordedAnswer {
                 }),
                 Shape::Total { .. } | Shape::Spatial { .. } => query.section_after.is_none(),
                 Shape::Vector { .. } => query.section_after.is_none(),
-                Shape::Text { .. } => query.section_after.is_none() && Self::explicit_places(query),
+                Shape::Text { .. } | Shape::Fuse { .. } => query.section_after.is_none() && Self::explicit_places(query),
                 _ => false,
             }
     }
@@ -122,13 +126,14 @@ impl RecordedAnswer {
         if !Self::can_record(query) { return Ok(None); }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
-        if matches!(query.shape, Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. })
+        if matches!(query.shape, Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } | Shape::Fuse { .. })
             && (answer.def.valid_time || footprint.is_place_selection())
         {
             return Ok(None);
         }
         let access = scope.for_table(answer.visibility_column.is_some());
-        if !Self::admits_vector_mode(query, access) { return Ok(None); }
+        let signed_vector = Self::is_signed_vector_query(query) && access == RowAccess::All;
+        if !signed_vector && !Self::admits_vector_mode(query, access) { return Ok(None); }
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let aggregate_page = matches!(answer.answer, Answer::SectionAggregate { .. });
         if aggregate_page && (!Self::admits_aggregate_page(query) || footprint.is_place_selection()) { return Ok(None); }
@@ -139,7 +144,7 @@ impl RecordedAnswer {
         let witness = WitnessEvidence::new(cut, incarnation, scope, selection, footprint.into_answer_ranges(), cut.system_time);
         let spans_places = query.predicate.spans_places();
         let query = Query { predicate, ..query.clone() };
-        Ok(Some(Self { witness, query, digest, spans_places, erasures, aggregate_page }))
+        Ok(Some(Self { witness, query, digest, spans_places, erasures, aggregate_page, signed_vector }))
     }
 
     pub fn witness(&self) -> &WitnessEvidence<WitnessSelection, SummaryWitness> { &self.witness }
@@ -151,7 +156,15 @@ impl RecordedAnswer {
     pub fn is_aggregate_page(&self) -> bool { self.aggregate_page }
 
     pub fn requires_local_signed_replay(&self) -> bool {
-        self.aggregate_page || matches!(self.query.shape, Shape::Text { .. })
+        self.aggregate_page || self.signed_vector || matches!(self.query.shape, Shape::Text { .. } | Shape::Fuse { .. })
+    }
+
+    pub fn uses_rank_routers(&self) -> bool {
+        self.signed_vector || matches!(self.query.shape, Shape::Fuse { ref vector, .. } if vector.near != Some(Nearness::Exact))
+    }
+
+    fn is_signed_vector_query(query: &Query) -> bool {
+        matches!(query.shape, Shape::Vector { near, .. } if near != Some(Nearness::Exact)) && Self::explicit_places(query)
     }
 
     fn admits_aggregate_page(query: &Query) -> bool {
@@ -339,7 +352,9 @@ impl RecordedAnswer {
         let held = HeldAnswer {
             witness: self.witness.clone(), recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasures: self.erasures,
         };
-        let mut bytes = if self.aggregate_page { AGGREGATE_PAGE_ENCODING } else { HELD_ENCODING }.to_vec();
+        let mut bytes = if self.aggregate_page { AGGREGATE_PAGE_ENCODING }
+            else if self.signed_vector { SIGNED_VECTOR_ENCODING }
+            else { HELD_ENCODING }.to_vec();
         witness_encoding().serialize_into(&mut bytes, &held).map_err(|_| AnswerReadToken::invalid())?;
         let handle = AnswerHandle::from_body(self.witness.cut().basis.position(), &bytes);
         Ok((handle, bytes, recipe))
@@ -349,10 +364,9 @@ impl RecordedAnswer {
         if AnswerHandle::from_body(handle.position, body) != handle || recipe.len() > AnswerRecipeToken::MAX_BYTES {
             return Err(AnswerReadToken::invalid());
         }
-        let (body, aggregate_page) = match body.strip_prefix(AGGREGATE_PAGE_ENCODING) {
-            Some(body) => (body, true),
-            None => (body.strip_prefix(HELD_ENCODING).ok_or_else(AnswerReadToken::invalid)?, false),
-        };
+        let (body, aggregate_page, signed_vector) = if let Some(body) = body.strip_prefix(AGGREGATE_PAGE_ENCODING) { (body, true, false) }
+            else if let Some(body) = body.strip_prefix(SIGNED_VECTOR_ENCODING) { (body, false, true) }
+            else { (body.strip_prefix(HELD_ENCODING).ok_or_else(AnswerReadToken::invalid)?, false, false) };
         let held: HeldAnswer = witness_encoding().with_limit(body.len() as u64)
             .deserialize(body)
             .map_err(|_| AnswerReadToken::invalid())?;
@@ -368,8 +382,9 @@ impl RecordedAnswer {
         if !Self::can_record(&query) || query.predicate.has_membership() || (aggregate_page && !Self::admits_aggregate_page(&query)) {
             return Err(AnswerReadToken::invalid());
         }
+        if signed_vector && !Self::is_signed_vector_query(&query) { return Err(AnswerReadToken::invalid()); }
         Ok(Self {
-            query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasures: held.erasures, aggregate_page,
+            query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasures: held.erasures, aggregate_page, signed_vector,
         })
     }
 }
@@ -404,12 +419,20 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
             let rows = page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect();
             AnswerValue::ScopedFlatVector { rows, resume: logical_rank_resume(page), recall, bound: served.bound, examined: served.examined }
         }
+        Answer::Nearest { page, served } => AnswerValue::ApproximateVector {
+            rows: page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect(),
+            resume: logical_rank_resume(page), mode: served.mode, bound: served.bound, examined: served.examined,
+        },
+        Answer::Fused { page, served } => AnswerValue::Fused {
+            rows: page.rows.iter().map(|(hit, score)| (projected(&hit.row.0), *score, hit.ranks.text, hit.ranks.vector)).collect(),
+            resume: logical_rank_resume(page), vector: (served.mode, served.exact, served.bound, served.examined),
+        },
         _ => return Ok(None),
     };
     value_digest(&value).map(Some)
 }
 
-fn logical_rank_resume<R>(page: &RankedPage<(Row, R)>) -> Option<(F64, &[u8], &[u8])> {
+fn logical_rank_resume<R>(page: &RankedPage<R>) -> Option<(F64, &[u8], &[u8])> {
     page.resume.as_ref().map(|cursor| {
         let position = &cursor.position;
         (position.score, position.id.as_slice(), position.place.as_slice())

@@ -667,6 +667,9 @@ fn answer_changed(
     let table = &query.predicate.table;
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let access = scope.for_table(label.is_some());
+    let first = if first.is_none() && access == RowAccess::All && answer.uses_rank_routers() {
+        router_model_change(view, answer)?
+    } else { first };
     if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {
         return Ok(WitnessCheck::Checked { first: None, expiry: None });
     }
@@ -743,6 +746,27 @@ fn answer_changed(
         return Ok(conflict(!agrees));
     }
     Ok(conflict(!answer.agrees(&defined.def, rows.iter(), time, access, label)?))
+}
+
+/// A different calibration or model can change an approximate observation without a row write.
+fn router_model_change(view: &View<'_>, answer: &RecordedAnswer) -> Result<Option<Version>> {
+    use crate::typed::routers::{model_id, router_models_table};
+
+    let models = router_models_table();
+    if !view.head.snapshot().contains_table(&models) { return Ok(None); }
+    let at = answer.witness().cut();
+    let selected = &answer.query().predicate.places;
+    let rows = view.reads.range(&models, &[], &[])?;
+    for event in rows.iter().flat_map(|(_, events)| events).filter(|event| event.system_from > at.system_time) {
+        let StoredOperation::Put(cells) = &event.operation else { continue; };
+        let scope = model_id(cells)?.scope;
+        if selected.contains(&scope.place) && answer.witness().footprint().sections().any(|key| {
+            key.table == scope.table && key.generation == scope.table_generation && key.identity == scope.projection
+        }) {
+            return Ok(Some(view.cut.basis.version()));
+        }
+    }
+    Ok(None)
 }
 
 /// The commits, router change and expiry the places `owns` admits saw since the witness's cut, at `view`'s head; `None`
@@ -1139,7 +1163,7 @@ pub async fn live_witness(
     judge_witness_parts(witness, vec![part], head.cut().basis.version(), now)
 }
 
-/// An activation or taint can change the ranking without writing a signed row in the selected table.
+/// An activation, taint or retirement can change the ranking without writing a signed row in the selected table.
 fn first_router_change<'a>(
     events: impl Iterator<Item = &'a StoredEvent>, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, at: Cut,
     owned: &dyn Fn(&[u8]) -> bool,
@@ -1160,7 +1184,8 @@ fn first_router_change<'a>(
         let version = match generation.state() {
             RouterGenerationState::Active { activated_at } => activated_at,
             RouterGenerationState::Tainted { tainted_at } => tainted_at,
-            RouterGenerationState::Staged | RouterGenerationState::Retired { .. } => continue,
+            RouterGenerationState::Retired { retired_at } => retired_at,
+            RouterGenerationState::Staged => continue,
         };
         if version > at.basis.version() {
             first = Some(first.map_or(version, |before: Version| before.min(version)));

@@ -1,10 +1,9 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{EraseMark, LineageErasures, Slot};
-use rtdb_fold_persisted::{HeadState, catalog::Admission, index::{Repair, repaired_sections_at}, persisted::KeySeek};
+use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, persisted::KeySeek};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
 use rtdb_index::section::SectionKey;
-use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::index_key::KeyRange;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
@@ -103,30 +102,12 @@ impl<'a> OrderedRanges<'a> {
 
     /// Reads the router lifecycle and model rows at this pinned cut under the ranked read's memory admission.
     pub async fn vector_routers(&self, budget: &mut ReadBudget) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
-        committed_vector_routers(&self.head, self.storage.engine_files(), self.cut, &mut budget.0).await
+        rtdb_tx::typed::routers::committed_vector_routers(&self.head, self.storage.engine_files(), self.cut, &mut budget.0).await
     }
 
     pub async fn written_at(&self, time: Timestamp) -> Result<u64> {
         rtdb_fold_persisted::persisted::batch_written_at(self.head.as_ref(), self.storage.engine_files(), time).await
     }
-}
-
-/// Reads committed lifecycle, model and calibration rows for a serving capture.
-pub async fn committed_vector_routers(
-    head: &HeadState, storage: &Arc<BufferPool>, cut: Cut, admission: &mut Admission,
-) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
-    use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
-    use rtdb_tx::typed::routers::{committed_routers, router_generations_table, router_models_table};
-
-    let lifecycle = router_generations_table();
-    if !head.snapshot().contains_table(&lifecycle) { return Ok(Vec::new()); }
-    let models = router_models_table();
-    let keys = [&lifecycle, &models].into_iter().map(|table| ReadKey::Range {
-        table: table.clone(), lo: Vec::new(), hi: Vec::new(),
-    }).collect();
-    let reads = prefetch(head, storage, &keys, cut, admission).await?;
-    let histories = |table| reads.range(table, &[], &[]).map(|rows| rows.iter().map(|(_, events)| events.clone()).collect::<Vec<_>>());
-    committed_routers(&histories(&lifecycle)?, &histories(&models)?, head.snapshot())
 }
 
 pub(crate) fn text_statistics(

@@ -221,8 +221,8 @@ pub trait RankedSectionViews: Send + Sync {
     fn sources<'a>(&'a self, places: &'a BTreeSet<Vec<u8>>) -> Vec<RankedSectionsAtPlace<'a>>;
 }
 
-/// Signed inputs of a text page at its admitted cut and evaluation clock.
-pub trait TextPageSource: Sync {
+/// Signed inputs of a ranked page at its admitted cut and evaluation clock.
+pub trait RankedPageSource: Sync {
     type Budget: Admission;
     type Sections: RankedSectionViews;
 
@@ -234,13 +234,16 @@ pub trait TextPageSource: Sync {
     fn text_statistics_label(&self, label: &[u8]) -> Result<[u8; 32]>;
     fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
-    fn sections(&self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>, budget: &mut Self::Budget)
+    fn sections(&self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;
+    fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
+    fn applied_version(&self) -> Option<rtdb_value::coord::Version>;
+    fn vector_routing(&self) -> VectorRouting;
 }
 
-struct ServingText<'a, S>(&'a S);
+struct ServingRanked<'a, S>(&'a S);
 
-impl<S: SectionSource> TextPageSource for ServingText<'_, S> {
+impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
     type Budget = S::Budget;
     type Sections = S::RankedSections;
 
@@ -255,9 +258,12 @@ impl<S: SectionSource> TextPageSource for ServingText<'_, S> {
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         self.0.rows(def, ranges, None, budget).await
     }
-    async fn sections(&self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>, budget: &mut Self::Budget) -> Result<Self::Sections> {
-        self.0.ranked_sections(key, range, places, &[], budget).await
+    async fn sections(&self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], budget: &mut Self::Budget) -> Result<Self::Sections> {
+        self.0.ranked_sections(key, range, places, routers, budget).await
     }
+    async fn routers(&self, budget: &mut Self::Budget) -> Result<Vec<CommittedRouter>> { self.0.routers(budget).await }
+    fn applied_version(&self) -> Option<rtdb_value::coord::Version> { self.0.applied_version() }
+    fn vector_routing(&self) -> VectorRouting { self.0.vector_routing() }
 }
 
 pub struct LocalRankedSections<S>(pub S);
@@ -1190,7 +1196,19 @@ async fn vector_answer<S: SectionSource>(
     budget: &mut S::Budget, access: RowAccess<'_>,
     additions: &[&Row], mut work: Option<&mut QueryWork>,
 ) -> Result<Answer<AdapterRow>> {
+    vector_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work).await
+}
+
+async fn vector_page<S: RankedPageSource>(
+    captured: &S, boundary: RankBoundary, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
+    budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
+) -> Result<Answer<AdapterRow>> {
+    let cut = boundary.cut();
     let Shape::Vector { index: name, near, .. } = &query.shape else { unreachable!() };
+    if matches!(boundary, RankBoundary::Recorded(_)) && access == RowAccess::Hidden {
+        let (_, ranking) = boundary.vector_rank(query, &defined.def, [0; 32])?;
+        return Ok(ranking.finish());
+    }
     let previous_entries = work.as_ref().map(|work| work.index_entries);
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No vector projection"))?;
@@ -1213,7 +1231,7 @@ async fn vector_answer<S: SectionSource>(
             let flat = places.iter().filter(|place| !active.contains_key(*place)).map(Vec::as_slice).collect();
             if let Some(work) = &mut work { work.path(AccessPath::VectorApproximate, Some(name)); }
             let mut answer = vector_ann_answer(
-                captured, cut, defined, query, &key, flat, active.into_values().collect(), budget, additions, work,
+                captured, boundary, defined, query, &key, flat, active.into_values().collect(), budget, additions, work,
             ).await?;
             let Answer::Nearest { page, .. } = &mut answer else { unreachable!() };
             page.footprint = range_footprint(&query.predicate, key, ranges);
@@ -1222,7 +1240,7 @@ async fn vector_answer<S: SectionSource>(
     }
     let generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.generation\0")
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
-    let (plan, mut ranking) = query.vector_rank(&defined.def, cut, generation).map_err(invalid_predicate)?;
+    let (plan, mut ranking) = boundary.vector_rank(query, &defined.def, generation)?;
     if captured.vector_routing() == VectorRouting::Exact || matches!(access, RowAccess::Labels(_)) { ranking = ranking.without_router(); }
     if let Some(work) = &mut work { work.path(AccessPath::VectorExact, Some(name)); }
     for row in additions {
@@ -1232,12 +1250,13 @@ async fn vector_answer<S: SectionSource>(
         ranking.add(row, &AdapterOrigin::Staged, None)?;
     }
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
-        let sections = captured.ranked_sections(&key, &(first.0.clone(), last.1.clone()), places, &[], budget).await?;
+        let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), places, &[], budget).await?;
         let mut sources = sections.sources(places);
         let admitted = if matches!(access, RowAccess::Labels(_)) {
             let keys = sources.iter().flat_map(|source| plan.score(source)).map(|candidate| candidate.map(|candidate| candidate.key))
                 .collect::<Result<BTreeSet<_>>>()?;
-            Some(admitted_versions(captured, defined, keys, None, budget).await?)
+            let rows = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
+            Some(rows.into_iter().flatten().map(|(version, _)| version).collect())
         } else {
             None
         };
@@ -1260,11 +1279,12 @@ async fn vector_answer<S: SectionSource>(
     Ok(Answer::Nearest { page, served })
 }
 
-async fn vector_ann_answer<S: SectionSource>(
-    captured: &S, cut: Cut, defined: &Defined, query: &Query, key: &SectionKey,
+async fn vector_ann_answer<S: RankedPageSource>(
+    captured: &S, boundary: RankBoundary, defined: &Defined, query: &Query, key: &SectionKey,
     flat: Vec<&[u8]>, routers: Vec<CommittedRouter>, budget: &mut S::Budget,
     additions: &[&Row], mut work: Option<&mut QueryWork>,
 ) -> Result<Answer<AdapterRow>> {
+    let cut = boundary.cut();
     let Shape::Vector { index, vector, near, limit, .. } = &query.shape else { unreachable!() };
     let previous_entries = work.as_ref().map(|work| work.index_entries);
     let Some(IndexKind::Vector { recall, .. }) = defined.def.index(index).map(|def| &def.kind) else { unreachable!() };
@@ -1284,7 +1304,7 @@ async fn vector_ann_answer<S: SectionSource>(
             generation.update(place);
         }
     }
-    let (plan, ranking) = query.vector_rank(&defined.def, cut, generation.finalize().into()).map_err(invalid_predicate)?;
+    let (plan, ranking) = boundary.vector_rank(query, &defined.def, generation.finalize().into())?;
     let mut ranking = ranking.calibrated();
     for row in additions {
         if let Some(work) = &mut work && query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid) {
@@ -1300,7 +1320,7 @@ async fn vector_ann_answer<S: SectionSource>(
         let id = router.generation.id();
         let range = rtdb_index::projection::vector_generation_range(&id.scope.place, id.staged_at.0);
         let places = BTreeSet::from([id.scope.place.clone()]);
-        let sections = captured.ranked_sections(&router.key, &range, &places, &routers, budget).await?;
+        let sections = captured.sections(&router.key, &range, &places, &routers, budget).await?;
         let calibrated = match &router.calibration {
             Some(calibration) => calibration.cells(limit, target, router.model.leaves()),
             None => {
@@ -1323,7 +1343,7 @@ async fn vector_ann_answer<S: SectionSource>(
     for place in flat {
         let range = rtdb_index::projection::vector_flat_range(place);
         let places = BTreeSet::from([place.to_vec()]);
-        let sections = captured.ranked_sections(key, &range, &places, &[], budget).await?;
+        let sections = captured.sections(key, &range, &places, &[], budget).await?;
         for source in sections.sources(&places) {
             inspected = inspected.combine(plan.statistics(&source)?)?;
             let limit = ranking.flat_place_limit();
@@ -1355,7 +1375,7 @@ async fn vector_ann_answer<S: SectionSource>(
     Ok(answer)
 }
 
-async fn score_vector_candidates<S: SectionSource>(
+async fn score_vector_candidates<S: RankedPageSource>(
     captured: &S, defined: &Defined, mut candidates: impl Iterator<Item = Result<VectorCandidate>>,
     ranking: &mut VectorRanking<'_, AdapterOrigin>, mut work: Option<&mut QueryWork>, budget: &mut S::Budget,
     valid: ValidSelect, flat_limit: Option<u64>,
@@ -1365,7 +1385,7 @@ async fn score_vector_candidates<S: SectionSource>(
         if batch.is_empty() { break; }
         let versions: BTreeSet<_> = batch.iter().map(|candidate| candidate.version).collect();
         let keys: BTreeSet<_> = batch.iter().map(|candidate| &candidate.key).collect();
-        let found = captured.rows(defined, keys.into_iter().map(|key| index::row_point(key)).collect(), None, budget).await?;
+        let found = captured.rows(defined, keys.into_iter().map(|key| index::row_point(key)).collect(), budget).await?;
         for (version, (row, origin)) in found.into_iter().flatten() {
             if versions.contains(&version) {
                 if let Some(work) = &mut work && valid.admits(&row.valid) { work.examined(1, true); }
@@ -1380,8 +1400,16 @@ async fn score_vector_candidates<S: SectionSource>(
 async fn fuse_answer<S: SectionSource>(
     captured: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>,
-    additions: &[&Row], mut work: Option<&mut QueryWork>,
+    additions: &[&Row], work: Option<&mut QueryWork>,
 ) -> Result<Answer<AdapterRow>> {
+    fused_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work).await
+}
+
+async fn fused_page<S: RankedPageSource>(
+    captured: &S, boundary: RankBoundary, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
+    budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
+) -> Result<Answer<AdapterRow>> {
+    let cut = boundary.cut();
     let Shape::Fuse { text, vector, .. } = &query.shape else { unreachable!() };
     let table_generation = captured.generation(&defined.def.table.table_ref());
     let text_key = section_key(&defined.def, &text.index, table_generation).ok_or_else(|| invalid_predicate("No text projection"))?;
@@ -1390,12 +1418,12 @@ async fn fuse_answer<S: SectionSource>(
         .chain_update(table_generation.to_be_bytes()).chain_update(text_key.identity).chain_update(vector_key.identity)
         .finalize().into();
     let (text_query, vector_query) = query.fuse_components();
-    let text_answer = text_answer(
-        captured, cut, defined, &text_query, places, budget, access, additions, work.as_deref_mut(),
+    let text_answer = text_page(
+        captured, boundary, defined, &text_query, places, budget, access, additions, work.as_deref_mut(),
     ).await?;
     let text_candidates = work.as_ref().map(|work| work.ranked_candidates);
-    let vector_answer = vector_answer(
-        captured, cut, defined, &vector_query, places, budget, access, additions, work.as_deref_mut(),
+    let vector_answer = vector_page(
+        captured, boundary, defined, &vector_query, places, budget, access, additions, work.as_deref_mut(),
     ).await?;
     let Answer::Ranked(text_page) = text_answer else { unreachable!() };
     let Answer::Nearest { page: vector_page, served } = vector_answer else { unreachable!() };
@@ -1404,39 +1432,62 @@ async fn fuse_answer<S: SectionSource>(
         work.path(AccessPath::Fuse, Some(&text.index));
         work.ranked_candidates = work.ranked_candidates.saturating_add(text_candidates);
     }
-    query.fuse_rank(cut, generation, text_page, vector_page, served).map_err(invalid_predicate)
+    match boundary {
+        RankBoundary::Captured(_) => query.fuse_rank(cut, generation, text_page, vector_page, served),
+        RankBoundary::Recorded(_) => query.fuse_replay_rank(cut, text_page, vector_page, served),
+    }.map_err(invalid_predicate)
 }
 
 async fn text_answer<S: SectionSource>(
     captured: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], work: Option<&mut QueryWork>,
 ) -> Result<Answer<AdapterRow>> {
-    text_page(&ServingText(captured), TextBoundary::Captured(cut), defined, query, places, budget, access, additions, work).await
+    text_page(&ServingRanked(captured), RankBoundary::Captured(cut), defined, query, places, budget, access, additions, work).await
 }
 
-/// Replay the original logical cursor against the assigned clock and the predecessor's signed text sources.
-pub async fn replay_text<S: TextPageSource>(
+/// Replay the original logical cursor against the assigned clock and the predecessor's signed rank sources.
+pub async fn replay_ranked<S: RankedPageSource>(
     source: &S, cut: Cut, defined: &Defined, query: &Query, budget: &mut S::Budget, access: RowAccess<'_>,
 ) -> Result<Answer<AdapterRow>> {
-    if access == RowAccess::Hidden {
-        return Ok(Answer::Ranked(query.text_replay_window(cut.basis).finish()));
-    }
     let visibility = source.visibility_column(&defined.def.table.table_ref());
     let additions: Vec<_> = admitted_staged_rows(query, cut.system_time, access, visibility).collect();
-    text_page(source, TextBoundary::Recorded(cut), defined, query, &query.predicate.places, budget, access, &additions, None).await
+    let boundary = RankBoundary::Recorded(cut);
+    let places = &query.predicate.places;
+    match &query.shape {
+        Shape::Text { .. } => text_page(source, boundary, defined, query, places, budget, access, &additions, None).await,
+        Shape::Vector { .. } => vector_page(source, boundary, defined, query, places, budget, access, &additions, None).await,
+        Shape::Fuse { .. } => fused_page(source, boundary, defined, query, places, budget, access, &additions, None).await,
+        _ => Err(invalid_predicate("The observation does not name a signed ranked read")),
+    }
 }
 
 #[derive(Clone, Copy)]
-enum TextBoundary {
+enum RankBoundary {
     Captured(Cut),
     Recorded(Cut),
 }
 
-async fn text_page<S: TextPageSource>(
-    captured: &S, boundary: TextBoundary, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
+impl RankBoundary {
+    fn cut(self) -> Cut {
+        match self { Self::Captured(cut) | Self::Recorded(cut) => cut }
+    }
+
+    fn vector_rank<'q>(self, query: &'q Query, def: &'q TableDef, generation: [u8; 32]) -> Result<(VectorCandidates<'q>, VectorRanking<'q, AdapterOrigin>)> {
+        match self {
+            Self::Captured(cut) => query.vector_rank(def, cut, generation),
+            Self::Recorded(cut) => query.vector_replay_rank(def, cut),
+        }.map_err(invalid_predicate)
+    }
+}
+
+async fn text_page<S: RankedPageSource>(
+    captured: &S, boundary: RankBoundary, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>, additions: &[&Row], mut work: Option<&mut QueryWork>,
 ) -> Result<Answer<AdapterRow>> {
-    let cut = match boundary { TextBoundary::Captured(cut) | TextBoundary::Recorded(cut) => cut };
+    let cut = boundary.cut();
+    if matches!(boundary, RankBoundary::Recorded(_)) && access == RowAccess::Hidden {
+        return Ok(Answer::Ranked(query.text_replay_window(cut.basis).finish()));
+    }
     let Shape::Text { index: name, query: terms, .. } = &query.shape else { unreachable!() };
     if let Some(work) = &mut work { work.path(AccessPath::Text, Some(name)); }
     let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
@@ -1448,7 +1499,7 @@ async fn text_page<S: TextPageSource>(
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
     let ranges = text.ranges(places);
     let held = match ranges.section_range() {
-        Some(range) => Some(captured.sections(&key, &range, places, budget).await?),
+        Some(range) => Some(captured.sections(&key, &range, places, &[], budget).await?),
         None => None,
     };
     let mut sources = held.as_ref().map_or_else(Vec::new, |sections| sections.sources(places));
@@ -1536,8 +1587,8 @@ async fn text_page<S: TextPageSource>(
         generation.update(key.identity);
     }
     let mut window = match boundary {
-        TextBoundary::Captured(cut) => query.text_window(cut, generation.finalize().into(), ranking_digest(&ranked.hits)).map_err(invalid_predicate)?,
-        TextBoundary::Recorded(cut) => query.text_replay_window(cut.basis),
+        RankBoundary::Captured(cut) => query.text_window(cut, generation.finalize().into(), ranking_digest(&ranked.hits)).map_err(invalid_predicate)?,
+        RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis),
     };
     let start = ranked.hits.partition_point(|hit| !window.may_include(hit.score, &hit.id, &hit.place));
     let mut certified_prefix = start;

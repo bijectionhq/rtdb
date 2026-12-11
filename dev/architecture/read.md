@@ -169,6 +169,9 @@ The dependency covers the input through the next prefix, including retracted pre
 After a possible change, the writer uses the serving prefix walk on the predecessor's signed sections at the assigned expiry clock.
 Single-log text observations over explicit places reuse the serving BM25 scorer, with signed predecessor postings and the corpus statistics admitted at the assigned clock.
 For a table without valid-time slices, replay compares the new page from the recorded logical score, id and place.
+The single-log signed replay also serves approximate vector and fused observations over explicit places on those tables.
+It loads the predecessor's router lifecycle, models and calibration when the query uses learned routing.
+It compares the vector serving evidence and the fused text and vector component ranks along with the page.
 Fuse takes a bounded window from each of the text and vector section readers under the same captured cut, predicate and staged overlay.
 It combines the windows by reciprocal rank with offset 60, carries the vector component's serving evidence, and pins its continuation to both projection identities and the fused order.
 The cursor binds each hit's component ranks and resumes strictly after the last hit's descending score and ascending `(place, id, valid_from)` position.

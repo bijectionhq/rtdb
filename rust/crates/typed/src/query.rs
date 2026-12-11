@@ -303,13 +303,30 @@ impl Query {
     pub fn vector_rank<'q, R: Clone>(
         &'q self, def: &'q TableDef, cut: TimedCut, generation: [u8; 32],
     ) -> Result<(VectorCandidates<'q>, VectorRanking<'q, R>), String> {
+        self.vector_rank_in(def, cut, Some(generation))
+    }
+
+    pub(crate) fn vector_replay_rank<'q, R: Clone>(
+        &'q self, def: &'q TableDef, cut: TimedCut,
+    ) -> Result<(VectorCandidates<'q>, VectorRanking<'q, R>), String> {
+        self.vector_rank_in(def, cut, None)
+    }
+
+    fn vector_rank_in<'q, R: Clone>(
+        &'q self, def: &'q TableDef, cut: TimedCut, generation: Option<[u8; 32]>,
+    ) -> Result<(VectorCandidates<'q>, VectorRanking<'q, R>), String> {
         let Shape::Vector { index, vector, near, project, limit, after } = &self.shape else { unreachable!() };
         let Some(IndexKind::Vector { column, filter_fields, recall, .. }) = def.index(index).map(|index| &index.kind) else {
             return Err("The vector query has no declared index".into());
         };
         let mode = near.unwrap_or(Nearness::Approximate { recall: recall.unwrap_or(F64(0.95)) });
-        let ranking = self.ranked_digest(cut, project, *limit, (1u8, index, vector, mode));
-        let window = RankedWindow::new(RankOrder::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?;
+        let window = match generation {
+            Some(generation) => {
+                let ranking = self.ranked_digest(cut, project, *limit, (1u8, index, vector, mode));
+                RankedWindow::new(RankOrder::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?
+            }
+            None => RankedWindow::replay_ascending(cut.basis, after.as_ref(), project, *limit, (&self.predicate).into()),
+        };
         let candidates = VectorCandidates::new(&self.predicate, filter_fields, cut.system_time.0, vector.len(), &self.staged);
         Ok((candidates, VectorRanking {
             column, components: vector, predicate: &self.predicate, mode, window, examined: 0, budget: vector::VectorBudget::Flat,

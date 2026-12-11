@@ -9,15 +9,15 @@ use rtdb_fold_persisted::{
     read::published_text_statistics_at_clock,
 };
 use rtdb_format::event::StoredOperation;
-use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{PartitionLimit, PublishedStatistics}};
-use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, LocalRankedSections, TextPageSource}};
+use rtdb_index::{projection::VersionId, router::CommittedRouter, section::SectionKey, text::epochs::{PartitionLimit, PublishedStatistics}};
+use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, LocalRankedSections, RankedPageSource, VectorRouting}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    coord::TimedCut, error::Result, id::TableRef, index_key::KeyRange, labels::{ReaderScope, RowAccess}, time::Interval,
+    coord::{TimedCut, Version}, error::Result, id::TableRef, index_key::KeyRange, labels::{ReaderScope, RowAccess}, time::Interval,
     timestamp::Timestamp,
 };
 
-use crate::typed::{cells, derive::TypedDerivation};
+use crate::typed::{cells, derive::{RoutedDerivation, TypedDerivation}, routers::committed_vector_routers};
 
 use super::Observation;
 
@@ -28,7 +28,7 @@ pub(super) async fn compare(
     let query = observation.answer.query();
     let table = query.predicate.table.table_ref();
     let resident = head.make_resident(std::slice::from_ref(&table)).await?;
-    let source = SignedText {
+    let source = SignedRanks {
         head: &resident, buffers, memory, scope: &observation.scope, visibility: observation.visibility.as_deref(),
         clock: observation.time,
         derivation: TypedDerivation {
@@ -38,11 +38,11 @@ pub(super) async fn compare(
     };
     let cut = TimedCut { system_time: observation.time, ..head.cut() };
     let access = observation.scope.for_table(observation.visibility.is_some());
-    let answer = read::replay_text(&source, cut, &observation.defined, query, &mut Budget(admission), access).await?;
+    let answer = read::replay_ranked(&source, cut, &observation.defined, query, &mut Budget(admission), access).await?;
     observation.answer.agrees_signed_answer(&answer)
 }
 
-struct SignedText<'a> {
+struct SignedRanks<'a> {
     head: &'a HeadState,
     buffers: &'a Arc<BufferPool>,
     memory: &'a Arc<MemoryBudget>,
@@ -58,7 +58,7 @@ impl read::Admission for Budget<'_> {
     fn charge(&mut self, bytes: u64) -> Result<()> { self.0.charge(bytes) }
 }
 
-impl<'a> TextPageSource for SignedText<'a> {
+impl<'a> RankedPageSource for SignedRanks<'a> {
     type Budget = Budget<'a>;
     type Sections = LocalRankedSections<IndexSections>;
 
@@ -105,8 +105,26 @@ impl<'a> TextPageSource for SignedText<'a> {
         }).collect()
     }
 
-    async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &BTreeSet<Vec<u8>>, _: &mut Self::Budget) -> Result<Self::Sections> {
-        repaired_sections_at(self.head.snapshot(), self.buffers, key, range, self.head.cut().basis.position(),
-            Repair { memory: self.memory, derivation: &self.derivation }).await.map(LocalRankedSections)
+    async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], _: &mut Self::Budget) -> Result<Self::Sections> {
+        let cut = self.head.cut().basis.position();
+        let sections = if routers.is_empty() {
+            repaired_sections_at(self.head.snapshot(), self.buffers, key, range, cut,
+                Repair { memory: self.memory, derivation: &self.derivation }).await?
+        } else {
+            let derivation = RoutedDerivation {
+                base: TypedDerivation { cut_time: self.derivation.cut_time, definitions: self.derivation.definitions.clone() },
+                routers: routers.to_vec(),
+            };
+            repaired_sections_at(self.head.snapshot(), self.buffers, key, range, cut,
+                Repair { memory: self.memory, derivation: &derivation }).await?
+        };
+        Ok(LocalRankedSections(sections))
     }
+
+    async fn routers(&self, budget: &mut Self::Budget) -> Result<Vec<CommittedRouter>> {
+        committed_vector_routers(self.head, self.buffers, self.head.cut(), budget.0).await
+    }
+
+    fn applied_version(&self) -> Option<Version> { Some(self.head.cut().basis.version()) }
+    fn vector_routing(&self) -> VectorRouting { VectorRouting::Calibrated }
 }

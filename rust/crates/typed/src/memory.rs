@@ -297,8 +297,8 @@ impl MemoryDatabase {
             TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
         }).collect::<Result<_>>()?;
         let recorded_answers = result.answers.iter().zip(queries).map(|(answer, query)| {
-            if matches!(query.shape, Shape::Text { .. }) { return Ok(None); }
             let Some(answer) = RecordedAnswer::capture(cut, self.state.incarnation, scope, erasures, query, answer)? else { return Ok(None); };
+            if answer.requires_local_signed_replay() && !answer.is_aggregate_page() { return Ok(None); }
             let (handle, body, recipe) = answer.hold()?;
             let sealer = TokenSealer::new(self.id);
             let sealed = sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes();

@@ -238,6 +238,9 @@ entity TypedRead {
     -- Typed vector candidates come from signed sections at the pinned cut.
     -- The vector query opts into exact mode or uses approximate mode at its declared or overridden recall target.
     -- Every vector answer carries the served mode, exactness, omitted-distance bound and examined count even when empty.
+    -- Single-log approximate vector and fused observations over explicit places and without valid-time slices can record their scored pages.
+    -- Ordered replay uses the predecessor's signed flat or calibrated rank, its committed router inputs and the original logical cursor.
+    -- A fused comparison includes each component rank and the vector serving evidence.
     -- A label-scoped approximate query uses the exact flat candidate path at capture and ordering.
     -- Its recorded answer retains the logical continuation, requested recall, served distance bound and examined count.
     -- Ordering reruns the exact scorer if the signed dependency reaches that observation.
