@@ -10,12 +10,14 @@ use crate::merge::row_bytes;
 
 pub(crate) struct MergeStep<'a> {
     states: EntityStates<'a, AdmittedPolygonCalculator>,
-    horizon: Option<Timestamp>,
+    last_prunable_time: Option<i64>,
 }
 
 impl<'a> MergeStep<'a> {
     pub(crate) fn new(horizon: Option<Timestamp>) -> Self {
-        Self { states: EntityStates::new(), horizon }
+        // The horizon is the first readable time, including every retained version that ties there.
+        let last_prunable_time = horizon.and_then(|floor| floor.0.checked_sub(1));
+        Self { states: EntityStates::new(), last_prunable_time }
     }
 
     pub(crate) fn visit(
@@ -28,9 +30,9 @@ impl<'a> MergeStep<'a> {
             AdmittedPolygonCalculator::new(None, Arc::clone(memory))
         })?;
         let Some((mut recency, superseded)) = calculator.visit(&event.header(), |polygon| {
-            let superseded = self.horizon.is_some_and(|horizon| {
+            let superseded = self.last_prunable_time.is_some_and(|last_prunable_time| {
                 polygon.ranges().all(|(lower, upper, system_to)| {
-                    system_cell_closed(lower.0, upper.0, system_to.0, horizon.0)
+                    system_cell_closed(lower.0, upper.0, system_to.0, last_prunable_time)
                 })
             });
             Ok((polygon.recency(), superseded))

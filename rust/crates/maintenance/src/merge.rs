@@ -1147,14 +1147,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_version_superseded_at_or_before_the_horizon_is_dropped_and_the_one_in_force_there_is_kept() -> Result<()> {
+    async fn compaction_keeps_versions_superseded_at_the_time_floor() -> Result<()> {
+        use rtdb_value::{position::TxId, time::EventPosition};
+
         let rows = versions(&[(40, StoredOperation::Delete), (20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
         assert_eq!(merged_under(&rows, None).await?, rows, "without a horizon every version is kept");
         assert_eq!(merged_under(&rows, Some(Timestamp(25))).await?, rows[..2],
             "a read at 25 or later sees the version from 20 or the one from 40, never the one from 10");
-        assert_eq!(merged_under(&rows, Some(Timestamp(20))).await?, rows[..2],
-            "the version from 10 is in force until 20 exclusive, so a horizon at its successor's time drops it");
+        assert_eq!(merged_under(&rows, Some(Timestamp(20))).await?, rows);
         assert_eq!(merged_under(&rows, Some(Timestamp(19))).await?, rows, "a read at 19 still sees the version from 10");
+        let mut tied = versions(&[(20, StoredOperation::Delete), (20, StoredOperation::Delete), (10, StoredOperation::Delete)]);
+        for (row, version) in tied.iter_mut().zip([3, 2, 1]) {
+            row.position = Some(EventPosition { transaction: TxId(version), ordinal: 1 });
+        }
+        assert_eq!(merged_under(&tied, Some(Timestamp(20))).await?, tied);
+        assert_eq!(merged_under(&tied, Some(Timestamp(21))).await?, tied[..1]);
         Ok(())
     }
 

@@ -95,8 +95,8 @@ pub struct CompactionJob {
     /// For a job that consumes a file admitted before the table's latest erase: the erase version
     /// its publication witnesses, covered by `mask`.
     pub(crate) absorbs_erase: Option<Version>,
-    /// The compaction horizon the planner passed in: the merge drops every version whose successor's system time is at
-    /// or before it, and the publication records it.
+    /// The first readable system time the planner passed in: the merge drops versions fully superseded before it,
+    /// and the publication records it.
     pub(crate) horizon: Option<Timestamp>,
     /// The complete-table rewrite requested by an explicit floor raise.
     pub(crate) certifies_pruning: bool,

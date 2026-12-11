@@ -9552,6 +9552,11 @@ class ShellTests(unittest.TestCase):
              "events.sort_by_key(|event| (event.system_from, event.header().ordinal()));"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_rejected_replacements(
+            shell, "compaction prunes closed cells only strictly before the first retained time",
+            "horizon.and_then(|floor| floor.0.checked_sub(1))",
+            ("horizon.map(|floor| floor.0)", "horizon.map(|floor| floor.0.wrapping_sub(1))"),
+        )
         law = "a feed window over a version that records its position is a window over positions"
         window = "(after < position || (request.after_event.is_some() && after == position)) && position <= through;"
         self.check_rejected_replacements(shell, law, window, (
