@@ -641,7 +641,7 @@ impl FrameHeader {
     }
 
     pub fn commitment(&self, record_leaf: &[u8; 32]) -> Result<[u8; 32]> {
-        let header_leaf = hash(b"logkeeper/plain-header/v1\0", &[&self.encode()?]);
+        let header_leaf = hash(b"rtdb/plain-header/v1\0", &[&self.encode()?]);
         Ok(hash(b"rtdb/plain-commit/v1\0", &[&header_leaf, record_leaf]))
     }
 }
@@ -760,6 +760,15 @@ mod tests {
 
     fn genesis(birth: Birth, coordinates: FrameCoordinates) -> FrameHeader {
         FrameHeader::Genesis { birth, coordinates, digest: [3; 32] }
+    }
+
+    #[test]
+    fn the_plain_commitment_uses_rtdbs_header_domain() {
+        let header = continuing(ContinuingTime::Untimed, FrameCoordinates::default());
+        let encoded = header.encode().unwrap();
+        let record_leaf = [7; 32];
+        let header_leaf = hash(b"rtdb/plain-header/v1\0", &[&encoded]);
+        assert_eq!(header.commitment(&record_leaf).unwrap(), hash(b"rtdb/plain-commit/v1\0", &[&header_leaf, &record_leaf]));
     }
 
     #[test]
