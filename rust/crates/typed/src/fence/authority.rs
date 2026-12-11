@@ -4,17 +4,18 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
 use rtdb_value::coord::DatabaseId;
+use serde::Serialize;
 
 use super::{FenceKey, FenceLineage, FenceMutation, FenceSpan, FenceUpper, FenceValue};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct FenceIssuer {
     pub generation: NonZeroU64,
     pub lineage: FenceLineage,
 }
 
 /// The full contents of the cell's lineage register at one generation.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct LineageStamp {
     issuer: FenceIssuer,
     sealed_ids: BTreeSet<DatabaseId>,
@@ -81,7 +82,7 @@ impl LineageStamp {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum FenceWrite {
     Raise {
         key: FenceKey,

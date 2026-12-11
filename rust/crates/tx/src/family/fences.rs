@@ -42,6 +42,38 @@ pub(crate) fn claim_of(message: proto::FenceClaim) -> Result<FenceClaim> {
     })
 }
 
+pub(crate) fn state(state: &FenceState) -> proto::FenceState {
+    use proto::fence_state::Value;
+    proto::FenceState {
+        fence: Some(id(state.fence)),
+        raised_at: Some(state.raised_at.0),
+        value: Some(match state.value {
+            FenceValue::At(at) => Value::At(at.get()),
+            FenceValue::Sealed => Value::Sealed(proto::Empty {}),
+        }),
+    }
+}
+
+pub(crate) fn state_of(message: proto::FenceState) -> Result<FenceState> {
+    use proto::fence_state::Value;
+    let fence = id_of(message.fence)?;
+    let at = message
+        .raised_at
+        .filter(|at| *at > 0)
+        .ok_or_else(|| invalid("A fence state needs a positive change version"))?;
+    let value = match required(message.value, "a fence state value")? {
+        Value::At(value) => {
+            FenceValue::at(value).ok_or_else(|| invalid("A fence state value must be positive"))?
+        }
+        Value::Sealed(_) => FenceValue::Sealed,
+    };
+    Ok(FenceState {
+        fence,
+        value,
+        raised_at: Version(at),
+    })
+}
+
 pub(crate) fn premises(value: &FencePremises) -> Option<proto::FencePremises> {
     (!value.is_empty()).then(|| proto::FencePremises {
         claims: value.claims.iter().map(claim).collect(),

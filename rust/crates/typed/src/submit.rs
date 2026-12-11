@@ -373,6 +373,7 @@ pub enum Mutation {
     RequireUnique(UniqueCondition),
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
     DefineWithCoverage { def: TableDef, visibility: Option<rtdb_value::labels::Visibility>, uncovered_fields: BTreeSet<String> },
+    Fence(crate::fence::FenceWrite),
 }
 
 /// An exact ordered-index tuple at one logical place, judged at commit.
@@ -620,7 +621,8 @@ pub fn row_addresses<'a>(
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
-            | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. } => {}
+            | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. }
+            | Mutation::Fence(_) => {}
         }
     }
     rows
@@ -737,7 +739,7 @@ impl Submit {
                 Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. }) => {}
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
-                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } => {}
+                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) => {}
             }
         }
         tables
@@ -757,6 +759,15 @@ impl Submit {
     /// Whether a branch explicitly raises a wrapping protection's floor.
     pub fn explicitly_raises_generation_floor(&self) -> bool {
         self.all_ops().any(|op| matches!(op, Mutation::RaiseGenerationFloor { .. }))
+    }
+
+    pub fn has_fence_writes(&self) -> bool {
+        self.all_ops().any(|op| matches!(op, Mutation::Fence(_)))
+    }
+
+    pub fn fence_only(&self) -> bool {
+        self.guards.is_empty() && self.alternative.is_none() && !self.ops.is_empty()
+            && self.ops.iter().all(|op| matches!(op, Mutation::Fence(_)))
     }
 
     /// The units either branch erases.
@@ -783,7 +794,7 @@ impl Submit {
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
-            | Mutation::RaiseGenerationFloor { .. } => None,
+            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
     }
@@ -1089,6 +1100,7 @@ pub enum Recorded {
         cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
         fit_denials: Vec<BoundGroup>,
+        fences: Vec<crate::fence::FenceState>,
     },
     Refused {
         head: Head,
@@ -1216,10 +1228,12 @@ pub enum Evidence {
         erasures: Vec<[u8; 16]>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fit_denials: Vec<BoundGroup>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        fences: Vec<crate::fence::FenceState>,
     },
     Refused(Refusal),
     #[serde(skip)]
-    Validated { head: Head, branch: Branch },
+    Validated { head: Head, branch: Branch, fences: Option<Vec<crate::fence::FenceState>> },
     #[serde(skip)]
     Unrecorded(Refusal),
 }
@@ -1228,10 +1242,11 @@ impl Evidence {
     /// The recorded outcome. A refused batch takes its cut from the enclosing receipt.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         match self {
-            Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials } => Some(Recorded::Applied {
+            Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } => Some(Recorded::Applied {
                 head: *head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 condition_adds: condition_adds.clone(),
                 cancelled: cancelled.clone(), erasures: erasures.clone(), fit_denials: fit_denials.clone(),
+                fences: fences.clone(),
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: cause.clone() }),
             Self::Validated { .. } | Self::Unrecorded(_) => None,
@@ -1242,8 +1257,8 @@ impl Evidence {
 impl From<Recorded> for Evidence {
     fn from(recorded: Recorded) -> Self {
         match recorded {
-            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials } =>
-                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials },
+            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } =>
+                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences },
             Recorded::Refused { cause, .. } => Self::Refused(cause),
         }
     }

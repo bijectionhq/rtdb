@@ -47,6 +47,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             cancelled,
             erasures,
             fit_denials,
+            fences: _,
         } => SubmitResult::Applied(proto::Applied {
             cut: Some(cut(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
@@ -116,7 +117,7 @@ pub fn receipt_submit(
         time: Some(receipt.system_time),
     };
     match &receipt.adapter {
-        Some(tx::Evidence::Validated { head, branch }) if head.cut.log == db_log => {
+        Some(tx::Evidence::Validated { head, branch, .. }) if head.cut.log == db_log => {
             Ok(SubmitResult::Validated(proto::Validated {
                 cut: Some(cut(database, *head)),
                 took_alternative: *branch == tx::Branch::Alternative,
@@ -1002,6 +1003,7 @@ mod tests {
             let recorded = tx::Recorded::Applied {
                 head, branch: tx::Branch::Primary, batch_digest: [0; 32],
                 adds: vec![], condition_adds: vec![], cancelled: vec![], erasures: vec![], fit_denials: vec![],
+                fences: Vec::new(),
                 row_deadlines: vec![tx::RowDeadlineEdited {
                     mutation_ordinal: 0,
                     address: tx::RowDeadlineAddress {

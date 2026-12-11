@@ -30,7 +30,7 @@ pub use adapter_resolve::{
 pub use rtdb_index::footprint::Use;
 mod candidate;
 mod fences;
-pub use fences::{FenceGate, FencePremises};
+pub use fences::{FenceAdmission, FenceGate, FencePremises};
 mod outcome;
 pub(crate) use outcome::{adapter_refusal, adapter_refusal_of};
 mod unique_claims;
@@ -86,6 +86,7 @@ pub struct AdapterSubmission {
     pub(crate) fences: FencePremises,
     /// Ordered enrollment evidence supplied by an owner of a placed database.
     pub(crate) fence_gate: Option<FenceGate>,
+    pub(crate) fence_admission: Option<FenceAdmission>,
     pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
@@ -350,6 +351,11 @@ impl GuardedWrite {
         Ok(self)
     }
 
+    pub fn with_fence_admission(mut self, admission: FenceAdmission) -> Result<Self> {
+        self.adapter.as_mut().ok_or_else(invalid_record)?.fence_admission = Some(admission);
+        Ok(self)
+    }
+
     pub fn fence_premises(&self) -> Option<&FencePremises> {
         self.adapter.as_ref().map(|adapter| &adapter.fences)
     }
@@ -496,7 +502,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, submit, work: None, publication_manifest, publication_intent, publication_settlement: None,
-                fences: FencePremises::default(), fence_gate: None,
+                fences: FencePremises::default(), fence_gate: None, fence_admission: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,

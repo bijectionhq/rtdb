@@ -629,7 +629,7 @@ impl TransactState {
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
         let visibility = authority.map(|authority| rtdb_value::labels::ReaderScope::scoped(authority.labels.clone()).for_decision());
-        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None };
+        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -706,7 +706,7 @@ impl TransactState {
         {
             return Err(invalid_record());
         }
-        super::adapter_resolve::check_record(tx, head)
+        super::adapter_resolve::check_record(tx, head, &self.head.meta)
     }
 
     /// The writer's own decision, acknowledged: the same fold as [`Self::apply`] of its record,
@@ -887,6 +887,7 @@ pub(crate) struct Input<'a> {
     pub(crate) authority: Option<ScopedTransact<'a>>,
     pub(crate) visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
     pub(crate) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
+    pub(crate) committed_fence_head: Option<&'a DbHead>,
     /// The shard deciding a single shard's write (SHARD-v2 R59, [`crate::decide::WriteContext::single_shard`]).
     pub(crate) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
     /// Locates a typed row's place name under its table (SHARD-v2 R33).

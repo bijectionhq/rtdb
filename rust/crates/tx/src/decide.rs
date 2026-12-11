@@ -51,6 +51,7 @@ pub struct WriteContext<'a> {
     /// another owner's block); `None` for a database with one writer and for a cross-shard transaction, whose shares split by owner.
     pub single_shard: Option<rtdb_format::log_record::shard::ShardId>,
     answer_replays: Option<&'a crate::transact::answer_replay::AnswerReplays>,
+    committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
 }
 
 impl<'a> WriteContext<'a> {
@@ -69,6 +70,7 @@ impl<'a> WriteContext<'a> {
             typed_places: crate::typed::placer::declared_place,
             single_shard: None,
             answer_replays: None,
+            committed_fence_head: None,
         }
     }
 
@@ -106,6 +108,11 @@ pub struct DecisionContext<'a> {
 }
 
 impl<'a> DecisionContext<'a> {
+    pub fn with_committed_fence_head<'b>(self, head: &'b rtdb_fold_persisted::history::DbHead) -> DecisionContext<'b>
+    where 'a: 'b {
+        DecisionContext { write: WriteContext { committed_fence_head: Some(head), ..self.write }, ..self }
+    }
+
     pub fn for_write(frame: Frame, now: Timestamp, write: WriteContext<'a>) -> Self {
         Self {
             frame,
@@ -240,6 +247,7 @@ pub(crate) fn dispatch(
                 authority: context.write.authority,
                 visibility: context.write.visibility,
                 answer_replays: context.write.answer_replays,
+                committed_fence_head: context.write.committed_fence_head,
                 typed_places: context.write.typed_places,
                 single_shard: context.write.single_shard,
                 legal_erasure_bound: context.write.legal_erasure_bound,

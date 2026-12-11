@@ -178,7 +178,7 @@ fn outcome_of(outcome: Option<proto::Outcome>) -> Result<Outcome> {
 fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
     use proto::adapter_evidence::Kind;
     let kind = match evidence {
-        Evidence::Applied { branch: applied, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => Kind::Applied(proto::adapter_evidence::Applied {
+        Evidence::Applied { branch: applied, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, .. } => Kind::Applied(proto::adapter_evidence::Applied {
             branch: Some(branch(*applied)),
             batch_digest: Some(batch_digest.to_vec()),
             fit_denials: fit_denials.iter().map(family::typed::bound_group).collect(),
@@ -187,6 +187,7 @@ fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
             row_deadlines: row_deadlines.iter().map(row_deadline).collect(),
             erasures: erasures.iter().map(|id| id.to_vec()).collect(),
             cancelled: cancelled.iter().map(row_deadline_cancelled).collect(),
+            fences: fences.iter().map(family::fences::state).collect(),
         }),
         Evidence::Refused(refusal) => Kind::Refused(adapter_refusal(refusal)?),
         Evidence::Validated { .. } | Evidence::Unrecorded(_) => {
@@ -216,6 +217,7 @@ fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence>
             row_deadlines: applied.row_deadlines.into_iter().map(row_deadline_of).collect::<Result<_>>()?,
             cancelled: applied.cancelled.into_iter().map(row_deadline_cancelled_of).collect::<Result<_>>()?,
             erasures: applied.erasures.into_iter().map(|id| array(id, "erasure id")).collect::<Result<_>>()?,
+            fences: applied.fences.into_iter().map(family::fences::state_of).collect::<Result<_>>()?,
         },
         Kind::Refused(refusal) => Evidence::Refused(adapter_refusal_of(refusal)?),
     })
@@ -767,6 +769,7 @@ mod tests {
             }],
             erasures: vec![[1; 16]],
             fit_denials: Vec::new(),
+            fences: Vec::new(),
         };
         let conditional_denial = Evidence::Applied {
             head: super::evidence_head(original.basis, original.system_time),
@@ -776,6 +779,7 @@ mod tests {
                 table: rtdb_typed::model::TableName::new("app", "t").unwrap(),
                 index: "ceiling".into(), scope: Vec::new(),
             }],
+            fences: Vec::new(),
         };
         for adapter in [
             applied, conditional_denial,

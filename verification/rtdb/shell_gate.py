@@ -19011,6 +19011,13 @@ class ShellTests(unittest.TestCase):
             ("if false {",),
         )
 
+    def test_tenure_fence_noops_read_back_only_committed_states(self):
+        self.check_rejected_replacements(
+            "tenure-fences", "a fence-only no-op reads its values from the committed head (R84 Section 3.1)",
+            "super::fences::committed_fence_noop(&edits, committed_fence_head, Version(position))?;",
+            ("(view.cut, folded.states);",),
+        )
+
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"
         top = "head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root"
@@ -22385,7 +22392,7 @@ class ShellTests(unittest.TestCase):
         append = "an accepted selected generation floor raise or reaction appends even without row writes or results"
         self.check_rejected_replacements(
             shell, append,
-            "Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) => false,",
+            "Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) => false,",
             ("Mutation::RaiseGenerationFloor { .. } => true, Mutation::Reaction(_) => false,",
              "Mutation::RaiseGenerationFloor { .. } => false, Mutation::Reaction(_) => true,"),
         )

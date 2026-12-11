@@ -878,6 +878,7 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             from: from.map(instant), to: to.map(instant),
         }),
         Mutation::Add(add) => Kind::Add(bounded_add(add)),
+        Mutation::Fence(operation) => Kind::Fence(rtdb_fold_persisted::history::encode_fence_operation(operation)),
         Mutation::RaiseGenerationFloor { protection, minimum } => Kind::RaiseGenerationFloor(proto::mutation::RaiseGenerationFloor {
             protection: Some(protection.to_vec()), minimum: Some(*minimum),
         }),
@@ -945,6 +946,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             to: retract.to.map(instant_of).transpose()?,
         },
         Kind::Add(add) => Mutation::Add(bounded_add_of(add)?),
+        Kind::Fence(operation) => Mutation::Fence(rtdb_fold_persisted::history::decode_fence_operation(operation)?),
         Kind::RaiseGenerationFloor(raise) => Mutation::RaiseGenerationFloor {
             protection: array(required(raise.protection, "a generation floor's protection")?, "wrapping protection")?,
             minimum: required(raise.minimum, "a minimum wrapping generation")?,

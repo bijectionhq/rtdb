@@ -663,7 +663,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
         Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
-        | Mutation::RaiseGenerationFloor { .. } => return false,
+        | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) => return false,
     };
     crate::bound::is_bound_table(table)
 }
@@ -995,7 +995,7 @@ fn materialize<'v, V: Predecessor>(
             }
             // A sweep is decided alone, never among a batch's operations ([`sweep_expired`]).
             // A sweep and a system `Xact` are each decided alone, never among a batch's operations.
-            Mutation::RequireUnique(_) => {}
+            Mutation::RequireUnique(_) | Mutation::Fence(_) => {}
             Mutation::RaiseGenerationFloor { .. } => {
                 if *judged.visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
                     return Err(Refusal::InvalidMutation { mutation });
@@ -1339,7 +1339,7 @@ impl SubmitJudge {
             | Mutation::Retract { .. }
             | Mutation::MoveBounds(_)
             | Mutation::RequireUnique(_) => true,
-            Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) => false,
+            Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) => false,
         };
         if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {
             return Ok(Resolution::Validated { head, branch });

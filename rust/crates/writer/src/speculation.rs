@@ -500,6 +500,7 @@ impl SpeculativeHead {
             Some(resident) => resident.clone(),
             None => self.speculative()?,
         };
+        let context = context.with_committed_fence_head(&self.durable.head().meta);
         let (prepared, write) = match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
             Dispatched::Answered(receipt) => return Ok(SpeculationDecision::Answer(receipt)),
             Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),

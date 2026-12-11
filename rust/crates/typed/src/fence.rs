@@ -155,13 +155,13 @@ pub struct FenceState {
 }
 
 /// The exclusive endpoint of a range on one ledger.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 pub enum FenceUpper {
     To(FenceLineage),
     IdEnd,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct FenceSpan {
     from: FenceLineage,
     upper: FenceUpper,

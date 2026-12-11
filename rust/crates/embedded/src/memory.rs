@@ -539,6 +539,9 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         turn: Option<u64>, standing: &Standing,
     ) -> Result<OrderedDecision, Refusal> {
+        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_))) {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
         if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
         let normalized = request.all_guards().filter_map(Guard::predicate).any(Predicate::has_membership).then(|| {
             let mut request = request.clone();
@@ -566,7 +569,7 @@ impl MemoryDatabase {
         }
         let prepared = match resolution {
             Resolution::Replay(recorded) => return Ok(OrderedDecision::Settled(recorded.into())),
-            Resolution::Validated { head, branch } => return Ok(OrderedDecision::Settled(Evidence::Validated { head, branch })),
+            Resolution::Validated { head, branch } => return Ok(OrderedDecision::Settled(Evidence::Validated { head, branch, fences: None })),
             Resolution::Append(prepared) => prepared,
         };
         let position = prepared.position().0;

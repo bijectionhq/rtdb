@@ -1273,12 +1273,13 @@ pub(super) struct AdapterResolve<'a> {
     /// The shard deciding a single shard's write, which moves no bound row another shard holds (SHARD-v2 R59).
     pub(super) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
     pub(super) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
+    pub(super) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places, single_shard, answer_replays } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places, single_shard, answer_replays, committed_fence_head } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let placed = view.meta().shard_placement().has_placed_owners()
         || single_shard.is_some_and(|shard| shard != rtdb_format::log_record::shard::ShardId::HOME);
@@ -1372,13 +1373,13 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));
         }
     };
-    let batch = match resolution {
+    let mut batch = match resolution {
         Resolution::Replay(_) => {
             let stored = stored.ok_or_else(|| Anomaly::from_code(crate::errors::REPLAY, "A replayed submission has no stored receipt"))?;
             return Ok(Decision::Answer(replay(&stored.receipt)));
         }
         Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() => {
-            return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, branch })));
+            return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, branch, fences: None })));
         }
         Resolution::Validated { head, branch } => SubmitFrame::validated_publication(
             head, Version(position), assigned.ok_or_else(invalid_record)?, now, adapter, branch,
@@ -1388,6 +1389,32 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
                 Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The adapter batch must follow the applied prefix"))?;
             SubmitFrame::from_batch(batch).with_publication_manifest(adapter.publication_manifest)
         }
+    };
+    let fence_edits = if let BatchOutcome::Writes { branch, .. } = batch.outcome() {
+        let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+        let operations = super::fences::selected_fence_operations(selected);
+        let namespace = rtdb_typed::fence::FenceNamespace::of_principal(*principal);
+        let incarnation = view.meta().fence_incarnation();
+        super::fences::prepare_fence_edits(view.meta(), namespace, incarnation, operations,
+            adapter.fence_admission.as_ref(), Version(position))?
+    } else {
+        None
+    };
+    let fence_edits = if let Some((edits, folded)) = fence_edits {
+        if !folded.changed && submit.fence_only() && adapter.fences.claims.is_empty() {
+            let (committed, states) = super::fences::committed_fence_noop(&edits, committed_fence_head, Version(position))?;
+            let head = Head {
+                cut: LogCut { log: LogId::of(committed.basis.database), through: committed.basis.version() },
+                time: Some(committed.system_time),
+            };
+            return Ok(Decision::Answer(answer(&request.key, committed, Evidence::Validated {
+                head, branch: adapter::Branch::Primary, fences: Some(states),
+            })));
+        }
+        batch.set_fences(folded.states);
+        Some(edits)
+    } else {
+        None
     };
     let frame = batch.encode()?;
     let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
@@ -1409,6 +1436,9 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             )?;
             let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
             decided.metadata.set_generation_floors(rtdb_typed::generation_floor::GenerationFloors::of_arm(selected));
+            if let Some(edits) = fence_edits {
+                decided.metadata = decided.metadata.with_fence_edits(edits);
+            }
             // A single shard's write that borrows from a bound's parent or reclaims another owner's block moves a row another
             // shard holds (SHARD-v2 R59): it stages nothing here, and its writer re-plans it as an `Xact` with those shards. A
             // definition is a global record every shard folds at its version, each deleting the blocks of the bounds it ends that lie
@@ -1628,7 +1658,7 @@ fn index_schema(placed: bool) -> StructFields<LogicalType> {
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and the record writes exactly the frame's keys.
 /// A record without a frame carries no adapter receipt.
-pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
+pub(super) fn check_record(tx: &ResolvedTransact, head: Cut, meta: &rtdb_fold_persisted::history::DbHead) -> Result<()> {
     let Some(frame_bytes) = &tx.adapter_frame else {
         return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
             || tx.metadata.fence_edits().is_some() { Err(invalid_record()) } else { Ok(()) };
@@ -1701,6 +1731,20 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 adapter::Branch::Primary => submit.ops.as_slice(),
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
             };
+            let operations = super::fences::selected_fence_operations(ops);
+            match (tx.metadata.fence_edits(), frame.fences()) {
+                (Some(edits), Some(states)) if !operations.is_empty()
+                    && edits.operations() == operations.as_slice()
+                    && edits.namespace() == rtdb_typed::fence::FenceNamespace::of_principal(*principal)
+                    && edits.incarnation() == meta.fence_incarnation() =>
+                {
+                    if edits.fold(meta.fence_floors(), receipt.basis.version())?.states != states {
+                        return Err(invalid_record());
+                    }
+                }
+                (None, None) if operations.is_empty() => {}
+                _ => return Err(invalid_record()),
+            }
             if tx.metadata.generation_floors().is_some()
                 || ops.iter().any(|op| matches!(op, adapter::Mutation::RaiseGenerationFloor { .. }))
             {

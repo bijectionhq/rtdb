@@ -220,6 +220,7 @@ fn mutations_to_wire<'a>(
                 Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: from.map(bound), to: to.map(bound) })
             }
             Mutation::SweepExpired(_) => return Err(invalid("an expiry sweep requires the writer's maintenance port")),
+            Mutation::Fence(_) => return Err(invalid("the endpoint does not accept tenure fence mutations")),
             Mutation::MoveBounds(_) => return Err(invalid("a movement of escrowed bounds is the shard runtime's system transaction")),
             Mutation::RequireUnique(condition) => Op::RequireUnique(unique_to_wire(condition)),
         };

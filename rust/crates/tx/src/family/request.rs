@@ -69,6 +69,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 submit: typed::submit_of(adapter.submit)?,
                 fences: super::fences::premises_of(adapter.fences)?,
                 fence_gate: None,
+                fence_admission: None,
                 publication_manifest: adapter.publication_manifest.map(|digest| array(digest, "publication manifest")).transpose()?,
                 publication_intent: adapter.publication_intent.map(|digest| array(digest, "publication intent")).transpose()?,
                 publication_settlement: None, publication_live_until: None, owner_settlements: None,

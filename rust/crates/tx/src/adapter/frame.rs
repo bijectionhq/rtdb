@@ -19,6 +19,7 @@ pub struct SubmitFrame {
     retry_key: Vec<u8>,
     fingerprint: Digest,
     publication_manifest: Option<Digest>,
+    fences: Option<Vec<rtdb_typed::fence::FenceState>>,
     outcome: BatchOutcome,
 }
 
@@ -33,6 +34,7 @@ impl SubmitFrame {
             retry_key: batch.retry_key().to_vec(),
             fingerprint: *batch.fingerprint(),
             publication_manifest: None,
+            fences: None,
             outcome: batch.into_outcome(),
         }
     }
@@ -40,6 +42,14 @@ impl SubmitFrame {
     pub(crate) fn with_publication_manifest(mut self, manifest: Option<Digest>) -> Self {
         self.publication_manifest = manifest;
         self
+    }
+
+    pub(crate) fn set_fences(&mut self, states: Vec<rtdb_typed::fence::FenceState>) {
+        self.fences = Some(states);
+    }
+
+    pub(crate) fn fences(&self) -> Option<&[rtdb_typed::fence::FenceState]> {
+        self.fences.as_deref()
     }
 
     /// Records a publication whose selected branch validated without row effects.
@@ -56,6 +66,7 @@ impl SubmitFrame {
         Ok(Self {
             predecessor, position, time, observed, principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
             publication_manifest: submission.publication_manifest,
+            fences: None,
             fingerprint: super::submission_fingerprint(&submission.submit, submission.publication_manifest, submission.publication_intent)
                 .map(|digest| super::bind_fence_fingerprint(digest, &submission.fences))
                 .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
@@ -101,6 +112,9 @@ impl SubmitFrame {
             retry_key: Some(self.retry_key().to_vec()),
             fingerprint: Some(self.fingerprint.to_vec()),
             publication_manifest: self.publication_manifest.map(|digest| digest.to_vec()),
+            fences: self.fences.as_ref().map(|states| proto::FenceOutcome {
+                states: states.iter().map(crate::family::fences::state).collect(),
+            }),
             outcome: Some(outcome),
         }.encode_to_vec())
     }
@@ -147,7 +161,7 @@ impl SubmitFrame {
                 let addresses = cancelled.iter().map(|ended| (&ended.address.key, &ended.address.role))
                     .collect::<std::collections::BTreeSet<_>>();
                 if writes.is_empty() && (
-                    publication_manifest.is_none() && row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty() && fit_denials.is_empty()
+                    publication_manifest.is_none() && frame.fences.is_none() && row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty() && fit_denials.is_empty()
                     || adds.iter().any(|add| add.effective_delta != 0)
                 )
                     || !fit_denials.is_empty() && branch != rtdb_typed::submit::Branch::Alternative
@@ -190,6 +204,13 @@ impl SubmitFrame {
             }
             Outcome::FenceRefused(refusal) => BatchOutcome::Refused(Refusal::Fence(crate::family::fences::refusal_of(refusal)?)),
         };
+        let fences = frame.fences.map(|fences| fences.states.into_iter().map(crate::family::fences::state_of)
+            .collect::<Result<Vec<_>>>()).transpose()?;
+        if fences.as_ref().is_some_and(|states| !matches!(outcome, BatchOutcome::Writes { .. })
+            || states.windows(2).any(|pair| pair[0].fence >= pair[1].fence))
+        {
+            return Err(invalid_frame());
+        }
         Ok(Self {
             predecessor,
             position: Version(position),
@@ -199,6 +220,7 @@ impl SubmitFrame {
             retry_key,
             fingerprint: digest(frame.fingerprint)?,
             publication_manifest,
+            fences,
             outcome,
         })
     }
@@ -239,6 +261,7 @@ impl SubmitFrame {
                 cancelled: cancelled.clone(), erasures: erasures.clone(),
                 condition_adds: condition_adds.clone(),
                 fit_denials: fit_denials.clone(),
+                fences: self.fences.clone().unwrap_or_default(),
                 head: self.head(),
             },
             BatchOutcome::Refused(cause) => Evidence::Refused(cause.clone()),
@@ -308,6 +331,7 @@ mod tests {
             retry_key: Some(vec![3; 16]),
             fingerprint: Some(vec![4; 32]),
             publication_manifest: None,
+            fences: None,
             outcome: Some(proto::submit_frame::Outcome::Refused(proto::TimeRefusal::ClockExhausted as i32)),
         }
     }

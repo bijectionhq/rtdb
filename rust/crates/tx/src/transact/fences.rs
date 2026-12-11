@@ -1,10 +1,19 @@
 //! The fence premises that travel with a canonical ordered write.
 
-use rtdb_fold_persisted::history::DbHead;
+use std::collections::BTreeSet;
+
+use rtdb_fold_persisted::history::{DbHead, FenceEdits, FoldedFences};
 use rtdb_typed::{
-    fence::{FenceClaim, FenceIncarnation, FenceRefusal},
+    fence::{
+        FenceAuthorityRefusal, FenceClaim, FenceId, FenceIncarnation, FenceNamespace, FenceRefusal,
+        FenceValue, FenceWrite, LineageStamp,
+    },
     judge::judge_fence_claims,
-    submit::Refusal,
+    submit::{Mutation, Refusal},
+};
+use rtdb_value::{
+    coord::{DatabaseId, Version},
+    error::{Anomaly, BusyKind, Kind, Result as TxResult},
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -53,5 +62,181 @@ impl FenceGate {
 
     pub(super) fn judge(self, head: &DbHead, claims: &[FenceClaim]) -> Result<(), FenceRefusal> {
         judge_fence_claims(head.fence_floors(), self.incarnation, self.enrolled, claims)
+    }
+}
+
+/// A pre-append cell authorization, scoped to one database, namespace and incarnation.
+/// The object-store directory entries precede the linearizable lineage read.
+#[derive(Clone, Debug)]
+pub struct FenceAdmission {
+    pub incarnation: FenceIncarnation,
+    pub namespace: FenceNamespace,
+    pub enrolled: BTreeSet<DatabaseId>,
+    pub current_lineage: LineageStamp,
+}
+
+pub(super) fn selected_fence_operations(ops: &[Mutation]) -> Vec<FenceWrite> {
+    ops.iter()
+        .filter_map(|op| match op {
+            Mutation::Fence(operation) => Some(operation.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+pub(super) fn prepare_fence_edits(
+    head: &DbHead,
+    namespace: FenceNamespace,
+    incarnation: FenceIncarnation,
+    operations: Vec<FenceWrite>,
+    authorization: Option<&FenceAdmission>,
+    at: Version,
+) -> TxResult<Option<(FenceEdits, FoldedFences)>> {
+    let Some(edits) = FenceEdits::new(namespace, incarnation, operations) else {
+        return Ok(None);
+    };
+    let authority =
+        authorization.filter(|auth| auth.namespace == namespace && auth.incarnation == incarnation);
+    for operation in edits.operations() {
+        let ledger = operation.ledger();
+        let enrolling = !head.fence_floors().is_enrolled(namespace, ledger);
+        let sealed_retry = matches!(operation, FenceWrite::Raise { key, issued_under: None, .. }
+            if head.fence_floors().get(FenceId { namespace, key: *key }).is_some_and(|state| state.value == FenceValue::Sealed));
+        if operation.issuer().is_none() && (!enrolling || sealed_retry) {
+            continue;
+        }
+        if operation.issuer().is_none() {
+            return Err(authority_refusal(FenceAuthorityRefusal::MissingIssuer));
+        }
+        let authority = authority.ok_or_else(registers_unavailable)?;
+        if enrolling && !authority.enrolled.contains(&ledger) {
+            return Err(registers_unavailable());
+        }
+        authority
+            .current_lineage
+            .admit(operation, enrolling)
+            .map_err(authority_refusal)?;
+        if let Some(issuer) = operation.issuer()
+            && head
+                .fence_floors()
+                .authority(namespace)
+                .is_some_and(|local| issuer.generation < local.floor().generation)
+        {
+            return Err(authority_refusal(FenceAuthorityRefusal::Superseded));
+        }
+    }
+    let folded = edits.fold(head.fence_floors(), at)?;
+    Ok(Some((edits, folded)))
+}
+
+pub(super) fn committed_fence_noop(
+    edits: &FenceEdits,
+    committed: Option<&DbHead>,
+    at: Version,
+) -> TxResult<(
+    rtdb_value::coord::TimedCut,
+    Vec<rtdb_typed::fence::FenceState>,
+)> {
+    let pending = || {
+        Anomaly::from_code(
+            Kind::Busy(BusyKind::Busy).code(),
+            "Fence evidence is awaiting committed read-back",
+        )
+    };
+    let head = committed
+        .filter(|head| head.fence_incarnation() == edits.incarnation())
+        .ok_or_else(pending)?;
+    let folded = edits.fold(head.fence_floors(), at).map_err(|_| pending())?;
+    if folded.changed {
+        return Err(pending());
+    }
+    Ok((head.head(), folded.states))
+}
+
+fn registers_unavailable() -> Anomaly {
+    Anomaly::from_code(
+        rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,
+        "The fence register authorization is unavailable",
+    )
+}
+
+fn authority_refusal(refusal: FenceAuthorityRefusal) -> Anomaly {
+    let (code, message) = match refusal {
+        FenceAuthorityRefusal::MissingIssuer => (
+            Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+            "An enrolling fence raise requires its issued lineage",
+        ),
+        FenceAuthorityRefusal::RegisterBehind => (
+            rtdb_typed::errors::FENCE_REGISTER_BEHIND,
+            "The cell fence register is behind the issued lineage",
+        ),
+        FenceAuthorityRefusal::Superseded | FenceAuthorityRefusal::InconsistentGeneration => (
+            rtdb_typed::errors::FENCE_LINEAGE_SUPERSEDED,
+            "The issued fence lineage is superseded",
+        ),
+    };
+    Anomaly::from_code(code, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use rtdb_typed::fence::{FenceIssuer, FenceKey, FenceLineage};
+
+    use super::*;
+
+    #[test]
+    fn fence_noop_requires_the_committed_value_even_when_speculation_already_raised_it() {
+        let database = DatabaseId([6; 16]);
+        let ledger = DatabaseId([8; 16]);
+        let namespace = FenceNamespace([5; 32]);
+        let lineage = FenceLineage::first(ledger);
+        let issuer = FenceIssuer {
+            generation: NonZeroU64::new(1).unwrap(),
+            lineage,
+        };
+        let current_lineage = LineageStamp::new(issuer, BTreeSet::new(), lineage).unwrap();
+        let committed = DbHead::genesis(database.0);
+        let incarnation = committed.fence_incarnation();
+        let raise = FenceWrite::Raise {
+            key: FenceKey { lineage, slot: 1 },
+            value: FenceValue::at(19).unwrap(),
+            issued_under: Some(issuer),
+        };
+        let admitted = FenceAdmission {
+            incarnation,
+            namespace,
+            enrolled: BTreeSet::from([ledger]),
+            current_lineage,
+        };
+        let no_enrollment = prepare_fence_edits(
+            &committed,
+            namespace,
+            incarnation,
+            vec![raise.clone()],
+            None,
+            Version(8),
+        );
+        assert_eq!(
+            no_enrollment.err().unwrap().code,
+            rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE
+        );
+        let (edits, changed) = prepare_fence_edits(
+            &committed,
+            namespace,
+            incarnation,
+            vec![raise],
+            Some(&admitted),
+            Version(8),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(changed.changed);
+        assert!(committed_fence_noop(&edits, Some(&committed), Version(9)).is_err());
+        let committed = committed.with_fence_floors(changed.register);
+        let (_, states) = committed_fence_noop(&edits, Some(&committed), Version(9)).unwrap();
+        assert_eq!(states, changed.states);
+        assert_eq!(states[0].raised_at, Version(8));
     }
 }

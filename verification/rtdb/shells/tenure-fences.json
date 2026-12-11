@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "a fence-only no-op reads its values from the committed head (R84 Section 3.1)": "if !folded\\.changed && submit\\.fence_only\\(\\) && adapter\\.fences\\.claims\\.is_empty\\(\\) \\{\\s*let \\(committed, states\\) = super::fences::committed_fence_noop\\(&edits, committed_fence_head, Version\\(position\\)\\)\\?;"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/log_entry.rs"],
       "require": {
         "durable fence edits gate subsequent owner grants (R84 Section 6)": "if entry\\.sections\\.section\\(<rtdb_fold_persisted::history::FenceEdits as Schema>::NAME\\)\\.is_some\\(\\) \\{\\s*return Ok\\(true\\);\\s*\\}"

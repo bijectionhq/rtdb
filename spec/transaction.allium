@@ -21,6 +21,8 @@
 -- The fence edit section folds an admitted mutation batch atomically at its ordered version.
 -- Owners fold the same tenure fence edit at the home's version before later grants.
 -- A fence edit cannot install a generation below the local stamp floor, even if its authorization read preceded a lineage swap.
+-- A fence-only batch that changes nothing reads back its answer from the committed register and allocates no position.
+-- If only a staged edit would make the batch a no-op, the writer returns a retryable pending result.
 -- Transaction subsystem: connection-level begin, buffer, commit, rollback, access mode,
 -- read basis, typed RowEffect and CatalogEffect write resolution, HistoryWindow checks,
 -- generic Guard::{Unchanged, Absent}, keyed retry receipts, and definite apply-status outcomes

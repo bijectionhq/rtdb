@@ -3,6 +3,7 @@ syntax = "proto3";
 package rtdb.tx;
 
 import "registers.proto";
+import "fence_edits.proto";
 
 // The tx outcome/retry family (Pass B §3.3, I04-05), owned by rtdb-tx: a transaction's record as its entry's
 // `rtdb.fold.TxBatch` section embeds it and a cross-shard share carries it, and its receipt as the receipts table
@@ -522,6 +523,7 @@ message AdapterEvidence {
     repeated RowDeadlineCancelled cancelled = 6;
     repeated AddResult condition_adds = 7;
     repeated BoundGroup fit_denials = 8;
+    repeated FenceState fences = 9;
   }
   oneof kind {
     Applied applied = 1;
@@ -1133,6 +1135,7 @@ message Mutation {
     UniqueCondition require_unique = 12;
     ReactionEdit reaction = 13;
     RaiseGenerationFloor raise_generation_floor = 14;
+    rtdb.fold.FenceEdits.Operation fence = 15;
   }
 }
 
@@ -1436,6 +1439,19 @@ message FenceClaim {
   uint64 value = 2;
 }
 
+message FenceState {
+  FenceId fence = 1;
+  oneof value {
+    uint64 at = 2;
+    Empty sealed = 3;
+  }
+  optional uint64 raised_at = 4;
+}
+
+message FenceOutcome {
+  repeated FenceState states = 1;
+}
+
 message FencePremises {
   repeated FenceClaim claims = 1;
   optional bytes expected_incarnation = 2;
@@ -1615,6 +1631,7 @@ message SubmitFrame {
   optional bytes retry_key = 8;
   optional bytes fingerprint = 9;
   optional bytes publication_manifest = 13;
+  FenceOutcome fences = 16;
   oneof outcome {
     Writes writes = 10;
     TimeRefusal refused = 11;

@@ -71,6 +71,7 @@ impl State {
                     head, branch: *branch, batch_digest: *batch.fingerprint(), adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                     condition_adds: condition_adds.clone(),
                     cancelled: cancelled.clone(), erasures: erasures.clone(), fit_denials: fit_denials.clone(),
+                    fences: Vec::new(),
                 })
             }
             BatchOutcome::Refused(cause) => return Ok(Evidence::Refused(cause.clone())),
