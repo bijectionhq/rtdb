@@ -19378,6 +19378,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("resumable-tokens", law, original, mutants)
 
+    def test_register_and_watch_resume_bounds_match_their_encodings(self):
+        register = "route and deadline continuations include register key bytes and protobuf framing (R83)"
+        for expression in ("ROUTE_SNAPSHOT_CURSOR_BYTES", "ARMED_DEADLINES_CURSOR_BYTES", "FIRED_DEADLINES_CURSOR_BYTES"):
+            self.check_rejected_replacements("resumable-tokens", register, f"bytes.len() <= *{expression}", ("bytes.len() <= 1024",))
+        admission = "database watch admission derives its cursor ceiling from the full frame and credentials (R83)"
+        self.check_rejected_replacements("resumable-tokens", admission, "request.resume_cursor.len() > watch_resume_bytes()",
+                                         ("request.resume_cursor.len() > 64 << 10",))
+        emission = "a database watch emits only positions admitted by the same resume bound (R83)"
+        self.check_rejected_replacements("resumable-tokens", emission, "last.resume_cursor = self.resume.encode_for_session()?;",
+                                         ("last.resume_cursor = self.resume.encode_to_vec().into();",))
+
     def test_commit_relative_deadlines_depend_on_the_ordered_commit_time(self):
         for law, original, mutants in (
             ("a selected deadline edit receives its commit time only after the ordered time is assigned",

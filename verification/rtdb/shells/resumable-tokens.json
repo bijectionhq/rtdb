@@ -6,6 +6,24 @@
         "pending dues size both envelopes with the maximum escaped fired key (R83)": "(?s)static PENDING_DUE_RESUME_BYTES: LazyLock<\\(usize, usize\\)> = LazyLock::new\\(\\|\\| \\{.*?row_key: vec!\\[0; MAX_ROW_DEADLINE_KEY_BYTES\\],.*?FiredKey::new\\(&row, 0, uuid::Uuid::nil\\(\\)\\).*?\\(cursor\\.encoded_len\\(\\), watermark\\.encoded_len\\(\\)\\)",
         "the pending dues request admits both encoder-sized resume fields (R83)": "(?s)let \\(cursor_bytes, watermark_bytes\\) = \\*PENDING_DUE_RESUME_BYTES;\\s*require\\(request\\.continuation\\.as_ref\\(\\)\\.is_none_or\\(\\|bytes\\| !bytes\\.is_empty\\(\\) && bytes\\.len\\(\\) <= cursor_bytes\\).*?require\\(request\\.watermark\\.as_ref\\(\\)\\.is_none_or\\(\\|bytes\\| !bytes\\.is_empty\\(\\) && bytes\\.len\\(\\) <= watermark_bytes\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/decode.rs"],
+      "require": {
+        "route and deadline continuations include register key bytes and protobuf framing (R83)": "(?s)static ROUTE_SNAPSHOT_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"x\"\\.repeat\\(MAX_REGISTER_KEY_BYTES\\);\\s*proto::RouteSnapshotCursor.*?\\.encoded_len\\(\\).*?bytes\\.len\\(\\) <= \\*ROUTE_SNAPSHOT_CURSOR_BYTES.*?static ARMED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"1\"\\.repeat\\(MAX_REGISTER_KEY_BYTES\\);\\s*proto::ArmedDeadlinesCursor.*?\\.encoded_len\\(\\).*?static FIRED_DEADLINES_CURSOR_BYTES: LazyLock<usize>.*?after: \"x\"\\.repeat\\(MAX_REGISTER_KEY_BYTES\\),.*?\\.encoded_len\\(\\).*?bytes\\.len\\(\\) <= \\*ARMED_DEADLINES_CURSOR_BYTES.*?bytes\\.len\\(\\) <= \\*FIRED_DEADLINES_CURSOR_BYTES"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "require": {
+        "database watch admission derives its cursor ceiling from the full frame and credentials (R83)": "(?s)capability_chain: Bytes::from_static\\(&\\[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES\\]\\),.*?WATCH_FRAME_BYTES - \\(uint64::encoded_len\\(1, &u64::MAX\\) \\+ key_len\\(2\\) \\+ delimiter\\s*\\+ subscribe\\.encoded_len\\(\\) \\+ key_len\\(3\\) \\+ delimiter\\).*?request\\.resume_cursor\\.len\\(\\) > watch_resume_bytes\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"],
+      "require": {
+        "a database watch emits only positions admitted by the same resume bound (R83)": "(?s)fn encode_for_session.*?if self\\.encoded_len\\(\\) > crate::protocol::verbs::watch_resume_bytes\\(\\) \\{\\s*return Err.*?Ok\\(self\\.encode_to_vec\\(\\)\\.into\\(\\)\\).*?last\\.resume_cursor = self\\.resume\\.encode_for_session\\(\\)\\?;"
+      }
     }
   ]
 }

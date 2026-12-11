@@ -2933,6 +2933,33 @@ fn subscribe_command(id: u64, byte: u8) -> proto::WatchSessionRequest {
 }
 
 #[tokio::test]
+async fn watch_session_admits_the_largest_emitted_database_resume_cursor_with_credentials() {
+    use proto::{watch_session_reply::Outcome as Reply, watch_session_request::Command};
+
+    let bound = verbs::watch_resume_bytes();
+    assert!(bound > 64 << 10);
+    let mut command = subscribe_command(u64::MAX, 21);
+    let Some(Command::Subscribe(request)) = command.command.as_mut() else { panic!("subscribe command") };
+    request.resume_cursor = Bytes::from(vec![1; bound]);
+    request.capability_chain = Bytes::from_static(&[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES]);
+    let from = request.from.as_mut().unwrap();
+    from.position = u64::MAX;
+    from.time_micros = Some(i64::MIN);
+    let mut replies = watch(
+        stream::iter([Ok(command)]).chain(stream::pending()),
+        rtdb_budget::memory::MemoryBudget::new(1 << 20),
+        move |request, _| {
+            let WatchRequest::Database(request) = request else { panic!("database subscription") };
+            assert_eq!(request.resume_cursor.len(), bound);
+            futures::future::ready(Ok(WatchSubscription::Database {
+                database_id: request.database_id, events: stream::pending().boxed(),
+            }))
+        },
+    );
+    assert!(matches!(replies.next().await.unwrap().unwrap().outcome, Some(Reply::Subscribed(_))));
+}
+
+#[tokio::test]
 async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
     use proto::{watch_session_reply::Outcome as Reply, watch_session_request::Command};
 

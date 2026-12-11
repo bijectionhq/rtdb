@@ -18,6 +18,18 @@ struct Resume {
     database: Option<proto::PoolWatchDatabaseCursor>,
 }
 
+impl Resume {
+    fn encode_for_session(&self) -> Result<Bytes> {
+        if self.encoded_len() > crate::protocol::verbs::watch_resume_bytes() {
+            return Err(Anomaly::from_code(
+                rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted).code(),
+                "The subscription position exceeds its resumable frame budget",
+            ));
+        }
+        Ok(self.encode_to_vec().into())
+    }
+}
+
 struct Subscriber {
     node: Arc<NodeHeads>,
     principal: Arc<Principal>,
@@ -184,7 +196,7 @@ impl Subscriber {
                 self.changed(change);
                 self.resume.database = cursor;
                 if let Some(last) = self.pending.back_mut() {
-                    last.resume_cursor = self.resume.encode_to_vec().into();
+                    last.resume_cursor = self.resume.encode_for_session()?;
                 }
             }
             let retained = self.resume.encoded_len()
@@ -286,6 +298,22 @@ fn feed_unavailable(message: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_subscription_only_emits_resume_tokens_that_fit_its_next_request() {
+        let bound = crate::protocol::verbs::watch_resume_bytes();
+        let mut resume = Resume {
+            position: Some(proto::PoolWatchPosition {
+                feed_position: Bytes::from(vec![1; bound - 32]), ..Default::default()
+            }),
+            database: None,
+        };
+        let token = resume.encode_for_session().unwrap();
+        assert!(token.len() > 64 << 10);
+        assert_eq!(Resume::decode(token).unwrap(), resume);
+        resume.position.as_mut().unwrap().feed_position = Bytes::from(vec![1; bound]);
+        assert!(resume.encode_for_session().is_err());
+    }
 
     #[tokio::test]
     async fn a_subscription_allows_an_idle_database_to_park() {

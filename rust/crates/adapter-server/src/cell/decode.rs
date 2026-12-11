@@ -1,8 +1,9 @@
 //! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.cell.v1` requests (I09-54).
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 
 use bytes::Bytes;
+use prost::Message as _;
 use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_envelope::PoolClass, records::DatabaseClass};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell::{
@@ -12,6 +13,7 @@ use rtdb_cell::{
     seal_history::HistoryStart,
 };
 use rtdb_log::{feed_key::FeedInterval, terminal_register::TerminalSource, writer_seal::WriterSeal};
+use rtdb_store::register::MAX_REGISTER_KEY_BYTES;
 use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly, id::TableRef};
 use tonic::Status;
 
@@ -155,13 +157,19 @@ pub(crate) struct DecodedRouteSnapshot {
     pub(crate) limit: usize,
 }
 
+// Route snapshots carry a full register key, including the cell and pool, and encode that selection again.
+static ROUTE_SNAPSHOT_CURSOR_BYTES: LazyLock<usize> = LazyLock::new(|| {
+    let name = "x".repeat(MAX_REGISTER_KEY_BYTES);
+    proto::RouteSnapshotCursor { cell: name.clone(), pool: name.clone(), after: name, position: u64::MAX }.encoded_len()
+});
+
 impl TryFrom<proto::RouteSnapshotRequest> for DecodedRouteSnapshot {
     type Error = Status;
 
     fn try_from(request: proto::RouteSnapshotRequest) -> Result<Self, Status> {
         let pool = route_pool(request.pool.as_deref())?;
         let limit = route_limit(request.limit, "invalid route snapshot page size")?;
-        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
+        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= *ROUTE_SNAPSHOT_CURSOR_BYTES),
             "invalid route snapshot continuation")?;
         Ok(Self { pool, continuation: request.continuation, limit })
     }
@@ -372,6 +380,20 @@ pub(crate) struct DecodedArmedDeadlines {
     pub(crate) continuation: Option<Bytes>,
 }
 
+// The armed cursor carries the shard component and suffix of a register key. The fired cursor carries its last component.
+static ARMED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new(|| {
+    let name = "1".repeat(MAX_REGISTER_KEY_BYTES);
+    proto::ArmedDeadlinesCursor {
+        selection_digest: Bytes::from_static(&[0; 32]), shard: name.clone(), after: name,
+    }.encoded_len()
+});
+
+static FIRED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new(|| {
+    proto::FiredDeadlinesCursor {
+        selection_digest: Bytes::from_static(&[0; 32]), after: "x".repeat(MAX_REGISTER_KEY_BYTES),
+    }.encoded_len()
+});
+
 impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
     type Error = Status;
 
@@ -382,7 +404,7 @@ impl TryFrom<proto::ArmedDeadlinesRequest> for DecodedArmedDeadlines {
         require(request.purpose.is_empty() || rtdb_history::row_deadline::valid_role(&request.purpose), "invalid armed deadline purpose")?;
         require(request.not_before_micros <= request.through_micros, "an armed deadline window ends at or after its start")?;
         require_limit(request.limit <= 128, proto::refusal::LimitKind::PageSize, 128, "invalid armed deadline page size")?;
-        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
+        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= *ARMED_DEADLINES_CURSOR_BYTES),
             "invalid armed deadline continuation")?;
         Ok(Self {
             pool: Pool::new(request.pool),
@@ -430,7 +452,7 @@ impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
         require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
         require_limit(request.limit <= MAX_FIRED_PAGE_SIZE, proto::refusal::LimitKind::PageSize,
             u64::from(MAX_FIRED_PAGE_SIZE), "invalid fired deadline page size")?;
-        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
+        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= *FIRED_DEADLINES_CURSOR_BYTES),
             "invalid fired deadline continuation")?;
         Ok(Self {
             pool: Pool::new(request.pool),
@@ -948,6 +970,24 @@ fn decode_scope(scope: Option<&proto::ScopeRef>) -> std::result::Result<ScopeRef
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_route_snapshot_continuation_can_repeat_long_cell_and_pool_names() {
+        use prost::Message as _;
+
+        let cell = "c".repeat(300);
+        let pool = "p".repeat(300);
+        let after = rtdb_cell::records::ControlFamily::RoutePoolReference
+            .key(&cell, &[&pool, "00000000000000000000000000000001", "1"]).unwrap().into_string();
+        let cursor = proto::RouteSnapshotCursor { cell, pool: pool.clone(), after, position: u64::MAX };
+        let bytes = Bytes::from(cursor.encode_to_vec());
+        assert!(bytes.len() > 1024);
+        let request = proto::RouteSnapshotRequest {
+            pool: Some(pool), limit: 1, continuation: Some(bytes),
+        };
+        let decoded = DecodedRouteSnapshot::try_from(request).unwrap();
+        assert_eq!(proto::RouteSnapshotCursor::decode(decoded.continuation.unwrap()).unwrap(), cursor);
+    }
 
     #[test]
     fn grant_roots_decodes_the_pool_component() {

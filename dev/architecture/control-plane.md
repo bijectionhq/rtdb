@@ -384,6 +384,8 @@ Pool discovery checks which custodian holds the event and reads the logical data
 Cell.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
 Unary PoolWatch and streaming Watch use the same decoded pool, selected intervals, starting position and database evidence.
 A database subscription retains the applied cursor for the next page and the keeper wait, while its resume envelope carries that same position on the wire.
+Database subscription cursors fit the encoded Subscribe frame even with maximum credentials and cut fields.
+Route snapshots and armed and fired deadline discovery size continuations from their register positions and protobuf metadata.
 An incomplete `PoolHeadReplayPage` copies the opaque `FeedPosition` bytes from its `position` into `continuation`, and a resume request sends those bytes back unchanged.
 The adapter admits the exact replay selection and decodes that continuation once before dispatch.
 R48 gives pool watch and head replay pages a horizon vector keyed by keeper range interval and birth view.

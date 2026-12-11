@@ -1679,6 +1679,26 @@ const WATCH_FRAME_BYTES: usize = 80 * 1024;
 /// The largest encoded watch-session command a session admits.
 pub const MAX_WATCH_COMMAND_BYTES: usize = WATCH_SESSION_BYTES / 4;
 
+/// The largest database resume cursor that fits a Subscribe command at its full credentials and cut size.
+pub(crate) fn watch_resume_bytes() -> usize {
+    use prost::{Message as _, encoding::{key_len, uint64}, length_delimiter_len};
+
+    static MAX: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
+        let database_id = Bytes::from_static(&[0; 16]);
+        let subscribe = proto::SubscribeRequest {
+            from: Some(proto::Cut { database_id: database_id.clone(), position: u64::MAX, time_micros: Some(i64::MIN) }),
+            database_id,
+            capability_chain: Bytes::from_static(&[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES]),
+            resume_cursor: Bytes::new(),
+        };
+        // The command wraps Subscribe at field 2 and the resume bytes are Subscribe field 3.
+        let delimiter = length_delimiter_len(WATCH_FRAME_BYTES);
+        WATCH_FRAME_BYTES - (uint64::encoded_len(1, &u64::MAX) + key_len(2) + delimiter
+            + subscribe.encoded_len() + key_len(3) + delimiter)
+    });
+    *MAX
+}
+
 pub(crate) enum WatchRequest {
     Database(proto::SubscribeRequest),
     PoolFeed { selection: DecodedPoolWatch, capability_chain: Bytes },
@@ -1794,7 +1814,7 @@ where
                         Some(Command::Subscribe(request)) if id > high => {
                             if request.database_id.len() != 16
                                 || request.from.as_ref().is_none_or(|cut| cut.database_id != request.database_id)
-                                || request.resume_cursor.len() > 64 << 10
+                                || request.resume_cursor.len() > watch_resume_bytes()
                             {
                                 Err(invalid_request_status("Subscribe requires a starting cut for its database and a bounded cursor"))?;
                             }

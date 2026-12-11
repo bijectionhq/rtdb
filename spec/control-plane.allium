@@ -869,6 +869,7 @@ rule HeldRouteFeedWakesOnAdvanceOrDeadline {
 
 rule RouteSnapshotThenFeedEqualsTheRegister {
     -- RouteSnapshot decodes its pool and page bound before reading, and admits the continuation in the authorized cell and pool.
+    -- R83: the decode bound includes the full register key, repeated cell and pool, and position encoding.
     -- `Cell.RouteSnapshot` reports a settled position P for a selected pool, and binds every continuation to that pool and P.
     -- Routes and permanent pool closures carry their own pool-local positions.
     -- A committed page is readable from the bounds even if control stopped before settling its projections.
@@ -1510,6 +1511,7 @@ entity FiredDeadlinePage {
     -- R18 decision reads must refuse when an unreadable protected row could affect the decision (trust.allium).
     -- Pages follow index key order: the row key's first 128 bytes, database and event, with table name first for a prefix selection.
     -- One continuation binds the full selection and resumes strictly after the last entry counted.
+    -- R83: register-backed continuation bounds account for the full position and the fields of the cursor encoding.
     -- A page sequence is no snapshot: a readable deadline fired and unclaimed for the whole sequence is listed exactly once; one that fires or is claimed while it runs may be listed or not.
     -- The pool watch's row dues are read from the same index by database, for each database whose change on the page advanced its fired index.
     authorized_entries_counted: Integer
@@ -1765,6 +1767,7 @@ rule FeedSubscriptionReadsAgainOnAdvance {
     -- PoolWatch and a streaming Watch pool feed admit the same typed selection and starting position.
     -- The evidence route checks the current cell and selection against that position under the feed grant.
     -- A database subscription keeps the applied feed cursor for both its next read and its keeper wait.
+    -- R83: a database subscription emits a resume cursor only within the Subscribe frame budget with the full credential and cut fields.
     -- The keeper answers a caught-up wait once a range's tail at the cursor's owner passes the cursor, or once the wait's bound elapses.
     -- Either answer makes the subscriber read again, so a later append is always delivered and never waits on a signal nothing fires.
     when: AdvanceWaitAnswered(subscription)
