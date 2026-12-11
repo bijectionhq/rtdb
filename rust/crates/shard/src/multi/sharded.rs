@@ -2381,13 +2381,17 @@ impl ShardedCore for WriterCore {
     }
 
     async fn merge_shard_back(&mut self, shard: ShardId) -> Result<Version> {
-        if let Some(done) = merged_at(&self.sharded_or_refuse()?.placement(), shard) {
+        let placement = self.sharded_or_refuse()?.placement();
+        if let Some(done) = merged_at(&placement, shard) {
             return Ok(done);
         }
+        let pending = placement.stream_of(shard).and_then(|stream| placement.merged_stream(stream.database()))
+            .is_some_and(|merge| merge.ended().is_none());
         // A merge brings the giver's staged parts back to home on a ground this writer supplies for it (SHARD-v2 R57 §7).
         let ground = self.staging_ground().ok();
         self.sharded_or_refuse()?.staging = ground;
-        if self.sharded_or_refuse()?.seated_elsewhere(shard) {
+        // A pending merge reopens the giver's durable stream even when its old writer used to run here.
+        if pending || self.sharded_or_refuse()?.seated_elsewhere(shard) {
             return self.merge_shard_remote(shard).await;
         }
         self.merge_shard(shard).await.map(|merged| merged.handoff.place)

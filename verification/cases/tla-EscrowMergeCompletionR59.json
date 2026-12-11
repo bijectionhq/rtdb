@@ -1,0 +1,17 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/EscrowMergeCompletionR59.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-escrow-merge-completion-r59",
+      "config": "verification/tla/EscrowMergeCompletionR59.cfg"
+    },
+    {
+      "name": "tlc-escrow-merge-completion-r59-at-place",
+      "config": "verification/tla/EscrowMergeCompletionR59AtPlace.cfg",
+      "violation": "CompletedReply"
+    }
+  ]
+}

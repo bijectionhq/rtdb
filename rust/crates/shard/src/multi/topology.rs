@@ -93,16 +93,14 @@ pub fn appended_split(placement: &ShardPlacement, giver: ShardId, receiver: Shar
         .map(|change| Handoff { giver, receiver, places: places.to_vec(), epoch, place: Version(change.version) })
 }
 
-/// The version of the `Place` that gave every place of `shard` back to home, once `placement` shows it merged (it owns no
-/// place and its stream no longer lives in a database of its own); `None` while it holds a place, and for a shard no
-/// `Place` ever gave places away.
+/// The version of the completed merge's `Place`, recovered from the retired stream even when the placement trail is absent.
 pub fn merged_at(placement: &ShardPlacement, shard: ShardId) -> Option<Version> {
-    if shard == ShardId::HOME || placement.epoch(shard).is_none() || !placement.ranges_of(shard).is_empty() {
+    if placement.stream_of(shard).is_some() || !placement.ranges_of(shard).is_empty() {
         return None;
     }
-    placement.changes(0, placement.version()).into_iter().rev()
-        .find(|change| change.to.shard == ShardId::HOME && change.from.contains(&shard))
-        .map(|change| Version(change.version))
+    placement.merged_streams()
+        .filter(|(_, merged)| merged.shard() == shard && merged.ended().is_some())
+        .map(|(_, merged)| Version(merged.place())).max()
 }
 
 /// The state a receiver split off a giver starts from (SHARD-v1 §9 step 6, SHARD-v2 §2): the giver's `base` head, its files

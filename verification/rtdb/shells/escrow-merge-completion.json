@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/topology.rs"],
+      "require": {
+        "a successful merge reply requires durable stream retirement (R60 P1, R87 §2.7.3)": "if placement\\.stream_of\\(shard\\)\\.is_some\\(\\) \\|\\| !placement\\.ranges_of\\(shard\\)\\.is_empty\\(\\) \\{\\s+return None;\\s+\\}\\s+placement\\.merged_streams\\(\\)\\s+\\.filter\\(\\|\\(_, merged\\)\\| merged\\.shard\\(\\) == shard && merged\\.ended\\(\\)\\.is_some\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/sharded.rs"],
+      "require": {
+        "a pending merge reopens its giver's durable stream even if its old writer ran locally (R87 §2.7.3)": "let pending = placement\\.stream_of\\(shard\\)\\.and_then\\(\\|stream\\| placement\\.merged_stream\\(stream\\.database\\(\\)\\)\\)\\s+\\.is_some_and\\(\\|merge\\| merge\\.ended\\(\\)\\.is_none\\(\\)\\);[\\s\\S]*?if pending \\|\\| self\\.sharded_or_refuse\\(\\)\\?\\.seated_elsewhere\\(shard\\) \\{\\s+return self\\.merge_shard_remote\\(shard\\)\\.await;"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/remote/topology.rs"],
+      "require": {
+        "a replayed pending merge does not require the initial root listing again (R60 P1, R87 §2.7.3)": "if placement\\.stream_of\\(giver\\)\\.is_some\\(\\) && placement\\.merged_stream\\(database\\)\\.is_none\\(\\) \\{\\s+let listed"
+      }
+    }
+  ]
+}

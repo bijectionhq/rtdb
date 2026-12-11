@@ -3606,3 +3606,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §7 and §2.12 R94, SHARD-v2 A13 and V6′, `verification/tla/GlobalExpectR94.tla`, transaction and shard Allium specifications.
 - mutation-controls: Bypass the expectation, grant ahead of a shipped global, stamp a local version, omit a named write, or write an empty snapshot.
 - shell classifications: MOVED — timed-global, global-stamp, fold-meta, fold-subfolds, inherited-restore, replica-restore, generation-floor, placed-row-keys, shard-tenure-fences, row-deadline-head, staged-publication and r97-shard-anchor. LOST — none.
+
+## R87 step 6a: a repeated merge answers completion only after retirement
+
+- status: todo
+- files: `rust/crates/shard/src/multi/topology.rs`, `rust/crates/shard/src/multi/remote/topology.rs`, `rust/crates/shard/src/multi/sharded.rs`, `verification/tla/EscrowMergeCompletionR59.tla`.
+- obligation: a merge interrupted after its Place or Adopted rolls forward on repeated use of the normal merge entry point without needing the original writer, and only the durable Stream retirement confirms completion even from a root with no placement trail.
+- maps-to: SHARD-v2 R60 P1 §3, R87 §2.7.3, `verification/rtdb/shells/escrow-merge-completion.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_r87_merge_completion_comes_from_durable_retirement`, `verification/tla/EscrowMergeCompletionR59AtPlace.cfg`.
+- shell classifications: MOVED — shard-seat covers the same remote-first rule alongside pending local merges. LOST — none.

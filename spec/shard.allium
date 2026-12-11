@@ -494,6 +494,8 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A successful reclaim folds back only lapsed headroom.
 -- A failed multi-holder reclaim closes lending and keeps every other account pending its restatement.
 -- Implemented in rtdb-budget escrow::bound (borrow, restate, reclaim_lapsed, give_back), the typed judge (judge::bounds::system) and the shard writer (writer::system); the shell is system-xact.
+-- R60 P1 and R87 §2.7.3: a merge reply confirms retirement only once the giver's Stream has ended durably.
+-- A retry while the giver's stream still exists resumes the pending merge from the durable placement, including when the giver was colocated.
 -- SHARD-v2 R59 and R87 §2.7.3: a split's giver folds its headroom back to the parent by a system Xact before the Place, while the parent is still at its pre-Place owner.
 -- The giver alone can state its spent-in-memory headroom, and it may borrow again before the drain; that borrow commits below the Place and stays counted in its block.
 -- An unplaced fork child folds the blocks of the owners it inherited into home's in its open, before any write is admitted.

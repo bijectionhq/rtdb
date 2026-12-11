@@ -625,6 +625,7 @@ async fn an_own_merge_crashed_between_its_place_and_its_adopted_rolls_forward_wh
     let giver_root = super::listed_root(&home, ShardId(1)).expect("the receiver's root is listed");
 
     let handoff = give_back(&database.home, &mut one, &mut home).await.unwrap();
+    assert_eq!(crate::merged_at(&database.home.placement(), ShardId(1)), None);
     assert!(!home.adopted(handoff.place) && !home.composed(handoff.place), "the crash point: the Place alone is durable");
     assert!(home.head().catalog().pending_merges().contains_key(&handoff.place), "home's catalog holds the merge pending");
     assert!(database.databases.live(shard_database(ShardId(1))));
@@ -639,6 +640,11 @@ async fn an_own_merge_crashed_between_its_place_and_its_adopted_rolls_forward_wh
         "the giver's database is retired, not disposed of: it is kept seatable until P2′ holds (R60 P1 §4)");
     assert!(database.home.placement().merged_stream(shard_database(ShardId(1))).is_some_and(|merged| merged.ended().is_some()),
         "the placement records the finished merge that retired it");
+    use rtdb_value::schema::Schema;
+    let placement = database.home.placement();
+    let reopened = rtdb_fold_persisted::history::ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
+    assert!(reopened.changes(0, reopened.version()).is_empty());
+    assert_eq!(crate::merged_at(&reopened, ShardId(1)), Some(handoff.place));
 }
 
 // A row's deadline slot is part of the state of the place the row lies at, so it moves with the place (SHARD-v2 R12,

@@ -296,7 +296,8 @@ pub async fn merge_remote(
     }
     // Nothing durable before the giver's root is listed at or above its last adopted `Place` (R60 P1 §3, M0): the giver's node
     // flushes on its own gate, and a merge asked before home lists that root is refused with no `Place` appended.
-    if home.placement().stream_of(giver).is_some() {
+    let placement = home.placement();
+    if placement.stream_of(giver).is_some() && placement.merged_stream(database).is_none() {
         let listed = home_writer.head().catalog().shard_roots().iter().find(|root| root.shard == giver).cloned();
         crate::multi::own::own_log::merge_root(home, giver, listed.as_ref())?;
         // Home's catalog composes the giver's files at the `Adopted`: its reference to the giver's database stands first (R60 P1 §6).

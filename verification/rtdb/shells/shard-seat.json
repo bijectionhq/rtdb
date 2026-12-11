@@ -38,7 +38,7 @@
         "a node starts exactly the shards placement seats on it: a wake skips the ones seated elsewhere": "if\\s+sharded\\.runs_elsewhere\\(&placement,\\s*shard\\)\\s*\\{\\s*continue;\\s*\\}",
         "an unseated shard starts on no production node, only in process where no node is named": "\\(Some\\(_\\),\\s*None\\)\\s*=>\\s*false,\\s*\\(None,\\s*_\\)\\s*=>\\s*true,",
         "a wake seats every unseated shard on its own node before it starts any": "let\\s+placement\\s*=\\s*sharded\\.seat_unseated\\(\\)\\.await\\?;",
-        "a merge of a shard seated on another node is driven from home, not folded in process": "if\\s+self\\.sharded_or_refuse\\(\\)\\?\\.seated_elsewhere\\(shard\\)\\s*\\{\\s*return\\s+self\\.merge_shard_remote\\(shard\\)\\.await;\\s*\\}",
+        "a merge of a shard seated on another node is driven from home, not folded in process": "if\\s+pending\\s*\\|\\|\\s*self\\.sharded_or_refuse\\(\\)\\?\\.seated_elsewhere\\(shard\\)\\s*\\{\\s*return\\s+self\\.merge_shard_remote\\(shard\\)\\.await;\\s*\\}",
         "a merge driven from home runs the one remote merge over home's log and writer": "merge_remote\\(&home,\\s*log\\.as_ref\\(\\),\\s*home_writer,\\s*own\\.as_ref\\(\\)"
       }
     },

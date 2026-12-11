@@ -10400,7 +10400,7 @@ class ShellTests(unittest.TestCase):
             ("a wake seats every unseated shard on its own node before it starts any",
              "let placement = sharded.seat_unseated().await?;", "let placement = home.placement();"),
             ("a merge of a shard seated on another node is driven from home, not folded in process",
-             "if self.sharded_or_refuse()?.seated_elsewhere(shard) {\n            return self.merge_shard_remote(shard).await;\n        }\n", ""),
+             "if pending || self.sharded_or_refuse()?.seated_elsewhere(shard) {\n            return self.merge_shard_remote(shard).await;\n        }\n", ""),
             ("a merge driven from home runs the one remote merge over home's log and writer",
              "merge_remote(&home, log.as_ref(), home_writer, own.as_ref()", "merge_own_remote(&home, log.as_ref(), home_writer, own.as_ref()"),
             ("seating an unseated shard moves nothing: its own places and epoch with the seat, once",
@@ -23999,6 +23999,22 @@ class ShellTests(unittest.TestCase):
              "if !self.global_generations.is_empty() {", ("if true {",)),
             ("the predecessor uses the line position immediately below the decision (R87 R94)",
              "predecessor.global_through = Version(position.saturating_sub(1));", ("predecessor.global_through = head(view).cut.through;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_merge_completion_comes_from_durable_retirement(self):
+        shell = "escrow-merge-completion"
+        for law, original, mutants in (
+            ("a successful merge reply requires durable stream retirement (R60 P1, R87 §2.7.3)",
+             "placement.stream_of(shard).is_some() || !placement.ranges_of(shard).is_empty()",
+             ("!placement.ranges_of(shard).is_empty()",)),
+            ("a successful merge reply requires durable stream retirement (R60 P1, R87 §2.7.3)",
+             "merged.shard() == shard && merged.ended().is_some()", ("merged.shard() == shard",)),
+            ("a pending merge reopens its giver's durable stream even if its old writer ran locally (R87 §2.7.3)",
+             "if pending || self.sharded_or_refuse()?.seated_elsewhere(shard) {", ("if self.sharded_or_refuse()?.seated_elsewhere(shard) {",)),
+            ("a replayed pending merge does not require the initial root listing again (R60 P1, R87 §2.7.3)",
+             "if placement.stream_of(giver).is_some() && placement.merged_stream(database).is_none() {",
+             ("if placement.stream_of(giver).is_some() {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
