@@ -253,6 +253,10 @@ pub trait HeadAuthority: Send + Sync {
     async fn declare_owner_lost(
         &self, db: Db, shard: u32, successor: Db, evidence: &crate::decide::LossEvidence,
     ) -> Result<(u64, rtdb_shard::RestoredShards)>;
+    /// Rewinds `db`, served here as a database of shards, in place to `version` of home's line on the writer this node holds
+    /// (SHARD-v2 R60 §4), answering the writer's epoch, which a restore in place keeps, and what the rewind did; `None` where the
+    /// writer this node holds runs one shard, whose rewind is the cold restore of its log.
+    async fn restore_shards(&self, db: Db, version: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>>;
     /// Records `bind` as the writer's own `BindSource` on the writer this node holds of `db`, answering the
     /// position of the record that bound it. A [`WriterSeat::Serving`] writer starts supervising the source; a
     /// [`WriterSeat::Transient`] one only records it, and the park's report carries its watch.
@@ -795,6 +799,10 @@ mod tests {
         ) -> Result<(u64, rtdb_shard::RestoredShards)> {
             self.events.lock().push(format!("owner-lost:{shard}"));
             Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This test's writer runs one shard"))
+        }
+
+        async fn restore_shards(&self, _db: Db, _version: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+            Ok(None)
         }
 
         async fn bind_source(&self, _db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {

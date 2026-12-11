@@ -76,6 +76,13 @@ pub struct RestoredShards {
     pub causes: Vec<Cause>,
 }
 
+/// What a restore in place goes to (SHARD-v2 R60 §4): a time of the line, keeping the undone head under a name or not, or an exact
+/// version of home's line, the lifecycle Rewind.
+enum RestoreTo {
+    Time { time: Timestamp, keep_undone: Option<String> },
+    Version(Version),
+}
+
 impl RestoredShards {
     /// A restore that undid nothing: nothing is later than the cut asked.
     fn unchanged(restored: rtdb_writer::Restored) -> Self { Self { restored, marker: None, cut: None, undone: None, causes: Vec::new() } }
@@ -219,24 +226,54 @@ impl Sharded {
         if time < floor {
             return Err(rtdb_fold_persisted::persisted::history::before_history(floor));
         }
+        self.restore_in_pause(&context, RestoreTo::Time { time, keep_undone }).await
+    }
+
+    /// Rewinds this database of shards in place to `version`, an exact version of home's line (SHARD-v2 R60 §4, A1–A2; the Rewind
+    /// of the lifecycle desk): the procedure of [`Sharded::restore_to_time`] at the cut asked rather than one a time selects, so the
+    /// receipt names that version, the undone interval up to the `Restored` record's own version and its home LSN, the marker the
+    /// writer publishes. A version at or above the line's head undoes nothing and records nothing; a version inside an earlier
+    /// restore's undone interval is refused as at N = 1, and one below the raised floor `rtdb/cut-retired`. A version with no time on
+    /// the line, or one whose time another owner's later batch shares, so a time cap would keep that batch (RC6, V11), is refused
+    /// `rtdb.multi/restore-cut`. A repeat of a rewind that landed, with nothing written above its record since, answers the restore it
+    /// made. A declared loss of an owner in progress refuses the rewind `rtdb.shard/restoring`: its procedure fixes its own cut.
+    pub(crate) async fn restore_to_version(&mut self, context: RestoreContext, version: Version) -> Result<RestoredShards> {
+        self.rest().await?;
+        if !self.home.declared_losses().is_empty() {
+            return Err(Anomaly::from_code(crate::errors::RESTORING, "A declared loss of an owner fixes its own cut; rewind once it finished"));
+        }
+        self.restore_in_pause(&context, RestoreTo::Version(version)).await
+    }
+
+    /// Steps 1 and 2 of every restore in place (A1, A2): the pause, held whatever the restore answers, every owner settled, and every
+    /// owner's rows in files under the root of roots listing each owner's root; then the restore `to` at its cut.
+    async fn restore_in_pause(&mut self, context: &RestoreContext, to: RestoreTo) -> Result<RestoredShards> {
         let placement = self.home.placement();
         let owners: BTreeSet<ShardId> = placement.shards()
             .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
         // 1. The pause: nothing is granted from here, so every owner's granted versions only settle.
         self.home.enter_restoring(Version(u64::MAX));
-        let restored = self.restore_paused(&context, time, &owners, keep_undone).await;
+        let restored = self.restore_paused(context, to, &owners).await;
         self.home.leave_restoring();
         restored
     }
 
-    async fn restore_paused(
-        &mut self, context: &RestoreContext, time: Timestamp, owners: &BTreeSet<ShardId>, keep_undone: Option<String>,
-    ) -> Result<RestoredShards> {
+    async fn restore_paused(&mut self, context: &RestoreContext, to: RestoreTo, owners: &BTreeSet<ShardId>) -> Result<RestoredShards> {
         self.home.await_owners_settled(owners, DETECTION_INTERVAL).await?;
         // 2. Every owner's rows into files, and the root of roots listing each owner's root.
         let (home_root, heads) = self.flush_owners(owners).await?;
+        match to {
+            RestoreTo::Time { time, keep_undone } => self.restore_flushed(context, time, &home_root, &heads, keep_undone).await,
+            RestoreTo::Version(version) => self.rewind_flushed(context, version, &home_root, &heads).await,
+        }
+    }
+
+    async fn restore_flushed(
+        &mut self, context: &RestoreContext, time: Timestamp, home_root: &ShardRoot, heads: &[(ShardId, HeadState)],
+        keep_undone: Option<String>,
+    ) -> Result<RestoredShards> {
         // 3. The cut, over every owner's head: home's, those of the writers here, and each other owner's published root.
-        let Some(cut) = line_batch_at(&heads, &context.buffers, time).await? else {
+        let Some(cut) = line_batch_at(heads, &context.buffers, time).await? else {
             // Nothing is later than the time: the restore changes nothing, keeps nothing and reports the time.
             return Ok(RestoredShards::unchanged(rtdb_writer::Restored { cap: time, at: home_root.through.0, root: home_root.root.digest, kept: None }));
         };
@@ -248,10 +285,69 @@ impl Sharded {
         // The kept fork is a fork of the database of shards at the pre-restore head: A2's root of roots, which exists before the
         // record does (R60 §4), pinned for it before the record names it.
         let kept = match keep_undone {
-            Some(name) => Some(self.keep_undone(context, &home_head.meta, name, &home_root).await?),
+            Some(name) => Some(self.keep_undone(context, &home_head.meta, name, home_root).await?),
             None => None,
         };
-        self.commit_restore(context, cut, time, &home_root, &heads, vec![Cause::Restore { to_micros: time.0 }], &[], kept).await
+        self.commit_restore(context, cut, time, home_root, heads, vec![Cause::Restore { to_micros: time.0 }], &[], kept).await
+    }
+
+    async fn rewind_flushed(
+        &mut self, context: &RestoreContext, version: Version, home_root: &ShardRoot, heads: &[(ShardId, HeadState)],
+    ) -> Result<RestoredShards> {
+        let line_head = heads.iter().map(|(_, head)| head.cut().basis.version()).max().unwrap_or(Version(0));
+        if version >= line_head {
+            // Nothing lies above the version asked: the rewind changes nothing, keeps nothing and reports the line's time there.
+            let time = line_time(heads, &context.buffers, line_head).await?;
+            return Ok(RestoredShards::unchanged(rtdb_writer::Restored { cap: time, at: home_root.through.0, root: home_root.root.digest, kept: None }));
+        }
+        let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        if let Some(answered) = self.rewound_already(&home_head.meta, version, line_head).await? {
+            return Ok(answered);
+        }
+        // 3. The cut is the version asked, exact on the line (RC1, RC5, RC6).
+        home_head.meta.check_not_undone(version.0)?;
+        home_head.meta.check_retained_version(version)?;
+        let time = line_time(heads, &context.buffers, version).await?;
+        if time == Timestamp::MIN {
+            return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_CUT, "The rewind's version has no time on the database's line")
+                .with_context("version", version.0.into()));
+        }
+        if snap_ties(heads, &context.buffers, version).await? != version {
+            return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_CUT,
+                "Another owner's batch above the rewind's version shares its time, which a time cap would keep")
+                .with_context("version", version.0.into()));
+        }
+        // Every acknowledgement held at admission is answered from here (L1).
+        self.home.fix_cut(version);
+        self.commit_restore(context, version, time, home_root, heads, vec![Cause::Restore { to_micros: time.0 }], &[], None).await
+    }
+
+    /// The receipt of the rewind to `version` home's head folded last, where nothing was written above its record since (`line_head`
+    /// is its marker): a repeat of a rewind that landed answers the restore it made, read back off home's own frame at the marker,
+    /// its `RestoreCause` naming the causes and the owners with a write in the undone interval. `None` for any other head.
+    async fn rewound_already(
+        &self, meta: &rtdb_fold_persisted::history::DbHead, version: Version, line_head: Version,
+    ) -> Result<Option<RestoredShards>> {
+        let Some(last) = meta.restores().last() else { return Ok(None) };
+        let marker = Version(last.at);
+        if last.position != version.0 || marker != line_head {
+            return Ok(None);
+        }
+        let log = Arc::clone(self.home_log());
+        for frame in crate::own_tail(log.as_ref(), ShardId::HOME, Version(marker.0.saturating_sub(1)), marker).await? {
+            if frame.version != marker {
+                continue;
+            }
+            let Some(cause) = frame.sections.decode_section::<RestoreCause>()? else { continue };
+            return Ok(Some(RestoredShards {
+                restored: rtdb_writer::Restored { cap: last.cap, at: last.through, root: last.root, kept: None },
+                marker: Some(frame.lsn),
+                cut: Some((version, last.cap)),
+                undone: Some((version, marker, cause.undone_owners)),
+                causes: cause.causes,
+            }));
+        }
+        Ok(None)
     }
 
     /// The fork that keeps the head a restore undoes under `name` (SHARD-v2 R60 §4, A2, P1 §6): a fork of the database of shards at

@@ -762,6 +762,13 @@ impl LifecycleActs {
                 receipt: Some(Box::new(receipt)),
             });
         }
+        // SHARD-v2 R60 §4: a database of shards this node serves rewinds awake, in place to the version asked on home's line, and
+        // its receipt names that version and the marker's home LSN. Keeping the undone head forks it first, through the cold path.
+        if keep_as.is_none()
+            && let Some(outcome) = self.rewind_served_shards(db, target_position).await?
+        {
+            return Ok(outcome);
+        }
         if target_position > lsn {
             return Err(Anomaly::from_code(crate::errors::RESTORE_TARGET, format!("{db} cannot restore to {target_position}, past its head at {lsn}")));
         }

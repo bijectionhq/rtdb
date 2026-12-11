@@ -71,6 +71,29 @@ impl LifecycleActs {
     /// it finishes a procedure a failure left standing.
     pub async fn declare_owner_lost(&self, db: Db, shard: u32, successor: Db, evidence: crate::decide::LossEvidence) -> Result<LifecycleOutcome> {
         let (writer_epoch, restored) = self.on_writer(db, |_| self.heads.declare_owner_lost(db, shard, successor, &evidence)).await?;
+        Ok(self.restored_in_place(db, writer_epoch, restored))
+    }
+
+    /// The Rewind of `db` to `version` where this node serves it as a database of shards (SHARD-v2 R60 §4, S7): in place on home's
+    /// line, under the database's turn, on its serving writer, which keeps its epoch; the receipt names the version, the undone
+    /// interval with the owners that had a write in it, the cause, and the committed marker's home LSN. `None` where this node
+    /// serves no writer of `db`, or its writer runs one shard: the rewind is then the cold restore of its log.
+    pub(super) async fn rewind_served_shards(&self, db: Db, version: u64) -> Result<Option<LifecycleOutcome>> {
+        let tenancy = self.residency.tenancy(db);
+        let rewound = {
+            let _turn = tenancy.lock_turn().await;
+            match tenancy.held() {
+                Some(_) => self.heads.restore_shards(db, version).await,
+                None => Ok(None),
+            }
+        };
+        self.residency.prune_if_released(db);
+        Ok(rewound?.map(|(writer_epoch, restored)| self.restored_in_place(db, writer_epoch, restored)))
+    }
+
+    /// The outcome of a restore in place of a database of shards (SHARD-v2 R60 §4, S7): the scopes before and after are the writer's
+    /// one epoch; the cut, the undone interval and the causes on the version line, and the committed marker's home LSN beside them.
+    fn restored_in_place(&self, db: Db, writer_epoch: u64, restored: rtdb_shard::RestoredShards) -> LifecycleOutcome {
         let scope = crate::records::ServingScope {
             r#ref: crate::records::ScopeRef { database_id: db, writer_epoch },
             pool: self.pool.clone(),
@@ -85,13 +108,13 @@ impl LifecycleActs {
             cause: restored.causes,
             marker_home_lsn: restored.marker.map(|marker| rtdb_value::coord::Lsn(marker.0)),
         };
-        Ok(LifecycleOutcome::Restored {
+        LifecycleOutcome::Restored {
             database: db,
             writer_epoch,
             kept: None,
             marker_position: restored.marker.map_or(restored.restored.at, |marker| marker.0),
             receipt: Some(Box::new(receipt)),
-        })
+        }
     }
 
     /// Binds `db`'s external source: the writer's own `BindSource`, answering the position that bound it.

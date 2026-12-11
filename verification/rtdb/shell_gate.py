@@ -5259,6 +5259,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_rewind_of_shards_runs_in_place_at_the_version_asked(self):
+        """SHARD-v2 R60 §4, S7; rt-scales: the lifecycle Rewind of a database of shards, its receipt and its repeat."""
+        cut = 'a rewind of shards cuts at the exact version asked, refusing one without a time or whose time a later batch shares (SHARD-v2 R60 §4, RC6)'
+        repeat = 'a repeat of a landed rewind, nothing written above its record, answers the restore it made (SHARD-v2 R60 §4)'
+        cell = 'a database of shards served here rewinds in place to the version asked, before the one-log head check (SHARD-v2 R60 §4)'
+        receipt = "a restore in place of shards keeps the writer's epoch and names the marker's home LSN on its receipt (SHARD-v2 R60 S7)"
+        for law, original, replacement in (
+            (cut, "if snap_ties(heads, &context.buffers, version).await? != version {", "if false {"),
+            (cut, "self.commit_restore(context, version, time,", "self.commit_restore(context, line_head, time,"),
+            (repeat, "if last.position != version.0 || marker != line_head {", "if last.position != version.0 {"),
+            (cell, "self.rewind_served_shards(db, target_position)", "self.rewind_served_shards(db, lsn)"),
+            (receipt, "marker_home_lsn: restored.marker.map(|marker| rtdb_value::coord::Lsn(marker.0)),", "marker_home_lsn: None,"),
+            (receipt, "            successor: scope,\n", "            successor: crate::records::ServingScope { r#ref: crate::records::ScopeRef { database_id: db, writer_epoch: writer_epoch + 1 }, ..scope },\n"),
+        ):
+            self.check_rejected_replacements("restore-scales", law, original, (replacement,))
+
     def test_a_restore_chain_page_is_linked_from_its_start_to_an_authenticated_end(self):
         shell = "restore-chain"
         for law, original, replacement in (

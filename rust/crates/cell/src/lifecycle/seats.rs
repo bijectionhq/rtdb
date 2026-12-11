@@ -1347,6 +1347,20 @@ impl Seats {
         Ok((observed.writer_epoch, restored))
     }
 
+    /// Rewinds `db` in place to `version` of home's line on the writer this node holds, where it runs a shard runtime (SHARD-v2 R60
+    /// §4): the runtime pauses, flushes every owner, appends home's `Restored` at the version and publishes its marker. Answers the
+    /// writer's epoch, which a restore in place keeps, and what the rewind did; `None` where the writer runs one shard.
+    pub async fn restore_shards(&self, db: Db, version: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+        use rtdb_shard::WriterShards as _;
+        let serving = self.writer_for(db)?;
+        if !serving.writer().is_sharded() {
+            return Ok(None);
+        }
+        let restored = serving.writer().restore_shards_to(rtdb_value::coord::Version(version)).await?;
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        Ok(Some((observed.writer_epoch, restored)))
+    }
+
     /// Merges the shard `shard` of `db` back into home on the writer this node holds.
     pub async fn merge_shard(&self, db: Db, shard: u32) -> Result<u64> {
         let place = self.writer_for(db)?.writer().merge_shard(rtdb_format::log_record::shard::ShardId(shard)).await?;

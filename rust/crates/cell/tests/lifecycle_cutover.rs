@@ -201,6 +201,7 @@ impl HeadAuthority for FakeHeads {
     ) -> Result<(u64, rtdb_shard::RestoredShards)> {
         unreachable!("these scenarios do not declare a shard owner lost")
     }
+    async fn restore_shards(&self, _: Db, _: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
     async fn bind_source(&self, _db: Db, _bind: BindSource, _seat: WriterSeat) -> Result<u64> { Ok(1) }
     async fn unbind_source(&self, _db: Db, _retry_key: Vec<u8>) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {

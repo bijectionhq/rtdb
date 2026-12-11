@@ -183,6 +183,10 @@ impl HeadAuthority for NodeHeads {
         self.seats.declare_owner_lost(db, shard, successor, evidence).await
     }
 
+    async fn restore_shards(&self, db: Db, version: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+        self.seats.restore_shards(db, version).await
+    }
+
     async fn bind_source(&self, db: Db, bind: BindSource, seat: WriterSeat) -> Result<u64> {
         self.seats.bind_source(db, bind, seat).await
     }

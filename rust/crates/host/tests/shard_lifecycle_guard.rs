@@ -200,6 +200,55 @@ async fn a_second_restore_of_shards_names_the_first_restored_version_as_its_pred
     assert_eq!(head.meta.last_restore_marker(), Some(second.marker_version()), "home's head folds the marker by its version");
 }
 
+/// SHARD-v2 R60 §4, S7; rt-scales (UNRUN; fixture as above, guesses: each definition is a batch of its own on home's line): the
+/// Rewind of a database of shards to an exact version runs in place through its runtime, and its receipt names that version, the
+/// undone interval up to the `Restored` record's version, the cause, and the marker's home LSN, which the published opening binds; a
+/// repeat with nothing written since answers the same receipt, and a version at the line's head undoes nothing and names no marker.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rewind_of_shards_to_a_version_names_it_and_the_marker_home_lsn() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let (cell, writer, _defined) = flushed(&clock).await;
+    writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let defining = |name: &str| adapter::Mutation::Define(TableDef {
+        table: TableName::new("app", name).unwrap(),
+        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: Vec::new(), valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+    });
+    let mut kept = None;
+    for (round, name) in [(0_u8, "kept"), (1, "undone")] {
+        clock.store(300 + i64::from(round) * 100, Ordering::SeqCst);
+        let (receipt, _) = writer.adapter_submit(
+            epoch, [11 + round; 32],
+            adapter::Submit { database_id, retry_key: vec![11 + round; 16], guards: vec![], ops: vec![defining(name)], alternative: None, within: None },
+            adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+        ).await.unwrap();
+        kept.get_or_insert(receipt.basis.version());
+    }
+    let version = kept.unwrap();
+
+    let restored = writer.restore_shards_to(version).await.expect("a rewind of a database of shards runs in place");
+    let (cut, time) = restored.cut.expect("the receipt names the version asked");
+    assert_eq!(cut, version);
+    assert_eq!(time, Timestamp(300), "the cut reads at its own batch's time");
+    let (after, through, _owners) = restored.undone.clone().expect("the receipt names the undone interval");
+    assert!(after == version && through > version);
+    assert_eq!(restored.causes, vec![rtdb_history::lineage::Cause::Restore { to_micros: 300 }]);
+    let marker = restored.marker.expect("the receipt names the marker's home LSN");
+
+    let observer = cell.logs().observer(DATABASE);
+    let published = observer.observe_head().await.unwrap().last_restore(&observer.db).unwrap().expect("the marker is published");
+    assert_eq!(published.marker_position(), marker, "the published opening binds the receipt's home LSN");
+    assert_eq!(published.marker_version(), through, "and the undone interval's end is the record's own version");
+
+    assert_eq!(writer.restore_shards_to(version).await.unwrap(), restored, "a repeat answers the rewind it made");
+    let head = writer.applied_head().await.unwrap().meta.last_restore_marker().unwrap();
+    let unchanged = writer.restore_shards_to(head).await.unwrap();
+    assert!(unchanged.marker.is_none() && unchanged.cut.is_none(), "a rewind to the line's head undoes nothing");
+}
+
 /// SHARD-v2 R60 §2 L1–L6, S4, S7, round 54 (UNRUN; fixture guessed: replacing the keepers leaves the shard database's segment
 /// without a quorum, which a declared loss requires, while home's writer reseats; the evidence names the replaced keepers): an owner
 /// declared lost while home survives restores the whole database in place to the loss's cut, its successor continues the shard

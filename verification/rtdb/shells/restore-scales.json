@@ -97,6 +97,31 @@
       "require": {
         "a predecessor at the successor's birth mark retired the birth incarnation (SHARD-v2 R60 RV2)": "Some\\(version\\) => match history\\.predecessor\\(log, version\\)\\.await\\? \\{\\s+crate::seal_history::Predecessor::Restored\\(previous\\) => \\{\\s+let previous = previous\\.marker_position\\(\\);\\s+if previous >= entry\\.marker_position\\(\\) \\{ return Err\\(HistoryError::Discontinuous\\); \\}\\s+Some\\(previous\\)\\s+\\}\\s+crate::seal_history::Predecessor::Succession\\(_\\) => None,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/restore.rs"
+      ],
+      "require": {
+        "a rewind of shards cuts at the exact version asked, refusing one without a time or whose time a later batch shares (SHARD-v2 R60 §4, RC6)": "let time = line_time\\(heads, &context\\.buffers, version\\)\\.await\\?;\\s+if time == Timestamp::MIN \\{[\\s\\S]*?\\}\\s+if snap_ties\\(heads, &context\\.buffers, version\\)\\.await\\? != version \\{[\\s\\S]*?self\\.home\\.fix_cut\\(version\\);\\s+self\\.commit_restore\\(context, version, time, home_root, heads, vec!\\[Cause::Restore \\{ to_micros: time\\.0 \\}\\], &\\[\\], None\\)\\.await",
+        "a repeat of a landed rewind, nothing written above its record, answers the restore it made (SHARD-v2 R60 §4)": "let marker = Version\\(last\\.at\\);\\s+if last\\.position != version\\.0 \\|\\| marker != line_head \\{\\s+return Ok\\(None\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+      ],
+      "require": {
+        "a database of shards served here rewinds in place to the version asked, before the one-log head check (SHARD-v2 R60 §4)": "if keep_as\\.is_none\\(\\)\\s+&& let Some\\(outcome\\) = self\\.rewind_served_shards\\(db, target_position\\)\\.await\\?\\s+\\{\\s+return Ok\\(outcome\\);\\s+\\}\\s+if target_position > lsn \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/on_writer.rs"
+      ],
+      "require": {
+        "a restore in place of shards keeps the writer's epoch and names the marker's home LSN on its receipt (SHARD-v2 R60 S7)": "fn restored_in_place\\(&self, db: Db, writer_epoch: u64, restored: rtdb_shard::RestoredShards\\) -> LifecycleOutcome \\{\\s+let scope = crate::records::ServingScope \\{\\s+r#ref: crate::records::ScopeRef \\{ database_id: db, writer_epoch \\},[\\s\\S]*?predecessor: scope\\.clone\\(\\),\\s+successor: scope,[\\s\\S]*?marker_home_lsn: restored\\.marker\\.map\\(\\|marker\\| rtdb_value::coord::Lsn\\(marker\\.0\\)\\),"
+      }
     }
   ]
 }

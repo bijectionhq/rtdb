@@ -1706,6 +1706,9 @@ pub trait ShardedCore: Send + Sync {
     /// in place to their cut (SHARD-v2 R60 §2 L1–L6, [`Sharded::lose_owners`]); then publishes the restore marker. Answers the
     /// receipt's cut, undone interval and causes (S7).
     async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<RestoredShards>;
+    /// Rewinds the database of shards in place to `version` of home's line (SHARD-v2 R60 §4, [`Sharded::restore_to_version`]); then
+    /// publishes the restore marker. Answers the receipt's cut, undone interval, causes and the marker's home LSN.
+    async fn restore_shards_to(&mut self, version: Version) -> Result<RestoredShards>;
     /// Makes the split the placement policy proposes, if any ([`Sharded::apply_placement_policy`]).
     async fn apply_placement_policy(&mut self) -> Result<Option<Handoff>>;
     /// Ends the shard runtime for either park (SHARD-v1 §8, SHARD-v2 §2).
@@ -2400,6 +2403,13 @@ impl ShardedCore for WriterCore {
     async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<RestoredShards> {
         let context = restore_context(self).await?;
         let restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;
+        publish_marker(self, &restored).await?;
+        Ok(restored)
+    }
+
+    async fn restore_shards_to(&mut self, version: Version) -> Result<RestoredShards> {
+        let context = restore_context(self).await?;
+        let restored = self.sharded_or_refuse()?.restore_to_version(context, version).await?;
         publish_marker(self, &restored).await?;
         Ok(restored)
     }

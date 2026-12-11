@@ -100,6 +100,7 @@ impl HeadAuthority for QuietHeads {
     ) -> Result<(u64, rtdb_shard::RestoredShards)> {
         unreachable!("these scenarios declare database loss, never shard owner loss")
     }
+    async fn restore_shards(&self, _: Db, _: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
     async fn bind_source(&self, _: Db, _: BindSource, _: WriterSeat) -> Result<u64> { Ok(0) }
     async fn unbind_source(&self, _: Db, _: Vec<u8>) -> Result<()> { Ok(()) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
