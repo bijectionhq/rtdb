@@ -12718,6 +12718,8 @@ class ShellTests(unittest.TestCase):
             ("an owner's flush freezes its rows under the committed family mask read afresh (SHARD-v2 R52, R53)",
              "let (erased, mark) = self.fenced(head).await?;",
              ("let (erased, mark) = self.erased.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();",)),
+            ("an owner's flush binds the family mask to its own head's history before the irreversible freeze (SHARD-v2 R70, V11)",
+             "let erased = head.meta.source_erasures(&erased);\n        let frozen", ("let frozen",)),
             ("the flush fence reads the family's committed mask for the head's own ancestors (SHARD-v2 R52, R53)",
              "let fence = family.fence(ancestors).await?;", ("let fence = family.fence(Vec::new()).await?;",)),
             ("the flush fence is taken as the new reading, so the sketch drops of the same root read the same mask (SHARD-v2 R52, R53)",

@@ -24,6 +24,7 @@
       ],
       "require": {
         "an owner's flush freezes its rows under the committed family mask read afresh (SHARD-v2 R52, R53)": "let\\s*\\(erased,\\s*mark\\)\\s*=\\s*self\\.fenced\\(head\\)\\.await\\?;\\s*//\\s*No\\s*version\\s*an\\s*entry\\s*read\\s*before\\s*the\\s*flush\\s*erases\\s*reaches\\s*its\\s*files",
+        "an owner's flush binds the family mask to its own head's history before the irreversible freeze (SHARD-v2 R70, V11)": "let\\s*erased\\s*=\\s*head\\.meta\\.source_erasures\\(\\&erased\\);\\s*let\\s*frozen\\s*=\\s*live\\.freeze\\(hi\\)\\?\\.masking_erased\\(\\&erased,\\s*\\&self\\.memory\\)\\?;",
         "the flush fence reads the family's committed mask for the head's own ancestors (SHARD-v2 R52, R53)": "let\\s*fence\\s*=\\s*family\\.fence\\(ancestors\\)\\.await\\?;",
         "the flush fence is taken as the new reading, so the sketch drops of the same root read the same mask (SHARD-v2 R52, R53)": "let\\s*fenced\\s*=\\s*\\(fence\\.for_flush\\(\\&held\\.0\\),\\s*fence\\.flush_mark\\(held\\.1\\.take\\(\\)\\)\\);\\s*\\*held\\s*=\\s*fenced\\.clone\\(\\);"
       }

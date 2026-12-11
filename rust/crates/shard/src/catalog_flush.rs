@@ -191,6 +191,10 @@ impl CatalogFlush {
         // The flush fence (SHARD-v2 R52, R53): the committed family mask, read afresh as the rows freeze.
         let (erased, mark) = self.fenced(head).await?;
         // No version an entry read before the flush erases reaches its files; the mark is held until a root covers them.
+        // The raw family mask names its issuers' own coordinates: it is bound to this head's history, as the single-log cut
+        // binds its own, before the irreversible owner freeze (SHARD-v2 R70, V11), so an exact mark names only a source in
+        // the common prefix and a diverged whole-row tie is ordered before the receiving reflection.
+        let erased = head.meta.source_erasures(&erased);
         let frozen = live.freeze(hi)?.masking_erased(&erased, &self.memory)?;
         if let Some(mark) = mark {
             let mut unrooted = self.unrooted.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

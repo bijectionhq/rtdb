@@ -806,6 +806,54 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
         "the drop precedes the beacon the root names: {group:?}");
 }
 
+/// SHARD-v2 R70 / V11 (unrun; GUESSED fixtures: that `StoredEvent::position` is `Some` for a head's live row, with
+/// `transaction.0` and `ordinal` the `u64` coordinates of an `EraseMark`, and that a head with no ancestors has no common
+/// prefix with a foreign issuer): a placed flush binds the family mask to its own head's history before it freezes its rows.
+/// An exact mark a foreign issuer names at a source this history does not share masks nothing of the owner's file, where the
+/// raw mask, flat in the issuer's coordinates, would have erased the owner's own row at the same coordinates.
+#[tokio::test]
+async fn a_shard_s_flush_binds_the_family_mask_to_its_history_before_freezing_so_a_foreign_exact_mark_masks_no_own_row() {
+    use crate::CatalogFlush;
+    use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
+    use rtdb_value::id::{EntityId, Place, RowIids, TableRef};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.set_shards(std::num::NonZeroU32::new(2).unwrap());
+    let mut runtime = writer.shard_runtime().unwrap();
+    runtime.home_writer.transact(&[shard_delete(b"own", Place::Home)]).await.remove(0).unwrap();
+    let docs = TableRef::new("public", "docs");
+    let own = EntityId::Binary(b"own".to_vec());
+    let memory = Arc::clone(&writer.options().memory);
+    let head = runtime.home_writer.head().clone();
+    let rows = RowIids::new(head.snapshot().lineage_keys().table(&docs), head.snapshot().placement(&docs).clone());
+    let iid = rows.of(&own, None).unwrap();
+    let live = runtime.home_writer.read_point(&docs, &own, None, &memory).await.unwrap();
+    let position = live.first().and_then(|event| event.position).expect("the live row names its position");
+    let source = EraseMark { time: live[0].system_from, version: position.transaction.0, ordinal: position.ordinal };
+
+    // A foreign issuer erased exactly the coordinates of the owner's own row: the issuer's source, not this history's.
+    let foreign = [0xF0; 16];
+    let subjects = ErasedSubjects {
+        t_e: live[0].system_from, version: position.transaction.0 + 1, tables: BTreeMap::new(),
+        versions: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, BTreeSet::from([source]))]))]),
+    };
+    let mut erased = LineageErasures::default();
+    erased.record_boundaries(foreign, &subjects);
+
+    let flush = CatalogFlush::new(writer.options().database, Arc::clone(&runtime.home), writer.flush_read().publications().unwrap(),
+        Arc::clone(&writer.options().memory), writer.flush_read().chain_from());
+    flush.erasures(Arc::new(erased), None);
+    flush.publish_roots(&mut runtime.home_writer, Vec::new()).await.unwrap();
+
+    let after = runtime.home_writer.read_point(&docs, &own, None, &memory).await.unwrap();
+    assert!(matches!(after.first().map(|event| &event.operation), Some(rtdb_format::event::StoredOperation::Delete)),
+        "a foreign exact mark outside the common prefix masks no row of the owner's file: {after:?}");
+}
+
 /// `put(key, id, text)` anchored at `anchor`, so a database of shards routes it to the shard that owns `anchor`.
 fn placed_put(key: u8, id: i64, text: &str, anchor: rtdb_value::id::Place) -> rtdb_tx::transact::GuardedWrite {
     rtdb_tx::transact::GuardedWrite { anchor, ..put(key, id, text) }
