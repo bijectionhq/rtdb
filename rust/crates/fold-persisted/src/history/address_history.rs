@@ -56,6 +56,15 @@ impl RowAddressHistory {
             })
     }
 
+    pub(crate) fn newest_keyed(
+        &self, table: &TableRef, place: Iid, windows: impl IntoIterator<Item = (KeyHashRange, Bound<Position>)>, through: Version,
+    ) -> Option<(Version, &KeyedRowAddress)> {
+        let postings = self.keyed.get(table)?.get(&place)?;
+        let (version, receipt) = postings.newest_in_windows(windows, (through, [u8::MAX; 32]))?;
+        let address = self.commits[&version].keyed_row(receipt).expect("a keyed posting keeps its signed address");
+        Some((version, address))
+    }
+
     fn remove(&mut self, version: Version) {
         let Some(addresses) = self.commits.remove(&version) else { return; };
         for (table, row) in addresses.keyed_rows() {
@@ -170,6 +179,11 @@ mod tests {
             (KeyHashRange::new(16, 17).unwrap(), Bound::Unbounded),
         ], Version(8)).map(|(at, row)| (at, row.writer_receipt[0])).collect::<Vec<_>>();
         assert_eq!(merged, [(Version(4), 3), (Version(5), 1)]);
+        let (_, newest) = history.newest_keyed(&table, place, [
+            (KeyHashRange::new(1, 2).unwrap(), Bound::Excluded((Version(5), [1; 32]))),
+            (KeyHashRange::new(16, 17).unwrap(), Bound::Unbounded),
+        ], Version(8)).unwrap();
+        assert_eq!((newest.row_hash, newest.writer_receipt), (16, [3; 32]));
         history.trim_below(Version(4));
         assert_eq!(ids(&history, Bound::Unbounded), [(Version(5), 1)]);
         history.rewind(Version(4));

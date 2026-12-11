@@ -456,6 +456,7 @@ The shared lane decision stages one immutable successor partition and the replac
 An advance checks the exact pending firing alongside the lane revision and retires it in that same decision.
 An owner supplies the latest unconsumed receipt for each successor, including matching changes in the deciding frame.
 Only a successor with work beyond its constituent frontier arms a fresh R73 generation.
+The owner's radix index can seek the greatest receipt in each constituent window directly from the end of each covered prefix.
 The append must install the staged value with the handler effects under one reservation.
 An active declared-column enrollment supplies its bound column through the ordered predecessor view.
 The typed judge compares each put with every predecessor valid-time slice and remembers the first accepted key in the arm.

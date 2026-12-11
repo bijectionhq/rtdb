@@ -55,6 +55,18 @@ impl<P: Copy + Ord> HashRangeIndex<P> {
         }
         PostingMerge::new(streams)
     }
+
+    /// Find a lane's latest unconsumed receipt with one back seek per covered prefix.
+    pub fn newest_in_windows(
+        &self, windows: impl IntoIterator<Item = (KeyHashRange, Bound<P>)>, through: P,
+    ) -> Option<P> {
+        windows.into_iter().filter_map(|(range, after)| {
+            if matches!(after, Bound::Included(at) | Bound::Excluded(at) if at > through) { return None; }
+            let bounds = (after, Bound::Included(through));
+            Prefix::cover(range).filter_map(|prefix| self.postings.get(&prefix))
+                .filter_map(|postings| postings.range(bounds).next_back().map(|(position, _)| *position)).max()
+        }).max()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -161,5 +173,20 @@ mod tests {
         next.insert(42, 2);
         assert_eq!(snapshot.read(range, Bound::Unbounded, 2).collect::<Vec<_>>(), [1]);
         assert_eq!(next.read(range, Bound::Unbounded, 2).collect::<Vec<_>>(), [2]);
+    }
+
+    #[test]
+    fn hash_postings_seed_one_due_from_the_newest_unconsumed_window() {
+        let mut index = HashRangeIndex::default();
+        for (hash, receipt) in [(25, 2), (25, 7), (75, 4), (75, 8), (105, 6)] {
+            index.insert(hash, receipt);
+        }
+        let left = KeyHashRange::new(0, 50).unwrap();
+        let right = KeyHashRange::new(50, 100).unwrap();
+        let windows = [(left, Bound::Excluded(7)), (right, Bound::Excluded(3))];
+        assert_eq!(index.newest_in_windows(windows, 7), Some(4));
+        assert_eq!(index.newest_in_windows(windows, 8), Some(8));
+        assert_eq!(index.newest_in_windows([(left, Bound::Excluded(7))], 7), None);
+        assert_eq!(index.newest_in_windows(windows, 2), None);
     }
 }

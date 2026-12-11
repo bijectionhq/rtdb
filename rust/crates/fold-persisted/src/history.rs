@@ -342,6 +342,15 @@ impl IndexHead {
         self.row_addresses.keyed_windows(table, place, windows, through)
     }
 
+    /// One owner receipt proving a successor lane has work after its own frontiers.
+    pub fn newest_keyed_lane_row_address(
+        &self, table: &TableRef, place: rtdb_value::id::Iid,
+        windows: impl IntoIterator<Item = (rtdb_value::cell::KeyHashRange, std::ops::Bound<(Version, [u8; 32])>)>,
+        through: Version,
+    ) -> Option<(Version, &KeyedRowAddress)> {
+        self.row_addresses.newest_keyed(table, place, windows, through)
+    }
+
     fn record_row_addresses(&mut self, record: RowAddresses) -> Result<()> {
         if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {
             return Err(invalid("A row addresses section names another commit than its own"));

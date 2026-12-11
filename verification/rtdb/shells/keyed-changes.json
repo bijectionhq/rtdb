@@ -21,7 +21,8 @@
         "rust/crates/index/src/change_positions.rs"
       ],
       "require": {
-        "the keyed feed seeks the disjoint hash cover in original receipt order (R74)": "(?s)for \\(range, after\\) in windows.*?Prefix::cover\\(range\\)\\s*\\.filter_map\\(\\|prefix\\| self\\.postings\\.get\\(&prefix\\)\\)\\s*\\.map\\(\\|postings\\| postings\\.range\\(\\(after, Bound::Included\\(through\\)\\)\\)\\.map\\(\\|\\(position, _\\)\\| \\*position\\)\\).*?while let Some\\(Reverse\\(\\(position, stream\\)\\)\\) = self\\.next\\.pop\\(\\).*?if self\\.delivered != Some\\(position\\)"
+        "the keyed feed seeks the disjoint hash cover in original receipt order (R74)": "(?s)for \\(range, after\\) in windows.*?Prefix::cover\\(range\\)\\s*\\.filter_map\\(\\|prefix\\| self\\.postings\\.get\\(&prefix\\)\\)\\s*\\.map\\(\\|postings\\| postings\\.range\\(\\(after, Bound::Included\\(through\\)\\)\\)\\.map\\(\\|\\(position, _\\)\\| \\*position\\)\\).*?while let Some\\(Reverse\\(\\(position, stream\\)\\)\\) = self\\.next\\.pop\\(\\).*?if self\\.delivered != Some\\(position\\)",
+        "a successor due finds its newest receipt by a bounded back seek (R74)": "(?s)pub fn newest_in_windows.*?let bounds = \\(after, Bound::Included\\(through\\)\\);.*?Prefix::cover\\(range\\).*?postings\\.range\\(bounds\\)\\.next_back\\(\\)"
       }
     },
     {

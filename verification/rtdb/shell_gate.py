@@ -23307,6 +23307,10 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, immutable, "overlay.guard_reaction_keys(&write)?;", ("",))
         self.check_rejected_replacements(shell, immutable, "self.view.view.versions(table, &row_key)?",
             ("self.slices(table, &row_key)?",))
+        seed = "a successor due finds its newest receipt by a bounded back seek (R74)"
+        self.check_rejected_replacements(shell, seed, "postings.range(bounds).next_back()", ("postings.range(bounds).last()",))
+        self.check_rejected_replacements(shell, seed, "let bounds = (after, Bound::Included(through));",
+            ("let bounds = (Bound::Unbounded, Bound::Included(through));",))
         pin = "a keyed lane must read under a live pin covering its least advanced frontier (R74)"
         self.check_rejected_replacements(shell, pin, "self.held_changes(pin, lane.retained_after(),",
             ("self.held_changes(pin, pin.cursor,",))
