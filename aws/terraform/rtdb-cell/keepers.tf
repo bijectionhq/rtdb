@@ -10,18 +10,17 @@
 module "keepers" {
   source = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=09bcf49c18abb145adbd14912f952c9ed2fede3d"
 
-  name                       = var.name
-  cell                       = var.cell
-  vpc_id                     = var.vpc_id
-  private_subnet_ids         = var.keepers.subnet_ids
-  keepers_per_zone           = var.keepers.per_zone
-  instance_type              = var.keepers.instance_type
-  ami_id                     = var.keepers.ami_id
-  image_repository_name      = var.keepers.image_repository_name
-  image_digest               = var.keepers.image_digest
-  client_security_group_ids  = [aws_security_group.role["node"].id, aws_security_group.role["follower"].id]
-  metrics_security_group_ids = var.keepers.metrics_security_group_ids
-  registers_bucket_name      = aws_s3_bucket.registers.bucket
+  name                      = var.name
+  cell                      = var.cell
+  vpc_id                    = var.vpc_id
+  private_subnet_ids        = var.keepers.subnet_ids
+  keepers_per_zone          = var.keepers.per_zone
+  instance_type             = var.keepers.instance_type
+  ami_id                    = var.keepers.ami_id
+  image_repository_name     = var.keepers.image_repository_name
+  image_digest              = var.keepers.image_digest
+  client_security_group_ids = [aws_security_group.role["node"].id, aws_security_group.role["follower"].id]
+  registers_bucket_name     = aws_s3_bucket.registers.bucket
   pki = {
     ca_arn            = local.ca_arn
     signing_algorithm = local.signing_algorithm

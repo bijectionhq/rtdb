@@ -157,18 +157,16 @@ variable "keepers" {
       and that image's digest, which must be the one the release manifest names.
     - `q_ms`: the writer silence `q`, the deployment's `keepers.quietMs` and every keeper's `quiet_ms`.
     - `segment_expiry_secs`: every keeper's segment expiry, at least 60 · q.
-    - `metrics_security_group_ids`: security groups that may scrape the keepers.
   EOT
   type = object({
-    subnet_ids                 = list(string)
-    per_zone                   = optional(number, 2)
-    instance_type              = optional(string, "i8g.large")
-    ami_id                     = string
-    image_repository_name      = string
-    image_digest               = string
-    q_ms                       = optional(number, 10000)
-    segment_expiry_secs        = optional(number, 21600)
-    metrics_security_group_ids = optional(set(string), [])
+    subnet_ids            = list(string)
+    per_zone              = optional(number, 2)
+    instance_type         = optional(string, "i8g.large")
+    ami_id                = string
+    image_repository_name = string
+    image_digest          = string
+    q_ms                  = optional(number, 10000)
+    segment_expiry_secs   = optional(number, 21600)
   })
   validation {
     condition     = length(distinct(var.keepers.subnet_ids)) == length(var.keepers.subnet_ids) && length(var.keepers.subnet_ids) >= 3
