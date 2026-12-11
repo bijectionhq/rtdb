@@ -7,7 +7,7 @@ use rtdb_store::ObjectRead;
 use std::sync::{Arc, Mutex};
 
 use crate::passthrough::{framed, unframed};
-use keyhome::LineageSecrets as KeyHomeSecrets;
+use rtdb_keys::{keyrings::LineageSecrets as KeyHomeSecrets, names::LineageId};
 use rtdb_blob::error::Error as StorageError;
 use crate::passthrough::Passthrough;
 use rtdb_blob::key::ObjectKey;
@@ -99,13 +99,13 @@ impl KeyHomeLineageSecrets {
     /// record of the family is gone: every keyring and keyed iid of the family becomes underivable.
     pub async fn destroy(&self, founder: Uuid) -> Result<()> {
         self.0.founders.lock().expect("no founder lookup panics").retain(|_, known| *known != founder);
-        self.0.keys.delete(keyhome::LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
+        self.0.keys.delete(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 
     /// Checks for a key-home destruction of the entire lineage of `database`.
     pub async fn database_destroyed(&self, database: Uuid) -> Result<bool> {
         let Some(founder) = birth_founder(self.0.store.as_ref(), database).await? else { return Ok(false); };
-        match self.0.keys.lineage_secret(keyhome::LineageId(founder.into_bytes())).await {
+        match self.0.keys.lineage_secret(LineageId(founder.into_bytes())).await {
             Err(keyhome::Error::Destroyed) => Ok(true),
             Err(keyhome::Error::NotFound(_)) | Ok(_) => Ok(false),
             Err(error) => Err(key_home_error(founder, error)),
@@ -134,14 +134,14 @@ impl Families {
         }
         let founder = lineage_of(self.store.as_ref(), database).await?;
         // A family's key is created when its first publication is sealed, which can come after its first open.
-        self.keys.create(keyhome::LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))?;
+        self.keys.create(LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))?;
         self.founders.lock().expect("no founder lookup panics").insert(database, founder, 1);
         Ok(founder)
     }
 
     async fn secret(&self, database: Uuid) -> Result<[u8; 32]> {
         let founder = self.founder(database).await?;
-        let secret = self.keys.lineage_secret(keyhome::LineageId(founder.into_bytes())).await
+        let secret = self.keys.lineage_secret(LineageId(founder.into_bytes())).await
             .map_err(|error| key_home_error(founder, error))?;
         Ok(*secret.as_bytes())
     }
@@ -170,7 +170,8 @@ impl LineageSecret for DatabaseSecret {
 
 #[cfg(test)]
 mod tests {
-    use keyhome::{Key32, KeyHome, MemoryKeyBucket, MemoryKms};
+    use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
+    use rtdb_keys::keyrings::PublicationKeyHome;
     use logkeeper_proto::Bucket;
     use {rtdb_value::id::{EntityId, TableRef}, rtdb_keys::lineage::LineageKeys};
 
@@ -183,7 +184,7 @@ mod tests {
 
     async fn secrets(store: Arc<UnitStore>) -> KeyHomeLineageSecrets {
         let (a, b): (Arc<dyn Bucket>, Arc<dyn Bucket>) = (Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")));
-        let home = Arc::new(KeyHome::open("d", a, b).await.unwrap());
+        let home = Arc::new(PublicationKeyHome::open("d", a, b).await.unwrap());
         KeyHomeLineageSecrets::new(store, Arc::new(KeyHomeSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))))))
     }
 

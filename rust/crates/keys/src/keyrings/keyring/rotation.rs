@@ -1,0 +1,44 @@
+//! Successor and puncture decisions on a decoded keyring.
+
+use keyhome::{Error, Result};
+
+use super::super::ggm::{Leaf, Subtree};
+
+use super::format::{Keyring, Successor};
+
+pub(super) fn is_punctured(keyring: &Keyring, leaf: Leaf) -> bool {
+    matches!(keyring.cover.leaf(leaf), Err(Error::Punctured))
+}
+
+pub(super) fn successors(keyring: &Keyring, leaf: Leaf) -> impl Iterator<Item = &Successor> {
+    keyring.successors.get(&leaf).into_iter().flatten()
+}
+
+pub(super) fn successor_for<'a>(
+    keyring: &'a Keyring,
+    leaf: Leaf,
+    lineage: &[[u8; 16]],
+) -> Option<&'a Successor> {
+    lineage.iter().find_map(|database| {
+        successors(keyring, leaf).find(|successor| successor.scope == *database)
+    })
+}
+
+pub(super) fn add_successor(keyring: &mut Keyring, leaf: Leaf, successor: Successor) -> Result<()> {
+    leaf.index()?;
+    if successor.patch.is_empty() || successor.patch.len() > usize::from(u16::MAX) {
+        return Err(Error::Invalid("a successor's patch name".into()));
+    }
+    keyring
+        .successors
+        .entry(leaf)
+        .or_default()
+        .insert(successor);
+    Ok(())
+}
+
+pub(super) fn puncture(keyring: &mut Keyring, gone: Subtree) -> Result<()> {
+    keyring.cover.puncture(gone);
+    keyring.punctures.insert(gone);
+    Ok(())
+}

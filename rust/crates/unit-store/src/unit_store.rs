@@ -15,7 +15,7 @@ use crate::publication::{TagOrigin, UploadTag, WriterEpoch};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use keyhome::Keyring;
+use rtdb_keys::keyrings::Keyring;
 use rtdb_seal::layout::Paging;
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
 

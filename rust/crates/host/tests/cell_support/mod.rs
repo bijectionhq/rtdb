@@ -367,7 +367,7 @@ impl Cell {
         if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
         let (home, kms) = self.key_home().await?;
         let segment_keys = Arc::new(CreatedKeys {
-            home: keyhome::SegmentKeys::new(home, kms),
+            home: keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms),
             created: Arc::clone(&self.created_keys),
         });
         // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
@@ -446,7 +446,7 @@ impl Cell {
     /// (`keyhome::SegmentKeys`, a fresh one with nothing cached) from `keys/e2e/db/<db>/seg/<segment>`.
     pub async fn segment_key(&self, pool: &str, db: Db, segment: SegmentId) -> Result<SegmentKey> {
         let (home, kms) = self.key_home().await?;
-        match keyhome::SegmentKeys::new(home, kms).segment_key(pool, db.0.as_u128(), segment.0).await {
+        match keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms).segment_key(pool, db.0.as_u128(), segment.0).await {
             Ok(key) => Ok(SegmentKey::Present(key)),
             Err(keyhome::Error::Punctured) => Ok(SegmentKey::Retired),
             Err(keyhome::Error::NotFound(_)) => Ok(SegmentKey::Absent),
@@ -545,7 +545,7 @@ impl Cell {
         let port: Arc<dyn KeeperPort> = self.keepers.port_in([0xE2; 32], KeeperNodeId(0), cell.clone(), Some(DomainId::new(DOMAIN).unwrap()), pool.clone());
         let (home, kms) = self.key_home().await?;
         let log = logkeeper::Log::new(
-            port, self.head_registers(), Arc::new(keyhome::SegmentKeys::new(home, kms)),
+            port, self.head_registers(), Arc::new(keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms)),
             logkeeper::KeeperSet::new(self.keepers.members()), cell.clone(), DomainId::new(DOMAIN).unwrap(), pool.clone(), LogConfig::new(Q),
             self.keepers.identities(), Arc::new(logkeeper_contract::NoRoots),
         ).map_err(|error| Anomaly::from_code(WITNESS_2, error))?;
@@ -564,7 +564,7 @@ impl Cell {
         let domain = rtdb_keys::StorageDomain::new(DOMAIN)?;
         let keys = rtdb_keys::BucketKeyService::files(domain.clone(), self.key_files.0.clone()).await?;
         let (home, kms) = self.key_home().await?;
-        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
+        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
@@ -620,11 +620,11 @@ impl Cell {
     }
 
     /// The domain's key home over the cell's key files, as each node opens it: segment keys and lineage secrets alike.
-    async fn key_home(&self) -> Result<(Arc<keyhome::KeyHome>, Arc<dyn keyhome::Kms>)> {
+    async fn key_home(&self) -> Result<(Arc<rtdb_keys::keyrings::PublicationKeyHome>, Arc<dyn keyhome::Kms>)> {
         let key_home = |error: keyhome::Error| Anomaly::from_code(KEY_HOME, error.to_string());
         let root = &self.key_files.0;
         let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key")).map_err(key_home)?);
-        let home = Arc::new(keyhome::KeyHome::open(
+        let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open(
             DOMAIN,
             Arc::new(keyhome::FileKeyBucket::new("primary", root.join("primary"))),
             Arc::new(keyhome::FileKeyBucket::new("secondary", root.join("secondary"))),

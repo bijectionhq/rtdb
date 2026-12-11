@@ -1,7 +1,7 @@
 //! The erasable inner payload of a log frame.
 
 use bytes::Bytes;
-use keyhome::Keyring;
+use rtdb_keys::keyrings::Keyring;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_history::lineage::{ForkFilterOpening, fork_filter_digest, fork_filter_salt};
 use rtdb_history::fork_filter::ForkFilter;
@@ -267,7 +267,7 @@ mod tests {
         let root = plain_root(Lsn(1), commits.iter().copied()).unwrap();
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(3), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(3));
         let signed = PlainBatch { seal, commits };
-        keys.puncture_page(keyhome::Leaf { object: 1, page: 0 }).unwrap();
+        keys.puncture_page(rtdb_keys::keyrings::Leaf { object: 1, page: 0 }).unwrap();
         for (seal, name, bytes, header, commit, leaf) in batch {
             let payload = RecordPayload::open(&keys, &name, &bytes, &header, &commit).unwrap();
             if seal.object == 1 {

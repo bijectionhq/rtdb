@@ -235,10 +235,10 @@ async fn keyrings_with_interruptible_recovery() -> (Arc<rtdb_keys::keyrings::Uni
         objects: keyhome::MemoryKeyBucket::new("recovery"),
         refuse_writes: std::sync::atomic::AtomicBool::new(false),
     });
-    let home = keyhome::KeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone()).await.unwrap();
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone()).await.unwrap();
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
-    let lineages = Arc::new(keyhome::LineageSecrets::with_clock(Arc::new(home), kms, clock.clone()));
+    let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms, clock.clone()));
     let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::with_clock(lineages, clock));
     (keyrings, recovery)
 }

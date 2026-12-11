@@ -3,7 +3,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
-use keyhome::{BootClock, Key32, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
+use keyhome::{BootClock, Key32, MemoryKeyBucket, MemoryKms};
+use crate::keyrings::{LineageSecrets, PublicationKeyHome};
 use logkeeper_proto::Bucket;
 use parking_lot::Mutex;
 use rtdb_blob::error::{Error, Result as BlobResult};
@@ -137,7 +138,7 @@ pub async fn memory_keyrings(clock: Arc<dyn LeaseClock>) -> BlobResult<Arc<UnitK
         Arc::new(MemoryKeyBucket::new("primary")),
         Arc::new(MemoryKeyBucket::new("secondary")),
     );
-    let home = KeyHome::open("memory", primary, secondary)
+    let home = PublicationKeyHome::open("memory", primary, secondary)
         .await
         .map_err(|error| Error::Task(format!("The memory key home does not open: {error}")))?;
     let kms = Arc::new(MemoryKms::new(

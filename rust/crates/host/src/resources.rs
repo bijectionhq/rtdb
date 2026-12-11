@@ -116,7 +116,7 @@ pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_obse
 #[derive(Clone)]
 pub struct KeyHomeMedia {
     domain: rtdb_keys::StorageDomain,
-    home: Arc<tokio::sync::OnceCell<Arc<keyhome::KeyHome>>>,
+    home: Arc<tokio::sync::OnceCell<Arc<rtdb_keys::keyrings::PublicationKeyHome>>>,
     primary: Arc<dyn logkeeper_proto::Bucket>,
     secondary: Arc<dyn logkeeper_proto::Bucket>,
     kms: Arc<dyn keyhome::Kms>,
@@ -138,10 +138,14 @@ impl KeyHomeMedia {
     pub fn domain(&self) -> &rtdb_keys::StorageDomain { &self.domain }
 
     pub async fn home(&self) -> Result<Arc<keyhome::KeyHome>> {
+        Ok(Arc::clone(self.publication_home().await?.storage()))
+    }
+
+    async fn publication_home(&self) -> Result<&Arc<rtdb_keys::keyrings::PublicationKeyHome>> {
         self.home.get_or_try_init(|| async {
-            keyhome::KeyHome::open(self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary))
+            rtdb_keys::keyrings::PublicationKeyHome::open(self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary))
                 .await.map(Arc::new).map_err(key_home_error)
-        }).await.cloned()
+        }).await
     }
 
     /// The due-ticket signing keys of `cell`'s `pool`, kept in this key home.
@@ -170,7 +174,7 @@ impl KeyHomeMedia {
     /// The keyrings of `scope`'s pool: each database's lineage secret, wrapped under the pool's KEK in this key home.
     pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
         let lineages = rtdb_keys::pool_lineage::PoolLineageKms::open(
-            self.home().await?, scope.to_string(), Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
+            Arc::clone(self.publication_home().await?), scope.to_string(), Arc::clone(&self.kms),
         ).map_err(key_home_error)?;
         Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages)))
     }

@@ -21,7 +21,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use keyhome::{Keyring, Leaf};
+use rtdb_keys::keyrings::{Keyring, Leaf, PAGE_BITS};
 use sha2::{Digest, Sha256};
 use rtdb_keys::names::{LineageId, UnitSeal};
 use rtdb_seal::layout::{Chunk, ChunkOf, PageLayout};
@@ -38,8 +38,8 @@ pub const FIXED_BYTES: usize = MAGIC.len() + 1 + 16 + 16 + 2 + 8 + 16 + 4 + 4;
 /// One chunk table entry: its plaintext length, what it holds, and whether it starts a page.
 const ENTRY_BYTES: usize = 4 + 2 + 1;
 const TAG_BYTES: u64 = 16;
-/// A page is a leaf of the keyring, whose page ordinals are [`keyhome::PAGE_BITS`] wide.
-pub const MAX_PAGES: u64 = 1 << keyhome::PAGE_BITS;
+/// A page is a leaf of the keyring, whose page ordinals are [`PAGE_BITS`] wide.
+pub const MAX_PAGES: u64 = 1 << PAGE_BITS;
 /// The most chunks one unit's table holds.
 pub const MAX_CHUNKS: u64 = 1 << 24;
 

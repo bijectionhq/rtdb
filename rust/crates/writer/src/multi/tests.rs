@@ -911,9 +911,9 @@ async fn failing_keyrings() -> (Arc<UnitKeyrings>, Arc<std::sync::atomic::Atomic
     let bucket = |name: &str| -> Arc<dyn Bucket> {
         Arc::new(FailingBucket { inner: keyhome::MemoryKeyBucket::new(name), failing: Arc::clone(&failing) })
     };
-    let home = keyhome::KeyHome::open("test", bucket("primary"), bucket("secondary")).await.unwrap();
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", bucket("primary"), bucket("secondary")).await.unwrap();
     let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
-    let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
+    let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
     (Arc::new(UnitKeyrings::new(lineages)), failing)
 }
 
