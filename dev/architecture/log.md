@@ -12,6 +12,9 @@ Genesis, append, beacon and prefix trim require the authenticated owning pool.
 Segment queries, reads, descriptions, plaintext commitments, fences, repairs and covered drops may cross pools in the same cell and storage domain.
 A rootless live move keeps the final genesis and its sealed checkpoint in the source head.
 `rtdb.cell.v1.PoolWatchEnded.Moved.last_segment` carries that genesis in a watch cursor.
+`DatabaseLog::take_over_from` calls Logkeeper as the receiving pool and resumes an interrupted live move from its source end.
+The scoped head register checks the source end's destination, epoch and fenced predecessor before it lets the receiving pool create the successor.
+The successor carries the source feed key, annex, recorded cut and birth and restore evidence in that same create-only CAS.
 RTDB's sole write fence is `SeatWriter` over pass C's per-database `WriterEpoch` and `handoff`: at most one writer epoch appends at any order point.
 The adapter admits the decoded database and optional predecessor for Handoff, then checks the returned cut and the authenticated predecessor's immediate successor.
 Keeper equivocation withdraws the writer, fences its seat, and durably quarantines the database until resolved through a verified held seal chain or explicit drop.

@@ -13,7 +13,7 @@ use std::{
 use logkeeper::{
     KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, Objects,
 };
-use logkeeper_contract::{CellId, DomainId, IdentityVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE, Zone};
+use logkeeper_contract::{CellId, DomainId, IdentityVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, RootFetch, Scope, SegmentKeys, WITNESS_REUSE, Zone};
 
 use crate::scoped_head::{RootTime, ScopedHeadRegisters};
 
@@ -218,13 +218,12 @@ impl LogTier {
             Placement::Static(members) => members.clone(),
             Placement::Hints(_) => Vec::new(),
         });
-        let registers = Arc::new(self.registers.for_log());
         let client = Log::new(
-            Arc::clone(&self.port), registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
+            Arc::clone(&self.port), self.registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
             self.domain.clone(), self.pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
         ).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let client = Arc::new(client);
-        registers.bind_log(&client, self.root_time);
+        self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.root_time);
         *stored = Some(Arc::clone(&client));
         Ok(client)
     }

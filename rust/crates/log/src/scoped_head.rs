@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, Objects, Tag, head_key};
-use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
+use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, Scope, Sealed, SegmentGenesis, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned, WriteResult};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::frame_header::FrameStream;
 use crate::{sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
@@ -37,6 +37,7 @@ struct ActiveScopes {
     rolling: Vec<(u64, SegmentId, [u8; 32])>,
     park_cuts: Vec<(u64, DbRef, HeadVersion, Lsn, RecordedCut)>,
     adoptions: Vec<(u64, AdoptedHead)>,
+    live_moves: Vec<(u64, DbRef, DbRef)>,
     restore_row_deadlines: Vec<(u64, DbRef, RowDeadlineRoots)>,
     fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
     seal_read_heads: Vec<(u64, ObservedRegister)>,
@@ -47,6 +48,7 @@ enum ScopeKind {
     Roll,
     ParkCut,
     Adoption,
+    LiveMove,
     RestoreRowDeadlines,
     ForkRowDeadlines,
     SealReadHead,
@@ -67,6 +69,7 @@ impl Drop for ScopedHeadGuard {
             ScopeKind::Roll => scopes.rolling.retain(|(id, _, _)| *id != self.id),
             ScopeKind::ParkCut => scopes.park_cuts.retain(|(id, _, _, _, _)| *id != self.id),
             ScopeKind::Adoption => scopes.adoptions.retain(|(id, _)| *id != self.id),
+            ScopeKind::LiveMove => scopes.live_moves.retain(|(id, _, _)| *id != self.id),
             ScopeKind::RestoreRowDeadlines => scopes.restore_row_deadlines.retain(|(id, _, _)| *id != self.id),
             ScopeKind::ForkRowDeadlines => scopes.fork_row_deadlines.retain(|(id, _, _, _)| *id != self.id),
             ScopeKind::SealReadHead => scopes.seal_read_heads.retain(|(id, _)| *id != self.id),
@@ -305,27 +308,72 @@ pub trait FeedKeyLookup: Send + Sync {
 
 pub struct ScopedHeadRegisters {
     store: Arc<dyn Objects>,
-    source: OnceLock<(Weak<Log>, Option<RootTime>)>,
+    source: OnceLock<BoundLog>,
     pub(crate) feed_keys: Option<Arc<dyn FeedKeyLookup>>,
     scopes: Arc<Mutex<ActiveScopes>>,
 }
 
+struct BoundLog {
+    client: Weak<Log>,
+    scope: Scope,
+    root_time: Option<RootTime>,
+}
+
 impl ScopedHeadRegisters {
+    async fn publish_live_move(&self, key: &str, next: &HeadRecord, genesis: &SegmentGenesis, bytes: Bytes) -> Result<Tag, RegisterError> {
+        let source = self.live_move_source(&next.db).ok_or_else(malformed)?;
+        let observed = self.read(&source, None).await.map_err(unreadable)?;
+        let Head::End { end, root: None, chain, cause: EndCause::Moved { to, last: Some(last) }, .. } = &observed.head.value
+            else { return Err(malformed()); };
+        let Predecessor::Segment { id, end: predecessor_end, chain: predecessor_chain, .. } = &genesis.predecessor
+            else { return Err(malformed()); };
+        if to.0 != next.db.pool || to.1 != next.db.db || last.db != source || last.domain != genesis.domain
+            || *id != last.id() || predecessor_end != end || predecessor_chain != chain
+            || observed.head.version.0.checked_add(1) != Some(next.version.0)
+            || observed.head.annex != next.annex || observed.feed_key().map_err(unreadable)?.as_ref() != Some(&next.feed_key)
+        {
+            return Err(malformed());
+        }
+        let evidence = observed.register.as_ref().ok_or_else(malformed)?;
+        let birth = BirthEvidence { birth: &evidence.birth, restores: &evidence.restores };
+        let bytes = encode_with_birth(next.version.0, observed.cut, &bytes, birth, next.version);
+        self.write_head(key, bytes, Condition::Absent).await
+    }
+
     pub fn new(store: Arc<dyn Objects>) -> Self {
         Self { store, source: OnceLock::new(), feed_keys: None, scopes: Arc::default() }
     }
 
-    pub fn bind_log(&self, log: &Arc<Log>, root_time: Option<RootTime>) {
-        let _ = self.source.set((Arc::downgrade(log), root_time));
+    pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, root_time: Option<RootTime>) {
+        let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, root_time });
     }
 
-    pub(crate) fn for_log(&self) -> Self {
-        Self {
-            store: Arc::clone(&self.store),
-            source: OnceLock::new(),
-            feed_keys: self.feed_keys.clone(),
-            scopes: Arc::clone(&self.scopes),
+    pub(crate) async fn take_over(&self, source: &DbRef, target: &DbRef, expected: HeadVersion) -> WriteResult<Sealed> {
+        let bound = self.source.get().ok_or(Refusal::InvalidBasis)?;
+        if target.cell != bound.scope.cell || target.pool != bound.scope.pool {
+            return Err(Refusal::NotInScope.into());
         }
+        if !source.same_database(target) || source.pool == target.pool {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        let log = bound.client.upgrade().ok_or(Refusal::Unreachable)?;
+        let _move = self.scope_live_move(source, target)?;
+        log.take_over(source, expected).await
+    }
+
+    fn scope_live_move(&self, source: &DbRef, target: &DbRef) -> ReadResult<ScopedHeadGuard> {
+        let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if scopes.live_moves.iter().any(|(_, _, moving)| moving == target) {
+            return Err(Refusal::Busy);
+        }
+        let id = Self::alloc_scope_id(&mut scopes);
+        scopes.live_moves.push((id, source.clone(), target.clone()));
+        Ok(ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::LiveMove, id })
+    }
+
+    fn live_move_source(&self, target: &DbRef) -> Option<DbRef> {
+        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        scopes.live_moves.iter().find(|(_, _, moving)| moving == target).map(|(_, source, _)| source.clone())
     }
 
     fn alloc_scope_id(scopes: &mut ActiveScopes) -> u64 {
@@ -807,7 +855,7 @@ impl ScopedHeadRegisters {
         let mut annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
         let roots = match annex.row_deadline_append {
             Some(append) if append.at() <= through => {
-                let log = self.source.get().and_then(|(log, _)| log.upgrade()).ok_or_else(malformed)?;
+                let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or_else(malformed)?;
                 decided_row_deadline_roots(log.as_ref(), &current.head, Some(through), &annex).await.map_err(unreadable)?
             }
             _ => annex.row_deadlines,
@@ -825,7 +873,7 @@ impl ScopedHeadRegisters {
         let mut annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
         if annex.row_deadline_append.is_none() { return Ok(false); }
         let through = next.head.recorded();
-        let log = self.source.get().and_then(|(log, _)| log.upgrade()).ok_or_else(malformed)?;
+        let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or_else(malformed)?;
         annex.row_deadlines = decided_row_deadline_roots(log.as_ref(), &current.head, Some(through), &annex)
             .await.map_err(unreadable)?;
         annex.row_deadline_append = None;
@@ -843,7 +891,8 @@ impl ScopedHeadRegisters {
             if let Some(park) = self.park_cut(&next.db, *last_seal..=current.version, at) { return Ok(park); }
             if current.head.recorded() == at { return Ok(*cut); }
         }
-        let Some((log, Some(root_time))) = self.source.get() else { return Ok(RecordedCut::default()); };
+        let Some(BoundLog { client: log, root_time: Some(root_time), .. }) = self.source.get()
+            else { return Ok(RecordedCut::default()); };
         match (&next.head, before) {
             (Head::Hot { genesis, .. }, Some((current, _, cut, _))) => {
                 let log = log.upgrade().ok_or_else(malformed)?;
@@ -853,7 +902,7 @@ impl ScopedHeadRegisters {
                 if current.head.segment().is_none_or(|old| old.id != segment.id) { return Err(malformed()); }
                 recovered_cut(&log, &segment, at, *cut).await
             }
-            (Head::End { cause: logkeeper_contract::EndCause::Split { .. }, root: None, .. }, Some((current, _, cut, _))) => {
+            (Head::End { cause: EndCause::Split { .. } | EndCause::Moved { last: Some(_), .. }, root: None, .. }, Some((current, _, cut, _))) => {
                 let log = log.upgrade().ok_or_else(malformed)?;
                 let segment = current.head.segment().ok_or_else(malformed)?;
                 recovered_cut(&log, &segment, at, *cut).await
@@ -955,6 +1004,9 @@ impl Objects for ScopedHeadRegisters {
             };
             if key != head_key(&next.db) { return Err(malformed()); }
             if condition == Condition::Absent && next.version > HeadVersion(1) {
+                if let Head::Hot { genesis, .. } = &next.head {
+                    return self.publish_live_move(key, &next, genesis, bytes).await;
+                }
                 let adoption = self.adoption_for(&next.db).ok_or_else(malformed)?;
                 let birth = adoption.verify(&next).map_err(unreadable)?;
                 let next = HeadRecord { annex: adoption.annex.clone(), ..next };
@@ -1268,8 +1320,8 @@ mod tests {
     #[tokio::test]
     async fn explicit_scoped_guards_share_with_the_client_and_release_on_drop() {
         let store = Arc::new(MemoryRegisters::new());
-        let parent = ScopedHeadRegisters::new(store);
-        let child = parent.for_log();
+        let parent = Arc::new(ScopedHeadRegisters::new(store));
+        let child = Arc::clone(&parent);
         let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(2) };
         let cut = RecordedCut::parked(Some(42), [7; 32]);
         let guard = parent.scope_park_cut(db.clone(), HeadVersion(3), Lsn(5), cut);

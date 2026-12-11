@@ -274,7 +274,7 @@ impl Fixture {
             keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
             cell_id(), logkeeper_testkit::test_domain(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch.unwrap_or_else(|| roots.clone()),
         ).unwrap());
-        scoped_heads.bind_log(&log, Some(|_| Ok(None)));
+        scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, Some(|_| Ok(None)));
         let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(source));
         let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities() });
         let heads = NodeHeads::new(HeadAccess::new(

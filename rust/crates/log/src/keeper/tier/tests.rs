@@ -105,13 +105,80 @@ fn a_tier_whose_keeper_call_timeout_would_outlast_a_held_read_refuses_to_open() 
 }
 
 #[test]
-fn a_tier_on_keepers_hands_out_one_logkeeper_client_per_pool() {
+fn a_tier_on_keepers_reuses_the_nodes_logkeeper_client() {
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let cell = CellId::new("cell").unwrap();
     let pool = PoolId::new("pool").unwrap();
     let tier = tier(&keepers, &cell, &pool, &cell);
     let log = tier.log().unwrap();
     assert!(Arc::ptr_eq(&log, &tier.log().unwrap()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn live_takeover_resumes_a_recorded_move_and_carries_its_admission_evidence() {
+    use crate::{CellLimits, PoolLog, head_annex::HeadAnnex, scoped_head::RecordedCut};
+    use logkeeper_contract::{Birth, EndCause, Ending, FeedKey, Head, Lsn, Record};
+
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let source_pool = PoolId::new("source").unwrap();
+    let target_pool = PoolId::new("target").unwrap();
+    let registers = Arc::new(MemoryRegisters::new());
+    let keys = Arc::new(MemorySegmentKeys::new());
+    let open = |node: u8, pool: &PoolId| LogTier::new(
+        keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), registers.clone(),
+        Placement::Static(keepers.members()), cell.clone(), logkeeper_testkit::test_domain(), pool.clone(),
+        1000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+    ).unwrap();
+    let database = uuid::Uuid::from_u128(41);
+    let at = |tier: &LogTier, pool: &PoolId| PoolLog::new(
+        tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell: cell.clone(), pool: pool.clone() },
+    ).with_scoped_heads(tier.scoped_heads()).database(database);
+
+    let source_tier = open(1, &source_pool);
+    let source = at(&source_tier, &source_pool);
+    let feed_key = FeedKey::new(b"orders-cut".to_vec()).unwrap();
+    let birth = Birth { feed_key: feed_key.clone(), ..Birth::empty(source.db.db, Bytes::new()) };
+    let created = source.heads.birth(&source.db, birth).await.unwrap();
+    let Sealed::Hot { head, writer } = source.seal(created.version, Next::Hot { checkpoint: None }).await.unwrap()
+        else { panic!("the source has a writer"); };
+    keepers.drop_beacons(3);
+    writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"source"), [1; 32])]).unwrap().await.unwrap();
+    let annex = HeadAnnex { control: Bytes::from_static(b"standing"), ..HeadAnnex::default() }.encode();
+    let version = source.heads.set_annex(&source.db, head.version, annex.clone()).await.unwrap().version;
+    let cut = RecordedCut::parked(Some(29), [4; 32]);
+    let reached = source_tier.scoped_heads();
+    let old_segment = head.value.segment().unwrap();
+    source.maintenance.fence(&old_segment).await.unwrap();
+
+    let interrupted = open(2, &target_pool);
+    let foreign = at(&interrupted, &source_pool);
+    let moved = Next::End(Ending::Moved { to: (target_pool.clone(), source.db.db), checkpoint: None });
+    let move_registers = interrupted.scoped_heads();
+    let guard = move_registers.scope_park_cut(source.db.clone(), version, Lsn(1), cut);
+    let ended = foreign.seal(version, moved).await.unwrap().into_head();
+    drop((guard, foreign, interrupted));
+    assert!(matches!(ended.value, Head::End { root: None, cause: EndCause::Moved { last: Some(_), .. }, .. }));
+    assert_eq!(reached.read(&source.db, None).await.unwrap().cut, cut);
+
+    let adopter = open(3, &target_pool);
+    let target = at(&adopter, &target_pool);
+    let wrong = at(&adopter, &source_pool);
+    assert_eq!(wrong.take_over_from(&source.db, HeadVersion(0)).await, Err(WriteError::Definite(Refusal::NotInScope)));
+    let Sealed::Hot { head, writer } = target.take_over_from(&source.db, HeadVersion(0)).await.unwrap()
+        else { panic!("the target has a writer"); };
+    assert_eq!(head.version.0, version.0 + 2);
+    let observed = target.observe_head().await.unwrap();
+    assert_eq!(observed.writer_epoch, head.version.0);
+    assert_eq!(observed.cut, cut);
+    assert_eq!(observed.head.annex, annex);
+    assert_eq!(observed.feed_key().unwrap(), Some(feed_key));
+    assert_eq!(head.value.segment().unwrap().genesis.base, Lsn(2));
+    let page = target.segments.read(&old_segment, Lsn(1), 1).await.unwrap();
+    assert_eq!(page.records[0].1.bytes, Bytes::from_static(b"source"));
+    let result = writer.send(Lsn(2), vec![Record::plain(Bytes::from_static(b"target"), [2; 32])]).unwrap().await.unwrap();
+    assert_eq!(result.end, Lsn(2));
+    assert_eq!(target.take_over_from(&source.db, HeadVersion(0)).await, Err(WriteError::Definite(Refusal::Exists)));
 }
 
 fn deterministic<T>(future: impl std::future::Future<Output = T>) -> T {

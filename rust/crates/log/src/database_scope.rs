@@ -320,6 +320,13 @@ impl DatabaseLog {
         self.heads.birth(&self.db, birth).await
     }
 
+    /// Continues a same-domain database in this node's own pool from its live source or its recorded move.
+    /// The scoped registers carry the source's admission evidence through the destination's create-only CAS.
+    pub async fn take_over_from(&self, source: &DbRef, expected: HeadVersion) -> WriteResult<Sealed> {
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        registers.take_over(source, &self.db, expected).await
+    }
+
     pub async fn adopt_moved(
         &self, image: ColdImage, source: &HeadObservation, cut: RecordedCut, origin: Option<BirthOrigin>,
         floor_frame: Option<crate::sealed_frame::SealedFrame>,

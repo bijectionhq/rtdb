@@ -16750,6 +16750,8 @@ class ShellTests(unittest.TestCase):
         encode = "let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), birth, next.version);"
         matching = "a fresh cold adoption uses only the supplied cut at the matching destination and position"
         for law, original, replacement in (
+            (matching, "return self.publish_live_move(key, &next, genesis, bytes).await;",
+             "return self.write_head(key, bytes, condition).await;"),
             (matching, adoption, "if self.version != next.version"),
             (matching, atomic, "let next = next;"),
             (matching, encode, encode.replace(", birth,", ", BirthEvidence::default(),")),
