@@ -238,6 +238,13 @@ async fn cut_time(endpoint: Arc<HomeEndpoint>, q: pb::CutTimeRequest) -> Result<
     Ok(pb::CutTimeReply { known: time.is_some(), time: time.map_or(0, |time| time.0), error: None })
 }
 
+async fn custody_firing(endpoint: Arc<HomeEndpoint>, q: pb::CustodyFiringRequest) -> Result<pb::CustodyFiringReply> {
+    let custodian = q.custodian.as_deref().map(codec::database).transpose()?;
+    let interest = uuid::Uuid::from_slice(&q.interest).map_err(|_| malformed("reaction interest"))?;
+    let event = endpoint.custody_firing(custodian, interest, &q.place).await?;
+    Ok(pb::CustodyFiringReply { held: event.is_some(), event: event.map_or_else(Vec::new, |event| event.as_bytes().to_vec()), error: None })
+}
+
 async fn certify_cut(endpoint: Arc<HomeEndpoint>) -> Result<pb::CertifyCutReply> {
     Ok(pb::CertifyCutReply { at: endpoint.certify_cut().await?.0, error: None })
 }
@@ -480,6 +487,7 @@ impl Service<http::Request<Body>> for ShardService {
             paths::RELEASE_READ_LEASE => call!(release_read_lease),
             paths::READ_FLOOR => call!(read_floor, role),
             paths::CUT_TIME => call!(cut_time),
+            paths::CUSTODY_FIRING => call!(custody_firing),
             paths::CERTIFY_CUT => unary(endpoint, request, move |endpoint, _: pb::Empty| certify_cut(endpoint)),
             paths::RESERVE => call!(reserve),
             paths::CHECK_TURN => call!(check_turn),

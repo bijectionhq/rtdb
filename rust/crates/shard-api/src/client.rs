@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use crate::{
     codec,
-    errors::{FORBIDDEN, UNKNOWN_CALL},
+    errors::{FORBIDDEN, MALFORMED, UNKNOWN_CALL},
     paths,
     wire::Wire,
 };
@@ -238,6 +238,17 @@ impl HomeSide for GrpcHome {
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> {
         let reply: pb::CutTimeReply = self.call(paths::CUT_TIME, pb::CutTimeRequest { at: cut.0 }).await?;
         Ok(reply.known.then_some(Timestamp(reply.time)))
+    }
+
+    async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
+        let request = pb::CustodyFiringRequest {
+            custodian: custodian.map(|custodian| custodian.as_bytes().to_vec()), interest: interest.as_bytes().to_vec(), place: place.to_vec(),
+        };
+        let reply: pb::CustodyFiringReply = self.call(paths::CUSTODY_FIRING, request).await?;
+        if !reply.held {
+            return Ok(None);
+        }
+        Uuid::from_slice(&reply.event).map(Some).map_err(|_| Anomaly::from_code(MALFORMED, "A custody firing names no valid event"))
     }
 
     async fn certify_cut(&self) -> Result<Version> {

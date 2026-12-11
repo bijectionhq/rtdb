@@ -46,6 +46,10 @@ impl MovedPlaces {
         Self { ranges: ranges.iter().map(PlacedRange::from).collect(), places, custody: None }
     }
 
+    /// The places `ranges` name as a `Place` folded them ([`rtdb_fold_persisted::history::PlacementChange::places`]), with typed row
+    /// names located by `places`: a handoff read back from the placement trail, as a restore that rebuilds its custody replays it.
+    pub fn of_placed(ranges: Vec<PlacedRange>, places: Locator) -> Self { Self { ranges, places, custody: None } }
+
     /// This handoff, run under the `Place` at `place` of `placement`, which decides the reaction custody it hands over.
     pub fn with_custody(self, placement: &ShardPlacement, place: u64) -> Self {
         Self { custody: Some((placement.clone(), place)), ..self }

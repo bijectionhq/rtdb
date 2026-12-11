@@ -268,6 +268,14 @@ pub trait HomeSide: Send + Sync {
     }
     /// The system time of the version line at `cut` ([`ShardPort::cut_time`]).
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>>;
+    /// The event of the pending firing the custody slot of the cursor of `interest` at `place` holds in `custodian` (home's own where
+    /// `None`), read through home's seat of the pool ([`ShardPort::custody_firing`], SHARD-v2 R73): how a port that reaches home and
+    /// reads no pool learns which custody owner holds a cursor's firing. A transport that carries no custody read refuses
+    /// `SHARD_UNSUPPORTED`, and the caller keeps the guard where it is (fails closed).
+    async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
+        let _ = (custodian, interest, place);
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home's transport reads no reaction custody"))
+    }
     /// A cut home certifies under its current tenure ([`ShardPort::certify_cut`]).
     async fn certify_cut(&self) -> Result<Version> {
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home certifies no cut"))
@@ -373,6 +381,9 @@ impl HomeSide for LocalHome {
     async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> { ShardPort::order_turn(&*self.0, ask).await }
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { ShardPort::finish_turn(&*self.0, ticket).await }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { Ok(self.0.cut_time(cut)) }
+    async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
+        ShardPort::custody_firing(&*self.0, custodian, interest, place).await
+    }
     async fn certify_cut(&self) -> Result<Version> { self.0.certified_cut().await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
         Ok(Owing { owes: self.0.owes(shard), lost_floor: self.0.lost_floor(shard) })
@@ -566,6 +577,9 @@ impl HomeSide for HomeEndpoint {
     async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> { self.local.order_turn(ask).await }
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { self.local.finish_turn(ticket).await }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.local.cut_time(cut).await }
+    async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
+        self.local.custody_firing(custodian, interest, place).await
+    }
     async fn certify_cut(&self) -> Result<Version> { self.local.certify_cut().await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
         let mut owing = self.local.owed(shard).await?;
@@ -742,6 +756,9 @@ impl<H: HomeSide> HomeSide for Resending<H> {
         resending(self.attempts, || self.inner.finish_turn(ticket)).await
     }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { resending(self.attempts, || self.inner.cut_time(cut)).await }
+    async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
+        resending(self.attempts, || self.inner.custody_firing(custodian, interest, place)).await
+    }
     async fn certify_cut(&self) -> Result<Version> { resending(self.attempts, || self.inner.certify_cut()).await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> { resending(self.attempts, || self.inner.owed(shard)).await }
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { resending(self.attempts, || self.inner.mail(shard)).await }
@@ -836,6 +853,10 @@ impl ShardPort for RemoteShardPort {
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.home.release_read_lease(id).await }
     async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.home.reserve(ask).await }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { self.home.cut_time(cut).await }
+    /// Read through home's seat of the pool (SHARD-v2 R73): a node that runs no writer reads no pool of its own.
+    async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
+        self.home.custody_firing(custodian, interest, place).await
+    }
     async fn certify_cut(&self) -> Result<Version> { self.home.certify_cut().await }
     async fn xact_ready(&self, v: Version) -> Result<()> { self.home.xact_ready(v).await }
     async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.home.xact_end(v).await }
@@ -948,6 +969,9 @@ impl HomeSide for LossyHome {
     async fn order_turn(&self, ask: TurnAsk<'_>) -> Result<super::TurnOrder> { lossy!(self, "order_turn", self.inner.order_turn(ask)) }
     async fn finish_turn(&self, ticket: &rtdb_typed::reservation::Ticket) -> Result<()> { lossy!(self, "finish_turn", self.inner.finish_turn(ticket)) }
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { lossy!(self, "cut_time", self.inner.cut_time(cut)) }
+    async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
+        lossy!(self, "custody_firing", self.inner.custody_firing(custodian, interest, place))
+    }
     async fn certify_cut(&self) -> Result<Version> { lossy!(self, "certify_cut", self.inner.certify_cut()) }
     async fn owed(&self, shard: ShardId) -> Result<Owing> { lossy!(self, "owed", self.inner.owed(shard)) }
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { lossy!(self, "mail", self.inner.mail(shard)) }

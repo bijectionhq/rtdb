@@ -421,6 +421,10 @@ impl ShardPort for OwnLogPort {
         self.log().adopt_reaction_enrollments(enrollments).await
     }
 
+    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.log().reaction_enrollments().await }
+
+    async fn moved_slots(&self, moved: &super::MovedPlaces) -> Result<super::DeadlineSlots> { self.log().moved_slots(moved).await }
+
     /// Reads the owner database's custody through this shard's own seat of the pool (SHARD-v2 R73).
     async fn custody_firing(&self, custodian: Option<Uuid>, interest: Uuid, place: &[u8]) -> Result<Option<Uuid>> {
         self.log().custody_firing(custodian, interest, place).await

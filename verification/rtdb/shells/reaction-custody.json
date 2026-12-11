@@ -210,8 +210,8 @@
         "rust/crates/shard/src/fork.rs"
       ],
       "require": {
-        "a restore of shards judges every custody root's exact reaction checkpoint at the cut before its record is begun (SHARD-v2 R73, R60 §4)": "require_exact_reactions\\(home,\\s*writers,\\s*restored\\.position\\)\\.await\\?;\\s*let\\s+pending\\s*=\\s*home\\.begin_global_after_slot\\(sections\\)\\.await\\?;",
-        "a custody root holding an enrollment at the cut that no checkpoint there records, or a Place above its checkpoint, refuses the restore (SHARD-v2 R73, R60 §4)": "if\\s+basis\\.unrecorded\\s*\\{\\s*return\\s+Err\\(reaction_restore_inexact\\([\\s\\S]*?let\\s+from\\s*=\\s*basis\\.checkpoint\\.unwrap_or\\(cut\\);[\\s\\S]*?if\\s+placement\\.placed_between\\(from\\.0,\\s*u64::MAX\\)\\s*\\{\\s*return\\s+Err\\(reaction_restore_inexact\\(",
+        "a restore of shards judges every custody root's exact reaction checkpoint at the cut before its record is begun (SHARD-v2 R73, R60 §4)": "let\\s+recarried\\s*=\\s*require_exact_reactions\\(home,\\s*writers,\\s*restored\\.position\\)\\.await\\?;\\s*let\\s+pending\\s*=\\s*home\\.begin_global_after_slot\\(sections\\)\\.await\\?;",
+        "a custody root holding an enrollment at the cut that no checkpoint there records refuses the restore, and every Place above a receiver's checkpoint is answered to be carried again (SHARD-v2 R73, R60 §4)": "if\\s+basis\\.unrecorded\\s*\\{\\s*return\\s+Err\\(reaction_restore_inexact\\([\\s\\S]*?let\\s+from\\s*=\\s*basis\\.checkpoint\\.unwrap_or\\(cut\\);[\\s\\S]*?\\.filter\\(\\|change\\|\\s*change\\.version\\s*>\\s*checkpoints\\.get\\(&change\\.to\\.shard\\)\\.copied\\(\\)\\.unwrap_or\\(cut\\)\\.0\\)",
         "an owner whose custody lies in its own database and runs no writer here refuses the restore (SHARD-v2 R73, R60 §4)": "placement\\.own_streams\\(\\)\\.find\\(\\|\\(shard,\\s*_\\)\\|\\s*!here\\.contains\\(shard\\)\\s*&&\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)",
         "home's own custody root adopts its checkpoint at the cut under the record's marker once the record commits (SHARD-v2 R73, R60 §4)": "let\\s+bound\\s*=\\s*pending\\.commit\\(\\)\\.await\\?;[\\s\\S]*?super::ShardPort::restore_reactions\\(home\\.as_ref\\(\\),\\s*restored\\.position,\\s*cap,\\s*marker,\\s*ShardId::HOME\\)\\.await\\?;"
       }
@@ -258,6 +258,31 @@
         "an owner reads the rows a scoped erase's closure ends off its head before the closure folds (SHARD-v2 R73, §5.1 K6)": "let rows = self\\.pipeline\\.durable\\(\\)\\.head\\(\\)\\.closed_unit_rows\\(&self\\.buffers, &units\\)\\.await\\?;\\n\\s*self\\.note_erased\\(at, rows\\);",
         "an owner publishes the rows its folded erases ended to its reaction custody before it decides above them (SHARD-v2 R73)": "self\\.publish_erased_reactions\\(\\)\\.await\\?;\\n\\s*if self\\.folded_expiries\\.is_empty\\(\\) \\{",
         "each owner notes the rows an inherited family mask ends, read before the mask applies, at the mask's version (SHARD-v2 R73, R52)": "let mask = writer\\.head\\(\\)\\.capture_mask\\(&buffers, masks, &rtdb_tx::typed::cells::StoredGroups\\)\\.await\\?;\\n\\s*captured\\.extend\\(mask\\.counted\\);\\n\\s*erased\\.insert\\(shard, mask\\.erased\\);[\\s\\S]*writer\\.note_erased\\(version, erased\\.remove\\(shard\\)\\.unwrap_or_default\\(\\)\\);\\n\\s*writer\\.catch_up\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/fork.rs"
+      ],
+      "require": {
+        "a restore carries again, over the restored roots, the custody each handoff above a receiver's checkpoint moved, before any later fold (SHARD-v2 R73, R60 §4)": "recarry_reaction_custody\\(home,\\s*writers,\\s*recarried\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*for writer in writers\\.iter_mut\\(\\) \\{\\s*writer\\.fold_after_restore\\(\\)\\.await\\?;",
+        "each handoff carried again joins its giver's enrollments into the receiver, then reconciles the giver's restored slots of the moved places (SHARD-v2 R73, R60 §4)": "receiver\\.adopt_reaction_enrollments\\(giver\\.reaction_enrollments\\(\\)\\.await\\?\\)\\.await\\?;\\s*receiver\\.adopt_slots\\(&moved,\\s*giver\\.moved_slots\\(&moved\\)\\.await\\?\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home_side.rs"
+      ],
+      "require": {
+        "a port that reaches home over the network reads a reaction cursor's custody through home's seat of the pool (SHARD-v2 R73)": "/// Read through home's seat of the pool \\(SHARD-v2 R73\\): a node that runs no writer reads no pool of its own\\.\\n\\s*async fn custody_firing\\(&self, custodian: Option<Uuid>, interest: Uuid, place: &\\[u8\\]\\) -> Result<Option<Uuid>> \\{\\s*self\\.home\\.custody_firing\\(custodian, interest, place\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/service.rs"
+      ],
+      "require": {
+        "home's shard service answers a custody firing read (SHARD-v2 R73)": "paths::CUSTODY_FIRING => call!\\(custody_firing\\),"
       }
     }
   ]

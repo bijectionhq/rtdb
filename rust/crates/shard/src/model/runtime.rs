@@ -356,6 +356,18 @@ impl ShardPort for Link {
         self.inner.adopt_expiries(moved, expiries).await
     }
 
+    async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
+        self.inner.custody_firing(custodian, interest, place).await
+    }
+
+    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.inner.reaction_enrollments().await }
+
+    async fn moved_slots(&self, moved: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> { self.inner.moved_slots(moved).await }
+
+    async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
+        self.inner.adopt_reaction_enrollments(enrollments).await
+    }
+
     async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {
         self.inner.stage_erased_reactions(shard, erased).await
     }

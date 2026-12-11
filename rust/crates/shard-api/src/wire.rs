@@ -22,6 +22,6 @@ wire!(
     pb::Done, pb::GrantReply, pb::GrantBatchReply, pb::SubmitBatchReply, pb::XactEndReply, pb::ForwardedReply, pb::StreamRoundReply, pb::CompletenessReply,
     pb::MarkReply, pb::RegisterReply, pb::HomeEpochReply, pb::AckHoldsReply, pb::OwedReply, pb::MailReply,
     pb::CensusFenceReply, pb::PushedReply, pb::PublishShardRootReply,
-    pb::XactFloorReply, pb::ReadLeaseReply, pb::ReadFloorReply, pb::CutTimeReply, pb::CertifyCutReply,
+    pb::XactFloorReply, pb::ReadLeaseReply, pb::ReadFloorReply, pb::CutTimeReply, pb::CertifyCutReply, pb::CustodyFiringReply,
     pb::ReserveReply, pb::CheckTurnReply, pb::StagingWorkReply, pb::ScopeWorkReply, pb::FlushWorkReply, pb::FloorWorkReply,
 );

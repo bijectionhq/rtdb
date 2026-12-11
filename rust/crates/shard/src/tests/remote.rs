@@ -247,6 +247,22 @@ async fn a_remote_register_answers_a_finite_ttl_and_expires() {
     assert_ne!(renewed.id, registered.id, "a registration nobody renewed expired");
 }
 
+/// SHARD-v2 R73 at N > 1: a port that reaches home over the network and reads no pool of its own reads which custody slot holds
+/// a reaction cursor's pending firing through home's seat, answering exactly what home's own port answers; before it refused, and a
+/// cursor advance whose firing a participant held stayed guarded where it was, refused stale. GUESSED: `staged_remote`'s home side
+/// counts each transported call by its name.
+#[tokio::test]
+async fn a_follower_port_reads_reaction_custody_through_home() {
+    let remote = staged_remote(2).await;
+    let port = RemoteShardPort::new(remote.home_side());
+    let interest = uuid::Uuid::from_u128(0x7e);
+    let codes = |answer: Result<Option<uuid::Uuid>>| answer.map_err(|error| error.code.name.to_owned());
+    let at_home = codes(ShardPort::custody_firing(remote.database.home.as_ref(), None, interest, b"home").await);
+    let through_follower = codes(port.custody_firing(None, interest, b"home").await);
+    assert_eq!(through_follower, at_home, "the follower reads home's answer");
+    assert_eq!(remote.plan.calls("custody_firing"), 1, "the read crossed the transport once");
+}
+
 /// A node without a writer asks home for a Mark and for state, and grants nothing.
 #[tokio::test]
 async fn a_follower_port_marks_and_registers_and_owns_no_stream() {

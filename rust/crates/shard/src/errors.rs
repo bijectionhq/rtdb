@@ -13,10 +13,10 @@ pub const CERTIFICATE_INVALID: Code = Code::new("rtdb.shard/certificate-invalid"
 /// committed `Place` and the receiver's durable `Adopted`, in which the giver's slot snapshot is the exact one. Retryable.
 pub const DEADLINE_HOLDER_UNADOPTED: Code = Code::new("rtdb.shard/deadline-holder-unadopted", Kind::Busy(BusyKind::Busy));
 /// A restore in place of a database of shards whose reaction custody cannot be adopted exactly at its cut (SHARD-v2 R73 at
-/// N > 1, R60 §4): an owner's custody root holds an enrollment applied at or below the cut that no checkpoint there records, a
-/// `Place` lies above the checkpoint it would adopt (a handoff moved custody it does not record), the placement trail no longer
-/// reaches that checkpoint, or an owner whose custody lies in its own database runs on no writer here. Refused before the
-/// `Restored` record is begun, so no owner keeps custody from above the cut and none is guessed.
+/// N > 1, R60 §4): an owner's custody root holds an enrollment applied at or below the cut that no checkpoint there records,
+/// the placement trail no longer reaches that checkpoint, or an owner whose custody lies in its own database (or that a handoff to
+/// carry again names) runs on no writer here. Refused before the `Restored` record is begun, so no owner keeps custody from above
+/// the cut and none is guessed. A `Place` above a checkpoint is no longer refused: the restore carries its custody again.
 pub const REACTION_RESTORE_INEXACT: Code = Code::new("rtdb.shard/reaction-restore-inexact", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// The giver's deadline slots kept changing under a handoff's snapshot (SHARD-v2 R63): a fire in flight on the giver landed
 /// after every snapshot the handoff took, so the receiver's slots were never the giver's final ones. The handoff is run again.

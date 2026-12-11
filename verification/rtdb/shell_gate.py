@@ -8187,8 +8187,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "a follower may neither pull nor acknowledge staging edits (SHARD-v2 R37, R4)",
-            "    CUT_TIME, CERTIFY_CUT,\n];",
-            ("    CUT_TIME, CERTIFY_CUT, STAGING_WORK,\n];", "    CUT_TIME, CERTIFY_CUT, STAGING_DONE,\n];"))
+            "    CUT_TIME, CERTIFY_CUT, CUSTODY_FIRING,\n];",
+            ("    CUT_TIME, CERTIFY_CUT, CUSTODY_FIRING, STAGING_WORK,\n];", "    CUT_TIME, CERTIFY_CUT, CUSTODY_FIRING, STAGING_DONE,\n];"))
 
     def test_a_placed_stage_lease_is_enforced_at_each_owner_s_append_and_decided_at_one_grant(self):
         # SHARD-v2 R37, R57 §7, R71 at N > 1 (placed-stage-lease): a leased part carries its renewable deadline in its owner's
@@ -8592,7 +8592,7 @@ class ShellTests(unittest.TestCase):
             ("async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { resending(self.attempts, || self.inner.reserve(ask)).await }",))
         self.check_forbidden_replacements(
             shell, "a follower never reserves, checks or ends a turn: the reservation calls are a shard writer's (SHARD-v2 R40)",
-            "    CUT_TIME, CERTIFY_CUT,\n];", ("    CUT_TIME, CERTIFY_CUT, RESERVE,\n];", "    CUT_TIME, CERTIFY_CUT, CHECK_TURN, END_TURN,\n];"))
+            "    CUT_TIME, CERTIFY_CUT, CUSTODY_FIRING,\n];", ("    CUT_TIME, CERTIFY_CUT, CUSTODY_FIRING, RESERVE,\n];", "    CUT_TIME, CERTIFY_CUT, CUSTODY_FIRING, CHECK_TURN, END_TURN,\n];"))
         self.check_forbidden_replacements(
             shell, "a reservation's lapse reads no wall clock: only the effects port's witnessed or keeper time (SHARD-v2 R40)",
             "fn judged(&self, now: Timestamp) -> Timestamp { now.max(self.log.witnessed_lower()) }",
@@ -9589,7 +9589,7 @@ class ShellTests(unittest.TestCase):
             ("q: pb::PublishShardRootRequest) -> Result<pb::PublishShardRootReply> {\n",))
         self.check_forbidden_replacements(
             shell, "a follower may not publish a shard root (SHARD-v2 R4)",
-            "    CUT_TIME, CERTIFY_CUT,\n];", ("    CUT_TIME, CERTIFY_CUT, PUBLISH_SHARD_ROOT,\n];",))
+            "    CUT_TIME, CERTIFY_CUT, CUSTODY_FIRING,\n];", ("    CUT_TIME, CERTIFY_CUT, CUSTODY_FIRING, PUBLISH_SHARD_ROOT,\n];",))
         seated = "a seated node's flush publishes the flushed root to home through PublishShardRoot at the shard's seat epoch and returns only once home lists it, so the receiver's files are reachable through its own listed root and it is a member of the erase plan (SHARD-v2 R4, R5c; reachability: ObjectRef life edges 252085a0ab; erasure: 0896b8cc5f)"
         self.check_rejected_replacements(
             shell, seated, "if self.home.publish_shard_root(self.shard, self.epoch, root.clone()).await? {",
@@ -18351,17 +18351,27 @@ class ShellTests(unittest.TestCase):
         # SHARD-v2 R73 at N > 1, R60 §4, R63: each custody root adopts its exact checkpoint at the cut, or the restore is refused.
         shell = "reaction-custody"
         judged = "a restore of shards judges every custody root's exact reaction checkpoint at the cut before its record is begun (SHARD-v2 R73, R60 §4)"
-        inexact = "a custody root holding an enrollment at the cut that no checkpoint there records, or a Place above its checkpoint, refuses the restore (SHARD-v2 R73, R60 §4)"
+        inexact = "a custody root holding an enrollment at the cut that no checkpoint there records refuses the restore, and every Place above a receiver's checkpoint is answered to be carried again (SHARD-v2 R73, R60 §4)"
+        recarry = "a restore carries again, over the restored roots, the custody each handoff above a receiver's checkpoint moved, before any later fold (SHARD-v2 R73, R60 §4)"
+        remote = "a port that reaches home over the network reads a reaction cursor's custody through home's seat of the pool (SHARD-v2 R73)"
+        recarry_fn = "each handoff carried again joins its giver's enrollments into the receiver, then reconciles the giver's restored slots of the moved places (SHARD-v2 R73, R60 §4)"
+        remote_service = "home's shard service answers a custody firing read (SHARD-v2 R73)"
         absent = "an owner whose custody lies in its own database and runs no writer here refuses the restore (SHARD-v2 R73, R60 §4)"
         home = "home's own custody root adopts its checkpoint at the cut under the record's marker once the record commits (SHARD-v2 R73, R60 §4)"
         applied = "a shard applying a Restored adopts its own custody root's checkpoint at the cut, under the record's version, before it rebases (SHARD-v2 R73, R60 §4, R63)"
         memory = "the in-memory custody records a checkpoint at each decision that changes it, and restores the checkpoint at the cut once per marker (SHARD-v2 R73, R60 §4)"
         unrecorded = "an enrollment applied at or below the cut that the checkpoint there does not record marks the restore basis unrecorded (SHARD-v2 R73, R60 §4)"
         for law, original, mutants in (
-            (judged, "    require_exact_reactions(home, writers, restored.position).await?;\n", ("",)),
+            (judged, "    let recarried = require_exact_reactions(home, writers, restored.position).await?;\n", ("    let recarried = Vec::new();\n",)),
             (inexact, "        if basis.unrecorded {", ("        if false {",)),
             (inexact, "let from = basis.checkpoint.unwrap_or(cut);", ("let from = cut;",)),
-            (inexact, "        if placement.placed_between(from.0, u64::MAX) {", ("        if placement.placed_between(cut.0, cut.0) {",)),
+            (inexact, ".filter(|change| change.version > checkpoints.get(&change.to.shard).copied().unwrap_or(cut).0)",
+             (".filter(|change| change.version > cut.0)",)),
+            (recarry, "    recarry_reaction_custody(home, writers, recarried).await?;\n", ("",)),
+            (recarry_fn, "            receiver.adopt_slots(&moved, giver.moved_slots(&moved).await?).await?;\n", ("",)),
+            (recarry_fn, "            receiver.adopt_reaction_enrollments(giver.reaction_enrollments().await?).await?;\n", ("",)),
+            (remote, "        self.home.custody_firing(custodian, interest, place).await", ("        Err(owns_no_stream())",)),
+            (remote_service, "            paths::CUSTODY_FIRING => call!(custody_firing),\n", ("",)),
             (absent, "!here.contains(shard) && !placement.ranges_of(*shard).is_empty()", ("false && !placement.ranges_of(*shard).is_empty()",)),
             (home, "    super::ShardPort::restore_reactions(home.as_ref(), restored.position, cap, marker, ShardId::HOME).await?;\n", ("",)),
             (applied, "        self.port.restore_reactions(position, Timestamp(cap), version, self.shard).await?;\n", ("",)),

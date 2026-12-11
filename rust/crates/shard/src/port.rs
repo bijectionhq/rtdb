@@ -496,6 +496,19 @@ pub trait ShardPort: Send + Sync {
         Ok(())
     }
 
+    /// The reaction enrollments the custody root of the database this port appends to holds now (SHARD-v2 R73,
+    /// [`super::HomeLog::reaction_enrollments`]): what a restore that rebuilds the custody a handoff moved joins into its receiver.
+    /// A port whose frames lie in home's log holds none of its own.
+    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { Ok(Vec::new()) }
+
+    /// The deadline and reaction custody slots of the rows `moved` holds in the database this port appends to, now
+    /// ([`super::HomeLog::moved_slots`]): what a restore that rebuilds a handoff's custody carries from its giver (SHARD-v2 R73,
+    /// R60 §4). A port whose frames lie in home's log holds none of its own.
+    async fn moved_slots(&self, moved: &super::MovedPlaces) -> Result<super::DeadlineSlots> {
+        let _ = moved;
+        Ok(super::DeadlineSlots::new())
+    }
+
     /// The event of the pending firing the custody slot of the cursor of `interest` at the member place `place` holds in
     /// `custodian`, an owner database of this port's pool (`None`: home's), at its head now (SHARD-v2 R73, `HomeLog::custody_firing`):
     /// what the coordinator of a reaction `Xact` reads of each held participant, to place the advance's guard at the one

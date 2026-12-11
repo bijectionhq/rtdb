@@ -159,6 +159,10 @@ impl ShardPort for UnpublishedGate {
     async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.port.next_automatic_expiry().await }
 
     /// Forwarded, so a coordinator behind the gate places a cursor's guard at the custody slot holding its firing (SHARD-v2 R73).
+    async fn reaction_enrollments(&self) -> Result<Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>> { self.port.reaction_enrollments().await }
+
+    async fn moved_slots(&self, moved: &super::MovedPlaces) -> Result<super::DeadlineSlots> { self.port.moved_slots(moved).await }
+
     async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
         self.port.custody_firing(custodian, interest, place).await
     }

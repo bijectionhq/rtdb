@@ -344,8 +344,14 @@ async fn a_restore_of_shards_refuses_reaction_custody_it_cannot_adopt_exactly() 
     let refused = crate::fork::restore(&database.home, &mut writers, restored_at(&database, cap, cut).await).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::REACTION_RESTORE_INEXACT, "shard 2's own custody root cannot be read here");
     writers.push(database.writer(ShardId(2), 1).await);
-    let refused = crate::fork::restore(&database.home, &mut writers, restored_at(&database, cap, cut).await).await.unwrap_err();
-    assert_eq!(refused.code, crate::errors::REACTION_RESTORE_INEXACT, "a Place lies above the checkpoint home would adopt");
+    let home_enrolled = database.log.reaction_enrollments().await.unwrap();
+    // SHARD-v2 R73, R60 §4: a `Place` above home's checkpoint is no longer refused; the restore carries the custody it moved again.
+    crate::fork::restore(&database.home, &mut writers, restored_at(&database, cap, cut).await).await
+        .expect("a restore at a cut a handoff touched rebuilds the custody the handoff moved");
+    assert_eq!(database.log.reaction_enrollments().await.unwrap(), home_enrolled, "home's custody is its checkpoint's");
+    // GUESSED: shard 2 runs its own custody root, so the handoff's receiver now holds home's enrollments with their stock.
+    assert!(writers[1].reaction_restore_basis(cut).await.unwrap().is_some(), "the receiver holds the custody the handoff carried");
+    drop(home);
 }
 
 /// SHARD-v2 R73 over §5.1 K6 and R52: rows an erase ends at an owner without a row effect naming them (a scoped erase's closure

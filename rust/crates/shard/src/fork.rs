@@ -17,7 +17,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, ShardRoot}, history::{PlacedRange, ShardPlacement}};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, ShardRoot}, history::{PlacedRange, PlacementChange, ShardPlacement}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use super::{Bound, Home, ShardFlush, ShardWriter};
@@ -112,26 +112,30 @@ pub fn child_catalog(
     parent.with_places(None)?.with_shard_roots(listed)
 }
 
-/// SHARD-v2 R73 at N > 1, R60 §4: a restore in place to `cut` adopts every custody root's exact reaction checkpoint at the cut,
-/// so before the record is begun each root's history must determine it: home's and that of each of `writers`. A database whose
-/// roots hold no reaction custody has nothing to adopt. Otherwise each root that holds custody must record every enrollment
-/// applied at or below the cut in its checkpoint there, no `Place` may lie above that checkpoint (or above the cut, where the root
-/// first reacted after it), since a handoff moves custody no checkpoint of either side records, the placement trail must reach
-/// it, and every owner whose custody lies in a database of its own must run here, where its root can be read. Refused
-/// [`REACTION_RESTORE_INEXACT`](crate::errors::REACTION_RESTORE_INEXACT) otherwise, before anything is begun.
-pub(crate) async fn require_exact_reactions(home: &Arc<Home>, writers: &[ShardWriter], cut: Version) -> Result<()> {
+/// Judges every custody root's reaction state at `cut` before a restore of shards begins its record (SHARD-v2 R73 at N > 1, R60 §4),
+/// and answers the handoffs whose custody the restored checkpoints do not hold, which [`recarry_reaction_custody`] rebuilds once
+/// every root adopted its checkpoint. Refused `rtdb.shard/reaction-restore-inexact` where an enrollment applied at or below the cut
+/// is in no checkpoint there, or an owner whose custody lies in its own database runs on no writer here; a placement trail trimmed
+/// below a checkpoint is refused `PLACEMENT_TRIMMED`.
+///
+/// A restore in place keeps the database's layout (R60 §7.1): the state at `cut` is laid out under the current placement. A `Place`
+/// moves custody by its receiver's head CAS ([`ShardWriter::carry_slots`]), which records no checkpoint, so every `Place` above a
+/// receiver's checkpoint (or above the cut, for a receiver with none) moved custody its restored root does not hold: it is
+/// answered, in version order, to be carried again from its givers' restored roots.
+pub(crate) async fn require_exact_reactions(home: &Arc<Home>, writers: &[ShardWriter], cut: Version) -> Result<Vec<PlacementChange>> {
     let mut bases = vec![(ShardId::HOME, super::ShardPort::reaction_restore_basis(home.as_ref(), cut).await?)];
     for writer in writers {
         bases.push((writer.shard(), writer.reaction_restore_basis(cut).await?));
     }
     if bases.iter().all(|(_, basis)| basis.is_none()) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let placement = home.placement();
     let here: std::collections::BTreeSet<ShardId> = writers.iter().map(ShardWriter::shard).collect();
     if let Some((absent, _)) = placement.own_streams().find(|(shard, _)| !here.contains(shard) && !placement.ranges_of(*shard).is_empty()) {
         return Err(reaction_restore_inexact(absent, "An owner whose reaction custody lies in its own database runs on no writer here"));
     }
+    let mut checkpoints = BTreeMap::new();
     for (shard, basis) in bases {
         let Some(basis) = basis else { continue };
         if basis.unrecorded {
@@ -140,8 +144,36 @@ pub(crate) async fn require_exact_reactions(home: &Arc<Home>, writers: &[ShardWr
         let from = basis.checkpoint.unwrap_or(cut);
         // A trail trimmed below `from` is refused `PLACEMENT_TRIMMED`, never judged without it.
         placement.owner_at(rtdb_value::cell::Cell::Home, from.0)?;
-        if placement.placed_between(from.0, u64::MAX) {
-            return Err(reaction_restore_inexact(shard, "A Place lies above the reaction checkpoint the restore would adopt"));
+        checkpoints.insert(shard, from);
+    }
+    let after = checkpoints.values().copied().min().unwrap_or(cut).min(cut);
+    placement.owner_at(rtdb_value::cell::Cell::Home, after.0)?;
+    Ok(placement.changes(after.0, u64::MAX).into_iter()
+        .filter(|change| change.version > checkpoints.get(&change.to.shard).copied().unwrap_or(cut).0)
+        .collect())
+}
+
+/// Carries again, in version order, the reaction custody each of `changes` moved (SHARD-v2 R73 at N > 1, R60 §4), once every root
+/// adopted its exact checkpoint at the cut: each giver's enrollments join the receiver's root, then its slots of the moved places
+/// the receiver reconciles with its own, exactly as the handoff carried them ([`ShardWriter::carry_slots`]). The givers' roots are
+/// their restored ones, so the receiver holds the custody at the cut, laid out under the current placement. Idempotent: run again,
+/// the joins and reconciliations change nothing.
+pub(crate) async fn recarry_reaction_custody(home: &Arc<Home>, writers: &[ShardWriter], changes: Vec<PlacementChange>) -> Result<()> {
+    let Some(locating) = writers.first() else { return Ok(()) };
+    let port = |shard: ShardId| -> Result<Arc<dyn super::ShardPort>> {
+        if shard == ShardId::HOME {
+            return Ok(Arc::clone(home) as Arc<dyn super::ShardPort>);
+        }
+        writers.iter().find(|writer| writer.shard() == shard).map(|writer| Arc::clone(writer.port()))
+            .ok_or_else(|| reaction_restore_inexact(shard, "An owner a handoff names runs on no writer here"))
+    };
+    for change in changes {
+        let receiver = port(change.to.shard)?;
+        let moved = locating.moved_places(change.places.clone(), Version(change.version));
+        for giver in change.from.iter().copied().filter(|giver| *giver != change.to.shard) {
+            let giver = port(giver)?;
+            receiver.adopt_reaction_enrollments(giver.reaction_enrollments().await?).await?;
+            receiver.adopt_slots(&moved, giver.moved_slots(&moved).await?).await?;
         }
     }
     Ok(())
@@ -180,7 +212,7 @@ where
     for writer in writers.iter() {
         writer.check_restorable(restored.position)?;
     }
-    require_exact_reactions(home, writers, restored.position).await?;
+    let recarried = require_exact_reactions(home, writers, restored.position).await?;
     let pending = home.begin_global_after_slot(sections).await?;
     let marker = pending.version();
     claim(marker).await?;
@@ -195,6 +227,8 @@ where
         home.raise_time(census.time());
         home.raise_commit_ts(census.moment_time());
     }
+    // SHARD-v2 R73, R60 §4: the custody the handoffs above the checkpoints moved, carried again over the restored roots.
+    recarry_reaction_custody(home, writers, recarried).await?;
     // A fork's child and a declared loss take the same fold when their home opens ([`ShardWriter::fold_absent_owners`]).
     for writer in writers.iter_mut() {
         writer.fold_after_restore().await?;

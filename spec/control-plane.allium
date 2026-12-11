@@ -1428,10 +1428,14 @@ value ReactionCustodyRestore {
     -- SHARD-v2 R73 at N > 1, R60 §4: a restore in place of a database of shards to the cut adopts, at each custody root, the
     -- exact checkpoint the root's own appends recorded at or below the cut, under the Restored record's marker.
     -- The checkpoint determines the root's custody at the cut only where every enrollment the root applied at or below the cut
-    -- is in it, no Place lies above it, and the root can be read here; otherwise the restore is refused before its record.
+    -- is in it and the root can be read here; otherwise the restore is refused before its record. A restore in place keeps the
+    -- layout, and a Place moves custody by its receiver's head CAS, recorded by no checkpoint: every Place above a receiver's
+    -- checkpoint (or above the cut, for a root with none) is carried again, in version order, from its givers' restored roots
+    -- once every root adopted its checkpoint, so the custody at the cut is laid out under the current placement.
     holds_custody: Boolean
     unrecorded_enrollment: Boolean
     place_above_checkpoint: Boolean
+    recarried: Boolean
     root_readable: Boolean
     refused: Boolean
     adopted_checkpoint: Boolean
@@ -1442,8 +1446,9 @@ rule AReactionCustodyRestoreAdoptsTheExactCheckpointOrRefuses {
     when: ReactionCustodyRestored(restore)
     ensures:
         restore.refused = (restore.holds_custody
-            and (restore.unrecorded_enrollment or restore.place_above_checkpoint or not restore.root_readable))
+            and (restore.unrecorded_enrollment or not restore.root_readable))
         restore.adopted_checkpoint = (restore.holds_custody and not restore.refused)
+        restore.recarried = (restore.adopted_checkpoint and restore.place_above_checkpoint)
         restore.kept_custody_above_cut = false
 }
 

@@ -710,6 +710,22 @@ message FloorDoneRequest {
   uint64 through = 3;
 }
 
+// SHARD-v2 R73 at N > 1 (additive): the event of the pending firing a reaction custody slot holds, read through home's seat of the
+// pool, for a port that reaches home over the network and reads no pool itself. custodian is the database whose custody root holds
+// the slot, absent for home's own; place is the member place of the cursor of interest (a 16-byte UUID). held is false where the
+// slot is armed or absent, or the root holds no enrollment of the interest; event is then empty.
+message CustodyFiringRequest {
+  optional bytes custodian = 1;
+  bytes interest = 2;
+  bytes place = 3;
+}
+
+message CustodyFiringReply {
+  bool held = 1;
+  bytes event = 2;
+  rtdb.error.v1.Error error = 15;
+}
+
 service ShardPort {
   rpc Grant(GrantRequest) returns (GrantReply);
   rpc GrantBatch(GrantBatchRequest) returns (GrantBatchReply);
@@ -764,4 +780,6 @@ service ShardPort {
   // R76: the floor mail. Additive.
   rpc FloorWork(FloorWorkRequest) returns (FloorWorkReply);
   rpc FloorDone(FloorDoneRequest) returns (Done);
+  // SHARD-v2 R73 at N > 1 (additive).
+  rpc CustodyFiring(CustodyFiringRequest) returns (CustodyFiringReply);
 }

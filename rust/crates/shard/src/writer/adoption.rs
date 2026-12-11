@@ -666,6 +666,17 @@ impl ShardWriter {
 
     /// What an exact restore of this shard's own reaction custody adopts at `cut` (SHARD-v2 R73 at N > 1, R60 §4): its port's
     /// custody root's checkpoint at the cut, `None` where it holds no reaction custody of its own.
+    /// The handoff of `ranges` the `Place` at `place` of this writer's placement map made, located by its placer and deciding
+    /// reaction custody under that `Place`, as [`Self::carry_slots`] runs it (SHARD-v2 R73): what a restore that rebuilds the
+    /// custody a handoff moved carries.
+    pub(crate) fn moved_places(&self, ranges: Vec<rtdb_fold_persisted::history::PlacedRange>, place: Version) -> MovedPlaces {
+        let head = self.pipeline.durable().head();
+        MovedPlaces::of_placed(ranges, Locator::new(head, self.typed_places)).with_custody(head.meta.shard_placement(), place.0)
+    }
+
+    /// This writer's port to home.
+    pub(crate) fn port(&self) -> &Arc<dyn ShardPort> { &self.port }
+
     pub(crate) async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
         self.port.reaction_restore_basis(cut).await
     }
