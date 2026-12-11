@@ -246,10 +246,13 @@ rule EraseByUnit {
     -- conflict only there.
     -- The erase ledger entry it owes hides the declared ordered index entries of every version it erases, assertions and
     -- retractions alike, from its cut on (index EraseLogically); no other version loses its entry.
-    -- Each erased version is first copied to sys.held under the erase's hold, carrying the hold's unit.
+    -- Each erased version is copied to sys.held under the erase's hold with the original version's units in its canonical image.
     -- A source-place hold places each copy at that version's own place in the history selected by the erase, including the restored cut when the erase is replayed after restore.
-    -- The erase masks the original version as usual, and every copy follows the same hold lifetime and masking rules as a copy at a named place.
-    -- A later erase of the hold's unit masks the copies at every place.
+    -- The erase judge and the unit index select a held version by precisely the units in its image.
+    -- The committed family mask masks every held image containing a closed unit, including a copy made by the closing erase itself.
+    -- Promotion, fork, handoff and restore preserve the image and its units.
+    -- The purge uses the same units to find files and patches each retained view's exact versions.
+    -- A descriptor predating image-unit evidence cannot rule a held file out.
     -- A reached row whose version visible at the batch carries an erased unit reads as absent at the batch, and its row
     -- deadlines clear.
     -- No database class is exempt: in a ledger database, which is never forked and so is its own family root, an erase of
@@ -457,7 +460,9 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- Everything else that can hold an erased unit's bytes (log segments, seal archives, staged storage, `Xact` payloads, backups, uncatalogued copies) is outside X20 and belongs to key puncture or to trimming (SHARD-v2 §7 [PRE] 3).
     -- `LEGAL_ERASURE_BOUND` is a stated setting of the deployment, configurable per regime, whose default is 30 days (`domainStorage.legalErasureBound`). It is validated with the rewrite bound, the window and T_INFLIGHT, which must fit inside it. An erase's receipt states the deadline of the bound in force at its commit, which its ledger entry holds from then on: a later change of the setting never moves a promised deadline. The window and the throttle's projection are judged on keeper-witnessed time through the effects port, never a wall clock.
     -- The `erasure-behind` throttle is per shard database, which is narrower than per logical database: with one database per shard, only the shard that is behind its deadlines refuses its writes, and no sibling shard, pool or cell is reached.
-    -- Fingerprint sets. Every data file a flush or a compaction writes carries, in a sealed sidecar named by its descriptor, the exact, ascending set of the 64-bit fingerprints of the units its rows are attached to, and its descriptor carries a Bloom filter over their digests in front of it. A derived file is built over the base rows of its trie and takes the units of every entry's base row, which its trie's set holds.
+    -- Fingerprint sets. Every data file a flush or a compaction writes carries, in a sealed sidecar named by its descriptor, the exact, ascending set of the 64-bit fingerprints of its rows' units, and its descriptor carries a Bloom filter over their digests in front of it.
+    -- A held row contributes its image units and a held unit posting carries that same set.
+    -- A derived file is built over the base rows of its trie and takes the units of every entry's base row, which its trie's set holds.
     -- A fingerprint is the first eight bytes of the unit's digest, so a collision only widens the files a pass rewrites. A file whose set is empty needs no sidecar, the Bloom filter being then exact.
     -- Every owner's catalog. A shard other than home flushes into a catalog of its own (SHARD-v2 §2), and its files are maintained there as home's are in home's: the database's job pass plans at home's root and then at the newest root of each shard whose writer runs under it, read under the shard's catalog id; each compaction, K11 rewrite and derived file of the shard's files is decided by the shard's own writer over its catalog, refused where an erase ledger moved past its plan, and rooted at once, home's next root of roots listing the shard's new root. So every file of every owner carries its set from creation, and no shard file stays a candidate for every unit. A shard's removal standing is that of the database its stream lives in, and only that shard's writes are throttled by it. A shard seated on another node is maintained by its own node.
     -- Rust: maintenance jobs (JobRoot::{owner, of_owner, top_page}, JobWriter::{owner_roots, publish_job}, JobDispatcher::pass), writer Plane::{owner_job_roots, publish_owner_job}, shard sharded::owner_jobs; the shell is owner-catalog-maintenance.

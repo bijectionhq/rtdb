@@ -66,6 +66,11 @@ impl Erased<'_> {
     /// Includes every table that could carry a tainted generation, even if its own row versions all survive.
     pub(super) async fn tables(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Vec<TableRef>> {
         let mut tables = self.subjects.table_refs();
+        if !self.closed_units.is_empty() {
+            let held = rtdb_typed::model::held_table().table;
+            tables.insert(held.table_ref());
+            tables.insert(rtdb_typed::seek::Index::Units.of(&held));
+        }
         let routers = retired_router_sections(self.subjects);
         if !routers.is_empty() {
             for member in members {
@@ -167,6 +172,16 @@ impl<'a> SegmentPages<'a> {
     pub(super) fn at<'b>(&'b self, catalog: &'b BoundedCatalog) -> RootPages<'a, 'b> {
         RootPages { catalog, segments: self }
     }
+
+    pub(super) async fn held_versions(
+        &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, file: &publication::File, trie: &CatalogTrie,
+    ) -> Result<Option<rtdb_fold_persisted::persisted::HeldVersions>> {
+        if !may_hold_image_versions(table, file, self.closed_units)? { return Ok(None); }
+        let found = rtdb_fold_persisted::persisted::held_versions_of(
+            &self.buffers, &self.storage.options().memory, slug, trie, table, self.closed_units,
+        ).await?;
+        Ok((!found.versions.is_empty()).then_some(found))
+    }
 }
 
 /// Resolves each catalog's table slug for the erase attempt's shared segment lookup.
@@ -205,7 +220,32 @@ fn may_hold_unit_versions(table: &TableRef, file: &publication::File, erased: &E
     if closed_units.is_empty() || erased.of(table).is_some() || !rtdb_typed::model::typed_table(&table.schema, &table.table) {
         return Ok(true);
     }
+    if file.lacks_image_unit_evidence(table) { return Ok(true); }
     file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
+}
+
+pub(super) fn may_hold_image_versions(table: &TableRef, file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
+    if closed_units.is_empty() || !(rtdb_typed::erase::is_held_row(table) || rtdb_typed::seek::is_held_units(table)) {
+        return Ok(false);
+    }
+    if file.lacks_image_unit_evidence(table) { return Ok(true); }
+    file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
+}
+
+/// Extend the ledger's selection for this file view alone.
+pub(super) fn held_subjects(
+    subjects: &ErasedSubjects, table: &TableRef, versions: &BTreeMap<rtdb_value::id::Iid, BTreeSet<rtdb_fold_core::erasure::EraseMark>>,
+) -> ErasedSubjects {
+    let mut table_versions = subjects.versions_of(table).cloned().unwrap_or_default();
+    for (iid, versions) in versions {
+        table_versions.entry(*iid).or_default().extend(versions.iter().copied());
+    }
+    ErasedSubjects {
+        t_e: subjects.t_e,
+        version: subjects.version,
+        tables: subjects.of(table).map(|iids| (table.clone(), iids.clone())).into_iter().collect(),
+        versions: BTreeMap::from([(table.clone(), table_versions)]),
+    }
 }
 
 /// The databases whose descendants `issuer`'s erase reaches: `issuer`, and every database id declared lost whose chain
@@ -510,6 +550,25 @@ mod tests {
         assert!(may_hold_unit_versions(&rows, &empty, &subjects, &[]).unwrap());
         subjects.tables.insert(rows.clone(), BTreeMap::from([(iid, 4)]));
         assert!(may_hold_unit_versions(&rows, &empty, &subjects, &units).unwrap());
+    }
+
+    #[test]
+    fn held_purge_does_not_transfer_an_exact_match_to_another_file_view() {
+        use rtdb_fold_core::erasure::{EraseMark, Slot};
+
+        let table = TableRef::new("sys", "held");
+        let iid = Iid([4; 16]);
+        let version = EraseMark { time: Timestamp(11), version: 4, ordinal: 1 };
+        let subjects = ErasedSubjects { t_e: Timestamp(10), version: 3, tables: BTreeMap::new(), versions: BTreeMap::new() };
+        let found = BTreeMap::from([(iid, BTreeSet::from([version]))]);
+        let selected = held_subjects(&subjects, &table, &found);
+        assert_eq!(selected.slot(&table, iid, version.time, version.version, version.ordinal), Some(Slot::Tombstone));
+        assert_eq!(subjects.slot(&table, iid, version.time, version.version, version.ordinal), None);
+        let units = [UnitDigest::of(b"closed").0];
+        let old = rtdb_fold_persisted::catalog::SegmentUnits::default().finish().unwrap();
+        let file = publication::File { unit_filter: Some(old.filter), ..Default::default() };
+        assert!(may_hold_image_versions(&table, &file, &units).unwrap());
+        assert!(!may_hold_image_versions(&TableRef::new("app", "rows"), &file, &units).unwrap());
     }
 
     #[test]

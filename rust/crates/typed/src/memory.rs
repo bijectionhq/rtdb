@@ -873,7 +873,7 @@ impl MemoryDatabase {
         };
         for key in keys {
             let Some(events) = table.rows.get(key) else { continue; };
-            for (row, _) in table.visible(events, |event| event.erased(&erased)) {
+            for (row, _) in table.visible(events, |event| event.erased(&selection.table, &erased)) {
                 if row.live_at(start.0) && access.admits(label.and_then(|column| row.visibility_label(column))) {
                     crate::index_projection::summary_slice(&target, row, cut, &mut slices);
                 }
@@ -901,8 +901,8 @@ fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
 fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }
 
 impl Event {
-    fn erased(&self, erased: &BTreeSet<UnitDigest>) -> bool {
-        self.row.as_ref().is_some_and(|row| row_erased(row, erased))
+    fn erased(&self, table: &TableName, erased: &BTreeSet<UnitDigest>) -> bool {
+        self.row.as_ref().is_some_and(|row| row_erased(table, row, erased))
     }
 
     fn origin(&self, database: [u8; 16]) -> AdapterOrigin {
@@ -950,17 +950,17 @@ impl StoredChange {
     }
 
     fn mask(change: &mut RowChange, erased: &BTreeSet<UnitDigest>) {
-        if matches!(&change.action, ChangeAction::Put(row) if row_erased(row, erased)) {
+        if matches!(&change.action, ChangeAction::Put(row) if row_erased(&change.table, row, erased)) {
             change.action = ChangeAction::Erased;
             change.before.clear();
         } else {
-            change.before.retain(|row| !row_erased(row, erased));
+            change.before.retain(|row| !row_erased(&change.table, row, erased));
         }
     }
 }
 
-fn row_erased(row: &Row, erased: &BTreeSet<UnitDigest>) -> bool {
-    row.units.iter().any(|unit| erased.contains(&UnitDigest::of(unit)))
+fn row_erased(table: &TableName, row: &Row, erased: &BTreeSet<UnitDigest>) -> bool {
+    crate::erase::row_units(table, row).iter().any(|unit| erased.contains(&UnitDigest::of(unit)))
 }
 
 impl Table {
@@ -988,14 +988,14 @@ impl Table {
         &mut self, key: Vec<u8>, event: Event, erased: &BTreeSet<UnitDigest>, stamp: (u64, i64), delta: &mut IndexDelta,
     ) {
         let previous = self.rows.get(&key).map_or(&[][..], Vec::as_slice);
-        let mut held = self.visible(previous, |event| event.erased(erased)).into_iter().map(|(row, event)| Asserted {
+        let mut held = self.visible(previous, |event| event.erased(&self.def.def.table, erased)).into_iter().map(|(row, event)| Asserted {
             remaining: vec![span(row.valid)], image: event.image(&self.def).expect("an asserted image is a put"),
         }).collect();
         let targets = index_targets(&self.def, self.generation, stamp.1).collect::<Vec<_>>();
         let image = event.image(&self.def);
         derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
         if let Some(row) = &event.row {
-            self.unit_keys.extend(crate::erase::indexed_units(&self.def.def.table, row).iter()
+            self.unit_keys.extend(crate::erase::row_units(&self.def.def.table, row).iter()
                 .map(|unit| crate::seek::units_key(unit, &key)));
         }
         self.rows.entry(key).or_default().push(event);
@@ -1089,6 +1089,12 @@ impl State {
         self.tables.values().flat_map(|table| table.rows.values().flatten())
     }
 
+    fn erased_events<'a>(&'a self, units: &'a BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
+        self.tables.iter().flat_map(move |(name, table)| {
+            table.rows.values().flatten().filter(move |event| event.erased(name, units))
+        })
+    }
+
     fn apply(
         &mut self, database: [u8; 16], request: &Submit, batch: &PreparedBatch, head: Head, erased: &BTreeSet<UnitDigest>,
         effects: &mut Effects,
@@ -1141,7 +1147,7 @@ impl State {
                         for events in table.rows.values() {
                             let mut held = Vec::new();
                             for event in events {
-                                let image = (!event.erased(erased)).then(|| event.image(&table.def)).flatten();
+                                let image = (!event.erased(&table.def.def.table, erased)).then(|| event.image(&table.def)).flatten();
                                 derive_event(&mut held, span(event.valid), image, Some((event.at, event.version.system_from)), &missing, delta);
                             }
                         }
@@ -1178,7 +1184,7 @@ impl State {
                                 table: table.clone(), place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased,
                             } });
                         }
-                        let source = table_state.visible(events, |event| event.erased(erased)).into_iter()
+                        let source = table_state.visible(events, |event| event.erased(table, erased)).into_iter()
                             .find(|(row, event)| row.valid.contains(time) && row.live_at(time) && versions.contains(&UnitVersion::at(event.version)));
                         if *ends_visible && let Some((row, event)) = source {
                             let mut carries = Vec::new();
@@ -1240,13 +1246,13 @@ impl State {
         let version = VersionId { iid: iid.finalize()[..16].try_into().expect("iid width"), system_from: time, version: at, ordinal: ordinal as u64 };
         let changed = changes.entry(table.clone()).or_default();
         if let Some(events) = storage.rows.get(&key) {
-            changed.images.extend(storage.visible(events, |event| event.erased(erased)).into_iter()
+            changed.images.extend(storage.visible(events, |event| event.erased(table, erased)).into_iter()
                 .filter(|(row, _)| row.valid.overlaps(&valid)).map(|(row, _)| (Version(at), row)));
         }
         changed.images.extend(row.iter().cloned().map(|row| (Version(at), row)));
         let (place, id) = rtdb_value::place::split_key(&key).expect("a judged key names its place and id");
         let before = storage.rows.get(&key).map(|events|
-            storage.images(events, valid, |event| event.erased(erased)).into_iter().map(|(row, _)| row).collect()
+            storage.images(events, valid, |event| event.erased(table, erased)).into_iter().map(|(row, _)| row).collect()
         ).unwrap_or_default();
         feed.push(StoredChange { visibility: storage.visibility.clone(), change: RowChange {
             table: table.clone(), place: place.to_vec(), id: id.to_vec(), before,
@@ -1298,10 +1304,10 @@ impl<'a> PredecessorView<'a> {
         let requested = submit.erased_units();
         for (table, data) in &db.state.tables {
             for (key, events) in &data.rows {
-                rows.insert((table.clone(), key.clone()), data.visible(events, |event| event.erased(erased)).into_iter().map(|(row, _)| row).collect());
-                units.extend(events.iter().filter(|event| !event.erased(erased)).filter_map(|event| {
+                rows.insert((table.clone(), key.clone()), data.visible(events, |event| event.erased(table, erased)).into_iter().map(|(row, _)| row).collect());
+                units.extend(events.iter().filter(|event| !event.erased(table, erased)).filter_map(|event| {
                     let row = event.stored_row(&data.def)?;
-                    row.in_units(&requested).then(|| UnitVersion { table: table.clone(), version: UnitVersion::at(event.version), row, origin: event.at })
+                    (!crate::erase::row_units(table, &row).is_disjoint(&requested)).then(|| UnitVersion { table: table.clone(), version: UnitVersion::at(event.version), row, origin: event.at })
                 }));
             }
         }
@@ -1316,7 +1322,7 @@ impl<'a> PredecessorView<'a> {
             }
             if let Ok(state) = db.retained(*since) && let Some(table) = state.tables.get(&predicate.table) {
                 let time = state.time.unwrap_or(Timestamp::MIN).0;
-                changes.expiring.extend(table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(erased)))
+                changes.expiring.extend(table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(&predicate.table, erased)))
                     .filter(|(row, _)| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(time)).map(|(row, _)| row));
             }
             Some((predicate.clone(), Version(*since), changes))
@@ -1348,7 +1354,7 @@ impl Predecessor for PredecessorView<'_> {
     fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<VersionId, Refusal> {
         let data = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
         let events = data.rows.get(key).ok_or(Refusal::EvidenceUnavailable)?;
-        data.visible(events, |event| event.erased(self.erased)).into_iter()
+        data.visible(events, |event| event.erased(table, self.erased)).into_iter()
             .find_map(|(row, event)| row.valid.contains(time).then_some(event.version))
             .ok_or(Refusal::EvidenceUnavailable)
     }
@@ -1358,7 +1364,7 @@ impl Predecessor for PredecessorView<'_> {
         let data = self.db.state.tables.get(&request.table).ok_or(Refusal::EvidenceUnavailable)?;
         let key = SectionKey { table: request.table.table_ref(), identity: request.projection, generation: data.generation };
         let Some(section) = self.db.state.sections.get(&key) else { return Ok(0); };
-        let mask = EraseMask::new(data.rows.values().flatten().filter(|event| event.erased(self.erased)).map(|event| event.version));
+        let mask = EraseMask::new(data.rows.values().flatten().filter(|event| event.erased(&request.table, self.erased)).map(|event| event.version));
         let read = IndexRead::new(std::slice::from_ref(section), self.db.head, &mask);
         let range = rtdb_value::index_key::prefix_range(request.prefix.clone());
         let time = request.time.0;
@@ -1399,7 +1405,7 @@ impl Predecessor for PredecessorView<'_> {
             let table = &membership.section.table;
             TableName::new(&table.schema, &table.table).and_then(|name| before.tables.get(&name))
                 .is_some_and(|registry| registry.rows.values().flatten().any(|event| {
-                    event.erased(self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.place)
+                    event.erased(&registry.def.def.table, self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.place)
                 }))
         });
         let possible = answer.staged_expired_at(time, access, label)
@@ -1408,14 +1414,14 @@ impl Predecessor for PredecessorView<'_> {
             || (!self.erased.is_empty() || !is_total && table.def.def.expires) && before.tables.get(name).is_some_and(|table| {
                 table.rows.values().flatten().any(|event| event.row.as_ref().is_some_and(|row| {
                     if is_total {
-                        event.erased(self.erased) && query.predicate.admits_place(&row.place)
+                        event.erased(&query.predicate.table, self.erased) && query.predicate.admits_place(&row.place)
                     } else {
                         (if ordered || corpus {
                             query.predicate.admits_place(&row.place) && query.predicate.valid.admits(&row.valid)
                         } else {
                             query.predicate.matches(row)
                         }) && row.live_at(at.system_time.0)
-                            && (event.erased(self.erased) || !row.live_at(time.0))
+                            && (event.erased(&query.predicate.table, self.erased) || !row.live_at(time.0))
                     }
                 }))
             });
@@ -1428,7 +1434,7 @@ impl Predecessor for PredecessorView<'_> {
                 &table.def.def, query, table.generation, &query.predicate.places, access, label, |_| Ok(()),
             ).map_err(invalid)? else { return Ok(conflict()); };
             let sections = self.db.state.sections.get(replay.section()).map(std::slice::from_ref).unwrap_or_default();
-            let mask = EraseMask::new(table.rows.values().flatten().filter(|event| event.erased(self.erased)).map(|event| event.version));
+            let mask = EraseMask::new(table.rows.values().flatten().filter(|event| event.erased(&query.predicate.table, self.erased)).map(|event| event.version));
             let mut cut = self.db.cut();
             cut.system_time = time;
             let signed = replay.answer(cut, Some(IndexRead::new(sections, self.db.head, &mask))).map_err(invalid)?;
@@ -1648,29 +1654,63 @@ mod tests {
     }
 
     #[test]
-    fn held_unit_postings_name_the_image_units_until_the_hold_is_erased() {
-        use crate::{filter::{Column, Filter}, submit::{Hold, HoldAt}};
+    fn held_image_units_agree_with_the_erase_judge_and_mask_an_inherited_copy() {
+        use crate::filter::{Column, Filter};
+        use rtdb_value::unit_digest::GenerationUnit;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
-        apply(&mut db, 2, vec![put(1, "kept", b"subject"), put(2, "outside", b"other")]);
-        apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
-            units: BTreeSet::from([b"subject".to_vec()]), permit: [1; 32],
-            hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
-        })]);
+        let old = GenerationUnit { protection: [8; 32], generation: 1 }.to_unit();
+        let held = held_table().table;
+        let row = Row {
+            id: vec![1], place: b"one".to_vec(), units: [b"old-hold-attachment".to_vec()].into(),
+            valid: ValidTime::ALWAYS, expires: None,
+            columns: [(crate::erase::HELD_IMAGE.into(), Value::Binary(serde_json::to_vec(
+                &serde_json::json!({ "units": [&old] }),
+            ).unwrap()))].into(),
+        };
+        let state = Arc::make_mut(&mut db.state);
+        state.apply_row(db.id, &held, row.key(), Some(row), ValidTime::ALWAYS, 1, 1, 1,
+            &BTreeSet::new(), &mut Default::default(), &mut Default::default(), &mut Vec::new());
+        db.history.get_mut(&db.head).unwrap().state = Arc::clone(&db.state);
+        let mut child = db.fork([2; 16], db.head, [8; 32], None).unwrap();
+
         let read = |db: &MemoryDatabase, unit: &[u8]| {
             let mut query = Query { shape: Shape::Count, ..text() };
-            query.predicate.table = held_table().table;
+            query.predicate.table = held.clone();
             query.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(unit.to_vec()) });
-            complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None))
+            complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(3), None))
                 .unwrap().result.answers.remove(0).answer
         };
-        assert_eq!(read(&db, b"subject"), Answer::Count(1));
-        assert_eq!(read(&db, b"other"), Answer::Count(0));
-        let hold_unit = crate::model::hold_unit(b"legal");
-        assert_eq!(read(&db, &hold_unit), Answer::Count(1));
-        apply(&mut db, 4, vec![Mutation::Erase(EraseUnits { units: [hold_unit].into(), permit: [2; 32], hold: None })]);
-        assert_eq!(read(&db, b"subject"), Answer::Count(0));
+        let erase = |unit: Vec<u8>| Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold: None });
+        assert_eq!(read(&db, &old), Answer::Count(1));
+        assert_eq!(read(&db, b"old-hold-attachment"), Answer::Count(0));
+        apply(&mut db, 2, vec![erase(b"old-hold-attachment".to_vec())]);
+        assert_eq!(read(&child, &old), Answer::Count(1));
+        apply(&mut db, 3, vec![erase(old.clone())]);
+        assert_eq!(read(&db, &old), Answer::Count(0));
+        assert_eq!(read(&child, &old), Answer::Count(0));
+        let late = db.fork([3; 16], 1, [7; 32], None).unwrap();
+        assert_eq!(read(&late, &old), Answer::Count(0));
+
+        child.purge(Timestamp(4)).unwrap();
+        assert!(child.state.tables[&held].rows.values().flatten().all(|event| event.row.is_none()));
+    }
+
+    #[test]
+    fn a_new_held_copy_is_masked_by_the_erase_that_creates_it() {
+        use crate::submit::{Hold, HoldAt};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "protected", b"subject")]);
+        apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
+            units: [b"subject".to_vec()].into(), permit: [1; 32],
+            hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+        })]);
+        let held = &db.state.tables[&held_table().table];
+        assert_eq!(held.rows.len(), 1);
+        assert!(held.rows.values().flatten().all(|event| event.row.is_none()));
     }
 
     #[test]
@@ -4076,7 +4116,7 @@ mod tests {
         member.purge(Timestamp(14)).unwrap();
         assert_eq!(totals(&member, None), expected);
         assert_eq!(totals(&member, Some(captured)), expected);
-        assert!(member.state.events().filter(|event| event.row.is_some()).all(|event| !event.erased(&[UnitDigest::of(b"unit")].into())));
+        assert!(member.state.events().filter(|event| event.row.is_some()).all(|event| !event.erased(&table(), &[UnitDigest::of(b"unit")].into())));
         let descendant = member.fork([4; 16], member.head, [6; 32], None).unwrap();
         assert_eq!(totals(&descendant, None), expected);
         member.purge(Timestamp(15)).unwrap();
@@ -4147,7 +4187,7 @@ mod tests {
         let read = complete(db.read(&queries, None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(5), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Total { count: 1, sums: vec![-3] });
         assert_eq!(read.result.answers[1].answer, Answer::Total { count: 1, sums: vec![50] });
-        assert!(!db.state.events().any(|event| event.erased(&[UnitDigest::of(b"secret")].into())));
+        assert!(!db.state.events().any(|event| event.erased(&table(), &[UnitDigest::of(b"secret")].into())));
     }
 
     #[test]

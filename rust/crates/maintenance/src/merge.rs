@@ -664,7 +664,7 @@ impl SegmentCompactor {
                     // erase's reports are a first purge, and this is the exact one, so no version of the unit survives a merge.
                     if mask.has_closed_units() {
                         for event in events.iter_mut().filter(|event| event.op == EventOp::Put) {
-                            let units = rtdb_fold_persisted::catalog::event_units(event, &self.memory)?;
+                            let units = rtdb_fold_persisted::catalog::erasure_units_of(&job.table, event, &self.memory)?;
                             if units.iter().any(|unit| mask.closes(&unit.0)) { event.op = EventOp::Delete; }
                         }
                     }
@@ -871,15 +871,15 @@ impl MergeOutput {
         Ok(self)
     }
 
-    pub(crate) fn normalize(mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+    pub(crate) fn normalize(mut self, table: &rtdb_value::id::TableRef, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
         cancellation: &CancellationToken) -> Result<layout::Normalized> {
-        let result = layout::normalize(&self, config, memory, seed, cancellation);
+        let result = layout::normalize(&self, table, config, memory, seed, cancellation);
         if !matches!(self.pages, MergePages::Retained(_)) || !result.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::ResourceExhausted))) {
             return result;
         }
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         self.start_spill(memory, cancellation)?;
-        layout::normalize(&self.finish(memory, cancellation)?, config, memory, seed, cancellation)
+        layout::normalize(&self.finish(memory, cancellation)?, table, config, memory, seed, cancellation)
     }
 }
 
@@ -1072,7 +1072,7 @@ mod tests {
         let operation = |iid: u8| merged.iter().find(|event| event.iid == Iid([iid; 16])).map(|event| matches!(event.operation, StoredOperation::Put(_)));
         assert_eq!((operation(1), operation(2), operation(3)), (Some(false), Some(true), Some(false)),
             "a version attached to the closed unit is no longer a put, whether or not an erase reported it");
-        let normalized = current.normalize(&MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
+        let normalized = current.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
         let held = |unit: &[u8]| normalized.unit_set.contains(unit_fingerprint(&UnitDigest::of(unit).0));
         assert!(held(b"kept") && held(b"shared"), "the units of the rows that remain stay in the set");
         assert!(!held(b"gone") && !held(b"other"), "no unit of a removed version stays in the output's set");
@@ -1125,7 +1125,7 @@ mod tests {
         let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
         let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
-        let normalized = current.normalize(&MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
+        let normalized = current.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
         let metadata = MetadataFile::read_reader(normalized.metadata.open().map_err(crate::invalid)?)?;
         let leaves: Vec<_> = metadata.nodes().iter()
             .filter_map(|node| match node { MetadataNode::Leaf { columns, .. } => Some(columns), _ => None }).collect();
@@ -1693,7 +1693,7 @@ mod tests {
 
             let normalize = |output: MergeOutput| {
                 let output = output.finish(&memory, &cancellation).unwrap();
-                normalized_contents(output.normalize(&config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
+                normalized_contents(output.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
             };
             let (retained_data, retained_meta) = normalize(retained);
             let (spilled_data, spilled_meta) = normalize(spilled);
@@ -1749,7 +1749,7 @@ mod tests {
             }
             let normalize = |output: MergeOutput| {
                 let output = output.finish(&memory, &cancellation).unwrap();
-                normalized_contents(output.normalize(&config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
+                normalized_contents(output.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap())
             };
             let (data, meta) = normalize(retained);
             let (spilled_data, spilled_meta) = normalize(spilled);
@@ -1844,9 +1844,9 @@ mod tests {
 
         let cancelled = CancellationToken::new();
         cancelled.cancel();
-        let error = staged().normalize(&config, &memory, rtdb_keys::memory::stats_seed(), &cancelled).err().unwrap();
+        let error = staged().normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancelled).err().unwrap();
         assert_eq!(error.code, crate::closed().code);
-        let error = staged().normalize(&config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).err().unwrap();
+        let error = staged().normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).err().unwrap();
         assert!(error.message.unwrap().contains("Spill byte limit exceeded"));
         assert!(spill.check_capacity(1).is_ok());
         assert_eq!(memory.used_bytes(), 0);
@@ -1872,7 +1872,7 @@ mod tests {
             output.write(&page(&events), vec![], &config, &memory, &cancellation).unwrap();
             output.finish(&memory, &cancellation).unwrap()
         };
-        let normalize = |output: MergeOutput| output.normalize(&config, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
+        let normalize = |output: MergeOutput| output.normalize(&rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation);
 
         let output = staged(spill_region(u64::MAX));
         let merge_bytes = std::fs::metadata(spilled_pages(&output).path()).unwrap().len();
@@ -1942,7 +1942,7 @@ mod tests {
         metadata.write_leaf(&expected).unwrap();
         let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
 
-        let output = layout::normalize(&spill, &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
+        let output = layout::normalize(&spill, &rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
         assert_eq!(decoded_compaction_pages(std::fs::read(output.data.path()).unwrap().into()),
             decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
         let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
@@ -2013,7 +2013,7 @@ mod tests {
             let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
             writer.finish().unwrap();
 
-            let output = layout::normalize(&spill, &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
+            let output = layout::normalize(&spill, &rtdb_value::id::TableRef::new("public", "rows"), &config, &memory, rtdb_keys::memory::stats_seed(), &cancellation).unwrap();
             assert_eq!(decoded_compaction_pages(std::fs::read(output.data.path()).unwrap().into()),
                 decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
             let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();

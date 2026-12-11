@@ -8,7 +8,7 @@ use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{event::PageEvent, batch::EventBatch, ipc::ArrowFileWriter, metadata::MetadataBuilder};
 use rtdb_fold_persisted::catalog::SegmentUnits;
-use rtdb_value::{error::{BusyKind, Kind, Result}, id::{Iid, StatsSeed}, timestamp::Timestamp};
+use rtdb_value::{error::{BusyKind, Kind, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, row_bytes};
 use rtdb_fold_persisted::io::{open_input, read_page};
@@ -277,17 +277,17 @@ pub(crate) struct Normalized {
     pub(crate) unit_set: rtdb_fold_persisted::catalog::UnitSet,
 }
 
-pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+pub(super) fn normalize(input: &MergeOutput, table: &TableRef, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
     cancellation: &CancellationToken) -> Result<Normalized> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     match &input.pages {
-        MergePages::Retained(retained) => normalize_to_files(input, memory, seed, cancellation, |output| {
+        MergePages::Retained(retained) => normalize_to_files(input, table, memory, seed, cancellation, |output| {
             let read = |page: usize| retained.batches.get(page).cloned().ok_or_else(|| crate::invalid("Retained merge page is missing"));
             normalize_pages(output, read, input, config.page_size)
         }),
         MergePages::Spilled(file) => {
             let (mut reader, _reader_charge) = open_input(file.open().map_err(crate::invalid)?, memory)?;
-            normalize_to_files(input, memory, seed, cancellation, |output| {
+            normalize_to_files(input, table, memory, seed, cancellation, |output| {
                 normalize_pages(output, |page| read_page(&mut reader, page, memory), input, config.page_size)
             })
         }
@@ -295,7 +295,7 @@ pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<
     }
 }
 
-fn normalize_to_files(input: &MergeOutput, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+fn normalize_to_files(input: &MergeOutput, table: &TableRef, memory: &Arc<MemoryBudget>, seed: StatsSeed,
     cancellation: &CancellationToken, pages: impl FnOnce(&mut FinalWriter<'_>) -> Result<()>,
 ) -> Result<Normalized> {
     let schema = &input.schema;
@@ -304,7 +304,7 @@ fn normalize_to_files(input: &MergeOutput, memory: &Arc<MemoryBudget>, seed: Sta
     let mut output = FinalWriter {
         data: ArrowFileWriter::new_reserved_sink(sink, &arrow_schema, memory)?,
         metadata: MetadataBuilder::new(schema.recency, true, seed).sketching(),
-        units: SegmentUnits::default(),
+        units: SegmentUnits::for_table(table),
         schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation,
     };
     pages(&mut output)?;

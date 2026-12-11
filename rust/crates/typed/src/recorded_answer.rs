@@ -49,6 +49,13 @@ struct HeldAnswer {
     erasure: AnswerErasure,
 }
 
+impl HeldAnswer {
+    fn reads_held_images(&self) -> bool {
+        self.witness.selection().table.is_held()
+            || self.witness.footprint().memberships().any(|membership| crate::erase::is_held_row(&membership.section.table))
+    }
+}
+
 /// Payload-free subjects of the admitted data and registry inputs of an observation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerErasure {
@@ -104,6 +111,7 @@ impl AnswerObservation {
 const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x03";
 const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x03";
 const SIGNED_VECTOR_ENCODING: &[u8] = b"rtdb.held-answer.vector\x03";
+const IMAGE_UNIT_PREMISE: &[u8] = b"rtdb.held-answer.image-units\x01";
 const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
 
 pub fn recipe_digest(recipe: &[u8]) -> Digest {
@@ -225,7 +233,7 @@ impl RecordedAnswer {
             let destinations = self.witness.footprint().membership_destinations();
             let rows = if let Some(unit) = crate::read::query_unit(&self.query) {
                 crate::read::unit_rows(source, defined, predicate, &unit, destinations.as_ref(), budget).await?
-                    .into_iter().filter(|(_, (row, _))| crate::erase::indexed_units(&predicate.table, row).contains(&unit)).collect()
+                    .into_iter().filter(|(_, (row, _))| crate::erase::row_units(&predicate.table, row).contains(&unit)).collect()
             } else {
                 let places = match destinations {
                     Some(places) => places,
@@ -474,9 +482,10 @@ impl RecordedAnswer {
         let held = HeldAnswer {
             witness: self.witness.clone(), recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasure: self.erasure.clone(),
         };
-        let mut bytes = if self.aggregate_page { AGGREGATE_PAGE_ENCODING }
+        let mut bytes = if held.reads_held_images() { IMAGE_UNIT_PREMISE.to_vec() } else { Vec::new() };
+        bytes.extend_from_slice(if self.aggregate_page { AGGREGATE_PAGE_ENCODING }
             else if self.signed_vector { SIGNED_VECTOR_ENCODING }
-            else { HELD_ENCODING }.to_vec();
+            else { HELD_ENCODING });
         witness_encoding().serialize_into(&mut bytes, &held).map_err(|_| AnswerReadToken::invalid())?;
         let handle = AnswerHandle::from_body(self.witness.cut().basis.position(), &bytes);
         Ok((handle, bytes, recipe))
@@ -484,6 +493,7 @@ impl RecordedAnswer {
 
     /// The body stored directly by a single log, or reassembled from a placed set.
     pub fn is_held_body(body: &[u8]) -> bool {
+        let body = body.strip_prefix(IMAGE_UNIT_PREMISE).unwrap_or(body);
         [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, SIGNED_VECTOR_ENCODING].iter().any(|tag| body.starts_with(tag))
     }
 
@@ -552,14 +562,25 @@ impl RecordedAnswer {
     }
 
     pub fn held_erasure(body: &[u8]) -> Result<AnswerErasure> { Ok(decode_held(body)?.0.erasure) }
+
+    /// Old held-image dependencies name the previous attachment rule and retire on the erasure pass.
+    pub fn held_erasure_for_purge(body: &[u8]) -> Result<Option<AnswerErasure>> {
+        Ok(read_held(body)?.map(|(held, _, _)| held.erasure))
+    }
 }
 
 fn decode_held(body: &[u8]) -> Result<(HeldAnswer, bool, bool)> {
+    read_held(body)?.ok_or_else(AnswerReadToken::invalid)
+}
+
+fn read_held(body: &[u8]) -> Result<Option<(HeldAnswer, bool, bool)>> {
+    let image_units = body.strip_prefix(IMAGE_UNIT_PREMISE);
+    let body = image_units.unwrap_or(body);
     let (body, aggregate_page, signed_vector) = if let Some(body) = body.strip_prefix(AGGREGATE_PAGE_ENCODING) { (body, true, false) }
         else if let Some(body) = body.strip_prefix(SIGNED_VECTOR_ENCODING) { (body, false, true) }
         else { (body.strip_prefix(HELD_ENCODING).ok_or_else(AnswerReadToken::invalid)?, false, false) };
-    let held = witness_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
-    Ok((held, aggregate_page, signed_vector))
+    let held: HeldAnswer = witness_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
+    Ok((image_units.is_some() == held.reads_held_images()).then_some((held, aggregate_page, signed_vector)))
 }
 
 fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
@@ -621,4 +642,35 @@ fn projected(row: &Row) -> Row {
 fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {
     let bytes = witness_encoding().serialize(value).map_err(|_| AnswerReadToken::invalid())?;
     Ok(Sha256::new_with_prefix(b"rtdb.typed.answer/v1\0").chain_update(bytes).finalize().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_value::coord::Cut;
+
+    #[test]
+    fn pre_cutover_held_image_answers_require_a_new_read() {
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(40) };
+        let selective = WitnessSelection {
+            table: crate::model::held_table().table, places: [b"one".to_vec()].into(),
+            families: BTreeSet::new(), valid: ValidSelect::All,
+        };
+        let unit = UnitDigest::of(b"image-unit");
+        let answer = HeldAnswer {
+            witness: WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, selective,
+                DerivedFootprint::place_selection(), cut.system_time),
+            recipe: [1; 32], digest: [2; 32], spans_places: false,
+            erasure: AnswerErasure { units: [unit].into(), versions: BTreeMap::new() },
+        };
+        let mut old = HELD_ENCODING.to_vec();
+        witness_encoding().serialize_into(&mut old, &answer).unwrap();
+        assert!(RecordedAnswer::held_erasure(&old).is_err());
+        assert_eq!(RecordedAnswer::held_erasure_for_purge(&old).unwrap(), None);
+
+        let current = [IMAGE_UNIT_PREMISE, &old].concat();
+        assert!(RecordedAnswer::is_held_body(&current));
+        let erasure = RecordedAnswer::held_erasure(&current).unwrap();
+        assert!(erasure.intersects(|closed| *closed == unit, |_, _| false));
+    }
 }

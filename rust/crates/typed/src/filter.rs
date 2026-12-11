@@ -487,7 +487,7 @@ impl Predicate {
             let units = std::cell::OnceCell::new();
             filter.matches_columns(&|column| match column {
                 Column::Units => units.get_or_init(|| {
-                    Value::List(crate::erase::indexed_units(&self.table, row).iter().cloned().map(Value::Binary).collect())
+                    Value::List(crate::erase::row_units(&self.table, row).iter().cloned().map(Value::Binary).collect())
                 }).clone(),
                 _ => column.value(row),
             })

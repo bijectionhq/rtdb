@@ -165,14 +165,19 @@ pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<
         Some(Stored::Binary(place)) if place.as_slice() == keyed => place.clone(),
         _ => return Err(invalid(format!("A row of {} has no place, or another than its key's", def.table))),
     };
-    let units = match cells.get(UNITS) {
+    let units = if def.table.is_held() {
+        let Some(Stored::Binary(image)) = cells.get(rtdb_typed::erase::HELD_IMAGE) else {
+            return Err(invalid("A held row must carry its canonical image"));
+        };
+        rtdb_typed::erase::held_image_units(image).ok_or_else(|| invalid("A held image has invalid units"))?
+    } else { match cells.get(UNITS) {
         Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
             Stored::Binary(unit) => Ok(unit.clone()),
             _ => Err(invalid(format!("A row of {} holds a unit that is not binary", def.table))),
         }).collect::<Result<BTreeSet<_>>>()?,
         None => BTreeSet::new(),
         Some(_) => return Err(invalid(format!("A row of {} holds units that are not a list", def.table))),
-    };
+    }};
     let expires = expiry(cells)?;
     let valid = if def.valid_time {
         ValidTime { from: valid.lower().0, to: (valid.upper() != Timestamp::MAX).then_some(valid.upper().0) }

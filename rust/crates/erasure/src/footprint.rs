@@ -105,7 +105,9 @@ pub fn may_hold(table: &TableRef, file: &publication::File, erased: &ErasedSubje
     let Some(summary) = &file.summary else { return Ok(true) };
     let earliest = summary.metadata.as_ref().and_then(|metadata| metadata.temporal_metadata.as_ref())
         .map(|temporal| Timestamp(temporal.min_system_from()));
-    if earliest.is_some_and(|earliest| earliest > erased.t_e) {
+    if earliest.is_some_and(|earliest| earliest > erased.t_e
+        && !erased.versions_of(table).into_iter().flat_map(|versions| versions.values().flatten()).any(|mark| mark.time >= earliest))
+    {
         return Ok(false);
     }
     Ok(match summary.iid_prefixes()? {

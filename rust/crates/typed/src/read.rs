@@ -709,7 +709,7 @@ async fn answer_at<S: SectionSource>(
                 }
                 let candidates = unit_rows(captured, defined, &query.predicate, unit, destinations, admission).await?;
                 let admitted = candidates.iter().filter(|(_, (row, _))| {
-                    crate::erase::indexed_units(name, row).contains(unit) && query.predicate.valid.admits(&row.valid)
+                    crate::erase::row_units(name, row).contains(unit) && query.predicate.valid.admits(&row.valid)
                 });
                 if destinations.is_some() {
                     let expiry = admitted.clone().filter_map(|(_, (row, _))| row.expires.map(Timestamp)).min();

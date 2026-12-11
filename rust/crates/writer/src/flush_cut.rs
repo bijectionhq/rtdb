@@ -221,7 +221,7 @@ pub(crate) async fn write_l0(
     let handle = temporary.reopen().map_err(io_error)?;
     let mut writer = None;
     let mut metadata = MetadataBuilder::new(false, false, seed);
-    let mut units = SegmentUnits::default();
+    let mut units = SegmentUnits::for_table(live.table());
     let mut retained = Vec::new();
     let pages = live.block_pages(memory)?;
     let mut write = |page: &arrow_array::RecordBatch| {

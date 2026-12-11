@@ -117,6 +117,9 @@ The attachment encodes a fixed tag, the caller's 32-byte protection identity and
 A reseal replaces the row with the successor attachment and can then close the old attachment through ordinary family erasure.
 Fork and restore preserve the original bytes and the inherited closure.
 The derived writes and masks commit in the same decision.
-The copies carry the same hold unit and lifetime as fixed-place copies, so erasing the hold unit reaches all their places.
+The erase judge and unit index share the canonical image's unit selector for both source-place and fixed-place copies.
+The family mask also applies to a copy made by the erase that closes one of its image units.
+Flush and compaction publish image-unit filter evidence, and a descriptor that predates that evidence keeps the file eligible for purge.
+R53 patches the actual matching versions in each retained file view, including views inherited across fork and restore.
 
 The family purge retires held answer dependency records for the issuer, its members and their owner databases before it records settlement.

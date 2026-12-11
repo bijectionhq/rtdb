@@ -758,8 +758,6 @@ impl Row {
         }
     }
 
-    pub fn in_units(&self, units: &BTreeSet<Vec<u8>>) -> bool { !self.units.is_disjoint(units) }
-
     /// Whether the row is live at `at`: it has no expiry, or its expiry lies after `at`.
     /// This is the one liveness rule: every read answers, and the writer judges every guard, add, condition and write,
     /// only rows live at its own time (a read's cut, a decision's commit time); an expired row is absent to both,
@@ -812,13 +810,6 @@ impl Row {
 pub(crate) fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
     let generations = units.iter().filter(|unit| rtdb_value::unit_digest::GenerationUnit::from_unit(unit).is_some()).count();
     generations <= 1 && units.len() - generations <= MAX_ROW_UNITS
-}
-
-/// The unit every held copy of an erase under `hold` carries: erasing it lifts the hold's copies.
-pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
-    use sha2::Digest as _;
-    let digest = sha2::Sha256::new_with_prefix(b"bijection/store/hold-unit/v1\0").chain_update(hold).finalize();
-    [b"hold:".as_slice(), digest.as_slice()].concat()
 }
 
 /// The table held copies live in.

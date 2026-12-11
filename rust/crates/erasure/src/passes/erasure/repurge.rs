@@ -123,7 +123,7 @@ impl Collector {
         let auditor = ErasureAudit::over(&self.storage);
         let progress = EraseProgressRecords::new(store.as_ref(), &domain);
         let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
-        let mut content = auditor.content_audit(&subjects, progress.audited(issuer, position).await?, Some(record));
+        let mut content = auditor.content_audit(&subjects, &entry.units, progress.audited(issuer, position).await?, Some(record));
         let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units };
         let intent = swap::PunctureIntent { marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
         let swap = EraseSwap::over(&self.storage, &self.time);

@@ -45,7 +45,7 @@
       "require": {
         "a submit's erases close their units before any of its rows are lowered": "let\\s+mut\\s+ops\\s*=\\s*Vec::with_capacity\\(writes\\.len\\(\\)\\s*\\+\\s*1\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*ops\\.push\\(LoweredOp::CloseUnits\\(closed\\.clone\\(\\)\\)\\);\\s*\\}",
         "a typed submit reads the marker of every unit it puts in its first round": "for\\s+unit\\s+in\\s+submit\\.put_units\\(\\)\\s*\\{\\s*keys\\.insert\\(point\\(lineage_keys,\\s*&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(&unit\\)\\)\\);\\s*\\}",
-        "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+digest_versions\\([\\s\\S]*?units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect\\(\\);\\s*carrying_versions\\(view,\\s*definitions,\\s*&ranges,\\s*\\|row\\|\\s*row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*units\\.contains\\(&rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0\\)\\)\\)"
+        "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+digest_versions\\([\\s\\S]*?units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect\\(\\);\\s*carrying_versions\\(view,\\s*definitions,\\s*&ranges,\\s*\\|table, row\\|\\s*rtdb_typed::erase::row_units\\(table, row\\)\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*units\\.contains\\(&rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0\\)\\)\\)"
       }
     },
     {

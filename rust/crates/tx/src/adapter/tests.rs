@@ -8,7 +8,7 @@ use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, mode
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::hash::Digest;
-use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, held_table, hold_unit}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, Write, SWEEP_PRINCIPAL}};
+use rtdb_typed::{model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, held_table}, submit::{BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineEdit, Submit, Term, Write, SWEEP_PRINCIPAL}};
 use rtdb_index::total::Overflow;
 use rtdb_value::{coord::Version, labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
 use super::SubmitFrame;
@@ -571,7 +571,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
         BTreeSet::from([b"alpha".as_slice(), b"beta".as_slice()]));
     for row in copies {
         assert_eq!(row.columns["source_place"], Value::Binary(row.place.clone()));
-        assert_eq!(row.units, BTreeSet::from([rtdb_typed::model::hold_unit(b"hold")]));
+        assert_eq!(row.units, BTreeSet::from([b"subject".to_vec()]));
         assert_eq!(row.expires, None);
     }
     assert_eq!(writes.iter().filter(|write| matches!(write, Write::Erase { .. })).count(), 2);

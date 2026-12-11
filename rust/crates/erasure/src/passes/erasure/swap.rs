@@ -143,14 +143,17 @@ impl<'a> EraseSwap<'a> {
                     let tries = catalog.tries(table).await?;
                     let index = pages.at(catalog);
                     for descriptor in tries.descriptors() {
-                        let Some((original, seal, pages)) = data_object(descriptor, self.storage.incidents())? else { continue };
+                        let Some((original, seal, sealed_pages)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         let trie = CatalogTrie::published(descriptor)?;
                         let (view, metadata) = (trie.data_key(&slug)?, trie.metadata_key(&slug)?);
                         let routed = descriptor.sections.iter().any(|held| super::plan::retired_router_section(held, &routers));
                         if seen_metadata.contains(&metadata) { continue; }
                         let artefacts = carried.get(&(view.clone(), metadata.clone())).cloned().unwrap_or_else(|| descriptor.artefacts.clone());
                         let descriptor = &publication::File { artefacts, ..descriptor.as_ref().clone() };
-                        let reached = footprint(&Site::File { table, file: descriptor }, subjects, &index).await?;
+                        let held = pages.held_versions(table, &slug, descriptor, &trie).await?;
+                        let with_held = held.as_ref().map(|held| super::plan::held_subjects(subjects, table, &held.versions));
+                        let file_subjects = with_held.as_ref().unwrap_or(subjects);
+                        let reached = footprint(&Site::File { table, file: descriptor }, file_subjects, &index).await?;
                         let data = reached.iter().find(|object| object.kind == PageKind::Data);
                         if data.is_none() && !routed && erased.held(descriptor, &reached)?.is_empty()
                             && content.index_sections(self.storage.store().as_ref(), table, descriptor).await? == Read::Clean
@@ -165,7 +168,7 @@ impl<'a> EraseSwap<'a> {
                             Some(Reach::Untouched) | None => BTreeSet::new(),
                         };
                         let overlay = PageView::parse(&view)?.map(|view| view.pages().clone()).unwrap_or_default();
-                        let lost: BTreeSet<u32> = self.storage.units().keys().lost_pages(&original, seal, pages).await?.into_iter()
+                        let lost: BTreeSet<u32> = self.storage.units().keys().lost_pages(&original, seal, sealed_pages).await?.into_iter()
                             .filter(|page| reached_pages.contains(page) && !overlay.contains_key(page)).collect();
                         if !lost.is_empty() {
                             outcome.lost.insert(original, lost);
@@ -175,7 +178,7 @@ impl<'a> EraseSwap<'a> {
                             descriptor, trie: &trie, view: &view, metadata: &metadata, original: &original, seal, header: &header,
                             overlay: &overlay, reached: &reached_pages, table, seed, follows: &follows,
                         };
-                        written.push(patcher.patch_file(&site, subjects, sealing.as_ref(), (issuer, erased.position), &mut leaves).await?);
+                        written.push(patcher.patch_file(&site, file_subjects, sealing.as_ref(), (issuer, erased.position), &mut leaves).await?);
                     }
                 }
             }

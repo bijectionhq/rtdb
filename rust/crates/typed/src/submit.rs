@@ -544,7 +544,6 @@ pub fn new_units<'a>(
         match op {
             Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),
             Mutation::Add(add) => units.extend(add.units_on_create.iter().cloned()),
-            Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => { units.insert(crate::model::hold_unit(&hold.id)); }
             _ => {}
         }
     }

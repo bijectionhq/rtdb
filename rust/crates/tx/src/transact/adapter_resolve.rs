@@ -1772,7 +1772,7 @@ fn expiring_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate, basi
 /// rows each table's unit index names for them: the exact versions an erase by unit masks.
 fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<Vec<u8>>) -> Result<Vec<UnitVersion>> {
     let ranges: Vec<KeyRange> = units.iter().map(|unit| index::unit_entries(unit)).collect();
-    carrying_versions(view, definitions, &ranges, |row| row.in_units(units))
+    carrying_versions(view, definitions, &ranges, |table, row| !rtdb_typed::erase::row_units(table, row).is_disjoint(units))
 }
 
 /// Every stored version, in every typed table, that carries a unit whose digest is one of `units` and that no erase
@@ -1781,13 +1781,13 @@ fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, un
 /// only those of its own history are found.
 fn digest_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<[u8; 32]>) -> Result<Vec<UnitVersion>> {
     let ranges: Vec<KeyRange> = units.iter().map(index::digest_entries).collect();
-    carrying_versions(view, definitions, &ranges, |row| row.units.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)))
+    carrying_versions(view, definitions, &ranges, |table, row| rtdb_typed::erase::row_units(table, row).iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)))
 }
 
 /// Every stored version, in every typed table, of the rows the `units` index entries in `ranges` name, that `carries`
 /// and that no erase already hides.
 fn carrying_versions(
-    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ranges: &[KeyRange], carries: impl Fn(&typed::Row) -> bool,
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ranges: &[KeyRange], carries: impl Fn(&TableName, &typed::Row) -> bool,
 ) -> Result<Vec<UnitVersion>> {
     let carrying = all_read(definitions.values().map(|defined| {
         let def = &defined.def;
@@ -1807,7 +1807,7 @@ fn carrying_versions(
             for event in unerased_puts(unmasked(view, &table, events)) {
                 let StoredOperation::Put(stored) = &event.operation else { continue };
                 let row = cells::row(defined, id, event.valid_time, stored)?;
-                if carries(&row) {
+                if carries(&defined.def.table, &row) {
                     let version = VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() };
                     let origin = cells::written_position(stored).unwrap_or(0);
                     found.push(UnitVersion { table: defined.def.table.clone(), version, row, origin });
@@ -1828,7 +1828,7 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
     for found in digest_versions(view, &definitions, units)? {
         let (versions, carried) = rows.entry((found.table.clone(), found.row.key())).or_default();
         versions.insert(found.version);
-        carried.extend(found.row.units.iter().filter(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).cloned());
+        carried.extend(rtdb_typed::erase::row_units(&found.table, &found.row).iter().filter(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).cloned());
     }
     let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried))| {
         let table_ref = table.table_ref();
@@ -2122,7 +2122,9 @@ pub(super) fn lower(
                                 cells.insert(column.to_owned(), cells::stored(value)?);
                             }
                         }
-                        cells.insert(typed::UNITS.to_owned(), Value::list(held.units.iter().cloned().map(Value::Binary).collect()));
+                        let units = rtdb_typed::erase::row_units(&typed::held_table().table, held);
+                        cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
+                            Value::list(units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
                     }
                     put(index, &key, cells, None)
                 }

@@ -1,24 +1,43 @@
 //! Logical erasure decisions shared by durable and embedded writers.
 
-use rtdb_value::error::{Anomaly, Result};
+use std::{borrow::Cow, collections::BTreeSet};
+
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use crate::model::{Row, TableName, Value};
 
-/// Readable membership of a row in the member unit index.
-/// A held copy additionally names the units in its image. Its own attachments still control erasure.
-pub fn indexed_units<'a>(table: &TableName, row: &'a Row) -> std::borrow::Cow<'a, std::collections::BTreeSet<Vec<u8>>> {
-    if table.is_held()
-        && let Some(Value::Binary(image)) = row.columns.get("image")
-        && let Ok(image) = serde_json::from_slice::<ImageUnits>(image)
-    {
-        return std::borrow::Cow::Owned(row.units.iter().cloned().chain(image.units).collect());
+pub const HELD_IMAGE: &str = "image";
+pub const HELD_POSTING_UNITS: &str = "image_unit_digests";
+
+pub fn is_held_row(table: &TableRef) -> bool { table.schema == "sys" && table.table == "held" }
+
+/// The cell of a stored put that determines its unit membership.
+pub fn unit_column(table: &TableRef) -> &'static str {
+    if is_held_row(table) { HELD_IMAGE }
+    else if crate::seek::is_held_units(table) { HELD_POSTING_UNITS }
+    else { crate::model::UNITS }
+}
+
+/// The authoritative units of a held row, read from its canonical image.
+pub fn held_image_units(image: &[u8]) -> Option<BTreeSet<Vec<u8>>> {
+    serde_json::from_slice::<ImageUnits>(image).ok().map(|image| image.units)
+}
+
+/// The one membership set used by unit seeks and the erase judge.
+pub fn row_units<'a>(table: &TableName, row: &'a Row) -> Cow<'a, BTreeSet<Vec<u8>>> {
+    if table.is_held() {
+        let units = match row.columns.get(HELD_IMAGE) {
+            Some(Value::Binary(image)) => held_image_units(image),
+            _ => None,
+        };
+        return Cow::Owned(units.unwrap_or_default());
     }
-    std::borrow::Cow::Borrowed(&row.units)
+    Cow::Borrowed(&row.units)
 }
 
 #[derive(serde::Deserialize)]
 struct ImageUnits {
-    units: Vec<Vec<u8>>,
+    units: BTreeSet<Vec<u8>>,
 }
 
 /// The port the erased-unit rule reads: whether an erase ordered at or before the decision closed `unit`. A port that
@@ -39,7 +58,7 @@ pub fn check_units<'u, L: ErasedUnits + ?Sized>(ledger: &L, units: impl IntoIter
 
 /// The canonical JSON of an erased row version that a held copy keeps: RTDB's canonical row JSON, with byte strings
 /// as arrays of numbers, valid time as `[from, to]` and each value tagged by its type.
-pub fn held_image(row: &Row) -> Vec<u8> {
+pub fn held_image(table: &TableName, row: &Row) -> Vec<u8> {
     use serde_json::{Value as Json, json};
     fn bytes(bytes: &[u8]) -> Json { Json::Array(bytes.iter().map(|byte| json!(byte)).collect()) }
     fn tagged(value: &Value) -> Json {
@@ -63,7 +82,7 @@ pub fn held_image(row: &Row) -> Vec<u8> {
     let image = json!({
         "id": bytes(&row.id),
         "place": bytes(&row.place),
-        "units": Json::Array(row.units.iter().map(|unit| bytes(unit)).collect()),
+        "units": Json::Array(row_units(table, row).iter().map(|unit| bytes(unit)).collect()),
         "valid": [row.valid.from, row.valid.to],
         "expires": row.expires,
         "columns": Json::Object(row.columns.iter().map(|(name, value)| (name.clone(), tagged(value))).collect()),

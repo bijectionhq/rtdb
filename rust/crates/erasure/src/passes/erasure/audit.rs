@@ -87,6 +87,7 @@ pub(super) struct AuditRecord<'a> {
 /// through `record`, and objects are immutable, so a later pass of the same erase resumes past it.
 pub(super) struct ContentAudit<'a> {
     subjects: &'a ErasedSubjects,
+    closed_units: &'a [[u8; 32]],
     buffers: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
     /// Each object read clean, by [`audited_name`]: by an earlier pass, or by this one.
@@ -143,12 +144,23 @@ impl<'a> ContentAudit<'a> {
     /// opens. A punctured page opens for no reader, so nothing on it is held.
     pub(super) async fn data_file(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<Read> {
         let erased: &'a ErasedSubjects = self.subjects;
-        if erased.reach(table).is_none() { return Ok(Read::Clean) }
+        let held = super::plan::may_hold_image_versions(table, file, self.closed_units)?;
+        if !held && erased.reach(table).is_none() { return Ok(Read::Clean) }
         let Some(key) = data_key(file, slug)? else { return Ok(Read::Clean) };
         let name = audited_name(&key);
+        let name = if held { format!("held-image:{name}") } else { name };
         if let Some(known) = self.known(&name) { return Ok(known) }
         if !self.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(file)?;
+        let held_pages = if held {
+            let found = rtdb_fold_persisted::persisted::held_versions_of(
+                &self.buffers, &self.memory, slug, &trie, table, self.closed_units,
+            ).await?;
+            if !found.versions.is_empty() {
+                return self.settle(name, true, found.pages).await;
+            }
+            found.pages
+        } else { 0 };
         let cancellation = CancellationToken::new();
         let read = |routed| rtdb_fold_persisted::persisted::erased_pages_of(&self.buffers, &self.memory, &cancellation, slug, &trie,
             erased, table, routed);
@@ -156,7 +168,7 @@ impl<'a> ContentAudit<'a> {
             Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => read(false).await?,
             found => found?,
         };
-        self.settle(name, !found.holding.is_empty(), found.read + found.sealed_off).await
+        self.settle(name, !found.holding.is_empty(), held_pages + found.read + found.sealed_off).await
     }
 
     /// Whether an index section beside `file`, read through `store`, holds an entry or a retraction naming a version of a
@@ -218,10 +230,11 @@ impl<'a> ErasureAudit<'a> {
 
     /// A content-level audit of the erase of `subjects` for one pass, past the objects `clean` names.
     pub(super) fn content_audit<'content>(
-        &self, subjects: &'content ErasedSubjects, clean: BTreeSet<String>, record: Option<AuditRecord<'content>>,
+        &self, subjects: &'content ErasedSubjects, closed_units: &'content [[u8; 32]],
+        clean: BTreeSet<String>, record: Option<AuditRecord<'content>>,
     ) -> ContentAudit<'content> {
         ContentAudit {
-            subjects, buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
+            subjects, closed_units, buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
             clean, held: BTreeSet::new(), record, remaining: self.storage.options().erase_audit_pages, unfinished: false,
         }
     }
@@ -230,7 +243,7 @@ impl<'a> ErasureAudit<'a> {
     /// summary says.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn content_holds(&self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects) -> Result<bool> {
-        let mut content = self.content_audit(subjects, BTreeSet::new(), None);
+        let mut content = self.content_audit(subjects, &[], BTreeSet::new(), None);
         content.remaining = usize::MAX;
         Ok(content.data_file(table, slug, file).await? == Read::Holds)
     }
@@ -241,7 +254,7 @@ impl<'a> ErasureAudit<'a> {
     pub async fn content_file_clean(
         &self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects, budget: usize,
     ) -> Result<bool> {
-        let mut content = self.content_audit(subjects, BTreeSet::new(), None);
+        let mut content = self.content_audit(subjects, &[], BTreeSet::new(), None);
         content.remaining = budget;
         content.file_clean(table, slug, file).await
     }
@@ -260,7 +273,7 @@ impl<'a> ErasureAudit<'a> {
         for position in positions {
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), domain, issuer, position).await?;
             let clean = EraseProgressRecords::new(self.storage.store().as_ref(), domain).audited(issuer, position).await?;
-            let mut content = self.content_audit(&subjects, clean, None);
+            let mut content = self.content_audit(&subjects, &entry.units, clean, None);
             let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units };
             audits.insert(position, self.audit_erased_content(&erased, &family, &mut content).await?);
         }

@@ -514,7 +514,7 @@ async fn section_mask(
     if let Some(entry) = snapshot.table_entry(table) {
         let cancellation = CancellationToken::new();
         for trie in snapshot.trie_entries(table) {
-            if !trie.may_contain_units(erased.closed_units().map(rtdb_value::unit_digest::UnitDigest))? { continue; }
+            if !trie.may_contain_units(table, erased.closed_units().map(rtdb_value::unit_digest::UnitDigest))? { continue; }
             crate::persisted::trie_events_in(storage, budget, &cancellation, &entry.slug, trie, selected, Some(&columns), |event| {
                 if trie.hides(&event.header()) { Ok(()) } else { observe(event) }
             }).await?;

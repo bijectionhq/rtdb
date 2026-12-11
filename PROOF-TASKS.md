@@ -3032,3 +3032,10 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (1) from the completion of L1 (every survivor settled, a held version counting as settled) no acknowledged version above the eventual cut `C` is ever acknowledged: a held batch is answered only once `C` is fixed, and refused above it (L1, M1); (2) `C` ≤ every declared `c0`, `C` ≤ `batch_at(T)` of a joined restore, `C` is snapped below ties (RC6) and below earlier undone intervals, and `C` ≥ the floor (RC5); (3) `ShardSuccession` for every lost owner lands at `C` before `Restored`, so no participant writes a `Void` over a `Commit` (L3) and `Restored` waits only on decidable transactions; (4) each successor opens from its durable root, at frontier ≥ `C` where `issued_s` > `f_s`, and serves nothing before `Restored` and before its inherited root's re-purge (L4, RE5(b)); (5) a zombie seat of the lost database appends nothing after the `End{Lost}` seal, and home credits no answer of the old epoch (L5); (6) every step is a durable record or idempotent, so a repeat after a failure at any step finishes the procedure (L7).
 - maps-to: SHARD-v2 R60 §1 RC1–RC6, §2 L1–L7, §9.5 "the procedure L1–L6, with a zombie seat and a home failover at every step", "RC2 under a loss"; `verification/rtdb/shells/shard-owner-loss.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_an_owner_lost_while_home_survives_restores_the_whole_database_in_place`.
+
+## Held images use one unit selection (R42, R52, R53/K11, R66, R75)
+
+Bind the index, erase judge and family read mask to the same selection over a held image's canonical units in `spec/erasure.allium` and `spec/read.allium`.
+Check that a closure masks an image even before a member resolves exact versions, including when a fork, promotion or restore inherits the image.
+Bind retained-file purge to the matching coordinates of that file view and require that a descriptor predating image-unit evidence cannot exclude it.
+Model reseal as replacement by an injective generation unit and prove that closing an older generation cannot select the successor on that attachment.

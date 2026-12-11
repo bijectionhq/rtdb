@@ -680,7 +680,7 @@ impl Collector {
             let covered = progress.covered(issuer, position).await?;
             let clean = progress.audited(issuer, position).await?;
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
-            let mut content = auditor.content_audit(&subjects, clean, Some(record));
+            let mut content = auditor.content_audit(&subjects, &entry.units, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units };
             let intent = swap::PunctureIntent { marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
             let mut window_retired: BTreeSet<Uuid> = BTreeSet::new();
@@ -768,7 +768,7 @@ impl Collector {
                             .purge_matching(|body| {
                                 // A placed record is judged whole through its manifest; an unrecognised body is retired.
                                 if !RecordedAnswer::is_held_body(body) { return Ok(true); }
-                                let erasure = RecordedAnswer::held_erasure(body)?;
+                                let Some(erasure) = RecordedAnswer::held_erasure_for_purge(body)? else { return Ok(true); };
                                 Ok(erasure.intersects(
                                     |unit| entry.units.contains(&unit.0),
                                     |table, version| subjects.slot(
@@ -915,7 +915,9 @@ impl Collector {
         for table in catalog.tables() {
             let tries = catalog.tries(table).await?;
             for file in tries.descriptors() {
-                if units.is_empty() || rtdb_maintenance::unit_purge::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await? {
+                if units.is_empty() || file.lacks_image_unit_evidence(table)
+                    || rtdb_maintenance::unit_purge::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await?
+                {
                     return Ok(true);
                 }
             }

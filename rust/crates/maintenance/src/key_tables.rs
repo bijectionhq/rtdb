@@ -55,6 +55,7 @@ impl SegmentCompactor {
             )?
             .with_epoch(job.output.epoch());
             let Normalized { data: data_file, metadata: meta_file, summary, run_index, unit_filter, unit_set } = output.normalize(
+                &job.table,
                 &self.config,
                 &self.memory,
                 snapshot.stats_seed(),

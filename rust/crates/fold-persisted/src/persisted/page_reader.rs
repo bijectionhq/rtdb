@@ -520,6 +520,54 @@ pub async fn erased_pages_of(
     Ok(found)
 }
 
+#[doc(hidden)]
+pub struct HeldVersions {
+    pub versions: BTreeMap<Iid, BTreeSet<rtdb_fold_core::erasure::EraseMark>>,
+    pub pages: usize,
+    _memory: Arc<MemoryReservation>,
+}
+
+/// The exact held puts of this physical file that carry a closed image unit.
+/// Reads through the chosen data view without relying on its metadata key.
+#[doc(hidden)]
+pub async fn held_versions_of(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &TableSlug, trie: &CatalogTrie,
+    table: &rtdb_value::id::TableRef, units: &[[u8; 32]],
+) -> Result<HeldVersions> {
+    use rtdb_fold_core::erasure::EraseMark;
+    use rtdb_value::error::{FaultKind, Kind};
+
+    let mut found = HeldVersions { versions: BTreeMap::new(), pages: 0, _memory: memory.reserve(0)? };
+    let columns = [rtdb_typed::erase::unit_column(table).to_owned()];
+    let mut file = PageReader::for_trie(storage, slug, trie)?;
+    let count = match file.open(memory).await {
+        Ok(opened) => opened.layout.decoder.page_count(),
+        Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => return Ok(found),
+        Err(error) => return Err(error),
+    };
+    for page in 0..count {
+        found.pages += 1;
+        let (batch, _charge) = match file.decode_event_page(page, memory, DataProjection::PutColumns(&columns), true).await {
+            Ok(decoded) => decoded,
+            Err(error) if error.is(&Kind::Fault(FaultKind::KeyLost)) => continue,
+            Err(error) => return Err(error),
+        };
+        let events = EventBatch::new(batch)?;
+        for row in 0..events.len() {
+            let event = events.borrow_event(row)?;
+            if crate::catalog::erasure_units_of(table, &event, memory)?.iter().any(|unit| units.contains(&unit.0)) {
+                let header = event.header();
+                let charge = Arc::get_mut(&mut found._memory).expect("held selection owns its charge");
+                charge.grow_to(charge.bytes().saturating_add(128))?;
+                found.versions.entry(header.iid).or_default().insert(EraseMark {
+                    time: header.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal(),
+                });
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// The selected events and their documents in one persisted trie, in the trie's order.
 #[doc(hidden)]
 pub async fn trie_events_in(

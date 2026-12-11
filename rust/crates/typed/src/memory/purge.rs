@@ -149,7 +149,7 @@ impl State {
             }).collect();
             for history in keys.into_iter().filter_map(|key| table.rows.get(&key)) {
                 let source = history.iter().rev().find(|event| event.version.system_from < time.0 && event.valid.contains(time.0));
-                let Some(event) = source.filter(|event| event.erased(units) && !event.erased(previous)) else { continue; };
+                let Some(event) = source.filter(|event| event.erased(&table.def.def.table, units) && !event.erased(&table.def.def.table, previous)) else { continue; };
                 let Some(image) = event.image(&table.def) else { continue; };
                 for (_, projection, added, section) in &projections {
                     let keep = if image.row.live_at(time.0) {
@@ -256,7 +256,7 @@ impl MemoryDatabase {
         for entry in self.history.values() {
             for (name, table) in &entry.state.tables {
                 for (key, history) in &table.rows {
-                    if history.iter().any(|event| event.erased(units)) {
+                    if history.iter().any(|event| event.erased(name, units)) {
                         changes.insert(name.clone(), TableChanges { wholesale: Some(position), ..TableChanges::default() });
                         rows.insert((name.clone(), key), &table.visibility);
                     }
@@ -276,8 +276,7 @@ impl MemoryDatabase {
     pub(super) fn purge_payloads(&mut self, units: &BTreeSet<UnitDigest>) -> PurgeWork {
         self.answers.get_mut().expect("memory answer holds").retain(|_, held| !held.erasure.intersects(|unit| units.contains(unit), |_, _| false));
         self.masked_armings.extend(self.state.erased_armings(units));
-        let versions: BTreeSet<_> = self.history.values().flat_map(|entry| entry.state.events())
-            .filter(|event| event.erased(units)).map(|event| event.version).collect();
+        let versions: BTreeSet<_> = self.history.values().flat_map(|entry| entry.state.erased_events(units)).map(|event| event.version).collect();
         let mut work = PurgeWork::default();
         let masked = &self.masked_armings;
         for entry in self.history.values_mut() {
@@ -304,7 +303,7 @@ impl MemoryDatabase {
             }
             for entries in entry.delta.values_mut() { entries.retain(|signed| !versions.contains(&signed.version)); }
             entry.expiry_transfers.retain(|(_, version)| !versions.contains(version));
-            for changes in entry.changes.values_mut() { changes.images.retain(|(_, row)| !row_erased(row, units)); }
+            for (table, changes) in &mut entry.changes { changes.images.retain(|(_, row)| !row_erased(table, row, units)); }
             for feed in &mut entry.feed {
                 StoredChange::mask(&mut feed.change, units);
             }
