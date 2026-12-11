@@ -208,34 +208,54 @@ mod tests {
     use super::*;
 
     use crate::portable::SessionStateKey;
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_database::read_capture::CapturedHead;
+    use rtdb_query::MemoryDatabase;
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_value::{
+        coord::TimedCut,
+        id::TableRef,
+        ordered::StructFields,
+        position::{TransactionKey, TxId},
+        time::Interval,
+        value::Value,
+    };
+    use std::sync::Arc;
 
     fn keyring() -> SessionStateKeyring {
         SessionStateKeyring::new(SessionStateKey::new(1, [0x42; 32]))
     }
 
-    fn committed_capture(db_id: [u8; 16], cap: Option<Timestamp>) -> CommittedCapture {
-        CommittedCapture::single(
-            "xtdb",
-            rtdb_database::read_capture::CapturedHead::empty_capture(db_id, rtdb_effects::system::monotonic())
-                .with_system_time_cap(cap)
-                .unwrap(),
-        )
-    }
-
-    #[test]
-    fn snapshot_token_round_trips_and_enforces_principal_database_and_history() {
+    #[tokio::test]
+    async fn snapshot_token_round_trips_and_enforces_principal_database_and_history() {
         let db_id = [9u8; 16];
         let history = [0xAA; 32];
-        let capture = committed_capture(db_id, Some(Timestamp::MIN));
+        let basis = Basis::new(db_id, 1);
+        let cut = TimedCut { basis, system_time: Timestamp(600) };
+        let state = MemoryDatabase::default();
+        state.put(
+            TransactionKey { tx_id: TxId(1), system_time: cut.system_time }, TableRef::new("public", "docs"),
+            StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL, &MemoryBudget::new(1 << 20),
+        );
+        let monotonic = rtdb_effects::system::monotonic();
+        let snapshot = state.snapshot(Arc::clone(&monotonic));
+        let empty = CapturedHead::empty_in_memory(db_id);
+        let head = empty.state().clone().with_snapshot(snapshot.partitions()[0].snapshot().clone())
+            .with_meta(Arc::new(empty.state().meta.advance(cut).unwrap()));
+        let read = CapturedHead::from(head).read(cut, &[]).await.unwrap();
+        let files = Arc::new(BufferPool::in_memory(1 << 20, monotonic)).into();
+        let cap = Some(Timestamp(500));
+        let database = read.into_capture(&files).unwrap().with_system_time_cap(cap).unwrap();
+        let capture = CommittedCapture::single("xtdb", database);
         let ring = keyring();
         let token = issue(&capture, "xtdb", "alice", history, &ring, None).unwrap();
 
-        let floor = Some(Basis::new(db_id, 0));
+        let floor = Some(basis);
         let selector = redeem(&token, db_id, "alice", history, floor, &ring).unwrap();
         assert_eq!(selector, ReadSelector {
             floor,
-            point: ReadPoint::Exact(Basis::new(db_id, 0)),
-            cap: Some(Timestamp::MIN),
+            point: ReadPoint::Exact(basis),
+            cap,
         });
 
         assert_eq!(

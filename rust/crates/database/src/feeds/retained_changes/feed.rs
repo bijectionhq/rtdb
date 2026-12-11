@@ -561,7 +561,7 @@ mod tests {
                 wait: Wait::Immediate,
                 limit_groups: None,
             };
-            let Poll::Ready(page) = selected(retained(&entries), request, seen, admit).unwrap() else {
+            let Poll::Ready(page) = selected(retained(&entries[..seen as usize]), request, seen, admit).unwrap() else {
                 panic!("the complete interval must be ready");
             };
             page.batches.iter().map(|batch| batch.at).collect::<Vec<_>>()

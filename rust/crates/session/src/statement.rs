@@ -1243,7 +1243,7 @@ mod shared_plan_tests {
         assert_eq!(take(), [
             stage("bind", None), stage("plan", None), stage("rebind", Some("shared_replan")), ("rtdb.query".into(), None),
         ]);
-        assert_eq!(first_value(&second, &paris).await, Value::I64(11));
+        assert_eq!(first_value(&second, &at("Europe/Paris")).await, Value::I64(11));
         assert_eq!(take(), [stage("rebind", Some("shared_hit")), ("rtdb.query".into(), None)]);
     }
 
