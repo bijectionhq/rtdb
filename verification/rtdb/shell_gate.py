@@ -24641,13 +24641,15 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("sliced-places", law, original, mutants)
 
     def test_sliced_declarations_leave_ordinary_descriptors_and_admission_frozen(self):
-        manifest = RULES / "tenancy-descriptors-frozen.json"
+        manifest = RULES / "placed-only-descriptors-frozen.json"
         checks = json.loads(manifest.read_text())["checks"]
         for path, original, replacement, failure in (
             ("rust/crates/tx/proto/outcome.proto", "message PlacementClass {",
              "message PlacementClass { bytes sliced = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/tx/proto/outcome.proto", "message TransactionMetadata {",
              "message TransactionMetadata { bytes sliced = 98;", "PO-1 descriptor source changed"),
+            ("rust/crates/tx/proto/outcome.proto", "message Anchor {",
+             "message Anchor { bytes attempt = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::SlicedDefinitions>()",
              "inventory.add::<crate::history::SlicedDefinitions>()", "PO-1 open admission set changed"),
         ):

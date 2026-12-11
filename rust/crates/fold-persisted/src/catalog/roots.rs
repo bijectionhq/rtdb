@@ -352,6 +352,20 @@ mod tests {
     }
 
     #[test]
+    fn never_placed_open_admits_the_pinned_schema_identities() {
+        use rtdb_history::admission::AdmittedSchemas;
+        use rtdb_value::ordered_hex::hex_bytes;
+
+        let pins: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"), "/../../../verification/rtdb/shells/placed-only-descriptors-frozen.json",
+        ))).unwrap();
+        let pinned = pins["open_schema_ids"].as_object().unwrap();
+        let opened = AdmittedSchemas::default().admissions(&host_inventory()).unwrap().unwrap();
+        let admitted = opened.schemas().map(|(family, id)| (family.to_owned(), serde_json::Value::String(hex_bytes(&id.0))));
+        assert_eq!(&admitted.collect::<serde_json::Map<_, _>>(), pinned);
+    }
+
+    #[test]
     fn transaction_batch_admission_does_not_wait_for_placement() {
         use crate::{history::ShardPlacement, sections::TxBatch};
         use rtdb_history::admission::AdmittedSchemas;

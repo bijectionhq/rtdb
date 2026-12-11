@@ -3777,7 +3777,17 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ### Sliced definition qualifiers and ordinary descriptor identity
 
 - status: todo
-- files: `rust/crates/fold-persisted/src/history/{sliced,definitions}.rs`, `rust/crates/fold-persisted/src/history.rs`, `verification/rtdb/shells/{sliced-places,tenancy-descriptors-frozen}.json`.
+- files: `rust/crates/fold-persisted/src/history/{sliced,definitions}.rs`, `rust/crates/fold-persisted/src/history.rs`, `verification/rtdb/shells/{sliced-places,placed-only-descriptors-frozen}.json`.
 - obligation: A sliced declaration qualifier applies only to its companion definition and follows that definition through a snapshot, rewind and fork cap. The extra families are lazy, preserving ordinary open admission and transaction framing.
 - maps-to: custody tenancy §R4.1, PO-1 and PO-2.
 - mutation-controls: use ordinal zero for every qualifier, make either sliced family non-lazy, omit the placement qualifier check on a live redefinition, or add a field to the existing transaction descriptor.
+
+## R87 step 1a placed-only descriptor boundary
+
+- status: todo
+- files: `verification/rtdb/shells/placed-only-descriptors-frozen.json`, `rust/crates/fold-persisted/src/catalog/roots.rs`, `rust/crates/shard/src/owner/tests/differential.rs`.
+- obligation: Preserve the admitted family set and generated SchemaIds of a never-placed open, including the full import closure of TxBatch.
+  Every frame of a never-placed database is free of placed-only sections and their admissions.
+- maps-to: Placed-only encoding PO-1, NOTE-final §9, `spec/shard.allium`, the existing N=1 frame golden.
+- mutation-controls: Add a field to the existing Anchor effect descriptor, add a fixed owner section to transaction metadata, or move a placed-only family to the open inventory.
+- shell classifications: MOVED — `tenancy-descriptors-frozen` is shared as `placed-only-descriptors-frozen`, including its three existing mutants. LOST — none.

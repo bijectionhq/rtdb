@@ -640,9 +640,17 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 ///
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
+    use rtdb_fold_persisted::history::{CarriesFolded, ShardPlacement, SlicedDefinitions};
+    use rtdb_format::log_record::shard::ShardRecord;
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_tx::log_entry::OpenedBody;
     use rtdb_unit_store::record_payload::RecordKeys;
+    use rtdb_value::schema::Schema;
+
+    const PLACED_ONLY: &[&str] = &[
+        ShardRecord::NAME, ShardPlacement::NAME, CarriesFolded::NAME, "rtdb.fold.VersionedCarries",
+        SlicedDefinitions::NAME, "rtdb.fold.SlicedDefinitionsSnapshot",
+    ];
 
     let (cell, _) = run(workload).await?;
     let logs = cell.logs();
@@ -678,11 +686,15 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
                 broken.push(format!("frame at {position}: a {kind} record at N = 1"));
             }
             OpenedBody::Sections(sections) => {
-                // The schema is admitted at a database's first shard (`Home::place`), never at an open: N = 1 admits none.
-                if let Some(admission) = sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()?
-                    && admission.schemas().any(|(family, _)| family == <rtdb_fold_persisted::history::ShardPlacement as rtdb_value::schema::Schema>::NAME)
-                {
-                    broken.push(format!("frame at {position}: a SchemaAdmitted for the placement map at N = 1"));
+                for family in PLACED_ONLY {
+                    if sections.section(family).is_some() {
+                        broken.push(format!("frame at {position}: a placed-only {family} section at N = 1"));
+                    }
+                }
+                if let Some(admission) = sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? {
+                    for (family, _) in admission.schemas().filter(|(family, _)| PLACED_ONLY.contains(family)) {
+                        broken.push(format!("frame at {position}: a SchemaAdmitted for the placed-only family {family} at N = 1"));
+                    }
                 }
                 if let Some(rtdb_fold_persisted::sections::RootPublish(publish)) = sections.decode_section()? {
                     let root = rtdb_fold_persisted::catalog::roots::root(DATABASE, &publish);
