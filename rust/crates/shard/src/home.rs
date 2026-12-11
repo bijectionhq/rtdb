@@ -1771,7 +1771,7 @@ impl Home {
                     // Each stream's head before the group: where home reads a lost ending back from.
                     let before: BTreeMap<ShardId, Version> = accepted.iter()
                         .map(|(batch, _)| (batch.shard, state.streams.get(&batch.shard).copied().unwrap_or(Version(0)))).collect();
-                    for (version, index, record, _, _) in &frames {
+                    for (version, index, record, ..) in &frames {
                         let shard = accepted[*index].0.shard;
                         if behalf[*index] {
                             state.xacts.refused(shard, record, before.get(&shard).copied());
@@ -1820,7 +1820,7 @@ impl Home {
         {
             let mut state = self.lock();
             let armed_before = state.armed.len();
-            for (offset, (version, index, record, sections, _)) in frames.into_iter().enumerate() {
+            for (offset, (version, index, record, sections, ..)) in frames.into_iter().enumerate() {
                 let lsn = Lsn(first.0 + offset as u64);
                 let shard = accepted[index].0.shard;
                 state.appended = state.appended.max(version);

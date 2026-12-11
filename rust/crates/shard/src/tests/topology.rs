@@ -6,6 +6,7 @@ use rtdb_fold_persisted::catalog::{ShardRoot, root_name};
 use rtdb_log::frame_header::FrameCoordinates;
 
 use super::*;
+use crate::fork::placed_ranges;
 
 /// A shard flush that publishes a root reaching the version it is asked for, under the shard's catalog id, without
 /// rows: what the fork protocol asks of a shard's flush.

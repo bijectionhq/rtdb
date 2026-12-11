@@ -487,7 +487,7 @@ async fn stage_cleared(
     let root = writer.head().meta.staging_root().clone();
     let (_, edit) = ground.directory().stage(&root, id, key, None, part, ground.limit, None).await.unwrap();
     ground.pages.finish().await.unwrap();
-    writer.commit_staging_edit(edit.expect("a new part edits the root")).await.unwrap();
+    writer.commit_staging_edit(edit.expect("a new part edits the root"), None).await.unwrap();
 }
 
 /// SHARD-v2 R59 (staged Publish fit across owners, wr-clearance): a fit-conditioned Publish whose parts lie at two owners is judged at

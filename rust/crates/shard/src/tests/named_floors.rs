@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::placed::defined_over;
 use super::remote_topology::{HOME_DATABASE, Loopback};
+use super::topology::ok;
 use super::*;
 use crate::seated::{ListedRoot, SeatedTrim, deliver_floors};
 use crate::{HomeSide, READ_LEASE_MAX, prepare_own};
