@@ -424,11 +424,12 @@ impl OwnLogPort {
         // lands there; the registration is a no-op once it stands, and a roll in place registers its fresh segment itself.
         let registrar = Arc::new(HomeRegistrar { home: self.home(), seat: self.seat.clone() });
         log.register_owner(registrar, batch.shard, batch.epoch).await?;
-        let appended = match logged.as_slice() {
-            [frame @ LoggedFrame { record: Record::Shard(ShardRecord::Copy { .. }), .. }] => {
-                Self::append_copy(log.as_ref(), first, frame).await?
-            }
-            _ => log.append(logged).await?,
+        let appended = if logged.iter().any(|frame| matches!(
+            frame.record, Record::Shard(ShardRecord::Copy { .. } | ShardRecord::Held { .. })
+        )) {
+            Self::append_xact_batch(log.as_ref(), first, logged).await?
+        } else {
+            log.append(logged).await?
         };
         let frames = batch.frames.iter().enumerate()
             .map(|(offset, frame)| CommittedFrame {
@@ -439,24 +440,31 @@ impl OwnLogPort {
         Ok((frames, appended))
     }
 
-    /// SL′: a copy fits one keeper batch. Resolve an unknown result on its original seat
-    /// before retrying it at the same address.
-    async fn append_copy(log: &dyn HomeLog, first: Lsn, frame: &LoggedFrame) -> Result<HomeAppended> {
-        let unknown = match log.append(vec![frame.clone()]).await {
+    /// SL′: the recovered end covers a prefix of complete keeper batches.
+    /// Retry the remaining frames at their original addresses on the same seat.
+    pub(in crate::multi) async fn append_xact_batch(log: &dyn HomeLog, first: Lsn, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+        let past = first.0.checked_add(frames.len() as u64).ok_or_else(|| Anomaly::from_code(
+            rtdb_log::errors::LOG_CORRUPTED, "The participant append crosses the end of the log position line"))?;
+        let unknown = match log.append(frames.clone()).await {
             Err(error) if error.is(&Kind::Unavailable(UnavailableKind::Unavailable)) => error,
             outcome => return outcome,
         };
         let Some(recovered) = log.recover_append(first).await.map_err(|_| unknown.clone())? else { return Err(unknown) };
-        if recovered.end >= first {
-            return recovered.appended.ok_or_else(|| Anomaly::from_code(
-                rtdb_log::errors::LOG_CORRUPTED, "The recovered participant copy has no seal"));
-        }
-        // The encoded coordinates are relative to the original physical address.
-        if log.next() != first {
+        if recovered.end.0 >= past {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
-                "The settled participant stream did not resume at the copy's address"));
+                "The settled participant stream ends beyond the submitted frames"));
         }
-        log.append(vec![frame.clone()]).await
+        let retry = Lsn(recovered.end.0 + 1);
+        if retry.0 == past {
+            return recovered.appended.ok_or_else(|| Anomaly::from_code(
+                rtdb_log::errors::LOG_CORRUPTED, "The recovered participant append has no seal"));
+        }
+        if retry < first || log.next() != retry {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                "The settled participant stream did not resume at its first unsettled address"));
+        }
+        let landed = (retry.0 - first.0) as usize;
+        log.append(frames[landed..].to_vec()).await
     }
 
     /// Waits on `wait`, home's answer, appending what home owes the shard whenever home owes it more: a participant's

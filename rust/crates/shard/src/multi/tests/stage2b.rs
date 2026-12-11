@@ -4,9 +4,11 @@
 //! streams across their logs, a fence and a new home's beacon proving a stream complete; and an append to an own log
 //! whose outcome was lost is resolved definitely without the writer's reopen, by a takeover or by a failover's fence.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Mutex};
 
+use logkeeper_contract::Lsn;
 use rtdb_format::log_record::shard::{AdoptedTail, CopyKind, Share, XactOutcome};
+use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use crate::owner::home::log::RecoveredAppend;
 use rtdb_value::coord::SpaceId;
 use uuid::Uuid;
@@ -177,14 +179,18 @@ async fn a_follower_across_four_logs_takes_a_fence_and_a_new_home_s_beacon_as_pr
 /// A shard database whose next append is lost: it lands, or not, and its caller learns neither.
 struct Losing {
     inner: MemoryShardDatabases,
-    /// `Some(true)` lands the next append and loses its answer; `Some(false)` loses it unlanded.
-    next: Arc<Mutex<Option<bool>>>,
+    next: Arc<Mutex<Option<LostAppend>>>,
 }
 
 struct LosingSeat {
     seat: Arc<dyn HomeLog>,
-    next: Arc<Mutex<Option<bool>>>,
+    next: Arc<Mutex<Option<LostAppend>>>,
     unknown: Mutex<Option<RecoveredAppend>>,
+}
+
+enum LostAppend {
+    Full,
+    Prefix(usize),
 }
 
 impl HeldParts for Losing {
@@ -220,13 +226,16 @@ impl HomeLog for LosingSeat {
 
     async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> { self.seat.raise_version_ceiling(ceiling).await }
 
-    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
+    async fn append(&self, mut frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let lose = self.next.lock().unwrap().take();
         if self.unknown.lock().unwrap().is_some() {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The seat needs reseal before another send"));
         }
-        let Some(lands) = lose else { return self.seat.append(frames).await };
-        let appended = if lands { Some(self.seat.append(frames).await?) } else { None };
+        let Some(lose) = lose else { return self.seat.append(frames).await };
+        if let LostAppend::Prefix(landed) = lose {
+            frames.truncate(landed);
+        }
+        let appended = if frames.is_empty() { None } else { Some(self.seat.append(frames).await?) };
         let end = logkeeper_contract::Lsn(self.seat.next().0.saturating_sub(1));
         *self.unknown.lock().unwrap() = Some(RecoveredAppend { end, appended });
         Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The append's answer was lost"))
@@ -277,7 +286,7 @@ async fn a_lost_own_append_is_resolved_by_a_takeover_without_the_writer_s_reopen
             let shard = ShardId(shards - 1);
             let port = &ports[&shard];
 
-            *next.lock().unwrap() = Some(lands);
+            *next.lock().unwrap() = Some(if lands { LostAppend::Full } else { LostAppend::Prefix(0) });
             let (v, lost) = submit_marker(port, shard, 1).await;
             assert_eq!(lost.unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN);
             assert!(!database.home.completeness(shard, v).await.unwrap(), "a lost append may still land (N = {shards})");
@@ -309,7 +318,7 @@ async fn a_dead_writer_s_lost_own_append_is_resolved_by_its_failover() {
         let databases = Arc::clone(&losing) as Arc<dyn ShardDatabases>;
         let (database, ports) = all_own(shards, &databases).await;
         let shard = ShardId(1);
-        *next.lock().unwrap() = Some(true);
+        *next.lock().unwrap() = Some(LostAppend::Full);
         let (v, lost) = submit_marker(&ports[&shard], shard, 1).await;
         assert!(lost.is_err());
         assert!(!database.home.complete_through(shard, v));
@@ -352,7 +361,7 @@ async fn a_lost_participant_copy_is_settled_before_a_later_append_on_the_same_se
             frames: vec![ShardFrame::record(grant.terminal.unwrap(), refusal)], released: Vec::new(),
         }).await.unwrap().unwrap();
 
-        *next.lock().unwrap() = Some(lands);
+        *next.lock().unwrap() = Some(if lands { LostAppend::Full } else { LostAppend::Prefix(0) });
         let (later, result) = submit_marker(port, participant, 1).await;
         result.unwrap().unwrap();
         assert!(Arc::ptr_eq(&seat, &port.log()));
@@ -362,5 +371,34 @@ async fn a_lost_participant_copy_is_settled_before_a_later_append_on_the_same_se
         )).collect();
         assert_eq!(copies.len(), 1);
         assert!(copies[0].0 < later);
+    }
+}
+
+#[tokio::test]
+async fn resealing_a_terminal_and_held_batch_retries_only_the_unsettled_suffix() {
+    let first = Lsn(10);
+    let second = Lsn(11);
+    let stream = FrameStream::Shard { shard: NonZeroU32::new(1).unwrap(), epoch: 1, home_epoch: HOME_EPOCH.0 };
+    let terminal = LoggedFrame::record(
+        FrameCoordinates { stream, offset: 30, ordinal: 0 },
+        Record::Shard(ShardRecord::Copy { v: 37, kind: CopyKind::Refuse }),
+    );
+    let held = LoggedFrame::record(
+        FrameCoordinates { stream, offset: 31, ordinal: 0 },
+        Record::Shard(ShardRecord::Held {
+            v: 44, coordinator: ShardId::HOME, coordinator_epoch: HOME_EPOCH.0,
+            transaction: [6; 32], terminal_at: 46,
+        }),
+    );
+    for lost in [LostAppend::Prefix(0), LostAppend::Prefix(1), LostAppend::Full] {
+        let log = Arc::new(MemoryHomeLog::starting_at(first));
+        let seat = LosingSeat {
+            seat: log.clone(),
+            next: Arc::new(Mutex::new(Some(lost))),
+            unknown: Mutex::new(None),
+        };
+        OwnLogPort::append_xact_batch(&seat, first, vec![terminal.clone(), held.clone()]).await.unwrap();
+        assert_eq!(log.frames(), vec![(first, terminal.clone()), (second, held.clone())]);
+        assert!(seat.unknown.lock().unwrap().is_none());
     }
 }

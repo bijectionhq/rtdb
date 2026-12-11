@@ -17,6 +17,11 @@
       "name": "tlc-owner-copy-reseal-pass-unknown",
       "config": "verification/tla/OwnerCopyResealPassUnknown.cfg",
       "violation": "X4CopyBeforeLater"
+    },
+    {
+      "name": "tlc-owner-copy-reseal-shift-retry",
+      "config": "verification/tla/OwnerCopyResealShiftRetry.cfg",
+      "violation": "OriginalAddresses"
     }
   ]
 }

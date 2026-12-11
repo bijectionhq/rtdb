@@ -18809,7 +18809,7 @@ class ShellTests(unittest.TestCase):
             ("a port registers its segment under the batch's epoch before it appends the batch (R79 §3.2, CR9)",
              "log.register_owner(registrar, batch.shard, batch.epoch).await?;",
              ("drop(registrar);",
-              "if !matches!(logged.as_slice(), [LoggedFrame { record: Record::Shard(ShardRecord::Copy { .. }), .. }]) { "
+              "if !logged.iter().any(|frame| matches!(frame.record, Record::Shard(ShardRecord::Copy { .. } | ShardRecord::Held { .. }))) { "
               "log.register_owner(registrar, batch.shard, batch.epoch).await?; }")),
             ("home accepts a segment only from a placed shard other than home, under its current epoch and recorded seat (R79 §3.2, S2)",
              "shard != ShardId::HOME && self.epochs.get(&shard.0) == Some(&epoch) && self.seat_of(shard) == seat",
@@ -25223,12 +25223,18 @@ class ShellTests(unittest.TestCase):
 
     def test_owner_copy_reseals_and_orders_later_frames(self):
         for law, original, mutants in (
-            ('a copy with an unknown outcome is resolved at its original address before any resend (R87 SL prime, X4 prime)',
-             "if recovered.end >= first", ("if recovered.end > first", "if false")),
-            ('a copy with an unknown outcome is resolved at its original address before any resend (R87 SL prime, X4 prime)',
+            ("a participant batch with a Copy or Held uses same-seat settlement (R87 SL prime, X1-D)",
+             "frame.record, Record::Shard(ShardRecord::Copy { .. } | ShardRecord::Held { .. })",
+             ("frame.record, Record::Shard(ShardRecord::Copy { .. })",
+              "frame.record, Record::Shard(ShardRecord::Held { .. })")),
+            ("a participant batch with an unknown outcome is resolved from its first physical address (R87 SL prime, X4 prime)",
+             "if retry.0 == past", ("if retry.0 > past", "if false")),
+            ("a participant batch with an unknown outcome is resolved from its first physical address (R87 SL prime, X4 prime)",
              "log.recover_append(first)", ("log.recover_append(log.next())",)),
-            ('an unlanded copy retries only at its original physical address (R87 SL prime)',
-             "if log.next() != first", ("if false",)),
+            ("the settled participant batch retries only its absent suffix at the original addresses (R87 SL prime, X1-D)",
+             "if retry < first || log.next() != retry", ("if retry < first", "if false")),
+            ("the settled participant batch retries only its absent suffix at the original addresses (R87 SL prime, X1-D)",
+             "log.append(frames[landed..].to_vec()).await", ("log.append(frames).await",)),
             ('the owner drains a pending copy before admitting its later own batch (R87 X4 prime)',
              "Ok(answer) if !answer.mail.is_empty() => self.deliver_held(&home, Some(answer.mail)).await?,",
              ("Ok(answer) if !answer.mail.is_empty() => break self.admit_append(&batch).await,",)),

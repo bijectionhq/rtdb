@@ -3961,3 +3961,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.3 and C.11 D2 SJ5; `ScopeDueAdvance`, `scope-rearm-on-settlement-input`, `spec/shard.allium`.
 - mutation-controls: recheck only in the purge pass, check before publishing the keys, omit the indexed predecessor keys, or re-arm only the erase-time owners.
 - shell classifications: MOVED — none. LOST — none.
+
+## R87 X1-D participant batch settlement
+
+- status: todo
+- files: `rust/crates/shard/src/multi/own/own_log.rs`, `verification/tla/OwnerCopyReseal.tla`
+- obligation: If an owner append containing a terminal and a Held returns Unknown, settle the same seat from the batch's original first address. Keep its durable prefix and send only its suffix from the original first unsettled address. Preserve same-seat settlement of single copies and the owner segment registration that precedes both append branches.
+- maps-to: R87 §2.4-X X.2 step 3 and X1-D, `spec/shard.allium` OwnerCopySettlement, and `owner-copy-reseal` and `owner-segments`.
+- mutation-controls: Retry the entire group after a prefix landed, start the suffix at a shifted address, recover from the advanced head, bypass settlement for a Held or Copy, skip segment registration, or allow later frames to pass the unknown append.
+- shell classifications: MOVED — owner-copy-reseal and owner-segments follow the participant batch append with prefix settlement. LOST — none.
