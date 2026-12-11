@@ -1639,12 +1639,19 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
 // Must NOT happen: a write reported "not applied" whose batch the reseal recovered; a keyed retry applying twice.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exactly_once() {
+    use rtdb_cell::agent::residency::WakeKind;
+    use rtdb_value::coord::DatabaseId;
+
     const RETRIED: [&str; 4] = ["rtdb/no-writer", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/speculative-write-withdrawn"];
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default() }).await.unwrap();
     let db = node.create("orders").await.unwrap();
+    let db_id = DatabaseId::from(db.0);
+    let residency = node.agent().residency();
+    let (_, hold) = residency.wake(db_id, WakeKind::Demand).await.unwrap();
+    let hold = hold.expect("a second operation keeps the seat in use");
     node.put(db, &[(1, "one")]).await.unwrap();
-    let (Head::Hot { segment: s1, genesis, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    let (Head::Hot { segment: s1, genesis, .. }, before) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
 
     let own = cell.certificate(POOL, node.identity().key()).await.unwrap();
     let raw = cell.raw_keeper(&own).unwrap();
@@ -1655,14 +1662,40 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
 
     let key = uuid::Uuid::new_v4().into_bytes();
     let first = node.put_keyed(db, &[(2, "two")], key).await;
-    match &first {
+    let definite = match &first {
         Ok(()) => panic!("no quorum can acknowledge a write once two of three members are fenced"),
-        // Nothing was sent: the writer already knew its segment fenced, so nothing of the write is anywhere.
-        Err(error) if error.code.name == "rtdb/writer-fenced" => {
-            assert_eq!(versions(&node, db, 2).await, 0, "a definite Fenced applied nothing");
+        Err(error) if error.code.name == "rtdb/writer-fenced" => true,
+        Err(error) => {
+            assert_eq!((error.category(), error.code.name),
+                (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/log-unavailable"), "sent and refused Fenced is unknown: {error:?}");
+            false
         }
-        Err(error) => assert_eq!((error.category(), error.code.name),
-            (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/log-unavailable"), "sent and refused Fenced is unknown: {error:?}"),
+    };
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match node.head_version(db).await.unwrap() {
+                (Head::Hot { segment, .. }, _) if segment != s1 => break,
+                (Head::Cold(..), version) if version > before => break,
+                _ => tokio::time::sleep(Duration::from_millis(50)).await,
+            }
+        }
+    }).await.expect("the append error triggers recovery before a retry or the other operation's release");
+    drop(hold);
+
+    let _hold = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match residency.wake(db_id, WakeKind::Demand).await {
+                Ok((Verdict::Accept { .. }, Some(hold))) => break hold,
+                Ok(_) => {}
+                Err(error) if error.is_not_here() || RETRIED.contains(&error.code.name) => {}
+                Err(error) => panic!("{error:?}"),
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("the recovered writer serves the keyed retry");
+    if definite {
+        assert_eq!(versions(&node, db, 2).await, 0, "a definite Fenced applied nothing");
     }
 
     // The reseal the failed call triggers decides what landed; the retry under the same key settles the rest.
@@ -1675,8 +1708,6 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
         }
     }
     assert!(landed, "the keyed retry lands within 10s of the reseal");
-    let (Head::Hot { segment: rolled, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the reseal keeps it awake") };
-    assert_ne!(rolled, s1, "the writer resealed off the fenced segment");
     node.put_keyed(db, &[(2, "two")], key).await.expect("a retry of the acknowledged key");
     assert_eq!(versions(&node, db, 2).await, 1, "whatever the first attempt left, the keyed retries applied it exactly once");
     assert_eq!(written(&node, db).await, docs(&[(1, "one"), (2, "two")]));

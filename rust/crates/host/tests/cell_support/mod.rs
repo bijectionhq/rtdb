@@ -1124,11 +1124,12 @@ impl Node {
     }
 
     async fn transact_requiring(&self, db: Db, op: impl Into<Effects>, key: [u8; 16], require: Vec<String>) -> Result<Receipt> {
-        match self.wake(db).await? {
-            Verdict::Accept { .. } => {}
-            other => return Err(Anomaly::from_code(NOT_ACCEPTED, format!("{other:?}"))),
-        }
-        self.transact_on(&catalog_name(DatabaseId::from(db.0)), op, key, require).await
+        let db_id = DatabaseId::from(db.0);
+        let (verdict, hold) = self.agent.residency().wake(db_id, WakeKind::Demand).await?;
+        let hold = hold.ok_or_else(|| Anomaly::from_code(NOT_ACCEPTED, format!("{verdict:?}")))?;
+        let result = self.transact_on(&catalog_name(db_id), op, key, require).await;
+        drop(hold);
+        result
     }
 
     async fn transact_on(&self, catalog: &str, op: impl Into<Effects>, key: [u8; 16], require: Vec<String>) -> Result<Receipt> {

@@ -18110,6 +18110,22 @@ class ShellTests(unittest.TestCase):
             guard + reseal + recheck, ("if true {\n" + reseal + recheck, guard + recheck, guard + reseal),
         )
 
+    def test_append_error_schedules_the_writer_tick_even_while_another_use_holds_the_seat(self):
+        law = "an append error schedules the same reseal as the writer tick"
+        schedule = "(*requests == 0 || tenancy.needs_reseal()) && self.deadlines.schedule(db_id, &mut tenancy.due, now)"
+        for original, mutants in (
+            (schedule, (
+                schedule.replace(" || tenancy.needs_reseal()", ""),
+                schedule.replace(", now)", ", now + MIN_TICK)"),
+            )),
+            ("if !attachment.ptr_eq(&Arc::downgrade(&tenancy.serving)) { return false; }", ("if false { return false; }",)),
+            ("            residency.rescheduled.notify_one();", ("            let _ = &residency;",)),
+            ("tenancy.erase_only.is_some() != transient_erase || tenancy.needs_reseal() {",
+             ("tenancy.erase_only.is_some() != transient_erase {",)),
+            ("let again = self.chores(db).await;", ("let again = false;",)),
+        ):
+            self.check_rejected_replacements("seat-roll", law, original, mutants)
+
     def test_roll_cannot_install_without_calling_reseal(self):
         reseal = "match writer.reseal(checkpoint).await {"
         self.check_rejected_replacements(

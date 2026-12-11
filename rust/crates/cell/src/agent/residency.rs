@@ -62,6 +62,12 @@ struct Tenancy {
     jobs: JobPlan,
 }
 
+impl Tenancy {
+    fn needs_reseal(&self) -> bool {
+        self.erase_only.is_none() && self.serving.writer().status().needs_reseal
+    }
+}
+
 type PlannedRoot = (u64, [u8; 32]);
 
 /// The job demand and its root belong to the same attachment.
@@ -156,7 +162,8 @@ impl Tenancies {
         *requests -= 1;
         tenancy.last_used = now;
         self.requests -= 1;
-        *requests == 0 && self.deadlines.schedule(db_id, &mut tenancy.due, now)
+        // A failed append can leave no progress to wake the tick, even while another request still uses the seat.
+        (*requests == 0 || tenancy.needs_reseal()) && self.deadlines.schedule(db_id, &mut tenancy.due, now)
     }
 
     fn record_progress(&mut self, db_id: DatabaseId, attachment: &Weak<Seat>, now: Instant, tick: Duration) -> bool {
@@ -675,17 +682,20 @@ impl Residency {
 
     /// Park when idle (`Hot{me} → Cold{root, through: E}`), once no request uses it: the [`Parking`] guard keeps
     /// requests out until the park's seal lands or fails.
-    async fn park_idle(&self, db_id: DatabaseId, transient_erase: bool) -> Result<()> {
+    /// Returns whether the park ran. A serving writer due for reseal is left to the tick's chores.
+    async fn park_idle(&self, db_id: DatabaseId, transient_erase: bool) -> Result<bool> {
         let parking = {
             let mut holdings = self.holdings.lock();
-            let Some(tenancy) = holdings.get_mut(&db_id) else { return Ok(()) };
-            if tenancy.usage != Usage::Serving(0) || tenancy.erase_only.is_some() != transient_erase { return Ok(()); }
+            let Some(tenancy) = holdings.get_mut(&db_id) else { return Ok(false) };
+            if tenancy.usage != Usage::Serving(0) || tenancy.erase_only.is_some() != transient_erase || tenancy.needs_reseal() {
+                return Ok(false);
+            }
             tenancy.usage = Usage::Parking;
             Parking { residency: self.me.clone(), db_id, attachment: Arc::downgrade(&tenancy.serving) }
         };
-        let parked = self.acts.park(Db(db_id.uuid())).await.map(drop);
+        let parked = self.acts.park(Db(db_id.uuid())).await;
         drop(parking);
-        parked
+        parked.map(|_| true)
     }
 
     /// `due`, most unflushed bytes first (§9 Q7).
@@ -721,32 +731,35 @@ impl Residency {
         let (usage, transient_erase, park_due) = {
             let holdings = self.holdings.lock();
             let Some(tenancy) = holdings.get(&db_id) else { return; };
-            let park_due = (tenancy.usage == Usage::Serving(0))
-                .then(|| park_due(tenancy, now, self.source_park_after)).flatten();
-            (tenancy.usage, tenancy.erase_only.is_some(), park_due)
+            (tenancy.usage, tenancy.erase_only.is_some(), idle_park_due(tenancy, now, self.source_park_after))
         };
         if park_due.is_some_and(|due| due <= now) {
-            if let Err(error) = self.park_idle(db_id, transient_erase).await {
-                tracing::warn!(%db_id, code = %error.code.name, "Parking an idle seat failed");
-                self.visit_soon(db_id);
+            match self.park_idle(db_id, transient_erase).await {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(%db_id, code = %error.code.name, "Parking an idle seat failed");
+                    self.visit_soon(db_id);
+                    return;
+                }
             }
-            if self.holdings.lock().get(&db_id).is_none_or(|tenancy| tenancy.usage == Usage::Serving(0)) { return; }
         }
         if transient_erase || usage == Usage::Parking { return; }
         let again = self.chores(db).await;
         self.plan_jobs(db_id).await;
         let now = self.monotonic.now().into_tokio();
-        let next = {
-            let holdings = self.holdings.lock();
+        let notify = {
+            let mut holdings = self.holdings.lock();
             let Some(tenancy) = holdings.get(&db_id) else { return };
-            tenancy.serving.writer().status().roll_due.into_iter()
-                .chain(park_due)
+            let maintenance_due = tenancy.serving.writer().status().roll_due.into_iter()
                 .chain(again.then_some(now + self.tick))
                 .min()
+                .map(|due| due.max(now + MIN_TICK));
+            let park_due = if again { None } else { idle_park_due(tenancy, now, self.source_park_after) };
+            maintenance_due.into_iter().chain(park_due).min()
+                .is_some_and(|next| holdings.schedule(db_id, next))
         };
-        if let Some(next) = next
-            && self.holdings.lock().schedule(db_id, next.max(now + MIN_TICK))
-        {
+        if notify {
             self.rescheduled.notify_one();
         }
     }
@@ -776,7 +789,7 @@ impl Residency {
 
     /// Whether the writer serving `db` here needs its roll (`SeatStatus::needs_reseal`).
     fn needs_reseal(&self, db: Db) -> bool {
-        self.holdings.lock().get(&DatabaseId::from(db.0)).is_some_and(|tenancy| tenancy.serving.writer().status().needs_reseal)
+        self.holdings.lock().get(&DatabaseId::from(db.0)).is_some_and(Tenancy::needs_reseal)
     }
 
     /// The writer's chores: head observation and self-seal. Answers whether it wants another visit within a tick: a
@@ -798,7 +811,8 @@ impl Residency {
 
 }
 
-fn park_due(tenancy: &Tenancy, now: Instant, source_park_after: Option<Duration>) -> Option<Instant> {
+fn idle_park_due(tenancy: &Tenancy, now: Instant, source_park_after: Option<Duration>) -> Option<Instant> {
+    if tenancy.usage != Usage::Serving(0) { return None; }
     if !tenancy.serving.has_source() { return Some(now); }
     let after = source_park_after?;
     let due = tenancy.last_used + after;
