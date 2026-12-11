@@ -208,14 +208,14 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
       ],
       "require": {
-        "every owner's commits are merged by version and judged by the one matcher (SHARD-v2 ix-guard)": "first_recheck\\(witness, Use::Live, merged\\)",
-        "an owner's part above the pinned cut cannot invalidate it": "\\.filter\\(\\|\\(position, _\\)\\| \\*position <= through\\.0\\)",
+        "every owner's commits are merged by version and judged by the one matcher (SHARD-v2 ix-guard)": "(?s)fn merge_witness_parts\\(.*?let mut merged: BTreeMap<u64, .*?for part in parts \\{.*?part\\.commits\\.into_iter\\(\\).*?merged\\.entry\\(position\\)\\.or_default\\(\\).*?pub fn judge_witness_parts\\(.*?let WitnessPart \\{ commits: merged, router, epoch, expiry, summary_slices, conflict \\} = merge_witness_parts\\(parts, through\\);.*?first_recheck\\(witness, Use::Live, merged\\)",
+        "an owner's part above the pinned cut cannot invalidate it": "(?s)part\\.commits\\.into_iter\\(\\)\\.filter\\(\\|\\(position, _\\)\\| \\*position <= through\\.0\\).*?part\\.router\\.filter\\(\\|version\\| \\*version <= through\\).*?part\\.epoch\\.filter\\(\\|version\\| \\*version <= through\\)",
         "a part's stale definition, erase or restore invalidates at any version": "(?s)conflict = conflict\\.into_iter\\(\\)\\.chain\\(part\\.conflict\\)\\.min\\(\\);.*?if conflict\\.is_some\\(\\) \\{\\s*return Ok\\(super::LiveWitness::Invalidated\\);",
-        "a witness minted above the pinned cut is invalid there": "if witness\\.cut\\(\\)\\.basis\\.position\\(\\) > through\\.0 \\{",
-        "the commits of one version across owners are one commit": "let slot = merged\\.entry\\(position\\)\\.or_default\\(\\);",
+        "a witness minted above the pinned cut is invalid there": "if witness\\.cut\\(\\)\\.basis\\.position\\(\\) > through\\.0 \\{\\s*use rtdb_index::read_token::TokenPayload;\\s*return Err\\(rtdb_index::read_token::DerivedReadToken::invalid\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)",
+        "the commits of one version across owners are one commit": "let slot = merged\\.entry\\(position\\)\\.or_default\\(\\);\\s*for \\(key, entries\\) in writes \\{\\s*slot\\.0\\.entry\\(key\\)\\.or_default\\(\\)\\.extend\\(entries\\);\\s*\\}\\s*slot\\.1 \\|= new_member;",
         "the ordered guard judges every admitted owner with the unchanged matcher": "(?s)pub fn judge_unchanged_witness_parts\\(.*?require_witness_through\\(witness, through\\)\\?;.*?let WitnessPart \\{ commits, router, epoch, conflict, \\.\\. \\} = merge_witness_parts\\(parts, through\\);.*?conflict\\.or_else\\(\\|\\| first_recheck\\(witness, Use::Unchanged, commits\\)"
       }
     },

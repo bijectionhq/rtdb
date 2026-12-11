@@ -2057,6 +2057,11 @@ mod tests {
         let mut late = part(vec![]);
         late.router = Some(Version(9));
         assert!(stable(judge(vec![late], 8)));
+        let epoch = || WitnessPart { epoch: Some(Version(9)), ..part(vec![]) };
+        assert!(stable(judge(vec![part(vec![]), epoch()], 8)));
+        assert!(invalidated(judge(vec![part(vec![]), epoch()], 9)));
+        assert_eq!(judge_unchanged_witness_parts(&witness, vec![part(vec![]), epoch()], Version(8)).unwrap(), None);
+        assert_eq!(judge_unchanged_witness_parts(&witness, vec![part(vec![]), epoch()], Version(9)).unwrap(), Some(Version(9)));
         let (mut soon, mut later) = (part(vec![]), part(vec![]));
         soon.expiry = Some(Timestamp(70));
         later.expiry = Some(Timestamp(90));

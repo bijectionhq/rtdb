@@ -2039,16 +2039,28 @@ class ShellTests(unittest.TestCase):
 
     def test_the_parts_of_a_witness_are_merged_and_bounded_by_the_cut(self):
         shell = "derived-read-footprint"
+        merged = "every owner's commits are merged by version and judged by the one matcher (SHARD-v2 ix-guard)"
+        at_cut = "an owner's part above the pinned cut cannot invalidate it"
+        coalesced = "the commits of one version across owners are one commit"
         self.check_rejected_replacements(
-            shell, "every owner's commits are merged by version and judged by the one matcher (SHARD-v2 ix-guard)",
+            shell, merged,
             "first_recheck(witness, Use::Live, merged)",
             ("first_recheck(witness, Use::Live, BTreeMap::new())",),
         )
         self.check_rejected_replacements(
-            shell, "an owner's part above the pinned cut cannot invalidate it",
+            shell, merged, "for part in parts {",
+            ("for part in parts.into_iter().take(1) {",),
+        )
+        self.check_rejected_replacements(
+            shell, at_cut,
             ".filter(|(position, _)| *position <= through.0)",
             (".filter(|(position, _)| *position >= through.0)", ".filter(|(_position, _)| true)"),
         )
+        for kind in ("router", "epoch"):
+            self.check_rejected_replacements(
+                shell, at_cut, f"part.{kind}.filter(|version| *version <= through)",
+                (f"part.{kind}",),
+            )
         self.check_rejected_replacements(
             shell, "a part's stale definition, erase or restore invalidates at any version",
             "if conflict.is_some() {\n        return Ok(super::LiveWitness::Invalidated);",
@@ -2060,9 +2072,16 @@ class ShellTests(unittest.TestCase):
             ("if witness.cut().basis.position() < through.0 {", "if false {"),
         )
         self.check_rejected_replacements(
-            shell, "the commits of one version across owners are one commit",
+            shell, coalesced,
             "let slot = merged.entry(position).or_default();",
             ("let slot = &mut (BTreeMap::new(), false);",),
+        )
+        self.check_rejected_replacements(
+            shell, coalesced, "slot.0.entry(key).or_default().extend(entries);",
+            ("slot.0.insert(key, entries);",),
+        )
+        self.check_rejected_replacements(
+            shell, coalesced, "slot.1 |= new_member;", ("slot.1 = new_member;",),
         )
 
     def test_ordered_membership_guards_use_the_complete_predecessor(self):
