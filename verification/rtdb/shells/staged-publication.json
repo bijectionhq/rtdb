@@ -221,7 +221,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "the staged body passes through the shared submit envelope before lowering": "(?s)fn lower_publication_part\\([^\\n]*\\{.*?let append_bytes = publication_part_envelope\\(request, wire_bytes\\)\\.map_err.*?let rows = bounded_rows\\(request, append_bytes\\)\\?;.*?decode_transaction\\(request, None, append_bytes\\)"
+        "the staged body passes through the shared submit envelope before lowering": "(?s)fn lower_publication_part\\([^\\n]*\\{\\s*let append_bytes = append::framing\\(request, wire_bytes, AppendMode::PublicationPart\\)\\?\\.bytes;\\s*let part = match &request\\.alternative \\{.*?let rows = bounded_rows\\(request, append_bytes\\)\\?;.*?decode_transaction\\(request, None, append_bytes\\)"
       }
     },
     {
@@ -295,10 +295,18 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-api/src/typed/append.rs"
+      ],
+      "require": {
+        "only a staged false arm may omit its condition while keeping its mutation charge": "(?s)pub fn framing\\(.*?saturating_add\\(alternative\\.map_or\\(0, \\|alt\\| alt\\.on_false\\.len\\(\\)\\)\\).*?None if matches!\\(source, AppendMode::PublicationPart\\)\\s*&& !alternative\\.on_false\\.is_empty\\(\\) => \\{\\}\\s*None => \\{\\s*return Err\\(invalid_request_status\\(\"missing adapter alternative condition\"\\)\\.into\\(\\)\\);\\s*\\}.*?mutations\\(&alternative\\.on_false, &mut budget\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/protocol/verbs/data.rs"
       ],
       "require": {
-        "only a staged false arm may omit its condition while keeping its mutation charge": "(?s)fn submit_envelope\\([^\\n]*\\{\\s*transaction_envelope\\(request, wire_bytes, ConditionSource::Submission\\).*?fn publication_part_envelope\\([^\\n]*\\{\\s*transaction_envelope\\(request, wire_bytes, ConditionSource::Manifest\\).*?saturating_add\\(alternative\\.map_or\\(0, \\|alt\\| alt\\.on_false\\.len\\(\\)\\)\\).*?None if matches!\\(source, ConditionSource::Manifest\\) && !alternative\\.on_false\\.is_empty\\(\\) => \\{\\}.*?None => return Err\\(invalid_request_status\\(\"missing adapter alternative condition\"\\).*?mutations\\(&alternative\\.on_false, &mut budget\\)\\?;"
+        "Submit ingress selects the submission envelope": "match append::framing\\(request, wire_bytes, AppendMode::Submission\\) \\{\\s*Ok\\(usage\\) => Some\\(usage\\.bytes\\),\\s*Err\\(AppendEnvelopeError::EnvelopeExceeded\\) => None,"
       }
     },
     {

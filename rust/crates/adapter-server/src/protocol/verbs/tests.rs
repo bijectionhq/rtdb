@@ -2163,6 +2163,27 @@ fn append_envelope_charges_a_typed_row_each_time_a_put_names_it() {
 }
 
 #[test]
+fn a_conditionless_false_arm_is_staged_with_the_same_row_charges() {
+    use crate::protocol::{DataSubmitError, native::lower_publication_part};
+
+    let mut request = submit_with_rows(&[1 << 20]);
+    request.mutations = vec![app_items_put(0)];
+    request.alternative = Some(proto::Alternative {
+        condition: None,
+        on_false: vec![app_items_put(0)],
+    });
+    let bytes = request.encoded_len();
+    assert!(data::submit(&request, bytes).is_err());
+    assert!(lower_publication_part(&request, bytes).is_ok());
+
+    request.alternative.as_mut().unwrap().on_false.push(app_items_put(0));
+    assert!(matches!(
+        lower_publication_part(&request, request.encoded_len()),
+        Err(DataSubmitError::EnvelopeExceeded)
+    ));
+}
+
+#[test]
 fn append_envelope_charges_a_put_with_its_row_against_the_per_operation_limit() {
     use crate::protocol::{DataSubmitError, lower_data_submit};
 

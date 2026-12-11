@@ -315,7 +315,9 @@ Each put pays for the row it names through `Row::charged_bytes`.
 With `typed.shared-answer-recipe-budget`, the sealed contents of answer recipes in ordinary and conditional guards use the same 4 MiB budget as Read and SealedRead.
 `AppendEnvelope.max_answer_recipe_bytes` advertises that allowance, while handles and protobuf framing count toward the append.
 The hosted transaction adapter checks at compile time that the portable submit envelope's combined guard and mutation count equals Logkeeper's append record limit.
-`rtdb-adapter-server` checks the counts and the encoded bytes before the writer (`verbs::data::submit`) and charges the named rows once they are decoded, in the one lowering the writer and the suspended wake share (`native::lower_submit_branches`); either refuses `AppendEnvelopeExceeded`, `NOT_APPLIED`, and leaves the submit session open.
+`rtdb-adapter-api::typed::append` owns the framing and decoded-row accounting shared by client measurement, Submit and publication-part admission.
+The server checks framing before decoding rows and charges each referenced row before lowering.
+Exceeding either bound refuses `AppendEnvelopeExceeded` with `NOT_APPLIED` and leaves the submit session open.
 A submit reads its guards at the ordered predecessor, with at most 2048 predicates, each over at most 1024 filter terms.
 The client forms its submit using separate `Read` calls of at most 64 queries at one cut in a 4 MiB request, with at most 4096 rows per answer page.
 A guard predicate naming no place and no family selects every place.

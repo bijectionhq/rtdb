@@ -622,6 +622,8 @@ entity TypedSubmit {
 -- An exact retry returns that receipt at its original cut after the staged bodies are released.
 -- A changed terminal request under that key conflicts.
 -- Data.AdmitPublicationPart takes one typed append envelope under an authenticated publication target.
+-- A publication part pays for its full encoded request and each row named by either arm.
+-- A conditionless false arm is admitted only as a publication part and must contain mutations.
 -- Its acknowledgement carries the durable part digest and exact manifest.
 -- A moved part or manifest and an exhausted staging stock are distinct definite refusals.
 -- Data.Publish requires a current writer epoch and uses the existing SubmitReply receipt and seal contract.

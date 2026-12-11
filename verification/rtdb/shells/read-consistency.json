@@ -50,10 +50,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs/data.rs"
+        "rust/crates/adapter-api/src/typed/append.rs"
       ],
       "require": {
-        "predicate guards draw from the whole append and sealed guards retain the operation cap": "(?s)Some\\(Guard::Witnessed\\(_\\) \\| Guard::Answer\\(_\\)\\) => return budget\\.operation\\(guard\\),\\s*None => None,\\s*\\};\\s*table\\(predicate\\.ok_or_else\\(.*?\\?\\.table\\.as_ref\\(\\)\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?Ok\\(\\(\\)\\)\\s*\\}"
+        "predicate guards draw from the whole append and sealed guards retain the operation cap": "(?s)Some\\(Guard::Witnessed\\(_\\) \\| Guard::Answer\\(_\\)\\) => return budget\\.operation\\(guard\\),\\s*None => None,\\s*\\};\\s*table\\(\\s*predicate\\s*\\.ok_or_else\\(.*?\\?\\s*\\.table\\s*\\.as_ref\\(\\),?\\s*\\)\\?;\\s*(?://[^\\n]*\\n\\s*)?Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {
@@ -82,11 +82,11 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs/data.rs"
+        "rust/crates/adapter-api/src/typed/append.rs"
       ],
       "require": {
-        "Submit admits total answer recipes from both guard arms under the read envelope and charges the rest to append": "(?s)use rtdb_index::read_token::READ_ENVELOPE_BYTES;.*?fn answer_recipe_bytes\\(guard: &proto::Guard\\) -> usize \\{\\s*if matches!\\(&guard\\.guard, Some\\(proto::guard::Guard::Answer\\(_\\)\\)\\) \\{\\s*guard\\.answer_recipe\\.len\\(\\).*?Some\\(proto::alternative::Condition::Guards\\(group\\)\\) => group\\.guards\\.as_slice\\(\\),.*?request\\.guards\\.iter\\(\\)\\.chain\\(condition_guards\\)\\.chain\\(arm_observations\\(request\\)\\).*?if recipe_bytes > READ_ENVELOPE_BYTES \\{\\s*return Err\\(SubmitError::EnvelopeExceeded\\);\\s*\\}\\s*Ok\\(wire_bytes\\.max\\(request\\.encoded_len\\(\\)\\)\\.saturating_sub\\(recipe_bytes\\)\\).*?ConditionSource::Submission => submit_append_bytes\\(request, wire_bytes\\)\\?,\\s*ConditionSource::Manifest => wire_bytes\\.max\\(request\\.encoded_len\\(\\)\\),\\s*\\};\\s*if append_bytes > APPEND_ENVELOPE\\.max_bytes as usize",
-        "only a Submit answer guard deducts its recipe contents from the operation charge": "(?s)Some\\(Guard::Answer\\(_\\)\\) if matches!\\(budget\\.0, ConditionSource::Submission\\) => \\{\\s*return budget\\.operation_bytes\\(guard\\.encoded_len\\(\\)\\.saturating_sub\\(answer_recipe_bytes\\(guard\\)\\)\\);\\s*\\}\\s*Some\\(Guard::Witnessed\\(_\\) \\| Guard::Answer\\(_\\)\\) => return budget\\.operation\\(guard\\)"
+        "Submit admits total answer recipes from both guard arms under the read envelope and charges the rest to append": "(?s)use rtdb_index::read_token::READ_ENVELOPE_BYTES;.*?fn answer_recipe_bytes\\(guard: &proto::Guard\\) -> usize \\{\\s*if matches!\\(&guard\\.guard, Some\\(proto::guard::Guard::Answer\\(_\\)\\)\\) \\{\\s*guard\\.answer_recipe\\.len\\(\\).*?fn arm_observations.*?request\\s*\\.mutations\\s*\\.iter\\(\\)\\s*\\.chain\\(on_false\\).*?Some\\(proto::alternative::Condition::Guards\\(group\\)\\) => group\\.guards\\.as_slice\\(\\),.*?request\\s*\\.guards\\s*\\.iter\\(\\)\\s*\\.chain\\(condition_guards\\)\\s*\\.chain\\(arm_observations\\(request\\)\\).*?if recipe_bytes > READ_ENVELOPE_BYTES \\{\\s*return Err\\(AppendEnvelopeError::EnvelopeExceeded\\);\\s*\\}\\s*Ok\\(wire_bytes\\s*\\.max\\(request\\.encoded_len\\(\\)\\)\\s*\\.saturating_sub\\(recipe_bytes\\)\\).*?AppendMode::Submission => submit_append_bytes\\(request, wire_bytes\\)\\?,\\s*AppendMode::PublicationPart => wire_bytes\\.max\\(request\\.encoded_len\\(\\)\\),\\s*\\};\\s*if append_bytes > SUBMIT_ENVELOPE\\.max_bytes as usize",
+        "only a Submit answer guard deducts its recipe contents from the operation charge": "(?s)Some\\(Guard::Answer\\(_\\)\\) if matches!\\(budget\\.0, AppendMode::Submission\\) => \\{\\s*return budget\\.operation_bytes\\(\\s*guard\\s*\\.encoded_len\\(\\)\\s*\\.saturating_sub\\(answer_recipe_bytes\\(guard\\)\\),?\\s*\\);\\s*\\}\\s*Some\\(Guard::Witnessed\\(_\\) \\| Guard::Answer\\(_\\)\\) => return budget\\.operation\\(guard\\)"
       }
     },
     {
@@ -94,7 +94,15 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "row lowering still charges every named row to the admitted append bytes": "(?s)let order = frame\\.append_bytes\\.map\\(\\|append_bytes\\| SubmitOrder \\{\\s*transaction: decode_transaction\\(request, frame\\.within, append_bytes\\),.*?fn decode_transaction.*?let rows = bounded_rows\\(request, append_bytes\\)\\?;.*?fn bounded_rows.*?charge_named_rows\\(request, &rows, append_bytes\\)\\?;.*?let mut charged = append_bytes;.*?charged = charged\\.saturating_add\\(row_bytes\\);\\s*if charged > envelope\\.max_bytes as usize"
+        "row lowering still charges every named row to the admitted append bytes": "(?s)let order = frame\\.append_bytes\\.map\\(\\|append_bytes\\| SubmitOrder \\{\\s*transaction: decode_transaction\\(request, frame\\.within, append_bytes\\),.*?fn decode_transaction.*?let rows = bounded_rows\\(request, append_bytes\\)\\?;.*?fn bounded_rows.*?let \\(rows, _\\) = append::decode_rows\\(request, append_bytes\\)\\?;\\s*Ok\\(rows\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/typed/append.rs"
+      ],
+      "require": {
+        "the shared row decoder charges each put in both arms against the admitted append and operation caps": "(?s)pub fn decode_rows.*?let rows = submit_rows\\(&request\\.rows\\)\\?;\\s*let charged = charge_named_rows\\(request, &rows, append_bytes\\)\\?;.*?let arms = request\\.mutations\\.iter\\(\\)\\.chain\\(\\s*request\\s*\\.alternative\\s*\\.iter\\(\\)\\s*\\.flat_map\\(\\|alternative\\| alternative\\.on_false\\.iter\\(\\)\\),?\\s*\\);\\s*let mut charged = append_bytes;\\s*for mutation in arms \\{.*?Some\\(Op::Put\\(put\\)\\) => Some\\(put\\),\\s*Some\\(Op::PutBound\\(bound\\)\\) => bound\\.carrier\\.as_ref\\(\\),.*?let row_bytes = row\\.image\\(\\)\\.charged_bytes\\(\\);\\s*if prost::Message::encoded_len\\(mutation\\)\\.saturating_add\\(row_bytes\\)\\s*> envelope\\.max_bytes_per_operation as usize.*?charged = charged\\.saturating_add\\(row_bytes\\);\\s*if charged > envelope\\.max_bytes as usize"
       }
     },
     {
