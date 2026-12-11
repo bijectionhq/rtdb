@@ -969,11 +969,18 @@ message StageRequest {
   optional bytes reader_scope_token = 6;
   // Admitted standing is bound to the staged part. Publish supplies its own standing.
   repeated TokenSet standing = 7;
+  // Lease this leg until an absolute keeper-time deadline. It must be in
+  // the next 30 seconds. Repeat Stage with the same body, expected_part
+  // naming that body, and a later deadline to renew before it lapses.
+  optional sint64 lease_until_micros = 8;
 }
 
 message StageReply {
   bytes part_digest = 1;
   bytes manifest = 2;
+  // Present for a leased Stage. The installed lease lasts at least until
+  // this acknowledged deadline; repeating an older request cannot shorten it.
+  optional sint64 lease_until_micros = 3;
 }
 
 message PublishRequest {

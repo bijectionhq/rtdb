@@ -1950,6 +1950,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             expected_part: None,
             reader_scope_token: None,
             standing: Vec::new(),
+            lease_until_micros: None,
             part: Some(proto::PublicationPart {
                 mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Put(proto::Put {
                     table: Some(table()), row: 0, terms: vec![],

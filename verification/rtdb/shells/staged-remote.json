@@ -58,7 +58,7 @@
         "rust/crates/writer/src/publication/directory.rs"
       ],
       "require": {
-        "a Stage of a part its owner already holds, by publication key and part name, appends nothing: a retry after home lost its queue lands one part (SHARD-v2 R37)": "if previous\\.is_some_and\\(\\|part\\| part\\.digest == digest\\) \\{\\s*return Ok\\(\\(StagedPart \\{ part: digest, manifest: manifest\\(&parts\\) \\}, None\\)\\);"
+        "a Stage of a part its owner already holds, by publication key and part name, appends nothing: a retry after home lost its queue lands one part (SHARD-v2 R37)": "if let Some\\(previous\\) = previous\\.filter\\(\\|part\\| part\\.digest == digest\\) \\{\\s*let staged = StagedPart \\{ part: digest, manifest: manifest\\(&parts\\) \\};\\s*let Some\\(\\(until, _\\)\\) = lease\\.filter\\(\\|\\(until, _\\)\\| previous\\.lease_until\\.is_none_or\\(\\|held\\| \\*until > held\\)\\) else \\{\\s*return Ok\\(\\(staged, None\\)\\);"
       }
     }
   ]

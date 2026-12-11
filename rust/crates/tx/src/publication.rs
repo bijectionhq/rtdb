@@ -6,6 +6,7 @@ use rtdb_fold_persisted::{history::StagingPartRef, snapshot::Snapshot};
 use rtdb_typed::{model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
 use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, unit_digest::UnitDigest};
 use rtdb_value::labels::ReaderScopeToken;
+use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest as _, Sha256};
 
 mod edit;
@@ -87,7 +88,7 @@ impl PartKey {
     pub fn charged_bytes(&self) -> u64 { (self.cell.encoded_len() + self.name.len()) as u64 }
 }
 
-/// An immutable part of one decision. Its contents carry neither a receipt key nor a time window.
+/// An immutable part of one decision, optionally carrying request-local Stage admission.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Part {
     pub(crate) guards: Vec<Guard>,
@@ -96,6 +97,14 @@ pub struct Part {
     pub(crate) on_false: Vec<Mutation>,
     reader_scope_token: Option<ReaderScopeToken>,
     standing: rtdb_typed::reservation::Standing,
+    stage_lease: Option<StageLease>,
+}
+
+/// Stage admission is request-local; the directory leaf persists the admitted deadline.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StageLease {
+    Requested { until: Timestamp },
+    Admitted { until: Timestamp, witnessed_upper: Timestamp },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -139,8 +148,15 @@ impl Part {
         if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::Reaction(_))) {
             return Err(PartError::WriterControl);
         }
-        Ok(Self { guards, primary, condition, on_false, reader_scope_token: None, standing: Default::default() })
+        Ok(Self { guards, primary, condition, on_false, reader_scope_token: None, standing: Default::default(), stage_lease: None })
     }
+
+    pub fn with_stage_lease(mut self, lease: Option<StageLease>) -> Self {
+        self.stage_lease = lease;
+        self
+    }
+
+    pub fn stage_lease(&self) -> Option<StageLease> { self.stage_lease }
 
     pub fn with_reader_scope_token(mut self, admitted: Option<ReaderScopeToken>) -> Self {
         self.reader_scope_token = admitted;

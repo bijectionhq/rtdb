@@ -1888,6 +1888,15 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         return Err(invalid_record());
     }
     if stored.is_none()
+        && let Some(live_until) = adapter.publication_live_until
+        && commit_ts.is_none_or(|at| at >= live_until)
+    {
+        return Err(Anomaly::from_code(
+            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::PublicationMoved).code(),
+            "A staged leg is no longer live at the Publish grant",
+        ));
+    }
+    if stored.is_none()
         && let Some(settlement) = &adapter.publication_settlement
         && view.meta().staging_root() != &settlement.predecessor
     {

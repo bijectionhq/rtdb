@@ -510,7 +510,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "Stage validates and binds standing before it stores the part": "(?s)let standing = crate::protocol::reservation_standing\\(&request\\.standing\\).*?\\.with_standing\\(standing\\);.*?adapter_stage_publication"
+        "Stage validates and binds standing before it stores the part": "(?s)let standing = crate::protocol::reservation_standing\\(&request\\.standing\\).*?\\.with_standing\\(standing\\)\\.with_stage_lease\\(lease\\);.*?adapter_stage_publication"
       }
     },
     {

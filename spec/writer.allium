@@ -81,6 +81,11 @@ rule ReleaseAbandonedPublication {
 -- A scoped grant must still be live when a queued operation reaches the writer.
 -- Stage and Abandon recheck the same admission at root installation after their page I/O.
 -- Reading a manifest authenticates each part body before the writer can form the joint decision.
+-- A stage can carry a keeper-time lease with a deadline at most thirty seconds from admission.
+-- The leaf authenticates its lease, and renewing the same live body requires its expected digest.
+-- A renewal preserves the body's manifest identity and can only increase the deadline.
+-- A lease-bearing Publish requires every staged leg to carry a lease and its deciding commit time to precede every deadline.
+-- A lapsed leg refuses the whole decision with no edits, and a retained Publish receipt still answers its original decision.
 -- Stage can retain a checked prefix for a public, non-expiring Unchanged guard, including a guard in the shared condition.
 -- Stage can record a proven Absent range on a public, non-expiring table whose local definition is held.
 -- Publish checks only changed keys against a proven absence while its definition, mask and readable prefix still hold.

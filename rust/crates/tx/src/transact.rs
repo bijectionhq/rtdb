@@ -88,6 +88,8 @@ pub struct AdapterSubmission {
     pub(crate) publication_intent: Option<[u8; 32]>,
     /// Ordered storage transition prepared by the writer for publication. Its acknowledged value is transaction metadata.
     pub(crate) publication_settlement: Option<rtdb_fold_persisted::history::StagingRootEdit>,
+    /// Earliest authenticated deadline of the staged legs, separate from the caller's history window.
+    pub(crate) publication_live_until: Option<Timestamp>,
     /// Validated prefixes opened from the manifest's authenticated staged-part leaves.
     pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_typed::filter::Predicate, u64), (u64, [u8; 32])>,
     pub(crate) staged_absent: std::collections::BTreeMap<rtdb_typed::filter::Predicate, (u64, [u8; 32])>,
@@ -325,6 +327,17 @@ impl GuardedWrite {
         Ok(self)
     }
 
+    pub fn with_publication_lease(mut self, live_until: Option<Timestamp>) -> Result<Self> {
+        let submission = self.adapter.as_mut().filter(|submission| submission.publication_manifest.is_some())
+            .ok_or_else(invalid_record)?;
+        submission.publication_live_until = live_until;
+        Ok(self)
+    }
+
+    pub fn publication_live_until(&self) -> Option<Timestamp> {
+        self.adapter.as_ref()?.publication_live_until
+    }
+
     pub fn reuse_staged_guards<'a>(
         mut self, entries: impl IntoIterator<Item = (&'a crate::publication::Part, &'a rtdb_fold_persisted::history::StagedUnchangedPrefix)>,
     ) -> Result<Self> {
@@ -401,7 +414,8 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, submit, work: None, publication_manifest, publication_intent, publication_settlement: None, owner_settlements: None,
+                principal, submit, work: None, publication_manifest, publication_intent, publication_settlement: None,
+                publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false,

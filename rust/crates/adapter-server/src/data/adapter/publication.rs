@@ -6,7 +6,7 @@ use bytes::Bytes;
 use prost::Message as _;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
 use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitSeal};
 use rtdb_value::{cell::CellRange, coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
@@ -122,7 +122,9 @@ impl WriteCall {
         let (writer, id) = self.publication_binding(Verb::Stage, &target).await?;
         let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
         let clearance = self.principal.decision_visibility(self.database.name(), asserted).reader_scope_token();
-        let part = stage_body(&target, body, wire_bytes)?.with_reader_scope_token(clearance).with_standing(standing);
+        let lease = request.lease_until_micros.map(|until| StageLease::Requested { until: Timestamp(until) });
+        let part = stage_body(&target, body, wire_bytes)?.with_reader_scope_token(clearance)
+            .with_standing(standing).with_stage_lease(lease);
         self.admit_every_place(part.guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
             .map_err(|reason| refusal(Verb::Stage, reason, false))?;
         let staged = self.attachment().adapter_stage_publication(
@@ -130,7 +132,10 @@ impl WriteCall {
             id, key, expected, part, &self.cancellation,
         )
             .await.map_err(|error| writer_refusal(Verb::Stage, error))?;
-        Ok(proto::StageReply { part_digest: Bytes::copy_from_slice(&staged.part), manifest: Bytes::copy_from_slice(&staged.manifest) })
+        Ok(proto::StageReply {
+            part_digest: Bytes::copy_from_slice(&staged.part), manifest: Bytes::copy_from_slice(&staged.manifest),
+            lease_until_micros: request.lease_until_micros,
+        })
     }
 
     pub(in crate::data) async fn publish_parts(&self, target: PublicationTarget, request: proto::PublishRequest) -> Result<proto::SubmitReply, Status> {

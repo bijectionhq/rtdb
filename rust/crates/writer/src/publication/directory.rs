@@ -86,8 +86,31 @@ impl<'a> Directory<'a> {
         let encoded = body.encode();
         let digest = StagingPartRef::digest_body(&encoded);
         let previous = parts.get(&address);
-        if previous.is_some_and(|part| part.digest == digest) {
-            return Ok((StagedPart { part: digest, manifest: manifest(&parts) }, None));
+        use rtdb_tx::publication::StageLease;
+        let lease = match body.stage_lease() {
+            Some(StageLease::Admitted { until, witnessed_upper }) if witnessed_upper < until => Some((until, witnessed_upper)),
+            Some(_) => return Err(invalid("The part's lease was not admitted")),
+            None => None,
+        };
+        if let Some(previous_until) = previous.and_then(|part| part.lease_until)
+            && lease.is_none_or(|(_, observed)| observed >= previous_until)
+        {
+            return Err(moved());
+        }
+        if let Some(previous) = previous.filter(|part| part.digest == digest) {
+            let staged = StagedPart { part: digest, manifest: manifest(&parts) };
+            let Some((until, _)) = lease.filter(|(until, _)| previous.lease_until.is_none_or(|held| *until > held)) else {
+                return Ok((staged, None));
+            };
+            if expected != Some(digest) { return Err(moved()); }
+            let mut part = previous.clone();
+            part.lease_until = Some(until);
+            let growth = part.extension_bytes() - previous.extension_bytes();
+            let next_charge = root.charged_bytes().checked_add(growth).filter(|used| growth == 0 || *used <= limit)
+                .ok_or_else(exhausted)?;
+            let put = Edit::Put(Row { key: entry_key(id, &address), value: part.encode() });
+            let edit = self.edit(root, vec![put], Vec::new(), next_charge, root.abandoned().cloned()).await?;
+            return Ok((staged, Some(edit)));
         }
         if previous.map(|part| part.digest) != expected {
             return Err(moved());
@@ -101,7 +124,8 @@ impl<'a> Directory<'a> {
         let body_bytes = encoded.len() as u64;
         let references = if units.is_empty() { 0 } else { StagingPartRef::charge_protected_references(body_bytes) };
         let extensions = references + unchanged_prefix.as_ref().map_or(0, StagedUnchangedPrefix::charged_bytes)
-            + decision_fold_set.as_ref().map_or(0, StagedFoldSet::charged_bytes);
+            + decision_fold_set.as_ref().map_or(0, StagedFoldSet::charged_bytes)
+            + lease.map_or(0, |_| StagingPartRef::LEASE_BYTES);
         let next_charge = part_charge(&address, body_bytes, units.len(), extensions)
             .and_then(|bytes| remaining.checked_add(bytes)).ok_or_else(exhausted)?;
         if next_charge.saturating_sub(root.charged_bytes()) > limit.saturating_sub(root.charged_bytes()) {
@@ -110,6 +134,7 @@ impl<'a> Directory<'a> {
         let mut part = StagingPartRef::store_body(self.pages, self.memory, &encoded, digest, units).await?;
         part.unchanged_prefix = unchanged_prefix;
         part.decision_fold_set = decision_fold_set;
+        part.lease_until = lease.map(|(until, _)| until);
         let key = entry_key(id, &address);
         let empty = BTreeSet::new();
         let previous_units = previous.map_or(&empty, |part| &part.units);
@@ -183,6 +208,7 @@ impl<'a> Directory<'a> {
         within: Option<HistoryWindow>, visibility: DecisionVisibility, snapshot: &Snapshot,
     ) -> Result<GuardedWrite> {
         let entries = self.require_manifest(root, id, expected).await?;
+        let live_until = manifest_lease(&entries)?;
         let bytes = entries.values().try_fold(0usize, |used, part| {
             used.checked_add(usize::try_from(part.body_bytes).ok()?)
         }).ok_or_else(exhausted)?;
@@ -204,7 +230,8 @@ impl<'a> Directory<'a> {
         let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, tail, visibility)
             .restrict_to_staged_reader_scope(&parts)
             .reuse_staged_guards(prefixes)?
-            .settle_publication(settlement)?;
+            .settle_publication(settlement)?
+            .with_publication_lease(live_until)?;
         request.request_memory = Some(memory);
         Ok(request)
     }
@@ -367,6 +394,14 @@ impl<'a> Directory<'a> {
 
 fn manifest(parts: &BTreeMap<PartKey, StagingPartRef>) -> Digest {
     publication::manifest_digest(parts.iter().map(|(key, part)| (key, &part.digest)))
+}
+
+fn manifest_lease(parts: &BTreeMap<PartKey, StagingPartRef>) -> Result<Option<Timestamp>> {
+    let earliest = parts.values().filter_map(|part| part.lease_until).min();
+    if earliest.is_some() && parts.values().any(|part| part.lease_until.is_none()) {
+        return Err(moved());
+    }
+    Ok(earliest)
 }
 
 fn part_charge(key: &PartKey, body_bytes: u64, units: usize, references: u64) -> Option<u64> {

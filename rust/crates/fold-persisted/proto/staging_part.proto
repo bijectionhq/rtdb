@@ -11,6 +11,7 @@ message PublicationPartRef {
   repeated bytes protected_pages = 5;
   UnchangedPrefix unchanged_prefix = 6;
   DecisionFoldSet decision_fold_set = 7;
+  optional sfixed64 lease_until_micros = 8;
 
   message UnchangedPrefix {
     optional uint64 through = 1;

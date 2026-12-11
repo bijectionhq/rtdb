@@ -27,6 +27,11 @@ pub struct StagingPartRef {
     pub units: BTreeSet<UnitDigest>,
     pub unchanged_prefix: Option<StagedUnchangedPrefix>,
     pub decision_fold_set: Option<StagedFoldSet>,
+    pub lease_until: Option<Timestamp>,
+}
+
+impl StagingPartRef {
+    pub const LEASE_BYTES: u64 = 9;
 }
 
 /// A checked prefix of the named part's Unchanged and Absent guards, at its staged predecessor.
@@ -91,6 +96,7 @@ impl StagingPartRef {
             protected_pages,
             unchanged_prefix: self.unchanged_prefix.as_ref().map(StagedUnchangedPrefix::wire),
             decision_fold_set: self.decision_fold_set.as_ref().map(StagedFoldSet::wire),
+            lease_until_micros: self.lease_until.map(|time| time.0),
         }.encode_to_vec()
     }
 
@@ -114,6 +120,7 @@ impl StagingPartRef {
             units,
             unchanged_prefix: wire.unchanged_prefix.map(StagedUnchangedPrefix::from_wire).transpose()?,
             decision_fold_set: wire.decision_fold_set.map(StagedFoldSet::from_wire).transpose()?,
+            lease_until: wire.lease_until_micros.map(Timestamp),
         };
         if part.encode() != bytes { return Err(invalid()); }
         Ok(part)

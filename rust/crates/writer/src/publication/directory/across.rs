@@ -56,6 +56,17 @@ impl Directory<'_> {
         self.leaf(root, &entry_key(id, address)).await
     }
 
+    /// Strict append bound for a lease-bearing Stage, including renewal of an old lease.
+    pub async fn stage_lease_cutoff(
+        &self, root: &StagingRoot, id: &PublicationId, address: &PartKey, part: &Part,
+    ) -> Result<Option<Timestamp>> {
+        let Some(rtdb_tx::publication::StageLease::Admitted { until, .. }) = part.stage_lease() else {
+            return Ok(None);
+        };
+        let previous = self.held_part(root, id, address).await?;
+        Ok(Some(previous.and_then(|part| part.lease_until).map_or(until, |previous| previous.min(until))))
+    }
+
     /// Whether `root` retains the abandonment of `id` at the keepers' witnessed lower bound `witnessed_lo`: a Stage of an
     /// abandoned publication is refused at every owner while any of them retains its receipt, as at one owner.
     pub async fn retains_abandonment(&self, root: &StagingRoot, id: &PublicationId, witnessed_lo: Option<Timestamp>) -> Result<bool> {
@@ -73,6 +84,7 @@ impl Directory<'_> {
     ) -> Result<GuardedWrite> {
         let whole = whole_publication(holdings)?;
         if whole.is_empty() || manifest(&whole) != expected { return Err(moved()); }
+        let live_until = super::manifest_lease(&whole)?;
         let bytes = whole.values().try_fold(0usize, |used, part| {
             used.checked_add(usize::try_from(part.body_bytes).ok()?)
         }).ok_or_else(exhausted)?;
@@ -124,7 +136,8 @@ impl Directory<'_> {
         let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, tail, visibility)
             .restrict_to_staged_reader_scope(&parts)
             .reuse_staged_guards(prefixes)?
-            .settle_publication_across(settlements)?;
+            .settle_publication_across(settlements)?
+            .with_publication_lease(live_until)?;
         request.request_memory = Some(memory);
         Ok(request)
     }

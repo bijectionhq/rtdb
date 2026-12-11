@@ -229,7 +229,7 @@ pub(super) enum TransactionOrder<'a> {
 }
 
 enum StagingRootInstall<'a> {
-    Stage { units: &'a BTreeSet<Vec<u8>>, staging_limit: u64 },
+    Stage { units: &'a BTreeSet<Vec<u8>>, staging_limit: u64, lease_cutoff: Option<Timestamp> },
     Abandon,
 }
 
@@ -256,7 +256,25 @@ impl WriterCore {
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, part: rtdb_tx::publication::Part,
         staging_limit: u64,
     ) -> Result<crate::publication::StagedPart> {
+        use rtdb_tx::publication::StageLease;
+
         self.begin_publication(admission, id).await?;
+        let part = if let Some(lease) = part.stage_lease() {
+            if self.is_sharded() {
+                return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
+                    "The stage owner must support lease admission at its append"));
+            }
+            const MAX_LEASE_MICROS: i64 = 30_000_000;
+            let until = match lease { StageLease::Requested { until } | StageLease::Admitted { until, .. } => until };
+            let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
+            if until <= witnessed.upper() || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS) {
+                return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+                    "A stage lease must expire after the keeper witness and within thirty seconds"));
+            }
+            part.with_stage_lease(Some(StageLease::Admitted { until, witnessed_upper: witnessed.upper() }))
+        } else {
+            part
+        };
         let head = self.head();
         let snapshot = head.snapshot();
         let staged_units = part.validate_stage(snapshot, key.cell).map_err(|error| {
@@ -303,6 +321,7 @@ impl WriterCore {
         }
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.state().transactions.head().meta;
+        let lease_cutoff = directory.stage_lease_cutoff(meta.staging_root(), id, &key, &part).await?;
         let mut prepared = if units.is_empty() {
             part.into()
         } else {
@@ -314,7 +333,7 @@ impl WriterCore {
         let (staged, edit) = directory.stage(meta.staging_root(), id, key, expected, prepared, staging_limit, meta.witnessed_lo()).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
-            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit }).await?;
+            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit, lease_cutoff }).await?;
         }
         if expected.is_some() {
             self.retire_staged_payload_keys().await?;
@@ -466,15 +485,15 @@ impl WriterCore {
         edit: rtdb_fold_persisted::history::StagingRootEdit, install: StagingRootInstall<'_>,
     ) -> Result<()> {
         let order = self.begin_publication(admission, id).await?;
-        let staging_limit = match install {
-            StagingRootInstall::Stage { units, staging_limit } => {
+        let (staging_limit, lease_cutoff) = match install {
+            StagingRootInstall::Stage { units, staging_limit, lease_cutoff } => {
                 self.require_staging_units_open(units).await?;
                 if let TransactionOrder::Granted { expiry: expires_at, .. } = order {
                     self.require_grant_unexpired(expires_at)?;
                 }
-                staging_limit
+                (staging_limit, lease_cutoff)
             }
-            StagingRootInstall::Abandon => 0,
+            StagingRootInstall::Abandon => (0, None),
         };
         let epoch = self.authority()?;
         let current = self.state().transactions.head().meta.staging_root();
@@ -487,6 +506,13 @@ impl WriterCore {
             return Err(Anomaly::from_code(crate::errors::STAGING_EXHAUSTED, "The staging stock has insufficient bytes"));
         }
         let sections = rtdb_history::Entry::single(&edit)?;
+        if let Some(cutoff) = lease_cutoff {
+            let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
+            if witnessed.upper() >= cutoff {
+                return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::PublicationMoved).code(),
+                    "The stage owner's append no longer admits the lease"));
+            }
+        }
         self.writes().append_sections(epoch, sections).await
     }
 
@@ -4171,6 +4197,40 @@ mod waiting_tests {
     use super::*;
     use super::transact_kind_tests::{add, erase, table};
 
+    #[tokio::test]
+    async fn publish_requires_every_staged_leg_live_at_its_grant() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
+        use rtdb_value::coord::{DatabaseId, LogId};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
+        let key = |name| PartKey { cell: PartCell::HOME, name: vec![name] };
+        let part = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
+            .with_stage_lease(Some(StageLease::Requested { until: Timestamp(until) }));
+
+        cell.at(10_000);
+        let first = writer.stage_publication_part(admission, &id, key(1), None, part(20_000), 4096).await.unwrap();
+        let second = writer.stage_publication_part(admission, &id, key(2), None, part(30_000), 4096).await.unwrap();
+        cell.at(15_000);
+        let renewed = writer.stage_publication_part(admission, &id, key(1), Some(first.part), part(40_000), 4096).await.unwrap();
+        assert_eq!(renewed.part, first.part);
+        assert_eq!(renewed.manifest, second.manifest);
+
+        cell.at(31_000);
+        let root = writer.head().meta.staging_root().clone();
+        let refused = writer.publish_publication(admission, &id, renewed.manifest, None, None, DecisionVisibility::unrestricted())
+            .await.unwrap_err();
+        assert!(refused.is(&Kind::Conflict(ConflictKind::PublicationMoved)));
+        assert_eq!(writer.head().meta.staging_root(), &root);
+        let late = writer.stage_publication_part(admission, &id, key(2), Some(second.part), part(50_000), 4096).await;
+        assert!(late.is_err());
+        assert_eq!(writer.head().meta.staging_root(), &root);
+    }
+
     /// SHARD-v2 R40: a staged Publish at a single log carries a reservation turn and is ordered by the writer's own book like any
     /// turn-bearing decision: a ticket the book holds no live turn for is refused before the manifest settles anything (the staged
     /// stock is kept), and the holder's publication takes its turn and ends it in its receipt frame. (Unrun; guessed fixture: the
@@ -4379,7 +4439,7 @@ mod waiting_tests {
         ).unwrap();
         let stage = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: next.clone() };
         let units = BTreeSet::new();
-        let install = |staging_limit| StagingRootInstall::Stage { units: &units, staging_limit };
+        let install = |staging_limit| StagingRootInstall::Stage { units: &units, staging_limit, lease_cutoff: None };
         let refused = writer.commit_staging_root(admission, &id, stage.clone(), install(2047)).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::STAGING_EXHAUSTED);
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
@@ -4557,7 +4617,7 @@ mod waiting_tests {
         });
         let receipt = writer.apply_transaction(&erase).await.unwrap();
         assert!(receipt.erasure.is_some());
-        let staging = StagingRootInstall::Stage { units: &units, staging_limit: 4096 };
+        let staging = StagingRootInstall::Stage { units: &units, staging_limit: 4096, lease_cutoff: None };
         let error = writer.commit_staging_root(admission, &id, edit.unwrap(), staging).await.unwrap_err();
         assert_eq!(error.erased_unit(), Some(subject.as_slice()));
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);

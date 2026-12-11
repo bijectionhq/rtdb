@@ -4103,10 +4103,12 @@
    "rtdb.data.v1.Stage.expires_at_micros=4",
    "rtdb.data.v1.Stage.owner=3",
    "rtdb.data.v1.Stage.table=1",
+   "rtdb.data.v1.StageReply.lease_until_micros=3",
    "rtdb.data.v1.StageReply.manifest=2",
    "rtdb.data.v1.StageReply.part_digest=1",
    "rtdb.data.v1.StageRequest.cell=2",
    "rtdb.data.v1.StageRequest.expected_part=4",
+   "rtdb.data.v1.StageRequest.lease_until_micros=8",
    "rtdb.data.v1.StageRequest.part=5",
    "rtdb.data.v1.StageRequest.part_name=3",
    "rtdb.data.v1.StageRequest.reader_scope_token=6",
@@ -5642,6 +5644,7 @@
    "rtdb.tx.PublicationPartRef.body_bytes=3",
    "rtdb.tx.PublicationPartRef.decision_fold_set=7",
    "rtdb.tx.PublicationPartRef.digest=2",
+   "rtdb.tx.PublicationPartRef.lease_until_micros=8",
    "rtdb.tx.PublicationPartRef.protected_pages=5",
    "rtdb.tx.PublicationPartRef.root=1",
    "rtdb.tx.PublicationPartRef.unchanged_prefix=6",
@@ -13164,6 +13167,12 @@
     "prost.tag WireReserved#2=bytes=\"vec\""
    ],
    "reason": "R68 retires WireReserved tag 2/class in favor of the canonical requirement at tag 5 (Round 53 settlement and accepted hard cutover)"
+  },
+  {
+   "names": [
+    "proto.field rtdb.data.v1.StageRequest.lease_until_micros=7"
+   ],
+   "reason": "Rebase unlanded R71 StageRequest lease to tag 8 after R68 reserved tag 7 for standing"
   }
  ]
 }

@@ -173,6 +173,13 @@ It confirms each reverse-index hit against the authenticated directory leaf with
 Each matched part releases its charge and all of its custody entries once, even when the scope closes several of its units.
 The participant installs the edit with the closure and retains the returned payload references for purge.
 A joint decision checks the exact manifest and verifies each opened part against its committed digest and length.
+On the single-log writer, a staged leg can carry a keeper-time deadline up to thirty seconds ahead.
+Renewal orders a new deadline on the authenticated leaf before the existing lease lapses and preserves the body digest and manifest.
+A Publish with leased legs requires every named part to have a lease.
+The common transaction decision checks the earliest authenticated deadline against its assigned keeper commit time before resolving any effects.
+An identical retry that has a retained receipt answers that receipt before consulting staging.
+An expired lease prevents settlement by Publish, and Abandon can still release the expired part's bytes and custody.
+Placed Stage needs the corresponding append admission on the owner stream before it can accept leases.
 It rechecks the cell span against the declarations in the corresponding arm before handing off the combined submission.
 Each single-log Stage can authenticate a checked change prefix for public, non-expiring `Unchanged` guards.
 Typed `Unchanged` and witnessed guards compare the transaction versions of row and definition writes against their basis, including writes at the basis's system time.

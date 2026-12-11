@@ -7693,7 +7693,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_rejected_replacements(
             shell, "a Stage of a part its owner already holds, by publication key and part name, appends nothing: a retry after home lost its queue lands one part (SHARD-v2 R37)",
-            "if previous.is_some_and(|part| part.digest == digest) {", ("if false {",))
+            "if let Some(previous) = previous.filter(|part| part.digest == digest) {", ("if let Some(previous) = previous {",))
         for law, original, mutants in (
             ("only the writer of a shard pulls the staging edits home owes it (SHARD-v2 R37, R4)",
              "q: pb::StagingWorkRequest) -> Result<pb::StagingWorkReply> {\n    role.owns(q.shard)?;",
@@ -7854,7 +7854,7 @@ class ShellTests(unittest.TestCase):
             ('replay hashes the stored requirement and the checkpoint preserves its canonical bytes',
              'class: turn.requirement.digest()', ('class: [0; 32]',)),
             ('Stage validates and binds standing before it stores the part',
-             '.with_standing(standing);', (';',)),
+             '.with_standing(standing).with_stage_lease(lease);', ('.with_stage_lease(lease);',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -11381,14 +11381,14 @@ class ShellTests(unittest.TestCase):
             ("checkpoint retirement compares the old and new staging graphs",
              "into.retired.extend(old.difference(&new).cloned());", ""),
             ("the staging keyring publishes before ordering the root edit",
-             "            pages.finish().await?;\n            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit }).await?;",
-             "            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit }).await?;"),
+             "            pages.finish().await?;\n            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit, lease_cutoff }).await?;",
+             "            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit, lease_cutoff }).await?;"),
             ("Abandon publishes its keyring before ordering its release",
              "            pages.finish().await?;\n            self.commit_staging_root(admission, id, edit, StagingRootInstall::Abandon).await?;",
              "            self.commit_staging_root(admission, id, edit, StagingRootInstall::Abandon).await?;"),
             ("staging root installation rechecks publication admission before append",
-             "let order = self.begin_publication(admission, id).await?;\n        let staging_limit = match install",
-             "let order = TransactionOrder::Local;\n        let staging_limit = match install"),
+             "let order = self.begin_publication(admission, id).await?;\n        let (staging_limit, lease_cutoff) = match install",
+             "let order = TransactionOrder::Local;\n        let (staging_limit, lease_cutoff) = match install"),
             ("a protected Stage checks closures before allocation and again at installation",
              "        self.require_staging_units_open(&units).await?;\n", ""),
             ("a protected Stage checks closures before allocation and again at installation",
