@@ -2738,6 +2738,25 @@ message RowChangePage {
   SealEvidence frame_sealed = 9;
   // A dedicated single-version page at a roster change.
   bool placement_boundary = 10;
+  // Single-owner feed progress. On these pages the certificate, if requested, is inside this field.
+  OwnerCompleteThrough owner_complete_through = 12;
+}
+
+message OwnerCompleteThrough {
+  uint32 owner = 1;
+  uint64 epoch = 2;
+  uint64 version = 3;
+  // Exclusive window-closing bound. Absence means no time is available.
+  optional sint64 time_micros = 4;
+  CutCertificate certificate = 5;
+  TimeWitness time_witness = 6;
+}
+
+message TimeWitness {
+  oneof source {
+    Empty judge = 1;
+    OwnerFrame.Sealed owner_frame = 2;
+  }
 }
 
 message ChangeRangeCompleteness {

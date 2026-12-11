@@ -162,6 +162,7 @@ pub(crate) fn change_page<A>(
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
     if page.after != after
+        || page.owner_complete_through.is_some()
         || page.after_event.as_ref() != after_event
         || cut.database_id.as_ref() != open.database.0
         || through < page.after

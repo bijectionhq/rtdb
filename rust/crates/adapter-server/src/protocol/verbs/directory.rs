@@ -42,6 +42,7 @@ pub(crate) fn sealed_change_page(
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
     if page.after != request.after
+        || page.owner_complete_through.is_some()
         || page.after_event.is_some()
         || page.through_event.is_some()
         || cut.database_id.as_ref() != request.database.0.as_slice()

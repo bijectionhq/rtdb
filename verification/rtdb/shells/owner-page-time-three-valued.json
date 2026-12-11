@@ -9,6 +9,22 @@
         "OP4 Mark time requires the Mark cut and an idle sealed owner": "Some\\(TimeWitness::Judge\\) => \\{\\s*if through != fold\\.w \\|\\| !complete\\.is_some_and\\(\\|frame\\| frame\\.version >= row\\.last_grant\\)[\\s\\S]*?judge_time\\.map\\(Some\\)\\.ok_or\\(Invalid::Judge\\)",
         "OP4 frame time opens its own timed seal at or below the cut": "if frame\\.version > through \\{\\s*return Err\\(Invalid::Feed\\);[\\s\\S]*?let time = frame\\.header\\.system_time\\(\\)\\.ok_or\\(Invalid::Judge\\)\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.data.v1.proto"
+      ],
+      "require": {
+        "OP4 owner page time has presence and leaves the ordinary certificate tag unchanged": "CutCertificate certificate = 11;[\\s\\S]*?OwnerCompleteThrough owner_complete_through = 12;[\\s\\S]*?optional sint64 time_micros = 4;\\s*CutCertificate certificate = 5;\\s*TimeWitness time_witness = 6;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "OP4 wire progress matches the verified epoch and time before raising client state": "verify_wire\\(required\\(&complete\\.certificate\\)\\?, database, complete\\.version, selection, &kind, &mut next\\)\\?;[\\s\\S]*?if progress\\.epoch != complete\\.epoch \\|\\| progress\\.time\\.map\\(\\|time\\| time\\.0\\) != complete\\.time_micros[\\s\\S]*?\\*state = next;"
+      }
     }
   ]
 }

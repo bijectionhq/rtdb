@@ -269,22 +269,24 @@ fn owner_frame(wire: &proto::OwnerFrame) -> Result<OwnerEvidence> {
     use proto::owner_frame::Evidence;
     match required(&wire.evidence)? {
         Evidence::Fenced(_) => Ok(OwnerEvidence::Fenced),
-        Evidence::Sealed(opened) => {
-            let frame = sealed_frame(required(&opened.sealed)?, required(&opened.frame)?)?;
-            let row_at_u = opened.row_at_frame.as_ref().map(|at| {
-                Ok::<_, rtdb_value::error::Anomaly>(RowAtU { trail: trail(required(&at.trail)?)?, row: row(required(&at.row)?)? })
-            }).transpose()?;
-            let segment = opened.segment.as_ref().map(|segment| {
-                let (entries, proof) = range(segment)?;
-                Ok::<_, rtdb_value::error::Anomaly>(SegmentProof { entries, proof })
-            }).transpose()?;
-            let tenure = opened.tenure.as_ref().map(|tenure| {
-                let (row, proof) = singleton(tenure)?;
-                Ok::<_, rtdb_value::error::Anomaly>(TenureProof { row, proof })
-            }).transpose()?;
-            Ok(OwnerEvidence::Sealed(Box::new(SealedOwner { frame, row_at_u, segment, tenure })))
-        }
+        Evidence::Sealed(opened) => decode_sealed_owner(opened).map(Box::new).map(OwnerEvidence::Sealed),
     }
+}
+
+fn decode_sealed_owner(opened: &proto::owner_frame::Sealed) -> Result<SealedOwner> {
+    let frame = sealed_frame(required(&opened.sealed)?, required(&opened.frame)?)?;
+    let row_at_u = opened.row_at_frame.as_ref().map(|at| {
+        Ok::<_, rtdb_value::error::Anomaly>(RowAtU { trail: trail(required(&at.trail)?)?, row: row(required(&at.row)?)? })
+    }).transpose()?;
+    let segment = opened.segment.as_ref().map(|segment| {
+        let (entries, proof) = range(segment)?;
+        Ok::<_, rtdb_value::error::Anomaly>(SegmentProof { entries, proof })
+    }).transpose()?;
+    let tenure = opened.tenure.as_ref().map(|tenure| {
+        let (row, proof) = singleton(tenure)?;
+        Ok::<_, rtdb_value::error::Anomaly>(TenureProof { row, proof })
+    }).transpose()?;
+    Ok(SealedOwner { frame, row_at_u, segment, tenure })
 }
 
 fn decode_home_proof(judge: &proto::HomeProof) -> Result<HomeProof> {
@@ -388,7 +390,7 @@ pub fn verify_change_page(
 ) -> Result<Option<Verdict>> {
     let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.through)?;
-    if cut.database_id.as_ref() != database || page.after != after || cut.position < after {
+    if cut.database_id.as_ref() != database || page.after != after || cut.position < after || page.owner_complete_through.is_some() {
         return Err(invalid());
     }
     let kind = if page.placement_boundary { ReadKind::FeedBoundary { after } } else { ReadKind::Feed { after } };
@@ -402,6 +404,40 @@ pub fn verify_change_page(
     let sealed = page.frame_sealed.as_ref().or(page.sealed.as_ref()).ok_or_else(invalid)?;
     let evidence = CutEvidence::SingleLog(Box::new(sealed_frame(sealed, required(&page.frame)?)?));
     judge(&evidence, database, cut.position, selection, &kind, state).map(Some)
+}
+
+/// Verifies an owner page against the caller's single table and cell window and the expected owner.
+/// A placement boundary uses `verify_change_page` at the handoff version.
+pub fn verify_owner_change_page(
+    page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32, state: &mut ClientState,
+) -> Result<Verified> {
+    let invalid = || Invalid::Malformed.anomaly();
+    let cut = required(&page.through)?;
+    let complete = required(&page.owner_complete_through)?;
+    if cut.database_id.as_ref() != database || page.after != after || cut.position <= after || cut.position > complete.version
+        || complete.owner != owner || page.certificate.is_some() || page.placement_boundary
+        || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some()
+    {
+        return Err(invalid());
+    }
+    let witness = complete.time_witness.as_ref().map(decode_time_witness).transpose()?;
+    let kind = ReadKind::OwnerPage { after, owner, witness };
+    let mut next = state.clone();
+    let verified = verify_wire(required(&complete.certificate)?, database, complete.version, selection, &kind, &mut next)?;
+    let progress = verified.owner_page.as_ref().ok_or_else(invalid)?;
+    if progress.epoch != complete.epoch || progress.time.map(|time| time.0) != complete.time_micros {
+        return Err(invalid());
+    }
+    *state = next;
+    Ok(verified)
+}
+
+fn decode_time_witness(wire: &proto::TimeWitness) -> Result<core::TimeWitness> {
+    use proto::time_witness::Source;
+    match required(&wire.source)? {
+        Source::Judge(_) => Ok(core::TimeWitness::Judge),
+        Source::OwnerFrame(opened) => decode_sealed_owner(opened).map(Box::new).map(core::TimeWitness::OwnerFrame),
+    }
 }
 
 fn encode_range<L: FoldLeaf>(leaves: &[L], proof: &RangeProof) -> proto::RangeProof {
@@ -556,6 +592,25 @@ mod tests {
         let feed = proto::RowChangePage { through: Some(cut), after: 10, placement_boundary: true, ..Default::default() };
         assert_eq!(verify_read_page(&read, [1; 16], &selection, &ReadKind::Head, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
         assert_eq!(verify_change_page(&feed, [1; 16], 10, &selection, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
+        assert_eq!(state, ClientState::default());
+    }
+
+    #[test]
+    fn owner_change_wire_preserves_absent_time_and_requires_its_nested_certificate() {
+        use prost::Message as _;
+        let t = |time_micros| proto::OwnerCompleteThrough { owner: 2, epoch: 3, version: 11, time_micros, ..Default::default() };
+        assert_eq!(proto::OwnerCompleteThrough::decode(t(None).encode_to_vec().as_slice()).unwrap().time_micros, None);
+        assert_eq!(proto::OwnerCompleteThrough::decode(t(Some(0)).encode_to_vec().as_slice()).unwrap().time_micros, Some(0));
+        let page = proto::RowChangePage {
+            after: 10,
+            through: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: 11, time_micros: None }),
+            owner_complete_through: Some(t(None)),
+            ..Default::default()
+        };
+        let mut state = ClientState::default();
+        let selection = Selection::default();
+        assert_eq!(verify_owner_change_page(&page, [1; 16], 10, &selection, 2, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
+        assert_eq!(verify_change_page(&page, [1; 16], 10, &selection, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
         assert_eq!(state, ClientState::default());
     }
 

@@ -3887,3 +3887,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Prove that a consecutive authenticated tenancy run establishes the occupied and vacant cells in a selection, that clipping and placement yield the owner epochs, and that crossing a tenancy trail entry preserves every selected cell when its changed hull is disjoint.
 - maps-to: NOTE-rev3 §A.4, §A.7 and §R4.3(e), R79 steps 3′ and 5′.
 - mutation-controls: omit a neighbouring span at a window edge, require a whole-span tile for a clipped window, omit the birth database from seating, and skip an intersecting edit.
+
+## R87 C.1 owner-page reply wire reader
+
+- status: todo
+- files: `rust/proto/rtdb.data.v1.proto`, `rust/crates/adapter-api/src/evidence/certificate.rs`.
+- obligation: Preserve OP4/OP6 through decoding, including optional time presence, a certificate proving the expected scope owner, and equality of the returned time and epoch with the verifier's output. A failed wire check leaves client state unchanged.
+- maps-to: R87 C.1 OP4 and C.11 D1 OP6; `OwnerPageHandoff.tla`; `owner-page-time-three-valued`.
+- mutation-controls: treat absent time as zero, accept wire time without matching the proof, or accept an unauthenticated owner epoch.
+- shell classifications: MOVED — sealed owner evidence for the completeness proof still uses the same decoder, now also used for the time witness. LOST — none.

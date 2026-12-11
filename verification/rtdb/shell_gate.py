@@ -24984,6 +24984,12 @@ class ShellTests(unittest.TestCase):
             ("owner-page-time-three-valued", "OP4 frame time opens its own timed seal at or below the cut",
              "let time = frame.header.system_time().ok_or(Invalid::Judge)?;",
              ("let time = frame.header.system_time().unwrap_or(Timestamp(0));",)),
+            ("owner-page-time-three-valued", "OP4 owner page time has presence and leaves the ordinary certificate tag unchanged",
+             "optional sint64 time_micros = 4;\n  CutCertificate certificate = 5;",
+             ("sint64 time_micros = 4;\n  CutCertificate certificate = 5;",)),
+            ("owner-page-time-three-valued", "OP4 wire progress matches the verified epoch and time before raising client state",
+             "if progress.epoch != complete.epoch || progress.time.map(|time| time.0) != complete.time_micros {",
+             ("if progress.epoch != complete.epoch {", "if progress.time.map(|time| time.0) != complete.time_micros {")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
