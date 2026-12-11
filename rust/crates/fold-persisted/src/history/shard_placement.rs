@@ -22,7 +22,7 @@ use crate::{proto, schemas::{SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSH
 use super::unit_scope::{AnchorChange, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 
 mod mark_fold;
-pub use mark_fold::MarkFoldState;
+pub use mark_fold::{MarkFoldState, MarkOpening, TrailOpening};
 
 /// The refusal of a `Place` record that the placement map cannot fold: an empty cell range, `Home` given to a shard
 /// other than home, an epoch below the shard's current one, or a range map that is not in canonical form.
@@ -1316,10 +1316,14 @@ impl ShardPlacement {
                 next.mark_step(*w, lease, last_grant, issued, *home_epoch, at)?;
                 // R79 §3.1, CR6: the fold is a function of home's log; a Mark whose digest is not the one this replay
                 // computes is a writer fault.
-                if next.mark_fold(*w, *lease_v, *lease_t, *home_epoch).digest() != *fold {
+                let opening = next.mark_fold(*w, *lease_v, *lease_t, *home_epoch);
+                if opening.digest() != *fold {
                     return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, format!(
                         "The Mark at version {at} commits to a fold this replay of home's log does not compute",
                     )));
+                }
+                if opening.placed_from > 0 {
+                    next.retain_mark_opening(opening);
                 }
             }
             ShardRecord::Adoption { place, shard } => next.adoption(*shard, *place, at)?,
@@ -2829,6 +2833,20 @@ mod tests {
 
     /// R79 §3.1: the placed tables a first `Place` finds are committed by its trail leaf, and every later change of the set
     /// is a `Tables` leaf of its own; an unchanged set adds nothing.
+    #[test]
+    fn retained_certificate_openings_survive_newer_topology_and_a_snapshot() {
+        let placed = DbHead::genesis([1; 16]).fold_shard_record(&place_record(1, 9), 4).unwrap();
+        let placement = placed.shard_placement();
+        let marked = placement.fold_sealed(&mark(5, 400, LastGrant::Full(vec![])), 5).unwrap();
+        let original = marked.mark_fold_state().judge().unwrap().clone();
+        let changed = marked.with_placed_tables([17].into(), 6);
+        let snapshot = MarkFoldState::decode(&changed.mark_fold_state().encode()).unwrap();
+        assert_eq!(snapshot.judge(), Some(&original));
+        assert_eq!(original.fold.trail.size() + 1, snapshot.trail_hashes().len() as u64);
+        assert!(snapshot.trail_opening(0).unwrap().tables.is_empty());
+        assert_eq!(snapshot.trail_opening(1).unwrap().tables[0].oid, 17);
+    }
+
     #[test]
     fn a_change_of_the_placed_tables_is_a_trail_leaf_once_the_database_is_placed() {
         use rtdb_history::mark_fold::TrailKind;

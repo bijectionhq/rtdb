@@ -437,6 +437,60 @@ impl ShardDatabases for LogShardDatabases {
         self.reader_of(database, log).await
     }
 
+    async fn certificate_frame(
+        &self, database: Uuid, shard: rtdb_format::log_record::shard::ShardId,
+        from: rtdb_value::coord::Version, through: rtdb_value::coord::Version, judge: bool,
+    ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
+        use rtdb_history::frame_header::{ControlKind, FrameHeader};
+        let log = if database == self.home.database() { self.home.clone() } else { self.log_of(database).await? };
+        let observed = log.head().await.map_err(log_anomaly)?;
+        let retained = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed).map_err(log_anomaly)?;
+        let probe = rtdb_log::FreshProbe::new(log.clone());
+        let end = probe.cut().await?.position().0;
+        let mut high = end;
+        let mut low = retained.collected_before.max(1);
+        let mut first = None;
+        while low <= high {
+            let at = low + (high - low) / 2;
+            let Some(frame) = self.archive.frame(&log, Lsn(at)).await? else {
+                let Some(next) = at.checked_add(1) else { break };
+                low = next;
+                continue;
+            };
+            let version = frame.version()?;
+            if version < from {
+                let Some(next) = at.checked_add(1) else { break };
+                low = next;
+            } else {
+                high = at - 1;
+                first = Some(frame);
+            }
+        }
+        let Some(mut frame) = first else { return Ok(None) };
+        loop {
+            let at = frame.position()?;
+            let version = frame.version()?;
+            if version > through { return Ok(None); }
+            let header = &frame.frame.opening.header;
+            let mark = header.control().is_some_and(|control| control.kind == ControlKind::Mark);
+            if matches!(header, FrameHeader::Continuing(_)) && mark == judge
+                && (!judge || version == from)
+            {
+                let rtdb_log::sealed_frame::SealedFrame { witness, frame } = frame;
+                let seal = witness.seal.ok_or_else(|| Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
+                    "The committed frame has no Exact seal"))?;
+                return Ok(Some(rtdb_history::certificate::SealedFrame {
+                    genesis: witness.genesis, seal, opening: frame.opening, path: frame.path,
+                }));
+            }
+            if judge || at.0 >= end || shard != rtdb_format::log_record::shard::ShardId::HOME {
+                return Ok(None);
+            }
+            let Some(next) = self.archive.frame(&log, Lsn(at.0 + 1)).await? else { return Ok(None) };
+            frame = next;
+        }
+    }
+
     /// Writes `root` as a root object of `database` on the checkpoint the newest writer's seat takes at its `through`,
     /// and drops every fenced segment of `database` that checkpoint covers (`SegmentLog::drop_covered_with`) through the drop-intent journal, oldest first.
     /// The object's bytes name the shard's catalog root, its frontier and its `through`; nothing opens the shard from
@@ -482,6 +536,16 @@ impl ShardDatabases for LogShardDatabases {
             DropCoveredError::Evidence(error) => error,
             DropCoveredError::Log(error) => segment_log_error(error),
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::CertificateFrames for LogShardDatabases {
+    async fn certificate_frame(
+        &self, database: Uuid, shard: rtdb_format::log_record::shard::ShardId,
+        from: rtdb_value::coord::Version, through: rtdb_value::coord::Version, judge: bool,
+    ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
+        ShardDatabases::certificate_frame(self, database, shard, from, through, judge).await
     }
 }
 

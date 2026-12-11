@@ -377,6 +377,7 @@ pub(crate) fn read_refusal(
         Reason::HistoryTruncated(cut) => cut,
         Reason::CutRetired(retired) => retired.cut.as_ref().ok_or_else(invalid)?,
         Reason::CutUnsealable(unsealable) => unsealable.cut.as_ref().ok_or_else(invalid)?,
+        Reason::CertificateRequired(required) => required.cut.as_ref().ok_or_else(invalid)?,
         Reason::Undone(undone) => {
             let marker = undone.restored_marker.as_ref().ok_or_else(invalid)?;
             let cap = undone.cap.as_ref().ok_or_else(invalid)?;

@@ -196,7 +196,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a placed typed read at a certified follower takes its shard reads from the follower's folded heads, not from a writer alone (ix-placeset)": "let shard_reads = if needs_shards \\{\\s*self\\.handle\\.shard_reads_under\\(admission\\)\\.await\\?"
+        "a placed typed read at a certified follower takes its shard reads from the follower's folded heads, not from a writer alone (ix-placeset)": "let shard_reads = if needs_shards \\|\\| certified \\{\\s*self\\.handle\\.shard_reads_under\\(admission\\)\\.await\\?"
       }
     }
   ]

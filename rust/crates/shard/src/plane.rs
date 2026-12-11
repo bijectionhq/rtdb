@@ -55,6 +55,7 @@ pub struct ShardPlane {
 pub(crate) enum Request {
     ShardReads,
     FollowerShardHeads(Arc<()>),
+    CertificateLogs,
     Start(NonZeroU32),
     Split { giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String> },
     Merge(ShardId),
@@ -70,6 +71,7 @@ pub(crate) enum Request {
 pub(crate) enum Answer {
     ShardReads(Option<ShardReads>),
     FollowerShardHeads((Vec<(ShardId, HeadState, Version)>, Marks)),
+    CertificateLogs(Arc<dyn crate::CertificateFrames>),
     Started,
     Split(Handoff),
     Merged(Version),
@@ -364,6 +366,7 @@ impl Plane for ShardPlane {
         let answer = match *request {
             Request::ShardReads => Answer::ShardReads(core.sharded().map(Sharded::reads)),
             Request::FollowerShardHeads(owner) => Answer::FollowerShardHeads(follower_shard_heads(core, &owner).await?),
+            Request::CertificateLogs => Answer::CertificateLogs(core.shard_databases()?),
             Request::Start(shards) => {
                 self.start(core, shards).await?;
                 Answer::Started
@@ -394,6 +397,9 @@ pub trait WriterShards {
     /// The assigned follower's head of every shard, home's first, each with the version through which it reached that
     /// shard's stream, and the newest Mark the follower folded ([`follower_shard_heads`]).
     async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<(Vec<(ShardId, HeadState, Version)>, Marks)>;
+
+    /// The passive log and archive source a replica uses to certify placed cuts.
+    async fn certificate_logs(&self) -> Result<Arc<dyn crate::CertificateFrames>>;
 
     /// Starts the shard runtime for a database of `shards` shards, home included ([`Plane::start`]).
     async fn start_shards_with(&self, shards: NonZeroU32) -> Result<()>;
@@ -448,6 +454,13 @@ impl WriterShards for WriterHandle {
     async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<(Vec<(ShardId, HeadState, Version)>, Marks)> {
         match ask(self, Request::FollowerShardHeads(Arc::clone(owner))).await? {
             Answer::FollowerShardHeads(heads) => Ok(heads),
+            _ => Err(no_runtime()),
+        }
+    }
+
+    async fn certificate_logs(&self) -> Result<Arc<dyn crate::CertificateFrames>> {
+        match ask(self, Request::CertificateLogs).await? {
+            Answer::CertificateLogs(logs) => Ok(logs),
             _ => Err(no_runtime()),
         }
     }

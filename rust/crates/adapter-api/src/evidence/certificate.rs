@@ -88,7 +88,6 @@ fn owner_frame(wire: &proto::OwnerFrame) -> Result<OwnerEvidence> {
 }
 
 /// Decodes only the authenticated R79 fields. Use [`verify_wire`] to check a reply.
-#[allow(deprecated)]
 pub fn decode(wire: &proto::CutCertificate) -> Result<Certificate> {
     if wire.mark_w != 0 || !wire.mark_grants.is_empty() || !wire.seals.is_empty() || wire.rows.len() != wire.owners.len() {
         return Err(Invalid::Malformed.anomaly());
@@ -129,6 +128,36 @@ pub fn verify_wire(
     wire: &proto::CutCertificate, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
 ) -> Result<Verified> {
     verify(&decode(wire)?, database, v, selection, kind, state)
+}
+
+/// Verifies the evidence of a wire read for the caller's selection, including the single-log downgrade check.
+pub fn verify_read_page(
+    page: &proto::ReadPage, database: [u8; 16], selection: &Selection, kind: &ReadKind, state: &mut ClientState,
+) -> Result<Option<Verdict>> {
+    let invalid = || Invalid::Malformed.anomaly();
+    let cut = required(&page.cut)?;
+    if cut.database_id.as_ref() != database { return Err(invalid()); }
+    let evidence = required(&page.evidence)?;
+    if let Some(certificate) = &evidence.certificate {
+        return verify_wire(certificate, database, cut.position, selection, kind, state).map(Verdict::Certified).map(Some);
+    }
+    if page.placed_from.is_some_and(|placed_from| cut.position >= placed_from) {
+        return Err(Invalid::Downgrade.anomaly());
+    }
+    match &evidence.anchor {
+        Some(proto::read_cut_evidence::Anchor::Genesis(_)) if cut.position == 0
+            && evidence.frame.is_none() && evidence.sealed.is_none() && evidence.frame_sealed.is_none() => Ok(None),
+        Some(proto::read_cut_evidence::Anchor::Record(anchor)) => {
+            let sealed = evidence.frame_sealed.as_ref().or(evidence.sealed.as_ref()).ok_or_else(invalid)?;
+            let frame = sealed_frame(sealed, required(&evidence.frame)?)?;
+            if anchor.frame_digest.as_ref() != frame.opening.header.digest() {
+                return Err(invalid());
+            }
+            let evidence = CutEvidence::SingleLog(Box::new(frame));
+            judge(&evidence, database, cut.position, selection, kind, state).map(Some)
+        }
+        _ => Err(invalid()),
+    }
 }
 
 fn encode_range<L: FoldLeaf>(leaves: &[L], proof: &RangeProof) -> proto::RangeProof {
@@ -238,8 +267,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
-    fn unauthenticated_wire_fields_cannot_advance_client_state() {
+        fn unauthenticated_wire_fields_cannot_advance_client_state() {
         let mut state = ClientState::default();
         for message in [
             proto::CutCertificate { version: 7, mark_w: 8, ..Default::default() },

@@ -235,6 +235,7 @@ impl DatabaseHandle {
     /// ([`rtdb_shard::ShardReads::following`]), with every owner admitted under the family mask `admission` took. `None` for a
     /// handle that follows none, for one with no port to home, and for a database of one shard, whose reads take today's path.
     pub async fn follower_shard_reads(&self, admission: &ReadAdmission) -> Result<Option<rtdb_shard::ShardReads>> {
+        use rtdb_shard::WriterShards as _;
         let Some(followed) = &self.follower else { return Ok(None) };
         let Some(port) = followed.home.get() else { return Ok(None) };
         let parts = self.follower_shard_heads().await?;
@@ -246,7 +247,9 @@ impl DatabaseHandle {
         let epoch = followed.replica.applied().epoch;
         let parts = parts.into_iter()
             .map(|part| (part.shard, part.head.state().clone(), rtdb_value::coord::Version(part.streamed)));
-        rtdb_shard::ShardReads::following(parts, placement, epoch, Arc::clone(port), Arc::clone(admission.family_closure())).map(Some)
+        let mut reads = rtdb_shard::ShardReads::following(parts, placement, epoch, Arc::clone(port), Arc::clone(admission.family_closure()))?;
+        reads.certificate_logs = Some(self.writes.certificate_logs().await?);
+        Ok(Some(reads))
     }
 
     /// The shard reads a read across shards runs under: this node's writer's, and at a certified follower with no writer of its

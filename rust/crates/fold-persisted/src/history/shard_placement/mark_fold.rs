@@ -30,6 +30,64 @@ use rtdb_format::log_record::shard::ShardId;
 
 const STATE_VERSION: u8 = 1;
 
+/// The canonical leaves committed by a retained placement trail step.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrailOpening {
+    pub placement: Vec<PlacementLeaf>,
+    pub tables: Vec<TableLeaf>,
+    pub owners: Vec<OwnerRow>,
+}
+
+impl TrailOpening {
+    fn put(&self, bytes: &mut Vec<u8>) {
+        put_list(bytes, self.placement.iter(), put_leaf);
+        put_list(bytes, self.tables.iter(), put_leaf);
+        put_list(bytes, self.owners.iter(), put_leaf);
+    }
+
+    fn take(bytes: &mut &[u8]) -> Option<Self> {
+        Some(Self { placement: take_list(bytes)?, tables: take_list(bytes)?, owners: take_list(bytes)? })
+    }
+
+    fn matches(&self, leaf: &TrailLeaf) -> bool {
+        tree_of(&self.placement) == leaf.placement && tree_of(&self.tables) == leaf.tables && tree_of(&self.owners) == leaf.owners
+    }
+}
+
+/// The opening of the newest accepted home Mark, fixed at that Mark even if more records have since folded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarkOpening {
+    pub fold: MarkFold,
+    pub owners: Vec<OwnerRow>,
+    pub segments: Vec<SegmentEntry>,
+    pub tenures: Vec<TenureRow>,
+    pub undone: Vec<UndoneLeaf>,
+}
+
+impl MarkOpening {
+    fn put(&self, bytes: &mut Vec<u8>) {
+        put_leaf_bytes(bytes, &self.fold.encode());
+        put_list(bytes, self.owners.iter(), put_leaf);
+        put_list(bytes, self.segments.iter(), put_leaf);
+        put_list(bytes, self.tenures.iter(), put_leaf);
+        put_list(bytes, self.undone.iter(), put_leaf);
+    }
+
+    fn take(bytes: &mut &[u8]) -> Option<Self> {
+        let fold = MarkFold::decode(take_leaf_bytes(bytes)?)?;
+        let owners = take_list(bytes)?;
+        let segments = take_list(bytes)?;
+        let tenures = take_list(bytes)?;
+        let undone = take_list(bytes)?;
+        if tree_of(&owners) != fold.owners || tree_of(&segments) != fold.segments
+            || tree_of(&tenures) != fold.tenures || tree_of(&undone) != fold.undone
+        {
+            return None;
+        }
+        Some(Self { fold, owners, segments, tenures, undone })
+    }
+}
+
 /// The fold state the placement map carries (module docs).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MarkFoldState {
@@ -38,6 +96,8 @@ pub struct MarkFoldState {
     trail_hashes: Vec<Hash>,
     /// The trail leaves at or above the history floor, by their index in the trail.
     trail: BTreeMap<u64, TrailLeaf>,
+    openings: BTreeMap<u64, std::sync::Arc<TrailOpening>>,
+    judge: Option<std::sync::Arc<MarkOpening>>,
     tenures: Vec<TenureRow>,
     /// The version each placed shard's current epoch began at, by shard number.
     epoch_from: BTreeMap<u32, u64>,
@@ -72,6 +132,10 @@ impl MarkFoldState {
 
     /// Every trail leaf's hash, in order.
     pub fn trail_hashes(&self) -> &[Hash] { &self.trail_hashes }
+
+    pub fn trail_opening(&self, index: u64) -> Option<&TrailOpening> { self.openings.get(&index).map(std::sync::Arc::as_ref) }
+
+    pub fn judge(&self) -> Option<&MarkOpening> { self.judge.as_deref() }
 
     pub fn tenures(&self) -> &[TenureRow] { &self.tenures }
 
@@ -121,6 +185,14 @@ impl MarkFoldState {
         }
         put_u64(&mut bytes, self.placed_from);
         bytes.extend(self.home);
+        put_list(&mut bytes, self.openings.iter(), |bytes, (&index, opening)| {
+            put_u64(bytes, index);
+            opening.put(bytes);
+        });
+        bytes.push(u8::from(self.judge.is_some()));
+        if let Some(judge) = &self.judge {
+            judge.put(&mut bytes);
+        }
         bytes
     }
 
@@ -168,8 +240,21 @@ impl MarkFoldState {
         };
         let placed_from = take_u64(&mut cursor)?;
         let home = take::<16>(&mut cursor)?;
+        let mut openings = BTreeMap::new();
+        for _ in 0..take_u64(&mut cursor)? {
+            let index = take_u64(&mut cursor)?;
+            let opening = TrailOpening::take(&mut cursor)?;
+            if !opening.matches(trail.get(&index)?) || openings.insert(index, std::sync::Arc::new(opening)).is_some() {
+                return None;
+            }
+        }
+        let judge = match take::<1>(&mut cursor)? {
+            [0] => None,
+            [1] => Some(std::sync::Arc::new(MarkOpening::take(&mut cursor)?)),
+            _ => return None,
+        };
         cursor.is_empty().then_some(Self {
-            trail_hashes, trail, tenures, epoch_from, merge_fences, segments, tables, incarnation, undone, restoring, placed_from, home,
+            trail_hashes, trail, openings, judge, tenures, epoch_from, merge_fences, segments, tables, incarnation, undone, restoring, placed_from, home,
         })
     }
 }
@@ -228,13 +313,14 @@ impl ShardPlacement {
     /// Appends the trail leaf of the roster-changing record of `kind` at version `at`: the tiling, the placed tables and
     /// the owner rows in force from it.
     pub(super) fn push_trail(&mut self, kind: TrailKind, at: u64) {
+        let opening = TrailOpening { placement: self.placement_leaves(), tables: self.table_leaves(), owners: self.owner_rows() };
         let leaf = TrailLeaf {
-            version: at, kind, placement: tree_of(&self.placement_leaves()), tables: tree_of(&self.table_leaves()),
-            owners: tree_of(&self.owner_rows()),
+            version: at, kind, placement: tree_of(&opening.placement), tables: tree_of(&opening.tables), owners: tree_of(&opening.owners),
         };
         let index = self.mark_fold.trail_hashes.len() as u64;
         self.mark_fold.trail_hashes.push(leaf.leaf());
         self.mark_fold.trail.insert(index, leaf);
+        self.mark_fold.openings.insert(index, std::sync::Arc::new(opening));
     }
 
     /// Records that a `Place` at `at` set `shard`'s epoch to `epoch` (R79 §3.1): the version its epoch began at moves when
@@ -336,6 +422,7 @@ impl ShardPlacement {
             return next;
         };
         next.mark_fold.trail.retain(|&index, _| index >= keep);
+        next.mark_fold.openings.retain(|&index, _| index >= keep);
         let current: BTreeMap<u32, u64> = next.epochs.iter().map(|(&shard, &epoch)| (shard, epoch)).collect();
         let epoch_from = next.mark_fold.epoch_from.clone();
         next.mark_fold.segments.retain(|&(shard, epoch, _), _| {
@@ -380,18 +467,42 @@ impl ShardPlacement {
         }
     }
 
+    pub(super) fn retain_mark_opening(&mut self, fold: MarkFold) {
+        self.mark_fold.judge = Some(std::sync::Arc::new(MarkOpening {
+            fold,
+            owners: self.owner_rows(),
+            segments: self.mark_fold.segments.values().copied().collect(),
+            tenures: self.mark_fold.tenures.clone(),
+            undone: self.mark_fold.undone.clone(),
+        }));
+    }
+
     /// The trail's root with its size.
     pub fn trail_root(&self) -> TreeRoot { Peaks::of(&self.mark_fold.trail_hashes).tree_root() }
 
     pub(super) fn set_mark_fold_state(&mut self, state: MarkFoldState) { self.mark_fold = state; }
 }
 
+fn put_leaf_bytes(bytes: &mut Vec<u8>, encoded: &[u8]) {
+    bytes.extend((encoded.len() as u32).to_be_bytes());
+    bytes.extend_from_slice(encoded);
+}
+
+fn take_leaf_bytes<'a>(bytes: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let len = u32::from_be_bytes(take(bytes)?) as usize;
+    let (encoded, rest) = bytes.split_at_checked(len)?;
+    *bytes = rest;
+    Some(encoded)
+}
+
+fn take_list<L: FoldLeaf>(bytes: &mut &[u8]) -> Option<Vec<L>> {
+    (0..take_u64(bytes)?).map(|_| take_leaf(bytes)).collect()
+}
+
 fn put_u64(bytes: &mut Vec<u8>, value: u64) { bytes.extend(value.to_be_bytes()); }
 
 fn put_leaf<L: FoldLeaf>(bytes: &mut Vec<u8>, leaf: &L) {
-    let encoded = leaf.encode();
-    bytes.extend((encoded.len() as u32).to_be_bytes());
-    bytes.extend(encoded);
+    put_leaf_bytes(bytes, &leaf.encode());
 }
 
 fn put_list<T>(bytes: &mut Vec<u8>, items: impl ExactSizeIterator<Item = T>, mut put: impl FnMut(&mut Vec<u8>, T)) {

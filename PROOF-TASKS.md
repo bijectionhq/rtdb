@@ -3434,3 +3434,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve the unique installed seat and adoption correspondence across the durable intent, Place, source end and destination head.
 - maps-to: RTDB.Multi.CopiedTail, shard-remote-run, r88-split-seat.
 - mutation-controls: skip Open, pool class or PoolDomain, skip the domain mirror, select again after a durable intent, or trust a peer with a different physical pool.
+
+### R79 durable openings and read certificate delivery
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/database/src/serving.rs`
+- obligation: prove that retained trail and judge openings still match the sealed Mark after pruning, and that every requested placed read emits a certificate accepted by the shared verifier or a retryable refusal.
+- maps-to: R79 §3.3, §3.5, CR1–CR7 and SHARD-v2 §3 V5′.
+- mutation-controls: skip saving a trail opening, verify a different selection, allow a placed Exact frame on the single-log path.

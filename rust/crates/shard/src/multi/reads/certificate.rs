@@ -1,0 +1,167 @@
+//! Opens a durable home Mark and the owner frames it judges (R79 §3.3).
+
+use std::collections::BTreeSet;
+
+use rtdb_fold_persisted::history::{MarkFoldState, MarkOpening, ShardPlacement, TrailOpening};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_history::{
+    certificate::{self, Certificate, ClientState, HomeProof, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, ReadKind, RowAtU,
+        SealedOwner, SegmentProof, Selection, TableClass, TenureProof, TrailProof},
+    frame_header::FrameStream,
+    mark_fold::{FoldLeaf, OwnerRow, TableLeaf},
+    merkle::RangeProof,
+};
+use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
+use uuid::Uuid;
+
+use crate::{CertificateFrames, ShardDatabases, errors::CERTIFICATE_REQUIRED};
+
+pub(crate) struct LogCertificateFrames(pub std::sync::Arc<dyn ShardDatabases>);
+
+#[async_trait::async_trait]
+impl CertificateFrames for LogCertificateFrames {
+    async fn certificate_frame(
+        &self, database: Uuid, shard: ShardId, from: Version, through: Version, judge: bool,
+    ) -> Result<Option<certificate::SealedFrame>> {
+        self.0.certificate_frame(database, shard, from, through, judge).await
+    }
+}
+
+fn required(version: Version) -> Anomaly {
+    Anomaly::from_code(CERTIFICATE_REQUIRED, "A verifying certificate is required for this placed cut")
+        .with_context("cut", version.0.into())
+}
+
+fn proof<L: FoldLeaf>(rows: &[L], first: usize, n: usize) -> Option<RangeProof> {
+    RangeProof::prove(&rows.iter().map(FoldLeaf::leaf).collect::<Vec<_>>(), first as u64, n as u64)
+}
+
+fn row(rows: &[OwnerRow], shard: u32) -> Option<ProvenRow> {
+    let index = rows.binary_search_by_key(&shard, |row| row.shard).ok()?;
+    Some(ProvenRow { row: rows[index], proof: proof(rows, index, 1)? })
+}
+
+fn trail_at<'a>(state: &'a MarkFoldState, judge: &MarkOpening, version: u64) -> Option<(&'a TrailOpening, TrailProof)> {
+    let size = usize::try_from(judge.fold.trail.size()).ok()?;
+    let (&index, &leaf) = state.trail().iter().rev().find(|&(index, leaf)| *index < size as u64 && leaf.version <= version)?;
+    let mut leaves = vec![leaf];
+    if index + 1 < size as u64 {
+        leaves.push(*state.trail().get(&(index + 1))?);
+    }
+    let proof = RangeProof::prove(state.trail_hashes().get(..size)?, index, leaves.len() as u64)?;
+    Some((state.trail_opening(index)?, TrailProof { leaves, proof }))
+}
+
+fn table(placed: &[TableLeaf], oid: u32) -> Option<TableClass> {
+    if placed.is_empty() {
+        return Some(TableClass { oid, run: Vec::new(), proof: None });
+    }
+    let (first, count) = match placed.binary_search_by_key(&oid, |leaf| leaf.oid) {
+        Ok(index) => (index, 1),
+        Err(0) => (0, 1),
+        Err(index) if index == placed.len() => (index - 1, 1),
+        Err(index) => (index - 1, 2),
+    };
+    Some(TableClass { oid, run: placed[first..first + count].to_vec(), proof: Some(proof(placed, first, count)?) })
+}
+
+fn selection_at(opening: &TrailOpening, selection: &Selection) -> Option<(Vec<TableClass>, Option<PlacementProof>, BTreeSet<u32>)> {
+    let tables = selection.tables.iter().copied().collect::<BTreeSet<_>>();
+    let classes = tables.iter().map(|&oid| table(&opening.tables, oid)).collect::<Option<_>>()?;
+    let placed = opening.tables.iter().any(|table| tables.contains(&table.oid));
+    let mut owners = BTreeSet::from([0]);
+    if !placed {
+        return Some((classes, None, owners));
+    }
+    let mut covered = opening.placement.iter().enumerate().filter(|(_, leaf)| {
+        let span = CellRange { start: leaf.start, end: leaf.end };
+        selection.windows.iter().any(|window| span.intersect(window).is_some())
+    });
+    let (first, first_leaf) = covered.next()?;
+    owners.insert(first_leaf.shard);
+    let mut last = first;
+    for (index, leaf) in covered {
+        owners.insert(leaf.shard);
+        last = index;
+    }
+    let run = opening.placement[first..=last].to_vec();
+    let placement = PlacementProof { proof: proof(&opening.placement, first, run.len())?, leaves: run };
+    Some((classes, Some(placement), owners))
+}
+
+fn owner_opening(
+    state: &MarkFoldState, judge: &MarkOpening, current: OwnerRow, frame: certificate::SealedFrame,
+) -> Option<SealedOwner> {
+    let opened = frame.open().ok()?;
+    if current.shard == 0 {
+        return Some(SealedOwner { frame, row_at_u: None, segment: None, tenure: None });
+    }
+    let FrameStream::Shard { shard, epoch, home_epoch } = opened.header.coordinates().stream else { return None };
+    if shard.get() != current.shard { return None; }
+    let row_at_u = if opened.version < current.epoch_from {
+        let (at, trail) = trail_at(state, judge, opened.version)?;
+        Some(RowAtU { trail, row: row(&at.owners, shard.get())? })
+    } else {
+        None
+    };
+    let segments = &judge.segments;
+    let index = segments.partition_point(|entry| entry.key() <= (shard.get(), epoch, opened.at)).checked_sub(1)?;
+    let end = (index + 2).min(segments.len());
+    let segment = SegmentProof { entries: segments[index..end].to_vec(), proof: proof(segments, index, end - index)? };
+    let tenures = &judge.tenures;
+    let index = tenures.iter().position(|row| row.admits(home_epoch, opened.version))?;
+    let tenure = TenureProof { row: tenures[index], proof: proof(tenures, index, 1)? };
+    Some(SealedOwner { frame, row_at_u, segment: Some(segment), tenure: Some(tenure) })
+}
+
+impl crate::ShardReads {
+    /// Certifies an admitted cut with the same verifier the wire reader uses.
+    pub async fn authenticated_cut(
+        &self, database: Uuid, version: Version, selection: &Selection, kind: &ReadKind, incarnation_lsn: u64,
+    ) -> Result<Certificate> {
+        let logs = self.certificate_logs.as_deref().ok_or_else(|| required(version))?;
+        // A newly durable Mark can already be visible in the home writer's published state.
+        let placement = self.readers.get(&ShardId::HOME).and_then(|reader| reader.head())
+            .map(|head| head.meta.shard_placement().clone())
+            .filter(|placement| placement.mark_w() > self.placement.mark_w());
+        build(logs, database, placement.as_ref().unwrap_or(&self.placement), version, selection, kind, incarnation_lsn).await
+    }
+}
+
+/// Builds and verifies the certificate against the exact selection the caller used.
+pub(crate) async fn build(
+    databases: &dyn CertificateFrames, database: Uuid, placement: &ShardPlacement, version: Version,
+    selection: &Selection, kind: &ReadKind, incarnation_lsn: u64,
+) -> Result<Certificate> {
+    let missing = || required(version);
+    let state = placement.mark_fold_state();
+    let judge = state.judge().filter(|judge| judge.fold.w >= version.0).ok_or_else(missing)?;
+    let w = Version(judge.fold.w);
+    let judge_frame = databases.certificate_frame(database, ShardId::HOME, w, w, true).await?.ok_or_else(missing)?;
+    let (opening, at_version) = trail_at(state, judge, version.0).ok_or_else(missing)?;
+    let (tables, placement, selected) = selection_at(opening, selection).ok_or_else(missing)?;
+    let mut owners = Vec::new();
+    for shard in selected {
+        let at_v = row(&opening.owners, shard).ok_or_else(missing)?;
+        let at_j = row(&judge.owners, shard).ok_or_else(missing)?;
+        let owed = Version(at_j.row.last_grant.min(version.0));
+        let owner_db = if shard == 0 { database } else { Uuid::from_bytes(at_v.row.database) };
+        let fenced = shard != 0 && at_j.row.fenced_through != 0 && at_j.row.fenced_through >= owed.0;
+        let frame = databases.certificate_frame(owner_db, ShardId(shard), owed, w, false).await;
+        let evidence = match frame {
+            Ok(Some(frame)) => OwnerEvidence::Sealed(Box::new(owner_opening(state, judge, at_j.row, frame).ok_or_else(missing)?)),
+            Ok(None) | Err(_) if fenced => OwnerEvidence::Fenced,
+            Ok(None) => return Err(missing()),
+            Err(error) => return Err(error),
+        };
+        owners.push(OwnerProof { at_v, at_j, evidence });
+    }
+    let certificate = Certificate {
+        version: version.0, judge: HomeProof { frame: judge_frame, fold: judge.fold.clone() },
+        at_version, tables, placement, owners, undone: judge.undone.clone(),
+    };
+    let mut client = ClientState { incarnation_lsn, ..ClientState::default() };
+    certificate::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)
+        .map_err(|error| missing().with_context("verification", format!("{error:?}").into()))?;
+    Ok(certificate)
+}

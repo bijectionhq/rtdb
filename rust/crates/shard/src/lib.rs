@@ -34,6 +34,7 @@ mod due_inventory;
 mod claims;
 mod kept_owner;
 mod errors;
+pub use errors::CERTIFICATE_REQUIRED;
 mod plane;
 mod multi;
 mod owner;
@@ -79,7 +80,7 @@ pub(crate) use owner::port::{home_only_anchor_elsewhere, late, misrouted, moved,
 pub use multi::port::{CoordinationPort as ShardPort, ReadLeaseGrant, Registration, ScopedAsk, XactAsk};
 pub use multi::xacts::XactEnd;
 pub use multi::marks::{MarkVector, Marks};
-pub use owner::reads::evidence::{CutCertificate, LogSealers, MarkEvidence, OwnerEvidence, OwnerSeal, OwnerSealer, SealedHead};
+pub use owner::reads::evidence::{CertificateFrames, CutCertificate, LogSealers, MarkEvidence, OwnerEvidence, OwnerSeal, OwnerSealer, SealedHead};
 pub use due_inventory::{DueInventoryPage, InventoryCursor, OwnerCoverage, OwnerDueSource, OwnerDues, inventory_page};
 pub use placement::tiling::Answer;
 pub use multi::remote::stream_merge::{FollowerMerge, MergeCore, StreamRead, fences, merge_streams, merge_streams_over};

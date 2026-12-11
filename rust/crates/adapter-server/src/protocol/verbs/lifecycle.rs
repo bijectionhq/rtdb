@@ -328,6 +328,7 @@ mod restore_tests {
         });
         assert!(restore_done(&done, asked.scope, asked.target, false).is_err());
         done.cut_evidence.as_mut().unwrap().proof = Some(proto::restore_cut_evidence::Proof::Exact(proto::ReadCutEvidence {
+            frame: None, frame_sealed: None,
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None,
         }));
         assert!(restore_done(&done, asked.scope, asked.target, false).is_err());
@@ -344,6 +345,7 @@ mod restore_tests {
         done.marker_evidence = Some(proto::RestoreMarkerEvidence {
             cut: Some(proto::Cut { position: 9, ..to.clone() }),
             exact: Some(proto::ReadCutEvidence {
+                frame: None, frame_sealed: None,
                 anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record { frame_digest: vec![3; 32].into() })),
                 sealed: Some(seal_evidence(&segment, Some(&signed), proto::SealKind::Exact)),
                 certificate: None,

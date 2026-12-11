@@ -224,7 +224,11 @@ where
                 Err(internal_status("adapter read answered at the wrong speculative cut", RefusalEffect::NotApplied))?;
             }
             fields::read_provenance(cut, evidence, require_cut_evidence)?;
-            if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0) {
+            let placed = page.placed_from.is_some_and(|placed_from| cut.position >= placed_from);
+            if require_cut_evidence && placed && evidence.is_none_or(|evidence| evidence.certificate.is_none()) {
+                Err(internal_status("placed read is missing its cut certificate", RefusalEffect::NotApplied))?;
+            }
+            if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0 && !placed) {
                 fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
             }
             let admitted = basis.get_or_insert_with(|| {

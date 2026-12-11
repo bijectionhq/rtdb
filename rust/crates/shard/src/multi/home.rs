@@ -248,7 +248,7 @@ impl HomeState {
     /// Folds what a frame of home's own stream changes in home's metadata once it landed: the schema admission it
     /// carries, a `Place` into the placement map, stage 2's records and the version lease, and a restore's cap into the
     /// predecessor. Returns whether it is a stage-2 record, which wakes a waiting grant.
-    fn fold_home_meta(&mut self, version: Version, record: &Record, sections: &rtdb_history::Entry) -> bool {
+    fn fold_home_meta(&mut self, version: Version, lsn: Lsn, record: &Record, sections: &rtdb_history::Entry) -> bool {
         match admit_lazy_schemas(self.meta.clone(), sections) {
             Ok(meta) => self.meta = meta,
             Err(error) => tracing::error!(%error, "Home's log holds a schema admission its inventory refuses"),
@@ -309,10 +309,15 @@ impl HomeState {
             let cap = Timestamp(restored.cap);
             self.previous = Some(self.previous.map_or(cap, |previous| previous.max(cap)));
             // SHARD-v2 R60 §3: the restore fences the reservation book at its own record, as every replay's placement map does.
-            self.meta = self.meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));
+            self.meta = self.meta.fence_reservations(version.0, restored.position.0, Some(restored.cap))
+                .restored_at_position(version.0, lsn.0);
             if let Some(fence) = self.meta.shard_placement().reservation_fence() {
                 self.reservations.restored(fence);
             }
+        }
+        if let Ok(Some(raised)) = sections.decode_section::<rtdb_fold_persisted::sections::HistoryFloorRaised>() {
+            let placement = self.meta.shard_placement().prune_mark_fold(raised.position.0);
+            self.meta = self.meta.with_shard_placement(placement);
         }
         stage_2_record
     }
@@ -334,7 +339,7 @@ impl HomeState {
             if let Some(takeover) = self.takeover.as_mut() {
                 takeover.committed(version);
             }
-            self.fold_home_meta(version, &frame.record, &frame.sections);
+            self.fold_home_meta(version, frame.lsn, &frame.record, &frame.sections);
             if ships_to_shards(&frame.record, &frame.sections) && !self.globals.iter().any(|global| global.version == version) {
                 let at = self.globals.partition_point(|global| global.version < version);
                 self.globals.insert(at, GlobalRecord { version, record: frame.record, sections: frame.sections });
@@ -1711,7 +1716,7 @@ impl Home {
                     let armed = state.armed.contains(&version);
                     resumed |= state.settle_home([version]);
                     state.fold_placed_tables(version, placed_tables);
-                    committed_globals |= state.fold_home_meta(version, &record, &sections);
+                    committed_globals |= state.fold_home_meta(version, lsn, &record, &sections);
                     let ships = ships_to_shards(&record, &sections);
                     committed_globals |= armed || ships;
                     if ships {

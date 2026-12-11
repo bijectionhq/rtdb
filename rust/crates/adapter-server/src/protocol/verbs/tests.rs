@@ -2196,6 +2196,7 @@ fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
 
 fn held_evidence(byte: u8) -> proto::ReadCutEvidence {
     proto::ReadCutEvidence {
+        frame: None, frame_sealed: None,
         anchor: Some(proto::read_cut_evidence::Anchor::Record(
             proto::read_cut_evidence::Record {
                 frame_digest: Bytes::from(vec![byte; 32]),
@@ -2224,7 +2225,7 @@ fn adapter_held_read_checks_its_cut_evidence() {
     assert!(fields::read_provenance(&cut, Some(&anchor), true).is_ok());
     assert!(fields::read_provenance(&cut, None, true).is_err(), "asked for, the evidence is present");
     assert!(fields::read_provenance(&cut, None, false).is_ok());
-    let genesis = proto::ReadCutEvidence { anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None };
+    let genesis = proto::ReadCutEvidence { frame: None, frame_sealed: None, anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None };
     assert!(fields::read_provenance(&cut, Some(&genesis), true).is_err(), "a genesis anchor names position zero only");
 }
 

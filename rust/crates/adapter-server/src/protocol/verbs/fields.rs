@@ -121,6 +121,9 @@ pub(crate) fn read_provenance(
     }
     let valid_anchor = match evidence {
         None => !require_cut,
+        Some(evidence) if evidence.certificate.is_some() && evidence.anchor.is_none() => {
+            cut.position != 0 && evidence.sealed.is_none() && evidence.frame.is_none()
+        }
         Some(evidence) => match &evidence.anchor {
             Some(Anchor::Record(record)) => cut.position != 0 && record.frame_digest.len() == 32,
             Some(Anchor::Genesis(_)) => cut.position == 0,

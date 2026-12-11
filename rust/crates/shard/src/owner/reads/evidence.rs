@@ -21,6 +21,14 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{errors::CERTIFICATE_INVALID, multi::marks::MarkVector, owner::reads::pinned::PinnedCut, owner::reads::fresh::{ShardReads, not_running}};
 
+/// A passive reader of the original Exact frame evidence, on any seat or from its archive.
+#[async_trait::async_trait]
+pub trait CertificateFrames: Send + Sync {
+    async fn certificate_frame(
+        &self, database: uuid::Uuid, shard: ShardId, from: Version, through: Version, judge: bool,
+    ) -> Result<Option<rtdb_history::certificate::SealedFrame>>;
+}
+
 /// One owner's signed head: the writer's seal of the tip of its own log, with the genesis of its segment (`WriterSeal::bytes`), the
 /// database it seals and the log position it holds.
 #[derive(Clone, Debug, PartialEq, Eq)]

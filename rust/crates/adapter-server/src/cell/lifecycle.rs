@@ -405,7 +405,7 @@ pub fn suspension_receipt(
         retry_key: Bytes::copy_from_slice(suspension.retry_key),
         fence_cut: Some(proto::Cut { database_id, position: suspension.position, time_micros: suspension.time_micros }),
         fence_head_version: suspension.fence_head_version,
-        cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { anchor: Some(anchor), sealed: sealed.clone(), certificate: None }),
+        cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { frame: None, frame_sealed: None, anchor: Some(anchor), sealed: sealed.clone(), certificate: None }),
         sealed,
     })
 }

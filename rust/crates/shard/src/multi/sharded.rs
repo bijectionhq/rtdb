@@ -459,6 +459,7 @@ impl Sharded {
             placement: self.home.placement(),
             born: self.born.clone(),
             sealer: Some(Arc::new(crate::LogSealers { home: Arc::clone(&self.log) as Arc<dyn HomeLog>, owns: self.own_ports.clone() })),
+            certificate_logs: Some(Arc::new(crate::multi::reads::certificate::LogCertificateFrames(Arc::clone(&self.own)))),
             family: Arc::clone(self.factory.family()),
         }
     }

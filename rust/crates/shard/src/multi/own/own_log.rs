@@ -57,6 +57,15 @@ pub trait ShardDatabases: crate::HeldParts {
     /// appends nothing.
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>>;
 
+    /// Finds the first continuing frame on the owner's version line at or above `from` and at or below `through`.
+    /// Where `judge` is set, the frame must be the home Mark at exactly `from`.
+    async fn certificate_frame(
+        &self, database: Uuid, shard: ShardId, from: Version, through: Version, judge: bool,
+    ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
+        let _ = (database, shard, from, through, judge);
+        Ok(None)
+    }
+
     /// Trims `database`'s log below `root`, its shard's newest root, which home's published root of roots lists
     /// (SHARD-v1 §8 "Trim, stage 2"): every record at or below the root's `through`, a position of this log, may go,
     /// since the shard's replay resumes after it. The shard's replay starts above it.

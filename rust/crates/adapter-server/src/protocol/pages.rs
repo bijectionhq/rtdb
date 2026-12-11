@@ -392,6 +392,7 @@ pub async fn typed_read_page(
         register_digest: bytes::Bytes::copy_from_slice(&read.register.digest()),
         definitions,
         speculative: None,
+        placed_from: read.placed_from,
     })
 }
 
@@ -437,49 +438,28 @@ pub fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEv
         Some(digest) => Anchor::Record(Record { frame_digest: bytes::Bytes::copy_from_slice(&digest) }),
         None => Anchor::Genesis(proto::Empty {}),
     };
-    proto::ReadCutEvidence { anchor: Some(anchor), sealed, certificate: None }
+    proto::ReadCutEvidence { frame_sealed: None, anchor: Some(anchor), sealed, certificate: None, frame: None }
 }
 
-/// [`cut_evidence`] with the certificate of a cut across owners (SHARD-v2 R58), where the read had one.
+/// Encodes the authenticated certificate and, for an Exact named cut, its owner frame when supplied.
 pub fn certified_cut_evidence(
-    frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEvidence>, certificate: Option<&rtdb_shard::CutCertificate>,
-) -> proto::ReadCutEvidence {
-    proto::ReadCutEvidence { certificate: certificate.map(certificate_message), ..cut_evidence(frame_digest, sealed) }
-}
-
-/// A cut certificate as the wire carries it.
-#[allow(deprecated)]
-pub fn certificate_message(certificate: &rtdb_shard::CutCertificate) -> proto::CutCertificate {
-    proto::CutCertificate {
-        version: certificate.version.0,
-        mark_w: certificate.mark.w.0,
-        mark_grants: certificate.mark.last_grant.iter()
-            .map(|(shard, version)| proto::cut_certificate::Grant { shard: shard.0, version: version.0 }).collect(),
-        seals: certificate.seals.iter().map(|seal| proto::cut_certificate::OwnerSeal {
-            shard: seal.shard.0, epoch: seal.epoch, frontier: seal.frontier.0,
-            database: bytes::Bytes::copy_from_slice(&seal.head.database), lsn: seal.head.lsn,
-            seal: bytes::Bytes::copy_from_slice(&seal.head.seal),
-        }).collect(),
-        ..proto::CutCertificate::default()
-    }
-}
-
-/// The certificate a wire message carries, `None` where a field is malformed.
-#[allow(deprecated)]
-pub fn certificate_of(message: &proto::CutCertificate) -> Option<rtdb_shard::CutCertificate> {
-    use rtdb_shard::{CutCertificate, MarkEvidence, OwnerSeal, SealedHead};
-    let version = rtdb_value::coord::Version;
-    Some(CutCertificate {
-        version: version(message.version),
-        mark: MarkEvidence {
-            w: version(message.mark_w),
-            last_grant: message.mark_grants.iter().map(|grant| (rtdb_format::log_record::shard::ShardId(grant.shard), version(grant.version))).collect(),
-        },
-        seals: message.seals.iter().map(|seal| Some(OwnerSeal {
-            shard: rtdb_format::log_record::shard::ShardId(seal.shard), epoch: seal.epoch, frontier: version(seal.frontier),
-            head: SealedHead { database: <[u8; 16]>::try_from(seal.database.as_ref()).ok()?, lsn: seal.lsn, seal: seal.seal.to_vec() },
-        })).collect::<Option<Vec<_>>>()?,
-    })
+    certificate: &rtdb_history::certificate::Certificate, exact: bool,
+) -> rtdb_value::error::Result<proto::ReadCutEvidence> {
+    use rtdb_history::certificate::OwnerEvidence;
+    let message = rtdb_adapter_api::evidence::certificate::encode(certificate)?;
+    let owner = exact.then(|| certificate.owners.iter().find_map(|owner| match &owner.evidence {
+        OwnerEvidence::Sealed(opened) if opened.frame.open().is_ok_and(|frame| frame.version == certificate.version) =>
+            Some(&opened.frame),
+        _ => None,
+    })).flatten();
+    let mut evidence = if let Some(owner) = owner {
+        let (sealed, frame) = rtdb_adapter_api::evidence::certificate::encode_frame(owner)?;
+        proto::ReadCutEvidence { frame: Some(frame), ..cut_evidence(Some(owner.opening.header.digest()), Some(sealed)) }
+    } else {
+        proto::ReadCutEvidence::default()
+    };
+    evidence.certificate = Some(message);
+    Ok(evidence)
 }
 
 #[cfg(test)]
@@ -493,29 +473,6 @@ mod tests {
     use std::sync::Arc;
     use crate::protocol::interests::Admission;
     use rtdb_value::labels::{LabelScope, ReaderScope};
-
-    // SHARD-v2 R58 (unrun): a cut certificate survives the wire, and a malformed database id is refused rather than guessed.
-    #[test]
-    fn a_cut_certificate_round_trips_the_wire_and_a_short_database_id_does_not() {
-        use rtdb_format::log_record::shard::ShardId;
-        use rtdb_shard::{CutCertificate, MarkEvidence, OwnerSeal, SealedHead};
-        let certificate = CutCertificate {
-            version: rtdb_value::coord::Version(20),
-            mark: MarkEvidence { w: rtdb_value::coord::Version(24), last_grant: [(ShardId(1), rtdb_value::coord::Version(18))].into() },
-            seals: vec![OwnerSeal {
-                shard: ShardId(1), epoch: 2, frontier: rtdb_value::coord::Version(19),
-                head: SealedHead { database: [5; 16], lsn: 9, seal: vec![1, 2, 3] },
-            }],
-        };
-        let message = certificate_message(&certificate);
-        assert_eq!(certificate_of(&message), Some(certificate.clone()));
-        let evidence = certified_cut_evidence(Some([7; 32]), None, Some(&certificate));
-        assert_eq!(evidence.certificate.as_ref().and_then(certificate_of), Some(certificate));
-        assert!(cut_evidence(None, None).certificate.is_none(), "a read of one shard carries none");
-        let mut short = message;
-        short.seals[0].database = bytes::Bytes::from_static(&[1, 2]);
-        assert_eq!(certificate_of(&short), None);
-    }
 
     /// A source that records the key ranges each table's read asks for.
     #[derive(Default)]

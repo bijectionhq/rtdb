@@ -222,7 +222,7 @@ pub(super) fn reads_of(database: &Database, readers: impl IntoIterator<Item = Sh
         readers: readers.into_iter().map(|reader| (reader.shard(), reader)).collect(),
         placement: database.home.placement(),
         born: std::collections::BTreeMap::new(),
-        sealer: None,
+        sealer: None, certificate_logs: None,
         family: crate::FamilyClosure::alone(),
     }
 }

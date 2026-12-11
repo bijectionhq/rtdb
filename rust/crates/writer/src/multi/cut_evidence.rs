@@ -361,6 +361,18 @@ pub struct ArchiveSource {
 }
 
 impl ArchiveSource {
+    /// Reads the original seal from the log or its archive when the covering segment has been trimmed.
+    pub async fn frame(&self, log: &DatabaseLog, at: Lsn) -> Result<Option<SealedFrame>> {
+        if let Some(segment) = log.segment_holding(at).await.map_err(log_error)? {
+            match log.frame_batch(&segment, at).await {
+                Ok(batch) => return Ok(Some(batch.take(at)?)),
+                Err(error) if matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Unavailable) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        read_kept_cut(self.store.as_ref(), &self.domain, log.database(), at).await
+    }
+
     /// The feed of `database`'s archive, its packs sealed under publications tagged with the writer epoch `epoch`, as a writer's
     /// own publications are.
     pub fn feed(&self, database: Uuid, epoch: WriterEpoch) -> ArchiveFeed {

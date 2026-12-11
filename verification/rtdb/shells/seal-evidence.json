@@ -253,7 +253,7 @@
         "rust/proto/rtdb.data.v1.proto"
       ],
       "require": {
-        "erase records carry the writer seal type": "^message Applied \\{[^}]*?^  SealEvidence sealed = 4;[^}]*?^  repeated bytes erasures = 7;\\s*^\\}[\\s\\S]*?^message ReadCutEvidence \\{[\\s\\S]*?^  SealEvidence sealed = 3;\\s*(?:^  //[^\\n]*\\s*)*^  CutCertificate certificate = 4;\\s*^\\}"
+        "erase records carry the writer seal type": "^message Applied \\{[^}]*?^  SealEvidence sealed = 4;[^}]*?^  repeated bytes erasures = 7;\\s*^\\}[\\s\\S]*?^message ReadCutEvidence \\{[\\s\\S]*?^  SealEvidence sealed = 3;\\s*(?:^  //[^\\n]*\\s*)*^  CutCertificate certificate = 4;[\\s\\S]*?^  FrameEvidence frame = 5;[\\s\\S]*?^  SealEvidence frame_sealed = 6;\\s*^\\}"
       }
     },
     {

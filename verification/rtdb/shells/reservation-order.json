@@ -579,7 +579,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home's live Restored fences its book at its own record (SHARD-v2 R60 §3)": "self\\.meta\\s*=\\s*self\\.meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\);\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*self\\.meta\\.shard_placement\\(\\)\\.reservation_fence\\(\\)\\s*\\{\\s*self\\.reservations\\.restored\\(fence\\);"
+        "home's live Restored fences its book at its own record (SHARD-v2 R60 §3)": "self\\.meta\\s*=\\s*self\\.meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\)\\s*\\.restored_at_position\\(version\\.0,\\s*lsn\\.0\\);\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*self\\.meta\\.shard_placement\\(\\)\\.reservation_fence\\(\\)\\s*\\{\\s*self\\.reservations\\.restored\\(fence\\);"
       }
     },
     {

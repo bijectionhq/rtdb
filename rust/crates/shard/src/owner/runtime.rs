@@ -138,7 +138,11 @@ impl RuntimeCore for WriterCore {
         let resume = HomeResume {
             stream: home_stream, erased_through, ..HomeResume::after(last, Some(durable.head().cut().system_time))
         };
+        let archive = rtdb_writer::cut_evidence::ArchiveSource {
+            store: Arc::clone(self.unit_store()), domain: self.options().domain.clone(), units: self.options().units.clone(),
+        };
         let mut segment = SegmentHomeLog::new(self.segment_log().clone(), epoch, head)?
+            .with_archive(archive.feed(self.options().database, epoch))
             .with_census_fence_reader(self.options().census_fence_reader.clone());
         if let Some(deadlines) = self.shard_deadlines() {
             segment = segment.with_deadlines(deadlines);

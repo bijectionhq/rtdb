@@ -413,20 +413,26 @@ impl ReadCall {
         };
         let page = async {
             let cut = read_cut(database, &read);
-            let evidence = match read_evidence {
-                AdapterReadEvidence::Exact => {
-                    let seal = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
-                    Some(certified_cut_evidence(read.frame_digest, seal, read.certificate.as_ref()))
-                }
-                AdapterReadEvidence::Digest => {
-                    let covering_seal = match &self.database {
-                        Reading::Replica { read, covering_seal, .. } if matches!(read.cut(), rtdb_database::ReplicaCut::Certified(_)) =>
-                            covering_seal.clone(),
-                        Reading::Catalog(_) | Reading::Replica { .. } => self.covering_seal().await,
+            let evidence = match (read_evidence, &read.certificate) {
+                (AdapterReadEvidence::None, _) => None,
+                (asked, Some(certificate)) => Some(certified_cut_evidence(certificate, asked == AdapterReadEvidence::Exact)
+                    .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?),
+                (asked, None) => {
+                    let exact = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
+                    let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
+                        .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
+                    let (sealed, frame_sealed) = if asked == AdapterReadEvidence::Digest && cut.position > 0 {
+                        let covering = match &self.database {
+                            Reading::Replica { read, covering_seal, .. } if matches!(read.cut(), rtdb_database::ReplicaCut::Certified(_)) =>
+                                covering_seal.clone(),
+                            Reading::Catalog(_) | Reading::Replica { .. } => self.covering_seal().await,
+                        };
+                        (covering, exact)
+                    } else {
+                        (exact, None)
                     };
-                    Some(certified_cut_evidence(read.frame_digest, covering_seal, read.certificate.as_ref()))
+                    Some(proto::ReadCutEvidence { frame, frame_sealed, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) })
                 }
-                AdapterReadEvidence::None => None,
             };
             let mut witnesses = Vec::new();
             if !redeems_count && (read.local_sections || speculative.is_none()) {
@@ -977,6 +983,10 @@ fn unsealable_cut(cut: proto::Cut) -> Reason {
 
 fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> Reason {
     let cut = |position| proto::Cut { database_id: to_wire(database), position, time_micros: None };
+    if error.code == rtdb_shard::CERTIFICATE_REQUIRED {
+        let position = error.context.get("cut").and_then(|value| value.as_u64()).or(at);
+        return Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: position.map(cut) });
+    }
     let refused = || error.context.get("position").and_then(|value| value.as_u64());
     match (&error.kind, at) {
         (Kind::NotFound(NotFoundKind::CutRetired), _) => refused().or(at)
@@ -1298,8 +1308,27 @@ mod tests {
             let writer = Arc::new(PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
             let mut request = typed_read();
             request.queries[0].predicate.as_mut().unwrap().places = vec![home.clone().into(), remote.clone().into()];
+            request.require_cut_evidence = true;
+            let table_oid = head.snapshot().table_entry(&table.table_ref()).unwrap().oid;
+            let place = |name| head.snapshot().row_iids(&table.table_ref()).unwrap().place(&rtdb_value::id::EntityId::Binary(name));
+            let selection = rtdb_history::certificate::Selection {
+                tables: vec![table_oid], windows: [place(home.clone()), place(remote.clone())].into_iter()
+                    .filter_map(rtdb_value::id::Place::cells).collect(),
+            };
             let mut replies = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let page = replies.next().await.unwrap().unwrap();
+            let mut state = rtdb_history::certificate::ClientState::default();
+            let verified = rtdb_adapter_api::evidence::certificate::verify_read_page(
+                &page, writer.database_id(), &selection, &rtdb_history::certificate::ReadKind::Head, &mut state,
+            ).unwrap().unwrap();
+            let rtdb_history::certificate::Verdict::Certified(verified) = verified else { panic!("placed cut") };
+            assert_eq!(verified.owners, [0, 1]);
+            assert_eq!(state.head_watermark, page.cut.as_ref().unwrap().position);
+            let mut stripped = page.clone();
+            stripped.evidence.as_mut().unwrap().certificate = None;
+            assert_eq!(rtdb_adapter_api::evidence::certificate::verify_read_page(
+                &stripped, writer.database_id(), &selection, &rtdb_history::certificate::ReadKind::Head, &mut state,
+            ).unwrap_err().code, rtdb_adapter_api::evidence::certificate::CERTIFICATE_INVALID);
             assert!(matches!(page.answers[0].answer, Some(proto::answer::Answer::Count(2))), "one row at each owner");
             let footprint = page.answers[0].summary_footprint.as_ref().expect("the Count's footprint");
             assert!(matches!(footprint.dependency, Some(proto::read_footprint::Dependency::Derived(_))),

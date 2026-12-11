@@ -57,9 +57,9 @@ pub struct AdapterRows {
     pub recorded_answers: Vec<Option<RecordedAnswer>>,
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
-    /// The certificate of a cut across owners (SHARD-v2 R58): home's Mark at or above the cut and each touched owner's seal. Best
-    /// effort: absent for a read of one shard and where no Mark reaches the cut yet or an owner cannot seal here, which a retry finds.
-    pub certificate: Option<rtdb_shard::CutCertificate>,
+    pub certificate: Option<rtdb_history::certificate::Certificate>,
+    pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
+    pub placed_from: Option<u64>,
     pub work: Vec<QueryWork>,
     /// Holds the read's memory admission through response projection.
     pub memory: Arc<ReadBudget>,
@@ -196,16 +196,12 @@ pub(crate) async fn read_typed_at(
             recorded_answers.push(recorded);
         }
     }
-    let certificate = match (&source.placed, source.shard_read) {
-        (Some(placed), Some((reads, _))) => reads.certificate(&placed.pin).await.ok().flatten(),
-        _ => None,
-    };
     let answer_owners = source.placed.as_ref().map(|placed| {
         crate::read_tokens::AnswerOwners::at(placed.heads.iter().map(|(shard, _)| *shard))
     });
     Ok(AdapterRows {
         cut, incarnation, local_sections,
-        register, answers: result.answers, recorded_answers, frame_digest: None, exact_seal: None, certificate, work: result.work,
+        register, answers: result.answers, recorded_answers, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, work: result.work,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
         _placed_pin: source.placed.map(|placed| placed.pin),
         answer_owners,
@@ -299,6 +295,24 @@ fn read_roots(head: &CapturedHead, queries: &[Query], placed: &[TableRef]) -> Op
         roots.extend(query.predicate.places.iter().map(|name| iids.place(&EntityId::Binary(name.clone()))));
     }
     (!roots.is_empty()).then_some(roots)
+}
+
+/// The table OIDs and placement windows addressed by a typed request.
+pub(crate) fn certificate_selection(head: &CapturedHead, queries: &[Query]) -> rtdb_history::certificate::Selection {
+    use rtdb_value::cell::CellRange;
+    let names = selection_tables(queries.iter().map(|query| &query.predicate));
+    let tables: Vec<_> = names.iter().map(TableName::table_ref).collect();
+    let placed: Vec<_> = tables.iter().filter(|table| !head.row_iids(table).class().is_home()).cloned().collect();
+    let windows = if queries.iter().any(|query| query.predicate.has_membership() || !query.predicate.families.is_empty()) {
+        vec![CellRange::ALL]
+    } else {
+        read_roots(head, queries, &placed).map_or_else(
+            || vec![CellRange::ALL],
+            |places| places.into_iter().filter_map(Place::cells).collect(),
+        )
+    };
+    let tables = tables.iter().filter_map(|table| head.state().snapshot().table_entry(table).map(|entry| entry.oid)).collect();
+    rtdb_history::certificate::Selection { tables, windows }
 }
 
 struct DurableSections<'a> {

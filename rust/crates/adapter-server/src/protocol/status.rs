@@ -114,6 +114,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::WriterEpochStale(_)
         | Reason::CutRetired(_)
         | Reason::CutUnsealable(_)
+        | Reason::CertificateRequired(_)
         | Reason::Undone(_)
         | Reason::OutsideWindow(_)
         | Reason::ForkNeverAdmitted(_)
@@ -174,6 +175,7 @@ pub fn status_code(reason: &Reason) -> Code {
         Reason::Internal(_) => Code::Internal,
         Reason::Unavailable(_)
         | Reason::SealUnavailable(_)
+        | Reason::CertificateRequired(_)
         | Reason::NotWriter(_)
         | Reason::NotSeat(_)
         | Reason::Redirect(_)

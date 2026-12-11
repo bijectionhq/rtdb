@@ -13985,8 +13985,8 @@ class ShellTests(unittest.TestCase):
              "Arc::clone(port), Arc::clone(admission.family_closure())",
              ("Arc::clone(port), Arc::new(LineageErasures::default())",)),
             ("a placed typed read at a certified follower takes its shard reads from the follower's folded heads, not from a writer alone (ix-placeset)",
-             "let shard_reads = if needs_shards {\n                        self.handle.shard_reads_under(admission).await?",
-             ("let shard_reads = if needs_shards {\n                        self.handle.shard_reads().await?",)),
+             "let shard_reads = if needs_shards || certified {\n                        self.handle.shard_reads_under(admission).await?",
+             ("let shard_reads = if needs_shards || certified {\n                        self.handle.shard_reads().await?",)),
             ("an owner's flush binds the family mask to its own head's history before the irreversible freeze (SHARD-v2 R70, V11)",
              "let erased = head.meta.source_erasures(&erased);\n        let frozen", ("let frozen",)),
             ("the flush fence reads the family's committed mask for the head's own ancestors (SHARD-v2 R52, R53)",
@@ -15352,10 +15352,10 @@ class ShellTests(unittest.TestCase):
              "for shard in cut.shards() {", ("for shard in std::iter::once(ShardId::HOME) {",)),
             ("a log's tip seal is the writer's committed seal at the log head, signed now under its segment's key (SHARD-v2 R58)",
              "let seal = seat.writer.committed_seal(head).await", ("let seal = seat.writer.committed_seal(genesis.base).await",)),
-            ("a read across owners certifies the pinned cut it read at, never another (SHARD-v2 R58)",
-             "reads.certificate(&placed.pin).await.ok().flatten()", ("None",)),
-            ("a read reply that asked for cut evidence carries the cut's certificate (SHARD-v2 R58)",
-             "certified_cut_evidence(read.frame_digest, seal, read.certificate.as_ref())", ("certified_cut_evidence(read.frame_digest, seal, None)",)),
+            ("the typed read no longer treats unavailable evidence as an optional R58 certificate (R79 §3.5)",
+             "certificate: None, frame: None, placed_from: None", ("certificate: todo!(), frame: None, placed_from: None",)),
+            ("a placed read reply that asked for evidence encodes its authenticated certificate (R79 §3.5)",
+             "certified_cut_evidence(certificate, asked == AdapterReadEvidence::Exact)", ("todo!()",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -17293,8 +17293,9 @@ class ShellTests(unittest.TestCase):
         """R79 §3.1, CR4, CR6: the fold a Mark commits to is a function of home's log, its tenure and its merge fences."""
         for law, original, mutants in (
             ("every replay of home's log recomputes a Mark's fold and refuses a digest it does not compute (R79 §3.1, CR6)",
-             "if next.mark_fold(*w, *lease_v, *lease_t, *home_epoch).digest() != *fold {",
-             ("if false {", "if next.mark_fold(*w, *lease_v, *lease_t, 0).digest() != *fold {")),
+             "let opening = next.mark_fold(*w, *lease_v, *lease_t, *home_epoch);\n                if opening.digest() != *fold {",
+             ("let opening = next.mark_fold(*w, *lease_v, *lease_t, *home_epoch);\n                if false {",
+              "let opening = next.mark_fold(*w, *lease_v, *lease_t, 0);\n                if opening.digest() != *fold {")),
             ("home composes a Mark's fold over the same step a replay folds (R79 §3.1, CR6)",
              "Ok(next.mark_fold(w, lease_v, lease_t, home_epoch).digest())", ("Ok(self.mark_fold(w, lease_v, lease_t, home_epoch).digest())",)),
             ("a merge fences the giver it empties at its final version (R79 §3.1)",
@@ -17314,6 +17315,18 @@ class ShellTests(unittest.TestCase):
              "self.open_tenure(true).await?;", ("",)),
         ):
             self.check_rejected_replacements("mark-fold-replay", law, original, mutants)
+
+    def test_r79_read_certificate_is_required_and_checked_before_serving(self):
+        for law, original, mutants in (
+            ("the reply certificate is verified for the requested selection before serving (R79 §3.3, CR1–CR4)",
+             "certificate::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)",
+             ("certificate::verify(&certificate, database.into_bytes(), version.0, &Selection::default(), kind, &mut client)",)),
+            ("a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)",
+             "if exact.frame.opening.header.placed() {", ("if false {",)),
+            ("the retained trail proof opens the same tiling, tables, and owner rows as the durable trail (R79 §3.1, CR6)",
+             "self.mark_fold.openings.insert(index, std::sync::Arc::new(opening));", ("drop(opening);",)),
+        ):
+            self.check_rejected_replacements("cut-certificate", law, original, mutants)
 
     def test_r79_cut_certificate_decodes_only_authenticated_wire_fields(self):
         for law, original, mutants in (

@@ -681,7 +681,7 @@ impl PlacedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ReaderScope, cancellation: &CancellationToken, work: rtdb_typed::read::ReadWork,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
+        use crate::feeds::{AdapterReadEvidence, read_typed_at};
         let work = &work;
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(async {
@@ -716,22 +716,14 @@ impl PlacedDatabase {
                     };
                     let position = cut.basis.position();
                     admission.require_cut(position)?;
-                    let (frame_digest, exact_seal) = if position == 0 {
-                        (None, None)
-                    } else {
-                        match evidence {
-                            AdapterReadEvidence::None => (None, None),
-                            Digest => (Some(self.handle.adapter_frame_digest(position).await?), None),
-                            Exact => self.handle.adapter_cut_evidence(position).await?
-                                .map_or((None, None), |cut| (Some(cut.digest()), Some(cut.witness))),
-                        }
-                    };
+                    let placed_from = head.shard_placement().mark_fold_state().placed_from();
+                    let certified = placed_from > 0 && position >= placed_from && evidence != AdapterReadEvidence::None;
                     let needs_shards = !head.shard_placement().is_absent() && queries.iter().any(|query| {
                         query.predicate.has_membership() || rtdb_typed::read::is_ranked_query(query)
                             || (query.predicate.table.is_legal_hold() && rtdb_typed::read::query_unit(query).is_some())
                             || !head.row_iids(&query.predicate.table.table_ref()).class().is_home()
                     });
-                    let shard_reads = if needs_shards {
+                    let shard_reads = if needs_shards || certified {
                         self.handle.shard_reads_under(admission).await?
                     } else { None };
                     let rows = read_typed_at(
@@ -744,8 +736,38 @@ impl PlacedDatabase {
                         return Err(error);
                     }
                     let mut rows = rows?;
-                    rows.frame_digest = frame_digest;
-                    rows.exact_seal = exact_seal;
+                    rows.placed_from = (placed_from > 0).then_some(placed_from);
+                    let position = rows.cut.basis.position();
+                    if certified {
+                        let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The selected placed cut has no verifying certificate")
+                            .with_context("cut", position.into());
+                        let reads = shard_reads.as_ref().ok_or_else(required)?;
+                        let version = rows.cut.basis.version();
+                        if reads.placement.mark_w().unwrap_or(0) < version.0 {
+                            reads.mark(version).await?;
+                        }
+                        let reads = self.handle.shard_reads_under(admission).await?.ok_or_else(required)?;
+                        let selection = crate::feeds::certificate_selection(&head, &queries);
+                        let kind = if exact.is_some() { rtdb_history::certificate::ReadKind::Pinned } else { rtdb_history::certificate::ReadKind::Head };
+                        let certificate = reads.authenticated_cut(uuid::Uuid::from_bytes(self.handle.database_id()), version, &selection, &kind,
+                            head.shard_placement().mark_fold_state().incarnation().marker_lsn)
+                            .await.map_err(|error| {
+                                tracing::debug!(%error, "The admitted placed cut has no verifying certificate");
+                                required()
+                            })?;
+                        rows.certificate = Some(certificate);
+                    } else if position != 0 && evidence != AdapterReadEvidence::None {
+                        let exact = self.handle.adapter_cut_evidence(position).await?
+                            .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The cut's Exact frame is unavailable")
+                                .with_context("position", position.into()))?;
+                        if exact.frame.opening.header.placed() {
+                            return Err(Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
+                                .with_context("cut", position.into()));
+                        }
+                        rows.frame_digest = Some(exact.digest());
+                        rows.exact_seal = Some(exact.witness);
+                        rows.frame = Some(exact.frame);
+                    }
                     Ok::<_, Anomaly>(rows)
                 }).await
             }).await.ok_or_else(interrupted)??;

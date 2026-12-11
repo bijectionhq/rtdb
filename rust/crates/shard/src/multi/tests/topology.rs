@@ -1314,7 +1314,7 @@ async fn a_dynamic_family_witness_pins_every_owner_of_its_window() {
     let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
     let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x80)]).await.unwrap();
     let reads = crate::ShardReads {
-        readers: Default::default(), placement: database.home.placement(), born: Default::default(), sealer: None,
+        readers: Default::default(), placement: database.home.placement(), born: Default::default(), sealer: None, certificate_logs: None,
         family: crate::FamilyClosure::alone(),
     };
     assert!(!reads.every_shard().contains(&ShardId(1)), "the giver owns no cell after the Place");

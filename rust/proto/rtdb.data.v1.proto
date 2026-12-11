@@ -1686,6 +1686,9 @@ message ReadCutEvidence {
   // asking any node. Absent for a database of one shard, and where the serving
   // node could not yet certify the cut.
   CutCertificate certificate = 4;
+  FrameEvidence frame = 5;
+  // The frame's Exact seal when sealed is a requested Covering seal.
+  SealEvidence frame_sealed = 6;
 }
 
 // A home-authenticated cut on the placed version line (R79).
@@ -1705,9 +1708,9 @@ message CutCertificate {
   }
 
   uint64 version = 1;
-  uint64 mark_w = 2 [deprecated = true];
-  repeated Grant mark_grants = 3 [deprecated = true];
-  repeated OwnerSeal seals = 4 [deprecated = true];
+  uint64 mark_w = 2;
+  repeated Grant mark_grants = 3;
+  repeated OwnerSeal seals = 4;
   HomeProof judge = 5;
   TrailProof at_version = 6;
   repeated OwnerRow rows = 7;
@@ -2037,6 +2040,7 @@ message ReadPage {
   repeated QueryWork work = 10;
   // Present on speculative answers. Position is the same as cut.position.
   SpeculativeReadHeader speculative = 11;
+  optional uint64 placed_from = 12;
 }
 
 message ReadReply {
@@ -3569,6 +3573,10 @@ message Refusal {
     optional uint64 limit = 2;
   }
 
+  message CertificateRequired {
+    Cut cut = 1;
+  }
+
   oneof reason {
     RetryUnverifiable retry_unverifiable = 1;
     BasisRetired basis_retired = 3;
@@ -3716,6 +3724,7 @@ message Refusal {
     Empty erase_retired = 98;
     // NOT_APPLIED: an erasure unit id cannot supply its eight-byte anchor.
     Empty unit_id_too_short = 99;
+    CertificateRequired certificate_required = 110;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.
