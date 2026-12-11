@@ -123,6 +123,8 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add_lazy::<crate::history::AnchorAttempts>().expect("unique schema family");
     inventory.add_lazy::<crate::history::SlicedDefinitions>().expect("unique schema family");
     inventory.add_lazy::<crate::history::SlicedDefinitionsSnapshot>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::TenancyEdits>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::TenancySnapshot>().expect("unique schema family");
     inventory.add::<crate::history::TextSamplePublished>().expect("unique schema family");
     // R60 RE5(a): logged only by the owners of a placed database, so admitted with the placement map's, never by an open.
     inventory.add_lazy::<rtdb_format::log_record::shard::ShardRecord>().expect("unique schema family");

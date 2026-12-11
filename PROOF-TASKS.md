@@ -3981,3 +3981,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Preserve the edge's physical position, the D′ succession cut and first version, and the aligned single-shard encoding.
 - maps-to: §5.0, SHARD-v2 R60 P1 §4 and RV2, R87 X0 CUT-T, `spec/shard.allium` and `spec/history.allium`.
 - mutation-controls: `birth-root-coordinates` rejects both log-position bounds, home's head time, a listings-only maximum and a misaligned single-root delegation.
+
+## Custody tenancy lazy sections and retained editions
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/{tenancy,fork_child,restore}.rs`, `rust/crates/fold-persisted/src/history.rs`, `rust/crates/tx/src/transact/entry.rs`, `spec/shard.allium`.
+- obligation: Preserve ordered tenancy at a retained cut and carry the selected edition into a new incarnation with its original seating identity. Preserve the legacy transaction record while owner shares and birth admission carry the lazy families.
+- maps-to: NOTE-rev3 §R4.1, §R4.3(c), SP6′, PO-1–PO-3.
+- mutation-controls: encode the edit in the transaction payload, omit the edit family's admission at birth, and inherit the parent's latest edition above the cut.

@@ -244,6 +244,7 @@ pub struct HeadLimits {
     pub definitions_per_table: usize,
     pub scoped_holds: usize,
     pub pins: usize,
+    pub tenancy_spans_per_place: usize,
 }
 
 impl Default for HeadLimits {
@@ -251,6 +252,7 @@ impl Default for HeadLimits {
         Self {
             tables: 16_384, definitions_per_table: 256, scoped_holds: 256,
             pins: rtdb_history::history_pin::DEFAULT_PIN_LIMIT,
+            tenancy_spans_per_place: rtdb_typed::tenancy::DEFAULT_MAX_TENANCY_SPANS_PER_PLACE,
         }
     }
 }

@@ -11,6 +11,54 @@
         "SP6′ a claim's span must match the database incarnation": "pub fn is_seated\\(self, incarnation: FenceIncarnation\\) -> bool \\{\\s*self\\.seated_in == incarnation\\s*\\}",
         "SP9″ the declared namespace and supplied incarnation precede an ordered P1 check": "if self\\.namespace != principal[\\s\\S]*?expected\\.ok_or\\(TenancyRefusal::IncarnationRequired\\)\\?[\\s\\S]*?expected != self\\.incarnation[\\s\\S]*?issued_under\\.ok_or\\(TenancyRefusal::LineageRequired\\)\\?[\\s\\S]*?self\\.fences\\.authority\\(self\\.namespace\\)\\.is_some_and\\(\\|floor\\| floor\\.admit_floor\\(issued_under\\)\\.is_err\\(\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "PO-1 tenancy edit and snapshot families are lazy": "inventory\\.add_lazy::<crate::history::TenancyEdits>\\(\\)\\.expect\\(\"unique schema family\"\\);\\s*inventory\\.add_lazy::<crate::history::TenancySnapshot>\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "PO-1 tenancy edits travel beside each owner share's transaction record": "sections\\.push\\(Framed::encode\\(edits\\)\\?\\.into_untyped\\(\\)\\);\\s*let mut record = tx\\.clone\\(\\);\\s*record\\.metadata\\.tenancy = None;[\\s\\S]*?tx\\.metadata\\.tenancy = entry\\.decode_section::<TenancyEdits>\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "PO-2 an independent tenancy edit refuses without the owning transaction": "if entry\\.section\\(TenancyEdits::NAME\\)\\.is_some\\(\\) && entry\\.section\\(TxBatch::NAME\\)\\.is_none\\(\\) \\{\\s*return Err\\(invalid"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "PO-3 a birth carrying tenancy repeats both lazy admissions": "if !self\\.index\\.tenancy\\.is_empty\\(\\) \\{\\s*families\\.extend\\(\\[TenancyEdits::NAME, TenancySnapshot::NAME\\]\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "SP6′ a fork inherits only the tenancy of its cut": "tenancy: tenancy\\.through\\(selected\\.basis\\.version\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/restore.rs"
+      ],
+      "require": {
+        "SP6′ D prime rewinds tenancy at its preserved cut": "next\\.index_mut\\(\\)\\.tenancy\\.rewind\\(rtdb_value::coord::Version\\(cut\\)\\);\\s*next\\.index_mut\\(\\)\\.lineage\\.record_restore"
+      }
     }
   ]
 }

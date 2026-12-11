@@ -1315,6 +1315,34 @@ fn sliced_definition_entry_replay_and_global_folding_use_the_same_ordinal() -> R
     Ok(())
 }
 
+#[test]
+fn tenancy_metadata_remains_outside_the_transaction_record_in_entries_and_shares() -> Result<()> {
+    use rtdb_fold_persisted::history::TenancyEdits;
+    use rtdb_typed::{fence::FenceIncarnation, tenancy::{SeatEdit, TenancySeat, digest}};
+    use rtdb_value::{cell::KeyHashRange, coord::{DatabaseId, Version}, schema::Schema};
+
+    let edits = TenancyEdits::new(FenceIncarnation { database: DatabaseId([1; 16]), marker: Version(0) }, [([2; 4], SeatEdit {
+        seats: vec![TenancySeat { range: KeyHashRange::new(0, 40).unwrap(), participant: digest(b"p"), claims_required: true }],
+        replaced: vec![], vacate: vec![], decision: digest(b"d"),
+    })].into()).unwrap();
+    let tx = ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None,
+        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None,
+        receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+    };
+    let ordinary = TransactionRecord::Tx(tx.clone()).to_share(ShardId::HOME)?;
+    let issued = TransactionRecord::Tx(ResolvedTransact { metadata: tx.metadata.clone().with_tenancy_edits(edits), ..tx });
+    assert!(issued.encode().is_err());
+    let share = issued.to_share(ShardId::HOME)?;
+    assert_eq!(share.payload, ordinary.payload);
+    assert_eq!(share.sections.len(), 1);
+    assert_eq!(share.sections[0].family(), TenancyEdits::NAME);
+    let restored = TransactionRecord::from_share(share.as_ref())?;
+    assert_eq!(restored.to_share(ShardId::HOME)?, share);
+    assert!(TransactionRecord::from_entry(&rtdb_history::Entry::new(share.sections)?).is_err());
+    Ok(())
+}
+
 /// A scoped hold release is shipped to every shard without gating a shard grant (SHARD-v1 V6).
 #[test]
 fn a_hold_release_gates_no_grant_and_is_folded_on_shards() -> Result<()> {

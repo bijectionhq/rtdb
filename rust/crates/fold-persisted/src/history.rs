@@ -33,6 +33,7 @@ mod anchor_attempts;
 pub use anchor_attempts::AnchorAttempts;
 mod snapshots;
 mod staging;
+mod tenancy;
 mod text_epochs;
 mod text_sample;
 mod unit_scope;
@@ -74,6 +75,8 @@ pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage,
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, HeadWitness, logical_fields, logical_fields_of};
 pub use sliced::SlicedDefinitions;
+pub use tenancy::TenancyEdits;
+pub(crate) use tenancy::TenancySnapshot;
 pub(crate) use sliced::SlicedDefinitionsSnapshot;
 pub use shard_placement::{
     Custody, LiveReservation, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, RedemptionState, ReservationRedemption, ShardPlacement,
@@ -135,6 +138,7 @@ pub struct IndexHead {
     pub(crate) generation_floors: GenerationFloorSection,
     pub(crate) global_generations: GlobalGenerations,
     pub(crate) fence_floors: FenceFloors,
+    pub(crate) tenancy: TenancySnapshot,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) versioned_carries: VersionedCarries,
     pub(crate) live: LiveRows,
@@ -174,6 +178,7 @@ enum IndexFamily {
     GenerationFloors(GenerationFloorSection),
     SetGlobals(SetGlobals),
     FenceEdits(FenceEdits),
+    TenancyEdits(TenancyEdits),
     FencesEnrolled(FencesEnrolled),
     CarriesFolded(CarriesFolded),
 }
@@ -207,6 +212,7 @@ impl IndexFamily {
             SetGlobals::NAME => Ok(Some(Self::SetGlobals(section.decode()?))),
             GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
             FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
+            TenancyEdits::NAME => Ok(Some(Self::TenancyEdits(section.decode()?))),
             FencesEnrolled::NAME => Ok(Some(Self::FencesEnrolled(section.decode()?))),
             CarriesFolded::NAME => Ok(Some(Self::CarriesFolded(section.decode()?))),
             _ => Ok(None),
@@ -243,6 +249,7 @@ impl IndexHead {
         GenerationFloorSection::NAME,
         SetGlobals::NAME,
         FenceEdits::NAME,
+        TenancyEdits::NAME,
         FencesEnrolled::NAME,
         CarriesFolded::NAME,
     ];
@@ -276,6 +283,7 @@ impl IndexHead {
         Lineage::NAME,
         Definitions::NAME,
         SlicedDefinitionsSnapshot::NAME,
+        TenancySnapshot::NAME,
         Retention::NAME,
         Erasure::NAME,
         GroupedExpiryCarries::NAME,
@@ -319,6 +327,7 @@ impl IndexHead {
             generation_floors: GenerationFloorSection::default(),
             global_generations: GlobalGenerations::default(),
             fence_floors: FenceFloors::default(),
+            tenancy: TenancySnapshot::default(),
             versioned_carries: VersionedCarries::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
@@ -538,6 +547,7 @@ impl IndexHead {
                     position: record.position.0, time: Timestamp(record.time),
                 })?;
                 self.row_addresses.trim_below(record.position);
+                self.tenancy.trim_below(record.position);
                 self.erasure.compact_reflections(record.position);
             }
             IndexFamily::Punctured(record) => self.catalog.puncture(record),
@@ -572,6 +582,7 @@ impl IndexHead {
             IndexFamily::FenceEdits(edits) => {
                 self.fence_floors.0 = edits.fold(&self.fence_floors.0, self.cut.basis.version())?.register;
             }
+            IndexFamily::TenancyEdits(edits) => self.fold_tenancy(&edits)?,
             IndexFamily::FencesEnrolled(enrolled) => {
                 let incarnation = rtdb_typed::fence::FenceIncarnation {
                     database: self.cut.basis.database,
@@ -633,6 +644,7 @@ impl IndexHead {
         self.lineage.restore(restore)?;
         self.definitions.restore(position.0, previous.basis);
         self.global_generations.rewind(position);
+        self.tenancy.rewind(position);
         self.text_epochs.rewind(position)?;
         self.total_clearance = Default::default();
         self.row_addresses.rewind(position);
@@ -675,6 +687,9 @@ impl IndexHead {
         }
         if !self.fence_floors.0.is_empty() {
             sections.push(Framed::encode(&self.fence_floors)?.into_untyped());
+        }
+        if !self.tenancy.is_empty() {
+            sections.push(Framed::encode(&self.tenancy)?.into_untyped());
         }
         if let Some(sliced) = SlicedDefinitionsSnapshot::capture(&self.definitions)? {
             sections.push(Framed::encode(&sliced)?.into_untyped());
@@ -738,6 +753,15 @@ impl IndexHead {
             }
             None => VersionedCarries::default(),
         };
+        let tenancy = match snapshots.decode_section::<TenancySnapshot>()? {
+            Some(tenancy) => {
+                require_admitted_family::<TenancySnapshot>(&admitted)?;
+                require_admitted_family::<TenancyEdits>(&admitted)?;
+                tenancy.require_through(cut.basis.version())?;
+                tenancy
+            }
+            None => TenancySnapshot::default(),
+        };
         let mut definitions: Definitions = snapshot(snapshots)?;
         if let Some(sliced) = snapshots.decode_section::<SlicedDefinitionsSnapshot>()? {
             require_admitted_family::<SlicedDefinitionsSnapshot>(&admitted)?;
@@ -761,6 +785,7 @@ impl IndexHead {
             generation_floors: snapshots.decode_section()?.unwrap_or_default(),
             global_generations: snapshots.decode_section()?.unwrap_or_default(),
             fence_floors: snapshots.decode_section()?.unwrap_or_default(),
+            tenancy,
             versioned_carries,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
@@ -802,6 +827,9 @@ impl Head<HostRegisters> {
         }) {
             self.index.require_sliced_definition_schemas()?;
             families.extend([SlicedDefinitions::NAME, SlicedDefinitionsSnapshot::NAME]);
+        }
+        if !self.index.tenancy.is_empty() {
+            families.extend([TenancyEdits::NAME, TenancySnapshot::NAME]);
         }
         if self.shard_placement().unit_scopes().anchors().values()
             .any(|anchor| anchor.erasing.is_some_and(|freeze| freeze.attempt.is_some()))
@@ -1043,6 +1071,9 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if (entry.section(FenceEdits::NAME).is_some() || entry.section(SetGlobals::NAME).is_some())
             && entry.section(TxBatch::NAME).is_none() {
             return Err(invalid("Global edits require their ordered transaction batch"));
+        }
+        if entry.section(TenancyEdits::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
+            return Err(invalid("Tenancy edits require their ordered transaction batch"));
         }
         let system_time = system_time.unwrap_or(current.system_time);
         if system_time < current.system_time {

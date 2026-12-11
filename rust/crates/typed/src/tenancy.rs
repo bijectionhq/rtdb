@@ -113,6 +113,17 @@ impl SeatPredecessor<'_> {
 pub struct Tenancy(BTreeMap<u32, TenancySpan>);
 
 impl Tenancy {
+    pub fn from_ordered_spans(spans: impl IntoIterator<Item = TenancySpan>) -> Result<Self, TenancyRefusal> {
+        let mut state = Self::default();
+        for span in spans {
+            if state.0.last_key_value().is_some_and(|(_, prev)| prev.range.end() > u64::from(span.range.start())) {
+                return Err(TenancyRefusal::InvalidRanges);
+            }
+            state.0.insert(span.range.start(), span);
+        }
+        Ok(state)
+    }
+
     pub fn spans(&self) -> impl Iterator<Item = &TenancySpan> {
         self.0.values()
     }

@@ -1198,3 +1198,7 @@ entity CertifiedOwnerPage {
 -- R87 C.11 D2 SJ5. Each durable settlement input rechecks the issuer's purge receipt after publication.
 -- A later discharge can satisfy an earlier erase and re-arms any earlier compaction dues whose receipts land.
 -- A landing receipt advances its existing due keys, then advances the current closed-anchor owners from fresh durable placement.
+
+-- Custody tenancy §R4.1 (PO-1 through PO-3): the lazy edit is part of an owner transaction and travels beside the record in its placed share.
+-- Checkpoints retain the ordered editions above the history floor and the edition in force at the floor.
+-- A fork or loss successor inherits the edition at the selected cut with its original seating identity and admits both lazy families in its own genesis.

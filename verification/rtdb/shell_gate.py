@@ -16289,6 +16289,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_tenancy_edits_are_lazy_and_replay_through_owner_shares_and_birth(self):
+        for law, original, mutant in (
+            ('PO-1 tenancy edit and snapshot families are lazy',
+             'inventory.add_lazy::<crate::history::TenancyEdits>()', 'inventory.add::<crate::history::TenancyEdits>()'),
+            ("PO-1 tenancy edits travel beside each owner share's transaction record",
+             'record.metadata.tenancy = None;', ''),
+            ('PO-2 an independent tenancy edit refuses without the owning transaction',
+             'entry.section(TenancyEdits::NAME).is_some() && entry.section(TxBatch::NAME).is_none()', 'false'),
+            ('PO-3 a birth carrying tenancy repeats both lazy admissions',
+             'families.extend([TenancyEdits::NAME, TenancySnapshot::NAME]);', 'families.push(TenancySnapshot::NAME);'),
+            ('SP6′ a fork inherits only the tenancy of its cut',
+             'tenancy: tenancy.through(selected.basis.version()),', 'tenancy: tenancy.clone(),'),
+            ('SP6′ D prime rewinds tenancy at its preserved cut',
+             'next.index_mut().tenancy.rewind(rtdb_value::coord::Version(cut));', ''),
+        ):
+            self.check_rejected_replacements("tenancy", law, original, (mutant,))
+
     def test_tenancy_decisions_bind_spans_claims_and_the_ordered_stamp_floor(self):
         for law, original, mutants in (
             ('SP1′ the seat change replaces the exact predecessor spans and takes its tenure from the commit',

@@ -102,6 +102,7 @@ impl DbHead {
         index.lineage.restore(restore)?;
         index.definitions.restore(position, head.basis);
         index.global_generations.rewind(rtdb_value::coord::Version(position));
+        index.tenancy.rewind(rtdb_value::coord::Version(position));
         index.text_epochs.rewind(rtdb_value::coord::Version(position))?;
         index.total_clearance = Default::default();
         index.row_addresses.rewind(rtdb_value::coord::Version(position));
@@ -137,6 +138,7 @@ impl DbHead {
         let index = restored.index_mut();
         index.definitions.restore_replica(restore.position, changed);
         index.global_generations.rewind(rtdb_value::coord::Version(restore.position));
+        index.tenancy.rewind(rtdb_value::coord::Version(restore.position));
         index.text_epochs.rewind(rtdb_value::coord::Version(restore.position))?;
         index.total_clearance = Default::default();
         index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));
@@ -337,6 +339,7 @@ impl DbHead {
                 "A successor's line starts above the cut it continues, at the first mark of a new restore chain"));
         }
         let mut next = self.clone();
+        next.index_mut().tenancy.rewind(rtdb_value::coord::Version(cut));
         next.index_mut().lineage.record_restore(Restore {
             position: cut, cap, at: first, through, root, kept: None, scope_change: None, previous_marker: None,
         });

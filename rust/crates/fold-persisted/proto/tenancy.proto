@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// A placed-only owner section, beside its transaction record.
+message TenancyEdits {
+  bytes incarnation = 1;
+
+  message Change {
+    bytes place = 1;
+    repeated TenancyExpected replaced = 2;
+    repeated TenancySeat seats = 3;
+    repeated TenancyRange vacate = 4;
+    bytes decision_digest = 5;
+  }
+
+  repeated Change changes = 2;
+}
+
+message TenancyRange {
+  uint32 start = 1;
+  uint64 end = 2;
+}
+
+message TenancyExpected {
+  TenancyRange range = 1;
+  bytes participant_digest = 2;
+  uint64 tenure = 3;
+}
+
+message TenancySeat {
+  TenancyRange range = 1;
+  bytes participant_digest = 2;
+  bool claims_required = 3;
+}
+
+message TenancySnapshot {
+  message Span {
+    TenancySeat seat = 1;
+    uint64 tenure = 2;
+    bytes decision_digest = 3;
+    bytes seated_in = 4;
+  }
+
+  message Edition {
+    bytes place = 1;
+    uint64 version = 2;
+    repeated Span spans = 3;
+  }
+
+  repeated Edition editions = 1;
+}

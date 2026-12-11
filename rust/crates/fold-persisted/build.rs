@@ -60,6 +60,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("FENCE_EDITS", "fence_edits.proto", "FenceEdits"),
         ("ANCHOR_ATTEMPTS", "anchor_attempts.proto", "AnchorAttempts"),
         ("SLICED_DEFINITIONS", "sliced.proto", "SlicedDefinitions"),
+        ("TENANCY_EDITS", "tenancy.proto", "TenancyEdits"),
+        ("TENANCY_SNAPSHOT", "tenancy.proto", "TenancySnapshot"),
         ("SLICED_DEFINITIONS_SNAPSHOT", "sliced.proto", "SlicedDefinitionsSnapshot"),
         ("FENCES_ENROLLED", "fences_enrolled.proto", "FencesEnrolled"),
         ("PURGE_LOGGED", "purge.proto", "PurgeLogged"),
@@ -67,7 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("VERSIONED_CARRIES", "kept_versions.proto", "VersionedCarries"),
         ("CARRIES_FOLDED", "carries_folded.proto", "CarriesFolded"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "purge.proto", "kept_versions.proto", "carries_folded.proto", "generation_floors.proto", "global_generations.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "sliced.proto", "anchor_attempts.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "purge.proto", "kept_versions.proto", "carries_folded.proto", "generation_floors.proto", "global_generations.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "sliced.proto", "anchor_attempts.proto", "tenancy.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto"])?;
     let mut schemas = String::new();

@@ -126,6 +126,7 @@ impl DbHead {
             total_clearance: _, // (2): the child's admitted sections supply its own group summaries
             catalog: _, // (2): the child's catalog folds its own records
             global_generations, // (1): the definitions of named globals at the selected cut
+            tenancy, // (1): inherited spans keep the incarnation where they were seated
             generation_floors, // (1): an older data cut cannot lower the parent's admission floor
             fence_floors, // (1): the parent's fence floors at its head, with fresh admission at birth
             purge_frontiers: _, // (2): the child's owners log the K11 completions of its own database
@@ -196,6 +197,7 @@ impl DbHead {
             erasure: erasure_at_birth,
             grouped_expiry_carries: grouped_expiry_carries.through(selected),
             global_generations: global_generations.through(selected.basis.version()),
+            tenancy: tenancy.through(selected.basis.version()),
             live,
             ..fresh
         };

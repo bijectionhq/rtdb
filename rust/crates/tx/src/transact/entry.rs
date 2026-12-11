@@ -12,7 +12,7 @@
 
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, AnchorAttempt, AnchorAttempts, AnchorChange, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, SetGlobals, SlicedDefinitions, StagingRootEdit, TableDefinitions},
+    history::{Addresses, AnchorAttempt, AnchorAttempts, AnchorChange, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, SetGlobals, SlicedDefinitions, StagingRootEdit, TableDefinitions, TenancyEdits},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
@@ -30,6 +30,7 @@ use crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, proto, re
 pub struct Metadata {
     defines: Vec<(TableRef, BranchTable)>,
     sliced: Option<SlicedDefinitions>,
+    tenancy: Option<TenancyEdits>,
     hold: Option<HoldStep>,
     staging: Option<StagingRootEdit>,
     generation_floors: Option<GenerationFloorSection>,
@@ -53,7 +54,7 @@ impl Metadata {
     pub fn is_empty(&self) -> bool { self.is_empty_except_generation_floors() && self.generation_floors.is_none() }
 
     pub(crate) fn is_empty_except_generation_floors(&self) -> bool {
-        self.defines.is_empty() && self.hold.is_none() && self.staging.is_none() && self.fence_edits.is_none() && self.set_globals.is_none()
+        self.defines.is_empty() && self.tenancy.is_none() && self.hold.is_none() && self.staging.is_none() && self.fence_edits.is_none() && self.set_globals.is_none()
     }
 
     pub fn generation_floors(&self) -> Option<&GenerationFloors> {
@@ -78,6 +79,11 @@ impl Metadata {
         }
     }
 
+    pub fn with_tenancy_edits(mut self, edits: TenancyEdits) -> Self {
+        self.tenancy = Some(edits);
+        self
+    }
+
     pub fn fence_edits(&self) -> Option<&FenceEdits> { self.fence_edits.as_ref() }
 
     pub fn with_fence_edits(mut self, edits: FenceEdits) -> Self {
@@ -86,7 +92,7 @@ impl Metadata {
     }
 
     pub(super) fn defines_only(&self) -> bool {
-        !self.defines.is_empty() && self.hold.is_none() && self.staging.is_none()
+        !self.defines.is_empty() && self.tenancy.is_none() && self.hold.is_none() && self.staging.is_none()
             && self.generation_floors.is_none() && self.fence_edits.is_none() && self.set_globals.is_none()
     }
 
@@ -132,6 +138,9 @@ impl Metadata {
             let folded = edits.fold(head.fence_floors(), head.head().basis.version())?;
             head = head.with_fence_floors(folded.register);
         }
+        if let Some(edits) = &self.tenancy {
+            head = head.with_tenancy_edits(edits)?;
+        }
         if let Some(changes) = &self.set_globals {
             head = head.with_set_globals(changes)?;
         }
@@ -168,6 +177,7 @@ impl Metadata {
         Ok(MetadataSections {
             definitions: (!self.defines.is_empty()).then(|| TableDefinitions { floor, defines: self.defines.clone() }),
             sliced: self.sliced.clone(),
+            tenancy: self.tenancy.clone(),
             hold: self.hold.as_ref()
                 .map(|HoldStep { command, observed_at, floor }| ScopedHoldEdit::resolve(command, *observed_at, *floor, Some(addresses)))
                 .transpose()?,
@@ -188,8 +198,8 @@ impl Metadata {
     /// `None` when it changes nothing. Its definitions are their owner's section; a record does not
     /// carry the history floor its definitions were decided over, so their section records the least timestamp.
     pub(super) fn message(&self) -> Result<Option<proto::TransactionMetadata>> {
-        if self.sliced.is_some() {
-            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "Sliced definitions travel with their transaction entry"));
+        if self.sliced.is_some() || self.tenancy.is_some() {
+            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "Placed metadata travels with its transaction entry or owner share"));
         }
         if self.is_empty() {
             return Ok(None);
@@ -222,6 +232,7 @@ impl Metadata {
         let metadata = Self {
             defines,
             sliced: None,
+            tenancy: None,
             hold: message.hold.map(HoldStep::of_message).transpose()?,
             staging: message.publication_staging_edit.map(owner_section_of).transpose()?,
             generation_floors: message.generation_floors.map(owner_section_of).transpose()?,
@@ -298,6 +309,7 @@ pub(super) fn owner_section_of<S: Schema>(section: proto::OwnerSection) -> Resul
 pub struct MetadataSections {
     definitions: Option<TableDefinitions>,
     sliced: Option<SlicedDefinitions>,
+    tenancy: Option<TenancyEdits>,
     hold: Option<ScopedHoldEdit>,
     staging: Option<StagingRootEdit>,
     generation_floors: Option<GenerationFloorSection>,
@@ -337,6 +349,7 @@ impl MetadataSections {
         Ok(Metadata {
             defines: self.definitions.iter().flat_map(|definitions| definitions.defines.iter().cloned()).collect(),
             sliced: self.sliced.clone(),
+            tenancy: self.tenancy.clone(),
             hold: self.hold.as_ref().map(|edit| HoldStep { command: edit.command(), observed_at: edit.observed_at, floor: edit.floor }),
             staging: self.staging.clone(),
             generation_floors: self.generation_floors.clone(),
@@ -349,6 +362,7 @@ impl MetadataSections {
         let mut sections = Vec::new();
         if let Some(definitions) = &self.definitions { sections.push(Framed::encode(definitions)?.into_untyped()); }
         if let Some(sliced) = &self.sliced { sections.push(Framed::encode(sliced)?.into_untyped()); }
+        if let Some(tenancy) = &self.tenancy { sections.push(Framed::encode(tenancy)?.into_untyped()); }
         if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?.into_untyped()); }
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
         if let Some(raised) = &self.generation_floors { sections.push(Framed::encode(raised)?.into_untyped()); }
@@ -364,6 +378,7 @@ impl MetadataSections {
         Ok(Self {
             definitions: entry.decode_section()?,
             sliced: entry.decode_section()?,
+            tenancy: entry.decode_section()?,
             hold: entry.decode_section()?,
             staging: entry.decode_section()?,
             generation_floors: entry.decode_section()?,
@@ -433,9 +448,16 @@ impl TransactionRecord {
     /// The transaction in one owner's share and its placed-only sections, indexed after routing the effects.
     pub fn to_share(&self, shard: rtdb_format::log_record::shard::ShardId) -> Result<rtdb_format::log_record::shard::Share> {
         let Self::Tx(tx) = self;
-        Ok(rtdb_format::log_record::shard::Share {
-            shard, payload: self.encode()?.to_vec(), sections: tx.anchor_attempts_section()?.into_iter().collect(),
-        })
+        let mut sections: Vec<_> = tx.anchor_attempts_section()?.into_iter().collect();
+        let payload = if let Some(edits) = &tx.metadata.tenancy {
+            sections.push(Framed::encode(edits)?.into_untyped());
+            let mut record = tx.clone();
+            record.metadata.tenancy = None;
+            Self::Tx(record).encode()?
+        } else {
+            self.encode()?
+        };
+        Ok(rtdb_format::log_record::shard::Share { shard, payload: payload.to_vec(), sections })
     }
 
     pub(crate) fn from_share(share: rtdb_format::log_record::shard::ShareRef<'_>) -> Result<Self> {
@@ -446,7 +468,8 @@ impl TransactionRecord {
         if let Some(attempts) = entry.decode_section::<AnchorAttempts>()? {
             tx.pair_anchor_attempts(attempts)?;
         }
-        if let Some(section) = share.sections.iter().find(|section| section.family() != AnchorAttempts::NAME) {
+        tx.metadata.tenancy = entry.decode_section::<TenancyEdits>()?;
+        if let Some(section) = share.sections.iter().find(|section| !matches!(section.family(), AnchorAttempts::NAME | TenancyEdits::NAME)) {
             return Err(Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,
                 format!("Unknown cross-shard transaction section {}", section.family())));
         }
@@ -474,7 +497,9 @@ impl TransactionRecord {
     /// refused: an entry carries it only as sections.
     pub fn from_entry(entry: &Entry) -> Result<Option<Self>> {
         let Some(batch) = entry.decode_section::<TxBatch>()? else {
-            if entry.section(SlicedDefinitions::NAME).is_some() || entry.section(AnchorAttempts::NAME).is_some() {
+            if entry.section(SlicedDefinitions::NAME).is_some() || entry.section(AnchorAttempts::NAME).is_some()
+                || entry.section(TenancyEdits::NAME).is_some()
+            {
                 return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "A placed qualifier section requires its transaction batch"));
             }
             return Ok(None);
