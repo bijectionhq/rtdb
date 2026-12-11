@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 use rtdb_fold_persisted::row_deadlines::RowDeadlineTimer;
 use rtdb_store::register::{Db, Pool, RegisterStore, check_component, decode_envelope, encode_envelope};
 use rtdb_typed::model::typed_table;
-use rtdb_value::{error::{Anomaly, Kind, Result, UnavailableKind}, id::TableRef};
+use rtdb_value::{error::Result, id::TableRef};
 
 use crate::records::ControlFamily;
 
@@ -93,15 +93,6 @@ pub struct FiredEntry {
     pub due: Option<FiredDue>,
 }
 
-/// The startup reconciliation of existing exact-table entries into the family projection.
-#[derive(Default)]
-pub(crate) enum FamilyBackfill {
-    #[default]
-    Start,
-    After(String),
-    Complete,
-}
-
 pub struct FiredDues<'a> {
     pub(crate) store: &'a RegisterStore,
 }
@@ -119,54 +110,13 @@ impl FiredDues<'_> {
         Ok(())
     }
 
-    /// Forgets every projection. Delete the exact-table entry first so backfill stops seeing it.
+    /// Forgets every projection once its deadline is no longer pending.
     pub async fn forget(&self, pool: &Pool, due: &FiredDue) -> Result<()> {
         self.store.delete(&row_key(pool, due)?).await?;
         if let Some(key) = family_key(pool, due)? {
             self.store.delete(&key).await?;
         }
         self.store.delete(&db_key(pool, due.db, due.timer.event_id)?).await
-    }
-
-    /// Fill one page of the family projection from the existing fired index.
-    /// New fires already publish their family key before their exact-table key.
-    /// The pool can answer prefix reads once the sweep reaches the end.
-    pub(crate) async fn backfill_family_page(&self, pool: &Pool, progress: &mut FamilyBackfill) -> Result<()> {
-        let after = match progress {
-            FamilyBackfill::Start => None,
-            FamilyBackfill::After(key) => Some(key.as_str()),
-            FamilyBackfill::Complete => return Ok(()),
-        };
-        let ready = ready_key(pool)?;
-        if self.store.get_tagged(&ready).await?.is_some() {
-            *progress = FamilyBackfill::Complete;
-            return Ok(());
-        }
-        let prefix = ControlFamily::FiredRowDues.prefix(pool.as_str(), &["row"])?.into_string();
-        let keys = self.store.list(&prefix, after, LIST_PAGE).await?;
-        for key in &keys {
-            if let Some((bytes, _)) = self.store.get_tagged(key).await? {
-                let due = decode_envelope(FIRED_FORMAT, &bytes)?;
-                if let Some(key) = family_key(pool, &due)? {
-                    self.store.create(&key, bytes).await?;
-                }
-            }
-        }
-        *progress = if keys.len() == LIST_PAGE {
-            FamilyBackfill::After(keys.into_iter().last().expect("a full list page has a last key"))
-        } else {
-            self.store.create(&ready, encode_envelope(FIRED_FORMAT, &())?).await?;
-            FamilyBackfill::Complete
-        };
-        Ok(())
-    }
-
-    pub(crate) async fn require_family_index(&self, pool: &Pool) -> Result<()> {
-        if self.store.get_tagged(&ready_key(pool)?).await?.is_none() {
-            return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(),
-                "The pool's fired deadline family index is still being populated"));
-        }
-        Ok(())
     }
 
     /// The entries of the selected index after `after`, in name order, at most `limit` and [`LIST_PAGE`].
@@ -277,10 +227,6 @@ fn family_key(pool: &Pool, due: &FiredDue) -> Result<Option<String>> {
     Ok(Some(ControlFamily::FiredRowDues.key(pool.as_str(), &["family", &due.timer.role, &table.schema, &name])?.into_string()))
 }
 
-fn ready_key(pool: &Pool) -> Result<String> {
-    Ok(ControlFamily::FiredRowDues.key(pool.as_str(), &["family-ready"])?.into_string())
-}
-
 fn db_key(pool: &Pool, db: Db, event_id: uuid::Uuid) -> Result<String> {
     Ok(ControlFamily::FiredRowDues.key(pool.as_str(), &["db", &db.to_string(), &event_id.simple().to_string()])?.into_string())
 }
@@ -369,8 +315,7 @@ mod tests {
         let fired = registers.fired_dues();
         let pool = Pool::new("pool");
         let existing = due(1, "ranges_a", "owner", b"match/z", 1);
-        fired.store.create(&row_key(&pool, &existing).unwrap(), encode_envelope(FIRED_FORMAT, &existing).unwrap())
-            .await.unwrap();
+        fired.record(&pool, &existing).await.unwrap();
         for entry in [
             due(2, "ranges_a", "owner", b"skip", 2),
             due(2, "ranges_b", "owner", b"match/a", 3),
@@ -382,11 +327,6 @@ mod tests {
         }
         let prefix = TableRef::new("app", "ranges_");
         let selection = FiredSelection { table: FiredTables::Prefix(&prefix), purpose: "owner", row_key_prefix: b"match/" };
-        assert!(fired.require_family_index(&pool).await.is_err());
-        let mut progress = FamilyBackfill::Start;
-        fired.backfill_family_page(&pool, &mut progress).await.unwrap();
-        assert!(matches!(progress, FamilyBackfill::Complete));
-        fired.require_family_index(&pool).await.unwrap();
         assert_eq!(names(&fired, &pool, &selection).await, vec![
             (b"match/z".to_vec(), 1), (b"match/a".to_vec(), 4), (b"match/a".to_vec(), 3),
         ]);

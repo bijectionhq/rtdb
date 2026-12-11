@@ -783,7 +783,6 @@ impl DueRunner {
         let mut held: BTreeMap<DueShard, HeldShard> = BTreeMap::new();
         let mut tenures: JoinSet<(DueShard, u64)> = JoinSet::new();
         let mut next_tenure = 0_u64;
-        let mut family_backfill = crate::fired_dues::FamilyBackfill::default();
         loop {
             let next_idle = self
                 .in_memory
@@ -804,9 +803,6 @@ impl DueRunner {
                 _ = review.tick() => {
                     review_ranges.send_replace(());
                     self.review_shards(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
-                    if let Err(error) = self.registers.fired_dues().backfill_family_page(&self.pool, &mut family_backfill).await {
-                        tracing::warn!(code = %error.code.name, "Could not populate the fired deadline family index");
-                    }
                 }
                 Some(ended) = tenures.join_next(), if !tenures.is_empty() => {
                     if let Ok((shard, tenure)) = ended

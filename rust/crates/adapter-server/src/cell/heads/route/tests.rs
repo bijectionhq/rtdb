@@ -3064,10 +3064,9 @@ async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_r
     use rtdb_cell::head_access::SealedChangesReader;
     use rtdb_unit_store::crypt::lineage_secrets::write_birth;
     use proto::fired_deadlines_page::Remainder;
-    use rtdb_cell::{fired_dues::FiredDue, grant_roots::GrantRoots, records::ControlFamily};
+    use rtdb_cell::{fired_dues::FiredDue, grant_roots::GrantRoots};
 use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     use rtdb_history::row_deadline::RowAddress;
-    use rtdb_store::register::encode_envelope;
     use rtdb_trust::capability::RootVersions;
     use rtdb_history::row_deadline::{Edit, Slots};
     use rtdb_value::id::TableRef;
@@ -3108,8 +3107,6 @@ use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlin
         let db_log = log.database(db.0);
         db_log.publish_row_deadline_fire(db_log.head().await.unwrap(), fired).await.unwrap();
     }
-    let ready = ControlFamily::FiredRowDues.key(pool.as_str(), &["family-ready"]).unwrap().into_string();
-    objects.create(&ready, encode_envelope(1, &()).unwrap()).await.unwrap();
 
     GrantRoots::new(store.clone(), Cell::new("cell")).activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
     let principal = feed_range_reader(&fixture, store).await;

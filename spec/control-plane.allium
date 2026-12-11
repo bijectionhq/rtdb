@@ -1493,6 +1493,7 @@ rule FiredIndexHoldsEveryPendingFire {
     -- ArmedDeadlines and FiredDeadlines admit a typed pool and row selection before lookup, including the armed time window where applicable.
     -- The evidence route binds a continuation to that selection in the authorized cell and pool.
     -- The pool's fired index is a superset of the fired, unclaimed row deadlines its databases' heads hold, never a subset.
+    -- Prefix reads use the family projection written by the fire itself and are available immediately on an empty pool.
     -- A fire records its entry before the head CAS that publishes it, so a published fire is never missing; an entry whose CAS was lost is spurious.
     -- A write that claims a fired slot (cancels it), re-arms or moves it, or deletes its row forgets the entry only after its append settled, so an entry leaves only once its deadline is no longer pending.
     -- A restore and a pool move re-index the database's pending fired slots once they changed them: an undone claim is indexed again, an undone fire is forgotten, and a moved database's destination indexes its pending fires before it adopts the head.

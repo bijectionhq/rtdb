@@ -752,8 +752,6 @@ mod tests {
                         assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(*holder), &due).await.unwrap());
                     }
                 }
-                let mut backfill = crate::fired_dues::FamilyBackfill::default();
-                registers.fired_dues().backfill_family_page(&pool, &mut backfill).await.unwrap();
 
                 // The placement owner of each row: shard 2 holds a, c and e; shard 3 the rest.
                 let owners = Arc::new(std::sync::Mutex::new(BTreeMap::from([
@@ -1667,8 +1665,6 @@ mod tests {
         assert_eq!(page_all(FiredTables::Exact(&table), "owner", b"", 64).await,
             vec![b"other/d".to_vec(), b"range/a".to_vec(), b"range/b".to_vec(), b"range/c".to_vec()]);
         assert_eq!(page_all(FiredTables::Exact(&table), "lease", b"", 64).await, vec![b"range/e".to_vec()]);
-        let mut backfill = crate::fired_dues::FamilyBackfill::default();
-        registers.fired_dues().backfill_family_page(&pool, &mut backfill).await.unwrap();
         listed.lock().unwrap().clear();
         let family = TableRef::new("app", "range");
         assert_eq!(page_all(FiredTables::Prefix(&family), "owner", b"range/", 1).await,

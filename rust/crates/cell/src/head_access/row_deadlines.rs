@@ -8,7 +8,7 @@ use {
     rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, scoped_head::HeadObservation},
     rtdb_history::row_deadline::{Armed, FiredPending, Slot},
 };
-use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection, FiredTables};
+use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection};
 use crate::records::WriterAdmission;
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -347,9 +347,6 @@ impl HeadAccess {
     ) -> Result<FiredDuePage> {
         let pool = Pool::new(pool);
         let fired = self.registers.fired_dues();
-        if matches!(selection.table, FiredTables::Prefix(_)) {
-            fired.require_family_index(&pool).await?;
-        }
         let mut dues = Vec::new();
         let mut examined = 0;
         // `scan` walks the index; `after` is the position of the last entry the caller may see, the only one a token names.
