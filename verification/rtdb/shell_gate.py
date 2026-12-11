@@ -12841,7 +12841,7 @@ class ShellTests(unittest.TestCase):
             ("every collection projects the references to each member it reads (SHARD-v2 R60 P1 §6)",
              "listing_catalog: reference.listing_catalog", "listing_catalog: None"),
             ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
-             "if !family.root_objects(root).await?.is_disjoint(&governed) {", "if false {"),
+             "if family.probes.catalog_matches(root, false, |object| governed.contains(object)).await? {", "if false {"),
             ("a disposal retires a reference only once its readers reach nothing the owner governs, its final retirement included (SHARD-v2 R60 P1 §6)",
              "            governed.extend(record.retired_keys());\n        }\n        Ok(governed)", "        }\n        Ok(governed)"),
             ("a reference names a giver's own database, and none for a giver in home's log (SHARD-v2 R60 P1 §6)",
@@ -18298,16 +18298,16 @@ class ShellTests(unittest.TestCase):
         shell = "reclaim-wiring"
         for law, original, replacement in (
             ("every production removal decides through decide_object_removal over the projected coverage",
-             "Ok(decision) => return Ok(decision),\n                Err(missing) => self.supply(missing).await?,",
+             "Ok(decision) => return Ok(decision),\n                Err(missing) => self.supply(missing, key).await?,",
              "Ok(decision) => return Ok(decision),\n                Err(_) => return Ok(RemovalDecision::Delete),"),
             ("every production removal decides through decide_object_removal over the projected coverage",
              "db, key, self.coverage, retirement_at,", "db, key, Coverage::Known, retirement_at,"),
             ("missing evidence is read from storage and never decides a reach",
-             "Ok(reader) => return Ok(reader),\n                Err(missing) => self.supply(missing).await?,",
+             "Ok(reader) => return Ok(reader),\n                Err(missing) => self.supply(missing, key).await?,",
              "Ok(reader) => return Ok(reader),\n                Err(_) => return Ok(None),"),
             ("missing evidence is read from storage and never decides a reach",
-             "Ok(covered) => return Ok(covered),\n                Err(missing) => self.supply(missing).await?,",
-             "Ok(covered) => return Ok(covered),\n                Err(_) => return Ok(true),"),
+             "Ok(true) => break,\n                    Ok(false) => return Ok(false),\n                    Err(missing) => self.supply(missing, key).await?,",
+             "Ok(true) => break,\n                    Ok(false) => return Ok(false),\n                    Err(_) => return Ok(true),"),
             ("retirement settlement deletes only on the kernel Delete",
              "RemovalDecision::Keep(_) => {\n                    left = true;\n                    continue;\n                }",
              "RemovalDecision::Keep(_) => {\n                    left = true;\n                }"),
@@ -18327,7 +18327,7 @@ class ShellTests(unittest.TestCase):
             ("a member is projected with its birth references both ways before its roots",
              "self.evidence.outgoing_births.insert(member, outgoing);", "let _ = outgoing;"),
             ("birth sharing evidence reads the birth catalog with historical erasure successors",
-             "&mut historical, true).await?;", "&mut historical, false).await?;"),
+             "catalog_matches(root, true, |object| object == key).await?;", "catalog_matches(root, false, |object| object == key).await?;"),
             ("a swept database forgets its lineage and key series only over certified stored generations",
              "if coverage != Coverage::Known {", "if false {"),
             ("an ended head never raises its archive floor, so cert-compact stays pinned through any retention hold",
@@ -22790,15 +22790,15 @@ class ShellTests(unittest.TestCase):
         shell = "shared-reach"
         for law, original, mutants in (
             ("the one file reach of a root follows every shard root a root of roots lists (SHARD-v2 §2, K11)",
-             "roots.extend(image.root.shards.iter().map(|listed| listed.root));\n            for table in image.tables.keys() {",
-             ("for table in image.tables.keys() {",
-              "roots.extend(image.root.shards.iter().take(0).map(|listed| listed.root));\n            for table in image.tables.keys() {")),
+             "walk.roots.extend(image.root.shards.iter().map(|listed| listed.root));\n                    walk.tables.extend(image.tables.keys().filter_map(|table| {",
+             ("walk.tables.extend(image.tables.keys().filter_map(|table| {",
+              "walk.roots.extend(image.root.shards.iter().take(0).map(|listed| listed.root));\n                    walk.tables.extend(image.tables.keys().filter_map(|table| {")),
             ("the staging a root protects follows every shard root a root of roots lists (SHARD-v2 §2, K11)",
              "roots.extend(image.root.shards.iter().map(|listed| listed.root));\n            if let Some(head) = image.root.head()? {",
              ("if let Some(head) = image.root.head()? {",)),
             ("every collector reaches a root's files through the one reachable_files (SHARD-v2 §2, K11)",
-             "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, &cache).await?;",
-             ("let files: Vec<std::sync::Arc<rtdb_fold_persisted::catalog::proto::publication::File>> = Vec::new();",)),
+             "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache));",
+             ("let files = futures::stream::empty();",)),
             ("no object a root of the database still reaches is retired or collected (SHARD-v2 §2, K11)",
              "} else if sharded && family.own_roots_reach(db, &key).await? {",
              ("} else if false && family.own_roots_reach(db, &key).await? {",
@@ -22825,8 +22825,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "collection keeps no file reach of its own beside reachable_files (SHARD-v2 §2, K11)",
-            "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, &cache).await?;",
-            ("let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, &cache).await?;\n"
+            "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache));",
+            ("let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache));\n"
              "        let own: Vec<_> = catalog.tries(table).await?.descriptors().to_vec();",))
 
     def test_home_s_flush_mail_is_pulled_by_its_seat_and_answered_by_a_covering_root(self):
