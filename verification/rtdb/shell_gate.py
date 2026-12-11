@@ -18,6 +18,9 @@ import unittest
 from gate import ERRORS, HERE, ROOT
 from terraform_outputs import terraform_output_failures
 
+sys.path.insert(0, str(ROOT / "tools/crate-graph"))
+import shard_areas
+
 RULES = HERE / "shells"
 HELD_TOGETHER = ("a held copy and every index entry of it, its unit postings included, are kept together where the shard owns "
                  "the cell of the copy's source row, never at their own keys' cells (SHARD-v2 R33, R57 §1, §6, R75)")
@@ -102,14 +105,16 @@ def check_shell(root, manifest):
         raise ValueError(f"{manifest.name}: no shell checks")
     failures = []
     for check in checks:
-        allowed = {"paths", "require", "forbid", "cargo_aws_https", "terraform_outputs", "note"}
+        allowed = {"paths", "require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "note"}
         if not check.get("paths") or check.keys() - allowed:
             raise ValueError(f"{manifest.name}: invalid shell check {check}")
-        if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https", "terraform_outputs")):
+        if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas")):
             raise ValueError(f"{manifest.name}: shell check has no expressions")
         sources = {path: path.read_text() for path in shell_paths(root, check["paths"])}
         if law := check.get("cargo_aws_https"):
             failures.extend(cargo_aws_https_failures(root, sources, manifest.stem, law))
+        if check.get("shard_areas"):
+            failures.extend(shard_areas.failures(root, sources))
         if check.get("terraform_outputs"):
             failures.extend(terraform_output_failures(root, sources, manifest.stem))
         for name, expression in check.get("forbid", {}).items():
@@ -22890,6 +22895,36 @@ class ShellTests(unittest.TestCase):
         for shell, law, original, replacements in OWNER_CODES:
             with self.subTest(shell=shell, law=law):
                 self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_shard_areas_rejects_direct_relative_and_facade_dependencies(self):
+        manifest = RULES / "shard-areas.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / shard_areas.SOURCE
+            for name in ("owner", "multi", "placement"):
+                (source / name).mkdir(parents=True)
+            (source / "lib.rs").write_text(
+                "mod owner; mod multi; mod placement; pub use multi::xacts::XactLedger as Ledger;\n")
+            (source / "owner.rs").write_text("#[cfg(test)] mod example;\npub struct Owner;\n")
+            (source / "multi.rs").write_text("pub(crate) mod xacts;\n")
+            (source / "multi/xacts.rs").write_text("pub struct XactLedger;\n")
+            placement = source / "placement.rs"
+            placement.write_text("mod tiling;\n")
+            (source / "placement/tiling.rs").write_text("pub struct Tiling;\n")
+            tested = source / "owner/example.rs"
+            tested.write_text("use crate::placement;\n")
+            self.assertEqual(check_shell(root, manifest), [])
+            for forbidden in (
+                "use crate::multi::xacts::XactLedger;",
+                "use super::super::multi::xacts::XactLedger;",
+                "use crate::Ledger;",
+            ):
+                with self.subTest(forbidden=forbidden):
+                    tested.write_text(forbidden)
+                    self.assertTrue(check_shell(root, manifest))
+            tested.write_text("")
+            placement.write_text("use crate::owner::Owner;\n")
+            self.assertTrue(check_shell(root, manifest))
 
     def test_empty_glob_fails(self):
         with tempfile.TemporaryDirectory() as directory:

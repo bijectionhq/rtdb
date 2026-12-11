@@ -3323,3 +3323,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) re-point the mounts in `RTDB/Multi/GroupCommit.lean`, `RTDB/Serve/ForkBirthRetention.lean`, `RTDB/Reclaim/PlacedRegister.lean` from `WriteView::keep_evidence`'s body to `ArchiveFeed::keep_packs` (same steps, same order: pack, publish keys, repair name, index); (2) for owners: every Exact cut of an owner database at or above its restorable floor is, once its pack is full or its segment fenced, in that database's archive before the append that completed it answers, so a retained cut's owner seal outlives the segment (R79 §3.2 "Sources of seals" 4).
 - maps-to: R79 NOTE-final §3.2, §10 seams (rtdb-writer: the owner archive feed); `verification/rtdb/shells/owner-seal-archive.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_owners_feed_their_seal_archive_before_replying`.
+
+## SHARD area dependencies (NEW, SHARD-v2 §9 and N = 1 note §2)
+
+- status: todo
+- files: rust/crates/shard/AREAS.tsv, verification/rtdb/shells/shard-areas.json, tools/crate-graph/shard_areas.py
+- obligation: Owner code uses only owner and placement, and placement uses only placement, modulo the shrinking inventory of references from before the split.
+- maps-to: shard-areas shell; the placement, owner and multi crate module areas.
+- mutation-controls: Import the Xact ledger from an owner module by an absolute path, by a relative path, or through the crate facade, and check that all three fail.
+  Import an owner type from placement and check that it fails.

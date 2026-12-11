@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/**/*.rs"],
+      "shard_areas": true,
+      "note": "The SHARD-v2 §9 area split allows multi to use owner and placement, and owner to use placement. The composition root and shared test harness are exempt."
+    }
+  ]
+}

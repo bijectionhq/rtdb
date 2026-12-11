@@ -22,8 +22,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
 
 BIG = ['rtdb-writer', 'rtdb-node', 'rtdb-cell', 'rtdb-cli', 'rtdb-tx', 'rtdb-query', 'rtdb-keys', 'rtdb-unit-store', 'rtdb-fold-core', 'rtdb-fold-persisted',
-       'rtdb-ordered-index', 'rtdb-host', 'rtdb-flight-sql']
-DEPTH2 = {'rtdb-writer': ('multi', 'domain')}
+       'rtdb-ordered-index', 'rtdb-host', 'rtdb-flight-sql', 'rtdb-shard']
+DEPTH2 = {
+    'rtdb-writer': ('multi', 'domain'),
+    'rtdb-shard': ('placement', 'owner', 'multi'),
+}
 
 # Each scenario: {target crate: [module prefixes 'crate::a::b' or 'crate::<bin:name>']}, plus crate edges assumed cut.
 SCENARIOS = {
@@ -71,8 +74,9 @@ def expand(tree):
 class Model:
     """Modules, re-exports and resolved references of the workspace."""
 
-    def __init__(self, meta_path=None, loaded=None):
+    def __init__(self, meta_path=None, loaded=None, *, include_tests=False):
         self.root, self.crates = loaded if loaded is not None else cg.load(meta_path)[1:]
+        self.include_tests = include_tests
         names = set(self.crates)
         self.alias = {n: {a: d for d, a, *_ in cg.internal_deps(c.pkg, names)} for n, c in self.crates.items()}
         self.lib_alias = {c.lib_name: n for n, c in self.crates.items()}
@@ -85,7 +89,7 @@ class Model:
             bins = {os.path.normpath(t['src_path']): t['name'] for t in c.pkg['targets'] if 'bin' in t['kind']}
             m = self.mods.setdefault(n, {})
             for p, f in c.files.items():
-                if f.region in (cg.TEST, cg.BUILD): continue
+                if f.region == cg.BUILD or (f.region == cg.TEST and not include_tests): continue
                 if p in c.lib_files and libdir:
                     rel = os.path.splitext(os.path.relpath(p, libdir))[0].split(os.sep)
                     if rel[-1] == 'mod': rel = rel[:-1]
@@ -107,9 +111,9 @@ class Model:
                     tgt = self._target(n, mod, segs, follow=False)
                     if tgt and tgt != (n, mod): self.reexports.setdefault((n, mod), {})[name] = tgt
 
-    @staticmethod
-    def _skipped(f, off):
-        return f.region_at(off)[0] in (cg.TEST, cg.BUILD)
+    def _skipped(self, f, off):
+        region = f.region_at(off)[0]
+        return region == cg.BUILD or (region == cg.TEST and not self.include_tests)
 
     def _target(self, n, mod, segs, follow=True):
         """(crate, module) that a path from module `mod` of crate `n` names, or None if it leaves the workspace."""
@@ -140,7 +144,7 @@ class Model:
         return (crate, cur)
 
     def references(self):
-        """Yield (src crate, src module, dst crate, dst module, name) for every resolved path in production code."""
+        """Yield (src crate, src module, dst crate, dst module, name) for every resolved path."""
         for p, (n, mod) in self.file_mod.items():
             f = self.crates[n].files[p]
             code = f.code
