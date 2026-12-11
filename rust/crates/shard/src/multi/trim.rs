@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{CommittedFrame, ShardDatabases, StreamTail, own_tail};
@@ -54,8 +54,13 @@ pub(crate) async fn local_xact_floor(
 
 fn coordinator_decisions(coordinator: ShardId, frames: &[CommittedFrame]) -> BTreeMap<Version, BTreeSet<ShardId>> {
     frames.iter().filter_map(|frame| match &frame.record {
-        Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, .. }) if *owner == coordinator => Some((
-            Version(*v), writes.iter().map(|share| share.shard).filter(|shard| *shard != coordinator).collect(),
+        Record::Shard(ShardRecord::Xact { v, coordinator: owner, outcome, writes, .. }) if *owner == coordinator => Some((
+            Version(*v),
+            writes.iter()
+                .filter(|share| share.shard != coordinator
+                    && (*outcome == XactOutcome::Refuse || !share.payload.is_empty()))
+                .map(|share| share.shard)
+                .collect(),
         )),
         _ => None,
     }).collect()
@@ -72,9 +77,44 @@ fn oldest_uncovered(
 #[cfg(test)]
 mod tests {
     use logkeeper_contract::Lsn;
-    use rtdb_format::log_record::shard::{Share, XactOutcome};
+    use rtdb_format::log_record::shard::Share;
 
     use super::*;
+
+    #[test]
+    fn local_xact_floor_skips_empty_commits_but_keeps_writers_and_refusals() {
+        let coordinator = ShardId(1);
+        let writer = ShardId(2);
+        let reader = ShardId(3);
+        let decision = |v, outcome, writes| CommittedFrame {
+            version: Version(v + 1), lsn: Lsn(v + 1), sections: Default::default(),
+            record: Record::Shard(ShardRecord::Xact {
+                v, transaction: [0; 32], coordinator, outcome, writes, scoped: None,
+            }),
+        };
+        let frames = [
+            decision(10, XactOutcome::Commit, vec![
+                Share { shard: coordinator, payload: vec![1] },
+                Share { shard: writer, payload: vec![2] },
+                Share { shard: reader, payload: vec![] },
+            ]),
+            decision(20, XactOutcome::Refuse, vec![
+                Share { shard: coordinator, payload: vec![] },
+                Share { shard: reader, payload: vec![] },
+            ]),
+        ];
+        let obligations = coordinator_decisions(coordinator, &frames);
+        assert_eq!(obligations, BTreeMap::from([
+            (Version(10), BTreeSet::from([writer])),
+            (Version(20), BTreeSet::from([reader])),
+        ]));
+        let mut heads = BTreeMap::new();
+        assert_eq!(oldest_uncovered(&obligations, &heads), Some(Version(10)));
+        heads.insert(writer, Version(10));
+        assert_eq!(oldest_uncovered(&obligations, &heads), Some(Version(20)));
+        heads.insert(reader, Version(20));
+        assert_eq!(oldest_uncovered(&obligations, &heads), None);
+    }
 
     #[test]
     fn local_xact_floor_counts_empty_refuse_shares_and_all_participant_heads() {

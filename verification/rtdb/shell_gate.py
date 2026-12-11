@@ -24103,9 +24103,12 @@ class ShellTests(unittest.TestCase):
              "heads.get(shard).is_none_or(|head| head < *version)", ("heads.get(shard).is_some_and(|head| head < *version)",)),
             ("participant stream registration is no durable copy evidence (R87 X9)",
              ".map_or(Version(0), |root| root.frontier);", (".map_or(Version(stream.since), |root| root.frontier);",)),
-            ("a retained decision names every copy share even when it refused (R87 X9)",
-             "Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, .. }) if *owner == coordinator => Some(",
+            ("X9 retains every writer and every refused share but skips empty committed shares",
+             "Record::Shard(ShardRecord::Xact { v, coordinator: owner, outcome, writes, .. }) if *owner == coordinator => Some(",
              ("Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, outcome: XactOutcome::Commit, .. }) if *owner == coordinator => Some(",)),
+            ("X9 retains every writer and every refused share but skips empty committed shares",
+             "*outcome == XactOutcome::Refuse || !share.payload.is_empty()",
+             ("true", "!share.payload.is_empty()", "*outcome == XactOutcome::Refuse")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(shell, "the old XactFloor wire declaration has no live dispatcher (R87 hard cutover)",

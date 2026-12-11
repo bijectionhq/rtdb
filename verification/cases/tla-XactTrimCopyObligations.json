@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactTrimCopyObligations.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-trim-copy-obligations",
+      "config": "verification/tla/XactTrimCopyObligations.cfg"
+    },
+    {
+      "name": "tlc-xact-trim-count-empty-commit",
+      "config": "verification/tla/XactTrimCopyObligationsCountEmptyCommit.cfg",
+      "violation": "X9EmptyCommitDoesNotHoldTrim"
+    },
+    {
+      "name": "tlc-xact-trim-ignore-refusal",
+      "config": "verification/tla/XactTrimCopyObligationsIgnoreRefusal.cfg",
+      "violation": "X9Safety"
+    }
+  ]
+}

@@ -815,7 +815,10 @@ entity GrantVectorCompleteness {
 }
 
 -- R87 §2.4 X9: each coordinator finds the oldest retained Xact whose copy any participant still owes.
--- The coordinator reads each named participant once per trim and accepts only its durable stream or published root through the decision.
+-- The coordinator reads each participant that owes a copy once per trim and accepts only its durable stream or published root through the decision.
+-- A named non-coordinator owes a copy for a nonempty committed share or for any refused share.
+-- An empty committed share releases its hold at the decision, so its owner never holds the coordinator's trim.
+-- MOVED (coordinator-trim-x9): X9 uses the same durable decision and copy obligations as the Xact ledger.
 -- Naming a successor stream gives no evidence that the successor recovered the copy.
 -- A completed merge's recorded handoff above the transaction covers the departed participant.
 -- A read failure preserves the coordinator's log.

@@ -1967,3 +1967,7 @@ verification/verus/trie_retirement_intent/laws.rs	-	verus	merge	r-w3-reclaim	rec
 verification/verus/trie_retirement_intent/laws.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/trie_retirement_intent/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/trie_retirement_intent/proof.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
+verification/tla/XactTrimCopyObligations.cfg	-	tla	keep	r87-x4-guards	X9 coordinator trim and actual copy obligations	design	active
+verification/tla/XactTrimCopyObligations.tla	-	tla	keep	r87-x4-guards	X9 coordinator trim and actual copy obligations	design	active
+verification/tla/XactTrimCopyObligationsCountEmptyCommit.cfg	-	tla	keep	r87-x4-guards	X9 coordinator trim and actual copy obligations	design	active
+verification/tla/XactTrimCopyObligationsIgnoreRefusal.cfg	-	tla	keep	r87-x4-guards	X9 coordinator trim and actual copy obligations	design	active

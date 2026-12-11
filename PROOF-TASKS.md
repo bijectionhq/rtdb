@@ -3678,3 +3678,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.13.3 SJ1, SHARD-v2 §5.1 §2 and K11, R76.
 - mutation-controls: Compact anchors of any closed erase at the decision, skip the receipt, omit the owner filter, or group different erases under one retry key.
 - shell classifications: MOVED — scoped-erase and named-floor bind purge to the named erase and verify the same closure at the decision. Scope-remote still binds execution at the seat through the full due. LOST — none.
+
+## R87 §2.4 X9 copy obligations
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{trim,xacts}.rs`, `verification/tla/XactTrimCopyObligations.tla`
+- obligation: The coordinator's durable trim obligations match the runtime ledger for each retained decision. A non-coordinator with a nonempty committed share owes a copy, and every named participant of a refusal still owes its copy. An empty committed share cannot hold trim once the real copies are covered.
+- maps-to: R87 §2.4 X9, SHARD-v2 §4 and R56, `spec/shard.allium` `CoordinatorTrim.X9`, `verification/rtdb/shells/coordinator-trim-x9.json`
+- mutation-controls: Count an empty commit share, ignore an empty refusal share, or ignore a writing share.
+- shell classifications: MOVED — X9 binds the projected copy obligations and keeps the durable-head and published-root checks. LOST — none.
