@@ -6,8 +6,8 @@
       ],
       "require": {
         "an owner's append projects each frame's own share against the enrollments its custody root holds at that frame's record offset (SHARD-v2 R73)": "let projected = match &self\\.owner \\{\\s*Some\\(owner\\) => owner\\.decision\\(&index\\.reaction_enrollments\\(roots\\)\\.await\\?\\)\\?,\\s*None => None,\\s*\\};\\s*let reactions = projected\\.as_ref\\(\\)\\.or\\(self\\.reactions\\.as_ref\\(\\)\\);",
-        "a participant's copy covers its custody slots without the guard, and the owner's own decision guards its cursor (SHARD-v2 R73, §4 X4)": "rtdb_format::log_record::Record::Shard\\(rtdb_format::log_record::shard::ShardRecord::Copy \\{ \\.\\. \\}\\) => ReactionCustody::Copied,\\s*_ => ReactionCustody::Decided,[\\s\\S]*?ReactionCustody::Decided => \\{[\\s\\S]*?decision\\.consume\\(address, \\*event, \\*through\\)\\?;\\s*\\}[\\s\\S]*?ReactionCustody::Copied => \\{[\\s\\S]*?if \\*through < decision\\.version \\{ decision\\.cover\\(address, \\*through\\); \\}",
-        "a covered sibling custody slot ends its armed wake at the pool or re-arms its uncovered work in the same append (SHARD-v2 R73)": "match slots\\.cover_reaction\\(through\\.0, \\|\\| edit\\.next_event\\)[\\s\\S]*?Covered::Ended\\(Slot::Armed\\(previous\\)\\) => \\{\\s*armed = None;\\s*if timers\\.remove\\(&timer_key\\)\\.is_none\\(\\) \\{\\s*ended\\.push\\([\\s\\S]*?Covered::Rearmed \\{ armed: next, \\.\\. \\} => armed = Some\\(next\\),",
+        "a participant's copy covers its custody slots without the guard, and the owner's own decision guards its cursor (SHARD-v2 R73, §4 X4)": "rtdb_format::log_record::Record::Shard\\(rtdb_format::log_record::shard::ShardRecord::Copy \\{ \\.\\. \\}\\) => ReactionCustody::Copied,\\s*_ => ReactionCustody::Decided,[\\s\\S]*?ReactionCustody::Decided => \\{[\\s\\S]*?if entry\\.principal != principal \\{[\\s\\S]*?decision\\.consume\\(address, \\*event, \\*through\\)\\?;\\s*\\}[\\s\\S]*?ReactionCustody::Copied => \\{[\\s\\S]*?if \\*through < decision\\.version\\(\\) \\{ decision\\.cover\\(address, \\*through\\); \\}",
+        "a covered sibling custody slot ends its armed wake at the pool or re-arms its uncovered work in the same append (SHARD-v2 R73)": "match edit\\.apply_coverage\\(slots\\)\\?[\\s\\S]*?Covered::Ended\\(Slot::Armed\\(previous\\)\\) => \\{\\s*armed = None;\\s*if timers\\.remove\\(&timer_key\\)\\.is_none\\(\\) \\{\\s*ended\\.push\\([\\s\\S]*?Covered::Rearmed \\{ armed: next, \\.\\. \\} => armed = Some\\(next\\),",
         "the in-memory owner append stages every frame's reactions on a copy and refuses a stale cursor before any of it commits (SHARD-v2 R73)": "let mut staged = reactions\\.clone\\(\\);[\\s\\S]*?staged\\.apply\\(decision, edit\\.target, &mut ended, &mut armed\\)\\?;\\s*\\}\\s*\\}\\s*\\*reactions = staged;"
       }
     },
@@ -16,7 +16,7 @@
         "rust/crates/writer/src/multi/writer/row_deadlines/reactions.rs"
       ],
       "require": {
-        "custody is cell-scoped: an owner observes the changes of its own cells, a split place included, and an enrollment only the changes ordered after it (SHARD-v2 R73, R57 §1)": "pub fn decide\\(&self, owner: &ResolvedTransact, keys: &LineageKeys\\) -> Result<ReactionDecision> \\{[\\s\\S]*?pub\\(super\\) fn observe\\(&self, owner: &ResolvedTransact, keys: &LineageKeys, decision: &mut ReactionDecision\\) -> Result<\\(\\)> \\{\\s*self\\.observe_effects\\(decision, owner\\.effects\\(\\), \\|table, key\\| coordinate_of\\(keys, table, key\\)\\)\\s*\\}[\\s\\S]*?let at = decision\\.version;[\\s\\S]*?if interests\\.enrolled_at\\.get\\(&interest\\.id\\)\\.is_some_and\\(\\|enrolled\\| \\*enrolled >= at\\) \\{ continue; \\}"
+        "the shard owner projects its resolved row effects without a sole-owner check (SHARD-v2 R73)": "pub fn decide\\(&self, owner: &ResolvedTransact, keys: &LineageKeys\\) -> Result<ReactionDecision> \\{[\\s\\S]*?self\\.observe\\(owner, keys, &mut decision\\)\\?;[\\s\\S]*?observe\\(&self\\.0, owner, keys, decision\\)[\\s\\S]*?index\\.observe\\(decision, owner\\.effects\\(\\)\\.iter\\(\\)\\.filter_map\\(changed_key\\), \\|table, key\\| coordinate_of\\(keys, table, key\\)\\)"
       },
       "forbid": {
         "no sole-owner refusal of a split member place survives in the matcher (SHARD-v2 R73, R57 §1)": "require_sole_owner"
@@ -94,6 +94,15 @@
       ],
       "require": {
         "the shard plane orders a reaction edit under the single-shard writer's admission (SHARD-v2 R73)": "async fn write_reaction\\([\\s\\S]*?if core\\.options\\(\\)\\.row_deadline_store\\.is_none\\(\\) \\{[\\s\\S]*?if request\\.read_scope\\(\\) != Some\\(&rtdb_value::labels::ReaderScope::Unrestricted\\) \\{[\\s\\S]*?shard_write\\(core, seal_jobs, request, origin\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/submit/reaction/decision.rs"
+      ],
+      "require": {
+        "custody is cell-scoped: an owner observes the changes of its own cells, a split place included, and an enrollment only the changes ordered after it (SHARD-v2 R73, R57 §1)": "let at = decision\\.version\\(\\);[\\s\\S]*?if interests\\.enrolled_at\\.get\\(&interest\\.id\\)\\.is_some_and\\(\\|enrolled\\| \\*enrolled >= at\\) \\{ continue; \\}",
+        "a covered sibling applies the existing R63 slot transition (SHARD-v2 R73)": "pub fn apply_coverage\\(&self, slots: &mut Slots\\) -> Result<Covered> \\{[\\s\\S]*?slots\\.cover_reaction\\(through\\.0, \\|\\| self\\.next_event\\)"
       }
     }
   ]

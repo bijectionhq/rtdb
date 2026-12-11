@@ -58,14 +58,11 @@ impl RowDeadlineIndex<'_> {
         let mut slots = BTreeMap::new();
         for entry in parent.reaction_enrollments(source).await? {
             let table = entry.interest.table.table_ref();
-            let intersects = filter.is_none_or(|filter| filter.entries().iter().any(|selected| {
-                selected.table == table
-                    && entry.interest.members.as_ref().is_none_or(|members| members.overlaps(&selected.selector))
-            }));
+            let intersects = filter.is_none_or(|filter| entry.interest.intersects(filter));
             if !intersects { continue; }
             for (row, archived) in parent.reaction_slots(source, &entry).await? {
                 let (place, _) = ReactionAddress::parts(&row.row_key).ok_or_else(|| invalid("Invalid fork reaction address"))?;
-                if filter.is_none_or(|filter| filter.entries().iter().any(|selected| selected.table == table && selected.selector.admits(place))) {
+                if filter.is_none_or(|filter| ReactionAddress::place_selected(filter, &table, place)) {
                     slots.insert(row, archived.fork_reaction(birth));
                 }
             }

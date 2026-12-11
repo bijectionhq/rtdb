@@ -40,6 +40,7 @@ pub enum RefusalKind {
     CapacityExceeded,
     Duplicate,
     ConstraintAboveWriter,
+    Reaction,
     At,
 }
 
@@ -56,6 +57,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::CounterBound { .. } => Self::CounterBound,
             Refusal::CounterType { .. } => Self::CounterType,
             Refusal::RowDeadline { .. } => Self::RowDeadline,
+            Refusal::Reaction(_) => Self::Reaction,
             Refusal::Expired { .. } => Self::Expired,
             Refusal::RowAbsent { .. } => Self::RowAbsent,
             Refusal::UnknownTable { .. } => Self::UnknownTable,

@@ -406,6 +406,9 @@ The writer reserves the resulting roots against the same keeper group that order
 The owner's passive matcher groups the decided typed row effects by table and logical place.
 At one owner, the append authority opens the bounded enrollment view for a writer burst.
 Each transaction's resolved effects enter the matcher while the authority is preparing the exact append.
+The embedded owner uses the same enrollment decision, matching index and slot transitions with its own resolved writes.
+The embedded database publishes its enrollment view and slots in the same versioned snapshot as its rows.
+Its forks share the parent's lineage IID key and use child-scoped firing generations.
 Retry answers never reach that path.
 Reaction edits belong to the successful branch of an ordered transaction under the authenticated principal.
 The owner applies the selected enrollments and withdrawals to its matching view before considering that frame's resolved row effects.

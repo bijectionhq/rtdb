@@ -46,19 +46,10 @@
         "rust/crates/writer/src/multi/writer/row_deadlines.rs"
       ],
       "require": {
-        "the reaction checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)": "let \\(next, rearmed\\) = index\\.stage_reaction_rewind\\(roots, rewind\\.position, rewind\\.cap, rewind\\.at\\)\\.await\\?;[\\s\\S]*?let \\(next, fired\\) = index\\.stage_rows_ending\\(roots, rows, self\\.transition\\)\\.await\\?;[\\s\\S]*?index\\.record_reaction_cut\\(next, reactions\\.version\\)\\.await\\?",
-        "the cursor must name its own enrollment and consume its firing in the selected append (R73)": "let BatchOutcome::Writes \\{ branch, \\.\\. \\} = frame\\.outcome\\(\\) else \\{ return Ok\\(None\\); \\};[\\s\\S]*?let ops = submit\\.selected_ops\\(\\*branch\\)[\\s\\S]*?if entry\\.principal != principal \\{[\\s\\S]*?decision\\.consume\\(address, \\*event, \\*through\\)\\?;",
-        "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)": "let Some\\(TransactionRecord::Tx\\(tx\\)\\) = TransactionRecord::from_entry\\(&write\\.entry\\.sections\\)\\? else \\{[\\s\\S]*?let decision = owner\\.decide\\(&tx, write\\.reaction_edits\\)\\?;\\s*application = Self::with_reactions\\(application, decision\\);[\\s\\S]*?fn decide\\(&self, tx: &rtdb_tx::transact::ResolvedTransact, edits: bool\\) -> Result<ReactionDecision> \\{[\\s\\S]*?interests\\.observe\\(tx, self\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), &mut decision\\)\\?;",
-        "the owner matches the selected branch's row effects against its edited enrollment registry (R73)": "if edits \\{ self\\.reaction_edits\\(tx, &mut decision\\)\\?; \\}\\s*let updated;\\s*let interests = if decision\\.enrollments\\.is_empty\\(\\) \\{\\s*&self\\.interests\\s*\\} else \\{\\s*updated = self\\.interests_after\\(&decision\\.enrollments\\)\\?;\\s*&updated\\s*\\};\\s*interests\\.observe\\(tx, self\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), &mut decision\\)\\?;[\\s\\S]*?EnrollmentEdit::Enroll \\{ interest, \\.\\. \\} => \\{ interests\\.insert\\(interest\\.id, interest\\); \\}\\s*EnrollmentEdit::Withdraw \\{ id, \\.\\. \\} => \\{ interests\\.remove\\(id\\); \\}\\s*[\\s\\S]*?ReactionInterests::from_enrollments\\(interests\\.into_values\\(\\)\\.cloned\\(\\)\\)",
-        "the owner frame stages one reaction per custody key before the same append binds its roots (R73)": "edits\\.iter\\(\\)\\.flatten\\(\\),\\s*\\|roots\\| RowDeadlineAppend::for_group\\(records, roots\\), segment,[\\s\\S]*?for edits in decisions\\.clone\\(\\) \\{\\s*roots = edits\\.stage\\(&index, roots, &mut timers, &mut ended\\)\\.await\\.map_err\\(before_append\\)\\?;\\s*\\}[\\s\\S]*?let append = bind\\(roots\\)[\\s\\S]*?log\\.reserve_row_deadline_append\\(observed, append\\)\\.await[\\s\\S]*?if let Some\\(reactions\\) = reactions \\{\\s*for \\(address, edit\\) in &reactions\\.slots \\{[\\s\\S]*?slots\\.observe_reaction\\(reactions\\.version\\.0, \\|\\| edit\\.next_event\\)[\\s\\S]*?slots\\.consume_reaction\\(event, through\\.0, \\|\\| edit\\.next_event\\)[\\s\\S]*?index\\.stage_rows_ending\\(roots, rows, self\\.transition\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines/reactions.rs"
-      ],
-      "require": {
-        "a reaction interest is considered once per changed table and member after grouping its rows (R73)": "for effect in effects \\{[\\s\\S]*?groups\\.entry\\(\\(table, place\\)\\)[\\s\\S]*?for \\(\\(table, place\\), \\(interests, mut hashes\\)\\) in groups \\{\\s*hashes\\.sort_unstable\\(\\);[\\s\\S]*?for interest in &interests\\.ordered \\{\\s*(?://[^\\n]*\\n\\s*)*if interests\\.enrolled_at\\.get\\(&interest\\.id\\)\\.is_some_and\\(\\|enrolled\\| \\*enrolled >= at\\) \\{ continue; \\}\\s*if interest\\.members\\.as_ref\\(\\)\\.is_some_and\\(\\|members\\| !members\\.admits\\(place\\)\\) \\{ continue; \\}[\\s\\S]*?while hashes\\.peek\\(\\)\\.is_some_and\\(\\|key\\| \\*key < range\\.start\\(\\)\\) \\{\\s*let _ = hashes\\.next\\(\\);\\s*\\}\\s*if hashes\\.peek\\(\\)\\.is_none_or\\(\\|key\\| u64::from\\(\\*key\\) >= range\\.end\\(\\)\\) \\{ continue; \\}[\\s\\S]*?decision\\.observe\\(address\\)"
+        "the reaction checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)": "let \\(next, rearmed\\) = index\\.stage_reaction_rewind\\(roots, rewind\\.position, rewind\\.cap, rewind\\.at\\)\\.await\\?;[\\s\\S]*?let \\(next, fired\\) = index\\.stage_rows_ending\\(roots, rows, self\\.transition\\)\\.await\\?;[\\s\\S]*?index\\.record_reaction_cut\\(next, reactions\\.version\\(\\)\\)\\.await\\?",
+        "the cursor must name its own enrollment and consume its firing in the selected append (R73)": "let selected = match frame\\.as_ref\\(\\)\\.map\\(SubmitFrame::outcome\\) \\{\\s*Some\\(BatchOutcome::Writes \\{ branch, \\.\\. \\}\\) => \\{[\\s\\S]*?let \\(principal, submit\\) = request\\.adapter_submit\\(\\)\\.ok_or_else\\(invalid_frame\\)\\?;\\s*let ops = submit\\.selected_ops\\(\\*branch\\)\\.ok_or_else\\(invalid_frame\\)\\?;\\s*Some\\(\\(\\*principal, ops\\)\\)",
+        "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)": "let Some\\(TransactionRecord::Tx\\(tx\\)\\) = TransactionRecord::from_entry\\(&write\\.entry\\.sections\\)\\? else \\{[\\s\\S]*?let decision = owner\\.decide\\(&tx, write\\.reaction_edits\\)\\?;\\s*application = Self::with_reactions\\(application, decision\\);[\\s\\S]*?let decision = self\\.registry\\.decide\\(tx\\.receipt\\(\\)\\.basis\\.version\\(\\), selected, \\|interests, decision\\| \\{\\s*reactions::observe\\(interests, tx, self\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), decision\\)\\s*\\}\\)\\?;",
+        "the owner frame stages one reaction per custody key before the same append binds its roots (R73)": "edits\\.iter\\(\\)\\.flatten\\(\\),\\s*\\|roots\\| RowDeadlineAppend::for_group\\(records, roots\\), segment,[\\s\\S]*?for edits in decisions\\.clone\\(\\) \\{\\s*roots = edits\\.stage\\(&index, roots, &mut timers, &mut ended\\)\\.await\\.map_err\\(before_append\\)\\?;\\s*\\}[\\s\\S]*?let append = bind\\(roots\\)[\\s\\S]*?log\\.reserve_row_deadline_append\\(observed, append\\)\\.await[\\s\\S]*?if let Some\\(reactions\\) = reactions \\{\\s*for \\(address, edit\\) in reactions\\.slots\\(\\) \\{[\\s\\S]*?edit\\.apply\\(reactions\\.version\\(\\), slots\\)\\?[\\s\\S]*?index\\.stage_rows_ending\\(roots, rows, self\\.transition\\)"
       }
     },
     {
@@ -93,6 +84,41 @@
       ],
       "require": {
         "the pool feed derives row due changes from the committed fired root in the head annex": "if let Some\\(fired_root\\) = annex\\.row_deadlines\\.fired\\s+\\&\\& previous_fired_root != Some\\(fired_root\\)\\s+\\{\\s+return FeedChangeKind::RowDue \\{ fired_root \\};\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/submit/reaction/decision.rs"
+      ],
+      "require": {
+        "the owner matches the selected branch's row effects against its edited enrollment registry (R73)": "self\\.select_edits\\(principal, ops, &mut decision\\)\\?;\\s*\\}\\s*let registry = \\(!decision\\.enrollments\\.is_empty\\(\\)\\)\\.then\\(\\|\\| self\\.after\\(&decision\\.enrollments, at\\)\\)\\.transpose\\(\\)\\?;\\s*observe\\(&registry\\.as_ref\\(\\)\\.unwrap_or\\(self\\)\\.interests, &mut decision\\)\\?;[\\s\\S]*?for edit in edits \\{[\\s\\S]*?entries\\.insert\\(interest\\.id, AdmittedInterest \\{ principal: \\*principal, interest: interest\\.clone\\(\\), enrolled_at: at \\}\\);[\\s\\S]*?entries\\.remove\\(id\\);[\\s\\S]*?Self::from_enrollments\\(entries\\.into_values\\(\\)\\)",
+        "the reaction advance uses the same enroller and slot guard in both decisions (R73)": "let entry = self\\.entries\\.get\\(interest\\)\\.ok_or_else\\(\\|\\| stale\\(\\\"The reaction enrollment is absent\\\"\\)\\)\\?;\\s*entry\\.require_principal\\(principal\\)\\?;[\\s\\S]*?decision\\.consume\\(address, \\*event, \\*through\\)\\?;",
+        "both decisions observe their own rows before consuming the exact reaction firing (R73)": "pub fn apply\\(&self, version: Version, slots: &mut Slots\\)[\\s\\S]*?if self\\.observed \\{\\s*armed = slots\\.observe_reaction\\(version\\.0, \\|\\| self\\.next_event\\)[\\s\\S]*?if let Some\\(\\(event, through\\)\\) = self\\.consumed \\{\\s*armed = slots\\.consume_reaction\\(event, through\\.0, \\|\\| self\\.next_event\\)",
+        "a reaction interest is considered once per changed table and member after grouping its rows (R73)": "for \\(table, key\\) in rows \\{[\\s\\S]*?groups\\.entry\\(\\(table, place\\)\\)[\\s\\S]*?for \\(\\(table, place\\), \\(interests, mut hashes\\)\\) in groups \\{\\s*hashes\\.sort_unstable\\(\\);[\\s\\S]*?for interest in &interests\\.ordered \\{\\s*(?://[^\\n]*\\n\\s*)*if interests\\.enrolled_at\\.get\\(&interest\\.id\\)\\.is_some_and\\(\\|enrolled\\| \\*enrolled >= at\\) \\{ continue; \\}\\s*if interest\\.members\\.as_ref\\(\\)\\.is_some_and\\(\\|members\\| !members\\.admits\\(place\\)\\) \\{ continue; \\}[\\s\\S]*?while hashes\\.peek\\(\\)\\.is_some_and\\(\\|key\\| \\*key < range\\.start\\(\\)\\) \\{\\s*let _ = hashes\\.next\\(\\);\\s*\\}\\s*if hashes\\.peek\\(\\)\\.is_none_or\\(\\|key\\| u64::from\\(\\*key\\) >= range\\.end\\(\\)\\) \\{ continue; \\}[\\s\\S]*?decision\\.observe\\(address\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/submit/reaction.rs"
+      ],
+      "require": {
+        "the owner principal must match the charged reaction enrollment (R73)": "pub fn require_enroller\\(enroller: Digest, principal: Digest\\) -> Result<\\(\\)> \\{\\s*if enroller != principal \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Forbidden\\(ForbiddenKind::PermissionDenied\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/memory.rs"
+      ],
+      "require": {
+        "the embedded decision validates the reaction before publishing its rows and receipt (R73)": "let evidence = state\\.apply\\(self\\.id, request, &prepared, head, &erased, &mut effects\\)\\?;[\\s\\S]*?let BatchOutcome::Writes \\{ branch, writes, \\.\\. \\} = prepared\\.outcome\\(\\)[\\s\\S]*?request\\.selected_ops\\(\\*branch\\)[\\s\\S]*?state\\.apply_reactions\\(prepared\\.position\\(\\), selected, writes, &self\\.row_iids\\)\\s*\\.map_err\\(\\|error\\| Refusal::Reaction\\(Box::new\\(error\\)\\)\\)\\?;[\\s\\S]*?self\\.receipts\\.insert\\(\\(principal, request\\.retry_key\\.clone\\(\\)\\)[\\s\\S]*?self\\.publish\\(position, state, effects\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/memory/deadlines.rs"
+      ],
+      "require": {
+        "the embedded owner selects and applies through the shared reaction decision (R73)": "let decision = self\\.reactions\\.decide\\(at, selected, \\|interests, decision\\| \\{[\\s\\S]*?interests\\.observe\\(decision, rows\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\),\\s*\\|table, key\\| keys\\.row_coordinate\\(table, key\\)\\)\\s*\\}\\)\\?;[\\s\\S]*?for \\(address, edit\\) in decision\\.slots\\(\\) \\{[\\s\\S]*?edit\\.apply\\(decision\\.version\\(\\), slots\\)\\?;"
       }
     }
   ]

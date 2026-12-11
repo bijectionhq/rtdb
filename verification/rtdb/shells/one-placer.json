@@ -5,10 +5,10 @@
         "rust/crates/tx/src/typed/placer.rs"
       ],
       "require": {
-        "a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 \u00a71)": "Place::At\\(_\\) => Cell::in_place\\(place, coordinate_of\\(keys, table, key\\)\\),",
-        "a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]": "u32::from_be_bytes\\(\\[digest\\.0\\[0\\], digest\\.0\\[1\\], digest\\.0\\[2\\], digest\\.0\\[3\\]\\]\\)",
+        "a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 §1)": "Place::At\\(_\\) => Cell::in_place\\(place, coordinate_of\\(keys, table, key\\)\\),",
         "the locator's cell is the placer's cell of the place it locates": "cell_in\\(self\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, self\\.place\\(table, name\\), key\\)",
-        "a declared row's cell is the placer's cell of its declared place": "cell_in\\(head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, declared_place\\(head, table, name\\), key\\)"
+        "a declared row's cell is the placer's cell of its declared place": "cell_in\\(head\\.snapshot\\(\\)\\.lineage_keys\\(\\), table, declared_place\\(head, table, name\\), key\\)",
+        "the typed placer uses the shared lineage row coordinate": "pub fn coordinate_of\\(keys: &LineageKeys, table: &TableRef, key: &\\[u8\\]\\) -> u32 \\{\\s*keys\\.row_coordinate\\(table, key\\)\\s*\\}"
       }
     },
     {
@@ -32,6 +32,22 @@
       ],
       "forbid": {
         "the coordinate of a row is derived in the one placer alone: no other site hashes a cell of its own": "\\bcoordinate_of\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/crypto/src/row_iid.rs"
+      ],
+      "require": {
+        "a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]": "let id = EntityId::Binary\\(key\\.to_vec\\(\\)\\);[\\s\\S]*?let digest = self\\.iid\\(table, tag, payload\\);\\s*u32::from_be_bytes\\(\\[digest\\.0\\[0\\], digest\\.0\\[1\\], digest\\.0\\[2\\], digest\\.0\\[3\\]\\]\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/lineage.rs"
+      ],
+      "require": {
+        "the lineage row coordinate and stored iid use the same derived key": "self\\.iid\\.iid\\(table, tag, payload\\)[\\s\\S]*?self\\.0\\.ids\\.iid\\.row_coordinate\\(table, key\\)"
       }
     }
   ]

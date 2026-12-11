@@ -16,7 +16,7 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
-use rtdb_typed::submit::reaction::{ReactionAddress, ReactionMutation};
+use rtdb_typed::submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionMutation, ReactionRegistry};
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -82,7 +82,7 @@ impl DeadlineEdits {
     /// Add the reactions the owner judged for this exact frame, even when it has no ordinary
     /// deadline edits. Their roots are reserved with the frame that changes rows or advances a cursor.
     pub fn with_reactions(edits: Option<Self>, reactions: ReactionDecision) -> Option<Self> {
-        if reactions.slots.is_empty() && reactions.enrollments.is_empty() { return edits; }
+        if reactions.slots().is_empty() && reactions.enrollments().is_empty() { return edits; }
         Some(Self {
             reactions: Some(reactions),
             ..edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()))
@@ -204,60 +204,6 @@ impl DeadlineEdits {
     }
 }
 
-/// Passive input to the deadline append from one owner's ordered decision at `version`.
-/// Each matched custody key contributes at most one observation and one guarded cursor advance.
-pub struct ReactionDecision {
-    version: Version,
-    slots: BTreeMap<ReactionAddress, ReactionEdit>,
-    enrollments: Vec<EnrollmentEdit>,
-}
-
-enum EnrollmentEdit {
-    Enroll { principal: [u8; 32], interest: rtdb_typed::submit::reaction::ReactionInterest },
-    Withdraw { principal: [u8; 32], id: Uuid },
-}
-
-struct ReactionEdit {
-    observed: bool,
-    consumed: Option<(Uuid, Version)>,
-    /// A cursor guarded at another custody slot of the same transaction advanced through this position (SHARD-v2 R73).
-    covered: Option<Version>,
-    next_event: Uuid,
-}
-
-impl ReactionDecision {
-    pub fn new(version: Version) -> Self { Self { version, slots: BTreeMap::new(), enrollments: Vec::new() } }
-
-    fn edit(&mut self, address: ReactionAddress) -> &mut ReactionEdit {
-        self.slots.entry(address).or_insert_with(|| ReactionEdit {
-            observed: false, consumed: None, covered: None, next_event: Uuid::new_v4(),
-        })
-    }
-
-    pub fn observe(&mut self, address: ReactionAddress) {
-        self.edit(address).observed = true;
-    }
-
-    pub fn consume(&mut self, address: ReactionAddress, event: Uuid, through: Version) -> Result<()> {
-        if event.is_nil() || through >= self.version {
-            return Err(reaction_edit_refused("The reaction cursor must name an event and a position before its commit"));
-        }
-        let edit = self.edit(address);
-        if edit.consumed.is_some() {
-            return Err(reaction_edit_refused("The commit advances the same reaction cursor twice"));
-        }
-        edit.consumed = Some((event, through));
-        Ok(())
-    }
-
-    /// Advance this owner's custody slot of a cursor that another owner's custody slot guards in the same cross-shard
-    /// transaction (SHARD-v2 R73): a participant's copy covers, and never refuses, since it must land (X4).
-    pub fn cover(&mut self, address: ReactionAddress, through: Version) {
-        let edit = self.edit(address);
-        edit.covered = Some(edit.covered.map_or(through, |covered| covered.max(through)));
-    }
-}
-
 /// Whose decision a shard frame's reactions are projected from (SHARD-v2 R73 at N > 1).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReactionCustody {
@@ -294,7 +240,7 @@ impl OwnerProjection {
         if let Some((principal, ops)) = mutations {
             let registry: BTreeMap<Uuid, ReactionEnrollment> = enrollments.iter().map(|entry| (entry.interest.id, entry.clone())).collect();
             reaction_edits(&ops, principal, &registry, self.can_arm, self.custody, &mut decision)?;
-            for edit in &decision.enrollments {
+            for edit in decision.enrollments() {
                 match edit {
                     EnrollmentEdit::Enroll { interest, .. } => { interests.entry(interest.id).or_insert_with(|| (interest.clone(), None)); }
                     EnrollmentEdit::Withdraw { id: withdrawn, .. } => { interests.remove(withdrawn); }
@@ -337,13 +283,13 @@ fn reaction_edits(
                 if advances.contains(&id) || !registry_edits.insert(id) {
                     return Err(reaction_edit_refused("The submission edits the same reaction enrollment twice"));
                 }
-                decision.enrollments.push(EnrollmentEdit::Enroll { principal, interest: interest.clone() });
+                decision.edit_enrollment(EnrollmentEdit::Enroll { principal, interest: interest.clone() });
             }
             ReactionMutation::Withdraw(id) => {
                 if advances.contains(id) || !registry_edits.insert(*id) {
                     return Err(reaction_edit_refused("The submission edits the same reaction enrollment twice"));
                 }
-                decision.enrollments.push(EnrollmentEdit::Withdraw { principal, id: *id });
+                decision.edit_enrollment(EnrollmentEdit::Withdraw { principal, id: *id });
             }
             ReactionMutation::Advance { interest, place, event, through } => {
                 if registry_edits.contains(interest) {
@@ -368,7 +314,7 @@ fn reaction_edits(
                     ReactionCustody::Copied => {
                         let Some(entry) = enrollments.get(interest) else { continue };
                         let Some(address) = ReactionAddress::new(entry.interest.table.table_ref(), place, *interest) else { continue };
-                        if *through < decision.version { decision.cover(address, *through); }
+                        if *through < decision.version() { decision.cover(address, *through); }
                     }
                 }
             }
@@ -497,8 +443,7 @@ impl DeadlineBatch {
 /// so no other frame can change this view while the append authority owns a burst.
 pub(super) struct OwnerReactions {
     head: rtdb_tx::transact::HeadState,
-    interests: ReactionInterests,
-    enrollments: BTreeMap<Uuid, ReactionEnrollment>,
+    registry: ReactionRegistry,
     can_arm: bool,
 }
 
@@ -513,43 +458,32 @@ impl Authority {
         };
         let pool = Pool::new(log.db.pool.as_str());
         let index = RowDeadlineIndex::new(&writer.objects, &writer.memory, &pool, writer.db);
-        let enrollments = index.reaction_enrollments(roots).await?;
-        let interests = ReactionInterests::from_enrollments(enrollments.iter().map(|entry| entry.interest.clone()))?;
-        let enrollments = enrollments.into_iter().map(|entry| (entry.interest.id, entry)).collect();
-        self.owner_reactions = Some(OwnerReactions { head, interests, enrollments, can_arm: writer.reporter.is_some() });
+        let registry = ReactionRegistry::from_enrollments(index.reaction_enrollments(roots).await?.into_iter().map(Into::into))?;
+        self.owner_reactions = Some(OwnerReactions { head, registry, can_arm: writer.reporter.is_some() });
         Ok(())
     }
 }
 
 impl OwnerReactions {
     fn decide(&self, tx: &rtdb_tx::transact::ResolvedTransact, edits: bool) -> Result<ReactionDecision> {
-        let mut decision = ReactionDecision::new(tx.receipt().basis.version());
-        if edits { self.reaction_edits(tx, &mut decision)?; }
-        let updated;
-        let interests = if decision.enrollments.is_empty() {
-            &self.interests
-        } else {
-            updated = self.interests_after(&decision.enrollments)?;
-            &updated
-        };
-        interests.observe(tx, self.head.snapshot().lineage_keys(), &mut decision)?;
-        Ok(decision)
-    }
-
-    fn interests_after(&self, edits: &[EnrollmentEdit]) -> Result<ReactionInterests> {
-        let mut interests: BTreeMap<_, _> = self.enrollments.iter().map(|(id, entry)| (*id, &entry.interest)).collect();
-        for edit in edits {
-            match edit {
-                EnrollmentEdit::Enroll { interest, .. } => { interests.insert(interest.id, interest); }
-                EnrollmentEdit::Withdraw { id, .. } => { interests.remove(id); }
+        let frame = if edits { tx.adapter_frame().map(SubmitFrame::decode).transpose()? } else { None };
+        let request;
+        let selected = match frame.as_ref().map(SubmitFrame::outcome) {
+            Some(BatchOutcome::Writes { branch, .. }) => {
+                request = tx.canonical_request().ok_or_else(invalid_frame)?.decode()?;
+                let (principal, submit) = request.adapter_submit().ok_or_else(invalid_frame)?;
+                let ops = submit.selected_ops(*branch).ok_or_else(invalid_frame)?;
+                Some((*principal, ops))
             }
+            Some(BatchOutcome::Refused(_)) | None => None,
+        };
+        let decision = self.registry.decide(tx.receipt().basis.version(), selected, |interests, decision| {
+            reactions::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)
+        })?;
+        if !self.can_arm && decision.enrollments().iter().any(|edit| matches!(edit, EnrollmentEdit::Enroll { .. })) {
+            return Err(timer_unavailable());
         }
-        ReactionInterests::from_enrollments(interests.into_values().cloned())
-    }
-
-    fn reaction_edits(&self, tx: &rtdb_tx::transact::ResolvedTransact, decision: &mut ReactionDecision) -> Result<()> {
-        let Some((principal, ops)) = reaction_mutations(tx)? else { return Ok(()) };
-        reaction_edits(&ops, principal, &self.enrollments, self.can_arm, ReactionCustody::Decided, decision)
+        Ok(decision)
     }
 }
 
@@ -766,10 +700,10 @@ impl DeadlineEdits {
         };
         let reactions = projected.as_ref().or(self.reactions.as_ref());
         if let Some(reactions) = reactions {
-            for edit in &reactions.enrollments {
+            for edit in reactions.enrollments() {
                 match edit {
                     EnrollmentEdit::Enroll { principal, interest } => {
-                        roots = index.stage_reaction_enroll(roots, *principal, interest.clone(), reactions.version).await?;
+                        roots = index.stage_reaction_enroll(roots, *principal, interest.clone(), reactions.version()).await?;
                     }
                     EnrollmentEdit::Withdraw { principal, id } => {
                         let (next, withdrawn) = index.stage_reaction_withdraw(roots, *principal, *id).await?;
@@ -820,41 +754,29 @@ impl DeadlineEdits {
             }
         }
         if let Some(reactions) = reactions {
-            for (address, edit) in &reactions.slots {
+            for (address, edit) in reactions.slots() {
                 let row = address.row();
                 let slots = match rows.entry(row.clone()) {
                     std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                     std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, row).await?),
                 };
-                let mut armed = None;
-                if edit.observed {
-                    armed = slots.observe_reaction(reactions.version.0, || edit.next_event)
-                        .map_err(|error| reaction_edit_refused(format!("The reaction wake could not be set: {error:?}")))?;
-                }
-                if let Some((event, through)) = edit.consumed {
-                    armed = slots.consume_reaction(event, through.0, || edit.next_event)
-                        .map_err(|error| stale_reaction(format!("The pending reaction wake could not be consumed: {error:?}")))?;
-                }
-                if let Some(through) = edit.covered {
-                    let timer_key = (row.clone(), REACTION_PURPOSE.to_owned());
-                    match slots.cover_reaction(through.0, || edit.next_event)
-                        .map_err(|error| reaction_edit_refused(format!("The reaction custody slot could not be covered: {error:?}")))?
-                    {
-                        Covered::Unchanged => {}
-                        // A covered armed wake ends at the pool, unless this same staging armed it; a covered firing ends
-                        // with its fired entry, which the slot change reports below.
-                        Covered::Ended(Slot::Armed(previous)) => {
-                            armed = None;
-                            if timers.remove(&timer_key).is_none() {
-                                ended.push(RowDeadlineDue {
-                                    target: self.target, table: row.table.clone(), row_key: row.row_key.clone(),
-                                    role: REACTION_PURPOSE.to_owned(), at_micros: previous.at_micros, event_id: previous.event_id,
-                                });
-                            }
+                let mut armed = edit.apply(reactions.version(), slots)?;
+                let timer_key = (row.clone(), REACTION_PURPOSE.to_owned());
+                match edit.apply_coverage(slots)? {
+                    Covered::Unchanged => {}
+                    // A covered armed wake ends at the pool, unless this same staging armed it; a covered firing ends
+                    // with its fired entry, which the slot change reports below.
+                    Covered::Ended(Slot::Armed(previous)) => {
+                        armed = None;
+                        if timers.remove(&timer_key).is_none() {
+                            ended.push(RowDeadlineDue {
+                                target: self.target, table: row.table.clone(), row_key: row.row_key.clone(),
+                                role: REACTION_PURPOSE.to_owned(), at_micros: previous.at_micros, event_id: previous.event_id,
+                            });
                         }
-                        Covered::Ended(Slot::FiredPending(_)) => armed = None,
-                        Covered::Rearmed { armed: next, .. } => armed = Some(next),
                     }
+                    Covered::Ended(Slot::FiredPending(_)) => armed = None,
+                    Covered::Rearmed { armed: next, .. } => armed = Some(next),
                 }
                 if let Some(armed) = armed {
                     timers.insert((row.clone(), REACTION_PURPOSE.to_owned()), RowDeadlineDue {
@@ -871,7 +793,7 @@ impl DeadlineEdits {
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         }).chain(cancelled.iter().map(RowDeadlineDue::from)));
         let next = if let Some(reactions) = reactions && next != predecessor {
-            index.record_reaction_cut(next, reactions.version).await?
+            index.record_reaction_cut(next, reactions.version()).await?
         } else {
             next
         };
@@ -991,14 +913,14 @@ impl MemoryReactions {
             target, table: row.table.clone(), row_key: row.row_key.clone(), role: REACTION_PURPOSE.to_owned(),
             at_micros: slot.at_micros, event_id: slot.event_id,
         };
-        for edit in &reactions.enrollments {
+        for edit in reactions.enrollments() {
             match edit {
                 EnrollmentEdit::Enroll { principal, interest } => match self.enrollments.get(&interest.id) {
                     Some(prior) if prior.principal != *principal => return Err(Anomaly::from_code(
                         Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), "The authenticated principal does not own the reaction interest")),
                     Some(prior) if prior.interest != *interest => return Err(stale_reaction("The reaction interest id is already bound to another selection")),
                     Some(_) => {}
-                    None => { self.enrollments.insert(interest.id, ReactionEnrollment { principal: *principal, interest: interest.clone(), enrolled_at: reactions.version }); }
+                    None => { self.enrollments.insert(interest.id, ReactionEnrollment { principal: *principal, interest: interest.clone(), enrolled_at: reactions.version() }); }
                 },
                 EnrollmentEdit::Withdraw { principal, id } => {
                     let Some(prior) = self.enrollments.get(id) else { continue };
@@ -1017,23 +939,12 @@ impl MemoryReactions {
                 }
             }
         }
-        for (address, edit) in &reactions.slots {
+        for (address, edit) in reactions.slots() {
             let row = address.row();
             let slots = self.slots.entry(row.clone()).or_default();
             let before = slots.get(REACTION_PURPOSE);
-            let changed_at = reactions.version.0;
-            if edit.observed {
-                slots.observe_reaction(changed_at, || edit.next_event)
-                    .map_err(|error| reaction_edit_refused(format!("The reaction wake could not be set: {error:?}")))?;
-            }
-            if let Some((guard, consumed)) = edit.consumed {
-                slots.consume_reaction(guard, consumed.0, || edit.next_event)
-                    .map_err(|error| stale_reaction(format!("The pending reaction wake could not be consumed: {error:?}")))?;
-            }
-            if let Some(covered) = edit.covered {
-                slots.cover_reaction(covered.0, || edit.next_event)
-                    .map_err(|error| reaction_edit_refused(format!("The reaction custody slot could not be covered: {error:?}")))?;
-            }
+            edit.apply(reactions.version(), slots)?;
+            edit.apply_coverage(slots)?;
             let after = slots.get(REACTION_PURPOSE);
             if slots.is_empty() { self.slots.remove(row); }
             if before != after {

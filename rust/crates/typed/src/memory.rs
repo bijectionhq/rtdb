@@ -10,6 +10,7 @@ use std::{
 
 use rtdb_history::fork_filter::{ForkFilter, admit_fork_filter};
 use rtdb_history::row_deadline::{RowAddress, Slots};
+use rtdb_crypto::row_iid::RowIidKey;
 use rtdb_value::hash::Digest;
 use rtdb_value::{
     coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version},
@@ -34,6 +35,7 @@ use crate::{
     submit::{
         ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
+        reaction::{ReactionRegistry, require_read_scope},
     },
     recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer},
 };
@@ -98,6 +100,7 @@ enum OrderedDecision {
 pub struct MemoryDatabase {
     id: [u8; 16],
     key: [u8; 32],
+    row_iids: Arc<RowIidKey>,
     head: u64,
     retention: retention::Retention,
     state: Arc<State>,
@@ -124,6 +127,7 @@ struct State {
     tables: BTreeMap<TableName, Table>,
     sections: BTreeMap<rtdb_index::section::SectionKey, Section>,
     deadlines: BTreeMap<RowAddress, Slots>,
+    reactions: Arc<ReactionRegistry>,
     expiries: BTreeSet<(i64, TableName, Vec<u8>)>,
     carries: Arc<CarryBook>,
 }
@@ -201,18 +205,19 @@ impl MemoryDatabase {
         }
         let mut family = purge::Family::default();
         let member = family.join(DatabaseId(id), None).expect("an empty family has no member");
-        Self::born(id, token_key, 0, Arc::new(state), Arc::new(Mutex::new(family)), member)
+        let row_iids = Arc::new(RowIidKey::derive(&token_key).expect("the embedded lineage IID subkey has a fixed admissible length"));
+        Self::born(id, token_key, row_iids, 0, Arc::new(state), Arc::new(Mutex::new(family)), member)
     }
 
     fn born(
-        id: [u8; 16], key: [u8; 32], birth: u64, state: Arc<State>,
+        id: [u8; 16], key: [u8; 32], row_iids: Arc<RowIidKey>, birth: u64, state: Arc<State>,
         erasures: Arc<Mutex<purge::Family>>, member: Arc<()>,
     ) -> Self {
         let history = BTreeMap::from([(birth, Entry {
             state: Arc::clone(&state), delta: IndexDelta::new(), expiry_transfers: BTreeSet::new(), changes: BTreeMap::new(), feed: Vec::new(),
         })]);
         Self {
-            id, key, head: birth, retention: retention::Retention::at(birth), state, history, erasures,
+            id, key, row_iids, head: birth, retention: retention::Retention::at(birth), state, history, erasures,
             receipts: BTreeMap::new(), reservations: reservation::Book::default(), reservation_limits: None,
             restores: Vec::new(), masked_armings: BTreeSet::new(), answers: Mutex::default(), member: Some(member),
         }
@@ -271,8 +276,13 @@ impl MemoryDatabase {
             admit_fork_filter(filter)?;
             Arc::make_mut(&mut state).inherit(filter);
         }
+        if !state.reactions.is_empty() {
+            let birth = Sha256::new_with_prefix(b"rtdb/embedded-reaction-birth/v1\0")
+                .chain_update(self.id).chain_update(id).chain_update(at.to_be_bytes()).finalize().into();
+            Arc::make_mut(&mut state).inherit_reactions(inherit, birth)?;
+        }
         let member = family.join(DatabaseId(id), Some(DatabaseId(self.id)))?;
-        let mut child = Self::born(id, token_key, at, state, Arc::clone(&self.erasures), member);
+        let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);
         child.reservation_limits = self.reservation_limits;
         let erased = family.closed_units(DatabaseId(id));
         if !erased.is_empty() { child.purge_payloads(&erased); }
@@ -472,9 +482,6 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         turn: Option<u64>, standing: &Standing,
     ) -> Result<OrderedDecision, Refusal> {
-        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Reaction(_))) {
-            return Err(Refusal::InvalidMutation { mutation });
-        }
         if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
@@ -483,12 +490,17 @@ impl MemoryDatabase {
         let erased = family.closed_units(id);
         let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
         let view = PredecessorView::new(self, &reflected, request, &erased, family.has_open_ancestor(id), visibility.read_scope());
-        let prepared = match SubmitJudge::judge_at(&view, visibility, principal, request, time, fingerprint, |previous| {
+        let resolution = SubmitJudge::judge_at(&view, visibility, principal, request, time, fingerprint, |previous| {
             if let Some(previous) = previous && time.0 <= previous {
                 return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
             }
             Ok(time)
-        })? {
+        })?;
+        let reaction_edits = request.has_reaction_edits();
+        if reaction_edits && !matches!(&resolution, Resolution::Replay(_)) {
+            require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
+        }
+        let prepared = match resolution {
             Resolution::Replay(recorded) => return Ok(OrderedDecision::Settled(recorded.into())),
             Resolution::Validated { head, branch } => return Ok(OrderedDecision::Settled(Evidence::Validated { head, branch })),
             Resolution::Append(prepared) => prepared,
@@ -504,6 +516,13 @@ impl MemoryDatabase {
         let evidence = state.apply(self.id, request, &prepared, head, &erased, &mut effects)?;
         if let Some(until) = self.reservations.next_turn(turn, standing, &effects.changes, &effects.delta) {
             return Ok(OrderedDecision::Deferred { until });
+        }
+        if (reaction_edits || !state.reactions.is_empty())
+            && let BatchOutcome::Writes { branch, writes, .. } = prepared.outcome()
+        {
+            let selected = reaction_edits.then(|| (principal, request.selected_ops(*branch).expect("a judged branch was submitted")));
+            state.apply_reactions(prepared.position(), selected, writes, &self.row_iids)
+                .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
         let erasing = if let Evidence::Applied { branch, erasures, .. } = &evidence && !erasures.is_empty() {
             self.reflect_history(&family).map_err(|_| Refusal::EvidenceUnavailable)?;
@@ -1060,7 +1079,8 @@ impl State {
             *section = section.retaining(|entry| versions.contains(&entry.version));
             !section.is_empty()
         });
-        self.deadlines.retain(|row, _| filter.contains(&row.table, &row.row_key));
+        self.deadlines.retain(|row, _| crate::submit::reaction::ReactionAddress::parts(&row.row_key).is_some()
+            || filter.contains(&row.table, &row.row_key));
         self.expiries.retain(|(_, table, key)| filter.contains(&table.table_ref(), key));
         Arc::make_mut(&mut self.carries).inherit(filter);
     }
@@ -2782,6 +2802,70 @@ mod tests {
             Err(Refusal::RowDeadline { mutation: 0 }));
         assert_eq!(db.cut(), marker);
         assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), rekeyed);
+    }
+
+    #[test]
+    fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
+        use crate::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+        use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
+        use rtdb_value::error::{ConflictKind, ForbiddenKind};
+        use uuid::Uuid;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let id = Uuid::from_u128(73);
+        let interest = ReactionInterest::new(id, table(), None, None).unwrap();
+        let table = table().table_ref();
+        let prefix = ReactionAddress::prefix(id);
+        let rows = RowRange { table: Some(&table), start: &prefix, end: None };
+        let request = |retry, ops| Submit {
+            database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: vec![retry; 16],
+            guards: Vec::new(), alternative: None, within: None, ops,
+        };
+        let visibility = DecisionVisibility::unrestricted();
+        let enroll = request(2, vec![
+            put(1, "one", b"u"), put(2, "two", b"u"), Mutation::Reaction(ReactionMutation::Enroll(interest)),
+        ]);
+        let restricted = db.submit(&enroll, [4; 32], &ReaderScope::PublicOnly.for_decision(), Timestamp(2));
+        assert!(matches!(restricted, Err(Refusal::Reaction(error)) if error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))));
+        let receipt = db.submit(&enroll, [4; 32], &visibility, Timestamp(2)).unwrap();
+        assert!(matches!(&receipt, Evidence::Applied { .. }));
+        assert_eq!(db.submit(&enroll, [4; 32], &visibility, Timestamp(2)).unwrap(), receipt);
+        let first = db.cut().basis.version();
+        db.fire_due_deadlines(Timestamp(2)).unwrap();
+        let fired = db.fired_deadlines(rows, None, 0).unwrap();
+        assert_eq!(fired.len(), 1);
+        assert_eq!(fired[0].role, REACTION_PURPOSE);
+        let event = fired[0].slot.armed.event_id;
+
+        let advance = |event, through| Mutation::Reaction(ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event, through });
+        let handler = request(3, vec![advance(event, first), put(3, "handler write", b"u")]);
+        let foreign = db.submit(&handler, [5; 32], &visibility, Timestamp(3));
+        assert!(matches!(foreign, Err(Refusal::Reaction(error)) if error.is(&Kind::Forbidden(ForbiddenKind::PermissionDenied))));
+        assert!(matches!(db.submit(&handler, [4; 32], &visibility, Timestamp(3)).unwrap(), Evidence::Applied { .. }));
+        assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
+        db.fire_due_deadlines(Timestamp(3)).unwrap();
+        let fired = db.fired_deadlines(rows, None, 0).unwrap();
+        assert_eq!(fired.len(), 1);
+        assert_ne!(fired[0].slot.armed.event_id, event);
+
+        let before = db.cut();
+        let stale = request(4, vec![advance(event, before.basis.version()), put(4, "unapplied", b"u")]);
+        let refused = db.submit(&stale, [4; 32], &visibility, Timestamp(4));
+        assert!(matches!(refused, Err(Refusal::Reaction(error)) if error.is(&Kind::Conflict(ConflictKind::Conflict))));
+        assert_eq!(db.cut(), before);
+        assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), fired);
+
+        apply(&mut db, 5, vec![put(5, "withdrawal write", b"u"), Mutation::Reaction(ReactionMutation::Withdraw(id))]);
+        db.fire_due_deadlines(Timestamp(5)).unwrap();
+        assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
+        db.restore(before.basis.position(), Timestamp(6)).unwrap();
+        assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), fired);
+        let mut child = db.fork([2; 16], db.cut().basis.position(), [8; 32], None).unwrap();
+        child.fire_due_deadlines(Timestamp(6)).unwrap();
+        let inherited = child.fired_deadlines(rows, None, 0).unwrap();
+        assert_eq!(inherited.len(), 1);
+        assert_ne!(inherited[0].slot.armed.event_id, fired[0].slot.armed.event_id);
     }
 
     #[test]

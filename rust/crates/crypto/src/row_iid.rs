@@ -1,0 +1,46 @@
+use aws_lc_rs::error::Unspecified;
+use rtdb_value::id::{EntityId, Iid, TableRef};
+use zeroize::Zeroizing;
+
+use crate::symmetric::{HmacSha256, hkdf_sha256};
+
+/// The IID subkey shared by the databases of a lineage.
+pub struct RowIidKey {
+    bytes: Zeroizing<[u8; 32]>,
+    hmac: HmacSha256,
+}
+
+impl RowIidKey {
+    pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self, Unspecified> {
+        let bytes = hkdf_sha256(&[], lineage_secret, &[b"rtdb/iid/v1"])?;
+        let hmac = HmacSha256::new(bytes.as_ref());
+        Ok(Self { bytes, hmac })
+    }
+
+    pub fn same_key(&self, other: &Self) -> bool { *self.bytes == *other.bytes }
+
+    /// The keyed typed handle digest, truncated to sixteen bytes.
+    pub fn iid(&self, table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
+        let mut context = self.hmac.context();
+        context.update(b"rtdb/iid/v1\0");
+        for part in [table.schema.as_bytes(), table.table.as_bytes()] {
+            context.update(&(part.len() as u64).to_be_bytes());
+            context.update(part);
+        }
+        context.update(&(payload.len() as u64 + 1).to_be_bytes());
+        context.update(&[tag]);
+        context.update(payload);
+        let mut iid = [0; 16];
+        iid.copy_from_slice(&context.sign()[..16]);
+        Iid(iid)
+    }
+
+    /// The coordinate a placed row's IID carries after its place prefix.
+    pub fn row_coordinate(&self, table: &TableRef, key: &[u8]) -> u32 {
+        let mut integer = [0; 8];
+        let id = EntityId::Binary(key.to_vec());
+        let (tag, payload) = id.handle_parts(&mut integer);
+        let digest = self.iid(table, tag, payload);
+        u32::from_be_bytes([digest.0[0], digest.0[1], digest.0[2], digest.0[3]])
+    }
+}

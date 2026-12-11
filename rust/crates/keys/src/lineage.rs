@@ -1,4 +1,4 @@
-use rtdb_crypto::symmetric::{HmacSha256, hkdf_sha256};
+use rtdb_crypto::{row_iid::RowIidKey, symmetric::{HmacSha256, hkdf_sha256}};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, LineageKeying, Place, PlacementClass, StatsSeed, TableIids, TableRef}};
 use std::{any::Any, fmt};
 
@@ -17,7 +17,7 @@ struct DerivedKeys {
 }
 
 struct LineageIdKeys {
-    iid: LineageKeyMaterial,
+    iid: RowIidKey,
     /// `K_place` (SHARD-v1 §7).
     place: LineageKeyMaterial,
 }
@@ -37,18 +37,7 @@ impl LineageKeyMaterial {
 impl LineageKeying for LineageIdKeys {
     /// HMAC-SHA256 of the IID domain, schema, table and typed handle, truncated to sixteen bytes.
     fn table_iid(&self, table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
-        let mut context = self.iid.hmac.context();
-        context.update(b"rtdb/iid/v1\0");
-        for part in [table.schema.as_bytes(), table.table.as_bytes()] {
-            context.update(&(part.len() as u64).to_be_bytes());
-            context.update(part);
-        }
-        context.update(&(payload.len() as u64 + 1).to_be_bytes());
-        context.update(&[tag]);
-        context.update(payload);
-        let mut iid = [0; 16];
-        iid.copy_from_slice(&context.sign()[..16]);
-        Iid(iid)
+        self.iid.iid(table, tag, payload)
     }
 
     fn place_prefix(&self, group: &str, locality: &EntityId) -> [u8; 4] {
@@ -67,12 +56,11 @@ impl LineageKeying for LineageIdKeys {
     }
 
     fn same_iid_key(&self, other: &dyn LineageKeying) -> bool {
-        (other as &dyn Any).downcast_ref::<Self>().is_some_and(|other| self.iid.bytes == other.iid.bytes)
+        (other as &dyn Any).downcast_ref::<Self>().is_some_and(|other| self.iid.same_key(&other.iid))
     }
 }
 
 impl LineageKeys {
-    const INFO: &'static [u8] = b"rtdb/iid/v1";
     const COUNTED_GROUP_INFO: &'static [u8] = b"rtdb/counted-group/v1";
     const PLACE_INFO: &'static [u8] = b"rtdb/place/v1";
     const PLACE_DOMAIN: &'static [u8; 14] = b"rtdb/place/v1\0";
@@ -80,7 +68,7 @@ impl LineageKeys {
     pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
         Ok(Self(std::sync::Arc::new(DerivedKeys {
             ids: std::sync::Arc::new(LineageIdKeys {
-                iid: LineageKeyMaterial::derive(lineage_secret, Self::INFO)?,
+                iid: RowIidKey::derive(lineage_secret).map_err(|_| key_derivation())?,
                 place: LineageKeyMaterial::derive(lineage_secret, Self::PLACE_INFO)?,
             }),
             stats: derive_stats_seed(lineage_secret)?,
@@ -94,6 +82,8 @@ impl LineageKeys {
     pub async fn of(secret: &dyn LineageSecret) -> Result<Self> { Self::derive(&secret.lineage_secret().await?) }
 
     pub fn table(&self, table: &TableRef) -> TableIids { TableIids::new(self.0.ids.clone(), table.clone()) }
+
+    pub fn row_coordinate(&self, table: &TableRef, key: &[u8]) -> u32 { self.0.ids.iid.row_coordinate(table, key) }
 
     /// The place of a locality value in a group (SHARD-v1 §7):
     /// `HMAC-SHA256(K_place, domain ‖ len(group) ‖ group ‖ len(handle) ‖ typed handle)[..4]`, every length a big-endian
@@ -145,7 +135,7 @@ impl LineageKeys {
 }
 
 impl PartialEq for LineageKeys {
-    fn eq(&self, other: &Self) -> bool { self.0.ids.iid.bytes == other.0.ids.iid.bytes }
+    fn eq(&self, other: &Self) -> bool { self.0.ids.iid.same_key(&other.0.ids.iid) }
 }
 impl Eq for LineageKeys {}
 
@@ -156,7 +146,11 @@ impl fmt::Debug for LineageKeys {
 /// The 32-byte subkey of a lineage secret under one HKDF label, so that each use of the secret has a key of its own.
 fn lineage_subkey(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<[u8; 32]> {
     hkdf_sha256(&[], lineage_secret, &[info]).map(|bytes| *bytes)
-        .map_err(|_| Anomaly::from_code(crate::errors::KEY_DERIVATION, "Could not derive a key from the lineage secret"))
+        .map_err(|_| key_derivation())
+}
+
+fn key_derivation() -> Anomaly {
+    Anomaly::from_code(crate::errors::KEY_DERIVATION, "Could not derive a key from the lineage secret")
 }
 
 pub fn derive_stats_seed(lineage_secret: &[u8; 32]) -> Result<StatsSeed> {
@@ -247,7 +241,7 @@ mod iid_tests {
         assert_eq!(one.name(&digest), ObjectNameKey::derive(&[1; 32]).unwrap().name(&digest));
         assert_ne!(one.name(&digest), digest);
         assert_ne!(one.name(&digest), one.name(&[8; 32]));
-        assert_ne!(ObjectNameKey::derive(&TEST_SECRET).unwrap().0.bytes, LineageKeys::derive(&TEST_SECRET).unwrap().0.ids.iid.bytes, "each label derives its own key");
+        assert_ne!(ObjectNameKey::derive(&TEST_SECRET).unwrap().0.bytes, lineage_subkey(&TEST_SECRET, b"rtdb/iid/v1").unwrap(), "each label derives its own key");
         assert_eq!(LineageKeys::derive(&TEST_SECRET).unwrap().object_names(), &ObjectNameKey::derive(&TEST_SECRET).unwrap(), "a lineage's keys come from one secret");
     }
 
@@ -295,6 +289,16 @@ mod iid_tests {
             assert_eq!(derived.table(&docs()).of(&id).to_string(), expected, "{id:?}");
             assert_eq!(LineageKeys::derive(&TEST_SECRET).unwrap().table(&docs()).of(&id), derived.table(&docs()).of(&id));
         }
+    }
+
+    #[test]
+    fn a_typed_row_coordinate_agrees_with_its_placed_iid() {
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let table = docs();
+        let key = rtdb_value::place::row_key(b"member", b"row");
+        let place = Place::At([1, 2, 3, 4]);
+        let placed = keys.table(&table).at(place, &EntityId::Binary(key.clone()));
+        assert_eq!(keys.row_coordinate(&table, &key), u32::from_be_bytes(placed.0[4..8].try_into().unwrap()));
     }
 
     #[test]

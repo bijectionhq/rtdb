@@ -1,0 +1,281 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use rtdb_history::row_deadline::{Armed, Covered, Slots};
+use rtdb_value::{
+    coord::Version,
+    error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, Result},
+    hash::Digest,
+    id::TableRef,
+    place::split_key,
+};
+use uuid::Uuid;
+
+use super::{KeyHashRange, ReactionAddress, AdmittedInterest, ReactionInterest, ReactionMutation, require_stock};
+use crate::submit::Mutation;
+
+/// The bounded enrollment view at the owner predecessor, with its matching index.
+#[derive(Clone, Default)]
+pub struct ReactionRegistry {
+    entries: BTreeMap<Uuid, AdmittedInterest>,
+    interests: InterestIndex,
+}
+
+impl ReactionRegistry {
+    pub fn from_enrollments(enrollments: impl IntoIterator<Item = AdmittedInterest>) -> Result<Self> {
+        let mut entries = BTreeMap::new();
+        for entry in enrollments {
+            if entries.insert(entry.interest.id, entry).is_some() {
+                return Err(invalid("A reaction interest id is enrolled twice"));
+            }
+        }
+        let interests = InterestIndex::new(entries.values().map(|entry| entry.interest.clone()))?;
+        Ok(Self { entries, interests })
+    }
+
+    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
+
+    pub fn enrollments(&self) -> impl Iterator<Item = &AdmittedInterest> { self.entries.values() }
+
+    /// Judge the selected edits first, then match the owner's resolved changes in the resulting registry.
+    pub fn decide(
+        &self, at: Version, selected: Option<(Digest, &[Mutation])>,
+        observe: impl FnOnce(&InterestIndex, &mut ReactionDecision) -> Result<()>,
+    ) -> Result<ReactionDecision> {
+        let mut decision = ReactionDecision::new(at);
+        if let Some((principal, ops)) = selected {
+            self.select_edits(principal, ops, &mut decision)?;
+        }
+        let registry = (!decision.enrollments.is_empty()).then(|| self.after(&decision.enrollments, at)).transpose()?;
+        observe(&registry.as_ref().unwrap_or(self).interests, &mut decision)?;
+        decision.registry = registry;
+        Ok(decision)
+    }
+
+    fn select_edits(&self, principal: Digest, ops: &[Mutation], decision: &mut ReactionDecision) -> Result<()> {
+        let mut registry_edits = BTreeSet::new();
+        let mut advances = BTreeSet::new();
+        for edit in ops.iter().filter_map(|op| match op {
+            Mutation::Reaction(edit) => Some(edit),
+            _ => None,
+        }) {
+            edit.check()?;
+            let id = edit.id();
+            if !matches!(edit, ReactionMutation::Advance { .. }) && (advances.contains(&id) || !registry_edits.insert(id)) {
+                return Err(invalid("The submission edits the same reaction enrollment twice"));
+            }
+            match edit {
+                ReactionMutation::Enroll(interest) => {
+                    decision.enrollments.push(EnrollmentEdit::Enroll { principal, interest: interest.clone() });
+                }
+                ReactionMutation::Withdraw(id) => {
+                    decision.enrollments.push(EnrollmentEdit::Withdraw { principal, id: *id });
+                }
+                ReactionMutation::Advance { interest, place, event, through } => {
+                    if registry_edits.contains(interest) {
+                        return Err(invalid("A cursor cannot advance in an edit of its enrollment"));
+                    }
+                    advances.insert(*interest);
+                    let entry = self.entries.get(interest).ok_or_else(|| stale("The reaction enrollment is absent"))?;
+                    entry.require_principal(principal)?;
+                    if *through < entry.enrolled_at || entry.interest.members.as_ref().is_some_and(|filter| !filter.admits(place)) {
+                        return Err(invalid("The cursor is outside its reaction enrollment"));
+                    }
+                    let address = ReactionAddress::new(entry.interest.table.table_ref(), place, *interest)
+                        .ok_or_else(|| invalid("The cursor names an invalid custody address"))?;
+                    decision.consume(address, *event, *through)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn after(&self, edits: &[EnrollmentEdit], at: Version) -> Result<Self> {
+        let mut entries = self.entries.clone();
+        let mut owner_stock = BTreeMap::<Digest, u32>::new();
+        for entry in entries.values() {
+            *owner_stock.entry(entry.principal).or_default() += 1;
+        }
+        for edit in edits {
+            match edit {
+                EnrollmentEdit::Enroll { principal, interest } => {
+                    if let Some(entry) = entries.get(&interest.id) {
+                        entry.check_retry(*principal, interest)?;
+                        continue;
+                    }
+                    let stock = owner_stock.entry(*principal).or_default();
+                    require_stock(*stock, entries.len() as u32)?;
+                    entries.insert(interest.id, AdmittedInterest { principal: *principal, interest: interest.clone(), enrolled_at: at });
+                    *stock += 1;
+                }
+                EnrollmentEdit::Withdraw { principal, id } => {
+                    if let Some(entry) = entries.get(id) {
+                        entry.require_principal(*principal)?;
+                        entries.remove(id);
+                        *owner_stock.entry(*principal).or_default() -= 1;
+                    }
+                }
+            }
+        }
+        Self::from_enrollments(entries.into_values())
+    }
+}
+
+/// One owner's decision at a version, ready to settle with its rows and receipt.
+pub struct ReactionDecision {
+    version: Version,
+    slots: BTreeMap<ReactionAddress, ReactionSlotEdit>,
+    enrollments: Vec<EnrollmentEdit>,
+    registry: Option<ReactionRegistry>,
+}
+
+pub enum EnrollmentEdit {
+    Enroll { principal: Digest, interest: ReactionInterest },
+    Withdraw { principal: Digest, id: Uuid },
+}
+
+pub struct ReactionSlotEdit {
+    observed: bool,
+    consumed: Option<(Uuid, Version)>,
+    covered: Option<Version>,
+    next_event: Uuid,
+}
+
+impl ReactionDecision {
+    pub fn new(version: Version) -> Self {
+        Self { version, slots: BTreeMap::new(), enrollments: Vec::new(), registry: None }
+    }
+
+    pub fn version(&self) -> Version { self.version }
+    pub fn slots(&self) -> &BTreeMap<ReactionAddress, ReactionSlotEdit> { &self.slots }
+    pub fn enrollments(&self) -> &[EnrollmentEdit] { &self.enrollments }
+    pub fn into_registry(self) -> Option<ReactionRegistry> { self.registry }
+    pub fn edit_enrollment(&mut self, edit: EnrollmentEdit) { self.enrollments.push(edit); }
+
+    fn edit(&mut self, address: ReactionAddress) -> &mut ReactionSlotEdit {
+        self.slots.entry(address).or_insert_with(|| ReactionSlotEdit {
+            observed: false, consumed: None, covered: None, next_event: Uuid::new_v4(),
+        })
+    }
+
+    pub fn observe(&mut self, address: ReactionAddress) { self.edit(address).observed = true; }
+
+    pub fn consume(&mut self, address: ReactionAddress, event: Uuid, through: Version) -> Result<()> {
+        if event.is_nil() || through >= self.version {
+            return Err(invalid("The reaction cursor must name an event and a position before its commit"));
+        }
+        let edit = self.edit(address);
+        if edit.consumed.is_some() {
+            return Err(invalid("The commit advances the same reaction cursor twice"));
+        }
+        edit.consumed = Some((event, through));
+        Ok(())
+    }
+
+    /// Cover work at a sibling custody slot after the coordinating owner guarded the cursor.
+    pub fn cover(&mut self, address: ReactionAddress, through: Version) {
+        let edit = self.edit(address);
+        edit.covered = Some(edit.covered.map_or(through, |covered| covered.max(through)));
+    }
+}
+
+impl ReactionSlotEdit {
+    pub fn apply(&self, version: Version, slots: &mut Slots) -> Result<Option<Armed>> {
+        let mut armed = None;
+        if self.observed {
+            armed = slots.observe_reaction(version.0, || self.next_event)
+                .map_err(|error| invalid(format!("The reaction wake could not be set: {error:?}")))?;
+        }
+        if let Some((event, through)) = self.consumed {
+            armed = slots.consume_reaction(event, through.0, || self.next_event)
+                .map_err(|error| stale(format!("The pending reaction wake could not be consumed: {error:?}")))?;
+        }
+        Ok(armed)
+    }
+
+    pub fn apply_coverage(&self, slots: &mut Slots) -> Result<Covered> {
+        let Some(through) = self.covered else { return Ok(Covered::Unchanged); };
+        slots.cover_reaction(through.0, || self.next_event)
+            .map_err(|error| invalid(format!("The reaction custody slot could not be covered: {error:?}")))
+    }
+}
+
+/// Table-local interests sorted so a sweep visits each affected member and interest once.
+#[derive(Clone, Default)]
+pub struct InterestIndex(BTreeMap<TableRef, TableInterests>);
+
+#[derive(Clone, Default)]
+struct TableInterests {
+    ordered: Vec<ReactionInterest>,
+    enrolled_at: BTreeMap<Uuid, Version>,
+    ranged: bool,
+}
+
+impl InterestIndex {
+    pub fn new(enrollments: impl IntoIterator<Item = ReactionInterest>) -> Result<Self> {
+        Self::from_admitted(enrollments.into_iter().map(|interest| (interest, None)))
+    }
+
+    /// A shard may already hold a durable enrollment while appending a frame ordered before it.
+    pub fn from_admitted(enrollments: impl IntoIterator<Item = (ReactionInterest, Option<Version>)>) -> Result<Self> {
+        let mut ids = BTreeSet::new();
+        let mut tables = BTreeMap::<_, TableInterests>::new();
+        for (interest, enrolled_at) in enrollments {
+            interest.check()?;
+            if !ids.insert(interest.id) { return Err(invalid("A reaction interest id is enrolled twice")); }
+            let table = tables.entry(interest.table.table_ref()).or_default();
+            if let Some(enrolled_at) = enrolled_at { table.enrolled_at.insert(interest.id, enrolled_at); }
+            table.ranged |= interest.range.is_some();
+            table.ordered.push(interest);
+        }
+        for table in tables.values_mut() {
+            table.ordered.sort_unstable_by_key(|interest| (interest.range.map_or(0, KeyHashRange::start), interest.id));
+        }
+        Ok(Self(tables))
+    }
+
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    pub fn observe<'a>(
+        &self, decision: &mut ReactionDecision, rows: impl IntoIterator<Item = (&'a TableRef, &'a [u8])>,
+        hash: impl Fn(&TableRef, &[u8]) -> u32,
+    ) -> Result<()> {
+        if self.is_empty() { return Ok(()); }
+        let at = decision.version();
+        let mut groups = BTreeMap::<_, (&TableInterests, Vec<u32>)>::new();
+        for (table, key) in rows {
+            let Some(interests) = self.0.get(table) else { continue; };
+            let (place, _) = split_key(key).ok_or_else(invalid_key)?;
+            let (_, hashes) = groups.entry((table, place)).or_insert_with(|| (interests, Vec::new()));
+            if interests.ranged { hashes.push(hash(table, key)); }
+        }
+        for ((table, place), (interests, mut hashes)) in groups {
+            hashes.sort_unstable();
+            let mut hashes = hashes.into_iter().peekable();
+            for interest in &interests.ordered {
+                if interests.enrolled_at.get(&interest.id).is_some_and(|enrolled| *enrolled >= at) { continue; }
+                if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }
+                if let Some(range) = interest.range {
+                    while hashes.peek().is_some_and(|key| *key < range.start()) {
+                        let _ = hashes.next();
+                    }
+                    if hashes.peek().is_none_or(|key| u64::from(*key) >= range.end()) { continue; }
+                }
+                let address = ReactionAddress::new(table.clone(), place, interest.id).ok_or_else(invalid_key)?;
+                decision.observe(address);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn invalid(message: impl Into<String>) -> Anomaly {
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message)
+}
+
+fn stale(message: impl Into<String>) -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), message)
+}
+
+fn invalid_key() -> Anomaly {
+    Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "A resolved reaction row has an invalid typed storage key")
+}

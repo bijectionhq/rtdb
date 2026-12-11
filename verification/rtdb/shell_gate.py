@@ -8995,6 +8995,10 @@ class ShellTests(unittest.TestCase):
             ("a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]",
              "u32::from_be_bytes([digest.0[0], digest.0[1], digest.0[2], digest.0[3]])",
              ("u32::from_be_bytes([digest.0[4], digest.0[5], digest.0[6], digest.0[7]])", "u32::from_be_bytes([digest.0[3], digest.0[2], digest.0[1], digest.0[0]])")),
+            ("the typed placer uses the shared lineage row coordinate",
+             "keys.row_coordinate(table, key)", ("0",)),
+            ("the lineage row coordinate and stored iid use the same derived key",
+             "self.0.ids.iid.row_coordinate(table, key)", ("0",)),
             ("the locator's cell is the placer's cell of the place it locates",
              "Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, name), key),",
              ("Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, Place::Home, key),",)),
@@ -17819,19 +17823,24 @@ class ShellTests(unittest.TestCase):
             ("roots = edits.stage(&index, roots, &mut timers, &mut ended).await.map_err(before_append)?;",
              ("roots = before;",)),
             ("let append = bind(roots)", ("let append = bind(before)",)),
-            ("slots.observe_reaction(reactions.version.0, || edit.next_event)",
-             ("Ok(None)", "slots.observe_reaction(0, || edit.next_event)")),
-            ("slots.consume_reaction(event, through.0, || edit.next_event)", ("Ok(None)",)),
+            ("let mut armed = edit.apply(reactions.version(), slots)?;", ("let mut armed = None;",)),
             ("index.stage_rows_ending(roots, rows, self.transition)",
              ("index.stage_rows_ending(roots, BTreeMap::new(), self.transition)",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+        transition = "both decisions observe their own rows before consuming the exact reaction firing (R73)"
+        for original, mutants in (
+            ("slots.observe_reaction(version.0, || self.next_event)",
+             ("Ok(None)", "slots.observe_reaction(0, || self.next_event)")),
+            ("slots.consume_reaction(event, through.0, || self.next_event)", ("Ok(None)",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", transition, original, mutants)
 
     def test_a_reaction_is_decided_with_its_source_append(self):
         law = "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)"
         for original, mutants in (
             ("owner.decide(&tx, write.reaction_edits)?", ("ReactionDecision::new(write.version)",)),
-            ("interests.observe(tx, self.head.snapshot().lineage_keys(), &mut decision)?;", ("",)),
+            ("reactions::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)", ("Ok(())",)),
             ("application = Self::with_reactions(application, decision);", ("let _ = decision;",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
@@ -17839,30 +17848,34 @@ class ShellTests(unittest.TestCase):
     def test_a_reaction_matches_after_applying_its_enrollment_edits(self):
         law = "the owner matches the selected branch's row effects against its edited enrollment registry (R73)"
         for original, mutants in (
-            ("if edits { self.reaction_edits(tx, &mut decision)?; }", ("",)),
-            ("updated = self.interests_after(&decision.enrollments)?;", ("updated = self.interests_after(&[])?;",)),
-            ("interests.observe(tx, self.head.snapshot().lineage_keys(), &mut decision)?;",
-             ("self.interests.observe(tx, self.head.snapshot().lineage_keys(), &mut decision)?;",)),
-            ("interests.insert(interest.id, interest);", ("",)),
-            ("interests.remove(id);", ("",)),
+            ("self.select_edits(principal, ops, &mut decision)?;", ("",)),
+            ("self.after(&decision.enrollments, at)", ("self.after(&[], at)",)),
+            ("observe(&registry.as_ref().unwrap_or(self).interests, &mut decision)?;", ("observe(&self.interests, &mut decision)?;",)),
+            ("entries.insert(interest.id, AdmittedInterest { principal: *principal, interest: interest.clone(), enrolled_at: at });", ("",)),
+            ("entries.remove(id);", ("",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
     def test_a_reaction_cursor_guard_binds_the_enroller_and_selected_frame(self):
         law = "the cursor must name its own enrollment and consume its firing in the selected append (R73)"
+        self.check_rejected_replacements("row-deadline-head", law,
+            "let ops = submit.selected_ops(*branch).ok_or_else(invalid_frame)?;\n                Some((*principal, ops))",
+            ("let ops = submit.selected_ops(rtdb_typed::submit::Branch::Primary).ok_or_else(invalid_frame)?;\n                Some((*principal, ops))",))
+        guard = "the reaction advance uses the same enroller and slot guard in both decisions (R73)"
         for original, mutants in (
-            ("let ops = submit.selected_ops(*branch)", ("let ops = submit.selected_ops(rtdb_typed::submit::Branch::Primary)",)),
-            ("if entry.principal != principal {", ("if false {",)),
+            ("entry.require_principal(principal)?;", ("",)),
             ("decision.consume(address, *event, *through)?;", ("",)),
         ):
-            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+            self.check_rejected_replacements("row-deadline-head", guard, original, mutants)
+        self.check_rejected_replacements("row-deadline-head", "the owner principal must match the charged reaction enrollment (R73)",
+            "if enroller != principal {", ("if false {",))
 
     def test_a_reaction_restore_and_its_checkpoint_use_the_deciding_slot_root(self):
         law = "the reaction checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)"
         for original, mutants in (
             ("index.stage_reaction_rewind(roots, rewind.position, rewind.cap, rewind.at).await?",
              ("(roots, BTreeMap::new())",)),
-            ("index.record_reaction_cut(next, reactions.version).await?", ("next",)),
+            ("index.record_reaction_cut(next, reactions.version()).await?", ("next",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
@@ -17899,6 +17912,8 @@ class ShellTests(unittest.TestCase):
         covered = "a covered sibling custody slot ends its armed wake at the pool or re-arms its uncovered work in the same append (SHARD-v2 R73)"
         memory = "the in-memory owner append stages every frame's reactions on a copy and refuses a stale cursor before any of it commits (SHARD-v2 R73)"
         cells = "custody is cell-scoped: an owner observes the changes of its own cells, a split place included, and an enrollment only the changes ordered after it (SHARD-v2 R73, R57 \u00a71)"
+        projection = "the shard owner projects its resolved row effects without a sole-owner check (SHARD-v2 R73)"
+        transition = "a covered sibling applies the existing R63 slot transition (SHARD-v2 R73)"
         slot = "a sibling custody slot is covered through the cursor, and a handed slot reconciles to the firing generation and the maximum observed position (SHARD-v2 R73)"
         last = "a reaction custody slot moves only with the giver's last cell of its member place (SHARD-v2 R73, R57 \u00a73.1)"
         reconcile = "a receiver reconciles a handed reaction custody slot with its own, and keeps its own slots of cursors the giver hands none of (SHARD-v2 R73)"
@@ -17914,13 +17929,17 @@ class ShellTests(unittest.TestCase):
             (projected, "owner.decision(&index.reaction_enrollments(roots).await?)?", ("owner.decision(&[])?",)),
             (projected, "let reactions = projected.as_ref().or(self.reactions.as_ref());", ("let reactions = self.reactions.as_ref();",)),
             (copied, "ShardRecord::Copy { .. }) => ReactionCustody::Copied,", ("ShardRecord::Copy { .. }) => ReactionCustody::Decided,",)),
-            (copied, "if *through < decision.version { decision.cover(address, *through); }", ("",)),
+            (copied, "if entry.principal != principal {", ("if false {",)),
+            (copied, "if *through < decision.version() { decision.cover(address, *through); }", ("",)),
             (covered, "Covered::Rearmed { armed: next, .. } => armed = Some(next),", ("Covered::Rearmed { .. } => {}",)),
-            (covered, "                            if timers.remove(&timer_key).is_none() {\n                                ended.push(",
-             ("                            if false {\n                                ended.push(",)),
+            (covered, "                        if timers.remove(&timer_key).is_none() {\n                            ended.push(",
+             ("                        if false {\n                            ended.push(",)),
             (memory, "staged.apply(decision, edit.target, &mut ended, &mut armed)?;",
              ("let _ = staged.apply(decision, edit.target, &mut ended, &mut armed);",)),
-            (cells, "owner.effects(), |table, key| coordinate_of(keys, table, key))", ("&[], |table, key| coordinate_of(keys, table, key))",)),
+            (cells, "if interests.enrolled_at.get(&interest.id).is_some_and(|enrolled| *enrolled >= at) { continue; }",
+             ("", "if interests.enrolled_at.get(&interest.id).is_some_and(|enrolled| *enrolled > at) { continue; }")),
+            (projection, "owner.effects().iter().filter_map(changed_key)", ("std::iter::empty()",)),
+            (transition, "slots.cover_reaction(through.0, || self.next_event)", ("Ok(Covered::Unchanged)",)),
             (slot, "if observed_through <= consumed_through {", ("if observed_through < consumed_through {", "if false {")),
             (slot, "(kept, dropped, given.max(observed))", ("(kept, dropped, given)",)),
             (slot, "&& !matches!(giver, Slot::FiredPending(_));", (";",)),
@@ -17948,8 +17967,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(shell, "no sole-owner refusal of a split member place survives in the matcher (SHARD-v2 R73, R57 \u00a71)",
-            "        let at = decision.version;\n",
-            ("        let at = decision.version;\n        rtdb_fold_persisted::history::ShardPlacement::default().require_sole_owner(rtdb_value::id::Place::Home)?;\n",))
+            "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key))",
+            ("    rtdb_fold_persisted::history::ShardPlacement::default().require_sole_owner(rtdb_value::id::Place::Home)?;\n"
+             "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key))",))
+
+    def test_an_embedded_reaction_settles_with_its_rows_and_receipt(self):
+        shell = "row-deadline-head"
+        self.check_rejected_replacements(shell,
+            "the embedded decision validates the reaction before publishing its rows and receipt (R73)",
+            "state.apply_reactions(prepared.position(), selected, writes, &self.row_iids)", ("Ok(())",))
+        law = "the embedded owner selects and applies through the shared reaction decision (R73)"
+        for original, mutant in (
+            ("self.reactions.decide(at, selected, |interests, decision|", "self.reactions.decide(at, None, |interests, decision|"),
+            ("edit.apply(decision.version(), slots)?;", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_a_custody_duty_keeps_its_wake_separate_from_erasable_payload(self):
         shell = "row-deadline-head"

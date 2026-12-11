@@ -4,10 +4,10 @@ use rtdb_format::cow_page::RootRef;
 use rtdb_history::row_deadline::{RowAddress, RowRange, Slots, table_prefix};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
-use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest};
+use rtdb_typed::submit::reaction::{MAX_DATABASE_INTERESTS, ReactionAddress, ReactionInterest, require_stock};
 use rtdb_value::{
     coord::Version,
-    error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, Kind, Result},
+    error::Result,
     id::TableRef,
 };
 use serde::{Deserialize, Serialize};
@@ -21,15 +21,24 @@ const OWNER_STOCK: u8 = 7;
 const DATABASE_STOCK: u8 = 8;
 const FORMAT: u32 = 7;
 
-const MAX_OWNER_INTERESTS: u32 = 32;
-const MAX_DATABASE_INTERESTS: u32 = 256;
-
-/// The principal charged for this interest and the first version it can observe.
+/// The principal and enrollment version persisted in a deadline root.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ReactionEnrollment {
     pub principal: [u8; 32],
     pub interest: ReactionInterest,
     pub enrolled_at: Version,
+}
+
+impl From<ReactionEnrollment> for rtdb_typed::submit::reaction::AdmittedInterest {
+    fn from(entry: ReactionEnrollment) -> Self {
+        Self { principal: entry.principal, interest: entry.interest, enrolled_at: entry.enrolled_at }
+    }
+}
+
+impl ReactionEnrollment {
+    pub fn require_principal(&self, principal: [u8; 32]) -> Result<()> {
+        rtdb_typed::submit::reaction::require_enroller(self.principal, principal)
+    }
 }
 
 impl RowDeadlineIndex<'_> {
@@ -78,15 +87,12 @@ impl RowDeadlineIndex<'_> {
         interest.check()?;
         let root = self.pages.root(roots.slots).await?;
         if let Some(prior) = self.enrollment_at(root.as_ref(), interest.id).await? {
-            require_principal(&prior, principal)?;
-            if prior.interest == interest { return Ok(roots); }
-            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
-                "The reaction interest id is already bound to another selection"));
+            prior.require_principal(principal)?;
+            if prior.interest != interest { return Err(rtdb_typed::submit::reaction::interest_conflict()); }
+            return Ok(roots);
         }
         let stock = self.reaction_stock(root.as_ref(), principal).await?;
-        if stock.owner >= MAX_OWNER_INTERESTS || stock.database >= MAX_DATABASE_INTERESTS {
-            return Err(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "The reaction enrollment quota is full"));
-        }
+        require_stock(stock.owner, stock.database)?;
         let enrollment = ReactionEnrollment { principal, interest, enrolled_at: at };
         self.stage_enrollment(roots, root.as_ref(), &enrollment, Some(&enrollment), Stock {
             owner: stock.owner + 1,
@@ -100,7 +106,7 @@ impl RowDeadlineIndex<'_> {
     ) -> Result<(RowDeadlineRoots, Option<ReactionEnrollment>)> {
         let root = self.pages.root(roots.slots).await?;
         let Some(enrollment) = self.enrollment_at(root.as_ref(), id).await? else { return Ok((roots, None)); };
-        require_principal(&enrollment, principal)?;
+        enrollment.require_principal(principal)?;
         let stock = self.reaction_stock(root.as_ref(), principal).await?;
         if stock.owner == 0 || stock.database == 0 {
             return Err(invalid("A reaction enrollment was absent from its quota stock"));
@@ -207,14 +213,6 @@ fn stock_value(count: u32) -> Result<Option<Vec<u8>>> {
     (count != 0).then(|| encode_envelope(FORMAT, &count)).transpose()
 }
 
-fn require_principal(enrollment: &ReactionEnrollment, principal: [u8; 32]) -> Result<()> {
-    if enrollment.principal != principal {
-        return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
-            "The authenticated principal does not own the reaction interest"));
-    }
-    Ok(())
-}
-
 fn id_key(id: Uuid) -> Vec<u8> {
     let mut key = vec![BY_ID];
     key.extend_from_slice(id.as_bytes());
@@ -244,7 +242,8 @@ mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_store::register::{Db, Pool, RegisterStore};
-    use rtdb_typed::model::TableName;
+    use rtdb_typed::{model::TableName, submit::reaction::MAX_OWNER_INTERESTS};
+    use rtdb_value::error::{BusyKind, ForbiddenKind, Kind};
 
     #[tokio::test]
     async fn a_reaction_enrollment_charges_its_principal_and_releases_stock_on_withdrawal() {

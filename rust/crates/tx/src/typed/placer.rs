@@ -51,8 +51,7 @@ pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place 
 /// The coordinate of the row stored at `key` of `table`: the first four bytes of the row's keyed digest, which a placed row's
 /// iid carries at `iid[4..8]` (`Iid::placed`), so a cell is the same before and after a row is placed anywhere.
 pub fn coordinate_of(keys: &LineageKeys, table: &TableRef, key: &[u8]) -> u32 {
-    let digest = keys.table(table).of(&EntityId::Binary(key.to_vec()));
-    u32::from_be_bytes([digest.0[0], digest.0[1], digest.0[2], digest.0[3]])
+    keys.row_coordinate(table, key)
 }
 
 /// The cell of the typed row stored at `key` of `table` lying at `place`: `Home` at `Home`, otherwise `place` and the row's

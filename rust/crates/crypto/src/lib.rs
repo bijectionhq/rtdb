@@ -1,4 +1,5 @@
 pub mod errors;
+pub mod row_iid;
 mod sign;
 pub mod signed;
 pub mod symmetric;

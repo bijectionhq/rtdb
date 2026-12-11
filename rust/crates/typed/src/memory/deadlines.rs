@@ -1,16 +1,20 @@
 //! Passive row-deadline slots on an embedded database's head.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use rtdb_crypto::row_iid::RowIidKey;
+use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, RowAddress, RowRange, reconcile_restored_slots};
 use rtdb_value::{
+    coord::Version,
     error::{Anomaly, IncorrectKind, Kind},
+    hash::Digest,
     timestamp::Timestamp,
     unit_digest::UnitDigest,
 };
 use uuid::Uuid;
 
-use crate::model::TableName;
+use crate::{model::TableName, submit::{Mutation, Write, reaction::{EnrollmentEdit, ReactionAddress, ReactionRegistry}}};
 
 use super::{MemoryDatabase, Result, State};
 
@@ -64,7 +68,10 @@ impl MemoryDatabase {
     pub(super) fn restore_deadlines(&mut self, state: &mut State, cap: u64, marker: u64, erased: &BTreeSet<UnitDigest>) {
         self.masked_armings.extend(self.state.erased_armings(erased));
         let cap_time = self.timed_cut(cap, state).system_time;
-        let folded = state.deadlines.iter().filter(|(row, _)| !state.deadline_row_erased(row, erased))
+        let reactions: BTreeMap<_, _> = state.deadlines.iter().filter(|(row, _)| ReactionAddress::parts(&row.row_key).is_some())
+            .map(|(row, slots)| (row.clone(), slots.rewind_reaction(self.state.deadlines.get(row), cap_time, marker, cap)))
+            .collect();
+        let folded = state.deadlines.iter().filter(|(row, _)| ReactionAddress::parts(&row.row_key).is_none() && !state.deadline_row_erased(row, erased))
             .map(|(row, slots)| {
                 let armings = slots.folded_armings().filter(|(_, armed)| !self.masked_armings.contains(&armed.event_id))
                     .map(|(role, armed)| (role.to_owned(), armed)).collect();
@@ -73,10 +80,51 @@ impl MemoryDatabase {
         state.deadlines = reconcile_restored_slots(
             folded, &self.state.deadlines, cap_time, marker, cap, self.retention.witnessed_time(),
         );
+        state.deadlines.extend(reactions);
     }
 }
 
 impl State {
+    pub(super) fn apply_reactions(&mut self, at: Version, selected: Option<(Digest, &[Mutation])>, writes: &[Write], keys: &RowIidKey) -> Result<()> {
+        let decision = self.reactions.decide(at, selected, |interests, decision| {
+            if interests.is_empty() { return Ok(()); }
+            let rows: Vec<_> = writes.iter().filter_map(Write::row_key).map(|(table, key)| (table.table_ref(), key)).collect();
+            interests.observe(decision, rows.iter().map(|(table, key)| (table, key.as_slice())),
+                |table, key| keys.row_coordinate(table, key))
+        })?;
+        let withdrawn: BTreeSet<_> = decision.enrollments().iter().filter_map(|edit| match edit {
+            EnrollmentEdit::Withdraw { id, .. } => Some(*id),
+            EnrollmentEdit::Enroll { .. } => None,
+        }).collect();
+        if !withdrawn.is_empty() {
+            self.deadlines.retain(|row, _| ReactionAddress::parts(&row.row_key).is_none_or(|(_, id)| !withdrawn.contains(&id)));
+        }
+        for (address, edit) in decision.slots() {
+            let row = address.row();
+            let slots = self.deadlines.entry(row.clone()).or_default();
+            edit.apply(decision.version(), slots)?;
+            if slots.is_empty() { self.deadlines.remove(row); }
+        }
+        if let Some(registry) = decision.into_registry() {
+            self.reactions = Arc::new(registry);
+        }
+        Ok(())
+    }
+
+    pub(super) fn inherit_reactions(&mut self, filter: Option<&ForkFilter>, birth: [u8; 32]) -> Result<()> {
+        if let Some(filter) = filter {
+            let selected = self.reactions.enrollments().filter(|entry| entry.interest.intersects(filter)).cloned();
+            self.reactions = Arc::new(ReactionRegistry::from_enrollments(selected)?);
+        }
+        self.deadlines.retain(|row, slots| {
+            let Some((place, _)) = ReactionAddress::parts(&row.row_key) else { return true; };
+            if !filter.is_none_or(|filter| ReactionAddress::place_selected(filter, &row.table, place)) { return false; }
+            *slots = slots.fork_reaction(birth);
+            !slots.is_empty()
+        });
+        Ok(())
+    }
+
     fn deadline_row_erased(&self, row: &RowAddress, erased: &BTreeSet<UnitDigest>) -> bool {
         if erased.is_empty() { return false; }
         let Some(table) = TableName::new(&row.table.schema, &row.table.table).and_then(|name| self.tables.get(&name)) else {

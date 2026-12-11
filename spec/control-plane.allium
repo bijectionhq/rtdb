@@ -1306,6 +1306,7 @@ rule AReactionTransitionSettlesWithTheOwnerCommit {
     -- A matching change made by the cursor commit itself is judged before the cursor consumes the old generation.
     -- The updated slot roots are reserved against that exact append and become visible with the append.
     -- For a single owner, the append authority supplies the resolved transaction to the matcher and uses its decision in that frame.
+    -- The embedded owner runs the same reaction decision on its resolved writes and installs the resulting slots in its published snapshot.
     -- An answered retry has no frame to stage.
     when: ReactionAppendStaged(transition)
     ensures:

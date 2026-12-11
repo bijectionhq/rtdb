@@ -3127,10 +3127,7 @@ impl Writes<'_> {
             if self.database.options.row_deadline_store.is_none() || self.database.db_log.seat().is_none() {
                 return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
             }
-            if request.read_scope() != Some(&rtdb_value::labels::ReaderScope::Unrestricted) {
-                return Err(Anomaly::from_code(Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(),
-                    "Reaction edits require unrestricted database read authority"));
-            }
+            rtdb_typed::submit::reaction::require_read_scope(request.read_scope())?;
         }
 
         let buffers = Arc::clone(&self.database.buffers);

@@ -853,6 +853,9 @@ pub enum Refusal {
     /// The judge needs this exact signed-prefix count at the same predecessor.
     #[serde(skip)]
     UniqueUnread(BTreeSet<UniqueRead>),
+    /// An embedded reaction was refused before its rows or receipt were published.
+    #[serde(skip)]
+    Reaction(Box<rtdb_value::error::Anomaly>),
 }
 
 impl Refusal {
