@@ -23,7 +23,7 @@ use {
     rtdb_value::labels::Visibility,
 };
 
-use rtdb_history::history_pin::HeldPin;
+use rtdb_history::history_pin::HistoryPinState;
 
 use super::{DeclaredSchema, Definitions, Erasure, HeldScope, Lineage, Restore, Retention, TableSchema};
 
@@ -297,7 +297,7 @@ impl Schema for Retention {
         let mut pins = Map::new();
         for pin in snapshot.pins {
             let name = required(pin.name, "a pin's name")?;
-            let held = HeldPin {
+            let held = HistoryPinState {
                 time: Timestamp(required(pin.time, "a pin's time")?),
                 expires: Timestamp(required(pin.expires, "a pin's expiry")?),
                 at: pin.original_at,
@@ -1027,9 +1027,9 @@ mod tests {
     fn retention_erasure_witness_and_catalog_round_trip() -> Result<()> {
         let mut retention = Retention::default();
         retention.set_window(60_000_000)?;
-        retention.apply_pin("nightly".into(), HeldPin { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(1), cursor_started: None }, None, 8)?;
+        retention.apply_pin("nightly".into(), HistoryPinState { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(1), cursor_started: None }, None, 8)?;
         let window = rtdb_history::history_pin::CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?;
-        retention.apply_cursor_pin("cursor".into(), HeldPin {
+        retention.apply_cursor_pin("cursor".into(), HistoryPinState {
             time: Timestamp(10), expires: window.expires, at: Some(4), after: Some(3), cursor_started: Some(Timestamp(20)),
         }, 4, Some(Timestamp(20)), 8)?;
         let hold = ScopedHold {

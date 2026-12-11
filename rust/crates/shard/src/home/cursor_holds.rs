@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_history::history_pin::{CursorPinWindow, HeldPin};
+use rtdb_history::history_pin::{CursorPinWindow, HistoryPinState};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
 /// One enrollment: the commit the pin was recorded at, the cut it holds from, and its fixed window.
@@ -50,7 +50,7 @@ impl CursorHolds {
     /// The holds the head's pin register already holds when home starts or takes over (R62): every live cursor pin, at the cut its
     /// last acknowledgement moved it to, ending at the deadline its enrollment fixed. A lapsed one holds nothing and is dropped by
     /// the first call that reads keeper time.
-    pub(super) fn resumed<'a>(pins: impl Iterator<Item = (&'a String, HeldPin)>) -> Self {
+    pub(super) fn resumed<'a>(pins: impl Iterator<Item = (&'a String, HistoryPinState)>) -> Self {
         let held = pins.filter_map(|(name, pin)| {
             let (enrollment, after, _) = (pin.at?, pin.after?, pin.cursor_started?);
             Some((name.clone(), Hold {
@@ -195,9 +195,9 @@ mod tests {
 
     #[test]
     fn home_resumes_the_live_cursor_pins_of_its_head_with_their_cut_and_fixed_deadline() {
-        use rtdb_history::history_pin::HeldPin;
-        let cursor = HeldPin { time: Timestamp(1), expires: Timestamp(100), at: Some(5), after: Some(9), cursor_started: Some(Timestamp(10)) };
-        let named = HeldPin { cursor_started: None, ..cursor };
+        use rtdb_history::history_pin::HistoryPinState;
+        let cursor = HistoryPinState { time: Timestamp(1), expires: Timestamp(100), at: Some(5), after: Some(9), cursor_started: Some(Timestamp(10)) };
+        let named = HistoryPinState { cursor_started: None, ..cursor };
         let (feed, ordinary) = ("feed".to_owned(), "named".to_owned());
         let holds = CursorHolds::resumed([(&feed, cursor), (&ordinary, named)].into_iter());
         assert_eq!(holds.floor(Timestamp(50)), Some(Version(9)));

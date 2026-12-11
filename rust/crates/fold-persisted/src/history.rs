@@ -56,7 +56,7 @@ pub use expiry_carries::{GroupedCarries, GroupedOrigin};
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
 pub use fork_child::fork_depth_overflow;
-use rtdb_history::history_pin::HeldPin;
+use rtdb_history::history_pin::HistoryPinState;
 pub use scoped_hold::scoped_publication_version;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
@@ -331,7 +331,7 @@ impl IndexHead {
 
     pub fn history_window(&self) -> std::time::Duration { self.retention.history_window() }
 
-    pub fn history_pin(&self, name: &str) -> Option<HeldPin> { self.retention.pins.get(name).copied() }
+    pub fn history_pin(&self, name: &str) -> Option<HistoryPinState> { self.retention.pins.get(name).copied() }
 
     pub fn applied_erase_mask(&self, ancestor: [u8; 16]) -> Option<u64> { self.erasure.applied_erase_mask(ancestor) }
 
@@ -454,7 +454,7 @@ impl IndexHead {
                 {
                     return Err(invalid("A history pin renewal names an invalid original position"));
                 }
-                let pin = HeldPin {
+                let pin = HistoryPinState {
                     time: Timestamp(record.time),
                     expires: Timestamp(record.expires),
                     at: Some(original_at.unwrap_or(position)),

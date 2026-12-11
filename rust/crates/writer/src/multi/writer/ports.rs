@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
-use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HeldPin};
+use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState};
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
 use rtdb_typed::submit::{HistoryWindow, SubmitSeal};
 use rtdb_value::coord::TerminalCut;
@@ -92,7 +92,7 @@ pub(super) enum WriterControl {
     SourceStart(Reply<Option<(SourceBinding, SourceStart)>>),
     WriterSourceStart(Reply<Option<(SourceBinding, SourceStart)>>),
     SourceAtNewestRoot(Reply<Option<(SourceBinding, SourceStart)>>),
-    PinTime { name: String, time: Timestamp, expires: Timestamp, reply: Reply<HeldPin> },
+    PinTime { name: String, time: Timestamp, expires: Timestamp, reply: Reply<HistoryPinState> },
     ReleasePin { name: String, reply: Reply<()> },
     OpenWriter { won: Box<Won>, reply: Reply<Version> },
     OpenWriterWithGrant { won: Box<Won>, grant: SeatGrant, reply: Reply<Version> },
@@ -337,7 +337,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::HoldFeed { name, after, until, reply } => {
-                let result = db.forks().hold_feed(&name, after, until).await;
+                let result = db.forks().pin_feed(&name, after, until).await;
                 finish(db, status, reply, result);
             }
             Self::UpdateCursorPin { name, command, reply } => {
@@ -846,7 +846,7 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::RequireScopeInPool { writer_epoch, pool, reply }).await
     }
 
-    pub async fn hold_feed(&self, name: &str, after: u64, until: Timestamp) -> Result<Cut> {
+    pub async fn pin_feed(&self, name: &str, after: u64, until: Timestamp) -> Result<Cut> {
         let name = name.to_owned();
         self.call_control(|reply| WriterControl::HoldFeed { name, after, until, reply }).await
     }
@@ -972,7 +972,7 @@ impl WriterHandle {
         self.call_after_cut(|reply| AfterCutControl::ForkAt { child, at, reply }).await
     }
 
-    pub async fn pin_time(&self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
+    pub async fn pin_time(&self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HistoryPinState> {
         let name = name.to_owned();
         self.call_control(|reply| WriterControl::PinTime { name, time, expires, reply }).await
     }

@@ -89,7 +89,7 @@ async fn a_raise_is_clamped_by_a_live_hold() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let receipts = four_rooted_writes(&cell, &mut writer).await;
     let held = receipts[1].basis.position();
-    writer.forks().hold_feed("feed", held, longest(receipts[1].system_time)).await.unwrap();
+    writer.forks().pin_feed("feed", held, longest(receipts[1].system_time)).await.unwrap();
 
     let raised = writer.raise_floor(receipts[3].basis.position()).await.unwrap();
 

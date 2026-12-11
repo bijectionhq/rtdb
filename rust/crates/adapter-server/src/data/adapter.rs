@@ -34,7 +34,7 @@ use crate::protocol::{
 };
 use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, SpeculativeGeneration, Version, WriterEpoch};
-use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest, feed_pin_name};
+use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest, feed_pin_name};
 use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
@@ -1290,11 +1290,11 @@ impl WriteCall {
 
     /// The feed hold: a history pin from the cursor's batch until the hold's `until`, named by the authenticated
     /// principal and the client's hold id, so that a retry names the same pin.
-    pub(crate) async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
+    pub(crate) async fn hold(&self, request: FeedPinRequest) -> Outcome<proto::Cut> {
         self.bound_scope().await?;
         let name = principal_pin_name(&self.principal, request.client_id);
         let recorded = self.lifecycle()
-            .hold_feed(name, request.after.0, request.until, &self.cancellation).await
+            .pin_feed(name, request.after.0, request.until, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         Ok(proto::Cut {
             database_id: to_wire(request.database),

@@ -418,7 +418,7 @@ impl MemoryDatabase {
                 recorded_answers.push(None);
                 continue;
             };
-            let (handle, body, recipe) = answer.hold()?;
+            let (handle, body, recipe) = answer.record_parts()?;
             let sealer = TokenSealer::new(self.id);
             let sealed = sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes();
             let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();
@@ -840,7 +840,7 @@ impl MemoryDatabase {
         let answers = self.answers.lock().expect("memory answer holds");
         let held = answers.get(&handle).ok_or_else(AnswerReadToken::invalid)?;
         held.erasure.check(|unit| erased.contains(unit), |_, _| false)?;
-        RecordedAnswer::open_held(handle, &held.body, &recipe)
+        RecordedAnswer::open_recorded(handle, &held.body, &recipe)
     }
 
     /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.
@@ -1392,14 +1392,14 @@ mod tests {
     #[test]
     fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed_range() {
         use rtdb_typed::place_census::{Next, Request, Start};
-        use rtdb_history::history_pin::{FeedHoldRequest, feed_pin_name};
+        use rtdb_history::history_pin::{FeedPinRequest, feed_pin_name};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
         apply(&mut db, 2, vec![census_put(b"b", 1, b"x"), census_put(b"z", 2, b"y")]);
         let after = db.cut().basis.version();
-        let hold = FeedHoldRequest { database: DatabaseId(db.id), client_id: 7, after, until: Timestamp(100) };
-        db.hold_feed(hold, b"reader", Timestamp(3)).unwrap();
+        let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after, until: Timestamp(100) };
+        db.pin_feed(hold, b"reader", Timestamp(3)).unwrap();
         let page = |db: &MemoryDatabase, start, limit: usize| complete(db.place_census(Request {
             table: table(), start, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
         }, &ReaderScope::Unrestricted));
@@ -1420,10 +1420,10 @@ mod tests {
         assert_eq!(census_guard(&mut db, 8, prefix), Err(Refusal::AssertFailed { guard: 0 }));
         assert!(matches!(census_guard(&mut db, 9, tail.clone()), Ok(Evidence::Validated { .. })));
 
-        db.hold_feed(FeedHoldRequest { until: Timestamp(200), ..hold }, b"reader", Timestamp(10)).unwrap();
+        db.pin_feed(FeedPinRequest { until: Timestamp(200), ..hold }, b"reader", Timestamp(10)).unwrap();
         assert!(page(&db, Start::Resume(cursor.clone()), 2).is_ok());
-        db.unhold_feed(7, b"reader", Timestamp(11)).unwrap();
-        db.hold_feed(hold, b"reader", Timestamp(12)).unwrap();
+        db.release_feed_pin(7, b"reader", Timestamp(11)).unwrap();
+        db.pin_feed(hold, b"reader", Timestamp(12)).unwrap();
         assert!(page(&db, Start::Resume(cursor), 2).is_err());
         assert_eq!(census_guard(&mut db, 13, tail), Err(Refusal::InvalidReadWitness));
     }
@@ -1431,15 +1431,15 @@ mod tests {
     #[test]
     fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table() {
         use rtdb_typed::place_census::{Next, Request, Start};
-        use rtdb_history::history_pin::{FeedHoldRequest, feed_pin_name};
+        use rtdb_history::history_pin::{FeedPinRequest, feed_pin_name};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]).with_reservation_limits(reservation::Limits {
             outstanding: std::num::NonZeroU32::new(1).unwrap(), attempt_lease_micros: std::num::NonZeroU64::new(100).unwrap(),
         });
         apply(&mut db, 1, vec![definition()]);
         apply(&mut db, 2, vec![census_put(b"b", 1, b"base"), census_put(b"z", 2, b"tail")]);
-        let hold = FeedHoldRequest { database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(), until: Timestamp(100) };
-        db.hold_feed(hold, b"reader", Timestamp(3)).unwrap();
+        let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(), until: Timestamp(100) };
+        db.pin_feed(hold, b"reader", Timestamp(3)).unwrap();
         let page = |db: &MemoryDatabase, limit: usize| complete(db.place_census(Request {
             table: table(), start: Start::Head, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
         }, &ReaderScope::Unrestricted)).unwrap();
@@ -3654,7 +3654,7 @@ mod tests {
 
     #[test]
     fn memory_reclaim_stops_at_live_hold_until_release() {
-        use rtdb_history::history_pin::FeedHoldRequest;
+        use rtdb_history::history_pin::FeedPinRequest;
         use rtdb_value::error::NotFoundKind;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -3663,21 +3663,21 @@ mod tests {
         let held = db.cut();
         apply(&mut db, 3, vec![put(1, "second fox", b"one")]);
 
-        let hold = FeedHoldRequest { database: DatabaseId(db.id), client_id: 7, after: Version(held.basis.position()), until: Timestamp(10) };
-        let recorded = db.hold_feed(hold, b"reader", Timestamp(4)).unwrap();
+        let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(held.basis.position()), until: Timestamp(10) };
+        let recorded = db.pin_feed(hold, b"reader", Timestamp(4)).unwrap();
         assert!(recorded.basis.position() > held.basis.position());
-        assert_eq!(db.hold_feed(FeedHoldRequest { until: Timestamp(15), ..hold }, b"reader", Timestamp(5)).unwrap(), recorded);
-        assert_eq!(db.hold_feed(hold, b"reader", Timestamp(6)).unwrap(), recorded);
+        assert_eq!(db.pin_feed(FeedPinRequest { until: Timestamp(15), ..hold }, b"reader", Timestamp(5)).unwrap(), recorded);
+        assert_eq!(db.pin_feed(hold, b"reader", Timestamp(6)).unwrap(), recorded);
         assert_eq!(db.cut().system_time, Timestamp(5));
 
         apply(&mut db, 20, vec![put(2, "third fox", b"two")]);
         db.witness_time(Timestamp(14));
         assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap(), held);
         assert_eq!(hits(&db, Some(held.basis.position())).len(), 1);
-        db.unhold_feed(7, b"another reader", Timestamp(21)).unwrap();
+        db.release_feed_pin(7, b"another reader", Timestamp(21)).unwrap();
         assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap(), held);
 
-        db.unhold_feed(7, b"reader", Timestamp(21)).unwrap();
+        db.release_feed_pin(7, b"reader", Timestamp(21)).unwrap();
         let latest = db.cut();
         assert_eq!(db.reclaim(Version(latest.basis.position())).unwrap(), latest);
         let retired = complete(db.read(&[text()], Some(held.basis.position()), &ReaderScope::Unrestricted, 1 << 20, Timestamp(22), None)).err().unwrap();
@@ -3719,7 +3719,7 @@ mod tests {
 
     #[test]
     fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
-        use rtdb_history::history_pin::FeedHoldRequest;
+        use rtdb_history::history_pin::FeedPinRequest;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -3727,7 +3727,7 @@ mod tests {
         apply(&mut db, 2, vec![put(1, "fox", b"one")]);
         let birth = db.cut();
         let child = db.fork([2; 16], birth.basis.position(), [8; 32], None).unwrap();
-        db.hold_feed(FeedHoldRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4) },
+        db.pin_feed(FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: Version(after.basis.position()), until: Timestamp(4) },
             b"reader", Timestamp(3)).unwrap();
         let head = db.cut();
 

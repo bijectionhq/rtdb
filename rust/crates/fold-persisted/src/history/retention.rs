@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
-use rtdb_history::history_pin::{HeldPin, MAX_HISTORY_WINDOW};
+use rtdb_history::history_pin::{HistoryPinState, MAX_HISTORY_WINDOW};
 
 use crate::meta::{DEFAULT_HISTORY_WINDOW, Map};
 
@@ -15,7 +15,7 @@ use super::{DbHead, HeldScope};
 pub(crate) struct Retention {
     pub(crate) scoped: Map<([u8; 32], [u8; 16]), HeldScope>,
     /// The named holds on this database's own history, each at the system time it holds from, until it expires.
-    pub(crate) pins: Map<String, HeldPin>,
+    pub(crate) pins: Map<String, HistoryPinState>,
     /// How far back in system time compaction keeps superseded versions in the current files.
     pub(crate) window_micros: u64,
     /// The history floor the last `HistoryFloorRaised` raised this database's history to, if any.

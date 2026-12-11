@@ -117,7 +117,7 @@ pub(crate) struct RestingAnswers<'a> {
 impl<'a> rtdb_tx::transact::AnswerHolds for RestingAnswers<'a> {
     async fn redeem(&self, address: AnswerHandle) -> Result<bytes::Bytes> {
         let body = self.custody.at_home(address).await?;
-        if RecordedAnswer::is_held_body(&body) { return Ok(body); }
+        if RecordedAnswer::is_recorded_body(&body) { return Ok(body); }
         let (manifest, record) = self.custody.redeem(address).await?;
         judge_held_record(&manifest, &record, self.heads.values())?;
         Ok(record.into())
@@ -133,7 +133,7 @@ pub fn judge_held_record<'h>(manifest: &HeldManifest, record: &[u8], heads: impl
     let at = Version(manifest.position());
     let floor = heads.clone().filter_map(|head| head.meta.raised_floor()).max_by_key(|raised| raised.position);
     crate::read::retired_below(floor, at).map_err(|_| AnswerReadToken::invalid())?;
-    let (_, erasure) = RecordedAnswer::held_erasure(record)?;
+    let (_, erasure) = RecordedAnswer::recorded_erasure(record)?;
     for head in heads {
         head.check_not_undone(at.0).map_err(|_| AnswerReadToken::invalid())?;
         head.check_answer_erasure(&erasure)?;

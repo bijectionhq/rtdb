@@ -227,12 +227,12 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn hold(&self, request: FeedHoldRequest) -> Outcome<proto::Cut> {
+    async fn hold(&self, request: FeedPinRequest) -> Outcome<proto::Cut> {
         use rtdb_value::{timestamp::Timestamp, coord::Version};
 
         assert_eq!(
             request,
-            FeedHoldRequest {
+            FeedPinRequest {
                 database: BOUND,
                 client_id: 3,
                 after: Version(1),

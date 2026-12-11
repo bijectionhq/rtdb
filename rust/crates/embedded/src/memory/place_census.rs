@@ -76,7 +76,7 @@ impl MemoryDatabase {
     }
 
     fn census_hold(&self, name: String) -> Result<PlaceCensusHold> {
-        let pin = self.retention.live_hold(&name);
+        let pin = self.retention.live_pin(&name);
         named_hold(name, pin, Version(self.retention.floor))
     }
 }

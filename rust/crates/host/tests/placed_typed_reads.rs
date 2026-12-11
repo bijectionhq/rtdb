@@ -343,7 +343,7 @@ async fn a_held_typed_feed_delivers_a_retired_owners_touch_at_its_original_posit
     writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
         start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
     }]).await.unwrap();
-    writer.hold_feed("catch-up", from, Timestamp(2_000_000_000)).await.unwrap();
+    writer.pin_feed("catch-up", from, Timestamp(2_000_000_000)).await.unwrap();
 
     let table = placed().table_ref();
     let head = writer.confirmed_head().await.unwrap();

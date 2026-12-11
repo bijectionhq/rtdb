@@ -771,8 +771,8 @@ impl Collector {
                         rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.storage.store()), database)
                             .purge_matching(|body| {
                                 // A placed record is judged whole through its manifest; an unrecognised body is retired.
-                                if !RecordedAnswer::is_held_body(body) { return Ok(true); }
-                                let (cut, erasure) = RecordedAnswer::held_erasure(body)?;
+                                if !RecordedAnswer::is_recorded_body(body) { return Ok(true); }
+                                let (cut, erasure) = RecordedAnswer::recorded_erasure(body)?;
                                 let source = source_cuts.bind(rtdb_value::coord::SpaceId::catalog(cut.basis.database))?;
                                 let subjects = source.subjects(&subjects);
                                 Ok(erasure.intersects(

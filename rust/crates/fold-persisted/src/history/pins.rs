@@ -10,7 +10,7 @@
 //! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
 //! is logged (`HistoryPinReleased`).
 
-use rtdb_history::history_pin::{HeldPin, check_window, fold_cursor_pin, fold_pin};
+use rtdb_history::history_pin::{HistoryPinState, check_window, fold_cursor_pin, fold_pin};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use crate::history::DbHead;
@@ -19,7 +19,7 @@ use super::Retention;
 
 impl DbHead {
     /// The pin `name`, while it holds.
-    pub fn pin(&self, name: &str) -> Option<HeldPin> {
+    pub fn pin(&self, name: &str) -> Option<HistoryPinState> {
         self.index.retention.pins.get(name).copied().filter(|pin| pin.holds(self.index.witness.0))
     }
 
@@ -45,14 +45,14 @@ impl DbHead {
     }
 
     /// The pins that still hold, by name.
-    pub fn pins(&self) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
+    pub fn pins(&self) -> impl Iterator<Item = (&String, HistoryPinState)> + '_ {
         self.index.retention.pins.iter().filter(|(_, pin)| pin.holds(self.index.witness.0)).map(|(name, pin)| (name, *pin))
     }
 
     /// The pins that still hold by name, judged against the greater of the folded witnessed lower bound and `witnessed`,
     /// a keeper-witnessed lower bound on now the caller fetched itself (never a node's clock), though nothing folded it.
     /// Every decision on retention reads these.
-    pub fn live_pins(&self, witnessed: Option<Timestamp>) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
+    pub fn live_pins(&self, witnessed: Option<Timestamp>) -> impl Iterator<Item = (&String, HistoryPinState)> + '_ {
         let lo = self.index.witness.0.max(witnessed);
         self.index.retention.pins.iter().filter(move |(_, pin)| pin.holds(lo)).map(|(name, pin)| (name, *pin))
     }
@@ -60,7 +60,7 @@ impl DbHead {
 
 impl Retention {
     pub(crate) fn apply_cursor_pin(
-        &mut self, name: String, pin: HeldPin, position: u64, witnessed_lo: Option<Timestamp>, limit: usize,
+        &mut self, name: String, pin: HistoryPinState, position: u64, witnessed_lo: Option<Timestamp>, limit: usize,
     ) -> Result<()> {
         self.expire_pins(witnessed_lo);
         let pin = fold_cursor_pin(&name, pin, self.pins.iter(), limit, position, witnessed_lo)?;
@@ -68,7 +68,7 @@ impl Retention {
         Ok(())
     }
 
-    pub(crate) fn apply_pin(&mut self, name: String, pin: HeldPin, witnessed_lo: Option<Timestamp>, limit: usize) -> Result<()> {
+    pub(crate) fn apply_pin(&mut self, name: String, pin: HistoryPinState, witnessed_lo: Option<Timestamp>, limit: usize) -> Result<()> {
         check_window(pin)?;
         self.expire_pins(witnessed_lo);
         let pin = fold_pin(&name, pin, self.pins.iter(), limit, witnessed_lo)?;
@@ -165,7 +165,7 @@ mod tests {
         let held = pin(&DbHead::genesis([1; 16]), "snapshot", 0, 10)?;
         let expired = held.witnessed(Timestamp(10));
         let reused = pin_at(&expired, 2, "snapshot", 5, 15, None)?;
-        assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15), at: Some(2), after: None, cursor_started: None }));
+        assert_eq!(reused.pin("snapshot"), Some(HistoryPinState { time: Timestamp(5), expires: Timestamp(15), at: Some(2), after: None, cursor_started: None }));
 
         let cleaned = release(&expired, "other")?;
         assert!(cleaned.retention().pins.is_empty());

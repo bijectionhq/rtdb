@@ -2,7 +2,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex, Weak}};
 
-use rtdb_history::history_pin::{CursorPinWindow, DEFAULT_PIN_LIMIT, FeedHoldRequest, HeldPin, check_window, feed_pin_name, feed_renewal, fold_pin};
+use rtdb_history::history_pin::{CursorPinWindow, DEFAULT_PIN_LIMIT, FeedPinRequest, HistoryPinState, check_window, feed_pin_name, feed_renewal, fold_pin};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
@@ -64,14 +64,14 @@ impl CursorPin {
 #[derive(Default)]
 pub(super) struct Retention {
     pub(super) floor: u64,
-    holds: BTreeMap<String, HeldPin>,
+    holds: BTreeMap<String, HistoryPinState>,
     witnessed_lo: Option<Timestamp>,
     forks: Mutex<Vec<(u64, Weak<()>)>>,
     parent_link: Option<Arc<()>>,
 }
 
 impl Retention {
-    pub(super) fn live_hold(&self, name: &str) -> Option<HeldPin> {
+    pub(super) fn live_pin(&self, name: &str) -> Option<HistoryPinState> {
         self.holds.get(name).copied().filter(|pin| pin.holds(self.witnessed_lo))
     }
 
@@ -180,7 +180,7 @@ impl MemoryDatabase {
         let started = time.max(self.retention.witnessed_time());
         let window = CursorPinWindow::starting(started, cut_time)?;
         let opened_at = self.next_cut(time)?;
-        let held = HeldPin {
+        let held = HistoryPinState {
             time: cut_time.unwrap_or(Timestamp::MIN), expires: window.expires, at: Some(opened_at),
             after: Some(cursor.version().0), cursor_started: Some(started),
         };
@@ -199,7 +199,7 @@ impl MemoryDatabase {
         }
         if cursor == pin.cursor { return Ok(()); }
         let cut_time = self.cursor_pin_cut(cursor)?.unwrap_or(Timestamp::MIN);
-        let next = HeldPin { time: cut_time, after: Some(cursor.version().0), ..held };
+        let next = HistoryPinState { time: cut_time, after: Some(cursor.version().0), ..held };
         check_window(next)?;
         let at = self.next_cut(time)?;
         self.retention.holds.insert(pin.name.clone(), next);
@@ -233,7 +233,7 @@ impl MemoryDatabase {
         Ok(cut_time)
     }
 
-    fn require_cursor_pin(&self, pin: &CursorPin) -> Result<HeldPin> {
+    fn require_cursor_pin(&self, pin: &CursorPin) -> Result<HistoryPinState> {
         self.require_live()?;
         if pin.database != DatabaseId(self.id) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The cursor pin names another database"));
@@ -254,7 +254,7 @@ impl MemoryDatabase {
 
     /// Records a named hold under the caller's stable principal identity.
     /// A repeat returns the original hold's cut, including when it extends the expiry.
-    pub fn hold_feed(&mut self, request: FeedHoldRequest, principal: &[u8], time: Timestamp) -> Result<TimedCut> {
+    pub fn pin_feed(&mut self, request: FeedPinRequest, principal: &[u8], time: Timestamp) -> Result<TimedCut> {
         self.require_live()?;
         if request.database != DatabaseId(self.id) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
@@ -283,7 +283,7 @@ impl MemoryDatabase {
             }
         };
         let at = self.next_cut(time)?;
-        let pin = HeldPin { time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None };
+        let pin = HistoryPinState { time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None };
         check_window(pin)?;
         let pin = fold_pin(&name, pin, &self.retention.holds, DEFAULT_PIN_LIMIT, self.retention.witnessed_lo)?;
         self.retention.holds.insert(name, pin);
@@ -293,7 +293,7 @@ impl MemoryDatabase {
     }
 
     /// Releases the named hold. An absent hold succeeds without recording anything.
-    pub fn unhold_feed(&mut self, client_id: u64, principal: &[u8], time: Timestamp) -> Result<()> {
+    pub fn release_feed_pin(&mut self, client_id: u64, principal: &[u8], time: Timestamp) -> Result<()> {
         self.require_live()?;
         let name = feed_pin_name(principal, client_id);
         if self.retention.holds.contains_key(&name) {

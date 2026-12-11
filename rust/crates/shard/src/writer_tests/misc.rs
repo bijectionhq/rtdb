@@ -102,7 +102,7 @@ async fn a_named_hold_on_a_sharded_database_is_kept_by_every_owner_and_its_relea
         sharded.shards().into_iter().filter(|shard| *shard != ShardId::HOME).map(|shard| sharded.named_floor(shard)).collect::<Vec<_>>()
     };
 
-    let held = writer.forks().hold_feed("feed", positions[0], Timestamp(60_000_000_000)).await.expect("a sharded database admits a named hold");
+    let held = writer.forks().pin_feed("feed", positions[0], Timestamp(60_000_000_000)).await.expect("a sharded database admits a named hold");
     assert!(held.basis.position() > positions[0]);
     assert!(owners(&writer).iter().all(|floor| *floor == Some(Version(positions[0]))), "every owner keeps the hold as its own floor");
     let set = writer.sharded().unwrap().home().named_floors();

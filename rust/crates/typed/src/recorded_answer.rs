@@ -42,7 +42,7 @@ pub struct RecordedAnswer {
 
 /// The retained part of an answer observation. It carries no replay operands or result values.
 #[derive(Serialize, Deserialize)]
-struct HeldAnswer {
+struct RecordedBody {
     witness: WitnessEvidence<WitnessSelection, SummaryWitness>,
     recipe: Digest,
     digest: Digest,
@@ -50,7 +50,7 @@ struct HeldAnswer {
     erasure: AnswerErasure,
 }
 
-impl HeldAnswer {
+impl RecordedBody {
     fn reads_held_images(&self) -> bool {
         self.witness.selection().table.is_legal_hold()
             || self.witness.footprint().memberships().any(|membership| crate::model::is_legal_hold_table(&membership.section.table))
@@ -126,7 +126,7 @@ const RECIPE_ENCODING: &[u8] = b"rtdb.answer-recipe\x01";
 const LIVE_AGGREGATE_RECIPE: &[u8] = b"rtdb.answer-recipe.live-aggregate\x01";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum HeldKind {
+enum RecordedKind {
     Ordinary,
     AggregatePage,
     SignedVector,
@@ -511,7 +511,7 @@ impl RecordedAnswer {
         }
     }
 
-    pub fn hold(&self) -> Result<(AnswerHandle, Vec<u8>, Vec<u8>)> {
+    pub fn record_parts(&self) -> Result<(AnswerHandle, Vec<u8>, Vec<u8>)> {
         let operands = (self.query.predicate.filter.as_ref(), &self.query.shape, &self.query.staged, &self.query.section_after);
         let recipe = if let Some(summary) = &self.live_summary {
             let mut recipe = LIVE_AGGREGATE_RECIPE.to_vec();
@@ -524,7 +524,7 @@ impl RecordedAnswer {
                 .serialize_into(&mut recipe, &operands).map_err(|_| AnswerReadToken::invalid())?;
             recipe
         };
-        let held = HeldAnswer {
+        let held = RecordedBody {
             witness: self.witness.clone(), recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasure: self.erasure.clone(),
         };
         let mut bytes = if held.reads_held_images() { HELD_ERASURE_PREMISE.to_vec() } else { Vec::new() };
@@ -538,23 +538,23 @@ impl RecordedAnswer {
     }
 
     /// The body stored directly by a single log, or reassembled from a placed set.
-    pub fn is_held_body(body: &[u8]) -> bool {
+    pub fn is_recorded_body(body: &[u8]) -> bool {
         let body = body.strip_prefix(HELD_ERASURE_PREMISE).unwrap_or(body);
         [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, SIGNED_VECTOR_ENCODING, LIVE_AGGREGATE_ENCODING].iter().any(|tag| body.starts_with(tag))
     }
 
-    pub fn open_held(handle: AnswerHandle, body: &[u8], recipe: &[u8]) -> Result<Self> {
+    pub fn open_recorded(handle: AnswerHandle, body: &[u8], recipe: &[u8]) -> Result<Self> {
         if AnswerHandle::from_body(handle.position, body) != handle || recipe.len() > AnswerRecipeToken::MAX_BYTES {
             return Err(AnswerReadToken::invalid());
         }
-        let (held, kind) = decode_held(body)?;
-        let aggregate_page = kind == HeldKind::AggregatePage;
-        let signed_vector = kind == HeldKind::SignedVector;
+        let (held, kind) = decode_recorded_body(body)?;
+        let aggregate_page = kind == RecordedKind::AggregatePage;
+        let signed_vector = kind == RecordedKind::SignedVector;
         if held.witness.cut().basis.position() != handle.position || held.recipe != recipe_digest(recipe) {
             return Err(AnswerReadToken::invalid());
         }
         let encoding = witness_encoding().with_limit(AnswerRecipeToken::MAX_BYTES as u64);
-        let ((filter, shape, staged, section_after), live_summary) = if kind == HeldKind::LiveAggregate {
+        let ((filter, shape, staged, section_after), live_summary) = if kind == RecordedKind::LiveAggregate {
             let (operands, summary) = encoding.deserialize(recipe.strip_prefix(LIVE_AGGREGATE_RECIPE).ok_or_else(AnswerReadToken::invalid)?)
                 .map_err(|_| AnswerReadToken::invalid())?;
             (operands, Some(summary))
@@ -599,7 +599,7 @@ impl RecordedAnswer {
         match recipe {
             Some(recipe) => {
                 let body_handle = AnswerHandle::from_body(position, body);
-                Self::open_held(body_handle, body, recipe)?.into_live_witness(check_erasure)
+                Self::open_recorded(body_handle, body, recipe)?.into_live_witness(check_erasure)
             }
             None => Ok((Self::open_held_membership_witness(position, body, check_erasure)?, None)),
         }
@@ -609,8 +609,8 @@ impl RecordedAnswer {
     pub fn open_held_membership_witness(
         position: u64, body: &[u8], check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
     ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
-        let (held, kind) = decode_held(body)?;
-        if kind == HeldKind::LiveAggregate || held.witness.cut().basis.position() != position
+        let (held, kind) = decode_recorded_body(body)?;
+        if kind == RecordedKind::LiveAggregate || held.witness.cut().basis.position() != position
             || held.witness.footprint().memberships().next().is_none()
         {
             return Err(AnswerReadToken::invalid());
@@ -619,24 +619,24 @@ impl RecordedAnswer {
         Ok(held.witness)
     }
 
-    pub fn held_erasure(body: &[u8]) -> Result<(TimedCut, AnswerErasure)> {
-        let (held, _) = decode_held(body)?;
+    pub fn recorded_erasure(body: &[u8]) -> Result<(TimedCut, AnswerErasure)> {
+        let (held, _) = decode_recorded_body(body)?;
         Ok((held.witness.cut(), held.erasure))
     }
 }
 
-fn decode_held(body: &[u8]) -> Result<(HeldAnswer, HeldKind)> {
-    let held_erasure = body.strip_prefix(HELD_ERASURE_PREMISE);
-    let body = held_erasure.unwrap_or(body);
+fn decode_recorded_body(body: &[u8]) -> Result<(RecordedBody, RecordedKind)> {
+    let recorded_erasure = body.strip_prefix(HELD_ERASURE_PREMISE);
+    let body = recorded_erasure.unwrap_or(body);
     let (body, kind) = [
-        (HELD_ENCODING, HeldKind::Ordinary),
-        (AGGREGATE_PAGE_ENCODING, HeldKind::AggregatePage),
-        (SIGNED_VECTOR_ENCODING, HeldKind::SignedVector),
-        (LIVE_AGGREGATE_ENCODING, HeldKind::LiveAggregate),
+        (HELD_ENCODING, RecordedKind::Ordinary),
+        (AGGREGATE_PAGE_ENCODING, RecordedKind::AggregatePage),
+        (SIGNED_VECTOR_ENCODING, RecordedKind::SignedVector),
+        (LIVE_AGGREGATE_ENCODING, RecordedKind::LiveAggregate),
     ].into_iter().find_map(|(tag, kind)| body.strip_prefix(tag).map(|body| (body, kind)))
         .ok_or_else(AnswerReadToken::invalid)?;
-    let held: HeldAnswer = witness_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
-    if held_erasure.is_some() != held.reads_held_images() { return Err(AnswerReadToken::invalid()); }
+    let held: RecordedBody = witness_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
+    if recorded_erasure.is_some() != held.reads_held_images() { return Err(AnswerReadToken::invalid()); }
     Ok((held, kind))
 }
 
@@ -714,7 +714,7 @@ mod tests {
             families: BTreeSet::new(), valid: ValidSelect::All,
         };
         let unit = UnitDigest::of(b"image-unit");
-        let answer = HeldAnswer {
+        let answer = RecordedBody {
             witness: WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, selective,
                 DerivedFootprint::place_selection(), cut.system_time),
             recipe: [1; 32], digest: [2; 32], spans_places: false,
@@ -722,14 +722,14 @@ mod tests {
         };
         let mut old = HELD_ENCODING.to_vec();
         witness_encoding().serialize_into(&mut old, &answer).unwrap();
-        assert!(RecordedAnswer::held_erasure(&old).is_err());
+        assert!(RecordedAnswer::recorded_erasure(&old).is_err());
         let former = [b"rtdb.held-answer.hold-generation\x01".as_slice(), &old].concat();
-        assert!(!RecordedAnswer::is_held_body(&former));
-        assert!(RecordedAnswer::held_erasure(&former).is_err());
+        assert!(!RecordedAnswer::is_recorded_body(&former));
+        assert!(RecordedAnswer::recorded_erasure(&former).is_err());
 
         let current = [HELD_ERASURE_PREMISE, &old].concat();
-        assert!(RecordedAnswer::is_held_body(&current));
-        let (_, erasure) = RecordedAnswer::held_erasure(&current).unwrap();
+        assert!(RecordedAnswer::is_recorded_body(&current));
+        let (_, erasure) = RecordedAnswer::recorded_erasure(&current).unwrap();
         assert!(erasure.intersects(|closed| *closed == unit, |_, _| false));
     }
 }

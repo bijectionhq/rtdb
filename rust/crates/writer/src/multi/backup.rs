@@ -6,7 +6,7 @@
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
 use rtdb_format::log_record::Record;
-use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, CursorPinWindow, HeldPin, PIN_EXPIRY, feed_renewal};
+use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, CursorPinWindow, HistoryPinState, PIN_EXPIRY, feed_renewal};
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_value::{
     coord::Cut as Basis,
@@ -121,7 +121,7 @@ impl Forks<'_> {
     /// Refuses `basis-retired` below [`ForkHistory::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
     /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_history::history_pin::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
     /// time, and `CapacityExceeded` once the database's pin quota is full.
-    pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
+    pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HistoryPinState> {
         self.database.refresh().await?;
         let held = self.pin_from(name, time, expires, None).await?;
         self.spread_named_floors().await?;
@@ -138,7 +138,7 @@ impl Forks<'_> {
         self.database.plane().named_floors(self.database, floors).await
     }
 
-    async fn pin_from(&mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>) -> Result<HeldPin> {
+    async fn pin_from(&mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>) -> Result<HistoryPinState> {
         Box::pin(async move {
             let writer_epoch = self.database.authority()?;
             let range = self.database.fork_history().restorable_range().await?;
@@ -162,7 +162,7 @@ impl Forks<'_> {
                 name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version), original_at: None, cursor_started: None,
             })?.into_untyped();
             let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
-            let held = pinned.pin(name).map(|held| HeldPin { at: original_at, ..held })
+            let held = pinned.pin(name).map(|held| HistoryPinState { at: original_at, ..held })
                 .ok_or_else(|| Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"))?;
             let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: held.expires.0, after: after.map(rtdb_value::coord::Version),
@@ -204,7 +204,7 @@ impl Forks<'_> {
     /// seated where no reader of it runs is ordered all the same. Every owner covering the database then takes the hold as its own floor
     /// ([`Forks::spread_named_floors`]), refusing `CUT_RETIRED` where it already retired the hold's history, and only then is the hold
     /// answered. A new hold an owner refuses that way is released again, so no record outlives a refused admission.
-    pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_value::coord::TimedCut> {
+    pub async fn pin_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_value::coord::TimedCut> {
         let bound = self.database.plane().hold_bound(self.database, rtdb_value::coord::Version(after)).await?;
         self.database.refresh().await?;
         let existing = self.database.head().meta.pin(name);
@@ -254,7 +254,7 @@ impl ForkHistory<'_> {
 
 impl Forks<'_> {
     /// The pin `name` while it is live by this database's folded witness ([`rtdb_fold_persisted::history::DbHead::live_pins`]).
-    fn live_pin(&self, meta: &rtdb_fold_persisted::history::DbHead, name: &str) -> Option<HeldPin> {
+    fn live_pin(&self, meta: &rtdb_fold_persisted::history::DbHead, name: &str) -> Option<HistoryPinState> {
         meta.live_pins(None).find_map(|(held, pin)| (held == name).then_some(pin))
     }
 }

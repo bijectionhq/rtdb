@@ -195,8 +195,8 @@ impl DatabaseHandle {
         }
     }
 
-    pub async fn hold_feed(&self, name: &str, after: u64, until: Timestamp) -> Result<Cut> {
-        self.writes.hold_feed(name, after, until).await
+    pub async fn pin_feed(&self, name: &str, after: u64, until: Timestamp) -> Result<Cut> {
+        self.writes.pin_feed(name, after, until).await
     }
 
     pub async fn update_cursor_pin(

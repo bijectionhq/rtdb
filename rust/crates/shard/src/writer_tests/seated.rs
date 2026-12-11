@@ -2269,7 +2269,7 @@ async fn a_hold_over_a_seated_owner_with_no_local_reader_is_admitted_by_the_owne
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     });
-    let held = writer.forks().hold_feed("feed", after.0, Timestamp(60_000_000_000)).await
+    let held = writer.forks().pin_feed("feed", after.0, Timestamp(60_000_000_000)).await
         .expect("a hold over a seated owner is admitted without any reader of it");
     assert!(held.basis.position() > after.0);
     let taken = seat.await.unwrap();

@@ -118,7 +118,7 @@ impl ReadTokens {
         let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), &request.answer_recipe).await?;
         let retained = self.answers.redeem(handle).await?;
         budget.charge(retained.len().saturating_mul(4) as u64)?;
-        RecordedAnswer::open_held(AnswerHandle::from_body(handle.position, &retained), &retained, &recipe)
+        RecordedAnswer::open_recorded(AnswerHandle::from_body(handle.position, &retained), &retained, &recipe)
     }
 
     pub async fn seal_answer(&self, evidence: &RecordedAnswer) -> Result<AnswerObservation> {
@@ -129,7 +129,7 @@ impl ReadTokens {
         if evidence.witness().cut().basis.database_id() != *self.database_id.as_bytes() {
             return Err(AnswerReadToken::invalid());
         }
-        let (handle, body, recipe) = evidence.hold()?;
+        let (handle, body, recipe) = evidence.record_parts()?;
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
         let recipe = issuer.seal_read_token::<AnswerRecipeToken>(&recipe)?;
         let handle = self.answers.hold(handle, body, evidence.erasure(), owners).await?;

@@ -244,7 +244,7 @@ entity TypedRead {
     -- Independently proven structural invalidations still apply, and a partial aggregate page keeps its frontier dependency.
     -- The invalidation carries the observation cut and consumes the registration, so the client reads and registers a replacement.
     -- The invalidation exposes no row, score or posting data.
-    -- A recorded answer returns a fixed-width authenticated handle to its held cut, dependency ranges, authority and answer digest.
+    -- A recorded answer returns a fixed-width authenticated handle to its retained cut, dependency ranges, authority and answer digest.
     -- The caller echoes the separately authenticated replay recipe, whose digest the held record binds.
     -- Membership replay reads the held registry ranges under their original valid window and effective authority.
     -- The held record stores no query operands, grouped values, row images or key material.
@@ -1091,3 +1091,5 @@ surface ReadSurface {
 
 -- Native time-basis and transaction-basis tokens have distinct versioned RTDB identities.
 -- A time basis distinguishes an absent time from the Unix epoch.
+-- A history pin retains a cut, and a recorded answer retains authenticated read evidence.
+-- Legal-hold copies and their erasure attachments have their own lifecycle.

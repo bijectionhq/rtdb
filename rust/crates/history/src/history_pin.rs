@@ -20,7 +20,7 @@ pub const PIN_EXPIRY: Code = Code::new("rtdb/pin-expiry", Kind::Incorrect(Incorr
 /// `at` is the position of the record that first set it, which a repeat of the same pin answers with, and `after` the
 /// feed cursor a feed hold was taken from, which a repeat must name exactly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HeldPin {
+pub struct HistoryPinState {
     pub time: Timestamp,
     pub expires: Timestamp,
     #[serde(default)]
@@ -31,7 +31,7 @@ pub struct HeldPin {
     pub cursor_started: Option<Timestamp>,
 }
 
-impl HeldPin {
+impl HistoryPinState {
     pub fn holds(&self, witnessed_lo: Option<Timestamp>) -> bool {
         witnessed_lo.is_none_or(|lo| lo < self.expires)
     }
@@ -77,7 +77,7 @@ impl CursorPinWindow {
 }
 
 /// A live feed hold keeps its original cut and appends only an extension of its expiry.
-pub fn feed_renewal(name: &str, held: HeldPin, after: u64, until: Timestamp) -> Result<Option<Timestamp>> {
+pub fn feed_renewal(name: &str, held: HistoryPinState, after: u64, until: Timestamp) -> Result<Option<Timestamp>> {
     if held.cursor_started.is_some() || held.after != Some(after) {
         return Err(Anomaly::from_code(CONFLICT, "The hold id names a hold from another cursor")
             .with_context("pin", name.into()));
@@ -85,7 +85,7 @@ pub fn feed_renewal(name: &str, held: HeldPin, after: u64, until: Timestamp) -> 
     Ok((until > held.expires).then_some(until))
 }
 
-pub fn check_window(pin: HeldPin) -> Result<()> {
+pub fn check_window(pin: HistoryPinState) -> Result<()> {
     let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
     if pin.expires <= pin.time || pin.expires.0.saturating_sub(pin.time.0) > most {
         return Err(Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
@@ -96,15 +96,15 @@ pub fn check_window(pin: HeldPin) -> Result<()> {
 
 /// Judge the replacement against the live membership of the ordered pin register.
 pub fn fold_pin<'a>(
-    name: &str, pin: HeldPin, pins: impl IntoIterator<Item = (&'a String, &'a HeldPin)>,
+    name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
     limit: usize, witnessed: Option<Timestamp>,
-) -> Result<HeldPin> {
+) -> Result<HistoryPinState> {
     let (held, count) = live_membership(name, pins, witnessed);
     match held {
         Some(held) if held.time == pin.time && held.after == pin.after
             && held.cursor_started.is_none() && pin.cursor_started.is_none() =>
         {
-            Ok(HeldPin { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin })
+            Ok(HistoryPinState { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin })
         }
         Some(_) => Err(Anomaly::from_code(CONFLICT, "A pin of that name holds another time")
             .with_context("pin", name.into())),
@@ -114,9 +114,9 @@ pub fn fold_pin<'a>(
 
 /// Replays a cursor enrollment or a move of that same generation in the shared pin register.
 pub fn fold_cursor_pin<'a>(
-    name: &str, pin: HeldPin, pins: impl IntoIterator<Item = (&'a String, &'a HeldPin)>, limit: usize,
+    name: &str, pin: HistoryPinState, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>, limit: usize,
     position: u64, witnessed: Option<Timestamp>,
-) -> Result<HeldPin> {
+) -> Result<HistoryPinState> {
     let conflict = || Anomaly::from_code(CONFLICT, "The cursor pin does not advance its live enrollment")
         .with_context("pin", name.into());
     let (Some(started), Some(after), Some(enrolled)) = (pin.cursor_started, pin.after, pin.at) else {
@@ -149,8 +149,8 @@ pub fn fold_cursor_pin<'a>(
 }
 
 fn live_membership<'a>(
-    name: &str, pins: impl IntoIterator<Item = (&'a String, &'a HeldPin)>, witnessed: Option<Timestamp>,
-) -> (Option<HeldPin>, usize) {
+    name: &str, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>, witnessed: Option<Timestamp>,
+) -> (Option<HistoryPinState>, usize) {
     let mut held = None;
     let mut count = 0;
     for (key, pin) in pins {
@@ -162,7 +162,7 @@ fn live_membership<'a>(
     (held, count)
 }
 
-fn admit_new_pin(pin: HeldPin, count: usize, limit: usize, witnessed: Option<Timestamp>) -> Result<HeldPin> {
+fn admit_new_pin(pin: HistoryPinState, count: usize, limit: usize, witnessed: Option<Timestamp>) -> Result<HistoryPinState> {
     if !pin.holds(witnessed) {
         return Err(Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"));
     }
@@ -172,7 +172,7 @@ fn admit_new_pin(pin: HeldPin, count: usize, limit: usize, witnessed: Option<Tim
 
 /// Whether the enrollment `pin` may take the place of the live enrollment `held` under one name: a later enrollment, from a cursor
 /// that did not move down, ending no sooner (R62).
-fn supersedes(held: HeldPin, pin: HeldPin) -> bool {
+fn supersedes(held: HistoryPinState, pin: HistoryPinState) -> bool {
     held.cursor_started.is_some() && held.at < pin.at
         && held.after.is_some_and(|previous| pin.after.is_some_and(|after| after >= previous))
         && pin.time >= held.time && pin.expires >= held.expires
@@ -180,7 +180,7 @@ fn supersedes(held: HeldPin, pin: HeldPin) -> bool {
 
 /// The typed data-plane hold request, before binding it to an authenticated principal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FeedHoldRequest {
+pub struct FeedPinRequest {
     pub database: DatabaseId,
     pub client_id: u64,
     pub after: Version,
@@ -206,9 +206,9 @@ mod tests {
 
     #[test]
     fn the_pin_membership_total_counts_live_keys_once_at_the_ordered_witness() {
-        let held = HeldPin { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: None, cursor_started: None };
+        let held = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: None, cursor_started: None };
         let pins = BTreeMap::from([(String::from("first"), held)]);
-        let new = HeldPin { expires: Timestamp(30), at: Some(4), ..held };
+        let new = HistoryPinState { expires: Timestamp(30), at: Some(4), ..held };
         let full = fold_pin("second", new, &pins, 1, Some(Timestamp(19))).unwrap_err();
         assert_eq!(full.kind, Kind::Conflict(rtdb_value::error::ConflictKind::CapacityExceeded));
         assert!(full.context.is_empty());
@@ -219,7 +219,7 @@ mod tests {
 
         let started = Timestamp(19);
         let window = CursorPinWindow::starting(started, Some(held.time)).unwrap();
-        let enrollment = HeldPin {
+        let enrollment = HistoryPinState {
             expires: window.expires, at: Some(4), after: Some(2), cursor_started: Some(started), ..held
         };
         assert_eq!(fold_cursor_pin("cursor", enrollment, &pins, 1, 4, Some(started)).unwrap_err().kind, full.kind);
@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn feed_pin_renewal_preserves_its_cursor_and_never_shortens_expiry() {
-        let pin = HeldPin { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: Some(2), cursor_started: None };
+        let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: Some(2), cursor_started: None };
         assert_eq!(feed_renewal("feed", pin, 2, Timestamp(19)).unwrap(), None);
         assert_eq!(feed_renewal("feed", pin, 2, Timestamp(21)).unwrap(), Some(Timestamp(21)));
         assert_eq!(feed_renewal("feed", pin, 3, Timestamp(21)).unwrap_err().code, CONFLICT);

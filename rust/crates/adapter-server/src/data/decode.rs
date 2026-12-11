@@ -6,7 +6,7 @@ use bytes::{Buf, Bytes};
 use prost::Message;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
-use rtdb_history::history_pin::FeedHoldRequest;
+use rtdb_history::history_pin::FeedPinRequest;
 use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken};
 use rtdb_typed::changes::ChangeLimits;
@@ -215,7 +215,7 @@ pub struct DecodedHold {
 }
 
 pub(crate) enum HoldOrder {
-    Record(FeedHoldRequest),
+    Record(FeedPinRequest),
     MissingExpiry,
     UnboundDatabase,
 }
@@ -226,7 +226,7 @@ impl From<&proto::HoldRequest> for DecodedHold {
             HoldOrder::MissingExpiry
         } else {
             // With an expiry, the codec can refuse only the database identifier.
-            FeedHoldRequest::try_from(request).map_or(HoldOrder::UnboundDatabase, HoldOrder::Record)
+            FeedPinRequest::try_from(request).map_or(HoldOrder::UnboundDatabase, HoldOrder::Record)
         };
         Self { name: request.database.clone(), reply_id: request.database_id.clone(), order }
     }

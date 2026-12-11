@@ -2,7 +2,7 @@
 
 use std::{future::Future, num::NonZeroUsize};
 
-use rtdb_history::history_pin::HeldPin;
+use rtdb_history::history_pin::HistoryPinState;
 use rtdb_index::{
     occupancy,
     read_token::TokenPayload,
@@ -174,7 +174,7 @@ impl<'a> Census<'a> {
 }
 
 /// Resolve the live R76 feed hold, independent of file layout and renewable without changing its identity.
-pub fn named_hold(name: String, pin: Option<HeldPin>, retained_floor: Version) -> Result<PlaceCensusHold> {
+pub fn named_hold(name: String, pin: Option<HistoryPinState>, retained_floor: Version) -> Result<PlaceCensusHold> {
     let retired = || Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The place census needs a live named history hold");
     let pin = pin.filter(|pin| pin.cursor_started.is_none()).ok_or_else(retired)?;
     let opened = Version(pin.at.ok_or_else(retired)?);

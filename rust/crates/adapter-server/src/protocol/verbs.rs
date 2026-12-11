@@ -30,7 +30,7 @@ use crate::data::decode::{
     DecodedEraseStatus, DecodedHandoff, DecodedHold, DecodedRaiseFloor, DecodedUnhold, HoldOrder, SealedChangeRange, SealedReadDecodeError,
 };
 use rtdb_effects::WallTime;
-use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest};
+use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest};
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 
 use crate::protocol::{
@@ -899,7 +899,7 @@ where
 pub async fn hold<F>(
     bound: DatabaseId,
     request: DecodedHold,
-    record: impl FnOnce(FeedHoldRequest) -> F,
+    record: impl FnOnce(FeedPinRequest) -> F,
 ) -> Result<Answered<proto::HoldReply>, Status>
 where
     F: Future<Output = Outcome<proto::Cut>>,

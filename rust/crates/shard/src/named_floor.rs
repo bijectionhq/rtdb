@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::{history::DbHead, sections::{HistoryPin, HistoryPinReleased}};
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_history::history_pin::HeldPin;
+use rtdb_history::history_pin::HistoryPinState;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Schema, timestamp::Timestamp};
 use rtdb_writer::plane::NamedFloors;
 
@@ -58,7 +58,7 @@ pub(crate) fn owner_horizon(meta: &DbHead, horizon: Timestamp) -> Timestamp {
 }
 
 /// Whether the owner's `held` pin is `pin`, the hold home recorded: the same time, cursor and original position.
-fn same_hold(held: HeldPin, pin: &HistoryPin) -> bool {
+fn same_hold(held: HistoryPinState, pin: &HistoryPin) -> bool {
     held.time.0 == pin.time && held.after == pin.after.map(|after| after.0) && held.at == pin.original_at.map(|at| at.0)
 }
 
@@ -78,7 +78,7 @@ pub(crate) fn floor_sections(meta: &DbHead, floors: &NamedFloors, lo: Option<Tim
     for pin in &floors.floors {
         let kept = meta.pin(&pin.name).filter(|_| !released.contains(&pin.name))
             .is_some_and(|held| same_hold(held, pin) && held.expires.0 >= pin.expires);
-        let live = HeldPin { time: Timestamp(pin.time), expires: Timestamp(pin.expires), at: None, after: None, cursor_started: None }.holds(lo);
+        let live = HistoryPinState { time: Timestamp(pin.time), expires: Timestamp(pin.expires), at: None, after: None, cursor_started: None }.holds(lo);
         if !kept && live {
             // An owner never takes a hold below the history it already retired (R76): the admission is refused, never a floor that holds
             // nothing.
