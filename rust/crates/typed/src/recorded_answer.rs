@@ -163,7 +163,8 @@ impl RecordedAnswer {
                 Shape::Rows { .. } => query.section_after.as_ref().is_none_or(|cursor| {
                     query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })
                 }),
-                Shape::CompleteCount | Shape::CompleteGroups { .. } => query.staged.is_empty() && query.section_after.is_none(),
+                Shape::CompleteCount | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } =>
+                    query.staged.is_empty() && query.section_after.is_none(),
                 Shape::Count | Shape::Aggregate { .. } => query.section_after.as_ref().is_none_or(|cursor| {
                     Self::admits_aggregate_page(query, indexed) && matches!(cursor.position, SectionPosition::Aggregate { .. })
                 }),
@@ -257,6 +258,15 @@ impl RecordedAnswer {
             let defined = &definitions[&predicate.table];
             let rows = self.admitted_data_rows(source, defined, budget).await?;
             for (version, (row, _)) in rows.into_iter().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
+                if let Shape::LiveMin { column, .. } = &self.query.shape {
+                    let Some((_, SummaryWitness::Minimum(minimum))) = &self.live_summary else { return Err(AnswerReadToken::invalid()); };
+                    if !row.live_at(cut.system_time.0) || !predicate.matches(&row)
+                        || !access.admits(visibility.and_then(|column| row.visibility_label(column)))
+                        || !minimum.contributes(row.columns.get(column))
+                    {
+                        continue;
+                    }
+                }
                 erasure.add_version(&table, version, &row, budget)?;
                 if predicate.table.is_legal_hold() && matches!(self.query.shape, Shape::Count | Shape::CompleteCount) {
                     erasure.add_unit_refs(&row.units, budget)?;

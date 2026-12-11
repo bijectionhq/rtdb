@@ -733,6 +733,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
         },
         Wire::Count(_) => Shape::Count,
         Wire::CompleteCount(_) => Shape::CompleteCount,
+        Wire::LiveMin(minimum) => Shape::LiveMin { index: minimum.index.clone(), column: minimum.column.clone() },
         Wire::CountContributors(request) => Shape::CountContributors(rtdb_typed::count_contributors::Request {
             handle: request.handle.to_vec(), answer_recipe: request.answer_recipe.to_vec(),
             columns: request.columns.iter().cloned().collect(), offset: request.offset,
@@ -925,7 +926,7 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             Some(Shape::Vector(vector)) => vector.after.as_ref(),
             Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
             Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
-            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
+            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
         let cut = match (ranked, &query.section_after) {
             (Some(after), None) => ranked_cursor(after)?.cut,

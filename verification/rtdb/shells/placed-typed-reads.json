@@ -71,7 +71,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a placed Count of named places is certified across its owners and, past the inline cap, is held or refused (ix-placeset)": "(?s)let placed_summary = !read\\.local_sections && speculative\\.is_none\\(\\)\\s*&& \\(counts\\[number\\] \\|\\| aggregate\\)\\s*&& selection\\.as_ref\\(\\)\\.is_some_and\\(\\|\\(selection, _\\)\\| \\{\\s*!selection\\.places\\.is_empty\\(\\) \\|\\| !selection\\.families\\.is_empty\\(\\)\\s*\\}\\);.*?\\(indexed_members \\|\\| exact_destinations \\|\\| placed_summary\\) && speculative\\.is_none\\(\\).*?tokens\\.seal_witness\\(&evidence\\).*?if \\(indexed_members \\|\\| placed_summary \\|\\| complete_groups\\[number\\]\\) && witness\\.is_none\\(\\) && !recordable \\{\\s*return Err\\(Reason::InvalidReadWitness"
+        "a placed Count of named places is certified across its owners and, past the inline cap, is held or refused (ix-placeset)": "(?s)let placed_summary = !read\\.local_sections && speculative\\.is_none\\(\\)\\s*&& \\(counts\\[number\\] \\|\\| aggregate\\)\\s*&& selection\\.as_ref\\(\\)\\.is_some_and\\(\\|\\(selection, _\\)\\| \\{\\s*!selection\\.places\\.is_empty\\(\\) \\|\\| !selection\\.families\\.is_empty\\(\\)\\s*\\}\\);.*?\\(indexed_members \\|\\| exact_destinations \\|\\| placed_summary\\) && speculative\\.is_none\\(\\).*?tokens\\.seal_witness\\(&evidence\\).*?if \\(indexed_members \\|\\| placed_summary \\|\\| complete_aggregates\\[number\\]\\) && witness\\.is_none\\(\\) && !recordable \\{\\s*return Err\\(Reason::InvalidReadWitness"
       }
     }
   ]

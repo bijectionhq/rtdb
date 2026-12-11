@@ -373,8 +373,8 @@ impl ReadCall {
         };
         let counts: Vec<bool> = queries.iter()
             .map(|query| matches!(query.shape, rtdb_typed::query::Shape::Count | rtdb_typed::query::Shape::CompleteCount)).collect();
-        let complete_groups: Vec<_> = queries.iter()
-            .map(|query| matches!(query.shape, rtdb_typed::query::Shape::CompleteGroups { .. })).collect();
+        let complete_aggregates: Vec<_> = queries.iter()
+            .map(|query| matches!(query.shape, rtdb_typed::query::Shape::CompleteGroups { .. } | rtdb_typed::query::Shape::LiveMin { .. })).collect();
         let selections: Vec<_> = queries.iter().map(|query| {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| (WitnessSelection::from(&query.predicate), query.predicate.exact_destinations().next().is_some()))
@@ -450,7 +450,7 @@ impl ReadCall {
                         && selection.as_ref().is_some_and(|(selection, _)| {
                             !selection.places.is_empty() || !selection.families.is_empty()
                         });
-                    if complete_groups[number] && !(read.local_sections || indexed_members || selection.as_ref().is_some_and(|(_, exact)| *exact) || placed_summary) {
+                    if complete_aggregates[number] && !(read.local_sections || indexed_members || selection.as_ref().is_some_and(|(_, exact)| *exact) || placed_summary) {
                         return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
                     let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
@@ -465,7 +465,7 @@ impl ReadCall {
                     };
                     // A footprint above the inline token's cap is held, never dropped: the placed answer's held handle retains it
                     // across the owners, and a requested summary witness requires one of those two forms.
-                    if (indexed_members || placed_summary || complete_groups[number]) && witness.is_none() && !recordable {
+                    if (indexed_members || placed_summary || complete_aggregates[number]) && witness.is_none() && !recordable {
                         return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
                     witnesses.push(witness);

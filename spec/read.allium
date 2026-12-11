@@ -168,6 +168,10 @@ entity TypedRead {
     -- Aggregates continue at the first unread prefix.
     -- Count and group fragments compose across the complete sequence, retaining exact signed 128-bit integer sums until final conversion.
     -- CompleteGroups requires an admitted ordered plan for a committed selection and folds every covered prefix before returning its one value witness.
+    -- LiveMin seeks the next column of an admitted ordered prefix and ignores null values.
+    -- Each prefix contributes its lowest admitted non-null value and the occurrences tied at that value.
+    -- The complete fold combines only the contributors tied at the overall minimum.
+    -- The live value witness compares the minimum and its ties after the whole admitted commit or expiry instant.
     -- When the value witness exceeds the inline budget, the caller redeems its sealed recipe and retained answer handle together.
     -- Held aggregate custody stores the original ranges and digest of that recipe; the sealed client recipe carries the live value inputs.
     -- Opening the held aggregate for Changes checks the cut, scope and erasure dependencies before restoring the matcher on the exact held ranges.

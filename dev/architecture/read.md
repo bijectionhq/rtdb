@@ -374,6 +374,11 @@ The feed keeps the interest registered when a clock boundary leaves the value an
 The summary arithmetic uses its exact captured ranges, while partial aggregate pages keep their page frontier dependency.
 `Query.complete_groups` under `typed.complete-group-witness` requires an admitted covering ordered projection and a committed selection.
 It folds all covered prefixes in one budgeted read and returns one `Answer.groups` with value evidence for the entire result.
+`Query.live_min` under `typed.live-min-witness` names an ordered index and the column following its pinned prefix.
+The signed section read takes the first admitted non-null value of each prefix and composes their minima at the pinned cut.
+Its single ungrouped measure is null when the selection has no non-null value.
+The witness checks the minimum and the occurrences tied at it after combining each complete commit or expiry instant.
+Changes in larger values leave the witness live while its read authority and historical premises hold.
 Explicit placed selections combine the admitted owner sections before capture and combine the owner deltas before judgment.
 A complete aggregate can be watched through the derived seal or through `Interest.held_answer_with_recipe`.
 Under `typed.held-aggregate-witness`, the authenticated client recipe carries the live value inputs, and the server-held dependency keeps the exact ranges and recipe digest.

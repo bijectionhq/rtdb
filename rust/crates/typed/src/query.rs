@@ -87,6 +87,8 @@ pub enum Shape {
     CountContributors(crate::count_contributors::Request),
     /// A complete signed group fold over every admitted prefix at one committed cut.
     CompleteGroups { group_by: Vec<String>, measures: Vec<Measure> },
+    /// The minimum next column of a covered ordered prefix and its contributing occurrences.
+    LiveMin { index: String, column: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,6 +254,15 @@ impl Query {
             Shape::CountContributors(_) => Err("A count contributor read requires an authenticated observation".into()),
             Shape::CompleteGroups { .. } if !self.staged.is_empty() || self.section_after.is_some() || self.predicate.every_place() => {
                 Err("Complete groups require a committed view of selected places starting at the beginning".into())
+            }
+            Shape::LiveMin { index, column } => {
+                if !self.staged.is_empty() || self.section_after.is_some() || self.predicate.every_place() {
+                    return Err("A live minimum requires a committed view of selected places".into());
+                }
+                match def.index(index).map(|index| &index.kind) {
+                    Some(IndexKind::Ordered { columns }) if columns.contains(column) => Ok(()),
+                    _ => Err("A live minimum names a column of an ordered index".into()),
+                }
             }
             Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
                 for column in group_by {

@@ -4452,6 +4452,47 @@ mod tests {
     }
 
     #[test]
+    fn live_min_wakes_for_ties_but_skips_larger_values_and_their_expiry() {
+        use rtdb_typed::filter::{Column, Compare, Filter};
+        use rtdb_typed::submit::Instant;
+
+        let scope = ReaderScope::Unrestricted;
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.expires = true;
+        def.columns.push(ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
+        def.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into(), "n".into()] } });
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let row = |id, body, n, expires: Option<i64>| {
+            let Mutation::Put { table, mut row } = put(id, body, b"unit") else { unreachable!() };
+            row.columns.insert("n".into(), Term::Value(n));
+            row.expires = expires.map(Instant::At);
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 2, vec![
+            row(1, "fox", Value::Int64(4), None), row(2, "fox", Value::Int64(7), Some(5)),
+            row(3, "fox", Value::Null, None), row(4, "badger", Value::Int64(1), None),
+        ]);
+        let mut query = text();
+        query.predicate.filter = Some(Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("fox".into()) });
+        query.shape = Shape::LiveMin { index: "ordered".into(), column: "n".into() };
+        let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
+        let Answer::Groups(groups) = &read.result.answers[0].answer else { panic!("expected a minimum") };
+        assert_eq!(groups[0].measures, [Value::Int64(4)]);
+        let inline = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        let held = read.recorded_answers[0].as_ref().unwrap();
+        let held = db.register_held_witness(&held.sealed, Some(&held.recipe), &scope, false).unwrap();
+        apply(&mut db, 6, vec![row(5, "fox", Value::Int64(8), None), row(6, "badger", Value::Int64(0), None)]);
+        for interest in [&inline, &held] {
+            assert_eq!(db.witness_changes(interest, &scope, Timestamp(6)).unwrap(), None);
+        }
+        apply(&mut db, 7, vec![row(7, "fox", Value::Int64(4), None)]);
+        for interest in [&inline, &held] {
+            assert_eq!(db.witness_changes(interest, &scope, Timestamp(7)).unwrap(), Some(db.cut().basis.version()));
+        }
+    }
+
+    #[test]
     fn a_group_witness_folds_all_expirations_and_same_time_writes_before_waking() {
         use rtdb_typed::query::Measure;
         use rtdb_typed::submit::Instant;

@@ -1479,6 +1479,14 @@ message Query {
     repeated string group_by = 1;
     repeated Measure measures = 2;
   }
+  // The chosen column must follow the equality or IN prefix in the named
+  // ordered index. The predicate must be covered by the resulting ranges.
+  // Returns one ungrouped Answer.groups measure, null when no values qualify.
+  // The existing value witness fires on a new minimum or a change to its ties.
+  message LiveMin {
+    string index = 1;
+    string column = 2;
+  }
   // Reads a single group from a total projection. The predicate selects
   // places and valid time.
   message Total {
@@ -1609,6 +1617,7 @@ message Query {
     CountContributors count_contributors = 27;
     // Folds all covered committed group prefixes once at one cut and returns a live value witness.
     Aggregate complete_groups = 28;
+    LiveMin live_min = 29;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;

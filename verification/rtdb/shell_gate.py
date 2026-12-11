@@ -21825,7 +21825,7 @@ class ShellTests(unittest.TestCase):
             ("!selection.places.is_empty() || !selection.families.is_empty()", "!selection.places.is_empty()"),
             ("(indexed_members || exact_destinations || placed_summary) && speculative.is_none()",
              "(indexed_members || exact_destinations) && speculative.is_none()"),
-            ("if (indexed_members || placed_summary || complete_groups[number]) && witness.is_none() && !recordable {",
+            ("if (indexed_members || placed_summary || complete_aggregates[number]) && witness.is_none() && !recordable {",
              "if indexed_members && witness.is_none() && !recordable {"),
         ):
             self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))

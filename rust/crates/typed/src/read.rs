@@ -35,12 +35,15 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 
 use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace, text::epochs::{self, PartitionLimit, PublishedStatistics}, witness::{DerivedFootprint, MembershipRange, TotalTime}};
-use crate::summary_witness::{CoveredInputs, GroupInputs, SummaryWitness};
+use crate::summary_witness::{CoveredInputs, GroupInputs, MinimumWitness, SummaryWitness};
 use crate::recorded_answer::AnswerErasure;
 use crate::{index_projection::{ordered_slices, section_key}, filter::{Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
 
+mod minimum;
 mod primary;
 mod work;
+
+use minimum::{minimum_answer, ordered_minimum};
 
 pub use primary::{RowRange, RowWindow, require_primary_ranges};
 pub(crate) use primary::primary_cursor;
@@ -614,7 +617,7 @@ async fn answer_at<S: SectionSource>(
                 if access != RowAccess::All { return None; }
                 OrderedQuery::Rows(ordered_row_plan(def, query, order, after.as_ref())?)
             }
-            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } => {
+            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => {
                 let labels = match access {
                     RowAccess::All => None,
                     RowAccess::Hidden => return None,
@@ -629,6 +632,9 @@ async fn answer_at<S: SectionSource>(
     for (number, query) in queries.iter().enumerate() {
         if matches!(query.shape, Shape::CompleteGroups { .. }) && !ordered_queries.contains_key(&number) {
             return Err(invalid_predicate("No admitted ordered index covers the complete groups"));
+        }
+        if matches!(query.shape, Shape::LiveMin { .. }) && !ordered_queries.contains_key(&number) {
+            return Err(invalid_predicate("The minimum column must follow the pinned ordered prefix"));
         }
         if query.section_after.is_some() && !ordered_queries.contains_key(&number) {
             return Err(invalid_predicate("No ordered plan serves this section cursor"));
@@ -1092,6 +1098,18 @@ fn aggregate_page(
     (cut, context): (Cut, [u8; 32]), read: Option<IndexRead<'_>>, mut work: Option<&mut QueryWork>,
     mut charge: impl FnMut(u64) -> Result<()>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
+    if let Shape::LiveMin { column, .. } = &query.shape {
+        let window = ordered_slices(def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
+        let (minimum, contributors) = ordered_minimum(plan, column, &ranges, read, window, work)?;
+        let answer = minimum_answer(minimum.clone());
+        let summary = SummaryWitness::Minimum(MinimumWitness::new(plan.fields(), column.clone(), minimum, contributors));
+        let footprint = ReadFootprint {
+            derived: Some(DerivedFootprint::summary(key, ranges, summary)),
+            aggregate_contributor_digest: Some(contributors.bytes()),
+            ..(&query.predicate).into()
+        };
+        return Ok((answer, footprint));
+    }
     let mut groups = match &query.shape {
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } =>
             Some(AggregateFold::new(def, group_by, measures)),
@@ -2170,6 +2188,9 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
             }
             Answer::Groups(groups.finish())
         }
+        Shape::LiveMin { column, .. } => minimum_answer(selected.filter_map(|(row, _)| {
+            row.columns.get(column).filter(|value| !value.is_null()).cloned()
+        }).min()),
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
         | Shape::Describe | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } | Shape::CountContributors(_) => unreachable!(),
     }

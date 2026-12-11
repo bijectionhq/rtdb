@@ -36,6 +36,46 @@ pub enum SummaryWitness {
         covered: CoveredInputs, keys: Vec<String>, measures: Vec<Measure>, inputs: GroupInputs, contributors: ContributorDigest,
     },
     Total(TotalWitness),
+    Minimum(MinimumWitness),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MinimumWitness {
+    fields: AggregateFields,
+    column: String,
+    value: Option<Value>,
+    contributors: ContributorDigest,
+}
+
+impl MinimumWitness {
+    pub(crate) fn new(fields: AggregateFields, column: String, value: Option<Value>, contributors: ContributorDigest) -> Self {
+        Self { fields, column, value, contributors }
+    }
+
+    pub(crate) fn contributes(&self, value: Option<&Value>) -> bool {
+        self.value.as_ref().is_some_and(|minimum| Some(minimum) == value)
+    }
+
+    fn changed<'a>(&self, entries: impl Iterator<Item = &'a SignedEntry>) -> bool {
+        let mut lower = BTreeMap::<Value, i128>::new();
+        let mut contributors = self.contributors;
+        let mut ties = 0i128;
+        for entry in entries {
+            let Some(mut prefix) = self.fields.prefix(&entry.key) else { return true; };
+            let Some(value) = prefix.fields.remove(&self.column) else { return true; };
+            if value.is_null() { continue; }
+            let rows = i128::from(entry.signed_summary().rows);
+            match self.value.as_ref().map(|minimum| value.cmp(minimum)) {
+                None | Some(std::cmp::Ordering::Less) => *lower.entry(value).or_default() += rows,
+                Some(std::cmp::Ordering::Equal) => {
+                    ties += rows;
+                    contributors = contributors.combine(ContributorDigest::signed(entry));
+                }
+                Some(std::cmp::Ordering::Greater) => {}
+            }
+        }
+        ties != 0 || contributors != self.contributors || lower.into_values().any(|rows| rows != 0)
+    }
 }
 
 impl SummaryWitness {
@@ -90,6 +130,7 @@ impl SummaryMatch for SummaryWitness {
                 answer(inputs) != before || after != *contributors
             }
             Self::Total(total) => return total.commit(entries),
+            Self::Minimum(minimum) => minimum.changed(entries),
         };
         if changed { Effect::Recheck } else { Effect::Stable }
     }

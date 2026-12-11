@@ -417,9 +417,14 @@ impl AggregatePrefix<'_> {
 pub fn aggregate_index<'a>(
     def: &'a TableDef, query: &Query, labels: Option<(&str, &BTreeSet<Vec<u8>>)>,
 ) -> Option<AggregateIndex<'a>> {
+    let minimum;
     let (keys, measures) = match &query.shape {
         Shape::Count | Shape::CompleteCount => (&[][..], &[][..]),
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => (group_by.as_slice(), measures.as_slice()),
+        Shape::LiveMin { column, .. } => {
+            minimum = Measure::Min(column.clone());
+            (&[][..], std::slice::from_ref(&minimum))
+        }
         _ => return None,
     };
     let filter = query.predicate.row_filter();
@@ -468,6 +473,11 @@ pub fn aggregate_index<'a>(
                 _ => false,
             }
         }));
+        if let Shape::LiveMin { index, column } = &query.shape
+            && (name != index || !predicate_in_ranges || columns.get(pinned) != Some(column))
+        {
+            return None;
+        }
         let summary_id = !predicate_in_ranges && filter.is_some_and(|filter| !filter.references_only(&|column| *column != Column::Id));
         let summary_fields = if summary_id { columns.len() } else {
             (0..=columns.len()).find(|&width| {
