@@ -46,6 +46,8 @@ The carrier receives the resolved bytes in its ordinary unit set alongside its e
 The live binding row carries its own unit, so the existing R97 anchor registration and erase paths include it.
 An exact refusal reports the mutation ordinal without the incumbent's unit or the point's contents.
 An in-flight R97 freeze at the binding owner parks both intents in the writer, releasing the current ordering attempt.
+A parked binding stays an internal replan even when materialization follows a conditional arm selection.
+A bound carrier that sees an anchor close or freeze during admission also returns to the binding judge.
 Commit or clear wakes the rejudgement at a current cut via applied-head progress or the poll interval.
 The park ends with ordinary Busy after X8 plus one failover, with the same code used for other incomplete predecessor evidence.
 Once the erase commits and masks the binding, resolving the subject can mint a fresh incarnation and the old exact reference still refuses.

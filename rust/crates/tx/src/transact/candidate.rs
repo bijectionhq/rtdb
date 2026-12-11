@@ -195,6 +195,7 @@ impl<'a> Candidate<'a> {
     /// The anchor of the unit with `digest` (whose plaintext is `unit`) at this decision's predecessor, once its whole anchor
     /// path, the unit and each ancestor its parent links name, admits an attach (SHARD-v2 §5.1 K2): refused `Erased` where an
     /// anchor of the path is closed, [`rtdb_fold_persisted::errors::UNIT_ERASING`] where one is frozen by an erase.
+    /// A bound unit under either verdict re-enters the binding judge at a new predecessor.
     fn attachable(&self, key: &rtdb_value::unit_digest::UnitAnchorKey, unit: &[u8]) -> Result<Option<rtdb_fold_persisted::history::UnitAnchor>> {
         use rtdb_fold_persisted::history::{AnchorRefusal, path_refusal};
         let own = self.view.reads.anchor(key)?;

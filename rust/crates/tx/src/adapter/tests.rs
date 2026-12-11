@@ -1186,6 +1186,14 @@ fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
     view.bindings.insert(binding.key(), BindingEvidence::Freezing);
     assert_eq!(judge(&view, &resolve).unwrap_err(), Refusal::BindingParked);
     assert_eq!(judge(&view, &existing).unwrap_err(), Refusal::BindingParked);
+    let conditional = Submit {
+        alternative: Some(Alternative {
+            condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: owner_is("absent") }]).unwrap()),
+            on_false: vec![put(b"other", "alternative")],
+        }),
+        ..resolve.clone()
+    };
+    assert_eq!(judge(&view, &conditional).unwrap_err(), Refusal::BindingParked);
 
     view.bindings.insert(binding.key(), BindingEvidence::Live { point, unit: old });
     assert!(matches!(judge(&view, &resolve), Ok(Resolution::Append(_))));
