@@ -148,11 +148,6 @@ impl LedgerKey {
         ReceiptRow::read_key(self.principal.as_namespace(), &self.key.ledger_bytes())
     }
 
-    /// Read key for legacy raw client bytes (pre-tag migration lookup on `rtdb$receipts`).
-    pub fn raw_read_key(&self) -> ReadKey {
-        ReceiptRow::read_key(self.principal.as_namespace(), self.key.as_bytes())
-    }
-
     pub fn to_tx_key(&self) -> TxKey {
         TxKey {
             namespace: self.principal.as_namespace(),
@@ -297,13 +292,8 @@ pub fn read_receipt_status(
     }
     let namespace = key.principal.as_namespace();
     let tagged = key.key.ledger_bytes();
-    let raw = key.key.as_bytes();
     crate::transact::receipts::lookup_view(reads, head, |view| {
-        let stored = match view.receipt(namespace, &tagged)? {
-            Some(stored) => Some(stored),
-            None => view.receipt(namespace, raw)?,
-        };
-        let status = match stored {
+        let status = match view.receipt(namespace, &tagged)? {
             Some(stored)
                 if stored
                     .receipt

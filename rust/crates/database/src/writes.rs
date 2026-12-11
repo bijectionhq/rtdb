@@ -119,7 +119,7 @@ impl DatabaseHandle {
     ) -> Result<rtdb_tx::ledger::StatusRead> {
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
         let mut admission = rtdb_fold_persisted::catalog::Admission::read(&memory)?;
-        let initial = std::collections::BTreeSet::from([key.read_key(), key.raw_read_key()]);
+        let initial = std::collections::BTreeSet::from([key.read_key()]);
         let (status, _) = rtdb_tx::transact::read_until(
             head,
             &self.buffers,

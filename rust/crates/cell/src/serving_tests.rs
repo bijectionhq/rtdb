@@ -45,14 +45,15 @@ async fn an_applied_batch_read_stops_at_its_captured_head() {
 }
 
 #[tokio::test]
-async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
+async fn client_receipt_status_reads_only_its_tagged_key() {
     use rtdb_tx::ledger::{LedgerKey, PrincipalKey, ReceiptStatus, RetryKey};
 
     let cell = crate::test_support::placed_cell::PlacedCell::new(std::sync::Arc::new(|| Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let handle = DatabaseHandle::open(std::sync::Arc::new(cell.writer(id, 1).await));
-    let key = vec![1; 16];
+    let client = RetryKey::client(vec![1; 16]).unwrap();
+    let key = client.ledger_bytes();
     let not_after = Timestamp(10 + 60_000_000);
     let settled = handle.transact(rtdb_tx::transact::GuardedWrite {
         key: key.clone(),
@@ -70,11 +71,13 @@ async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
     assert_eq!(stored.basis, settled.basis);
     assert_eq!(stored.key, key);
 
-    let ledger_key = LedgerKey::new(PrincipalKey::ANONYMOUS, RetryKey::client(key.clone()).unwrap());
+    let ledger_key = LedgerKey::new(PrincipalKey::ANONYMOUS, client);
     let live = handle.receipt_status(&ledger_key, Timestamp(10)).await.unwrap();
     assert!(matches!(live.status, ReceiptStatus::Decided(ref r) if r.basis == settled.basis && r.replayed));
     let expired = handle.receipt_status(&ledger_key, not_after).await.unwrap();
     assert_eq!(expired.status, ReceiptStatus::NotDecided);
+    let other_client = LedgerKey::new(PrincipalKey::ANONYMOUS, RetryKey::client(key).unwrap());
+    assert_eq!(handle.receipt_status(&other_client, Timestamp(10)).await.unwrap().status, ReceiptStatus::NotDecided);
     let session_key = LedgerKey::new(PrincipalKey::ANONYMOUS, RetryKey::session([1; 16]));
     assert_eq!(handle.receipt_status(&session_key, Timestamp(10)).await.unwrap().status, ReceiptStatus::NotDecided);
 }
