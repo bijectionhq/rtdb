@@ -465,6 +465,11 @@ The embedded typed change feed accepts either a completed commit or an event rec
 It limits commit groups, selected events and charged bytes independently, and can stop inside a wide commit.
 The receipt binds the originating database, commit and pre-selection ordinal, so a client can persist it with its effects in one submit.
 Embedded purge removes images in place and leaves an address-only event at the original ordinal for readers authorized to see the address.
+An embedded R74 keyed selection reads one exact place and a half-open range of the lineage-keyed row-id coordinate R73 uses.
+The owner's radix postings map each disjoint hash prefix to original feed positions, so the reader seeks into the requested history window and merges only matching postings in receipt order.
+The read uses the ordinary feed's image masking, authorization, page limits, and restore markers.
+Collection removes a posting with its history entry.
+Keyed pages carry their exclusive cursor as progress and make no whole-place coverage claim.
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
 The hosted key uses the event's retained identity and ordinal, independently of any before or after image and the interest that reads it.
 A data.v1 stream can request event pages, which bound both delivered event count and encoded row-group bytes.

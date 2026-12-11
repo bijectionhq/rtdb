@@ -316,7 +316,10 @@ impl MemoryDatabase {
         let _family = family.lock().expect("memory erase ledger");
         let raised_to = self.retention.oldest().map_or(requested.0, |held| held.min(requested.0));
         self.retention.floor = self.retention.floor.max(raised_to);
-        self.history = self.history.split_off(&self.retention.floor);
+        let retained = self.history.split_off(&self.retention.floor);
+        for (version, entry) in std::mem::replace(&mut self.history, retained) {
+            self.keyed_history.forget(version, &entry.feed, &self.row_iids);
+        }
         if let Some(member) = &self.member {
             member.forget_before(self.retention.floor);
         }

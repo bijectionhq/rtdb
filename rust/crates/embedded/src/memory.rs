@@ -23,7 +23,7 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, ReceiptedChange, RowChange, feed_window, group_limit, prior_images, range_completeness, retain_latest_rows},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, HashRangeIndex, KeyedSelection, ReceiptedChange, RowChange, feed_window, group_limit, prior_images, range_completeness, retain_latest_rows},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -113,6 +113,7 @@ pub struct MemoryDatabase {
     retention: retention::Retention,
     state: Arc<State>,
     history: BTreeMap<u64, Entry>,
+    keyed_history: KeyedHistory,
     receipts: BTreeMap<(Digest, Vec<u8>), RetainedReceipt>,
     reservations: reservation::Book,
     reservation_limits: Option<reservation::Limits>,
@@ -175,6 +176,52 @@ struct StoredChange {
     visibility: Option<Visibility>,
 }
 
+type FeedPosition = (u64, u64);
+
+#[derive(Default)]
+struct KeyedHistory(BTreeMap<TableName, BTreeMap<Vec<u8>, HashRangeIndex<FeedPosition>>>);
+
+impl KeyedHistory {
+    fn record(&mut self, version: u64, feed: &[StoredChange], keys: &RowIidKey) {
+        for (index, event) in feed.iter().enumerate() {
+            let change = &event.change;
+            if matches!(change.action, ChangeAction::Schema) { continue; }
+            let hash = row_id_coordinate(keys, change);
+            self.0.entry(change.table.clone()).or_default().entry(change.place.clone()).or_default()
+                .insert(hash, (version, index as u64 + 1));
+        }
+    }
+
+    fn forget(&mut self, version: u64, feed: &[StoredChange], keys: &RowIidKey) {
+        for (index, event) in feed.iter().enumerate() {
+            let change = &event.change;
+            if matches!(change.action, ChangeAction::Schema) { continue; }
+            let Some(places) = self.0.get_mut(&change.table) else { continue; };
+            let Some(postings) = places.get_mut(&change.place) else { continue; };
+            postings.remove(row_id_coordinate(keys, change), (version, index as u64 + 1));
+            if postings.is_empty() { places.remove(&change.place); }
+            if places.is_empty() { self.0.remove(&change.table); }
+        }
+    }
+
+    fn read(&self, selection: &KeyedSelection, after: ChangeCursor, through: u64) -> impl Iterator<Item = FeedPosition> + '_ {
+        let lower = (after.version().0, after.ordinal().map_or(u64::MAX, NonZeroU64::get));
+        let range = selection.range();
+        self.0.get(&selection.rows().table).and_then(|places| places.get(selection.place())).into_iter()
+            .flat_map(move |postings| postings.read(range, Excluded(lower), (through, u64::MAX)))
+    }
+}
+
+fn row_id_coordinate(keys: &RowIidKey, change: &RowChange) -> u32 {
+    keys.row_coordinate(&change.table.table_ref(), &rtdb_value::place::row_key(&change.place, &change.id))
+}
+
+#[derive(Clone, Copy)]
+enum FeedSelection<'a> {
+    Unkeyed(&'a Selection),
+    Keyed(&'a KeyedSelection),
+}
+
 #[derive(Default)]
 struct Effects {
     delta: IndexDelta,
@@ -231,6 +278,7 @@ impl MemoryDatabase {
         member.remember(birth, &state);
         Self {
             id, key, row_iids, head: birth, retention: retention::Retention::at(birth), state, history, erasures,
+            keyed_history: KeyedHistory::default(),
             receipts: BTreeMap::new(), reservations: reservation::Book::default(), reservation_limits: None,
             restores: Vec::new(), masked_armings: BTreeSet::new(), answers: Mutex::default(), member: Some(member),
         }
@@ -351,6 +399,7 @@ impl MemoryDatabase {
         let _family = family.lock().expect("memory erase ledger");
         self.state = Arc::default();
         self.history.clear();
+        self.keyed_history = KeyedHistory::default();
         self.answers.get_mut().expect("memory answer holds").clear();
         self.receipts.clear();
         self.reservations.clear();
@@ -653,6 +702,7 @@ impl MemoryDatabase {
             let (left, right) = (&left.change, &right.change);
             (&left.table, &left.place, &left.id).cmp(&(&right.table, &right.place, &right.id))
         });
+        self.keyed_history.record(position, &feed, &self.row_iids);
         self.head = position;
         self.state = Arc::new(state);
         self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, expiry_transfers, changes, feed });
@@ -677,6 +727,13 @@ impl MemoryDatabase {
         self.change_page(cursor, through, limits, Some(selection), ValidSelect::All, scope)
     }
 
+    /// The original receipts in a row-id hash range of one logical place.
+    pub fn keyed_changes(
+        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ReaderScope,
+    ) -> Result<Changes> {
+        self.read_change_page(cursor, through, limits, Some(FeedSelection::Keyed(selection)), ValidSelect::All, scope)
+    }
+
     /// The latest whole-row updates in the covered interval, under the ordinary change feed's authority and mask.
     pub fn latest_rows(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, rows: &PlaceFamilyRows, scope: &ReaderScope,
@@ -696,6 +753,13 @@ impl MemoryDatabase {
     fn change_page(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
         selection: Option<&Selection>, valid: ValidSelect, scope: &ReaderScope,
+    ) -> Result<Changes> {
+        self.read_change_page(cursor, through, limits, selection.map(FeedSelection::Unkeyed), valid, scope)
+    }
+
+    fn read_change_page(
+        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
+        selection: Option<FeedSelection<'_>>, valid: ValidSelect, scope: &ReaderScope,
     ) -> Result<Changes> {
         self.require_live()?;
         let after = cursor.version().0;
@@ -729,6 +793,20 @@ impl MemoryDatabase {
             return Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state),
                 cursor: ChangeCursor::Commit(Version(through)), groups: Vec::new(), range_completeness: Vec::new() });
         };
+        type Candidates<'a> = Box<dyn Iterator<Item = (FeedPosition, Timestamp, &'a StoredChange)> + 'a>;
+        let (rows, candidates): (&Selection, Candidates<'_>) = match selection {
+            FeedSelection::Unkeyed(rows) => (rows, Box::new(self.history.range((start, Included(through))).flat_map(|(&at, entry)| {
+                let skip = if at == after { cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize) } else { 0 };
+                entry.feed.iter().enumerate().skip(skip).map(move |(index, event)| {
+                    ((at, index as u64 + 1), entry.state.time.expect("a logged change has a system time"), event)
+                })
+            }))),
+            FeedSelection::Keyed(keyed) => (keyed.rows(), Box::new(self.keyed_history.read(keyed, cursor, through)
+                .map(|(at, ordinal)| {
+                    let entry = &self.history[&at];
+                    ((at, ordinal), entry.state.time.expect("a logged change has a system time"), &entry.feed[(ordinal - 1) as usize])
+                }))),
+        };
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
         let group_limit = group_limit(limits.groups);
         let event_limit = limits.event_limit();
@@ -737,40 +815,38 @@ impl MemoryDatabase {
         let mut event_count = 0;
         let mut bytes = 0usize;
         let mut next = ChangeCursor::Commit(Version(through));
-        'window: for (&at, entry) in self.history.range((start, Included(through))) {
-            if entry.feed.is_empty() { continue; }
-            let time = entry.state.time.expect("a logged change has a system time");
-            let skip = if at == after { cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize) } else { 0 };
-            for (index, stored) in entry.feed.iter().enumerate().skip(skip) {
-                let Some(change) = stored.select(selection, valid, scope, &erased, time) else { continue };
-                let charge = change_bytes(&change);
-                let new_group = groups.last().is_none_or(|group| group.at.0 != at);
-                if event_count >= event_limit
-                    || bytes.saturating_add(charge) > byte_limit
-                    || (new_group && groups.len() >= group_limit)
-                {
-                    let Some(last) = groups.last() else {
-                        return Err(Anomaly::overloaded(Overload::ChangeFeedBytes, "A change exceeds the requested page byte limit"));
-                    };
-                    next = if new_group {
-                        ChangeCursor::Commit(last.at)
-                    } else {
-                        last.events.last().expect("a group holds an event").receipt.cursor()
-                    };
-                    break 'window;
-                }
-                if new_group {
-                    groups.push(ChangeGroup { at: Version(at), events: Vec::new() });
-                }
-                let ordinal = NonZeroU64::new(index as u64 + 1).expect("one-based event ordinal");
-                let receipt = ChangeReceipt { commit: Cut::new(self.id, at), ordinal };
-                groups.last_mut().expect("current group").events.push(ReceiptedChange { receipt, change });
-                event_count += 1;
-                bytes += charge;
+        for ((at, ordinal), time, stored) in candidates {
+            let Some(change) = stored.select(rows, valid, scope, &erased, time) else { continue };
+            let charge = change_bytes(&change);
+            let new_group = groups.last().is_none_or(|group| group.at.0 != at);
+            if event_count >= event_limit
+                || bytes.saturating_add(charge) > byte_limit
+                || (new_group && groups.len() >= group_limit)
+            {
+                let Some(last) = groups.last() else {
+                    return Err(Anomaly::overloaded(Overload::ChangeFeedBytes, "A change exceeds the requested page byte limit"));
+                };
+                next = if new_group {
+                    ChangeCursor::Commit(last.at)
+                } else {
+                    last.events.last().expect("a group holds an event").receipt.cursor()
+                };
+                break;
             }
+            if new_group {
+                groups.push(ChangeGroup { at: Version(at), events: Vec::new() });
+            }
+            let ordinal = NonZeroU64::new(ordinal).expect("one-based event ordinal");
+            let receipt = ChangeReceipt { commit: Cut::new(self.id, at), ordinal };
+            groups.last_mut().expect("current group").events.push(ReceiptedChange { receipt, change });
+            event_count += 1;
+            bytes += charge;
         }
         let through = next.version().0;
-        let range_completeness = range_completeness(selection, next.version(), next.ordinal().is_some()).collect();
+        let range_completeness = match selection {
+            FeedSelection::Unkeyed(rows) => range_completeness(rows, next.version(), next.ordinal().is_some()).collect(),
+            FeedSelection::Keyed(_) => Vec::new(),
+        };
         Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups, range_completeness })
     }
 
@@ -3566,6 +3642,40 @@ mod tests {
         assert_eq!(groups[0].at, Version(4));
         assert_eq!(delete.before, [after.clone()]);
         assert_eq!(delete.action, ChangeAction::Delete);
+    }
+
+    #[test]
+    fn keyed_changes_keep_original_receipts_and_page_only_matching_ids() {
+        use rtdb_typed::submit::reaction::KeyHashRange;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "other", b"fixture/a"), put(2, "first", b"fixture/b")]);
+        apply(&mut db, 3, vec![put(2, "second", b"fixture/b")]);
+        let coordinate = |id| db.row_iids.row_coordinate(&table().table_ref(), &rtdb_value::place::row_key(b"one", &[id]));
+        let matched = coordinate(2);
+        assert_ne!(matched, coordinate(1));
+        let range = KeyHashRange::new(matched, u64::from(matched) + 1).unwrap();
+        let keyed = KeyedSelection::row_id(table(), b"one".to_vec(), range, false).unwrap();
+        let scope = ReaderScope::Unrestricted;
+        let window = ChangeLimits { events: 1, ..ChangeLimits::default() };
+        let Changes::Page { cursor, groups, range_completeness, .. } =
+            db.keyed_changes(ChangeCursor::Commit(Version(1)), None, window, &keyed, &scope).unwrap()
+        else { panic!("first matching page") };
+        assert!(range_completeness.is_empty());
+        assert_eq!(groups[0].events[0].change.id, [2]);
+        assert_eq!(groups[0].events[0].receipt.ordinal.get(), 2);
+        assert_eq!(cursor, ChangeCursor::Commit(Version(2)));
+
+        db.reclaim(Version(2)).unwrap();
+        let Changes::Page { cursor, groups, .. } = db.keyed_changes(cursor, None, window, &keyed, &scope).unwrap()
+            else { panic!("resumed matching page") };
+        assert_eq!(groups[0].events[0].change.id, [2]);
+        assert_eq!(groups[0].events[0].receipt.commit.version(), Version(3));
+        assert_eq!(cursor, ChangeCursor::Commit(Version(3)));
+        db.restore(2, Timestamp(4)).unwrap();
+        assert!(matches!(db.keyed_changes(cursor, None, window, &keyed, &scope).unwrap(),
+            Changes::Restored { cap: Version(2), at: Version(4), .. }));
     }
 
     #[test]

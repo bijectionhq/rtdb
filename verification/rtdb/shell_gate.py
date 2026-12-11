@@ -18130,6 +18130,7 @@ class ShellTests(unittest.TestCase):
             ("entry.feed.iter().enumerate().skip(skip)", "entry.feed.iter().skip(skip).enumerate()"),
             ("event_count >= event_limit", "event_count > event_limit"),
             ("bytes.saturating_add(charge) > byte_limit", "bytes > byte_limit"),
+            ("NonZeroU64::new(ordinal).expect(\"one-based event ordinal\")", "NonZeroU64::new(event_count as u64 + 1).unwrap()"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
         self.check_rejected_replacements(
@@ -23138,6 +23139,17 @@ class ShellTests(unittest.TestCase):
              "grouped_expiry_carries: grouped_expiry_carries.through(selected),", "grouped_expiry_carries: grouped_expiry_carries.clone(),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_keyed_changes_mutants(self):
+        shell = "keyed-changes"
+        ordered = "the keyed feed seeks the disjoint hash cover in original receipt order (R74)"
+        projection = "keyed candidates use original positions and the ordinary visibility and mask projection (R74)"
+        self.check_rejected_replacements(shell, ordered,
+            "postings.range((after, Bound::Included(through)))",
+            ("postings.range((Bound::Unbounded, Bound::Included(through)))",))
+        self.check_rejected_replacements(shell, ordered, "if self.delivered != Some(position) {", ("if true {",))
+        self.check_rejected_replacements(shell, projection,
+            "stored.select(rows, valid, scope, &erased, time)", ("Some(stored.change.clone())",))
 
     def test_shard_dynamic_family_witness_mutants(self):
         shell = "shard-dynamic-family-witness"

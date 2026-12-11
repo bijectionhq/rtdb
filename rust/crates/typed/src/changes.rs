@@ -8,6 +8,9 @@ use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 use rtdb_index::derive::{cover, uncovered};
 use crate::{filter::ValidSelect, interest::Selection, model::{Row, TableName, ValidTime}};
 
+mod hash_range;
+pub use hash_range::{HashRangeIndex, KeyedSelection};
+
 pub const CHANGE_WINDOW: u64 = 1 << 16;
 const MAX_GROUPS: usize = 1024;
 const MAX_EVENTS: usize = 4096;
