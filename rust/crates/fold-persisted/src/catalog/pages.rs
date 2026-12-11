@@ -1446,7 +1446,8 @@ mod tests {
 
     #[tokio::test]
     async fn repeated_checkpoint_opens_share_the_upper_image_in_the_page_cache() {
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let media = rtdb_unit_store::memory::MemoryUnits::new();
+        let store = Arc::clone(media.writer());
         let names = rtdb_keys::memory::object_name_key();
         let budget = MemoryBudget::new(1 << 20);
         let cache = PageCache::new(Arc::clone(&budget));
@@ -1466,7 +1467,7 @@ mod tests {
         assert!(BoundedCatalog::install(root, store.clone(), wrong_lineage, Arc::clone(&cache)).await.is_err());
 
         let schema = first.root.schema_page.page.unwrap();
-        store.delete(&first.store.key(schema).unwrap()).await.unwrap();
+        media.retire(&first.store.key(schema).unwrap()).await.unwrap();
         assert!(BoundedCatalog::install(root, store, names, Arc::clone(&cache)).await.is_err());
         assert_eq!(cache.retained_bytes(), 0);
     }
@@ -2325,7 +2326,8 @@ mod tests {
     async fn a_reverse_birth_reference_can_find_files_after_its_sketch_is_collected() {
         use futures::TryStreamExt as _;
 
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let media = rtdb_unit_store::memory::MemoryUnits::new();
+        let store = Arc::clone(media.writer());
         let names = rtdb_keys::memory::object_name_key();
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
@@ -2341,7 +2343,7 @@ mod tests {
             .try_collect::<BTreeSet<_>>().await.unwrap();
         assert_eq!(current.difference(&indexing).cloned().collect::<Vec<_>>(), vec![sketch.clone()]);
 
-        store.delete(&sketch).await.unwrap();
+        media.retire(&sketch).await.unwrap();
         let files = BoundedCatalog::reachable_files(root, store, names, &cache).await.unwrap();
         assert_eq!(files, vec![Arc::new(l0(100))]);
     }

@@ -1023,7 +1023,8 @@ mod tests {
 
     #[tokio::test]
     async fn replay_and_the_ordered_apply_fold_the_same_sketches_from_a_masked_rewrite() {
-        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let media = rtdb_unit_store::memory::MemoryUnits::new();
+        let store = Arc::clone(media.writer());
         let (_, erased) = erased_head(&store);
         let (rewrite, key) = masked_rewrite(&store, &[1, 3]).await;
         let replayed = erased.make_event_resident(&rewrite).await.unwrap().step(Version(6), &rewrite).unwrap();
@@ -1035,7 +1036,7 @@ mod tests {
         assert_eq!(replayed.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap(),
             applied.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest().unwrap());
 
-        store.delete(&key).await.unwrap();
+        media.retire(&key).await.unwrap();
         replayed.make_event_resident(&rewrite).await
             .expect("a rewrite the catalog already records is not read again, as its outputs may since be collected");
     }
