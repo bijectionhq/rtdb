@@ -19052,7 +19052,8 @@ class ShellTests(unittest.TestCase):
             ("primary Rows seek a bounded window after the storage key",
              "else { seek::row_point(key).1 }", "else { key.to_vec() }"),
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
-             "NonZeroUsize::new(wanted - window.keys_examined)", "NonZeroUsize::new(wanted)"),
+             "let mut allowance = RowWindowAllowance::new(limit);\n            for range in ranges {\n                let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined)",
+             "let mut allowance = RowWindowAllowance::new(limit);\n            for range in ranges {\n                let Some(remaining) = NonZeroUsize::new(wanted)"),
             ("embedded primary Rows hydrate only the bounded ordered prefix",
              ".take(remaining) {", ".take(usize::MAX) {"),
             ("ordinary Rows selects a bounded row plan before the scalar read ranges",
@@ -19061,6 +19062,30 @@ class ShellTests(unittest.TestCase):
              "!is_section_query(query) && !is_row_page(query)", "!is_section_query(query)"),
             ("recorded Rows carry their bounded erasure evidence without a second data seek",
              "if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::Rows { .. }) {", "if access != RowAccess::Hidden {"),
+        ):
+            self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
+
+    def test_placed_primary_rows_merge_bounded_owner_frontiers_at_one_pinned_cut(self):
+        """SHARD-v2 R57 §3, ix-paging: a placed range's owners each seek a bounded window and the page reads their certified merge."""
+        placed = "placed primary Rows merge every owner's bounded window of a range at the pinned cut (SHARD-v2 R57 §3, ix-paging)"
+        merge = "a merged owner key page never outruns an owner that stopped early and holds at most one window (SHARD-v2 R57 §3, ix-paging)"
+        for law, original, replacement in (
+            (placed, "Some(place) if !held => self.owners_of(&table, place)?,",
+             "Some(place) if !held => BTreeSet::from([self.owners_of(&table, place)?.pop_first().ok_or_else(missing_rank_owner)?]),"),
+            (placed, "let exhausted = found.len() < remaining.get();", "let exhausted = true;"),
+            (placed, "let merged = rtdb_shard::merge_key_frontiers(frontiers, range.reverse, remaining)?;",
+             "let merged = rtdb_shard::merge_key_frontiers(frontiers, range.reverse, NonZeroUsize::MAX)?;"),
+            (placed, "window.keys_examined += merged.keys.len();", "window.keys_examined += 0;"),
+            (placed, "if !self.owns_delivered(owner, &table, held, &row, version)? { return Ok(()); }", ""),
+            (placed, "let allowance = allowances.entry(owner).or_insert_with(|| RowWindowAllowance::new(limit));",
+             "let allowance = &mut RowWindowAllowance::new(NonZeroUsize::MAX);"),
+            (merge, "let order = |left: &[u8], right: &[u8]| if reverse { right.cmp(left) } else { left.cmp(right) };",
+             "let order = |left: &[u8], right: &[u8]| left.cmp(right);"),
+            (merge, ".filter(|window| !window.exhausted)", ".filter(|window| window.exhausted)"),
+            (merge, "order(frontier.as_slice(), bound) == Ordering::Less", "order(frontier.as_slice(), bound) == Ordering::Greater"),
+            (merge, "if bound.as_deref().is_none_or(|bound| order(key.as_slice(), bound) != Ordering::Greater) {", "if true {"),
+            (merge, "keys.truncate(wanted.get());", ""),
+            (merge, "exhausted: bound.is_none() && keys.len() == total", "exhausted: bound.is_none()"),
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 

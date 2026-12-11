@@ -130,7 +130,9 @@ entity TypedRead {
     -- Ordinary Rows keeps its existing id cursor and refuses when it cannot decide the next matching row within the window.
     -- A Rows answer witness records erasure subjects from the admitted page inputs without a second data seek.
     -- Live row histories check the header allowance before collecting candidates for a key.
-    -- A sharded primary range uses the cut's sole owner for that range until the shard read port provides bounded multi-owner merge.
+    -- A placed primary range is read at every owner of its cells under the read's one pinned cut, each owner seeking its own bounded window with a page allowance of its own.
+    -- The page takes the owners' merged keys only up to the least frontier of an owner whose window stopped early, at most the window, so no trailing owner's key sorts before a returned one.
+    -- Each merged key is read from every owner that returned it, keeping the versions that owner owned at the cut.
     -- A query is sought at its places alone: every row at each place, or the rows named by an ordered index's entries at the cut.
     -- When resolving nominated row histories, a data page can be omitted if its authenticated system-time upper bound is strictly older than every candidate key's settling version that the page could contain.
     -- A key settles at an erase or when the versions already read cover every valid instant.

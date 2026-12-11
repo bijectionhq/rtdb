@@ -226,6 +226,31 @@ async fn placed_membership_uses_the_registry_at_the_frame_cut_and_counts_empty_r
     }
 }
 
+/// SHARD-v2 R57 §3, ix-paging (unrun; GUESSED fixture: the whole storage-key range lies at both owners after the split): a
+/// primary-key page over the whole table merges each owner's bounded window at the one pinned cut, so the pages partition both
+/// owners' rows in storage-key order, each once, where the read used to refuse `rtdb.read/row-page-unbounded`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn primary_rows_page_both_owners_in_storage_key_order_by_merged_frontiers() {
+    let (driver, _cell) = two_owners().await;
+    let mut paged = query(Shape::PrimaryRows { project: Projection::All, limit: 5, after: None });
+    paged.predicate.places = BTreeSet::new();
+    let mut seen = Vec::new();
+    loop {
+        let (read, _) = driver.adapter_read(vec![paged.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+        let Answer::Rows { rows, resume } = &read.answers[0].answer else { panic!("expected a primary page: {:?}", read.answers[0].answer) };
+        assert!(rows.len() <= 5);
+        seen.extend(rows.iter().map(|(row, _)| row.key()));
+        let Shape::PrimaryRows { after, .. } = &mut paged.shape else { unreachable!() };
+        *after = resume.clone();
+        if resume.is_none() { break; }
+    }
+    let mut expected: Vec<Vec<u8>> = (0..ROWS).map(|index| {
+        rtdb_value::place::row_key(format!("place-{index}").as_bytes(), format!("n-{index:02}").as_bytes())
+    }).collect();
+    expected.sort();
+    assert_eq!(seen, expected, "the pages partition both owners' rows in storage-key order, each once");
+}
+
 /// An ordered read pages across both owners by the index's own order, each page a cursor away from the next.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_ordered_read_pages_across_two_owners_under_a_cursor() {

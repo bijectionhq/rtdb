@@ -40,8 +40,9 @@ It reads explicit places in storage-key order or considers the table's entire ke
 Its resume is a binary storage key with an extra valid start for a valid-time table.
 The resume is exclusive and independent of the retained cut, so an exact read can repeat the sweep basis and a head read can advance it.
 The evaluator considers at most the requested number of identities and one lookahead; when a sparse read cannot return an admitted continuation it refuses.
-A placed range uses the sole owner admitted at the cut, including on an independently seated replica.
-A range shared by several owners needs the SHARD bounded read port before the reader can serve it.
+A placed range is read from every owner of its cells admitted at the cut, including on an independently seated replica.
+Each owner seeks its own bounded window under the read's one pinned cut, with its own page allowance, so the work is the range's owners times one window.
+`rtdb_shard::merge_key_frontiers` keeps the merged keys up to the least frontier of an owner that stopped early, at most the window, and each key is read from every owner that returned it, filtered to the versions it owned at the cut.
 `QueryWork.AccessPath.PRIMARY_KEY_SEEK` reports admitted row slices examined in the window.
 Ordinary `Rows` uses its compatible declared projection or the bounded primary storage window.
 For single-place id order in either direction it seeks from the existing id cursor, with an inclusive key boundary only when the cursor can continue within that row's valid slices.
