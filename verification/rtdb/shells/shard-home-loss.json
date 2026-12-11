@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/home_loss.rs"
+      ],
+      "require": {
+        "R60 §1: a home loss cuts at C = min(f_H, f_s of each other lost owner and of each shard lost with home)": "\\.chain\\(with_home\\)\\s*\\.fold\\(home_frontier,\\s*Version::min\\);",
+        "R60 RC6: the snap never raises the cut": "if\\s*cut\\s*>\\s*bound\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID,",
+        "R60 H2: every owner with a database of its own that is not lost gets a transient seat": "own\\.iter\\(\\)\\.filter\\(\\|\\(shard,\\s*_\\)\\|\\s*!lost\\.contains_key\\(shard\\)\\)",
+        "R60 P1: P* is the placement at the cut, never the map's own": "placement\\.cells_of_at\\(shard,\\s*cut\\.0\\)\\?",
+        "R60 RV2: F′ lies above the ceiling, every surviving stream and the cut, and never wraps": "ceiling\\.unwrap_or\\(Version\\(0\\)\\)\\.max\\(highest_surviving\\)\\.max\\(self\\.cut\\);\\s*above\\.0\\.checked_add\\(1\\)",
+        "R60 H5: every database a Prepare created ends as a retired owner": "owners\\.current\\.into_iter\\(\\)\\s*\\.chain\\(owners\\.retired\\)\\s*\\.chain\\(placement\\.prepared\\(\\)\\.map\\(\\|\\(_,\\s*stream\\)\\|\\s*stream\\.database\\(\\)\\)\\)\\s*\\.chain\\(prepared_past\\.iter\\(\\)\\.map\\(\\|\\(_,\\s*database\\)\\|\\s*\\*database\\)\\)",
+        "R60 §3: a carried cursor hold in (C, F′) meets the restore marker": "if\\s*position\\s*<=\\s*self\\.cut\\s*\\|\\|\\s*position\\s*>=\\s*first\\s*\\{\\s*CarriedHold::Continues\\s*\\}\\s*else\\s*\\{\\s*CarriedHold::Restored\\s*\\}"
+      }
+    }
+  ]
+}

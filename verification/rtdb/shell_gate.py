@@ -4195,6 +4195,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_a_home_loss_plans_its_successor_at_the_cut(self):
+        """R60 §2 H1–H5, P1, RV2: C is the lowest lost frontier, P* the placement at C, F′ above the ceiling, every Prepare's database retired."""
+        shell = "shard-home-loss"
+        for law, original, replacements in (
+            ("R60 §1: a home loss cuts at C = min(f_H, f_s of each other lost owner and of each shard lost with home)", ".fold(home_frontier, Version::min);", (".fold(home_frontier, Version::max);",)),
+            ("R60 §1: a home loss cuts at C = min(f_H, f_s of each other lost owner and of each shard lost with home)", ".chain(with_home)", ("",)),
+            ("R60 RC6: the snap never raises the cut", "if cut > bound {", ("if false {",)),
+            ("R60 H2: every owner with a database of its own that is not lost gets a transient seat", "own.iter().filter(|(shard, _)| !lost.contains_key(shard))", ("own.iter().filter(|_| true)",)),
+            ("R60 P1: P* is the placement at the cut, never the map's own", "placement.cells_of_at(shard, cut.0)?", ("placement.cells_of_at(shard, placement.version())?",)),
+            ("R60 RV2: F′ lies above the ceiling, every surviving stream and the cut, and never wraps", ".max(highest_surviving)", ("",)),
+            ("R60 RV2: F′ lies above the ceiling, every surviving stream and the cut, and never wraps", "above.0.checked_add(1)", ("Some(above.0.wrapping_add(1))",)),
+            ("R60 H5: every database a Prepare created ends as a retired owner", ".chain(prepared_past.iter().map(|(_, database)| *database))", ("",)),
+            ("R60 H5: every database a Prepare created ends as a retired owner", ".chain(placement.prepared().map(|(_, stream)| stream.database()))", ("",)),
+            ("R60 §3: a carried cursor hold in (C, F′) meets the restore marker", "if position <= self.cut || position >= first {", ("if position >= first || true {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_an_idle_shard_records_home_s_restore(self):
         shell = "shard-restore"
         replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"
