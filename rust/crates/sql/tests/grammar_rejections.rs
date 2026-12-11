@@ -78,7 +78,7 @@ fn constructs_outside_the_reference_grammar_are_incorrect_sql_errors() {
 #[test]
 fn reference_visitor_rejections_stay_unsupported() {
     for (sql, code, message) in [
-        ("SELECT ROW_NUMBER() OVER (ORDER BY a ROWS UNBOUNDED PRECEDING) FROM docs", "rtdb.sql/sql-unsupported", "TODO: Window frames currently not supported!"),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY a ROWS UNBOUNDED PRECEDING) FROM docs", "rtdb.sql/sql-unsupported", "Window frames are unsupported"),
         ("SELECT LEAD(a, 1, 0) OVER (ORDER BY a) FROM docs", "rtdb.sql/lead-lag-default-expr", "LEAD/LAG default expressions are not currently supported"),
         ("WITH RECURSIVE q AS (SELECT 1 AS x) SELECT * FROM q", "rtdb.sql/recursive-ctes", "Recursive CTEs are not supported yet"),
     ] {

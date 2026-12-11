@@ -88,10 +88,8 @@ impl HomeView for AtRestHome {
     }
 }
 
-/// Chooses the splits a database of shards makes (SHARD-v1 §9 step 1). Stage 1 runs it only when asked
+/// Chooses the splits a database of shards makes on an explicit request
 /// ([`WriterCore::apply_placement_policy`]).
-// TODO(SHARD-v1 §9): automatic, rate-based splitting, which watches each shard's write rate and calls the policy on its
-// own, is not built (VERIFY-DEBT).
 pub trait PlacementPolicy: Send + Sync {
     /// The split to make now under `placement`, or `None`.
     fn propose(&self, placement: &ShardPlacement) -> Option<ProposedSplit>;

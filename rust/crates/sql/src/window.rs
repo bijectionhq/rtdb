@@ -157,7 +157,7 @@ pub(crate) fn bind_window(
         None => return Err(error("Expected an OVER clause")),
     };
     if specification.has_frame {
-        return Err(unsupported("TODO: Window frames currently not supported!"));
+        return Err(unsupported("Window frames are unsupported"));
     }
     if filter.is_some() || !within_group.is_empty() {
         return Err(modifier("Window function modifiers"));

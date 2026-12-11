@@ -20,6 +20,9 @@ It depends on `rtdb-shard` for the port's request and reply types, where it used
 
 A database of one shard is the single writer's database: it records no placement snapshot and no shard protocol (A18), so the single-log writer stays exactly what [writer.md](writer.md) describes.
 
+Placement decisions run when explicitly requested.
+Rate-based automatic splitting remains open under SHARD-v1 §9.
+
 ## Why a layer above the single-log writer
 
 The shard runtime used to be `writer/src/multi/shard*`, about half of `rtdb-writer`'s lines.
