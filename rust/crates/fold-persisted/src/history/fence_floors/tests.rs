@@ -1,0 +1,153 @@
+use rtdb_history::{Entry, lineage::Restored};
+use rtdb_value::{
+    coord::{Cut, Lsn, TimedCut},
+    timestamp::Timestamp,
+};
+
+use super::*;
+use crate::{
+    catalog::{publish::ForkEdge, roots::host_inventory},
+    history::{DbHead, restore::Restore},
+    meta::HeadLimits,
+};
+
+const PARENT: DatabaseId = DatabaseId([1; 16]);
+const CHILD: DatabaseId = DatabaseId([2; 16]);
+const LEDGER: DatabaseId = DatabaseId([3; 16]);
+const NAMESPACE: FenceNamespace = FenceNamespace([4; 32]);
+const LINEAGE: FenceLineage = FenceLineage {
+    epoch: 1,
+    ..FenceLineage::first(LEDGER)
+};
+const FENCE: FenceId = FenceId {
+    namespace: NAMESPACE,
+    key: FenceKey {
+        lineage: LINEAGE,
+        slot: 1,
+    },
+};
+
+fn at(position: u64, time: i64) -> TimedCut {
+    TimedCut {
+        basis: Cut::new(PARENT.0, position),
+        system_time: Timestamp(time),
+    }
+}
+
+fn enrolled_head() -> Result<DbHead> {
+    let head = DbHead::genesis(PARENT.0).advance(at(8, 800))?;
+    let mut image = FenceRegister::default();
+    image.mark_enrolled(NAMESPACE, LEDGER);
+    image.raise(FENCE, FenceValue::at(15).unwrap(), Version(6));
+    image.seal(
+        NAMESPACE,
+        FenceSpan::new(FenceLineage::first(LEDGER), FenceUpper::To(LINEAGE)).unwrap(),
+        Version(7),
+    );
+    image.confirm(NAMESPACE, LINEAGE, head.fence_incarnation(), Version(8));
+    Ok(head.with_fence_floors(image))
+}
+
+#[test]
+fn fence_floors_round_trip_checkpoint_and_are_absent_on_an_untouched_database() -> Result<()> {
+    let inventory = host_inventory();
+    let empty = DbHead::genesis(PARENT.0).snapshots()?;
+    assert!(empty.section(FenceFloors::NAME).is_none());
+    assert!(
+        DbHead::restore(&empty, &inventory)?
+            .fence_floors()
+            .is_empty()
+    );
+
+    let head = enrolled_head()?;
+    let snapshots = head.snapshots()?;
+    assert!(snapshots.section(FenceFloors::NAME).is_some());
+    let opened = DbHead::restore(&snapshots, &inventory)?;
+    assert_eq!(opened.fence_floors(), head.fence_floors());
+    assert_eq!(opened.fence_incarnation(), head.fence_incarnation());
+    Ok(())
+}
+
+#[test]
+fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -> Result<()> {
+    let head = enrolled_head()?;
+    let restore = Restore {
+        position: 2,
+        cap: Timestamp(200),
+        at: 9,
+        through: 8,
+        root: [7; 32],
+        kept: None,
+        scope_change: None,
+        previous_marker: None,
+    };
+    let entry = Entry::single(&Restored {
+        position: Version(2),
+        cap: 200,
+        at: Lsn(8),
+        root: [7; 32],
+        kept: None,
+        scope_change: None,
+        previous_marker: None,
+    })?;
+    let folded = head.fold(at(9, 900).basis, None, None, &entry, &host_inventory())?;
+    let installed = head.restored(restore.clone())?;
+    let replica = head.restored_global_replica(restore)?;
+    for current in [folded, installed, replica] {
+        assert_eq!(current.fence_incarnation().marker, Version(9));
+        assert_eq!(
+            current.fence_floors().get(FENCE),
+            head.fence_floors().get(FENCE)
+        );
+        assert_eq!(
+            current.fence_floors().seals().collect::<Vec<_>>(),
+            head.fence_floors().seals().collect::<Vec<_>>()
+        );
+        assert_eq!(current.fence_floors().confirmations().count(), 0);
+        assert!(current.fence_floors().is_enrolled(NAMESPACE, LEDGER));
+    }
+
+    let child = DbHead::fork_child(
+        &head,
+        PARENT.0,
+        CHILD.0,
+        8,
+        Some(at(2, 200)),
+        ForkEdge {
+            predecessor: PARENT,
+            through: Version(8),
+            evidence: [7; 32],
+        },
+        HeadLimits::default(),
+    )?;
+    assert_eq!(
+        child.fence_incarnation(),
+        FenceIncarnation {
+            database: CHILD,
+            marker: Version(0)
+        }
+    );
+    assert_eq!(
+        child.fence_floors().get(FENCE),
+        head.fence_floors().get(FENCE)
+    );
+    assert_eq!(child.fence_floors().seals().count(), 1);
+    assert_eq!(child.fence_floors().confirmations().count(), 0);
+    assert!(!child.fence_floors().is_enrolled(NAMESPACE, LEDGER));
+    let reopened = DbHead::restore(&child.snapshots()?, &host_inventory())?;
+    assert_eq!(reopened.fence_floors(), child.fence_floors());
+    Ok(())
+}
+
+#[test]
+fn fence_floors_reject_an_empty_image_a_zero_raise_and_duplicate_ledger_scopes() -> Result<()> {
+    assert!(FenceFloors::try_decode(&[]).is_err());
+    let head = enrolled_head()?;
+    let mut encoded = FenceFloors(head.fence_floors().clone()).wire();
+    encoded.ledgers.push(encoded.ledgers[0].clone());
+    assert!(FenceFloors::try_decode(&encoded.encode_to_vec()).is_err());
+    encoded.ledgers.pop();
+    encoded.ledgers[0].entries[0].value = Some(wire::entry::Value::At(0));
+    assert!(FenceFloors::try_decode(&encoded.encode_to_vec()).is_err());
+    Ok(())
+}

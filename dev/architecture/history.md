@@ -28,6 +28,11 @@ For a declared-loss successor of an unflushed fork, it records the lost fork's s
 
 ## Recovery and restore
 
+R84 stores tenure fences in the optional `rtdb.fold.FenceFloors` checkpoint section.
+In-place restore and replica restore retain the head's entries, seals and local enrollment bits and clear all confirmations.
+A new database joins fence floors from the latest source listings and owes enrollment for every inherited ledger.
+The fence admission token binds the database identity and the latest logical restore marker, including when a name resolves to a different database.
+
 SealsAfter receives a typed database, upper cut and genesis or seal anchor.
 The history route binds a seal anchor to the authorized log and its feed key.
 SealsAfter compares its physical start with the authenticated floor LSN and checks undone intervals against the signed versions of its endpoints.

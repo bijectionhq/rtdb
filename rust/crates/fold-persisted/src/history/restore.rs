@@ -106,6 +106,7 @@ impl DbHead {
         index.total_clearance = Default::default();
         index.row_addresses.rewind(rtdb_value::coord::Version(position));
         index.staging = super::StagingRoot::EMPTY;
+        index.fence_floors.0.reset_confirmations();
         // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
         next.rest.0 = next.source().rewind(head.basis.database_id(), at)?;
         // SHARD-v2 R60 §3: a placed database's reservation book is fenced at the restore itself; at N = 1 nothing changes.
@@ -141,6 +142,7 @@ impl DbHead {
         index.total_clearance = Default::default();
         index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));
         index.staging = super::StagingRoot::EMPTY;
+        index.fence_floors.0.reset_confirmations();
         index.lineage.record_restore(restore);
         // Every owner's placement map folds home's restore fence as home's does (SHARD-v2 R60 §3).
         restored.rest.2 = restored.rest.2.restore_reservations(at, position, Some(cap.0));
@@ -339,7 +341,7 @@ impl DbHead {
         next.index_mut().lineage.record_restore(Restore {
             position: cut, cap, at: first, through, root, kept: None, scope_change: None, previous_marker: None,
         });
-        Ok(next)
+        Ok(next.with_inherited_fence_floors([]))
     }
 
     /// `F′`, where this is the birth head of the successor of a lost home of shards ([`DbHead::with_succession`]): the marker of the

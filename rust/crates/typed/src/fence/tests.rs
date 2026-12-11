@@ -3,10 +3,9 @@ use crate::judge::judge_fence_claims;
 
 const NAMESPACE: FenceNamespace = FenceNamespace([4; 32]);
 const LEDGER: DatabaseId = DatabaseId([6; 16]);
-const BIRTH: Incarnation = Incarnation {
-    marker_lsn: 0,
-    cap_version: 0,
-    marker_version: 0,
+const BIRTH: FenceIncarnation = FenceIncarnation {
+    database: DatabaseId([7; 16]),
+    marker: Version(0),
 };
 
 fn lineage(epoch: u32) -> FenceLineage {
@@ -93,10 +92,9 @@ fn fence_claim_requires_current_open_enrollment_current_confirmation_and_exact_v
     assert_eq!(
         judge_fence_claims(
             &register,
-            Incarnation {
-                marker_lsn: 12,
-                cap_version: 10,
-                marker_version: 12
+            FenceIncarnation {
+                marker: Version(12),
+                ..BIRTH
             },
             true,
             claims

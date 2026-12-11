@@ -11,6 +11,7 @@ mod definitions;
 mod edits;
 mod erasure;
 mod expiry_carries;
+mod fence_floors;
 mod fork_child;
 mod generation_floors;
 mod group_counts;
@@ -42,6 +43,7 @@ pub use text_epochs::{
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use purge::PurgeLogged;
 pub use generation_floors::GenerationFloorSection;
+pub use fence_floors::FenceFloors;
 pub(crate) use purge::PurgeFrontiers;
 pub(crate) use kept_versions::VersionedCarries;
 pub use kept_versions::CarriesFolded;
@@ -121,6 +123,7 @@ pub struct IndexHead {
     /// The purge frontier of each closed unit this owner logged a K11 completion of (R60 RE5(a)); empty at N = 1.
     pub(crate) purge_frontiers: PurgeFrontiers,
     pub(crate) generation_floors: GenerationFloorSection,
+    pub(crate) fence_floors: FenceFloors,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) versioned_carries: VersionedCarries,
     pub(crate) live: LiveRows,
@@ -261,6 +264,7 @@ impl IndexHead {
         PurgeFrontiers::NAME,
         GenerationFloorSection::NAME,
         VersionedCarries::NAME,
+        FenceFloors::NAME,
     ];
 
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
@@ -289,6 +293,7 @@ impl IndexHead {
             catalog: CatalogHead::default(),
             purge_frontiers: PurgeFrontiers::default(),
             generation_floors: GenerationFloorSection::default(),
+            fence_floors: FenceFloors::default(),
             versioned_carries: VersionedCarries::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
@@ -534,6 +539,7 @@ impl IndexHead {
         self.total_clearance = Default::default();
         self.row_addresses.rewind(position);
         self.staging = StagingRoot::EMPTY;
+        self.fence_floors.0.reset_confirmations();
         Ok(())
     }
 
@@ -565,6 +571,9 @@ impl IndexHead {
         }
         if !self.generation_floors.0.is_empty() {
             sections.push(Framed::encode(&self.generation_floors)?.into_untyped());
+        }
+        if !self.fence_floors.0.is_empty() {
+            sections.push(Framed::encode(&self.fence_floors)?.into_untyped());
         }
         // Only where an owner logged a K11 completion (R60 RE5(a)): a database that never splits writes what it always wrote.
         if !self.purge_frontiers.is_empty() {
@@ -641,6 +650,7 @@ impl IndexHead {
             catalog: snapshot(snapshots)?,
             purge_frontiers,
             generation_floors: snapshots.decode_section()?.unwrap_or_default(),
+            fence_floors: snapshots.decode_section()?.unwrap_or_default(),
             versioned_carries,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),

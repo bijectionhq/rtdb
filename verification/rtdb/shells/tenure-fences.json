@@ -1,0 +1,16 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/fence_floors.rs"],
+      "require": {
+        "a new incarnation joins source floors and resets confirmations and enrollment (R84 F1, F2, F5)": "let mut floors = self\\.fence_floors\\(\\)\\.clone\\(\\);\\s*for listing in listings \\{\\s*floors\\.join\\(listing\\);\\s*\\}\\s*floors\\.reset_confirmations\\(\\);\\s*floors\\.reset_enrollments\\(\\);\\s*self\\.with_fence_floors\\(floors\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history.rs"],
+      "require": {
+        "an untouched database writes no fence snapshot (R84 F4)": "if !self\\.fence_floors\\.0\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.fence_floors\\)\\?\\.into_untyped\\(\\)\\);\\s*\\}"
+      }
+    }
+  ]
+}

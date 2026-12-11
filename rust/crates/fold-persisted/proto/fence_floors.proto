@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// The full tenure-fence image at a listing, including enrollment owed after a birth.
+message FenceFloors {
+  message Sealed {}
+  message Entry {
+    optional bytes key = 1;
+    oneof value {
+      uint64 at = 2;
+      Sealed sealed = 3;
+    }
+    optional uint64 raised_at = 4;
+  }
+  message Seal {
+    optional bytes from = 1;
+    oneof upper {
+      bytes to = 2;
+      Sealed id_end = 3;
+    }
+    optional uint64 raised_at = 4;
+  }
+  message Confirmation {
+    optional bytes lineage = 1;
+    optional bytes incarnation = 2;
+    optional uint64 raised_at = 3;
+  }
+  message Ledger {
+    optional bytes namespace = 1;
+    optional bytes ledger_id = 2;
+    bool enrolled = 3;
+    repeated Entry entries = 4;
+    repeated Seal seals = 5;
+    repeated Confirmation confirmations = 6;
+  }
+  repeated Ledger ledgers = 1;
+}

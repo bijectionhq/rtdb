@@ -1,11 +1,9 @@
-use rtdb_history::mark_fold::Incarnation;
-
-use crate::fence::{FenceClaim, FenceRefusal, FenceRegister, FenceValue};
+use crate::fence::{FenceClaim, FenceIncarnation, FenceRefusal, FenceRegister, FenceValue};
 
 /// The claims are common to both arms and are judged before either arm's mutations.
 pub fn judge_fence_claims(
     predecessor: &FenceRegister,
-    incarnation: Incarnation,
+    incarnation: FenceIncarnation,
     open_enrolled: bool,
     claims: &[FenceClaim],
 ) -> Result<(), FenceRefusal> {

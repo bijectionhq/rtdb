@@ -24,7 +24,7 @@ impl DbHead {
             }).collect();
             (table.clone(), Arc::new(history))
         }).collect();
-        next
+        next.with_inherited_fence_floors([])
     }
 
     /// This child with `cap` among its fork caps (SHARD-v2 R60 P1 §4): a birth at N > 1 reads every composed file under the cap of its
@@ -112,6 +112,7 @@ impl DbHead {
             total_clearance: _, // (2): the child's admitted sections supply its own group summaries
             catalog: _, // (2): the child's catalog folds its own records
             generation_floors, // (1): an older data cut cannot lower the parent's admission floor
+            fence_floors, // (1): the parent's fence floors at its head, with fresh admission at birth
             purge_frontiers: _, // (2): the child's owners log the K11 completions of its own database
             versioned_carries: _, // (2): the child's kept counts are the parent's partial as of the cut, its carries folded in
             live, // (1)
@@ -189,7 +190,8 @@ impl DbHead {
         );
         let meta = Head { index: Arc::new(index), rest };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
-            .map(|child| child.with_generation_floors(&generation_floors.0))
+            .map(|child| child.with_generation_floors(&generation_floors.0)
+                .with_inherited_fence_floors([&fence_floors.0]))
     }
 }
 

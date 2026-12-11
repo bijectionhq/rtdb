@@ -2,13 +2,39 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
+use std::ops::Bound::{Excluded, Included, Unbounded};
 use std::sync::Arc;
 
-use rtdb_history::mark_fold::Incarnation;
 use rtdb_value::{
     coord::{DatabaseId, Version},
     hash::Digest,
 };
+
+/// Identifies the database incarnation even when a name has moved to a different history line.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct FenceIncarnation {
+    pub database: DatabaseId,
+    pub marker: Version,
+}
+
+impl FenceIncarnation {
+    pub fn from_bytes(bytes: [u8; 24]) -> Self {
+        let (database, marker) = bytes.split_at(16);
+        Self {
+            database: DatabaseId(database.try_into().expect("16 database bytes")),
+            marker: Version(u64::from_be_bytes(
+                marker.try_into().expect("8 marker bytes"),
+            )),
+        }
+    }
+
+    pub fn bytes(self) -> [u8; 24] {
+        let mut bytes = [0; 24];
+        bytes[..16].copy_from_slice(&self.database.0);
+        bytes[16..].copy_from_slice(&self.marker.0.to_be_bytes());
+        bytes
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FenceNamespace(pub Digest);
@@ -188,7 +214,7 @@ pub struct FenceRange {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FenceConfirmation {
     pub range: FenceRange,
-    pub incarnation: Incarnation,
+    pub incarnation: FenceIncarnation,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -231,7 +257,7 @@ struct LedgerFences {
     enrolled: bool,
     entries: BTreeMap<FenceKey, (FenceValue, Version)>,
     sealed: BTreeMap<FenceLineage, (FenceUpper, Version)>,
-    confirmed: BTreeMap<FenceLineage, (Incarnation, Version)>,
+    confirmed: BTreeMap<FenceLineage, (FenceIncarnation, Version)>,
 }
 
 impl LedgerFences {
@@ -242,8 +268,21 @@ impl LedgerFences {
 
     /// Partition at the old and new endpoints, coalescing adjacent pieces with the same receipt.
     fn put_seal(&mut self, span: FenceSpan, at: Version, join: bool) -> bool {
+        let touching = self
+            .sealed
+            .range(..span.from)
+            .next_back()
+            .filter(|(_, (upper, _))| *upper >= FenceUpper::To(span.from))
+            .into_iter()
+            .chain(
+                self.sealed
+                    .range(span.from..)
+                    .take_while(|(from, _)| FenceUpper::To(**from) <= span.upper),
+            )
+            .map(|(&from, &entry)| (from, entry))
+            .collect::<Vec<_>>();
         let mut cuts = BTreeSet::from([FenceUpper::To(span.from), span.upper]);
-        for (&from, &(upper, _)) in &self.sealed {
+        for &(from, (upper, _)) in &touching {
             cuts.extend([FenceUpper::To(from), upper]);
         }
         let mut pieces: Vec<(FenceSpan, Version)> = Vec::new();
@@ -269,12 +308,14 @@ impl LedgerFences {
         let sealed = pieces
             .into_iter()
             .map(|(span, at)| (span.from, (span.upper, at)))
-            .collect();
-        if self.sealed == sealed {
+            .collect::<Vec<_>>();
+        if touching == sealed {
             return false;
         }
-        self.sealed = sealed;
-        self.entries.retain(|key, _| !span.contains(key.lineage));
+        for (from, _) in touching {
+            self.sealed.remove(&from);
+        }
+        self.sealed.extend(sealed);
         true
     }
 
@@ -290,14 +331,22 @@ impl LedgerFences {
     }
 
     fn seal(&mut self, span: FenceSpan, at: Version, join: bool) -> bool {
+        let start = Included(FenceKey {
+            lineage: span.from,
+            slot: 0,
+        });
+        let end = match span.upper {
+            FenceUpper::To(lineage) => Excluded(FenceKey { lineage, slot: 0 }),
+            FenceUpper::IdEnd => Unbounded,
+        };
         let covered: Vec<_> = self
             .entries
-            .iter()
-            .filter(|(key, _)| span.contains(key.lineage))
+            .range((start, end))
             .map(|(&key, &(value, at))| (key, value, at))
             .collect();
         let changed = self.put_seal(span, at, join);
         for (key, value, at) in covered {
+            self.entries.remove(&key);
             self.join_entry(key, value, at);
         }
         changed
@@ -336,6 +385,11 @@ impl FenceRegister {
     /// Record the enrollment acknowledged before the ordered append.
     pub fn mark_enrolled(&mut self, namespace: FenceNamespace, ledger: DatabaseId) {
         self.ledger_mut(namespace, ledger).enrolled = true;
+    }
+
+    /// Remember a ledger that must be enrolled when its inherited image opens.
+    pub fn remember_ledger(&mut self, namespace: FenceNamespace, ledger: DatabaseId) {
+        self.ledger_mut(namespace, ledger);
     }
 
     pub fn get(&self, fence: FenceId) -> Option<FenceState> {
@@ -395,7 +449,7 @@ impl FenceRegister {
         })
     }
 
-    pub fn confirms(&self, fence: FenceId, incarnation: Incarnation) -> bool {
+    pub fn confirms(&self, fence: FenceId, incarnation: FenceIncarnation) -> bool {
         let lineage = fence.key.lineage;
         self.0
             .get(&(fence.namespace, lineage.ledger))
@@ -408,39 +462,53 @@ impl FenceRegister {
         &mut self,
         namespace: FenceNamespace,
         mutation: FenceMutation,
-        incarnation: Incarnation,
+        incarnation: FenceIncarnation,
         at: Version,
     ) -> bool {
         match mutation {
             FenceMutation::Raise { key, value } => {
-                let fence = FenceId { namespace, key };
-                let current = self.get(fence);
-                if current.is_some_and(|current| current.value >= value) {
-                    return false;
-                }
-                let raised_at = current.map_or(at, |current| current.raised_at.max(at));
-                self.ledger_mut(namespace, key.lineage.ledger)
-                    .entries
-                    .insert(key, (value, raised_at));
-                true
+                self.raise(FenceId { namespace, key }, value, at)
             }
-            FenceMutation::Seal(span) => self
-                .ledger_mut(namespace, span.from.ledger)
-                .seal(span, at, false),
-            FenceMutation::Confirm(lineage) => {
-                let fence = FenceId {
-                    namespace,
-                    key: FenceKey { lineage, slot: 0 },
-                };
-                if self.confirms(fence, incarnation) {
-                    return false;
-                }
-                self.ledger_mut(namespace, lineage.ledger)
-                    .confirmed
-                    .insert(lineage, (incarnation, at));
-                true
-            }
+            FenceMutation::Seal(span) => self.seal(namespace, span, at),
+            FenceMutation::Confirm(lineage) => self.confirm(namespace, lineage, incarnation, at),
         }
+    }
+
+    pub fn raise(&mut self, fence: FenceId, value: FenceValue, at: Version) -> bool {
+        let current = self.get(fence);
+        if current.is_some_and(|current| current.value >= value) {
+            return false;
+        }
+        let raised_at = current.map_or(at, |current| current.raised_at.max(at));
+        self.ledger_mut(fence.namespace, fence.key.lineage.ledger)
+            .entries
+            .insert(fence.key, (value, raised_at));
+        true
+    }
+
+    pub fn seal(&mut self, namespace: FenceNamespace, span: FenceSpan, at: Version) -> bool {
+        self.ledger_mut(namespace, span.from.ledger)
+            .seal(span, at, false)
+    }
+
+    pub fn confirm(
+        &mut self,
+        namespace: FenceNamespace,
+        lineage: FenceLineage,
+        incarnation: FenceIncarnation,
+        at: Version,
+    ) -> bool {
+        let fence = FenceId {
+            namespace,
+            key: FenceKey { lineage, slot: 0 },
+        };
+        if self.confirms(fence, incarnation) {
+            return false;
+        }
+        self.ledger_mut(namespace, lineage.ledger)
+            .confirmed
+            .insert(lineage, (incarnation, at));
+        true
     }
 
     /// RC7 joins durable floors, keeping this database's local enrollment state.

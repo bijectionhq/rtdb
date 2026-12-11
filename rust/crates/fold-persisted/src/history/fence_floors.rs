@@ -1,0 +1,213 @@
+//! The optional checkpoint image of the non-rewound tenure-fence floors.
+
+use std::collections::BTreeMap;
+use std::num::NonZeroU64;
+
+use prost::Message;
+use rtdb_typed::fence::{
+    FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace, FenceRegister, FenceSpan,
+    FenceUpper, FenceValue,
+};
+use rtdb_value::{
+    coord::{DatabaseId, Version},
+    error::Result,
+    schema::{Schema, SchemaId},
+};
+
+use super::snapshots::{invalid, malformed};
+use crate::{
+    proto::{self, fence_floors as wire},
+    schemas::{FENCE_FLOORS_ID, FENCE_FLOORS_NAME},
+};
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct FenceFloors(pub FenceRegister);
+
+impl FenceFloors {
+    fn wire(&self) -> proto::FenceFloors {
+        let mut ledgers: BTreeMap<_, _> = self
+            .0
+            .ledgers()
+            .map(|(namespace, ledger, enrolled)| {
+                (
+                    (namespace, ledger),
+                    wire::Ledger {
+                        namespace: Some(namespace.0.to_vec()),
+                        ledger_id: Some(ledger.0.to_vec()),
+                        enrolled,
+                        entries: Vec::new(),
+                        seals: Vec::new(),
+                        confirmations: Vec::new(),
+                    },
+                )
+            })
+            .collect();
+        for entry in self.0.entries() {
+            let scope = (entry.fence.namespace, entry.fence.key.lineage.ledger);
+            let value = match entry.value {
+                FenceValue::At(at) => wire::entry::Value::At(at.get()),
+                FenceValue::Sealed => wire::entry::Value::Sealed(wire::Sealed {}),
+            };
+            ledgers
+                .get_mut(&scope)
+                .expect("entry's ledger")
+                .entries
+                .push(wire::Entry {
+                    key: Some(entry.fence.key.bytes().to_vec()),
+                    value: Some(value),
+                    raised_at: Some(entry.raised_at.0),
+                });
+        }
+        for range in self.0.seals() {
+            let scope = (range.namespace, range.span.from().ledger);
+            let upper = match range.span.upper() {
+                FenceUpper::To(to) => wire::seal::Upper::To(to.bytes().to_vec()),
+                FenceUpper::IdEnd => wire::seal::Upper::IdEnd(wire::Sealed {}),
+            };
+            ledgers
+                .get_mut(&scope)
+                .expect("range's ledger")
+                .seals
+                .push(wire::Seal {
+                    from: Some(range.span.from().bytes().to_vec()),
+                    upper: Some(upper),
+                    raised_at: Some(range.raised_at.0),
+                });
+        }
+        for confirmation in self.0.confirmations() {
+            let range = confirmation.range;
+            let scope = (range.namespace, range.span.from().ledger);
+            ledgers
+                .get_mut(&scope)
+                .expect("confirmation's ledger")
+                .confirmations
+                .push(wire::Confirmation {
+                    lineage: Some(range.span.from().bytes().to_vec()),
+                    incarnation: Some(confirmation.incarnation.bytes().to_vec()),
+                    raised_at: Some(range.raised_at.0),
+                });
+        }
+        proto::FenceFloors {
+            ledgers: ledgers.into_values().collect(),
+        }
+    }
+}
+
+impl Schema for FenceFloors {
+    const NAME: &'static str = FENCE_FLOORS_NAME;
+    const ID: SchemaId = FENCE_FLOORS_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        if self.0.is_empty() {
+            return Err(invalid("An empty fence floor image must be absent"));
+        }
+        Ok(self.wire().encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let message = proto::FenceFloors::decode(bytes).map_err(malformed)?;
+        let mut image = FenceRegister::default();
+        for ledger in &message.ledgers {
+            let namespace = FenceNamespace(fixed(ledger.namespace.as_deref())?);
+            let id = DatabaseId(fixed(ledger.ledger_id.as_deref())?);
+            image.remember_ledger(namespace, id);
+            if ledger.enrolled {
+                image.mark_enrolled(namespace, id);
+            }
+            for seal in &ledger.seals {
+                let from = FenceLineage::from_bytes(fixed(seal.from.as_deref())?);
+                let upper = match &seal.upper {
+                    Some(wire::seal::Upper::To(to)) => {
+                        FenceUpper::To(FenceLineage::from_bytes(fixed(Some(to))?))
+                    }
+                    Some(wire::seal::Upper::IdEnd(_)) => FenceUpper::IdEnd,
+                    None => return Err(invalid("A fence seal is missing its upper bound")),
+                };
+                let span = FenceSpan::new(from, upper)
+                    .ok_or_else(|| invalid("A fence seal's bounds must define a ledger range"))?;
+                image.seal(namespace, span, raised_at(seal.raised_at)?);
+            }
+            for entry in &ledger.entries {
+                let key = FenceKey::from_bytes(fixed(entry.key.as_deref())?);
+                let value = match &entry.value {
+                    Some(wire::entry::Value::At(at)) => FenceValue::at(*at)
+                        .ok_or_else(|| invalid("A fence value must be positive"))?,
+                    Some(wire::entry::Value::Sealed(_)) => FenceValue::Sealed,
+                    None => return Err(invalid("A fence is missing its value")),
+                };
+                image.raise(
+                    FenceId { namespace, key },
+                    value,
+                    raised_at(entry.raised_at)?,
+                );
+            }
+            for confirmation in &ledger.confirmations {
+                let lineage = FenceLineage::from_bytes(fixed(confirmation.lineage.as_deref())?);
+                let incarnation =
+                    FenceIncarnation::from_bytes(fixed(confirmation.incarnation.as_deref())?);
+                image.confirm(
+                    namespace,
+                    lineage,
+                    incarnation,
+                    raised_at(confirmation.raised_at)?,
+                );
+            }
+        }
+        let section = Self(image);
+        if section.0.is_empty() || section.wire() != message {
+            return Err(invalid(
+                "Fence floors must be nonempty and canonical within each distinct ordered ledger",
+            ));
+        }
+        Ok(section)
+    }
+}
+
+fn fixed<const N: usize>(bytes: Option<&[u8]>) -> Result<[u8; N]> {
+    bytes
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or_else(|| invalid("A fence floor field has the wrong width"))
+}
+
+fn raised_at(at: Option<u64>) -> Result<Version> {
+    at.and_then(NonZeroU64::new)
+        .map(|at| Version(at.get()))
+        .ok_or_else(|| invalid("A fence floor must name a positive change version"))
+}
+
+impl super::DbHead {
+    pub fn fence_floors(&self) -> &FenceRegister {
+        &self.index.fence_floors.0
+    }
+
+    pub fn fence_incarnation(&self) -> FenceIncarnation {
+        FenceIncarnation {
+            database: DatabaseId(self.index.cut.basis.database_id()),
+            marker: self.last_restore_marker().unwrap_or_default(),
+        }
+    }
+
+    /// Install this edition of the ordered register in the resulting head.
+    pub fn with_fence_floors(&self, floors: FenceRegister) -> Self {
+        let mut next = self.clone();
+        next.index_mut().fence_floors = FenceFloors(floors);
+        next
+    }
+
+    /// A birth or promotion joins the latest source listings before any admission in the new incarnation.
+    pub fn with_inherited_fence_floors<'a>(
+        &self,
+        listings: impl IntoIterator<Item = &'a FenceRegister>,
+    ) -> Self {
+        let mut floors = self.fence_floors().clone();
+        for listing in listings {
+            floors.join(listing);
+        }
+        floors.reset_confirmations();
+        floors.reset_enrollments();
+        self.with_fence_floors(floors)
+    }
+}
+
+#[cfg(test)]
+mod tests;

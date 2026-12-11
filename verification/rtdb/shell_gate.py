@@ -18857,6 +18857,15 @@ class ShellTests(unittest.TestCase):
             (".cloned()",),
         )
 
+    def test_tenure_fences_keep_floors_and_reset_admission_at_birth(self):
+        law = "a new incarnation joins source floors and resets confirmations and enrollment (R84 F1, F2, F5)"
+        for line in ("floors.join(listing);", "floors.reset_confirmations();", "floors.reset_enrollments();"):
+            self.check_rejected_replacements("tenure-fences", law, line, ("",))
+        self.check_rejected_replacements(
+            "tenure-fences", "an untouched database writes no fence snapshot (R84 F4)",
+            "if !self.fence_floors.0.is_empty() {", ("if true {",),
+        )
+
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"
         top = "head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root"

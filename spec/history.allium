@@ -14,6 +14,10 @@
 -- For adoption the physical floor frame must lie at or below the moved log cut.
 -- SealsAfter accepts physical endpoints and authenticates their versions before judging an undone interval.
 -- A sharded restore receipt publishes the selected version cut and the physical home log position of its committed marker.
+-- R84 fence floors are persisted with the head's registers only after a fence scope exists.
+-- Restore keeps entries and seals from the head and clears all confirmations.
+-- Birth joins the latest source listings independently of the data cut and clears confirmations and enrollment bits.
+-- The fence incarnation identifies a database and its latest logical restore marker.
 -- Its undone interval uses versions at both ends.
 -- It also supplies their shared row-deadline slot transitions, restore reconciliation and fired-index keys.
 -- Reconstructing slots orders their arms and removals by commit version when system times tie.
