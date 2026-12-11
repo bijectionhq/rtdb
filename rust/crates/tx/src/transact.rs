@@ -77,11 +77,25 @@ pub struct Window {
     pub not_after: Option<Timestamp>,
 }
 
+/// A capacity reservation for an all-owner grant, issued at home outside the ordered queues.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SpanGrant {
+    pub principal: [u8; 32],
+    pub ticket: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Span {
+    Requested,
+    Admitted(u64),
+}
+
 /// An `rtdb.data.v1` typed-table submission carried as its own typed arm on [`GuardedWrite`],
 /// separate from ordinary row/catalog operations.
 #[derive(Clone, Debug)]
 pub struct AdapterSubmission {
     pub principal: [u8; 32],
+    pub(crate) span: Option<Span>,
     pub submit: rtdb_typed::submit::Submit,
     pub(crate) fences: FencePremises,
     /// Ordered enrollment evidence supplied by an owner of a placed database.
@@ -386,6 +400,33 @@ impl GuardedWrite {
         self.adapter.as_ref().map(|submission| (&submission.principal, &submission.submit))
     }
 
+    /// Carries the trusted adapter's authorization to request a SPAN turn.
+    pub fn with_span(mut self, span: bool) -> Self {
+        if let Some(submission) = &mut self.adapter {
+            submission.span = span.then_some(Span::Requested);
+        }
+        self
+    }
+
+    pub fn span_waiter(&self) -> Option<[u8; 32]> {
+        self.adapter.as_ref().and_then(|submission| {
+            matches!(submission.span, Some(Span::Requested)).then_some(submission.principal)
+        })
+    }
+
+    pub fn admit_span(&mut self, grant: SpanGrant) {
+        if let Some(submission) = &mut self.adapter {
+            debug_assert_eq!(submission.principal, grant.principal);
+            submission.span = Some(Span::Admitted(grant.ticket));
+        }
+    }
+
+    pub fn span_grant(&self) -> Option<SpanGrant> {
+        let submission = self.adapter.as_ref()?;
+        let Some(Span::Admitted(ticket)) = submission.span else { return None };
+        Some(SpanGrant { principal: submission.principal, ticket })
+    }
+
     /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
     pub fn adapter(principal: [u8; 32], submit: rtdb_typed::submit::Submit) -> Self {
         Self::adapter_admitted(principal, submit, rtdb_value::labels::DecisionVisibility::unrestricted())
@@ -512,7 +553,7 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, submit, work: None, publication_manifest, publication_intent, publication_settlement: None,
+                principal, span: None, submit, work: None, publication_manifest, publication_intent, publication_settlement: None,
                 fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,

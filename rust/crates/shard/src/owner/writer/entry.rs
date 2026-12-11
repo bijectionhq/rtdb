@@ -35,6 +35,12 @@ impl ShardRequest {
         }
     }
 
+    pub(crate) fn admit_span(&mut self, grant: rtdb_tx::transact::SpanGrant) {
+        match self {
+            Self::Plain(transact) | Self::Restricted { transact, .. } | Self::Granted { transact, .. } => transact.admit_span(grant),
+        }
+    }
+
     /// The reservation turn the request's decision is ordered by (SHARD-v2 R40): the caller's attempt and the class tokens it
     /// yields to, carried on its transaction. `None` where it holds none and yields to nothing.
     pub fn turn(&self) -> Option<&rtdb_typed::reservation::Turn> { self.transact().turn() }

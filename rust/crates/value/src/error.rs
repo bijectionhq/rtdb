@@ -325,6 +325,7 @@ pub enum BusyKind {
     FenceRegistersUnavailable,
     FenceRegisterBehind,
     FenceRegisterRebuilt,
+    SpanBusy,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -553,7 +554,8 @@ impl Kind {
                 | BusyKind::FencesUnenrolled
                 | BusyKind::FenceRegistersUnavailable
                 | BusyKind::FenceRegisterBehind
-                | BusyKind::FenceRegisterRebuilt,
+                | BusyKind::FenceRegisterRebuilt
+                | BusyKind::SpanBusy,
             ) => Retry::Later,
             Self::Unavailable(UnavailableKind::Stopping | UnavailableKind::PeerIo | UnavailableKind::TerminalUnsealed) => {
                 Retry::Now
@@ -675,6 +677,7 @@ impl Kind {
             Self::Busy(BusyKind::FenceRegistersUnavailable) => "rtdb/fence-registers-unavailable",
             Self::Busy(BusyKind::FenceRegisterBehind) => "rtdb/fence-register-behind",
             Self::Busy(BusyKind::FenceRegisterRebuilt) => "rtdb/fence-register-rebuilt",
+            Self::Busy(BusyKind::SpanBusy) => "rtdb.shard/span-busy",
             Self::Forbidden(ForbiddenKind::FenceEnrolledCellMove) => "rtdb/fence-enrolled-cell-move",
             Self::Conflict(ConflictKind::WriterEpochStale) => "rtdb.error/conflict-writer-epoch-stale",
             Self::Conflict(ConflictKind::Quarantined) => "rtdb.error/conflict-quarantined",

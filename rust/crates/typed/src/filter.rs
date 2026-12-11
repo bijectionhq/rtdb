@@ -2,6 +2,7 @@
 //! A [`Predicate`] always names its table and its places: explicit places and place families, or none of either, which
 //! selects every place.
 //! Every-place reads and feeds require the current writer epoch or unrestricted Read over the database.
+//! An epoch-free Submit using an every-place guard also needs Write and an explicit SPAN grant.
 //!
 //! Evaluation is two-valued: a comparison, membership, prefix or containment test with a `Null` side is false, `IsNull`
 //! is the only test that holds on `Null`, and `Not` negates.

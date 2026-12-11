@@ -122,6 +122,26 @@ impl Routes {
     /// Forgets `shard`'s queue: a request routed to `shard` from now on is answered `Moved`.
     pub(crate) fn close(&self, shard: ShardId) { self.lock().remove(&shard); }
 
+    /// Background turns wait on home before joining any owner queue.
+    pub(crate) fn enqueue(self: &Arc<Self>, job: Job) {
+        let Work::Request(request) = &job.request else { return self.dispatch(job) };
+        let Some(principal) = request.transact().span_waiter() else { return self.dispatch(job) };
+        let routes = Arc::clone(self);
+        tokio::spawn(async move {
+            let Job { request: Work::Request(mut request), hops, reply } = job else { unreachable!() };
+            let turn = match routes.home.admit_span(principal).await {
+                Ok(turn) => turn,
+                Err(error) => return reply.send(Err(error)),
+            };
+            request.admit_span(turn.grant());
+            let (send, receive) = oneshot::channel();
+            routes.dispatch(Job { request: Work::Request(request), hops, reply: Reply::Receipt(send) });
+            let result = receive.await.unwrap_or_else(|_| Err(rtdb_writer::writer::pipeline_closed()));
+            drop(turn);
+            reply.send(result);
+        });
+    }
+
     /// Sends `job` to the queue of the shard that owns it, or answers it `Moved` when no writer of that shard runs here.
     pub(crate) fn dispatch(&self, job: Job) {
         let shard = self.owner(&job.request);

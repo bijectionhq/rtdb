@@ -20,7 +20,7 @@ async fn opened() -> (Database, ShardGrant) {
 
 /// The transaction shard 1 coordinates over itself and home, granted through its own port.
 async fn granted(database: Database) -> (Database, ShardGrant) {
-    let ask = XactAsk { joined: Vec::new(),
+    let ask = XactAsk { span: None, joined: Vec::new(),
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION,
@@ -30,6 +30,39 @@ async fn granted(database: Database) -> (Database, ShardGrant) {
     let granted = database.port(PARTICIPANT).await.grant_xact(ask).await.unwrap();
     let [grant] = granted.grants.as_slice() else { panic!("one grant") };
     (database, *grant)
+}
+
+#[tokio::test]
+async fn waiting_for_span_leaves_ordinary_grants_free_and_the_decision_reopens_span() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
+    let turn = database.home.admit_span([1; 32]).await.unwrap();
+    let mut waiting = std::pin::pin!(database.home.admit_span([2; 32]));
+    assert!(futures::poll!(&mut waiting).is_pending());
+    let ordinary = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
+    assert!(futures::poll!(&mut waiting).is_pending());
+    let released = ordinary.grants.iter().map(|grant| grant.version).collect();
+    database.home.submit(FrameBatch {
+        terms: Default::default(), shard: ShardId::HOME, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH,
+        released, frames: Vec::new(),
+    }).await.unwrap();
+
+    let mut request = XactAsk {
+        span: Some(turn.grant()), joined: Vec::new(),
+        shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
+        transaction: TRANSACTION, participants: BTreeSet::from([PARTICIPANT]), scoped: None,
+    };
+    let port = database.port(PARTICIPANT).await;
+    assert!(crate::is_stale(&port.grant_xact(request.clone()).await.unwrap_err()));
+    request.participants.insert(ShardId::HOME);
+    let granted = port.grant_xact(request).await.unwrap();
+    let grant = granted.grants[0];
+    database.home.xact_ready(grant.version).await.unwrap();
+    assert!(futures::poll!(&mut waiting).is_pending());
+    submit_xact(&database, grant, xact_of(grant, TRANSACTION, XactOutcome::Refuse, Vec::new(), Vec::new())).await.unwrap().unwrap();
+    assert_eq!(waiting.await.unwrap().grant().principal, [2; 32]);
+    assert_eq!(turn.grant().principal, [1; 32]);
 }
 
 /// The cross-shard records the database's logs hold (home's, and each shard's own), as `(stream, version, record)`.
@@ -375,7 +408,7 @@ async fn a_read_only_participant_takes_no_copy_and_its_own_writes_are_not_blocke
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     database.home.place(vec![quarter(0x80)], READER, 1).await.unwrap();
-    let ask_of = XactAsk { joined: Vec::new(),
+    let ask_of = XactAsk { span: None, joined: Vec::new(),
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT, READER]),
@@ -420,7 +453,7 @@ async fn the_writes_ahead_of_a_transaction_share_its_grant_and_its_append() {
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
     let open = Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false };
     let asked = XactAsk {
-        joined: vec![open, open],
+        span: None, joined: vec![open, open],
         shard: PARTICIPANT, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: open, transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME, PARTICIPANT]),
         scoped: None,

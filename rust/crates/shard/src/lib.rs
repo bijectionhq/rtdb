@@ -34,7 +34,7 @@ mod due_inventory;
 mod claims;
 mod kept_owner;
 mod errors;
-pub use errors::CERTIFICATE_REQUIRED;
+pub use errors::{CERTIFICATE_REQUIRED, SPAN_BUSY};
 mod plane;
 mod multi;
 mod owner;

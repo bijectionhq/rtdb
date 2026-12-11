@@ -756,7 +756,7 @@ impl ShardWriter {
         // those of its member place, whose custody slots any owner of a cell of the place holds. An advance names no table to
         // locate its place by, so every owner is asked; one holding no slot of the cursor covers nothing. A Publish whose staged
         // parts or terminal carry reaction edits is one such edit, its manifest settled in the same `Xact` (R37, R57 §7).
-        if super::reacts(&ready.transact) {
+        if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {
             shards.extend(super::custody_owners(placement));
         }
         if shards.iter().all(|shard| *shard == self.shard) {
@@ -785,6 +785,9 @@ impl ShardWriter {
         let mut misses = misses;
         let mut alone = Joined { writes: &[], replies: Vec::new() };
         loop {
+            if work.write().and_then(|ready| ready.transact.span_grant()).is_some() {
+                participants.extend(super::custody_owners(self.head().meta.shard_placement()));
+            }
             match self.cross_attempt(work, &participants, &mut alone).await {
                 Ok(Attempted::Committed(receipt)) => return Ok(receipt),
                 Ok(Attempted::Answered(reply)) => return reply,
@@ -810,7 +813,7 @@ impl ShardWriter {
                 }
                 Err(error) => {
                     self.pipeline.withdraw();
-                    self.uncertain |= !is_definite(&error);
+                    self.uncertain |= !is_definite(&error) && !error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::SpanBusy));
                     let retry = is_stale(&error) && readmissions < READMISSIONS && match self.catch_up().await {
                         Ok(()) => !self.fenced(),
                         Err(_) => false,
@@ -1036,6 +1039,7 @@ impl ShardWriter {
             joined: admitted.iter().map(|admitted| Ask::of(&joined.writes[admitted.index].transact, admitted.floor, false)).collect(),
             transaction, participants: participants.clone(),
             scoped: work.scoped().cloned(),
+            span: work.write().and_then(|ready| ready.transact.span_grant()),
         }).await?;
         // Every exit from here appends a `Refuse` where it does not commit (X3): a participant stays held until its copy
         // lands.

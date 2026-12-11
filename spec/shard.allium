@@ -624,3 +624,19 @@ entity AnchorAtCut {
 -- The home opener reads each enrolled namespace once per refresh, renews directory entries only across store epochs, and leaves the grant path running during store reads.
 -- An omitted tag loses claim admission when the owner folds the enrollment replacement.
 -- A lineage mutation carries the counter sampled at its register read to home’s ordered append check.
+
+
+entity SpanAdmission {
+    -- R79 S4: background turns wait at home before their requests reach an owner or the sequencer.
+    -- The turn names one admitted principal and one database.
+    -- A granted all-owner transaction holds a slot until home learns its decision.
+    span_in_flight: Integer
+    span_limit: Integer
+    ordinary_grants_waiting_for_span_capacity: Integer
+    turns_for_principal: Integer
+
+    invariant SpanBoundsOnlyBackgroundTurns {
+        span_in_flight <= span_limit and turns_for_principal <= 1
+            and ordinary_grants_waiting_for_span_capacity == 0
+    }
+}

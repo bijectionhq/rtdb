@@ -900,12 +900,12 @@ impl WriterHandle {
         let local = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
-            .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
+            .with_span(speculation.span).open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         let mut speculation = speculation;
         loop {
             let mut applied = self.watch_applied();
             let (decided, progress) = oneshot::channel();
-            let attempt = SpeculativeSubmit { basis_generation: speculation.basis_generation, decided: Some(decided) };
+            let attempt = SpeculativeSubmit { basis_generation: speculation.basis_generation, decided: Some(decided), ..Default::default() };
             let claims = self.verify_claims(&request, None).await;
             let submitted = self.order(request.clone(), claims, |reply| Origin::Typed {
                 epoch, grant, seal, speculation: attempt, reply,

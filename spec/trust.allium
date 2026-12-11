@@ -475,3 +475,7 @@ invariant ScopedCredentialEnforcesScope {
     for action in AuthorizedAction:
         action.admitted implies (action.token.scope.unscoped or action.token.scope.labels.non_empty)
 }
+
+-- R79 §3.6: SPAN occupies bit 5 of the rights set.
+-- A configured grant or capability leaf must explicitly grant it to a background-turn principal.
+-- Write, Read and ReadProtected do not imply SPAN.

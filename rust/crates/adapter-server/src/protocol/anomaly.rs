@@ -113,6 +113,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             }.into(),
         }),
         Kind::Conflict(ConflictKind::PublicationMoved) => Reason::PublicationMoved(Empty {}),
+        Kind::Busy(BusyKind::SpanBusy) => Reason::SpanBusy(Empty {}),
         Kind::Busy(BusyKind::StagingExhausted) => Reason::StagingExhausted(Empty {}),
         Kind::Busy(BusyKind::ErasureBehind) => Reason::ErasureBehind(Empty {}),
         Kind::Busy(BusyKind::EraseStagingHeld) => Reason::EraseStagingHeld(Empty {}),

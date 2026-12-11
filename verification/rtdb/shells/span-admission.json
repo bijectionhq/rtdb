@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)": "rights\\.contains\\(Right::Write\\) && rights\\.contains\\(Right::Span\\) && every_place_read_allowed\\(None, principal, name\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/lane.rs"
+      ],
+      "require": {
+        "a background turn takes a home reservation before the owner queue (R79 S4)": "let turn = match routes\\.home\\.admit_span\\(principal\\)\\.await \\{[\\s\\S]*?request\\.admit_span\\(turn\\.grant\\(\\)\\);[\\s\\S]*?routes\\.dispatch\\(Job"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/span.rs"
+      ],
+      "require": {
+        "the FIFO admission limits both database capacity and outstanding turns per principal (R79 S4)": "const SPAN_XACTS_MAX: usize = 1;[\\s\\S]*?Semaphore::new\\(SPAN_XACTS_MAX\\)[\\s\\S]*?if turns\\.contains_key\\(&principal\\)[\\s\\S]*?Arc::clone\\(&self.slots\\)\\.acquire_owned\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "home checks the reserved turn and all active owners before assigning a span version (R79 S4)": "!span::owners\\(state\\.meta\\.shard_placement\\(\\)\\)\\.all\\(\\|owner\\| ask\\.participants\\.contains\\(&owner\\)\\)[\\s\\S]*?Some\\(self.spans.get\\(grant\\)\\?\\)[\\s\\S]*?state.xacts.hold_span\\(grant.version, turn\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts.rs"
+      ],
+      "require": {
+        "the durable decision releases its turn (R79 S4)": "open.end = Some\\(end\\);\\s*if let Some\\(turn\\) = open.span.take\\(\\) \\{\\s*turn.release\\(\\);"
+      }
+    }
+  ]
+}

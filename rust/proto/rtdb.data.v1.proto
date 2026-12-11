@@ -450,7 +450,8 @@ message ValidSelect {
 // A PlaceSetUnion names its families inside the filter and leaves both lists empty.
 // Otherwise, empty places and families select every place of the table. RTDB admits an
 // every-place read to a request under the current writer epoch or with
-// unrestricted Read over the database.
+// unrestricted Read over the database. A Submit using an every-place guard
+// without an epoch also needs Write and an explicit SPAN grant.
 message Predicate {
   Table table = 1;
   repeated bytes places = 2;
@@ -3826,6 +3827,8 @@ message Refusal {
     Empty unit_id_too_short = 99;
     CertificateRequired certificate_required = 110;
     EscrowDenied escrow_denied = 111;
+    // NOT_APPLIED: an outstanding background turn holds the principal's slot or the request ran out of patience.
+    Empty span_busy = 112;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

@@ -688,7 +688,7 @@ impl Sharded {
     /// [`REROUTES`](crate::REROUTES) the `Moved` is the answer. Waits on nothing: the pipeline goes on at once.
     pub(crate) fn dispatch(&mut self, request: ShardRequest, reply: Reply) {
         self.resume();
-        self.routes.dispatch(Job { request: Work::Request(request), hops: 0, reply });
+        self.routes.enqueue(Job { request: Work::Request(request), hops: 0, reply });
     }
 
     /// Orders `commit`, a change of the anchor table, at the writer of the shard owning the cell `at` with every lane running,

@@ -297,7 +297,13 @@ The hosted transaction adapter checks at compile time that the portable submit e
 `rtdb-adapter-server` checks the counts and the encoded bytes before the writer (`verbs::data::submit`) and charges the named rows once they are decoded, in the one lowering the writer and the suspended wake share (`native::lower_submit_branches`); either refuses `AppendEnvelopeExceeded`, `NOT_APPLIED`, and leaves the submit session open.
 A submit reads its guards at the ordered predecessor, with at most 2048 predicates, each over at most 1024 filter terms.
 The client forms its submit using separate `Read` calls of at most 64 queries at one cut in a 4 MiB request, with at most 4096 rows per answer page.
-A guard predicate naming no place and no family selects every place: `Absent` seeks the table whole and `Unchanged` the whole `changes` index, each as one range, and `rtdb-adapter-server` admits such a guard only to a submission bound to the database's current writer epoch under the writer's own authority, refusing any other `Unauthorized`.
+A guard predicate naming no place and no family selects every place.
+`Absent` seeks the whole table and `Unchanged` the whole `changes` index, each as one range.
+A Submit under the current writer epoch may use either guard.
+An epoch-free Submit requires Write, unrestricted Read and an explicit SPAN grant for its background-turn principal.
+At home, these turns wait in FIFO order before entering an owner write queue.
+The database grants one such all-owner transaction at a time, releases its slot when home learns the decision, and allows one outstanding turn per principal.
+Ordinary grants remain independent of SPAN capacity.
 An `Absent` guard whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries instead of the rows at its places.
 An erase by unit erases each reached row whole, puts back the visible versions that carry no erased unit, and copies every erased version to `sys.held` under its hold; the erase ledger carries it to forks.
 An erase by unit also closes each of its units: in its own decision it puts the unit's marker, a row of the reserved `xt.erased_units` keyed by `rtdb_tx::erased_units::marker_id` (a domain-separated SHA-256 of the unit), and every later decision that lands a row whose `_units` name a closed unit is refused `Erased{unit}` (`ConflictKind::Erased`, `rtdb.error.v1` `ERROR_KIND_CONFLICT_ERASED` with `erased_unit`, `rtdb.data.v1` `Refusal.Erased`).

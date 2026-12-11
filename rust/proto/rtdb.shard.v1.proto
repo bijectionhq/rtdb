@@ -68,6 +68,13 @@ message XactAsk {
   // SHARD-v2 §5.1 K5 (R56 scoped erase), additive: the erase by unit the transaction carries. Home holds every owner of its
   // family's places and anchors, and makes its ScopedGrant durable before any hold or the grant reply. Absent otherwise.
   ScopedAsk scoped = 10;
+  // R79 S4: background turn reserved at home before entering an owner queue.
+  SpanAsk span = 11;
+}
+
+message SpanAsk {
+  bytes principal = 1;
+  uint64 ticket = 2;
 }
 
 // SHARD-v2 §5.1 K5 (R56), additive: a scoped erase's scope (unit digests, the frozen plan, and the family erase a member's

@@ -767,7 +767,7 @@ impl Signable for Delegation {
         let parent_digest = decoder.bytes().ok()?.try_into().ok()?;
         let delegate = PublicKey::from_spki(decoder.bytes().ok()?).ok()?;
         let coverage = decode_coverage(&mut decoder)?;
-        let rights = RightSet::from_bits(decoder.u8().ok()?)?;
+        let rights = RightSet::from_bits(decoder.u8().ok()?);
         let expires_at = Timestamp(decoder.i64().ok()?);
         let access = decode_access(&mut decoder, len)?;
         if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
@@ -828,7 +828,7 @@ impl Signable for Leaf {
         let parent_digest = decoder.bytes().ok()?.try_into().ok()?;
         let subject_key = decoder.bytes().ok()?.try_into().ok()?;
         let coverage = decode_coverage(&mut decoder)?;
-        let rights = RightSet::from_bits(decoder.u8().ok()?)?;
+        let rights = RightSet::from_bits(decoder.u8().ok()?);
         let expires_at = Timestamp(decoder.i64().ok()?);
         let access = decode_access(&mut decoder, len)?;
         if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
@@ -1606,7 +1606,7 @@ pub(crate) fn decode_ceiling(decoder: &mut Decoder<'_>) -> Option<RootCeiling> {
         return None;
     }
     let coverage = decode_coverage(decoder)?;
-    let rights = RightSet::from_bits(decoder.u8().ok()?)?;
+    let rights = RightSet::from_bits(decoder.u8().ok()?);
     let ceiling = RootCeiling { coverage, rights };
     ceiling.valid().then_some(ceiling)
 }

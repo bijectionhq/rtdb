@@ -3458,3 +3458,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: After a drain, only grants issued before the drain may rely on the old enrollment, and an owner decides a claim only with enrollment folded below its granted version.
 - maps-to: R84 Appendix F L2, S1, G1 and TH9.
 - mutation-controls: Keep the old grant enrollment after the drain, ignore a read issued before the drain, omit enrollment from a grant, bypass the owner's folded-version check or turn an unavailable register into a definite refusal.
+
+## R79 S4 SPAN admission
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/span.rs`, `rust/crates/shard/src/owner/lane.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/multi/xacts.rs`.
+- obligation: a background turn enters the ordered owner queue only with a capacity reservation, ordinary grants never wait for capacity, and an in-flight turn holds its reservation until home records the decision or a restore undoes it.
+- maps-to: `spec/shard.allium` `SpanAdmission.SpanBoundsOnlyBackgroundTurns`, `spec/transaction.allium` `RefuseEveryPlaceGuardWithoutAuthority`.
+- mutation-controls: enqueue before reserving, omit an owner, release on grant, or keep the reservation after decision.

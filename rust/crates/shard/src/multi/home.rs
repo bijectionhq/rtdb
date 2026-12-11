@@ -75,6 +75,7 @@ mod loss;
 mod mark;
 mod named_floors;
 mod own;
+pub(crate) mod span;
 mod read_leases;
 mod reservations;
 mod restoring;
@@ -105,6 +106,8 @@ pub struct Home {
     log: Arc<dyn HomeLog>,
     stream: FrameCoordinates,
     state: Mutex<HomeState>,
+    spans: Arc<span::SpanQueue>,
+    resumed_through: Version,
     /// The number of global records committed, which a gated grant waits on.
     globals_committed: watch::Sender<u64>,
     /// Woken whenever no append is running, for home's own group that must hold the log to itself
@@ -628,6 +631,8 @@ impl Home {
             this: this.clone(),
             log,
             stream,
+            spans: span::SpanQueue::new(),
+            resumed_through: last,
             state: Mutex::new(HomeState {
                 sequencer: Sequencer::home(home_epoch, last),
                 previous: last_time,
@@ -674,6 +679,14 @@ impl Home {
             flush_mail: flush_mail::FlushMail::default(),
             named_floors,
         })
+    }
+
+    pub(crate) async fn admit_span(&self, principal: [u8; 32]) -> Result<Arc<span::SpanTurn>> {
+        let turn = self.spans.admit(principal).await?;
+        if self.lock().xacts.undecided_through(self.resumed_through) {
+            return Err(span::busy());
+        }
+        Ok(turn)
     }
 
     pub fn home_epoch(&self) -> WriterEpoch { self.lock().sequencer.home_epoch() }
@@ -2007,6 +2020,20 @@ impl Home {
                 if !Self::current(&state, &state.meta, ask.shard, ask.epoch, ask.home_epoch) {
                     return Err(stale("The grant's shard epoch or home epoch is no longer current"));
                 }
+                let turn = match ask.span {
+                    Some(grant) => {
+                        if state.xacts.undecided_through(self.resumed_through) || state.xacts.has_span(grant) {
+                            return Err(span::busy());
+                        }
+                        if state.armed.places_pending() ||
+                            !span::owners(state.meta.shard_placement()).all(|owner| ask.participants.contains(&owner))
+                        {
+                            return Err(stale("The SPAN participants do not cover the current owners"));
+                        }
+                        Some(self.spans.get(grant)?)
+                    }
+                    None => None,
+                };
                 let home_epoch = state.sequencer.home_epoch();
                 for &participant in &ask.participants {
                     let placed = participant == ShardId::HOME || state.meta.shard_placement().epoch(participant).is_some();
@@ -2078,6 +2105,9 @@ impl Home {
                             }
                         }
                         return Err(error);
+                    }
+                    if let Some(turn) = turn {
+                        state.xacts.hold_span(grant.version, turn);
                     }
                     let globals = state.globals.iter().filter(|global| global.version > ask.globals_through).cloned().collect();
                     let stream = pushed_frames(&state, ask.shard, ask.applied_through);

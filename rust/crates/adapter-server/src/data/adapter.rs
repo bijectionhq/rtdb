@@ -262,6 +262,11 @@ fn every_place_read_allowed(writer_epoch: Option<u64>, principal: &Principal, na
     writer_epoch.is_some() || (rights.contains(Right::Read) && principal.reader_scope(name) == ReaderScope::Unrestricted)
 }
 
+fn span_guard_allowed(principal: &Principal, name: &str) -> bool {
+    let rights = principal.capability().map_or_else(|| principal.rights_on(name), |capability| capability.rights());
+    rights.contains(Right::Write) && rights.contains(Right::Span) && every_place_read_allowed(None, principal, name)
+}
+
 impl<D: Serves> Call<D> {
     /// Each interest uses its own bound authority. The delivery scope check confirms any named writer epoch.
     fn admit_every_place(&self, every: bool) -> Outcome<()> {
@@ -695,6 +700,16 @@ impl WriteCall {
         Ok(WriterBinding { database, db_log: writer.db_log, epoch: WriterEpoch(writer.epoch) })
     }
 
+    fn span_for_guard(&self, every: bool) -> Outcome<bool> {
+        if !every || self.writer_epoch.is_some() {
+            return Ok(false);
+        }
+        if span_guard_allowed(&self.principal, self.database.name()) {
+            return Ok(true);
+        }
+        Err(Reason::Unauthorized(Default::default()))
+    }
+
     fn admit_writer_guard(&self, every: bool) -> Outcome<()> {
         if every && self.writer_epoch.is_none() {
             return Err(Reason::Unauthorized(Default::default()));
@@ -711,7 +726,6 @@ impl WriteCall {
         work: Option<SubmitWork>,
     ) -> Outcome<SubmitResult> {
         let basis_generation = order.basis;
-        let speculation = rtdb_writer::adapter_submit::SpeculativeSubmit { basis_generation, decided: Some(decided) };
         let submit = order.transaction.map_err(|error| match error {
             DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
@@ -728,7 +742,9 @@ impl WriteCall {
         let grant = submit_grant(&self.principal);
         let within = submit.within;
         let reserve_on_conflict = order.reserve_on_conflict;
-        self.admit_writer_guard(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
+        let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
+        let span = self.span_for_guard(every)?;
+        let speculation = rtdb_writer::adapter_submit::SpeculativeSubmit { basis_generation, decided: Some(decided), span };
         let principal = self.receipt_principal();
         let retry_key = submit.retry_key.clone();
         let kind = order.seal;
@@ -1137,6 +1153,27 @@ mod tests {
         assert!(follows_every_place(&every));
         assert!(!follows_every_place(&proto::Selection { places: vec![bytes::Bytes::from_static(b"home")], ..every.clone() }));
         assert!(!follows_every_place(&proto::Selection { families: vec![bytes::Bytes::from_static(b"tenant")], ..every }));
+    }
+
+    #[test]
+    fn epoch_free_every_place_guards_require_write_span_and_unrestricted_read() {
+        use rtdb_auth::{AccessPolicy, AccountIdentity, RightSet, UserName};
+
+        let rights = RightSet::DATABASE_ALL.with(Right::Span);
+        for (effective, admitted) in [
+            (rights, true),
+            (RightSet::DATABASE_ALL, false),
+            (RightSet::only(Right::Span).with(Right::Read).with(Right::ReadProtected), false),
+            (RightSet::only(Right::Span).with(Right::Write).with(Right::Read), false),
+            (RightSet::only(Right::Span).with(Right::Write).with(Right::ReadProtected), false),
+        ] {
+            let principal = Principal::configured(
+                AccountIdentity::Local(UserName::new("background").unwrap()),
+                AccessPolicy::new(RightSet::NONE, [("orders".to_owned(), effective)].into()), &MemoryBudget::new(1 << 20),
+            ).unwrap();
+            assert_eq!(span_guard_allowed(&principal, "orders"), admitted);
+            assert!(!span_guard_allowed(&principal, "other"));
+        }
     }
 
     /// The scope races of a data call over a real placed database: a page captured before a successor fences its

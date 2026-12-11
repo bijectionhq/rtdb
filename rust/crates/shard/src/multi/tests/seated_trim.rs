@@ -163,7 +163,7 @@ async fn the_remote_shard_s_collection_evidence_advances_after_its_trims() {
 
 /// The transaction shard 1 coordinates over itself and home, granted through its own port: `(v, v + 1)`.
 async fn coordinate(seated: &Seated) -> ShardGrant {
-    let ask = XactAsk { joined: Vec::new(),
+    let ask = XactAsk { span: None, joined: Vec::new(),
         shard: SHARD, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0),
         applied_through: seated.writer.applied_through(),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },

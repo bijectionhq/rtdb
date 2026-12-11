@@ -25,6 +25,7 @@ pub struct XactAsk {
     pub transaction: [u8; 32],
     /// The predicted participants, the coordinator's included.
     pub participants: BTreeSet<ShardId>,
+    pub span: Option<rtdb_tx::transact::SpanGrant>,
     /// The erase by unit it carries (SHARD-v2 §5.1 K5): home holds every owner of its family's places and anchors, and writes its
     /// `ScopedGrant` durably before any hold or the grant reply. `None` for every other transaction.
     pub scoped: Option<ScopedAsk>,

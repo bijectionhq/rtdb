@@ -140,7 +140,7 @@ async fn a_refused_write_does_not_fail_the_writes_batched_beside_it() {
 async fn a_batch_queued_behind_an_open_xact_waits_for_the_copy_and_commits_above_it() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let ask = XactAsk { joined: Vec::new(),
+    let ask = XactAsk { span: None, joined: Vec::new(),
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
         ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
         transaction: [8; 32],

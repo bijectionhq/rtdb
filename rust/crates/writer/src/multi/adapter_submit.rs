@@ -24,9 +24,10 @@ pub struct Decided {
     pub position: u64,
 }
 
-/// The optional speculative basis and progress reply of one typed submit.
+/// Admission and progress of one typed submit.
 #[derive(Default)]
 pub struct SpeculativeSubmit {
+    pub span: bool,
     pub basis_generation: Option<SpeculativeGeneration>,
     pub decided: Option<tokio::sync::oneshot::Sender<Decided>>,
 }

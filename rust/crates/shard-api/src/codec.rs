@@ -128,6 +128,7 @@ pub fn xact_ask(ask_: &XactAsk) -> pb::XactAsk {
         transaction: ask_.transaction.to_vec(),
         participants: ask_.participants.iter().map(|shard| shard.0).collect(),
         scoped: ask_.scoped.as_ref().map(scoped_ask),
+        span: ask_.span.map(|grant| pb::SpanAsk { principal: grant.principal.to_vec(), ticket: grant.ticket }),
     }
 }
 
@@ -171,6 +172,13 @@ fn scoped_ask_from(wire: &pb::ScopedAsk) -> Result<rtdb_shard::ScopedAsk> {
 
 pub fn xact_ask_from(wire: &pb::XactAsk) -> Result<XactAsk> {
     let transaction: [u8; 32] = wire.transaction.as_slice().try_into().map_err(|_| malformed("transaction id"))?;
+    let span = wire.span.as_ref().map(|span| -> Result<_> {
+        if span.ticket == 0 {
+            return Err(malformed("SPAN ticket"));
+        }
+        let principal = span.principal.as_slice().try_into().map_err(|_| malformed("SPAN principal"))?;
+        Ok(rtdb_tx::transact::SpanGrant { principal, ticket: span.ticket })
+    }).transpose()?;
     Ok(XactAsk {
         shard: ShardId(wire.shard), epoch: wire.epoch, home_epoch: WriterEpoch(wire.home_epoch),
         globals_through: Version(wire.globals_through), applied_through: Version(wire.applied_through),
@@ -178,6 +186,7 @@ pub fn xact_ask_from(wire: &pb::XactAsk) -> Result<XactAsk> {
         joined: wire.joined.iter().map(ask_from).collect::<Result<_>>()?, transaction,
         participants: wire.participants.iter().map(|shard| ShardId(*shard)).collect::<BTreeSet<_>>(),
         scoped: wire.scoped.as_ref().map(scoped_ask_from).transpose()?,
+        span,
     })
 }
 

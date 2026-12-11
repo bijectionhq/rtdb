@@ -17412,6 +17412,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("every-place-authority", law, original, mutants)
 
+    def test_r79_span_admission_precedes_ordered_grants_and_last_until_decision(self):
+        for law, original, mutants in (
+            ('only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4)',
+             'rights.contains(Right::Write) && rights.contains(Right::Span) && every_place_read_allowed(None, principal, name)', ('rights.contains(Right::Write) && every_place_read_allowed(None, principal, name)', 'rights.contains(Right::Span)')),
+            ('a background turn takes a home reservation before the owner queue (R79 S4)',
+             'let turn = match routes.home.admit_span(principal).await {', ('let turn = match bypass(principal).await {',)),
+            ('the FIFO admission limits both database capacity and outstanding turns per principal (R79 S4)',
+             'if turns.contains_key(&principal) {', ('if false {',)),
+            ('home checks the reserved turn and all active owners before assigning a span version (R79 S4)',
+             '!span::owners(state.meta.shard_placement()).all(|owner| ask.participants.contains(&owner))', ('false',)),
+            ('the durable decision releases its turn (R79 S4)',
+             'open.end = Some(end);\n        if let Some(turn) = open.span.take() {\n            turn.release();', ('open.end = Some(end);\n        if let Some(turn) = open.span.take() {\n            drop(turn);',)),
+        ):
+            self.check_rejected_replacements("span-admission", law, original, mutants)
+
     def test_r79_cut_certificate_decodes_only_authenticated_wire_fields(self):
         for law, original, mutants in (
             ("wire decoding refuses the unauthenticated slots and binds every frame to both of its rows (R79 §3.3)",

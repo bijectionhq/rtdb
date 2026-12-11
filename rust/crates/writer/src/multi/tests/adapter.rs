@@ -1352,11 +1352,11 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
     let (accepted_progress, accepted) = tokio::sync::oneshot::channel();
     let (refusal, receipt) = tokio::join!(
         writer.adapter_submit_ordered(epoch, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None,
-            DecisionVisibility::unrestricted(), Default::default(), None, SpeculativeSubmit {
+            DecisionVisibility::unrestricted(), Default::default(), None, SpeculativeSubmit { span: false,
                 basis_generation: Some(old), decided: Some(rejected_progress),
             }),
         writer.adapter_submit_ordered(epoch, PRINCIPAL, current, adapter::SubmitSeal::ReceiptOnly, None,
-            DecisionVisibility::unrestricted(), Default::default(), None, SpeculativeSubmit {
+            DecisionVisibility::unrestricted(), Default::default(), None, SpeculativeSubmit { span: false,
                 basis_generation: Some(generation), decided: Some(accepted_progress),
             }),
     );

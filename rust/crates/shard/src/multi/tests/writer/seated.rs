@@ -1094,7 +1094,7 @@ async fn a_merged_back_database_refuses_a_leased_stage_a_speculative_basis_and_a
     let basis = SpeculativeGeneration { incarnation: [7; 16], generation: 4 };
     let ended = handle.adapter_submit_ordered(
         epoch, [4; 32], speculative, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(),
-        Default::default(), None, SpeculativeSubmit { basis_generation: Some(basis), decided: None },
+        Default::default(), None, SpeculativeSubmit { span: false, basis_generation: Some(basis), decided: None },
     ).await.unwrap_err();
     assert_eq!(ended.code, Kind::Conflict(ConflictKind::GenerationEnded).code(), "a merged-back database publishes no speculative head");
 

@@ -34,7 +34,7 @@
         "rust/crates/shard/src/multi/xacts.rs"
       ],
       "require": {
-        "undone by cut takes every undecided transaction above the cut that names the lost shard out of the open set, owing no copy (SHARD-v2 R60 L3)": "self\\.open\\.range\\(Version\\(cut\\.0\\.saturating_add\\(1\\)\\)\\.\\.\\)\\s+\\.filter\\(\\|\\(_,\\s+open\\)\\|\\s+open\\.end\\.is_none\\(\\)\\s+&&\\s+\\(open\\.coordinator\\s+==\\s+shard\\s+\\|\\|\\s+open\\.participants\\.contains\\(&shard\\)\\)\\)[\\s\\S]*?self\\.open\\.remove\\(&v\\);\\s+self\\.waiting\\.retain\\(\\|owed\\|\\s+owed\\.v\\s+!=\\s+v\\);"
+        "undone by cut takes every undecided transaction above the cut that names the lost shard out of the open set, owing no copy (SHARD-v2 R60 L3)": "self\\.open\\.range\\(Version\\(cut\\.0\\.saturating_add\\(1\\)\\)\\.\\.\\)\\s+\\.filter\\(\\|\\(_,\\s+open\\)\\|\\s+open\\.end\\.is_none\\(\\)\\s+&&\\s+\\(open\\.coordinator\\s+==\\s+shard\\s+\\|\\|\\s+open\\.participants\\.contains\\(&shard\\)\\)\\)[\\s\\S]*?if let Some\\(turn\\) = self\\.open\\.remove\\(&v\\)\\.and_then\\(\\|open\\| open\\.span\\) \\{\\s*turn\\.release\\(\\);\\s*\\}\\s+self\\.waiting\\.retain\\(\\|owed\\|\\s+owed\\.v\\s+!=\\s+v\\);"
       }
     },
     {

@@ -555,6 +555,8 @@ entity TypedSubmit {
     guards: List<TypedGuard>
     -- The submission is bound to the database's current writer epoch.
     bound_to_writer_epoch: Boolean
+    has_write_and_span: Boolean
+    unrestricted_read: Boolean
     -- Some guard's predicate names no place and no family.
     guards_every_place: Boolean
     names_undefined_table: Boolean
@@ -652,12 +654,12 @@ rule RefuseUnknownTypedTable {
         submit.applied = false
 }
 
-rule RefuseEveryPlaceGuardOutsideTheWriterEpoch {
+rule RefuseEveryPlaceGuardWithoutAuthority {
     -- A guard whose predicate names no place and no family reads every place of its table.
-    -- Admission grants it only to a submission bound to the database's current writer epoch under the writer's own
-    -- authority; any other submission is refused Unauthorized before it is judged, and records nothing.
+    -- Admission requires the current writer epoch or Write, SPAN and unrestricted Read over the database.
+    -- A submission refused by admission changes nothing.
     when: TypedSubmitJudged(submit)
-    requires: submit.guards_every_place and not submit.bound_to_writer_epoch
+    requires: submit.guards_every_place and not submit.bound_to_writer_epoch and not (submit.has_write_and_span and submit.unrestricted_read)
     ensures:
         submit.applied = false
 }

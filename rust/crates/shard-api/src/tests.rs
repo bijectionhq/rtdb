@@ -168,6 +168,25 @@ async fn a_refusal_of_home_keeps_its_kind_over_the_wire() {
     assert!(is_stale(&refused), "a grant under an epoch home does not hold is Stale, not a lost call");
 }
 
+#[test]
+fn span_ask_round_trips_the_authenticated_ticket() {
+    let ordinary = grant_ask(1);
+    let span = rtdb_tx::transact::SpanGrant { principal: [42; 32], ticket: 2 };
+    let ask = rtdb_shard::XactAsk {
+        shard: ordinary.shard, epoch: ordinary.epoch, home_epoch: ordinary.home_epoch,
+        globals_through: ordinary.globals_through, applied_through: ordinary.applied_through,
+        ask: ordinary.asks[0], joined: Vec::new(), transaction: [3; 32],
+        participants: [ShardId::HOME, ShardId(1)].into(), span: Some(span), scoped: None,
+    };
+    let mut wire = codec::xact_ask(&ask);
+    assert_eq!(codec::xact_ask_from(&wire).unwrap(), ask);
+    wire.span.as_mut().unwrap().ticket = 0;
+    assert!(codec::xact_ask_from(&wire).is_err());
+    wire.span = None;
+    assert_eq!(codec::xact_ask_from(&wire).unwrap().span, None);
+    assert_eq!(across_the_wire(rtdb_shard::SPAN_BUSY).code, rtdb_shard::SPAN_BUSY);
+}
+
 /// What the decoder rebuilds of an error that crossed a process: rtdb.error.v1 carries the kind alone.
 fn across_the_wire(code: Code) -> Anomaly { decode_anomaly(&encode_anomaly(&Anomaly::from_code(code, "crossed"))) }
 

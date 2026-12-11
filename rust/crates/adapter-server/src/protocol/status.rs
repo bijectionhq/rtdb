@@ -115,6 +115,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::CutRetired(_)
         | Reason::CutUnsealable(_)
         | Reason::CertificateRequired(_)
+        | Reason::SpanBusy(_)
         | Reason::Undone(_)
         | Reason::OutsideWindow(_)
         | Reason::ForkNeverAdmitted(_)
@@ -170,7 +171,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::VectorWork(_) => Code::InvalidArgument,
         Reason::Unsupported(_) => Code::Unimplemented,
         Reason::Overloaded(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_)
-        | Reason::ReservationStockExhausted(_) => Code::ResourceExhausted,
+        | Reason::ReservationStockExhausted(_) | Reason::SpanBusy(_) => Code::ResourceExhausted,
         Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_) => Code::Aborted,
         Reason::Gone(_)
         | Reason::Moved(_)
