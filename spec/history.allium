@@ -461,6 +461,9 @@ rule TransactionEntryLeadsWithItsMetadata {
     -- A replay takes the metadata back from the sections, stages the record under the carried floor, and refuses the entry when its staging builds other sections.
     -- A cross-shard share carries its transaction's whole record, its metadata included.
     -- A record is the tx outcome/retry family's protobuf message, owned by the tx subsystem, with no version byte: the batch section embeds it and its schema identity is derived over the record's descriptor, so a change to the record is a new schema the leader admits before it writes one.
+    -- Opening admits the current transaction batch identity for every database.
+    -- Every appended batch uses that identity, including batches with no anchor effects or global metadata.
+    -- Replay refuses a superseded batch identity as BehindSchema before decoding its payload.
     -- A record carries its canonical request, which binds its receipt's key and admission time, and no adapter evidence of its own: an adapter submission's evidence is restored from the submit frame the record carries.
     -- A canonical request is the same family's request message, its key the first field, with one encoding: its required features ascending and distinct and a row's cells in name order, and bytes that do not re-encode to themselves are refused.
     -- An anchored request's canonical bytes are the anchor tag and its place ahead of that message; the tag's first byte is one no protobuf key takes, so no home request's bytes begin with it.

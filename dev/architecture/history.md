@@ -14,8 +14,9 @@ Application deadline cursors keep their own fired root.
 `rtdb-value` owns `DatabaseId`, `SpaceId`, `LogId` and the `LogCut` carried by both the embedded and durable typed submitters.
 Its `coord::Cut` carries a database ID and the history version of a read or receipt basis.
 `rtdb-value` owns the generic `Schema` and `SchemaId` framing, and `rtdb-history` owns `SchemaAdmitted`.
-The transaction batch family admits the source-free descriptor that preceded the reservations for the retired foreign-source metadata and request fields.
-The arm observation descriptor admits both preceding source-free batch descriptors, with and without those reservations.
+Open admits the current `rtdb.fold.TxBatch` descriptor for every database.
+Every transaction entry frames its batch under that descriptor after its metadata sections.
+Replay refuses a superseded descriptor with `rtdb.history/behind-schema` before decoding the payload.
 `rtdb-format` owns trie encodings, copy-on-write page decoding and plaintext log record encoding.
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `DbHead`.
 `IndexHead` holds registers only.
@@ -139,7 +140,6 @@ The same checkpoint carries the abandonment receipt tree even when the remaining
 The staging families retain their pre-receipt schema ID for edits and snapshots with no abandonment tree.
 They retain the pre-custody ID for edits and snapshots with no custody tree.
 An edit decodes both its predecessor and its next root under the identity it was signed with.
-The transaction batch family retains the signed descriptor IDs on either side of the publication intent addition.
 The history storage layer owns the staging leaf reference so reachability can read it independently of transaction bodies.
 The leaf descriptor keeps its original `rtdb.tx.PublicationPartRef` wire name and field numbers.
 The history storage layer opens its body through a complete ordered visit of the authenticated tree.

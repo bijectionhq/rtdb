@@ -584,7 +584,9 @@ entity BoundRowsAtCut {
 -- A Place carries the anchors whose R97 cells it moves, every marker of a place it meets and every closure the giver folded, before the Adopted (K13).
 -- The anchor-table page persists the bound cell for each digest, including tombstones and parent and child links.
 -- Recovery uses the persisted binding and refuses a digest-only anchor whose R97 cell cannot be recovered.
--- Inert in a database never placed (N = 1), whose frames stay byte-identical (§9).
+-- Anchor registration is inert in a database never prepared or placed.
+-- The transaction batch identity is admitted on open for every database.
+-- Home still admits the placement snapshot family before the first Prepare and always writes its current identity when a snapshot is present.
 -- Rust: tx Candidate::{register_units, attachable}, fold-persisted history::unit_scope, the shard writer's attaches_elsewhere and adoption carry_scopes; the shell is scoped-erase.
 
 -- SHARD-v2 §5.1 (R56) K1, K3, X12: every database is scoped from its first Place; there is no switch-over and no unscoped mode of a placed database.

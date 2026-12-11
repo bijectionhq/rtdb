@@ -97,6 +97,35 @@ fn hex_bytes(hex: &str) -> Vec<u8> {
 }
 
 #[test]
+fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Result<()> {
+    use rtdb_fold_persisted::{history::AnchorChange, sections::TxBatch};
+    use rtdb_history::Entry;
+    use rtdb_value::{schema::{Framed, Schema, SchemaId}, unit_digest::UnitAnchorKey};
+
+    // The retired pre-publication TxBatch descriptor (ed9563dc40).
+    let retired = SchemaId(hex_bytes("f0ddabf9a935dbfbcb0411c06e69d9e42bcccca2a1ca0bb6e4d72c3c646988c9").try_into().unwrap());
+    let unit = UnitAnchorKey::of(&[1; 8]).unwrap();
+    let anchor = Effect::Anchor { unit, change: AnchorChange::Register { place: Place::Home } };
+    for effects in [vec![], vec![anchor]] {
+        let tx = ResolvedTransact {
+            fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
+            effects: effects.clone(), admitted_at: Timestamp(30), commit_ts: Timestamp(30),
+            request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
+            foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        };
+        let entry = TransactionRecord::Tx(tx).entry(&MetadataSections::default())?;
+        let [batch] = entry.sections() else { panic!("expected exactly one batch") };
+        assert_eq!((batch.family(), batch.schema()), (TxBatch::NAME, TxBatch::ID));
+        let TransactionRecord::Tx(decoded) = TransactionRecord::from_entry(&entry)?.unwrap();
+        assert_eq!(decoded.effects(), effects.as_slice());
+
+        let old_entry = Entry::new(vec![Framed::from_parts(batch.family().into(), retired, batch.bytes().to_vec())])?;
+        assert_eq!(TransactionRecord::from_entry(&old_entry).err().unwrap().code, rtdb_value::errors::BEHIND_SCHEMA);
+    }
+    Ok(())
+}
+
+#[test]
 fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_request_keeps_its_bytes() {
     use rtdb_value::id::Place;
     let home = GuardedWrite {
@@ -1298,6 +1327,13 @@ fn a_hold_release_gates_no_grant_and_is_folded_on_shards() -> Result<()> {
     })?;
     assert!(release.folds_globally());
     let retention = entry_of(release)?;
+    {
+        use rtdb_fold_persisted::{history::ScopedHoldEdit, sections::TxBatch};
+        use rtdb_value::schema::Schema;
+        let [hold, batch] = retention.sections.sections() else { panic!("expected a hold edit and a batch") };
+        assert_eq!((hold.family(), hold.schema()), (ScopedHoldEdit::NAME, ScopedHoldEdit::ID));
+        assert_eq!((batch.family(), batch.schema()), (TxBatch::NAME, TxBatch::ID));
+    }
     assert!(!crate::log_entry::gates_shard_grants(&retention)?, "a hold release gates no grant");
     assert!(crate::log_entry::folds_on_shards(&retention)?, "a shard's replay folds it, so home ships it");
 

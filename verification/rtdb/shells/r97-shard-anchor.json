@@ -101,7 +101,7 @@
         "rust/crates/tx/src/transact/entry.rs"
       ],
       "require": {
-        "R97 the base transaction descriptor is used for batches without anchor effects (SHARD-v2 §9)": "let schema = if tx\\.metadata\\.sets_globals\\(\\) \\{\\s*TxBatch::ID\\s*\\} else if tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\| matches!\\(effect, super::Effect::Anchor \\{ \\.\\. \\}\\)\\) \\{\\s*TxBatch::R97_ID\\s*\\} else \\{\\s*TxBatch::BASE_ID\\s*\\};"
+        "every transaction batch is framed under the current descriptor": "let mut entry = sections\\.encode\\(\\)\\?;\\s*let batch = TxBatch \\{ payload: Self::Tx\\(batch\\)\\.encode\\(\\)\\?\\.to_vec\\(\\), objects: Vec::new\\(\\) \\};\\s*entry\\.push\\(Framed::encode\\(&batch\\)\\?\\.into_untyped\\(\\)\\);\\s*Entry::new\\(entry\\)\\s*\\}"
       }
     },
     {
@@ -109,7 +109,8 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "R97 the anchor transaction descriptor is admitted lazily (SHARD-v2 §9)": "inventory\\.add_lazy_revision::<crate::sections::TxBatch>\\(crate::sections::TxBatch::BASE_ID\\)\\.expect\\(\"unique\\ schema\\ family\"\\);"
+        "the current transaction batch descriptor is admitted on open": "inventory\\.add::<crate::sections::TxBatch>\\(\\)\\.expect\\(\"unique schema family\"\\);",
+        "the placement snapshot family is admitted lazily": "inventory\\.add_lazy::<crate::history::ShardPlacement>\\(\\)\\.expect\\(\"unique schema family\"\\);"
       }
     },
     {
@@ -117,7 +118,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "R97 home admits the anchor descriptor before the first Prepare enables registration (X12)": "self\\.home\\.admit_shard_schemas\\(\\)\\.await\\?;\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ let\\ \\(prepare,\\ database\\)\\ =\\ self\\.home\\.begin_prepare\\(receiver,\\ self\\.database\\)\\?;"
+        "home admits the lazy shard families before the first Prepare enables registration (X12)": "self\\.home\\.admit_shard_schemas\\(\\)\\.await\\?;\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ let\\ \\(prepare,\\ database\\)\\ =\\ self\\.home\\.begin_prepare\\(receiver,\\ self\\.database\\)\\?;"
       }
     },
     {
@@ -133,7 +134,15 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "R97 placement snapshots use the new descriptor only when they carry scoped grants (SHARD-v2 §9)": "let\\ schema\\ =\\ if\\ self\\.scopes\\.grants\\(\\)\\.is_empty\\(\\)\\ \\{\\ BEFORE_R97_SHARD_PLACEMENT_SNAPSHOT_ID\\ \\}\\ else\\ \\{\\ Self::ID\\ \\};"
+        "placement snapshots always use the current descriptor when written": "fn snapshot\\(&self, _: &crate::history::IndexHead\\) -> Result<Section> \\{\\s*Ok\\(Framed::encode\\(self\\)\\?\\.into_untyped\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/schema.rs"
+      ],
+      "require": {
+        "framed sections refuse a noncurrent descriptor before decoding": "if self\\.schema != T::ID \\{\\s*return Err\\(behind_schema\\(&self\\.family, self\\.schema\\)\\);\\s*\\}\\s*T::try_decode\\(&self\\.bytes\\)"
       }
     }
   ]

@@ -349,6 +349,23 @@ mod tests {
             "SHARD-v2 R60 S7: the restore cause is admitted only where a database of shards writes it");
     }
 
+    #[test]
+    fn transaction_batch_admission_does_not_wait_for_placement() {
+        use crate::{history::ShardPlacement, sections::TxBatch};
+        use rtdb_history::admission::AdmittedSchemas;
+        use rtdb_value::schema::Schema;
+
+        let inventory = host_inventory();
+        let empty = AdmittedSchemas::default();
+        let opened = empty.apply(empty.admissions(&inventory).unwrap().unwrap(), &inventory).unwrap();
+        assert!(opened.schemas().any(|entry| entry == (TxBatch::NAME, TxBatch::ID)));
+        assert!(!opened.schemas().any(|(family, _)| family == ShardPlacement::NAME));
+
+        let placement = opened.lazy_admissions(&inventory).unwrap().unwrap();
+        assert!(placement.schemas().any(|entry| entry == (ShardPlacement::NAME, ShardPlacement::ID)));
+        assert!(!placement.schemas().any(|(family, _)| family == TxBatch::NAME));
+    }
+
     const PARENT: Uuid = Uuid::from_u128(1);
     const CHILD: Uuid = Uuid::from_u128(2);
     const GROUP: [u8; 16] = [5; 16];

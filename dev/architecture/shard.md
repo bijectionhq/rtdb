@@ -120,6 +120,8 @@ SHARD uses the cell for anchor reads, freezes, K5 grants and handoff, and record
 The first split gets the pair from retained puts and staged bodies, while attachment markers remain at the writing cells.
 Derived erases recover the keys from the issuer's ledger.
 Digest-only placed anchor records need a coordinated cutover because their cells cannot be reconstructed.
+All transaction entries use the current batch descriptor admitted on open.
+The first Prepare still admits the placement snapshot family, and every written placement snapshot uses its current descriptor.
 The payload-free address of a held copy's event and of each of its entries names the source row's cell, so a feed or a cursor pin reads that history where the copy lies, at its giver before a handoff and at its receiver after.
 A handoff moves held state as it is and derives nothing: a held copy ordered before its record wrote source-unit postings (before R75's postings existed) moves without them, and the receiver's state equals the giver's (V8).
 Serving such copies by source unit is a population step of the `sys.held$units` index over the copies a database holds, owned by the index, not by any handoff, and it has not run; until it does, a read by source unit does not name them, at any owner.

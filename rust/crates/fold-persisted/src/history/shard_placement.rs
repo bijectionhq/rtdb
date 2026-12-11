@@ -2126,7 +2126,12 @@ mod tests {
         assert!(meta.snapshots().unwrap().section(SHARD_PLACEMENT_SNAPSHOT_NAME).is_none(), "N = 1 writes no placement byte");
         let placed = meta.fold_shard_record(&place_record(1, 9), 4).unwrap();
         let snapshots = placed.snapshots().unwrap();
-        assert!(snapshots.section(SHARD_PLACEMENT_SNAPSHOT_NAME).is_some());
+        let placement = snapshots.section(SHARD_PLACEMENT_SNAPSHOT_NAME).unwrap();
+        assert_eq!(placement.schema(), ShardPlacement::ID);
+        let mut wrong_schema = ShardPlacement::ID;
+        wrong_schema.0[0] ^= 1;
+        let wrong = Framed::from_parts(placement.family().into(), wrong_schema, placement.bytes().to_vec());
+        assert_eq!(wrong.decode::<ShardPlacement>().err().unwrap().code, rtdb_value::errors::BEHIND_SCHEMA);
         let decoded = DbHead::restore(&snapshots, &inventory).unwrap();
         assert_eq!(decoded.shard_placement(), placed.shard_placement());
         assert_eq!(owner(decoded.shard_placement(), at(3)), Owner { shard: ShardId(1), epoch: Some(1) });
