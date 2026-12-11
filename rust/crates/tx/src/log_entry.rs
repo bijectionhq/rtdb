@@ -904,9 +904,12 @@ mod tests {
         let header = |commitment| FrameHeader::Continuing(ContinuingHeader {
             time: ContinuingTime::Untimed, coordinates: FrameCoordinates::default(), digest: [3; 32], placed: true, commitment,
         });
-        let agrees = |record: Record, header: &FrameHeader| agrees_with_header(
-            uuid::Uuid::from_u128(1), 5, WriterEpoch(1), &OpenedBody::Continuing(record), header, || [0; 32], |_| Ok([0; 32]),
-        ).unwrap();
+        let agrees = |record: Record, header: &FrameHeader| {
+            let Record::Shard(operation) = record else { panic!("expected a shard operation") };
+            agrees_with_header(
+                uuid::Uuid::from_u128(1), 5, WriterEpoch(1), &OpenedBody::Shard(operation), header, || [0; 32], |_| Ok([0; 32]),
+            ).unwrap()
+        };
         let mark = Record::Shard(ShardRecord::Mark {
             issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: LastGrant::Delta(Vec::new()), home_epoch: 2, fold: [7; 32],
         });
