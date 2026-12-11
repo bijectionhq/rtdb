@@ -488,6 +488,8 @@ impl BoundedCatalog {
     pub fn release_stored_bodies(&mut self) { self.tables.release_stored_bodies(); }
 
     pub fn database_id(&self) -> SpaceId { self.root.database_id }
+    /// The key of the lineage whose top pages this catalog names.
+    pub fn names(&self) -> &ObjectNameKey { &self.store.names }
     /// The position of the last event folded.
     pub fn at(&self) -> Version { self.root.at }
     pub fn fold(&self) -> &FoldImage { &self.root.fold }

@@ -18,7 +18,7 @@
 //! again, every pair already marked is left out, and the `Place` appends only after a scan that ran to its end.
 //!
 //! **What the head covers.** The scan reads every live file of home's head catalog, which holds every version within
-//! retention, current and historical, and the staged parts of home's staging root. A version older than retention, which only
+//! retention, current and historical (a compaction rewrites every version within retention into its output), and the staged parts of home's staging root. A version older than retention, which only
 //! a pinned cut, a read lease, a follower or a cursor may still serve from a superseded file, needs no registration: `Fam`
 //! has to name the places a unit's rows can still be written or published into, and a write or stage of the unit into any
 //! place attaches first (K3), which a closed unit refuses. Such a version is masked by the erase ledger on every read, and

@@ -11,9 +11,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::catalog::PublishRecord;
-use rtdb_value::object::published_object_key;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::{chain_link, chain_seed}};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, root_key};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::Limits;
 use rtdb_fold_persisted::live::FrozenLive;
@@ -31,7 +30,7 @@ use rtdb_unit_store::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{StatsSeed, TableRef}, timestamp::Timestamp, coord::Version, position::TxId},
-    rtdb_budget::memory::MemoryBudget, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::RootPublish,
+    rtdb_budget::memory::MemoryBudget, rtdb_value::object::ObjectRef, rtdb_fold_persisted::catalog::publish::RootPublish,
 };
 
 use crate::due::{Disposition, DueSet};
@@ -965,30 +964,9 @@ impl FlushRead<'_> {
         &self, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, root_publish: &RootPublish,
     ) -> Result<bool> {
         let root = rtdb_fold_persisted::catalog::roots::root(self.database.options.database, root_publish);
-        let changes = since.changes_to(catalog).await?;
-        let published = |names: BTreeSet<ObjectName>| names.into_iter()
-            .map(|name| Ok(ObjectKey::new(published_object_key(name)?)?))
-            .collect::<Result<BTreeSet<_>>>();
-        let mut retired = changes.retired_pages;
-        retired.extend(published(changes.retired_objects)?);
         let names = self.database.options.lineage_keys.object_names();
-        if let Some(previous) = previous.filter(|previous| *previous != root) {
-            retired.insert(root_key(&previous, names)?);
-        }
-        let mut added = changes.added_pages;
-        added.extend(published(changes.added_objects)?);
-        let pages = rtdb_fold_persisted::history::StagingPageReader::new(self.database.store.as_ref());
-        let old_staging = match since.head_image()? {
-            Some(head) => head.staging_root().reachable_objects(&pages).await?,
-            None => BTreeSet::new(),
-        };
-        let new_staging = match catalog.head_image()? {
-            Some(head) => head.staging_root().reachable_objects(&pages).await?,
-            None => BTreeSet::new(),
-        };
-        retired.extend(old_staging.difference(&new_staging).cloned());
-        added.extend(new_staging.difference(&old_staging).cloned());
-        added.insert(root_key(&root, names)?);
+        let changes = rtdb_fold_persisted::catalog::retirement::root_changes(since, catalog, previous, &root, names, self.database.store.as_ref()).await?;
+        let (retired, mut added) = (changes.retired, changes.added);
         added.insert(rtdb_fold_persisted::placed_roots::root_key(self.database.options.database, Lsn(root_publish.through.0))?);
         let retires = !retired.is_empty();
         let retirement = Retirement::from_keys(root_publish.through.0, root.digest, retired, added)?;

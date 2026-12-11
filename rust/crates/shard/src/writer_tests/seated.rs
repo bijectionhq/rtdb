@@ -1739,6 +1739,96 @@ async fn a_shard_s_files_carry_unit_sets_and_its_compaction_is_published_into_it
     }
 }
 
+/// SHARD-v2 §2, §5.1 K11 (R56; unrun, the fixtures are guesses: the `_units` cell of a plain placed put is read as its units, and
+/// the unit digest of a unit is that of its bytes): the flush of a shard other than home writes the `unit.set` sidecar of the
+/// file it flushes, a readable exact set that holds the fingerprint of the unit its row carries.
+#[tokio::test]
+async fn a_non_home_shard_s_flush_writes_the_unit_set_sidecar_its_rows_name() {
+    use rtdb_fold_persisted::catalog::{CatalogTrie, read_unit_set, unit_fingerprint};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::{id::Place, unit_digest::UnitDigest};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    writer.shard_transact(&placed_put_carrying(1, 1, Place::At([0x50, 0, 0, 0]), &[b"unit/sidecar"])).await.unwrap();
+    writer.shard_flush().await.unwrap();
+
+    let files = live_files(&writer.sharded().unwrap().owner_head(ShardId(1)).unwrap()).await;
+    assert!(!files.is_empty(), "shard 1 flushed a file");
+    let (store, memory) = (cell.units(), std::sync::Arc::clone(&writer.options().memory));
+    for file in &files {
+        assert!(file.artefacts.iter().any(|artefact| artefact.is_unit_set()), "the descriptor names the sidecar: {file:?}");
+        let object = CatalogTrie::published(file).unwrap().unit_set_object().cloned().expect("a unit set object");
+        let set = read_unit_set(&store, &object, &memory).await.unwrap().expect("the sidecar reads back as an exact set");
+        assert!(set.contains(unit_fingerprint(&UnitDigest::of(b"unit/sidecar").0)), "the set holds the unit the row carries");
+    }
+}
+
+/// SHARD-v2 §2, §5.1 K11 (R56; unrun, guessed fixtures as above): a shard root listed by home's root of roots has the same
+/// `Retirement` record a database of one shard has for its root. When home's next root lists the shard's next root, the record
+/// retires the superseded shard top page and names the new one as added, under the database whose collection reaches the shard
+/// root through home's root of roots, so a compacted shard file's inputs and the superseded pages are collected.
+#[tokio::test]
+async fn a_shard_root_home_stops_listing_is_retired_by_the_root_of_roots_that_lists_its_successor() {
+    use rtdb_fold_persisted::catalog::root_key;
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    writer.shard_transact(&placed_put(1, 1, "one", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    let first = writer.sharded().unwrap().roots().into_iter().find(|listed| listed.shard == ShardId(1)).unwrap();
+    writer.shard_transact(&placed_put(2, 2, "two", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    let second = writer.sharded().unwrap().roots().into_iter().find(|listed| listed.shard == ShardId(1)).unwrap();
+    assert_ne!(first.root, second.root, "the second flush wrote a new shard root");
+
+    let names = writer.sharded().unwrap().owner_head(ShardId(1)).unwrap().catalog().names().clone();
+    let store = cell.units();
+    let records = CollectionRecords::new(&store).retirements(writer.options().database).await.unwrap();
+    let retired = records.iter().any(|(_, record)| record.retired_keys().contains(&root_key(&first.root, &names).unwrap()));
+    let added = records.iter().any(|(_, record)| record.added_keys().contains(&root_key(&second.root, &names).unwrap()));
+    assert!(retired, "the root of roots that lists the successor retires the superseded shard top page");
+    assert!(added, "and records the new shard top page as added");
+}
+
+/// SHARD-v2 §5.1 K3, X12 (R56; unrun, guessed fixtures as above): the first split's scan covers history within retention, not
+/// only the rows the head's newest version holds. A unit named by a row that a later write overwrote lies in the history the
+/// head's files still hold (a compaction rewrites every version within retention into its output), so the scan registers it
+/// at its anchor with home's marker, though no current row carries it.
+#[tokio::test]
+async fn the_first_split_registers_a_unit_only_an_overwritten_version_within_retention_carries() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::{id::Place, unit_digest::UnitDigest};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.shard_transact(&placed_put_carrying(1, 1, Place::Home, &[b"unit/overwritten"])).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    writer.shard_transact(&placed_put_carrying(1, 1, Place::Home, &[b"unit/current"])).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+
+    let home = writer.sharded().unwrap().owner_head(ShardId::HOME).unwrap();
+    let scopes = home.meta.shard_placement().unit_scopes();
+    for unit in [b"unit/overwritten".as_slice(), b"unit/current"] {
+        assert!(scopes.anchor(&UnitDigest::of(unit).0).is_some(), "the first split registered {}", String::from_utf8_lossy(unit));
+    }
+}
+
 /// SHARD-v2 ix-cut: one retained cut across places on two shards holds every owning shard's retention and published head
 /// through a flush (which compacts to its horizon) and a raise attempt, and releases it when the cut drops.
 #[tokio::test]

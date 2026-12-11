@@ -35,6 +35,9 @@ use rtdb_fold_persisted::{
 };
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_unit_store::keyrings::PublicationKeys;
+use rtdb_unit_store::reclaim_ledger::{CollectionRecords, Retirement};
+use rtdb_value::object::ObjectRef;
+use rtdb_fold_persisted::{catalog::retirement::root_changes, placed_roots};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{Lsn, Version}, timestamp::Timestamp};
 
 use rtdb_writer::flush_cut::{PublicationStores, flush_cut};
@@ -49,8 +52,9 @@ pub struct CatalogFlush {
     home: Option<Arc<Home>>,
     publications: Publications,
     memory: Arc<MemoryBudget>,
-    /// Each shard's newest root image: the base its next root writes its page delta against.
-    roots: Mutex<BTreeMap<ShardId, Arc<BoundedCatalog>>>,
+    /// Each shard's newest root and its image: the base its next root writes its page delta against, and the root its
+    /// successor retires.
+    roots: Mutex<BTreeMap<ShardId, (ObjectRef, Arc<BoundedCatalog>)>>,
     /// Where home's next `RootPublish` chain starts: the newest root's chain and the log position after the record it
     /// covers ([`rtdb_writer::flush::FlushRead::chain_from`]); `None` once the log was trimmed with no root.
     chain: Mutex<Option<([u8; 32], logkeeper_contract::Lsn)>>,
@@ -154,20 +158,25 @@ impl CatalogFlush {
         self.unrooted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
     }
 
-    /// Records `image` as `shard`'s newest root image: the base of its next root's page delta.
-    pub(crate) fn rooted(&self, shard: ShardId, image: Arc<BoundedCatalog>) {
-        self.lock().insert(shard, image);
+    /// Records `image` as the image of `root`, `shard`'s newest root: the base of its next root's page delta.
+    pub(crate) fn rooted(&self, shard: ShardId, root: ObjectRef, image: Arc<BoundedCatalog>) {
+        self.lock().insert(shard, (root, image));
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<ShardId, Arc<BoundedCatalog>>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<ShardId, (ObjectRef, Arc<BoundedCatalog>)>> {
         self.roots.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The base `shard`'s next root writes its delta against: its newest root image, or the empty image of `catalog`'s
     /// own catalog id, from which every page is fresh.
     fn since(&self, shard: ShardId, catalog: &BoundedCatalog) -> Arc<BoundedCatalog> {
-        self.lock().get(&shard).filter(|since| since.database_id() == catalog.database_id()).cloned()
+        self.lock().get(&shard).map(|(_, since)| since).filter(|since| since.database_id() == catalog.database_id()).cloned()
             .unwrap_or_else(|| Arc::new(catalog.empty_fork_image()))
+    }
+
+    /// The root `shard`'s next root supersedes: the one whose image [`Self::since`] answers, `None` before its first.
+    fn previous(&self, shard: ShardId, catalog: &BoundedCatalog) -> Option<ObjectRef> {
+        self.lock().get(&shard).filter(|(_, since)| since.database_id() == catalog.database_id()).map(|(root, _)| *root)
     }
 
     /// Writes `head`'s live rows, every transaction it holds, into one level-0 file per table under the catalog
@@ -253,7 +262,7 @@ impl CatalogFlush {
         publication.keys.publish().await?;
         let image = Arc::new(image);
         writer.rebase(head.with_catalog(Arc::clone(&image)))?;
-        self.rooted(shard, image);
+        self.rooted(shard, root, image);
         Ok(ShardRoot { shard, places, root, frontier, through })
     }
 
@@ -270,6 +279,8 @@ impl CatalogFlush {
             keys.publish().await?;
         }
         let since = self.since(ShardId::HOME, head.catalog());
+        let previous = self.previous(ShardId::HOME, head.catalog());
+        let database = self.database;
         let publication = self.publications.publication();
         // Home's sketch drop is a record of its stream, after its `Publish` records, as today's root appends it. It is
         // read off the head with the publications folded, as the root will name it: a publication registers its table
@@ -308,6 +319,14 @@ impl CatalogFlush {
             }
             let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;
             publication.keys.publish().await?;
+            // What this root retires and adds, the superseded root of roots and every shard root it no longer lists included,
+            // is recorded create-only before the `RootPublish` that names it, as a database of one shard records its own, so
+            // collection reclaims a shard's superseded pages and the compacted files of its catalog (SHARD-v2 §2, K11).
+            let changes = root_changes(&since, &image, previous, &root, image.names(), &publication.store).await?;
+            let mut added = changes.added;
+            added.insert(placed_roots::root_key(database, logkeeper_contract::Lsn(through.0))?);
+            let retirement = Retirement::from_keys(through.0, root.digest, changes.retired, added)?;
+            CollectionRecords::new(&publication.store).write_retirement(database, &retirement).await?;
             let root_publish = RootPublish {
                 frontier: beacon, through, root: root.digest, codec: CATALOG_CODEC, chain: [0; 32], fold: image.fold_digest()?,
                 t_through: meta.head().system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: history_floor,
@@ -337,7 +356,7 @@ impl CatalogFlush {
         // Noted first: the rebase publishes the head its fresh reads see, which the `RootPublish` moved.
         writer.note_frame(bound.through, bound.lsn);
         writer.rebase(published)?;
-        self.rooted(ShardId::HOME, image);
+        self.rooted(ShardId::HOME, root, image);
         let beacon = Version(bound.through.0 - 1);
         Ok(ShardRoot { shard: ShardId::HOME, places: vec![PlaceRange::Home], root, frontier: beacon, through: Lsn(bound.lsn.0 - 1) })
     }

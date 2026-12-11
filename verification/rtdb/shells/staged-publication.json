@@ -125,10 +125,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/flush.rs"
+        "rust/crates/fold-persisted/src/catalog/retirement.rs"
       ],
       "require": {
-        "checkpoint retirement compares the old and new staging graphs": "retired\\.extend\\(old_staging\\.difference\\(&new_staging\\)\\.cloned\\(\\)\\);\\s*added\\.extend\\(new_staging\\.difference\\(&old_staging\\)\\.cloned\\(\\)\\);"
+        "checkpoint retirement compares the old and new staging graphs": "into\\.retired\\.extend\\(old\\.difference\\(&new\\)\\.cloned\\(\\)\\);\\s*into\\.added\\.extend\\(new\\.difference\\(&old\\)\\.cloned\\(\\)\\);"
       }
     },
     {

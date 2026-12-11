@@ -7,6 +7,7 @@ mod publication;
 pub mod publish;
 mod publish_record;
 mod registry;
+pub mod retirement;
 pub mod roots;
 mod successors;
 mod taint;

@@ -1,0 +1,24 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/catalog_flush.rs"
+      ],
+      "require": {
+        "a root of roots records what it retires before its RootPublish is appended (SHARD-v2 \u00a72, K11)": "CollectionRecords::new\\(&publication\\.store\\)\\.write_retirement\\(database, &retirement\\)\\.await\\?;\\s*let root_publish = RootPublish \\{",
+        "a root of roots retires against the image and root it superseded (SHARD-v2 \u00a72, K11)": "root_changes\\(&since, &image, previous, &root, image\\.names\\(\\), &publication\\.store\\)\\.await\\?",
+        "a flush remembers the root whose image it keeps, so the next root retires it (SHARD-v2 \u00a72, K11)": "self\\.lock\\(\\)\\.insert\\(shard, \\(root, image\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/retirement.rs"
+      ],
+      "require": {
+        "a shard whose listed root changed retires the pages and files its older root reached (SHARD-v2 \u00a72, K11)": "image_changes\\(&old, &new, store, &mut changes\\)\\.await\\?;",
+        "a shard whose listed root changed retires its superseded top page (SHARD-v2 \u00a72, K11)": "changes\\.retired\\.insert\\(root_key\\(&listed\\.root, names\\)\\?\\);",
+        "a shard whose listed root is unchanged retires nothing (SHARD-v2 \u00a72, K11)": "if was\\.as_ref\\(\\)\\.map\\(\\|listed\\| listed\\.root\\) == is\\.as_ref\\(\\)\\.map\\(\\|listed\\| listed\\.root\\) \\{\\s*continue;"
+      }
+    }
+  ]
+}

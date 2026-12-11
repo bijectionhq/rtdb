@@ -11035,7 +11035,7 @@ class ShellTests(unittest.TestCase):
              "if !historical {\n            let staging = BoundedCatalog::reachable_staging_objects",
              "if historical {\n            let staging = BoundedCatalog::reachable_staging_objects"),
             ("checkpoint retirement compares the old and new staging graphs",
-             "retired.extend(old_staging.difference(&new_staging).cloned());", ""),
+             "into.retired.extend(old.difference(&new).cloned());", ""),
             ("the staging keyring publishes before ordering the root edit",
              "            pages.finish().await?;\n            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit }).await?;",
              "            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit }).await?;"),
@@ -18263,6 +18263,34 @@ class ShellTests(unittest.TestCase):
             ("a shard's writer admits its writes behind the removal standing of the database its stream lives in (SHARD-v2 §5.1 K11, X20)",
              "let budget = UnpublishedBudget::behind(self.limits, self.reclaim.erasure_behind(database))?;",
              ("let budget = UnpublishedBudget::new(self.limits)?;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_root_of_roots_retires_what_its_listed_shard_roots_stop_reaching(self):
+        # SHARD-v2 §2, §5.1 K11 (R56): the root of roots records its retirement before its `RootPublish`, every shard whose listed
+        # root changed retires its superseded top page, pages and files, and the record is written under home's database, whose
+        # collection reaches a shard root through the root of roots that lists it.
+        shell = "root-of-roots-retirement"
+        for law, original, mutants in (
+            ("a root of roots records what it retires before its RootPublish is appended (SHARD-v2 §2, K11)",
+             "CollectionRecords::new(&publication.store).write_retirement(database, &retirement).await?;",
+             ("",)),
+            ("a root of roots retires against the image and root it superseded (SHARD-v2 §2, K11)",
+             "root_changes(&since, &image, previous, &root, image.names(), &publication.store).await?",
+             ("root_changes(&image, &image, previous, &root, image.names(), &publication.store).await?",
+              "root_changes(&since, &image, None, &root, image.names(), &publication.store).await?")),
+            ("a shard whose listed root changed retires the pages and files its older root reached (SHARD-v2 §2, K11)",
+             "image_changes(&old, &new, store, &mut changes).await?;",
+             ("",)),
+            ("a shard whose listed root changed retires its superseded top page (SHARD-v2 §2, K11)",
+             "changes.retired.insert(root_key(&listed.root, names)?);",
+             ("",)),
+            ("a shard whose listed root is unchanged retires nothing (SHARD-v2 §2, K11)",
+             "if was.as_ref().map(|listed| listed.root) == is.as_ref().map(|listed| listed.root) {",
+             ("if false {",)),
+            ("a flush remembers the root whose image it keeps, so the next root retires it (SHARD-v2 §2, K11)",
+             "self.lock().insert(shard, (root, image));",
+             ("self.lock().insert(shard, (ObjectRef { digest: [0; 32], ..root }, image));",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

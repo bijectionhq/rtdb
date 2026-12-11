@@ -1664,7 +1664,7 @@ impl ShardedCore for WriterCore {
             }
             if let Some(root) = listed {
                 // The root's own image, exactly: the base its next root's page delta is written against.
-                sharded.flush.rooted(shard, image);
+                sharded.flush.rooted(shard, root.root, image);
                 sharded.roots.insert(shard, root);
             }
             // The shard's database was taken over and its writer opened under this home's epoch: it registered (SHARD-v2 §7).

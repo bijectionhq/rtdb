@@ -97,6 +97,24 @@ async fn a_remote_owner_s_freeze_clear_is_pulled_run_on_its_seat_and_reported_to
     assert_eq!(deliver_scope(&mut seat, &*side, &scope(&node), None).await.unwrap(), 0, "nothing is owed twice");
 }
 
+/// SHARD-v2 §5.1 R56 (GUESS: the job is posted before the task starts, which pulls what home owes on start): a seat's own task
+/// runs the scoped-erase jobs home posted it in its loop, beside the staging edits, and reports through `ScopeDone` with no
+/// caller driving the delivery.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_running_seat_pulls_runs_and_reports_its_scope_jobs_in_its_own_task() {
+    let (loopback, side, _coordinator, seat, node, unit) = seated().await;
+    let home = Arc::clone(&loopback.database.home);
+    let due = ScopeJobDue::freeze_clear(SEAT, seat.head().meta.shard_placement().version(), HOME_DATABASE);
+    home.post_scope_job(SEAT, due);
+
+    let running = crate::RunningShard::spawn_scoped(seat, side, HOME_DATABASE, scope(&node));
+    let report = home.scope_reported(SEAT, &due).await.expect("the seat's task answered the job it pulled");
+    assert_eq!((report.cleared, report.waiting), (1, false));
+    let frozen_after = running.handle().with_writer(move |writer| Box::pin(async move { frozen(writer, &unit) })).await.unwrap();
+    assert!(!frozen_after, "the task cleared the stale freeze on its own writer");
+    assert_eq!(node.asked.lock().unwrap().as_slice(), &[(HOME_DATABASE, due)]);
+}
+
 /// SHARD-v2 §5.1 R56: a lost answer is repeated with the same report, and a job run again after a crash before the answer finds its
 /// work done at the owner: it clears nothing a second time.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
