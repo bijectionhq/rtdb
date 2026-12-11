@@ -5,7 +5,7 @@ use logkeeper_contract::{
 
 use logkeeper_testkit::TestIdentities;
 use rtdb_log::segment_continuity::SegmentContinuation;
-use rtdb_log::writer_seal::BatchEnd;
+use rtdb_history::writer_evidence::{BatchEnd, WriterSegment};
 
 use super::*;
 
@@ -175,6 +175,13 @@ fn a_cut_inside_a_batch_has_the_exact_seal_of_that_batch_and_a_malformed_span_is
     assert!(!batch.holds(Lsn(3)) && !batch.holds(Lsn(8)), "the batch end before it and the next position are not");
     let (_, exact) = received(&seal_evidence(&segment, Some(batch.seal()), proto::SealKind::Exact), None);
     assert!(exact.holds(Lsn(5)), "a receipt for a cut at 5 verifies with its genesis alone");
+
+    let evidence = seal_evidence(&segment, Some(batch.seal()), proto::SealKind::Exact);
+    let shared = WriterSegment::decode(7u128.to_be_bytes(), segment.id().0.to_be_bytes(), &evidence.genesis).unwrap();
+    assert!(shared.verify_exact(5, &evidence.seal).unwrap().commits_through(5));
+    assert!(shared.verify_exact(3, &evidence.seal).is_err());
+    assert!(shared.verify_exact(8, &evidence.seal).is_err());
+    assert!(WriterSegment::decode(8u128.to_be_bytes(), segment.id().0.to_be_bytes(), &evidence.genesis).is_err());
 
     assert!(VerifiedSeal::verify(&segment, &seal(&writer, &segment, 3, 3, start, start, 3)).is_ok(), "a beacon before the first batch is empty");
     assert_eq!(VerifiedSeal::verify(&segment, &seal(&writer, &segment, 5, 5, start, start, 5)), Err(SealVerificationError::BadSpan), "an empty batch past the first");

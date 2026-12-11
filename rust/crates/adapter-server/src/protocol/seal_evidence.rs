@@ -7,7 +7,8 @@ use bytes::Bytes;
 use rtdb_history::lineage::{Birth, ForkedBirth};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
 use logkeeper_contract::{BatchSeal, Checkpoint, DbId, IdentityVerifier, Lsn, RootBasis, SegmentGenesis, SegmentId};
-use rtdb_log::{fence_backed::FenceBacked, writer_seal::SealVerificationError, writer_seal::VerifiedSeal};
+use rtdb_history::writer_evidence::{SealVerificationError, VerifiedSeal};
+use rtdb_log::fence_backed::FenceBacked;
 
 use crate::protocol::proto;
 

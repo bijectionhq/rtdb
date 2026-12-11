@@ -39,7 +39,7 @@ use rtdb_history::frame_header::FrameHeader;
 use rtdb_log::head_annex::HeadAnnex;
 pub use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::segment_continuity::{ContinuityRefusal, SegmentContinuation};
-use rtdb_log::writer_seal::{BatchEnd, VerifiedSeal};
+use rtdb_history::writer_evidence::{BatchEnd, VerifiedSeal};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;

@@ -4,7 +4,7 @@
 use rtdb_adapter_api::{status::invalid_request_status, typed::append::{self, AppendEnvelopeError, AppendMode}};
 
 use logkeeper_contract::Lsn;
-use rtdb_log::writer_seal::VerifiedSeal;
+use rtdb_history::writer_evidence::VerifiedSeal;
 use tonic::Status;
 
 use crate::data::decode::{self, DecodedChangesOpen, DecodedRaiseFloor};

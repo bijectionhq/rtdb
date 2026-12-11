@@ -6,7 +6,7 @@ use rtdb_adapter_api::typed as typed_wire;
 
 use logkeeper_contract::Lsn;
 use prost::Message;
-use rtdb_log::writer_seal::VerifiedSeal;
+use rtdb_history::writer_evidence::VerifiedSeal;
 use tonic::Status;
 
 use crate::protocol::{

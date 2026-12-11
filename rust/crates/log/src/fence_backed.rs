@@ -1,4 +1,5 @@
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, Digest32, IdentityVerifier, Lsn};
+use logkeeper_contract::{Checkpoint, DbId, Digest32, IdentityVerifier, Lsn};
+use rtdb_history::fence_evidence::{FenceClaim, FencedCheckpoint};
 use serde::{Deserialize, Serialize};
 
 /// Evidence of a fenced end. The checkpoint carries the signing keepers' certificate chains.
@@ -11,11 +12,8 @@ pub struct FenceBacked {
 impl FenceBacked {
     /// Bind the checkpoint to the database, epoch, cut and chain supplied by the decision.
     pub fn checkpoint_for(&self, database: DbId, writer_epoch: u64, through: Lsn, chain: Digest32) -> Option<Checkpoint> {
-        let checkpoint = Checkpoint::decode(&self.checkpoint)?;
-        (writer_epoch != 0 && self.writer_epoch == writer_epoch
-            && checkpoint.db.db == database && checkpoint.genesis().db == checkpoint.db
-            && checkpoint.through == through && checkpoint.chain == chain
-            && matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })).then_some(checkpoint)
+        let claim = FenceClaim { database: database.0.to_be_bytes(), writer_epoch, through: through.0, chain };
+        Some(FencedCheckpoint::bind(claim, self.writer_epoch, &self.checkpoint).ok()?.into_checkpoint())
     }
 
     /// Verify the fenced end using the cell's trusted keeper identities.

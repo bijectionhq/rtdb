@@ -25,6 +25,10 @@
 -- The receiving pool creates its live head only from the source end that names that pool and database and whose segment and cut match the successor genesis.
 -- This create carries the source feed key, annex, cut, birth and restore evidence and advances the source end's register version by one.
 -- A receiver can complete the create after another receiver has fenced and ended the source.
+-- Writer-batch evidence authenticates the segment, batch span and chain under the segment signing key.
+-- An Exact seal covers its named positive position; a seal signed at append can cover a position beyond its signed commit.
+-- A fence checkpoint from an authenticated decision must name the same database, writer epoch, cut and chain.
+-- An offline fence proof also requires verification against the cell's trusted keeper identities.
 -- Before its first ledger lineage stamp, a writer adds the namespace to the monotone stamp set of the current head by tagged compare-and-set.
 -- A competing or uncertain compare-and-set is settled from the winning head at the same writer epoch before the stamp append can proceed.
 -- The stamp set is absent from heads that never started a ledger stamp and is carried in the annex through a pool move.

@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 use logkeeper_contract::Lsn;
 use prost::Message;
 use rtdb_cell::records::{Db, ScopeRef};
-use rtdb_log::writer_seal::{VerifiedSeal, WriterSeal};
+use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_log::writer_seal::WriterSeal;
 use rtdb_value::coord::{TerminalCut, Version};
 use tonic::Status;
 

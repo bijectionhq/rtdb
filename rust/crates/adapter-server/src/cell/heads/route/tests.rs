@@ -12,7 +12,7 @@ use logkeeper_contract::{
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
 use prost::Message as _;
 use crate::protocol::seal_evidence::decode;
-use rtdb_log::writer_seal::VerifiedSeal;
+use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::records::NamedRecord;

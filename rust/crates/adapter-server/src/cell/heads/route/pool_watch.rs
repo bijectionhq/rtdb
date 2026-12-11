@@ -15,7 +15,7 @@ use rtdb_cell::pool_feed::{
 use rtdb_cell::standing::TerminalDecision;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_log::feed_key::FeedInterval;
-use rtdb_log::writer_seal::VerifiedSeal;
+use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_trust::{
     capability::{AccessTarget, LabelCoverage},
     rights::Right,

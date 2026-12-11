@@ -1,7 +1,7 @@
 use logkeeper_contract::{
     BatchSeal, CheckpointEvidence, IdentityVerifier, Predecessor, SegmentGenesis,
 };
-use crate::writer_seal::{BatchEnd, SealVerificationError, VerifiedSeal};
+use rtdb_history::writer_evidence::{BatchEnd, SealVerificationError, VerifiedSeal};
 
 /// The first failed continuity check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

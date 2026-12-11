@@ -5,7 +5,8 @@ use logkeeper_contract::{BatchSeal, Digest32, Lsn, Refusal, SegmentGenesis, Segm
 use rtdb_unit_store::seal_archive::Archive;
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
 use rtdb_value::coord::Version;
-use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::{VerifiedSeal, WriterSeal}}};
+use rtdb_history::writer_evidence::VerifiedSeal;
+use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrame, SealedFrames, SealedRestore}, writer_seal::WriterSeal}};
 
 pub struct SealHistory {
     store: Arc<UnitStore>,
