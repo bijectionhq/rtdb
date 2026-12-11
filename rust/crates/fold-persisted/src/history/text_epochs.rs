@@ -1405,6 +1405,8 @@ mod tests {
 
         receiver.fold_text_partial(&key, b"place", Version(11), &BTreeMap::from([(row(2), document(-1))]))?;
         giver.fold_text_partial(&key, b"place", Version(12), &BTreeMap::from([(row(1), document(-1))]))?;
+        let receiver = receiver.advance(cut(11, 110))?;
+        let giver = giver.advance(cut(12, 120))?;
         let own = |head: &DbHead| head.text_partials(&key, b"place").unwrap();
         assert_eq!(own(&receiver)[0].1.label(None).documents, -1, "the moved row's delete is a signed delta at the receiver");
         assert_eq!(own(&giver)[0].1.label(None).documents, 2, "the giver's partial is its whole set's counts less its own delete");
@@ -1435,6 +1437,8 @@ mod tests {
         let whole = PlaceEpochs::from_unlabelled(Arc::new(CorpusEpochs::from_corpus(cut(10, 100), corpus)?));
         let mut anchor = DbHead::genesis([1; 16]).advance(cut(10, 100))?;
         anchor.install_text_epochs(key.clone(), b"place".to_vec(), whole.clone());
+        anchor.fold_text_partial(&key, b"place", Version(11), &BTreeMap::new())?;
+        let anchor = anchor.advance(cut(12, 120))?;
         // Another owner grew the place by 100 documents: the sum at the pinned cut is outside the band.
         let own = OwnerPartial::of_whole(&whole)?;
         let grown = (0..100u8).map(|id| (VersionId { iid: [id; 16], system_from: 11, ordinal: 1 }, (None, PartitionDelta {
@@ -1545,7 +1549,7 @@ mod tests {
         assert_eq!(record.corrections.len(), 1);
         let decoded: crate::history::TextSamplePublished = Framed::encode(&record)?.into_untyped().decode()?;
         assert_eq!(decoded, record, "the record carries its corrections");
-        let published = erased.fold_control(&Framed::encode(&record)?.into_untyped(), 14)?;
+        let published = erased.advance(cut(13, 130))?.fold_control(&Framed::encode(&record)?.into_untyped(), 14)?;
         assert_eq!(documents(&published, 10), 2, "the correction subtracted the erased row from the sample it was published in");
         assert!(published.text_correction_settled(&key, b"place", 12, 1));
 

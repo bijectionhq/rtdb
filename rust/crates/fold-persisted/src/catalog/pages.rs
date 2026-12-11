@@ -1775,8 +1775,8 @@ mod tests {
         let second_root = written(&second, &first, &store).await;
 
         let changes = first.changes_to(&second).await.unwrap();
-        assert_eq!(changes.retired_objects, [output(100).name, output(101).name].into());
-        assert_eq!(changes.added_objects, [output(102).name].into());
+        assert_eq!(changes.retired_objects, [100, 101, 1100, 1101].map(|seq| output(seq).name).into());
+        assert_eq!(changes.added_objects, [102, 1102].map(|seq| output(seq).name).into());
         let reach = |root| read::reachable_pages(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)))
             .try_collect::<BTreeSet<_>>();
         let (before, after) = (reach(first_root).await.unwrap(), reach(second_root).await.unwrap());
@@ -2015,16 +2015,28 @@ mod tests {
         let receiver = giver.with_catalog_id(shard_catalog_id(database_id(), ShardId(2)))
             .with_places(Some(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }])).unwrap()
             .with_shard_roots(Vec::new()).unwrap();
-        let files = |delta: &CatalogDelta| {
-            let graph = delta.life_edges().unwrap();
-            let root = delta.root().unwrap();
-            let table = graph[&root.name][0].name;
-            let leaf = graph[&table][0].name;
-            graph[&leaf].clone()
+        let files = |root: ObjectName, graph: &BTreeMap<ObjectName, Vec<ObjectRef>>| {
+            let mut pending = graph[&root].clone();
+            let mut visited = BTreeSet::new();
+            let mut files = Vec::new();
+            while let Some(edge) = pending.pop() {
+                if visited.insert(edge.name) {
+                    match graph.get(&edge.name) {
+                        Some(children) => pending.extend(children.iter().copied()),
+                        None => files.push(edge),
+                    }
+                }
+            }
+            files.sort_by_key(|file| file.name);
+            files
         };
-        let giver_files = files(&giver.write_delta(&giver_empty, Lsn(3)).unwrap());
-        let receiver_files = files(&receiver.write_delta(&receiver.empty_fork_image(), Lsn(3)).unwrap());
-        assert!(!giver_files.is_empty());
+        let giver = giver.write_delta(&giver_empty, Lsn(3)).unwrap();
+        let receiver = receiver.write_delta(&receiver.empty_fork_image(), Lsn(3)).unwrap();
+        let mut graph = giver.life_edges().unwrap();
+        let giver_files = files(giver.root().unwrap().name, &graph);
+        graph.extend(receiver.life_edges().unwrap());
+        let receiver_files = files(receiver.root().unwrap().name, &graph);
+        assert_eq!(giver_files, [output(100), output(1100)]);
         assert_eq!(receiver_files, giver_files, "the receiver's root holds an edge to every file the giver's root does");
     }
 

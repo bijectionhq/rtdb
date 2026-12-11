@@ -548,7 +548,7 @@ async fn a_publish_carrying_a_scoped_erase_is_answered_only_after_the_masking_ma
         bind.epoch, [4; 32], submit(3, vec![put(b"late", b"placed", UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
     ).await.unwrap();
     assert!(matches!(
-        late.adapter,
+        &late.adapter,
         Some(adapter::Evidence::Refused(adapter::Refusal::Erased { unit, .. })
             | adapter::Evidence::Unrecorded(adapter::Refusal::Erased { unit, .. })) if unit == UNIT
     ), "the masking mark had passed the erase when it was acknowledged: {late:?}");
@@ -627,7 +627,7 @@ async fn a_sharded_fork_member_resolves_its_root_s_erase_by_its_own_derived_scop
         child_epoch, [4; 32], child_submit(3, vec![put(b"late", &places[1], UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
     ).await.unwrap();
     assert!(matches!(
-        late.adapter,
+        &late.adapter,
         Some(adapter::Evidence::Refused(adapter::Refusal::Erased { unit, .. })
             | adapter::Evidence::Unrecorded(adapter::Refusal::Erased { unit, .. })) if unit == UNIT
     ), "both of the member's owners closed the unit: {late:?}");
@@ -682,7 +682,7 @@ async fn an_erase_after_the_first_split_finds_the_rows_written_before_it() {
         bind.epoch, [4; 32], submit(4, vec![put(b"late", &places[0], UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
     ).await.unwrap();
     assert!(matches!(
-        late.adapter,
+        &late.adapter,
         Some(adapter::Evidence::Refused(adapter::Refusal::Erased { unit, .. })
             | adapter::Evidence::Unrecorded(adapter::Refusal::Erased { unit, .. })) if unit == UNIT
     ), "the unit is closed after the scoped erase: {late:?}");

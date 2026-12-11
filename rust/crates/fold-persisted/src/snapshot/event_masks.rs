@@ -83,7 +83,11 @@ mod tests {
         assert_eq!(masked_stored_event(&masks, &table, kept.clone()), Some(kept.clone()));
         assert_eq!(masked_stored_event(&masks, &TableRef::new("public", "rows"), erased.clone()), Some(erased.clone()));
 
-        let rows = rtdb_format::batch::build_event_batch(&[erased, kept], None, None).unwrap();
+        let fields = StructFields::from([
+            (UNITS.into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
+            ("body".into(), Value::Binary(Vec::new()).logical_type()),
+        ]);
+        let rows = rtdb_format::batch::build_event_batch(&[erased, kept], Some(fields), None).unwrap();
         let rows = rtdb_format::batch::EventBatch::new(rows).unwrap();
         let memory = MemoryBudget::new(1 << 20);
         assert!(borrowed_event_unit_masked(&masks, UNITS, &rows.borrow_event(0).unwrap(), &memory).unwrap());
