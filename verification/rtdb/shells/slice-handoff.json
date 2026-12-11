@@ -54,6 +54,7 @@
     {
       "paths": [
         "rust/crates/shard/src/claims.rs",
+        "rust/crates/shard/src/placement/footprint.rs",
         "rust/crates/shard/src/writer/cross.rs",
         "rust/crates/shard/src/writer.rs"
       ],

@@ -202,7 +202,7 @@ pub(super) async fn stage_protected(
     let registrations: Vec<_> = part.validate_stage(writer.head().snapshot(), key.cell).unwrap().registrations().collect();
     let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
     let attaches: std::collections::BTreeSet<Attach> = registrations.iter().map(|(unit, cell)| Attach { unit: unit.0, cell: *cell })
-        .chain([Attach { unit: digest, cell: crate::staging::part_anchor_cell(key.cell) }]).collect();
+        .chain([Attach { unit: digest, cell: crate::placement::parts::part_anchor_cell(key.cell) }]).collect();
     writer.commit_anchors(AnchorCommit::Stage { attaches: attaches.into_iter().collect() }).await?;
     let placement = writer.head().meta.shard_placement().clone();
     let prepared = rtdb_writer::publication::PreparedStagePart::at_attach_grant(

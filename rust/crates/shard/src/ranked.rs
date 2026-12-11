@@ -209,7 +209,7 @@ impl ShardReads {
         }
         cut.require_held()?;
         for place in located {
-            crate::tiling::require_cut_tiling(&self.placement, &cut, place)?;
+            cut.require_tiling(&self.placement, place)?;
         }
         Ok(RankedCut { cut, time, parts, anchors })
     }

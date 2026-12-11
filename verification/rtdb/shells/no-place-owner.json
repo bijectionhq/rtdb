@@ -29,6 +29,7 @@
         "rust/crates/shard/src/witness.rs",
         "rust/crates/shard/src/plane.rs",
         "rust/crates/shard/src/claims.rs",
+        "rust/crates/shard/src/placement/footprint.rs",
         "rust/crates/shard/src/topology.rs",
         "rust/crates/shard/src/home.rs"
       ],

@@ -289,4 +289,3 @@ owner/writer.rs	split_keys	1
 owner/writer/routers.rs	CrossWork	1
 owner/writer/routers.rs	cross	1
 owner/writer/turns.rs	peer_context	1
-placement/tiling.rs	PinnedCut	1

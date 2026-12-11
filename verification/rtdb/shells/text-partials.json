@@ -9,7 +9,7 @@
         "a publication is sampled at the one pinned cut it summed (SHARD-v2 R57 \u00a73.1)": "if sample\\.basis\\.version\\(\\) != cut\\.version\\(\\) \\{",
         "the history advances only from the complete owner sum (SHARD-v2 R57 \u00a73.1)": "let sum = owner_text_sum\\(reader, cut, key, name, place\\)\\?;[\\s\\S]*?meta\\.text_sample\\(key, name, sample, sum, owed\\)",
         "every owner at the cut must be pinned there, or the sum is refused retryably (SHARD-v2 R57 \u00a73.1, V5')": "let part = cut\\.part\\(shard\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE,",
-        "the owners' answers tile the place before they are summed (SHARD-v2 R57 \u00a74)": "require_cut_tiling\\(reader, cut, place\\)\\?;\\s*sum_partials\\(partials\\.iter\\(\\)\\.map\\(\\|partial\\| partial\\.as_ref\\(\\)\\)\\)"
+        "the owners' answers tile the place before they are summed (SHARD-v2 R57 \u00a74)": "cut\\.require_tiling\\(reader, place\\)\\?;\\s*sum_partials\\(partials\\.iter\\(\\)\\.map\\(\\|partial\\| partial\\.as_ref\\(\\)\\)\\)"
       },
       "forbid": {
         "no per-owner recount at the sample: each owner's partial is the one its pinned head holds (SHARD-v2 R57 \u00a73.1)": "\\b(?:RowHistories|catalog_rows|rebuild_partitions|rows_after_write|from_sources)\\b"

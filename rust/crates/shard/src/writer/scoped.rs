@@ -99,7 +99,7 @@ impl ShardWriter {
             .unwrap_or_default();
         if ready.transact.claims().next().is_some() {
             let opened = self.claims.open(ready.transact.claims().cloned().collect()).await;
-            owners.extend(super::super::claims::footprint_owners(&*opened, ready.transact.claims(), self.head()));
+            owners.extend(crate::placement::footprint::footprint_owners(&*opened, ready.transact.claims(), self.head()));
         }
         owners
     }

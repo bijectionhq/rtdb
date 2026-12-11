@@ -34,7 +34,7 @@ impl Answer {
 /// Refuses, retryably, answers that do not tile `window` exactly at the pinned cut `at`, judged against `placement` (the
 /// reader's own map): each owner must name exactly the cells of `window` it owns at `at`, and the named ranges together must
 /// cover `window` once.
-pub fn require_tiling(placement: &ShardPlacement, at: u64, window: &CellRange, answers: &[Answer]) -> Result<()> {
+pub(crate) fn require_tiling(placement: &ShardPlacement, at: u64, window: &CellRange, answers: &[Answer]) -> Result<()> {
     let mut named = Vec::new();
     for answer in answers {
         let clip = |ranges: &[CellRange]| ranges.iter().filter_map(|range| range.intersect(window)).collect::<Vec<_>>();
@@ -50,23 +50,6 @@ pub fn require_tiling(placement: &ShardPlacement, at: u64, window: &CellRange, a
         Tiling::Overlap { at: cell } => incomplete("Two owners' answers name one cell", None).with_context("cell", cell.into()),
         Tiling::Outside { at: cell } => incomplete("An owner's answer names cells outside the read", None).with_context("cell", cell.into()),
     })
-}
-
-/// Checks, for a read of `place` under the pinned cut `cut`, that the cells every pinned owner answers for tile the place's cell
-/// space as `owners_at(place, cut)` gives it by the reader's map `reader` (SHARD-v2 R57 §4): what a ranked read and a pinned
-/// read check before they conjoin or sum the owners' answers. A place of home (no cell space) is whole.
-///
-/// Each owner names its cells by the placement map its own pinned head holds, at the cut's version, and that answer is judged
-/// against the reader's map at the same version: never substituted by it. An owner whose head has not folded every `Place` the
-/// reader's map holds at or below the cut cannot name its cells at the cut (a giver that has not folded a `Place` still names
-/// the cells it gave, and still holds a partial it may have handed), so the read refuses [`INCOMPLETE`](rtdb_writer::errors::INCOMPLETE),
-/// retryably, rather than sum an answer the cut does not hold. An owner whose map stands above the cut answers from its trail.
-pub fn require_cut_tiling(reader: &ShardPlacement, cut: &crate::pinned::PinnedCut, place: rtdb_value::id::Place) -> Result<()> {
-    let Some(window) = place.cells() else { return Ok(()) };
-    let at = cut.version().0;
-    let answers = cut.parts().map(|part| Answer::at_cut(reader, part.head().meta.shard_placement(), part.shard(), at))
-        .collect::<Result<Vec<_>>>()?;
-    require_tiling(reader, at, &window, &answers)
 }
 
 impl Answer {

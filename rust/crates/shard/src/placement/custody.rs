@@ -1,0 +1,86 @@
+//! Cell custody at a cut, for a change feed or a census (SHARD-v2 R43, R57 §2, §4, R61).
+
+use std::collections::BTreeSet;
+
+use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_index::section::{Section, SignedEntry};
+use rtdb_value::{cell::{Cell, CellRange}, coord::Version, error::Result, id::Iid};
+
+use super::tiling::{Answer, require_tiling};
+
+/// Where an event lies in the change order: its commit's version, then its opaque 32-byte event key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EventPosition {
+    pub at: Version,
+    pub key: [u8; 32],
+}
+
+/// What survives the purge of an event's images: where it lies and which cell routes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EventAddress {
+    pub position: EventPosition,
+    pub cell: Cell,
+}
+
+/// Whether `shard` reports the event at `address` at the pinned cut: it owns the event's cell there (SHARD-v2 R57 §2). Refused
+/// `rtdb.shard/placement-trimmed` below the placement trail's floor.
+pub(crate) fn admits(placement: &ShardPlacement, shard: ShardId, cut: Version, address: &EventAddress) -> Result<bool> {
+    Ok(placement.owner_at(address.cell, cut.0)?.shard == shard)
+}
+
+/// Whether `shard` holds a copy of the event at `address` a feed to the pinned cut may have to read (SHARD-v2 R61): it owned the
+/// event's cell at the event's commit, at the cut, or at any placement step between, found from the trail by
+/// [`ShardPlacement::cell_owners_between`](rtdb_fold_persisted::history::ShardPlacement::cell_owners_between). A retired giver that
+/// still holds the history is one; the copies an adoption made carry the one position, which the feed merge keeps once.
+pub fn admits_historical(placement: &ShardPlacement, shard: ShardId, cut: Version, address: &EventAddress) -> Result<bool> {
+    Ok(placement.cell_owners_between(address.cell, address.position.at.0, cut.0)?.contains(&shard))
+}
+
+/// The shards a page of `events` must be read from at the pinned `cut`: every historical owner of each event's cell, from its commit
+/// to the cut (SHARD-v2 R61). The work is bounded by the events given, which a page bounds (its examination cap), times one
+/// lookup per placement step in the event's window ([`ShardPlacement::steps_between`](rtdb_fold_persisted::history::ShardPlacement::steps_between)):
+/// repeated (cell, commit) pairs are asked once, and no log is walked. Refused `rtdb.shard/placement-trimmed` only below the trail's floor.
+pub fn historical_owners<'a>(
+    placement: &ShardPlacement, cut: Version, events: impl IntoIterator<Item = &'a EventAddress>,
+) -> Result<BTreeSet<ShardId>> {
+    let mut asked = BTreeSet::new();
+    let mut owners = BTreeSet::new();
+    for address in events {
+        if asked.insert((address.cell, address.position.at)) {
+            owners.extend(placement.cell_owners_between(address.cell, address.position.at.0, cut.0)?);
+        }
+    }
+    Ok(owners)
+}
+
+/// Refuses, retryably, owners whose named cells at `at`, each by the placement map of its own head, do not tile every cell of the
+/// database exactly, judged against `placement` (the reader's map): the census's complete cell inventory.
+pub(crate) fn certify_inventory<'a>(
+    placement: &ShardPlacement, owners: impl Iterator<Item = (ShardId, &'a HeadState)>, at: Version,
+) -> Result<()> {
+    let answers = owners.map(|(shard, head)| Answer::at_cut(placement, head.meta.shard_placement(), shard, at.0))
+        .collect::<Result<Vec<_>>>()?;
+    require_tiling(placement, at.0, &CellRange::ALL, &answers)
+}
+
+/// The owner at `at` of the cell of the row an occupancy posting asserts: its iid's cell for a table placed by cell, home's
+/// otherwise.
+pub(crate) fn custodian(placement: &ShardPlacement, by_cell: bool, entry: &SignedEntry, at: Version) -> Result<ShardId> {
+    let cell = if by_cell { Cell::At(Iid(entry.version.iid).cell()) } else { Cell::Home };
+    Ok(placement.owner_at(cell, at.0)?.shard)
+}
+
+/// The postings among `entries`, read at `shard`, of the cells `shard` holds in custody by `custody`: a posting of a cell another
+/// owner holds at the cut is that owner's to report.
+pub(crate) fn keep_custody<'a>(
+    shard: ShardId, entries: impl Iterator<Item = &'a SignedEntry>, mut custody: impl FnMut(&SignedEntry) -> Result<ShardId>,
+) -> Result<Section> {
+    let mut kept = Vec::new();
+    for entry in entries {
+        if custody(entry)? == shard {
+            kept.push(entry.clone());
+        }
+    }
+    Ok(Section::new(kept))
+}

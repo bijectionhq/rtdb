@@ -21,7 +21,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::head::HeadState;
+use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 
@@ -29,6 +29,7 @@ use rtdb_value::{id::TableRef, index_key::KeyRange};
 
 use rtdb_index::{projection::VersionId, section::SectionKey, witness::{MembershipRange, WitnessEvidence}};
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
+use crate::placement::tiling::{Answer, require_tiling};
 use super::index_read::{IndexSections, SectionSource};
 use super::read::{ShardReader, ShardReads, not_running};
 use super::read_lease::ReadLease;
@@ -263,7 +264,7 @@ impl ShardReads {
         }
         let cut = self.pin_cut(&shards, at).await?;
         for place in places {
-            crate::tiling::require_cut_tiling(&self.placement, &cut, *place)?;
+            cut.require_tiling(&self.placement, *place)?;
         }
         Ok(cut)
     }
@@ -376,5 +377,24 @@ impl ShardReads {
         }
         drop(discovery);
         Ok(cut)
+    }
+}
+
+impl PinnedCut {
+    /// Checks, for a read of `place` under this pinned cut, that the cells every pinned owner answers for tile the place's cell
+    /// space as `owners_at(place, cut)` gives it by the reader's map `reader` (SHARD-v2 R57 §4): what a ranked read and a pinned
+    /// read check before they conjoin or sum the owners' answers. A place of home (no cell space) is whole.
+    ///
+    /// Each owner names its cells by the placement map its own pinned head holds, at the cut's version, and that answer is judged
+    /// against the reader's map at the same version: never substituted by it. An owner whose head has not folded every `Place` the
+    /// reader's map holds at or below the cut cannot name its cells at the cut (a giver that has not folded a `Place` still names
+    /// the cells it gave, and still holds a partial it may have handed), so the read refuses [`INCOMPLETE`](rtdb_writer::errors::INCOMPLETE),
+    /// retryably, rather than sum an answer the cut does not hold. An owner whose map stands above the cut answers from its trail.
+    pub(crate) fn require_tiling(&self, reader: &ShardPlacement, place: Place) -> Result<()> {
+        let Some(window) = place.cells() else { return Ok(()) };
+        let at = self.version().0;
+        let answers = self.parts().map(|part| Answer::at_cut(reader, part.head().meta.shard_placement(), part.shard(), at))
+            .collect::<Result<Vec<_>>>()?;
+        require_tiling(reader, at, &window, &answers)
     }
 }

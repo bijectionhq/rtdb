@@ -253,7 +253,7 @@ impl Sharded {
         if !self.home.placement().registers_units() {
             return Ok(());
         }
-        let at = crate::staging::part_anchor_cell(cell);
+        let at = crate::placement::parts::part_anchor_cell(cell);
         let mut attaches: BTreeSet<Attach> = protected.registrations.iter().map(|(unit, cell)| Attach { unit: unit.0, cell: *cell }).collect();
         attaches.extend(protected.units.iter().map(|unit| Attach { unit: UnitDigest::of(unit).0, cell: at }));
         let commit = AnchorCommit::Stage { attaches: attaches.into_iter().collect() };

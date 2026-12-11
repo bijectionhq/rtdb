@@ -58,19 +58,19 @@ use rtdb_typed::{
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    cell::{Cell, CellRange},
     coord::Version,
     error::{Anomaly, Result},
-    id::{Iid, TableRef},
+    id::TableRef,
     index_key::KeyRange,
     labels::ReaderScope,
 };
 use sha2::{Digest, Sha256};
 
+use crate::placement::custody::{certify_inventory, custodian, keep_custody};
+
 use super::{
     pinned::PinnedCut,
     read::{ShardReads, retired_below},
-    tiling::{Answer, require_tiling},
 };
 
 impl ShardReads {
@@ -125,41 +125,10 @@ fn common_hold<'a>(owners: impl Iterator<Item = &'a HeadState>, name: &str) -> O
     common
 }
 
-/// Refuses, retryably, owners whose named cells at `at`, each by the placement map of its own head, do not tile every cell of the
-/// database exactly, judged against `placement` (the reader's map): the census's complete cell inventory.
-pub(crate) fn certify_inventory<'a>(
-    placement: &ShardPlacement, owners: impl Iterator<Item = (ShardId, &'a HeadState)>, at: Version,
-) -> Result<()> {
-    let answers = owners.map(|(shard, head)| Answer::at_cut(placement, head.meta.shard_placement(), shard, at.0))
-        .collect::<Result<Vec<_>>>()?;
-    require_tiling(placement, at.0, &CellRange::ALL, &answers)
-}
-
 /// Whether `table`'s rows lie at the cells of their places: a table placed by its keys' places. A table this head cannot key is
 /// home's, whose rows lie at `Cell::Home`.
 fn placed_by_cell(head: &HeadState, table: &TableRef) -> bool {
     head.snapshot().row_iids(table).is_ok_and(|iids| !iids.class().is_home())
-}
-
-/// The owner at `at` of the cell of the row an occupancy posting asserts: its iid's cell for a table placed by cell, home's
-/// otherwise.
-fn custodian(placement: &ShardPlacement, by_cell: bool, entry: &SignedEntry, at: Version) -> Result<ShardId> {
-    let cell = if by_cell { Cell::At(Iid(entry.version.iid).cell()) } else { Cell::Home };
-    Ok(placement.owner_at(cell, at.0)?.shard)
-}
-
-/// The postings among `entries`, read at `shard`, of the cells `shard` holds in custody by `custody`: a posting of a cell another
-/// owner holds at the cut is that owner's to report.
-pub(crate) fn keep_custody<'a>(
-    shard: ShardId, entries: impl Iterator<Item = &'a SignedEntry>, mut custody: impl FnMut(&SignedEntry) -> Result<ShardId>,
-) -> Result<Section> {
-    let mut kept = Vec::new();
-    for entry in entries {
-        if custody(entry)? == shard {
-            kept.push(entry.clone());
-        }
-    }
-    Ok(Section::new(kept))
 }
 
 /// Every owner's retained occupancy postings of one table at one cut, each kept to the cells the owner holds there, read together.
@@ -361,6 +330,7 @@ fn ordered_owners<'a>(
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::id::Iid;
     use rtdb_index::projection::VersionId;
 
     use super::*;

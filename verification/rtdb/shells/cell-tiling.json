@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/tiling.rs"
+        "rust/crates/shard/src/placement/tiling.rs"
       ],
       "require": {
         "each owner's answer names exactly the cells it owns at the pinned cut (SHARD-v2 R57 \u00a74)": "if CellRange::coalesce\\(claimed\\.clone\\(\\)\\) != expected \\{",
@@ -17,8 +17,8 @@
         "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
-        "a placed table's Coverage is tiled by its owners' answers at the pinned version before it is conjoined (SHARD-v2 R57 \u00a74)": "crate::tiling::require_tiling\\(head\\.meta\\.shard_placement\\(\\), peers\\.before\\.0, &rtdb_value::cell::CellRange::ALL, &answers\\)\\?;",
-        "each owner names its cells by its own placement map, the shard's by the head it answered from": "crate::tiling::Answer::named_by\\(named, \\*shard, peers\\.before\\.0\\)\\?",
+        "a placed table's Coverage is tiled by its owners' answers at the pinned version before it is conjoined (SHARD-v2 R57 \u00a74)": "crate::placement::tiling::require_tiling\\(head\\.meta\\.shard_placement\\(\\), peers\\.before\\.0, &rtdb_value::cell::CellRange::ALL, &answers\\)\\?;",
+        "each owner names its cells by its own placement map, the shard's by the head it answered from": "crate::placement::tiling::Answer::named_by\\(named, \\*shard, peers\\.before\\.0\\)\\?",
         "the owners asked a placed table's Coverage are the answers the tiling judges": "let coverage = coverage_owners\\(&head, &split\\);"
       }
     },
@@ -27,7 +27,7 @@
         "rust/crates/shard/src/pinned.rs"
       ],
       "require": {
-        "a pinned read of places tiles each place's cell space at the pinned cut (SHARD-v2 R57 \u00a74)": "crate::tiling::require_cut_tiling\\(&self\\.placement, &cut, \\*place\\)\\?;"
+        "a pinned read of places tiles each place's cell space at the pinned cut (SHARD-v2 R57 \u00a74)": "cut\\.require_tiling\\(&self\\.placement, \\*place\\)\\?;"
       }
     },
     {
@@ -35,15 +35,22 @@
         "rust/crates/shard/src/ranked.rs"
       ],
       "require": {
-        "a ranked read tiles each place's cell space at the pinned cut (SHARD-v2 R57 \u00a74)": "crate::tiling::require_cut_tiling\\(&self\\.placement, &cut, place\\)\\?;"
+        "a ranked read tiles each place's cell space at the pinned cut (SHARD-v2 R57 \u00a74)": "cut\\.require_tiling\\(&self\\.placement, place\\)\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/tiling.rs"
+        "rust/crates/shard/src/pinned.rs"
       ],
       "require": {
-        "a cut's owners name their cells by their own pinned head's placement map, judged against the reader's": "Answer::at_cut\\(reader, part\\.head\\(\\)\\.meta\\.shard_placement\\(\\), part\\.shard\\(\\), at\\)",
+        "a cut's owners name their cells by their own pinned head's placement map, judged against the reader's": "Answer::at_cut\\(reader, part\\.head\\(\\)\\.meta\\.shard_placement\\(\\), part\\.shard\\(\\), at\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/placement/tiling.rs"
+      ],
+      "require": {
         "an owner whose head has not folded a Place at or below the cut is refused, never answered for by the reader's map (SHARD-v2 R57 \u00a74)": "if own\\.version\\(\\) < at && reader\\.placed_between\\(own\\.version\\(\\), at\\) \\{\\s*return Err\\(incomplete\\(",
         "an owner's answer is named by its own map at the pinned cut": "Self::named_by\\(own, shard, at\\)"
       }

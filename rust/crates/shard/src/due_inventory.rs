@@ -32,7 +32,9 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
 use sha2::{Digest, Sha256};
 
-use super::{errors::{DUE_INVENTORY_CURSOR, DUE_INVENTORY_INVALID}, evidence::{CutCertificate, OwnerSeal}, read::ShardReads, tiling::{Answer, require_tiling}};
+use crate::placement::tiling::{Answer, require_tiling};
+
+use super::{errors::{DUE_INVENTORY_CURSOR, DUE_INVENTORY_INVALID}, evidence::{CutCertificate, OwnerSeal}, read::ShardReads};
 
 const COVERAGE_DOMAIN: &[u8] = b"rtdb.shard/due-inventory-coverage/v1\0";
 const CURSOR_DOMAIN: &[u8] = b"rtdb.shard/due-inventory-cursor/v1\0";

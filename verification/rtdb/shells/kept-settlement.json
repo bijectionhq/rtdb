@@ -212,7 +212,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/kept_owner.rs"
+        "rust/crates/shard/src/placement/cell_owner.rs"
       ],
       "require": {
         "an inherited settlement is admitted at the mask's applying global coordinate, never at an idle owner's data head (SHARD-v2 V11, R70)": "pub fn applying\\(&self, time: Timestamp\\) -> TimedCut \\{\\s*TimedCut \\{ basis: Cut::new\\(self\\.database, self\\.at\\), system_time: time \\}\\s*\\}"

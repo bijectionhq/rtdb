@@ -19,8 +19,15 @@
         "a settlement installs only over the staging root it was prepared over (SHARD-v2 R37)": "if head\\.meta\\.staging_root\\(\\) != &settlement\\.edit\\.predecessor \\{\\s*return Err",
         "an install refuses a part whose unit an erase closed since it was staged (SHARD-v2 R56 K9, K10)": "match closed_since_stage\\(head\\.meta\\.shard_placement\\(\\), &closed, settlement\\) \\{\\s*Some\\(unit\\) => Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\),[\\s\\S]*?uncovered\\.or_else\\(\\|\\| settlement\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| unit\\.0\\)\\.find\\(\\|unit\\| closed\\.closes\\(unit\\) \\|\\| placement\\.is_unit_erased\\(unit\\)\\)\\)",
         "an install compares a part's closing copies with its persisted decision fold set (SHARD-v2 R56 K9, K10)": "let fold_set = staged\\.decision_fold_set\\.as_ref\\(\\)\\?;\\s*staged\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| unit\\.0\\)\\s*\\.find\\(\\|unit\\| placement\\.unit_closed_at\\(unit\\)\\.is_some_and\\(\\|at\\| !fold_set\\.covers_copy\\(at\\)\\)\\)",
-        "a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 §7)": "placement\\.owner\\(part_anchor_cell\\(cell\\)\\)\\.shard[\\s\\S]*?Some\\(span\\) => Cell::At\\(span\\.start\\),",
         "a Publish's scoped erase names the units of both arms (SHARD-v2 R56 §5.1)": "let arms = submit\\.ops\\.iter\\(\\)\\.chain\\(submit\\.alternative\\.iter\\(\\)\\.flat_map\\(\\|alternative\\| alternative\\.on_false\\.iter\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/placement/parts.rs"
+      ],
+      "require": {
+        "a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 §7)": "placement\\.owner\\(part_anchor_cell\\(cell\\)\\)\\.shard[\\s\\S]*?Some\\(span\\) => Cell::At\\(span\\.start\\),"
       }
     },
     {

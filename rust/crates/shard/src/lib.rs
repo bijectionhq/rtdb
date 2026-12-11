@@ -73,7 +73,7 @@ mod read;
 mod runtime;
 mod slots;
 mod row_restore;
-mod tiling;
+mod placement;
 mod turns;
 mod text_sum;
 mod seated;
@@ -132,14 +132,15 @@ pub use xacts::XactEnd;
 pub use marks::{MarkVector, Marks};
 pub use evidence::{CutCertificate, LogSealers, MarkEvidence, OwnerEvidence, OwnerSeal, OwnerSealer, SealedHead};
 pub use due_inventory::{DueInventoryPage, InventoryCursor, OwnerCoverage, OwnerDueSource, OwnerDues, inventory_page};
-pub use tiling::Answer;
+pub use placement::tiling::Answer;
 pub use stream_merge::{FollowerMerge, MergeCore, StreamRead, fences, merge_streams, merge_streams_over};
 pub use catalog_flush::CatalogFlush;
 pub use census::{OwnerOccupancy, census_erasure, merged_occupancy, offer_owner_occupancy};
 pub use rtdb_fold_persisted::catalog::ShardRoot;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
 pub use family::{FamilyClosure, MaskFence, admit_owner};
-pub use kept_owner::{CellOwnerEvidence, InheritedSettlement, settle_inherited, settle_masked_rows};
+pub use placement::cell_owner::CellOwnerEvidence;
+pub use kept_owner::{ InheritedSettlement, settle_inherited, settle_masked_rows};
 pub use exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};
 pub use flush::{ShardFlush, Unpublished, UnpublishedGate};
 pub use fork::{
@@ -154,7 +155,8 @@ pub use read::{
     BirthCellOf, Unadopted, birth_cell_of, deadline_owner_in, deadline_owner_in_at, fresh_across, reaction_holders_in, reaction_holders_in_at, retired_below,
 };
 pub use certified::CertifiedRounds;
-pub use change_scan::{Access, AddressEvents, EventAddress, Marker, address_events, admits_historical, admits_reader, EventPosition, MergedPage, OwnerPage, PageLimits, ScanEvent, historical_owners, merge as merge_change_pages, scan_historical_owner as scan_historical_change_owner, scan_owner as scan_change_owner};
+pub use placement::custody::{EventAddress, EventPosition, admits_historical, historical_owners};
+pub use change_scan::{Access, AddressEvents, Marker, address_events, admits_reader, MergedPage, OwnerPage, PageLimits, ScanEvent, merge as merge_change_pages, scan_historical_owner as scan_historical_change_owner, scan_owner as scan_change_owner};
 pub use pinned::{PinnedCut, PinnedShard, RegistryAdmission};
 pub use ranked::{OwnerStatistics, RankedCut, observed_epochs};
 pub use read_lease::ReadLease;
@@ -166,7 +168,7 @@ pub use runtime::{RuntimeCore, ShardRuntime};
 pub use lane::REROUTES;
 pub(crate) use lane::Reply as ShardReply;
 pub use sharded::{OwnerLoss, PlacementPolicy, ProposedSplit, RestoredShards, Sharded, ShardedCore};
-pub use staging::{part_custodian, part_owners};
+pub use placement::parts::{part_custodian, part_owners};
 pub use park::parks_as_one;
 pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, appended_split, give_back, merged_at, retire, split, split_seated,

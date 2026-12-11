@@ -1225,7 +1225,7 @@ async fn a_placed_census_pins_every_owner_and_refuses_an_inventory_an_owner_is_m
     assert_eq!(places, [b"home".to_vec()], "the place is listed once across its owners");
 
     let home_only = cut.parts().filter(|part| part.shard() == ShardId::HOME).map(|part| (part.shard(), part.head()));
-    let short = crate::census::certify_inventory(&reads.placement, home_only, at).unwrap_err();
+    let short = crate::placement::custody::certify_inventory(&reads.placement, home_only, at).unwrap_err();
     assert_eq!(short.code, rtdb_writer::errors::INCOMPLETE, "the cells shard 1 owns are left uncovered");
 }
 

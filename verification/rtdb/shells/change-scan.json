@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/change_scan.rs"
+        "rust/crates/shard/src/change_scan.rs",
+        "rust/crates/shard/src/placement/custody.rs"
       ],
       "require": {
         "a page resumes strictly after the last event it returned, inside a commit as at its edge (SHARD-v2 R61)": "if after\\.is_some_and\\(\\|after\\| position <= after\\) \\{\\s*continue;",

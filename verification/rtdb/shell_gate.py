@@ -7107,7 +7107,7 @@ class ShellTests(unittest.TestCase):
              "        let part = cut.part(shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,",
              ("        let Some(part) = cut.part(shard) else { continue }; let _ = (|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,",)),
             ("the owners' answers tile the place before they are summed (SHARD-v2 R57 §4)",
-             "    require_cut_tiling(reader, cut, place)?;\n", ("",)),
+             "    cut.require_tiling(reader, place)?;\n", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
         self.check_forbidden_replacements(shell,
@@ -8971,14 +8971,14 @@ class ShellTests(unittest.TestCase):
             "Tiling::Overlap { at: _ } => unreachable!(),"))
         self.check_rejected_replacements(shell, claimed, "let claimed = clip(&answer.cells);", (
             "let claimed = answer.cells.clone();",))
-        conjoined = "crate::tiling::require_tiling(head.meta.shard_placement(), peers.before.0, &rtdb_value::cell::CellRange::ALL, &answers)?;"
+        conjoined = "crate::placement::tiling::require_tiling(head.meta.shard_placement(), peers.before.0, &rtdb_value::cell::CellRange::ALL, &answers)?;"
         self.check_rejected_replacements(
             shell, "a placed table's Coverage is tiled by its owners' answers at the pinned version before it is conjoined (SHARD-v2 R57 §4)", conjoined, (
                 conjoined.replace("&answers)", "&answers[..0])"), conjoined.replace("peers.before.0, &rtdb", "u64::MAX, &rtdb"), ""))
         self.check_rejected_replacements(
             shell, "each owner names its cells by its own placement map, the shard's by the head it answered from",
-            "crate::tiling::Answer::named_by(named, *shard, peers.before.0)?",
-            ("crate::tiling::Answer::named_by(head.meta.shard_placement(), *shard, peers.before.0)?",))
+            "crate::placement::tiling::Answer::named_by(named, *shard, peers.before.0)?",
+            ("crate::placement::tiling::Answer::named_by(head.meta.shard_placement(), *shard, peers.before.0)?",))
         self.check_rejected_replacements(
             shell, "the owners asked a placed table's Coverage are the answers the tiling judges",
             "let coverage = coverage_owners(&head, &split);", ("let coverage = BTreeSet::new();",))
@@ -9447,9 +9447,9 @@ class ShellTests(unittest.TestCase):
         shell = "cell-tiling"
         for law, original, mutants in (
             ("a pinned read of places tiles each place's cell space at the pinned cut (SHARD-v2 R57 §4)",
-             "crate::tiling::require_cut_tiling(&self.placement, &cut, *place)?;", ("",)),
+             "cut.require_tiling(&self.placement, *place)?;", ("",)),
             ("a ranked read tiles each place's cell space at the pinned cut (SHARD-v2 R57 §4)",
-             "crate::tiling::require_cut_tiling(&self.placement, &cut, place)?;", ("",)),
+             "cut.require_tiling(&self.placement, place)?;", ("",)),
             ("a cut's owners name their cells by their own pinned head's placement map, judged against the reader's",
              "Answer::at_cut(reader, part.head().meta.shard_placement(), part.shard(), at)",
              ("Answer::at_cut(reader, reader, part.shard(), at)",)),
@@ -11229,7 +11229,7 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (held, "participants.extend(self.scoped_read_owners(ready).await);", "drop(self.scoped_read_owners(ready).await);"),
             (reads, ".read_owners(placement))", ".owners(placement))"),
-            (reads, "owners.extend(super::super::claims::footprint_owners(&*opened, ready.transact.claims(), self.head()));",
+            (reads, "owners.extend(crate::placement::footprint::footprint_owners(&*opened, ready.transact.claims(), self.head()));",
              "owners.extend(super::super::claims::split_owners(&*opened, ready.transact.claims(), self.head()));"),
             (guards, "self.reads.iter().flat_map(|place| placement.owner_shards(*place)).collect();",
              "self.reads.iter().filter_map(|place| placement.sole_owner(*place)).map(|owner| owner.shard).collect();"),

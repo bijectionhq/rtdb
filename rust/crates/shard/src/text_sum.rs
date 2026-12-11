@@ -3,7 +3,7 @@
 //! Only the owner of `Place::anchor_cell` holds a shared place's published text history, and it advances it only from the sum
 //! of every owner's exact partial at one pinned cut: each owner of the place at the cut must be pinned there, complete by V5′
 //! (`ShardReads::pin_cut`), and the owners' answers must tile the place's cell space
-//! ([`require_cut_tiling`]). A sum that is not complete at the cut is never used: the sample refuses
+//! ([`PinnedCut::require_tiling`]). A sum that is not complete at the cut is never used: the sample refuses
 //! [`INCOMPLETE`](rtdb_writer::errors::INCOMPLETE), retryably, and the anchor samples again. No owner recounts its rows here:
 //! each partial is the one its pinned head holds.
 
@@ -15,7 +15,6 @@ use rtdb_index::{section::SectionKey, text::epochs::{PartitionDelta, TextLabel, 
 use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::Place};
 
 use super::pinned::PinnedCut;
-use super::tiling::require_cut_tiling;
 
 /// Folds the inherited mask `mask`, the record of home's log at the version `at`, into `head`, the head of `shard` (SHARD-v2 R57
 /// §3.1, R51), with `census` its persisted census at the cut: the ancestors' erases are recorded, and this owner retires from the
@@ -46,7 +45,7 @@ pub fn owner_text_sum(
             "An owner of the place is not pinned at the sample cut, so its partial is missing from the sum"))?;
         partials.extend(part.head().meta.text_partials(key, name)?.into_iter().map(|(_, partial)| partial));
     }
-    require_cut_tiling(reader, cut, place)?;
+    cut.require_tiling(reader, place)?;
     sum_partials(partials.iter().map(|partial| partial.as_ref()))
 }
 

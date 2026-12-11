@@ -25,6 +25,7 @@
       "paths": [
         "rust/crates/shard/src/slots.rs",
         "rust/crates/shard/src/claims.rs",
+        "rust/crates/shard/src/placement/footprint.rs",
         "rust/crates/shard/src/gate.rs",
         "rust/crates/shard/src/xacts.rs",
         "rust/crates/shard/src/marks.rs",

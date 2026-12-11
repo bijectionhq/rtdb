@@ -17,6 +17,7 @@
         "rust/crates/shard/src/writer/**/*.rs",
         "rust/crates/shard/src/sharded/**/*.rs",
         "rust/crates/shard/src/home/**/*.rs",
+        "rust/crates/shard/src/placement/**/*.rs",
         "rust/crates/database/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/cell/src/**/*.rs",

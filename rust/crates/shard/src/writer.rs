@@ -403,7 +403,7 @@ impl ShardWriter {
             return BTreeSet::new();
         }
         let opened = self.claims.open(ready.transact.claims().cloned().collect()).await;
-        super::claims::split_owners(&*opened, ready.transact.claims(), self.head())
+        crate::placement::footprint::split_owners(&*opened, ready.transact.claims(), self.head())
     }
 
     /// Runs `requests` and answers each, in order. The writer group-commits them as the main writer does

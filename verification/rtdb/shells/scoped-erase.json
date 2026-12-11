@@ -429,7 +429,7 @@
         "rust/crates/shard/src/writer/scoped.rs"
       ],
       "require": {
-        "a scoped erase's read owners are its typed guards' and conditions' places and its claims' footprints (SHARD-v2 §5.1 K5, R71)": "(?s)fn\\s+scoped_read_owners\\(.*?\\.read_owners\\(placement\\)\\).*?owners\\.extend\\(super::super::claims::footprint_owners\\(&\\*opened,\\s*ready\\.transact\\.claims\\(\\),\\s*self\\.head\\(\\)\\)\\);"
+        "a scoped erase's read owners are its typed guards' and conditions' places and its claims' footprints (SHARD-v2 §5.1 K5, R71)": "(?s)fn\\s+scoped_read_owners\\(.*?\\.read_owners\\(placement\\)\\).*?owners\\.extend\\(crate::placement::footprint::footprint_owners\\(&\\*opened,\\s*ready\\.transact\\.claims\\(\\),\\s*self\\.head\\(\\)\\)\\);"
       }
     },
     {
@@ -442,7 +442,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/claims.rs"
+        "rust/crates/shard/src/placement/footprint.rs"
       ],
       "require": {
         "a claim reaches the owner of each row it names, and every owner where it names a placed table, an index range of one, or no region (SHARD-v2 §5.1 K5, R71)": "(?s)let\\s+Some\\(regions\\)\\s*=\\s*evidence\\.footprint\\.regions\\(\\)\\s*else\\s*\\{\\s*owners\\.extend\\(every\\.iter\\(\\)\\.copied\\(\\)\\);\\s*continue;\\s*\\};.*?owners\\.insert\\(placement\\.owner\\(cell\\)\\.shard\\);.*?if\\s+placed\\(table\\)\\s*\\{\\s*owners\\.extend\\(every\\.iter\\(\\)\\.copied\\(\\)\\);"

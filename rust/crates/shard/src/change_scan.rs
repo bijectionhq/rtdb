@@ -23,7 +23,7 @@
 //!   that a protected event existed.
 //!
 //! - **Historical owners, bounded.** A feed over a window that placement moved cells through reads each cell from every shard
-//!   that owned it from the event's commit to the pinned cut, a retired giver included ([`historical_owners`],
+//!   that owned it from the event's commit to the pinned cut, a retired giver included ([`historical_owners`](crate::historical_owners),
 //!   [`scan_historical_owner`]): found from the placement trail alone, one lookup per placement step, never a walk of the log, and
 //!   the copies of one event an adoption made are one position ([`merge`] keeps one). A page also bounds the events it *examines*
 //!   ([`PageLimits::examined`]), so an owner whose cells are mostly another shard's still returns after bounded work.
@@ -32,25 +32,13 @@
 //! which a database of shards appends with each commit ([`address_events`] reads it); this module is the scan and the merge over
 //! whatever the owner keeps ([`ScanEvent`]).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use rtdb_fold_persisted::{history::ShardPlacement, sections::RowAddresses};
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{cell::Cell, coord::Version, error::Result, id::TableRef, labels::ReaderScope};
+use rtdb_value::{coord::Version, error::Result, id::TableRef, labels::ReaderScope};
 
-/// Where an event lies in the change order: its commit's version, then its opaque 32-byte event key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct EventPosition {
-    pub at: Version,
-    pub key: [u8; 32],
-}
-
-/// What survives the purge of an event's images: where it lies and which cell routes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EventAddress {
-    pub position: EventPosition,
-    pub cell: Cell,
-}
+use crate::placement::custody::{EventAddress, EventPosition, admits, admits_historical};
 
 /// What admits a reader to an event, kept with its address: whether the row's table governed visibility by label when it was
 /// written. It holds no label: a label can carry erasable data.
@@ -102,37 +90,6 @@ pub struct OwnerPage {
     pub through: Option<EventPosition>,
     /// Whether the owner has no event after `through` at the cut.
     pub exhausted: bool,
-}
-
-/// Whether `shard` reports the event at `address` at the pinned cut: it owns the event's cell there (SHARD-v2 R57 §2). Refused
-/// `rtdb.shard/placement-trimmed` below the placement trail's floor.
-pub fn admits(placement: &ShardPlacement, shard: ShardId, cut: Version, address: &EventAddress) -> Result<bool> {
-    Ok(placement.owner_at(address.cell, cut.0)?.shard == shard)
-}
-
-/// Whether `shard` holds a copy of the event at `address` a feed to the pinned cut may have to read (SHARD-v2 R61): it owned the
-/// event's cell at the event's commit, at the cut, or at any placement step between, found from the trail by
-/// [`ShardPlacement::cell_owners_between`](rtdb_fold_persisted::history::ShardPlacement::cell_owners_between). A retired giver that
-/// still holds the history is one; the copies an adoption made carry the one position, which [`merge`] keeps once.
-pub fn admits_historical(placement: &ShardPlacement, shard: ShardId, cut: Version, address: &EventAddress) -> Result<bool> {
-    Ok(placement.cell_owners_between(address.cell, address.position.at.0, cut.0)?.contains(&shard))
-}
-
-/// The shards a page of `events` must be read from at the pinned `cut`: every historical owner of each event's cell, from its commit
-/// to the cut (SHARD-v2 R61). The work is bounded by the events given, which a page bounds ([`PageLimits::examined`]), times one
-/// lookup per placement step in the event's window ([`ShardPlacement::steps_between`](rtdb_fold_persisted::history::ShardPlacement::steps_between)):
-/// repeated (cell, commit) pairs are asked once, and no log is walked. Refused `rtdb.shard/placement-trimmed` only below the trail's floor.
-pub fn historical_owners<'a>(
-    placement: &ShardPlacement, cut: Version, events: impl IntoIterator<Item = &'a EventAddress>,
-) -> Result<BTreeSet<ShardId>> {
-    let mut asked = BTreeSet::new();
-    let mut owners = BTreeSet::new();
-    for address in events {
-        if asked.insert((address.cell, address.position.at)) {
-            owners.extend(placement.cell_owners_between(address.cell, address.position.at.0, cut.0)?);
-        }
-    }
-    Ok(owners)
 }
 
 /// Whether `reader` is shown the marker `access` describes. A table without a visibility declaration admits every reader (the
@@ -275,6 +232,9 @@ mod tests {
     use std::collections::BTreeSet;
 
     use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_value::cell::Cell;
+
+    use crate::placement::custody::historical_owners;
 
     use super::*;
 
