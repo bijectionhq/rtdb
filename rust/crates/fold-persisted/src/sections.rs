@@ -655,7 +655,8 @@ mod tests {
         assert!(regroup(&|group| group.ordered_group = Some(rtdb_value::index_key::ordered_place(b"us"))).is_err(), "a group at another place");
         assert!(regroup(&|group| { group.sums_i128[0].pop(); }).is_err(), "a coefficient of another width");
         let mut doubled = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
-        doubled.rows[0].groups.push(doubled.rows[0].groups[0].clone());
+        let duplicate = doubled.rows[0].groups[0].clone();
+        doubled.rows[0].groups.push(duplicate);
         assert!(LineageMask::try_decode(&doubled.encode_to_vec()).is_err(), "one projection grouped twice");
 
         let register = rtdb_format::census::CensusRegister::with_counters(
