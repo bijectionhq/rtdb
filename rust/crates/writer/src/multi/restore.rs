@@ -500,8 +500,7 @@ impl Forks<'_> {
         let restored_deadlines = self.stage_restored_row_deadlines(
             log, &base, recorded.restore.position, recorded.restore.cap, recorded.restore.at,
         ).await?;
-        let time = self.database.fork_history().restore_cap_time(at.0).await?;
-        let cut = RecordedCut::parked(time.map(|time| time.0), recorded.marker.frame_digest);
+        let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
         let sealed = log.seal_parked_with_row_deadlines(hot.version, root.park(keeper_chain)?, cut, restored_deadlines)
             .await.map_err(write_anomaly)?;
         self.expose_restore(log, &sealed, &recorded).await?;
@@ -659,13 +658,12 @@ impl Forks<'_> {
     async fn expose_restore(&self, log: &DatabaseLog, head: &Versioned<Head>, recorded: &RecordedRestore) -> Result<()> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         let last_restore = SealedRestore::decode(&recorded.sealed_restore).map_err(|_| invalid_restore())?;
-        require_parked_marker(head.value.recorded(), &last_restore.opening)?;
+        let evidence = parked_restore_cut(head.value.recorded(), &last_restore.opening, recorded.marker.frame_digest)?;
         rtdb_unit_store::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
             .retire_before(recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
         if let Some(registers) = &log.scoped_heads {
-            let evidence = RecordedCut::parked(scope.cut_time_micros, recorded.marker.frame_digest);
             registers.expose_restore(&log.db, scope.retry_digest, head.version, evidence, &last_restore, &recorded.encode()?)
                 .await.map_err(log_anomaly)?;
         }
@@ -765,28 +763,32 @@ fn invalid_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_EVIDENCE, "The restore's head, record or receipt disagrees with its scope")
 }
 
-fn require_parked_marker(parked: Lsn, opening: &RestoredRecordOpening) -> Result<()> {
+fn parked_restore_cut(parked: Lsn, opening: &RestoredRecordOpening, frame_digest: [u8; 32]) -> Result<RecordedCut> {
     if parked != opening.fields.marker_position {
         return Err(invalid_restore());
     }
-    Ok(())
+    Ok(RecordedCut::parked(opening.fields.cap_time_micros, frame_digest))
 }
 
 #[cfg(test)]
 #[test]
-fn a_parked_restore_retry_matches_the_signed_marker_lsn_on_an_offset_stream() {
+fn a_parked_restore_uses_the_signed_marker_lsn_and_cap_time_on_an_offset_stream() {
     use rtdb_history::frame_header::RestoredControlFields;
     use rtdb_value::coord::Version;
 
-    let opening = RestoredRecordOpening {
+    let mut opening = RestoredRecordOpening {
         fields: RestoredControlFields {
             marker_position: Lsn(8), marker_version: Version(48), cap_position: Version(42),
-            cap_time_micros: Some(20), previous_marker: None, restore_time_micros: None,
+            cap_time_micros: Some(20), previous_marker: None, restore_time_micros: Some(100),
         },
         salt: [0; 32],
     };
-    require_parked_marker(Lsn(8), &opening).unwrap();
-    assert_eq!(require_parked_marker(Lsn(48), &opening).unwrap_err().code, crate::errors::RESTORE_EVIDENCE);
+    let digest = [1; 32];
+    assert_eq!(parked_restore_cut(Lsn(8), &opening, digest).unwrap(), RecordedCut::parked(Some(20), digest));
+    assert_eq!(parked_restore_cut(Lsn(48), &opening, digest).unwrap_err().code, crate::errors::RESTORE_EVIDENCE);
+    opening.fields.cap_position = Version(0);
+    opening.fields.cap_time_micros = None;
+    assert_eq!(parked_restore_cut(Lsn(8), &opening, digest).unwrap(), RecordedCut::parked(None, digest));
 }
 
 fn restore_seal(frame_digest: [u8; 32], witness: WriterSeal) -> Result<RestoredCutSeal> {
