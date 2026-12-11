@@ -3492,3 +3492,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: at most one Mark round for an epoch-free principal at the current home, and a durable Mark covering the request prevents an append even after the caller raced an in-flight Mark.
 - maps-to: `spec/read.allium` `OnDemandMark`, SHARD-v2 R49 and R79 §3.6.
 - mutation-controls: omit the principal on the peer hop, omit the per-principal registration, or test coverage outside the append admission.
+
+## R87 step 3 Mark time floor without a placement schema change
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs` (`MarkFoldState::encode`, `decode`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (Mark fold and snapshot restore).
+- obligation: Preserve the signed placement snapshot schema identity and all bytes when there is no placed Mark time floor, including an unplaced reservation journal.
+  Restore the optional floor only from the extended Mark fold payload at the recorded Mark version.
+- maps-to: R87 §2.3 R96 and §9, `spec/shard.allium` `MarkCarriesItsLineTime`, `verification/tla/MarkTimeFloor.tla`.
+- mutation-controls: Use the extended envelope without a floor, decode time in the original envelope, or discard the floor at replay.

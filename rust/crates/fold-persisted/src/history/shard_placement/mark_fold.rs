@@ -29,6 +29,7 @@ use super::{ShardPlacement, TOP};
 use rtdb_format::log_record::shard::ShardId;
 
 const STATE_VERSION: u8 = 1;
+const STATE_VERSION_TIME_FLOOR: u8 = 2;
 
 /// The canonical leaves committed by a retained placement trail step.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -98,6 +99,8 @@ pub struct MarkFoldState {
     trail: BTreeMap<u64, TrailLeaf>,
     openings: BTreeMap<u64, std::sync::Arc<TrailOpening>>,
     judge: Option<std::sync::Arc<MarkOpening>>,
+    /// The R96 floor for the enclosing placement's Mark version.
+    pub(super) time_floor: Option<i64>,
     tenures: Vec<TenureRow>,
     /// The version each placed shard's current epoch began at, by shard number.
     epoch_from: BTreeMap<u32, u64>,
@@ -151,7 +154,8 @@ impl MarkFoldState {
 
     /// The closed canonical encoding the placement snapshot carries (`ShardPlacementSnapshot.mark_fold`).
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = vec![STATE_VERSION];
+        let version = if self.time_floor.is_some() { STATE_VERSION_TIME_FLOOR } else { STATE_VERSION };
+        let mut bytes = vec![version];
         put_u64(&mut bytes, self.trail_hashes.len() as u64);
         for hash in &self.trail_hashes {
             bytes.extend(hash);
@@ -193,12 +197,18 @@ impl MarkFoldState {
         if let Some(judge) = &self.judge {
             judge.put(&mut bytes);
         }
+        if let Some(time_floor) = self.time_floor {
+            bytes.extend(time_floor.to_be_bytes());
+        }
         bytes
     }
 
     /// Decodes [`Self::encode`]'s bytes, refusing any other.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut cursor = bytes.strip_prefix(&[STATE_VERSION])?;
+        let mut cursor = bytes;
+        let [version @ (STATE_VERSION | STATE_VERSION_TIME_FLOOR)] = take::<1>(&mut cursor)? else {
+            return None;
+        };
         let hashes = take_u64(&mut cursor)?;
         let trail_hashes = (0..hashes).map(|_| take::<32>(&mut cursor)).collect::<Option<Vec<_>>>()?;
         let mut trail = BTreeMap::new();
@@ -253,8 +263,13 @@ impl MarkFoldState {
             [1] => Some(std::sync::Arc::new(MarkOpening::take(&mut cursor)?)),
             _ => return None,
         };
+        let time_floor = if version == STATE_VERSION_TIME_FLOOR {
+            Some(i64::from_be_bytes(take(&mut cursor)?))
+        } else {
+            None
+        };
         cursor.is_empty().then_some(Self {
-            trail_hashes, trail, openings, judge, tenures, epoch_from, merge_fences, segments, tables, incarnation, undone, restoring, placed_from, home,
+            trail_hashes, trail, openings, judge, time_floor, tenures, epoch_from, merge_fences, segments, tables, incarnation, undone, restoring, placed_from, home,
         })
     }
 }
@@ -593,5 +608,21 @@ mod tests {
             PlacementLeaf { start: 20, end: None, shard: 0 },
         ]);
         assert_eq!(ShardPlacement::default().placement_leaves(), [PlacementLeaf { start: 0, end: None, shard: 0 }]);
+    }
+
+    #[test]
+    fn only_a_mark_fold_with_a_time_floor_uses_the_new_envelope() {
+        let without_floor = state();
+        let old = without_floor.encode();
+        assert_eq!(old[0], STATE_VERSION);
+        assert_eq!(MarkFoldState::decode(&old), Some(without_floor.clone()));
+
+        let with_floor = MarkFoldState { time_floor: Some(-1), ..without_floor };
+        let new = with_floor.encode();
+        assert_eq!(new[0], STATE_VERSION_TIME_FLOOR);
+        assert_eq!(&new[1..old.len()], &old[1..]);
+        assert_eq!(&new[old.len()..], &(-1i64).to_be_bytes());
+        assert_eq!(MarkFoldState::decode(&new), Some(with_floor));
+        assert_eq!(MarkFoldState::decode(&new[..new.len() - 1]), None);
     }
 }

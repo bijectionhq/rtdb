@@ -17611,7 +17611,12 @@ class ShellTests(unittest.TestCase):
             ("the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)",
              "if next.mark_w == Some(*w) {", "if true {"),
             ("the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)",
-             "mark_time_floor: snapshot.mark_time_floor,", "mark_time_floor: None,"),
+             "next.mark_fold.time_floor = *time_floor;", "next.mark_fold.time_floor = None;"),
+            ("a checkpoint without a floor keeps the original Mark fold bytes (R87 §9)",
+             "let version = if self.time_floor.is_some() { STATE_VERSION_TIME_FLOOR } else { STATE_VERSION };",
+             "let version = STATE_VERSION_TIME_FLOOR;"),
+            ("a checkpoint decodes a floor only with the extended Mark fold envelope (R87 §2.3 R96)",
+             "let time_floor = if version == STATE_VERSION_TIME_FLOOR {", "let time_floor = if true {"),
             ("log and checkpoint readers use the floor of the vector's own Mark (R87 §2.3 R96)",
              "time_floor: placement.mark_time_floor().map(Timestamp),", "time_floor: None,"),
         ):

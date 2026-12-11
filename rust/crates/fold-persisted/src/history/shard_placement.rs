@@ -168,9 +168,6 @@ pub struct ShardPlacement {
     /// The `w` of the newest durable `Mark` (SHARD-v2 §3): every grant at or below it is accounted for in `last_grants`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mark_w: Option<u64>,
-    /// The newest Mark's R96 line time, persisted in the placement snapshot.
-    #[serde(skip)]
-    mark_time_floor: Option<i64>,
     /// The last version granted to each shard at which it owes a record, as the durable Marks list them, by shard
     /// number. A full Mark replaces it, a delta sets the shards it lists.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -412,8 +409,7 @@ impl ShardPlacement {
     /// them on a page of its own, SHARD-v2 §5.1 §2), and none exists without the registration it does record.
     pub fn is_absent(&self) -> bool {
         self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty() && self.streams.is_empty() && self.prepared.is_empty()
-            && self.lease.is_none() && self.mark_w.is_none() && self.mark_time_floor.is_none()
-            && self.last_grants.is_empty() && self.issued.is_empty() && self.fences.is_empty()
+            && self.lease.is_none() && self.mark_w.is_none() && self.last_grants.is_empty() && self.issued.is_empty() && self.fences.is_empty()
             && self.erased_units.is_empty()
             && self.seats.is_empty() && self.retired.is_empty() && self.merged.is_empty() && self.adoptions.is_empty()
             && self.scopes.snapshot_is_empty() && self.mark_fold.is_empty()
@@ -610,7 +606,7 @@ impl ShardPlacement {
     pub fn mark_w(&self) -> Option<u64> { self.mark_w }
 
     /// The system time of the line at the newest Mark's `w`, when carried.
-    pub fn mark_time_floor(&self) -> Option<i64> { self.mark_time_floor }
+    pub fn mark_time_floor(&self) -> Option<i64> { self.mark_fold.time_floor }
 
     /// The last version granted to each shard at which it owes a record, as the durable Marks list them (SHARD-v2 §3):
     /// the full vector a reader starting at a home root takes.
@@ -1335,7 +1331,7 @@ impl ShardPlacement {
                     )));
                 }
                 if next.mark_w == Some(*w) {
-                    next.mark_time_floor = *time_floor;
+                    next.mark_fold.time_floor = *time_floor;
                 }
                 if opening.placed_from > 0 {
                     next.retain_mark_opening(opening);
@@ -1426,7 +1422,6 @@ impl Schema for ShardPlacement {
                 through_reservation: (lease.through_reservation > 0).then_some(lease.through_reservation),
             }),
             mark_w: self.mark_w,
-            mark_time_floor: self.mark_time_floor,
             last_grants: self.last_grants.iter().map(|(&shard, &version)| proto::LastGrantEntry { shard: Some(shard), version: Some(version) }).collect(),
             issued: self.issued.iter().map(|(&shard, &version)| proto::LastGrantEntry { shard: Some(shard), version: Some(version) }).collect(),
             fences: self.fences.iter().map(|(&shard, &version)| proto::ShardFenceEntry { shard: Some(shard), version: Some(version) }).collect(),
@@ -1604,7 +1599,9 @@ impl ShardPlacement {
         if reservation_fence.is_some_and(|fence| reservations.keys().next().is_some_and(|&first| first <= fence.through)) {
             return Err(invalid_snapshot("No live reservation lies at or below the restore fence"));
         }
-        if snapshot.mark_time_floor.is_some() && snapshot.mark_w.is_none() {
+        let mark_fold = snapshot.mark_fold.map(|bytes| MarkFoldState::decode(&bytes)
+            .ok_or_else(|| invalid_snapshot("The placement snapshot's Mark fold does not decode"))).transpose()?.unwrap_or_default();
+        if mark_fold.time_floor.is_some() && snapshot.mark_w.is_none() {
             return Err(invalid_snapshot("The Mark time floor requires a Mark version"));
         }
         Ok(Self {
@@ -1619,7 +1616,6 @@ impl ShardPlacement {
                 through_reservation: lease.through_reservation.unwrap_or(0),
             })).transpose()?,
             mark_w: snapshot.mark_w,
-            mark_time_floor: snapshot.mark_time_floor,
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
             issued: versions_by_shard(snapshot.issued.into_iter().map(|entry| (entry.shard, entry.version)), "an issued bound")?,
             fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
@@ -1632,8 +1628,7 @@ impl ShardPlacement {
             retired,
             merged,
             adoptions,
-            mark_fold: snapshot.mark_fold.map(|bytes| MarkFoldState::decode(&bytes)
-                .ok_or_else(|| invalid_snapshot("The placement snapshot's Mark fold does not decode"))).transpose()?.unwrap_or_default(),
+            mark_fold,
             trail: PlacementTrail::default(),
         })
     }

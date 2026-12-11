@@ -2366,6 +2366,7 @@
    "Kind#62=message",
    "Kind#63=message",
    "Kind#64=message",
+   "Mark#10=int64,optional",
    "Mark#1=uint64",
    "Mark#2=uint64",
    "Mark#3=int64",

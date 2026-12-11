@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "the checkpoint keeps the floor only for its own Mark (R87 \u00a72.3 R96)": "if next\\.mark_w == Some\\(\\*w\\) \\{\\s*next\\.mark_time_floor = \\*time_floor;\\s*\\}[\\s\\S]*?mark_w: self\\.mark_w,\\s*mark_time_floor: self\\.mark_time_floor,[\\s\\S]*?if snapshot\\.mark_time_floor\\.is_some\\(\\) && snapshot\\.mark_w\\.is_none\\(\\)[\\s\\S]*?mark_w: snapshot\\.mark_w,\\s*mark_time_floor: snapshot\\.mark_time_floor,"
+        "the checkpoint keeps the floor only for its own Mark (R87 \u00a72.3 R96)": "if next\\.mark_w == Some\\(\\*w\\) \\{\\s*next\\.mark_fold\\.time_floor = \\*time_floor;\\s*\\}[\\s\\S]*?mark_fold: \\(!self\\.mark_fold\\.is_empty\\(\\)\\)\\.then\\(\\|\\| self\\.mark_fold\\.encode\\(\\)\\),[\\s\\S]*?if mark_fold\\.time_floor\\.is_some\\(\\) && snapshot\\.mark_w\\.is_none\\(\\)"
       }
     },
     {
@@ -30,6 +30,15 @@
       ],
       "require": {
         "log and checkpoint readers use the floor of the vector's own Mark (R87 \u00a72.3 R96)": "time_floor: placement\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\),[\\s\\S]*?ShardRecord::Mark \\{ w, last_grant, time_floor, \\.\\. \\}[\\s\\S]*?w: Version\\(\\*w\\), last_grant: held\\.clone\\(\\), time_floor: time_floor\\.map\\(Timestamp\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
+      ],
+      "require": {
+        "a checkpoint without a floor keeps the original Mark fold bytes (R87 \u00a79)": "let version = if self\\.time_floor\\.is_some\\(\\) \\{ STATE_VERSION_TIME_FLOOR \\} else \\{ STATE_VERSION \\};\\s*let mut bytes = vec!\\[version\\];[\\s\\S]*?if let Some\\(time_floor\\) = self\\.time_floor \\{\\s*bytes\\.extend\\(time_floor\\.to_be_bytes\\(\\)\\);\\s*\\}",
+        "a checkpoint decodes a floor only with the extended Mark fold envelope (R87 \u00a72.3 R96)": "let \\[version @ \\(STATE_VERSION \\| STATE_VERSION_TIME_FLOOR\\)\\] = take::<1>\\(&mut cursor\\)\\?[\\s\\S]*?let time_floor = if version == STATE_VERSION_TIME_FLOOR \\{\\s*Some\\(i64::from_be_bytes\\(take\\(&mut cursor\\)\\?\\)\\)\\s*\\} else \\{\\s*None\\s*\\};"
       }
     }
   ]
