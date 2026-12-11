@@ -985,7 +985,13 @@ pub(super) fn read_keys(
                         written(table, &row.id, locality.as_ref())
                     }));
                     for row in put {
-                        if let Some(Cell::Value(units)) = row.cells.get(rtdb_typed::model::UNITS) {
+                        // A held copy's units are its hold's and its image's generation units (R75), read by the same selector.
+                        if rtdb_typed::erase::is_held_row(table) {
+                            let value = |column: &str| match row.cells.get(column) { Some(Cell::Value(value)) => Some(value), _ => None };
+                            keys.extend(crate::erased_units::put_units(table, value).into_iter().map(|unit| {
+                                point(lineage_keys, &crate::erased_units::marker_table(), &crate::erased_units::marker_id(&unit))
+                            }));
+                        } else if let Some(Cell::Value(units)) = row.cells.get(rtdb_typed::model::UNITS) {
                             keys.extend(unit_markers(lineage_keys, Some(units)));
                         }
                     }

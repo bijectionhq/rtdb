@@ -12,11 +12,11 @@ use std::{collections::BTreeSet, sync::Arc};
 use arrow_array::RecordBatch;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::{catalog::event_units, io::{open_input, read_page}};
+use rtdb_fold_persisted::{catalog::erasure_units_of, io::{open_input, read_page}};
 use rtdb_format::{batch::EventBatch, event::PageEvent};
 use rtdb_store::{ExpectedObject, ObjectRead};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{cell::Cell, error::Result, time::EventOp};
+use rtdb_value::{cell::Cell, error::Result, id::TableRef, time::EventOp};
 
 /// What a file's rows attach: each unit and the cell of the row it is attached to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,28 +27,30 @@ pub struct FileAttachments {
 }
 
 impl FileAttachments {
-    /// Observes `events`, the events of one page of a file of a table that is `placed` by its keys' place or is not.
-    pub fn observe(&mut self, events: &[PageEvent], placed: bool, memory: &Arc<MemoryBudget>) -> Result<()> {
+    /// Observes `events`, the events of one page of a file of `table`, which is `placed` by its keys' place or is not. A put's units
+    /// are its erasure attachments by the shared selector ([`erasure_units_of`], R75): a held copy's hold unit and its image's
+    /// generation units, a legacy held file's included, never a `_units` cell it does not have; every other row's `_units`.
+    pub fn observe(&mut self, events: &[PageEvent], table: &TableRef, placed: bool, memory: &Arc<MemoryBudget>) -> Result<()> {
         for event in events.iter().filter(|event| event.op == EventOp::Put) {
             let cell = if placed { Cell::At(event.iid.cell()) } else { Cell::Home };
-            for unit in event_units(event, memory)? {
+            for unit in erasure_units_of(table, event, memory)? {
                 self.attaches.insert((unit.0, cell));
             }
         }
         Ok(())
     }
 
-    /// Observes `page`, a page of a file of a table that is `placed` or is not.
-    pub fn observe_page(&mut self, page: &RecordBatch, placed: bool, memory: &Arc<MemoryBudget>) -> Result<()> {
+    /// Observes `page`, a page of a file of `table`, which is `placed` or is not.
+    pub fn observe_page(&mut self, page: &RecordBatch, table: &TableRef, placed: bool, memory: &Arc<MemoryBudget>) -> Result<()> {
         let events = EventBatch::new(page.clone())?.page_events()?;
-        self.observe(&events, placed, memory)
+        self.observe(&events, table, placed, memory)
     }
 }
 
-/// Reads the data file stored at `key` (as the catalog's descriptor recorded it, `expected`) page by page and answers what its
-/// rows attach. The file is charged to `memory` as it is held.
+/// Reads the data file of `table` stored at `key` (as the catalog's descriptor recorded it, `expected`) page by page and answers
+/// what its rows attach. The file is charged to `memory` as it is held.
 pub async fn scan_file(
-    store: &UnitStore, key: &ObjectKey, expected: Option<&ExpectedObject>, placed: bool, memory: &Arc<MemoryBudget>,
+    store: &UnitStore, key: &ObjectKey, expected: Option<&ExpectedObject>, table: &TableRef, placed: bool, memory: &Arc<MemoryBudget>,
 ) -> Result<FileAttachments> {
     let read = expected.map_or(ObjectRead::Whole, ObjectRead::Sealed);
     let bytes = store.read_object(key, read).await?;
@@ -57,7 +59,7 @@ pub async fn scan_file(
     let mut found = FileAttachments::default();
     for page in 0..reader.page_count() {
         let batch = read_page(&mut reader, page, memory)?;
-        found.observe_page(batch.as_record_batch(), placed, memory)?;
+        found.observe_page(batch.as_record_batch(), table, placed, memory)?;
     }
     Ok(found)
 }
@@ -70,6 +72,8 @@ mod tests {
 
     /// The column a row's units lie in (`rtdb_typed::model::UNITS`).
     const UNITS: &str = "_units";
+
+    fn notes() -> TableRef { TableRef::new("app", "notes") }
 
     fn event(iid: [u8; 16], time: i64, operation: StoredOperation) -> StoredEvent {
         StoredEvent {
@@ -99,12 +103,12 @@ mod tests {
         ];
         let memory = MemoryBudget::new(1 << 20);
         let mut found = FileAttachments::default();
-        found.observe_page(&page(&rows), true, &memory).unwrap();
+        found.observe_page(&page(&rows), &notes(), true, &memory).unwrap();
         let digest = |unit: &[u8]| UnitDigest::of(unit).0;
         let (cell_a, cell_b) = (Cell::At(Iid(first).cell()), Cell::At(Iid(second).cell()));
         assert_eq!(found.attaches, BTreeSet::from([(digest(b"a"), cell_a), (digest(b"shared"), cell_a), (digest(b"shared"), cell_b)]));
         let once = found.clone();
-        found.observe_page(&page(&rows), true, &memory).unwrap();
+        found.observe_page(&page(&rows), &notes(), true, &memory).unwrap();
         assert_eq!(found, once, "the same page observed twice");
     }
 
@@ -113,7 +117,33 @@ mod tests {
     fn a_row_of_an_unplaced_table_attaches_at_home() {
         let memory = MemoryBudget::new(1 << 20);
         let mut found = FileAttachments::default();
-        found.observe_page(&page(&[event([7; 16], 1, put(&[b"u"]))]), false, &memory).unwrap();
+        found.observe_page(&page(&[event([7; 16], 1, put(&[b"u"]))]), &notes(), false, &memory).unwrap();
         assert_eq!(found.attaches, BTreeSet::from([(UnitDigest::of(b"u").0, Cell::Home)]));
+    }
+
+    /// er-held over SHARD-v2 §5.1 K3, X12: the first split registers a held file's rows by the shared selector: each copy's hold
+    /// unit and its image's generation units at the copy's cell, never the `_units` it does not have; a plain image unit, which an
+    /// erase never selects a held copy by, is not registered. GUESSED: a held page encodes `hold` and `image` as binary columns.
+    #[test]
+    fn a_held_file_registers_each_copy_by_its_hold_and_generation_units() {
+        let generation = rtdb_value::unit_digest::GenerationUnit { protection: [7; 32], generation: 2 }.to_unit();
+        let image = serde_json::to_vec(&serde_json::json!({ "units": [b"plain".to_vec(), generation.clone()] })).unwrap();
+        let copy = StoredOperation::Put(StructFields::from([
+            ("hold".into(), Value::Binary(b"hold-1".to_vec())),
+            ("image".into(), Value::Binary(image)),
+        ]));
+        let fields = StructFields::from([
+            ("hold".into(), Value::Binary(vec![1]).logical_type()), ("image".into(), Value::Binary(vec![1]).logical_type()),
+        ]);
+        let iid = [0x40, 0, 0, 1, 0, 0, 0, 2, 9, 9, 9, 9, 9, 9, 9, 9];
+        let page = build_event_batch(&[event(iid, 1, copy)], Some(fields), None).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let mut found = FileAttachments::default();
+        found.observe_page(&page, &TableRef::new("sys", "held"), true, &memory).unwrap();
+        let cell = Cell::At(Iid(iid).cell());
+        assert_eq!(found.attaches.len(), 2, "the hold's unit and the one generation unit, at the copy's cell");
+        assert!(found.attaches.contains(&(UnitDigest::of(&generation).0, cell)));
+        assert!(!found.attaches.contains(&(UnitDigest::of(b"plain").0, cell)), "a plain image unit selects no held copy");
+        assert!(found.attaches.iter().all(|(_, at)| *at == cell));
     }
 }

@@ -41,6 +41,24 @@ pub fn closed_by(effects: &[crate::transact::db_writer::Effect]) -> Vec<UnitDige
     }).collect()
 }
 
+/// The units a put of `table` lands, its cells read by `cell`, by the one selector the erase judge, the index and the family mask
+/// use ([`rtdb_typed::erase::erasure_units`], R75): a held copy's are its hold's unit and every generation unit of its canonical
+/// image, never a `_units` cell it does not have; every other row's are its `_units` cell's. A held copy whose hold or image is
+/// absent or malformed lands none: its write is refused where its cells are checked.
+pub fn put_units<'a>(table: &TableRef, cell: impl Fn(&str) -> Option<&'a Value>) -> Vec<Vec<u8>> {
+    if rtdb_typed::erase::is_held_row(table) {
+        let binary = |value: Option<&'a Value>| match value {
+            Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => Some(bytes.as_slice()),
+            _ => None,
+        };
+        return match (binary(cell(rtdb_typed::erase::HOLD_ID)), binary(cell(rtdb_typed::erase::HELD_IMAGE))) {
+            (Some(hold), Some(image)) => rtdb_typed::erase::held_erasure_units(hold, image).map(|units| units.into_iter().collect()).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+    }
+    row_units(cell(rtdb_typed::model::UNITS))
+}
+
 /// The units a stored row's `_units` cell names: each binary entry of its list. A row with no such cell carries none.
 pub fn row_units(units: Option<&Value>) -> Vec<Vec<u8>> {
     match units {
@@ -72,6 +90,27 @@ mod tests {
     }
 
     fn closed(units: &[&[u8]]) -> Closed { Closed(units.iter().map(|unit| unit.to_vec()).collect()) }
+
+    /// er-held (R75) over SHARD-v2 §5.1 K3: a held copy lands its hold's unit and its image's generation units, by the shared
+    /// selector, never a `_units` cell; every other row lands its `_units`. GUESSED: the canonical image is `{"units": [...]}`
+    /// with each unit an array of bytes, as `held_erasure_units` decodes it.
+    #[test]
+    fn a_held_copy_lands_its_hold_and_generation_units_and_a_row_its_units_cell() {
+        let generation = rtdb_value::unit_digest::GenerationUnit { protection: [7; 32], generation: 2 }.to_unit();
+        let image = serde_json::to_vec(&serde_json::json!({ "units": [b"plain".to_vec(), generation.clone()] })).unwrap();
+        let held = TableRef::new("sys", "held");
+        let cells = std::collections::BTreeMap::from([
+            (rtdb_typed::erase::HOLD_ID, Value::Binary(b"hold-1".to_vec())),
+            (rtdb_typed::erase::HELD_IMAGE, Value::Binary(image)),
+            (rtdb_typed::model::UNITS, Value::List(vec![Value::Binary(b"ignored".to_vec())].into())),
+        ]);
+        let landed: BTreeSet<Vec<u8>> = put_units(&held, |column| cells.get(column)).into_iter().collect();
+        assert_eq!(landed, BTreeSet::from([rtdb_typed::erase::hold_unit(b"hold-1"), generation]),
+            "the hold's unit and the image's generation units, not a plain image unit nor a `_units` cell");
+        let plain = TableRef::new("app", "notes");
+        assert_eq!(put_units(&plain, |column| cells.get(column)), vec![b"ignored".to_vec()]);
+        assert!(put_units(&held, |_| None).is_empty(), "a held copy with no hold or image lands nothing");
+    }
 
     #[test]
     fn a_row_carrying_an_erased_unit_is_refused_naming_that_unit() {

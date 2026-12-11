@@ -113,7 +113,10 @@ impl FirstSplitFiles for HomeFiles {
         let trie = CatalogTrie::published(&descriptor)?;
         let entry = registry.entry(&table).ok_or_else(|| unscanned("A table home's catalog lists has no registry entry"))?;
         let placed = !head.snapshot().placement(&table).is_home();
-        let read = rtdb_maintenance::unit_backfill::scan_file(&self.units, &trie.data_key(&entry.slug)?, trie.data_object().as_ref(), placed, &self.memory).await?;
+        // The table names the selector (R75): a held file registers its copies by their hold and image units, legacy ones too.
+        let read = rtdb_maintenance::unit_backfill::scan_file(
+            &self.units, &trie.data_key(&entry.slug)?, trie.data_object().as_ref(), &table, placed, &self.memory,
+        ).await?;
         Ok(Some(FileScan { name, attaches: read.attaches }))
     }
 }

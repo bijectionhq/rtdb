@@ -74,11 +74,11 @@ impl AppendFolds {
     }
 }
 
-/// The units `tx` lands: each unit of each put's `_units` cell, by digest, and each unit it registers at an anchor or marks at
-/// a place (K3). An erase, a freeze or a closure lands none.
+/// The units `tx` lands: each unit each put lands by the shared selector (its `_units` cell, a held copy's hold and image units,
+/// R75), by digest, and each unit it registers at an anchor or marks at a place (K3). An erase, a freeze or a closure lands none.
 pub(crate) fn written_units(tx: &ResolvedTransact) -> impl Iterator<Item = [u8; 32]> + '_ {
     tx.effects().iter().flat_map(|effect| match effect {
-        Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()
+        Effect::Put { table, cells, .. } => rtdb_tx::erased_units::put_units(table, |column| cells.get(column)).into_iter()
             .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),
         Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],
         _ => Vec::new(),

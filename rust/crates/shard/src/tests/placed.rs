@@ -249,6 +249,32 @@ async fn k3_a_first_write_of_a_unit_into_a_place_attaches_it_at_its_anchor_in_on
     assert_eq!(cross_frames(&database).len(), after, "a unit the owner marked at the place attaches nothing");
 }
 
+/// er-held (R75) over SHARD-v2 §5.1 K3, X12: a held copy an erase by unit writes at its source place, another owner's, registers its
+/// hold's unit there, by the image selector, so a later scoped erase of the hold reaches that owner; the unit the erase closes
+/// neither refuses nor registers the copy the erase creates. GUESSED: an erase by unit beside a hold at the source place runs as one
+/// scoped `Xact` its row's owner coordinates, with the hold unit's anchor owner joining as a participant on a miss.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_held_copy_registers_its_hold_unit_at_its_place_and_not_the_unit_its_erase_closes() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let far = name_in(&keys, 0x80);
+    let unit = unit_anchored_at(&two, ShardId(2));
+    let put = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
+    assert!(applied(&judged(&mut two, put).await));
+    let hold = b"legal-hold".to_vec();
+    let erase = adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [unit.clone()].into(), permit: [1; 32], hold: Some(adapter::Hold { id: hold.clone(), at: adapter::HoldAt::Source }),
+    });
+    let request = anchored(&two, typed(&two, 3, Vec::new(), vec![erase]));
+    assert!(applied(&judged(&mut two, request).await), "the copy the erase writes is not refused by the unit the erase closes");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let place = place_in(&keys, &class(), &far);
+    let held = rtdb_value::unit_digest::UnitDigest::of(&rtdb_typed::erase::hold_unit(&hold)).0;
+    assert!(two.head().meta.shard_placement().unit_scopes().is_marked(&held, place), "the copy's owner marks the hold's unit at its place");
+}
+
 /// SHARD-v2 §5.1 K2 (R56): a write that would attach a unit whose anchor an erase froze is refused retryably, and nothing lands.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn k2_a_write_attaching_a_frozen_unit_is_refused_retryably() {

@@ -44,6 +44,9 @@ pub(super) struct Candidate<'a> {
     /// The units this arm closes in a database that scopes its erases (SHARD-v2 §5.1 K1): the scoped `Xact` carries their
     /// closure to every participant, so no marker row is written, and every later put of this arm carrying one is refused.
     closing: BTreeSet<[u8; 32]>,
+    /// The units this arm's own erase closes (its `CloseUnits`), whatever the order of its ops: a held copy it writes carrying one
+    /// is that erase's own (R75).
+    erasing: BTreeSet<[u8; 32]>,
 }
 
 /// The longest anchor path an attach reads (SHARD-v2 §5.1 K2): a deeper one is refused as no decision of this engine made it.
@@ -144,7 +147,7 @@ impl<'a> Candidate<'a> {
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(), registered: BTreeSet::new(), marked: BTreeSet::new(),
-            closing: BTreeSet::new(),
+            closing: BTreeSet::new(), erasing: BTreeSet::new(),
         })
     }
 
@@ -158,6 +161,7 @@ impl<'a> Candidate<'a> {
     ///
     /// [`AnchorChange::Register`]: rtdb_fold_persisted::history::AnchorChange::Register
     fn register_units(&mut self, cell: RowCell, units: &[Vec<u8>]) -> Result<()> {
+        // (The units a held copy lands exclude those this decision's own erase closes: [`Self::erases_now`].)
         if units.is_empty() || !self.meta.shard_placement().registers_units() {
             return Ok(());
         }
@@ -330,6 +334,11 @@ impl<'a> Candidate<'a> {
 
     pub(super) fn execute_adapter(&mut self, ops: &[super::adapter_resolve::LoweredOp], request_key: &[u8]) -> Result<()> {
         let cut = self.terms();
+        // The units this decision's erase closes, whatever the order of its ops: a held copy it writes is its own (R75).
+        self.erasing.extend(ops.iter().filter_map(|op| match op {
+            super::adapter_resolve::LoweredOp::CloseUnits(units) => Some(units),
+            _ => None,
+        }).flatten().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0));
         for op in ops {
             match op {
                 super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(effect)?,
@@ -442,6 +451,13 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
+    /// Whether this decision's own erase closes `unit` (its `CloseUnits`, or a closure it decided already): a held copy it writes
+    /// carrying `unit` is that erase's own, masked by it, so `unit` neither refuses nor registers the copy (R75, SHARD-v2 §5.1 K3).
+    fn erases_now(&self, unit: &[u8]) -> bool {
+        let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
+        self.erasing.contains(&digest) || self.closing.contains(&digest)
+    }
+
     /// Marks `unit` closed at this decision: every later decision, and every later put of this one, that lands a row
     /// carrying it is refused `Erased` ([`erased_units`]).
     fn close_unit(&mut self, unit: &[u8], request_key: &[u8]) -> Result<()> {
@@ -479,8 +495,12 @@ impl<'a> Candidate<'a> {
                 for row in rows {
                     let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
                     self.key_placed(table, &row.id, Some(&cells))?;
-                    // No write lands a row carrying a unit an erase ordered at or before this decision closed.
-                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
+                    // No write lands a row carrying a unit an erase ordered at or before this decision closed. A held copy lands
+                    // its hold's unit and its image's generation units (R75, the shared selector); the units this decision's own
+                    // erase closes neither refuse nor register the copy it creates, which that erase masks.
+                    let units: Vec<Vec<u8>> = erased_units::put_units(table, |column| cells.get(column)).into_iter()
+                        .filter(|unit| !rtdb_typed::erase::is_held_row(table) || !self.erases_now(unit))
+                        .collect();
                     rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     // The first write of a unit into a place at the owner of the row's cell attaches it (SHARD-v2 §5.1 K3).
                     let cell = row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), &row.id, Some(&cells))?;

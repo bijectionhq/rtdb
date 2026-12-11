@@ -165,7 +165,7 @@
         "rust/crates/shard/src/writer/fold_set.rs"
       ],
       "require": {
-        "the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9)": "Effect::Put\\s*\\{\\s*cells,\\s*\\.\\.\\s*\\}\\s*=>\\s*rtdb_tx::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|unit\\|\\s*UnitDigest::of\\(\\&unit\\)\\.0\\)\\.collect::<Vec<_>>\\(\\),\\s*Effect::Marker\\s*\\{\\s*unit,\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Anchor\\s*\\{\\s*unit,\\s*change:\\s*AnchorChange::Register\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\}\\s*=>\\s*vec!\\[\\*unit\\],"
+        "the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9)": "Effect::Put\\s*\\{\\s*table,\\s*cells,\\s*\\.\\.\\s*\\}\\s*=>\\s*rtdb_tx::erased_units::put_units\\(table,\\s*\\|column\\|\\s*cells\\.get\\(column\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|unit\\|\\s*UnitDigest::of\\(\\&unit\\)\\.0\\)\\.collect::<Vec<_>>\\(\\),\\s*Effect::Marker\\s*\\{\\s*unit,\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Anchor\\s*\\{\\s*unit,\\s*change:\\s*AnchorChange::Register\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\}\\s*=>\\s*vec!\\[\\*unit\\],"
       }
     },
     {

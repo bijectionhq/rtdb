@@ -574,8 +574,8 @@ class ShellTests(unittest.TestCase):
              'self.committed.closes(unit) || self.copies.shard_placement().is_unit_erased(unit)',
              ('self.committed.closes(unit)', 'self.copies.shard_placement().is_unit_erased(unit)',)),
             ("the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9)",
-             'Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),\n        Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],',
-             ('Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],', 'Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),',)),
+             'Effect::Put { table, cells, .. } => rtdb_tx::erased_units::put_units(table, |column| cells.get(column)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),\n        Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],',
+             ('Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],', 'Effect::Put { table, cells, .. } => rtdb_tx::erased_units::put_units(table, |column| cells.get(column)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),', 'Effect::Put { table, cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),\n        Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],',)),
             ('a refusal at the append withdraws every decision from its version on, moving the speculative generation, and decides the suffix again (SHARD-v2 §5.1 K10)',
              'self.pipeline.withdraw_from(at.0);\n        let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version < at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));',
              ('let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version < at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));', 'self.pipeline.withdraw_from(at.0);\n        let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version <= at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));',)),
@@ -18152,6 +18152,22 @@ class ShellTests(unittest.TestCase):
             ("application = Self::with_reactions(application, decision);", ("let _ = decision;",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
+    def test_a_held_copy_registers_and_is_judged_by_its_image_units(self):
+        put = "a held copy lands its hold's unit and its image's generation units by the shared selector, and the units its own erase closes neither refuse nor register it (R75, SHARD-v2 §5.1 K3)"
+        scan = "the first split registers each file's puts by the table's erasure selector, a held file's copies by their hold and image units (R75, SHARD-v2 §5.1 K3, X12)"
+        for law, original, mutants in (
+            (put, "erased_units::put_units(table, |column| cells.get(column))",
+             ("erased_units::row_units(cells.get(rtdb_typed::model::UNITS))",)),
+            (put, ".filter(|unit| !rtdb_typed::erase::is_held_row(table) || !self.erases_now(unit))",
+             (".filter(|unit| !self.erases_now(unit))", ".filter(|_| true)")),
+            (put + " [selector]", "(Some(hold), Some(image)) => rtdb_typed::erase::held_erasure_units(hold, image)",
+             ("(Some(hold), Some(_)) => Some([rtdb_typed::erase::hold_unit(hold)].into())",)),
+            (scan, "for unit in erasure_units_of(table, event, memory)? {", ("for unit in rtdb_fold_persisted::catalog::event_units(event, memory)? {",)),
+            (scan + " [table]", "trie.data_object().as_ref(), &table, placed, &self.memory,",
+             ("trie.data_object().as_ref(), &rtdb_value::id::TableRef::new(\"app\", \"t\"), placed, &self.memory,",)),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, mutants)
 
     def test_an_erase_that_names_no_row_wakes_the_interests_holding_the_rows_it_ends(self):
         for law, original, mutants in (
