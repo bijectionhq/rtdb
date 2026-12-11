@@ -833,12 +833,13 @@ async fn a_shard_s_flush_binds_the_family_mask_to_its_history_before_freezing_so
     let iid = rows.of(&own, None).unwrap();
     let live = runtime.home_writer.read_point(&docs, &own, None, &memory).await.unwrap();
     let position = live.first().and_then(|event| event.position).expect("the live row names its position");
-    let source = EraseMark { time: live[0].system_from, version: position.transaction.0, ordinal: position.ordinal };
+    let version = u64::try_from(position.transaction.0).expect("the live row has an ordered transaction");
+    let source = EraseMark { time: live[0].system_from, version, ordinal: position.ordinal };
 
     // A foreign issuer erased exactly the coordinates of the owner's own row: the issuer's source, not this history's.
     let foreign = [0xF0; 16];
     let subjects = ErasedSubjects {
-        t_e: live[0].system_from, version: position.transaction.0 + 1, tables: BTreeMap::new(),
+        t_e: live[0].system_from, version: version + 1, tables: BTreeMap::new(),
         versions: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, BTreeSet::from([source]))]))]),
     };
     let mut erased = LineageErasures::default();
