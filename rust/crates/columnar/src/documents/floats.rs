@@ -92,7 +92,7 @@ pub fn copy_float_cells<'a>(
         lease.grow_to(bound)?;
         picks.push(cell.map_or(FloatCell::Null, FloatCell::Arrow));
     }
-    let array = gather_float_layout(target, &picks, picks.len() > 128)?;
+    let array = gather_float_layout(target, &picks)?;
     drop(picks);
     Arc::get_mut(&mut charge).expect("The document column owns its reservation").shrink_to(array.get_array_memory_size())?;
     Ok((array, charge))
@@ -105,7 +105,7 @@ enum FloatCell<'a> {
     Masked,
 }
 
-fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>], interleaved: bool) -> Result<ArrayRef> {
+fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>]) -> Result<ArrayRef> {
     use arrow_array::types::{Float32Type, Float64Type};
 
     fn visible(cell: FloatCell<'_>) -> Result<Option<ArrowCell<'_>>> {
@@ -139,12 +139,9 @@ fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>], interleaved: boo
             for &input in cells {
                 let cell = visible(input)?;
                 let (index, (id, _)) = if matches!(input, FloatCell::Masked) {
-                    // The row writer pads under the first leg within a chunk. Interleaving row-writer chunks uses the null leg.
-                    let mut legs = legs.iter().enumerate();
-                    let first = legs.next();
-                    first.filter(|(_, (_, field))| !interleaved || field.data_type() == &DataType::Null)
-                        .or_else(|| legs.find(|(_, (_, field))| field.data_type() == &DataType::Null))
-                        .or(first)
+                    // Row writes pad a null fixed-size list with undefined children, which use the first union leg.
+                    // Concatenating row chunks preserves that padding.
+                    legs.iter().enumerate().next()
                 } else {
                     legs.iter().enumerate().find(|(_, (_, leg))| {
                         match (cell.map(|cell| cell.field.data_type()), leg.data_type()) {
@@ -160,7 +157,7 @@ fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>], interleaved: boo
                 offsets.push(i32::try_from(groups[index].len()).map_err(|_| overflow())?);
                 groups[index].push(cell.map_or(input, FloatCell::Arrow));
             }
-            let children = legs.iter().zip(&groups).map(|((_, field), cells)| gather_float_layout(field, cells, interleaved)).collect::<Result<Vec<_>>>()?;
+            let children = legs.iter().zip(&groups).map(|((_, field), cells)| gather_float_layout(field, cells)).collect::<Result<Vec<_>>>()?;
             Ok(Arc::new(UnionArray::try_new(legs.clone(), tags.into(), Some(offsets.into()), children)
                 .map_err(crate::arrow_error)?))
         }
@@ -191,7 +188,7 @@ fn gather_float_layout(target: &Field, cells: &[FloatCell<'_>], interleaved: boo
                     offsets.push(i32::try_from(children.len()).map_err(|_| overflow())?);
                 }
             }
-            let values = gather_float_layout(item, &children, interleaved)?;
+            let values = gather_float_layout(item, &children)?;
             let layout = arrow_array::new_empty_array(target.data_type()).to_data();
             let nulls = valid.iter().any(|valid| !valid).then(|| NullBuffer::from(valid));
             let mut data = layout.into_builder().len(cells.len()).nulls(nulls).child_data(vec![values.to_data()]);
