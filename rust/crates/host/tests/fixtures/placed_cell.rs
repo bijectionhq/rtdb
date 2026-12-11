@@ -82,6 +82,7 @@ impl PlacedCell {
         let (keys, key_retirement) = LocalKeyService::default().with_retirement();
         let domain = StorageDomain::new("test").unwrap();
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
         let collection = Arc::new(rtdb_cell::erasure_bridge::DomainCollection::new(
             ByReachability::new(key_retirement),
             rtdb_cell::erasure_bridge::CollectionParts {
@@ -89,7 +90,7 @@ impl PlacedCell {
                 units: units.clone(),
                 keys: keys.clone(),
                 options: rtdb_cell::erasure_bridge::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
-                registers: rtdb_log::terminal_register::Registers::new(spaces.registers),
+                registers: registers.clone(),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
                 objects: ObjectRetirement::new(Arc::new(retirement)),
@@ -107,7 +108,11 @@ impl PlacedCell {
             parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
             incidents,
             reclaim: collection.clone(),
-            ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::default() },
+            ports: PoolPorts {
+                masking_marks: Some(masking_marks),
+                row_deadline_store: Some(registers.objects().clone()),
+                ..PoolPorts::default()
+            },
         });
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
