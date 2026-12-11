@@ -167,8 +167,9 @@ impl<'a> Patcher<'a> {
     /// metadata rebuilt over every patched page, under a fresh name, with the metadata patch naming it. `leaves` takes
     /// each page leaf this writes.
     pub(super) async fn patch_file(
-        &self, site: &FileView<'_>, subjects: &ErasedSubjects, sealing: &UnitStore, (issuer, position): (Uuid, u64),
-        leaves: &mut BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])>,
+        &self, site: &FileView<'_>, subjects: &ErasedSubjects, source: super::plan::SourceCut, routers: &BTreeSet<[u8; 32]>,
+        sealing: &UnitStore, (issuer, position): (Uuid, u64),
+        leaves: &mut BTreeMap<(ObjectKey, u32), (super::plan::SourceCut, Vec<Value>, [u8; 32])>,
     ) -> Result<WrittenPatch> {
         let store = self.storage.store().as_ref();
         let memory = &self.storage.options().memory;
@@ -188,8 +189,9 @@ impl<'a> Patcher<'a> {
                 Some(patch) => (patch.patch.clone(), patch.page),
                 None => (site.original.clone(), page),
             };
-            if let Some(done) = leaves.get(&leaf) {
-                blocks.insert(block, done.clone());
+            if let Some((previous, values, digest)) = leaves.get(&leaf) {
+                if *previous != source { return Err(corrupt("A shared page has conflicting source cuts")); }
+                blocks.insert(block, (values.clone(), *digest));
                 continue;
             }
             let bytes = store.read_object(site.view, ObjectRead::Range(range)).await?.to_vec();
@@ -201,7 +203,7 @@ impl<'a> Patcher<'a> {
             let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
             let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
             blocks.insert(block.block, (block.leaf.clone(), block.digest));
-            leaves.insert(leaf.clone(), (block.leaf.clone(), block.digest));
+            leaves.insert(leaf.clone(), (source, block.leaf.clone(), block.digest));
             patched.push((leaf, seal, over, block));
         }
         let mut pages = Vec::with_capacity(patched.len());
@@ -220,10 +222,9 @@ impl<'a> Patcher<'a> {
         // the file's whole section set and the punctures take the sections it replaces with the data.
         let mut sections = Vec::with_capacity(site.descriptor.sections.len());
         let mut replaced_sections = Vec::new();
-        let routers = super::plan::retired_router_sections(subjects);
         for held in &site.descriptor.sections {
             let (key, seal, _) = sealed_object(held.object.as_ref())?.ok_or_else(|| corrupt("a patched file's index section is unsealed"))?;
-            if super::plan::retired_router_section(held, &routers) {
+            if super::plan::retired_router_section(held, routers) {
                 replaced_sections.push((key, seal));
                 continue;
             }

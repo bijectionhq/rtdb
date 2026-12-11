@@ -44,6 +44,22 @@ pub enum Slot {
 }
 
 impl ErasedSubjects {
+    /// Restricts exact source names to the version prefix shared with the issuer.
+    pub fn within_source_prefix(&self, through: u64) -> Cow<'_, Self> {
+        if self.versions.values().flat_map(BTreeMap::values).flatten().all(|mark| mark.version <= through) {
+            return Cow::Borrowed(self);
+        }
+        let mut subjects = self.clone();
+        subjects.versions.retain(|_, rows| {
+            rows.retain(|_, marks| {
+                marks.retain(|mark| mark.version <= through);
+                !marks.is_empty()
+            });
+            !rows.is_empty()
+        });
+        Cow::Owned(subjects)
+    }
+
     /// The whole subjects of `table` with their erases' ordinals, where the erase names any.
     pub fn of(&self, table: &TableRef) -> Option<&BTreeMap<Iid, u64>> {
         self.tables.get(table).filter(|subjects| !subjects.is_empty())

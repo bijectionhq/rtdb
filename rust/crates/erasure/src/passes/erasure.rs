@@ -650,6 +650,7 @@ impl Collector {
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
         let lost = rtdb_unit_store::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
+        let source_cuts = plan::SourceCuts::read(self.storage.store().as_ref(), issuer, &members).await?;
         let (mut failed, mut unfinished): (Vec<(u64, Timestamp)>, Vec<(u64, Timestamp)>) = (Vec::new(), Vec::new());
         let mut behind: Vec<(u64, Timestamp)> = Vec::new();
         let mut retired_pending: Vec<(u64, Timestamp)> = Vec::new();
@@ -771,7 +772,9 @@ impl Collector {
                             .purge_matching(|body| {
                                 // A placed record is judged whole through its manifest; an unrecognised body is retired.
                                 if !RecordedAnswer::is_held_body(body) { return Ok(true); }
-                                let Some(erasure) = RecordedAnswer::held_erasure_for_purge(body)? else { return Ok(true); };
+                                let Some((cut, erasure)) = RecordedAnswer::held_erasure_for_purge(body)? else { return Ok(true); };
+                                let source = source_cuts.bind(rtdb_value::coord::SpaceId::catalog(cut.basis.database))?;
+                                let subjects = source.subjects(&subjects);
                                 Ok(erasure.intersects(
                                     |unit| entry.units.contains(&unit.0),
                                     |table, version| subjects.slot(

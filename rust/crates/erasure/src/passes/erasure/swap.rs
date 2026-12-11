@@ -8,7 +8,7 @@ use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::PageView;
 use rtdb_unit_store::keyrings::{L_KEY, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
-use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::KeeperTime;
 use uuid::Uuid;
 
@@ -16,7 +16,7 @@ use super::{
     EraseOutcome, data_object, follows, sealed_object,
     audit::{ContentAudit, Read},
     patch::{FileView, Patcher, WrittenPatch},
-    plan::{ErasePlan, Erased, Member, SegmentPages, in_subtree},
+    plan::{ErasePlan, Erased, Member, SegmentPages, SourceCuts, in_subtree},
 };
 use crate::ErasureStorage;
 use crate::progress::{EraseProgress, EraseProgressRecords};
@@ -117,14 +117,15 @@ impl<'a> EraseSwap<'a> {
         let mut outcome = EraseOutcome { reached: due.iter().map(|member| member.database).collect(), ..EraseOutcome::default() };
         if due.is_empty() { return Ok(outcome); }
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
+        let sources = SourceCuts::read(self.storage.store().as_ref(), issuer, members).await?;
         let tables = erased.tables(&plan, &reading).await?;
         let routers = super::plan::retired_router_sections(subjects);
         let outside = plan.outside_reach(issuer, members, &subtree, &tables).await?;
         // Each keyring's edits, applied in one compare-and-swap per keyring once every patch is written.
         let mut by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
         let mut edits: BTreeMap<ObjectKey, ObjectErasure> = BTreeMap::new();
-        let mut leaves: BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])> = BTreeMap::new();
-        let mut seen_metadata: BTreeSet<ObjectKey> = BTreeSet::new();
+        let mut leaves = BTreeMap::new();
+        let mut seen_metadata = BTreeMap::new();
         let pages = SegmentPages::new(&self.storage, erased.closed_units);
         let uploads = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(self.storage.store()), issuer, erased.position);
         self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
@@ -141,26 +142,31 @@ impl<'a> EraseSwap<'a> {
                 for table in &tables {
                     let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
                     let tries = catalog.tries(table).await?;
-                    let index = pages.at(catalog);
-                    for descriptor in tries.descriptors() {
+                    for (file, descriptor) in tries.files().iter().zip(tries.descriptors()) {
                         let Some((original, seal, sealed_pages)) = data_object(descriptor, self.storage.incidents())? else { continue };
+                        let source = sources.file(&tries, file.object.name)?;
+                        let index = pages.at(catalog, source);
+                        let subjects = source.subjects(subjects);
                         let trie = CatalogTrie::published(descriptor)?;
                         let (view, metadata) = (trie.data_key(&slug)?, trie.metadata_key(&slug)?);
                         let routed = descriptor.sections.iter().any(|held| super::plan::retired_router_section(held, &routers));
-                        if seen_metadata.contains(&metadata) { continue; }
+                        if let Some(previous) = seen_metadata.get(&metadata) {
+                            if *previous != source { return Err(super::corrupt("A shared file has conflicting source cuts")); }
+                            continue;
+                        }
                         let artefacts = carried.get(&(view.clone(), metadata.clone())).cloned().unwrap_or_else(|| descriptor.artefacts.clone());
                         let descriptor = &publication::File { artefacts, ..descriptor.as_ref().clone() };
                         let held = pages.held_versions(table, &slug, descriptor, &trie).await?;
-                        let with_held = held.as_ref().map(|held| super::plan::held_subjects(subjects, table, &held.versions));
-                        let file_subjects = with_held.as_ref().unwrap_or(subjects);
+                        let with_held = held.as_ref().map(|held| super::plan::held_subjects(&subjects, table, &held.versions));
+                        let file_subjects = with_held.as_ref().unwrap_or(&subjects);
                         let reached = footprint(&Site::File { table, file: descriptor }, file_subjects, &index).await?;
                         let data = reached.iter().find(|object| object.kind == PageKind::Data);
                         if data.is_none() && !routed && erased.held(descriptor, &reached)?.is_empty()
-                            && content.index_sections(self.storage.store().as_ref(), table, descriptor).await? == Read::Clean
+                            && content.index_sections(self.storage.store().as_ref(), table, descriptor, source, file_subjects).await? == Read::Clean
                         {
                             continue;
                         }
-                        seen_metadata.insert(metadata.clone());
+                        seen_metadata.insert(metadata.clone(), source);
                         let header = self.storage.units().header_of(&original).await?;
                         let reached_pages: BTreeSet<u32> = match data.map(|object| &object.reach) {
                             Some(Reach::Pages(pages)) => pages.clone(),
@@ -178,7 +184,9 @@ impl<'a> EraseSwap<'a> {
                             descriptor, trie: &trie, view: &view, metadata: &metadata, original: &original, seal, header: &header,
                             overlay: &overlay, reached: &reached_pages, table, seed, follows: &follows,
                         };
-                        written.push(patcher.patch_file(&site, file_subjects, sealing.as_ref(), (issuer, erased.position), &mut leaves).await?);
+                        written.push(patcher.patch_file(
+                            &site, file_subjects, source, &routers, sealing.as_ref(), (issuer, erased.position), &mut leaves,
+                        ).await?);
                     }
                 }
             }

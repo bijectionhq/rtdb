@@ -1484,19 +1484,31 @@ class ShellTests(unittest.TestCase):
         shell = "segment-unit-filter"
         for law, original, mutants in (
             ("retained forks reuse exact matches only for the same table and physical data view",
-             "let identity = (table.clone(), key);",
-             ("let identity = table.clone();", "let identity = (table.clone(), trie.base_key());")),
+             "let identity = (self.source, table.clone(), key);",
+             ("let identity = table.clone();", "let identity = (self.source, table.clone(), trie.base_key());", "let identity = (table.clone(), key);")),
             ("retained forks reuse exact matches only for the same table and physical data view",
              "return Ok(Some(pages));", ("return Ok(Some(BTreeSet::new()));",)),
             ("one exact data view search is shared by the attempt's retained roots",
-             "let index = pages.at(catalog);",
-             ("let index = SegmentPages::new(&self.storage, erased.closed_units).at(catalog);",)),
+             "let index = pages.at(catalog, source);",
+             ("let index = SegmentPages::new(&self.storage, erased.closed_units).at(catalog, source);",)),
             ("a clean data view does not skip independent section evidence",
-             "&& content.index_sections(self.storage.store().as_ref(), table, descriptor).await? == Read::Clean",
+             "&& content.index_sections(self.storage.store().as_ref(), table, descriptor, source, file_subjects).await? == Read::Clean",
              ("",)),
             ("a clean data view does not skip independent section evidence",
-             "if seen_metadata.contains(&metadata) { continue; }",
-             ("if seen_metadata.contains(&view) { continue; }",)),
+             "if let Some(previous) = seen_metadata.get(&metadata) {",
+             ("if let Some(previous) = seen_metadata.get(&view) {",)),
+            ("the rewrite uses the retained file source before locating and patching exact matches",
+             "let subjects = source.subjects(subjects);", ("let subjects = subjects.clone();",)),
+            ("the catalog source line selects the authenticated common prefix",
+             "self.bind(source)", ("self.bind(tries.database_id())",)),
+            ("an exact physical source only matches within the common version prefix",
+             "marks.retain(|mark| mark.version <= through);", ("marks.retain(|_| true);", "marks.retain(|mark| mark.version < through);")),
+            ("the data and section audits cache content under the authenticated source cut",
+             "let name = source.audit_name(&key);\n        let name = if held",
+             ("let name = audited_name(&key);\n        let name = if held",)),
+            ("the data and section audits cache content under the authenticated source cut",
+             "let name = source.audit_name(&key);\n            let found",
+             ("let name = audited_name(&key);\n            let found",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -1661,7 +1673,7 @@ class ShellTests(unittest.TestCase):
             ("K11 rewrites a held put whose hold or exact generation the family mask closes",
              "erasure_units_of(&job.table, event, &self.memory)", "event_units(event, &self.memory)"),
             ("R53 patches each retained file using that file's held attachment selection",
-             "patcher.patch_file(&site, file_subjects,", "patcher.patch_file(&site, subjects,"),
+             "&site, file_subjects, source, &routers", "&site, &subjects, source, &routers"),
         ):
             self.check_rejected_replacements("held-image-erasure", law, original, (mutant,))
 
@@ -20540,6 +20552,8 @@ class ShellTests(unittest.TestCase):
              "if view.head.check_answer_erasure(answer.erasure()).is_err() {", ("if false {",)),
             ("the family purge retires held ranges before recording settlement",
              ".purge_matching(|body| {", ("",)),
+            ("the family purge retires held ranges before recording settlement",
+             "SpaceId::catalog(cut.basis.database)", ("SpaceId::catalog(issuer.into())",)),
             ("the answer token is bounded by the fixed handle and has a distinct replay purpose",
              "const MAX_BYTES: usize = AnswerHandle::WIDTH;", ("const MAX_BYTES: usize = 16 * 1024;",)),
             ("the database publishes the held ranges and seals only their authenticated address",

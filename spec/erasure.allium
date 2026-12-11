@@ -6,6 +6,9 @@
 -- For an exact typed unit erase the storage planner skips data-page lookup when the segment's filter rules out every closed unit.
 -- Whole-row erases and derived model erases keep their own reach rules.
 -- One erase attempt shares exact page matches between retained roots that reference the same physical data view.
+-- Exact version names match only within the common version prefix of the issuer and the file's authenticated source line.
+-- The prefix follows every intervening fork or declared-loss birth cut, including those of a disposed predecessor.
+-- Page lookup, rewrite and content audit use the same source cut, which also keys cached verdicts.
 -- Different overlays are searched independently, and a shared physical page leaf is rewritten only once in the attempt.
 -- The planner and audit follow the shard catalogs named in each retained home root, even after the shard leaves placement.
 -- The outside-reach check uses those retained catalogs too, so another scope's copy protects the shared original.
@@ -575,3 +578,5 @@ rule NoPrePurgeInheritanceAtManyShards {
 }
 
 -- The family purge retires held answer range records before it records the covered erase as settled.
+-- The held body or its placed manifest authenticates the answer's source cut.
+-- The purge compares its exact version dependencies only within the prefix shared with the erase issuer.

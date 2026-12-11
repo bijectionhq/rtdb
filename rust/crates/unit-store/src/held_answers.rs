@@ -219,10 +219,14 @@ impl HeldAnswers {
             Err(error) => return Err(error.into()),
         };
         if HeldManifest::is_part(&body) { return Ok(Judged::Keep); }
+        let address = self.handle_at(key)?;
         if !HeldManifest::is_manifest(&body) {
+            if AnswerHandle::from_body(address.position, &body) != address {
+                return Err(AnswerReadToken::invalid());
+            }
             return Ok(if matches(&body)? { Judged::Remove } else { Judged::Keep });
         }
-        let manifest = HeldManifest::decode(self.handle_at(key)?, &body)?;
+        let manifest = HeldManifest::decode(address, &body)?;
         let Some(record) = self.try_join(&manifest).await? else { return Ok(Judged::RemoveSet(manifest)) };
         Ok(if matches(&record)? { Judged::RemoveSet(manifest) } else { Judged::Keep })
     }
@@ -305,6 +309,18 @@ impl HeldAnswers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_purge_does_not_judge_a_body_under_another_addresses_source_cut() {
+        let objects = Arc::new(crate::memory::units());
+        let holds = HeldAnswers::new(Arc::clone(&objects), Uuid::from_u128(42));
+        let address = AnswerHandle::from_body(1, b"admitted answer");
+        let key = holds.key(address).unwrap();
+        objects.put(&key, bytes::Bytes::from_static(b"another answer")).await.unwrap();
+
+        assert!(holds.purge_matching(|_| panic!("judged an unauthenticated body")).await.is_err());
+        assert!(objects.head_fresh(&key).await.is_ok());
+    }
 
     #[tokio::test]
     async fn held_answers_survive_reopen_and_retire_by_cut_and_database() {

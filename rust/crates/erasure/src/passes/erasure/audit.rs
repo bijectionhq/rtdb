@@ -17,10 +17,10 @@ use uuid::Uuid;
 use super::{
     SUCCESSOR_CHAIN, condemned_by, corrupt, data_key, data_object, sealed_object,
     patch::read_metadata_patch,
-    plan::{ErasePlan, Erased, Member, in_subtree},
+    plan::{ErasePlan, Erased, Member, SourceCut, SourceCuts, in_subtree},
 };
 use crate::ErasureStorage;
-use crate::progress::{EraseProgress, EraseProgressRecords, audited_name};
+use crate::progress::{EraseProgress, EraseProgressRecords};
 #[cfg(any(test, feature = "test-support"))]
 use super::plan::family;
 use rtdb_fold_persisted::ledger::erase_ledger;
@@ -142,12 +142,14 @@ impl<'a> ContentAudit<'a> {
     /// Whether `file`'s data object holds a version at or below `t_e` of a subject of `table` on a page that still
     /// opens, read from the pages its page index routes a subject to, or from every page where its metadata no longer
     /// opens. A punctured page opens for no reader, so nothing on it is held.
-    pub(super) async fn data_file(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<Read> {
-        let erased: &'a ErasedSubjects = self.subjects;
+    pub(super) async fn data_file(
+        &mut self, table: &TableRef, slug: &TableSlug, file: &publication::File, source: SourceCut,
+    ) -> Result<Read> {
+        let erased = source.subjects(self.subjects);
         let held = super::plan::may_hold_attachment_versions(table, file, self.closed_units)?;
         if !held && erased.reach(table).is_none() { return Ok(Read::Clean) }
         let Some(key) = data_key(file, slug)? else { return Ok(Read::Clean) };
-        let name = audited_name(&key);
+        let name = source.audit_name(&key);
         let name = if held { format!("held-attachment:{name}") } else { name };
         if let Some(known) = self.known(&name) { return Ok(known) }
         if !self.admit() { return Ok(Read::Unread) }
@@ -163,7 +165,7 @@ impl<'a> ContentAudit<'a> {
         } else { 0 };
         let cancellation = CancellationToken::new();
         let read = |routed| rtdb_fold_persisted::persisted::erased_pages_of(&self.buffers, &self.memory, &cancellation, slug, &trie,
-            erased, table, routed);
+            &erased, table, routed);
         let found = match read(true).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => read(false).await?,
             found => found?,
@@ -173,9 +175,10 @@ impl<'a> ContentAudit<'a> {
 
     /// Whether an index section beside `file`, read through `store`, holds an entry or a retraction naming a version of a
     /// subject of `table` at or below `t_e`; each section read clean is recorded like a data object.
-    pub(super) async fn index_sections(&mut self, store: &UnitStore, table: &TableRef, file: &publication::File) -> Result<Read> {
-        let erased: &'a ErasedSubjects = self.subjects;
-        let routers = super::plan::retired_router_sections(erased);
+    pub(super) async fn index_sections(
+        &mut self, store: &UnitStore, table: &TableRef, file: &publication::File, source: SourceCut, erased: &ErasedSubjects,
+    ) -> Result<Read> {
+        let routers = super::plan::retired_router_sections(self.subjects);
         if file.sections.iter().any(|held| super::plan::retired_router_section(held, &routers)) {
             return Ok(Read::Holds);
         }
@@ -183,7 +186,7 @@ impl<'a> ContentAudit<'a> {
         let mut read = Read::Clean;
         for held in &file.sections {
             let Some((key, _, _)) = super::sealed_object(held.object.as_ref())? else { continue };
-            let name = audited_name(&key);
+            let name = source.audit_name(&key);
             let found = match self.known(&name) {
                 Some(known) => known,
                 None if !self.admit() => Read::Unread,
@@ -208,7 +211,7 @@ impl<'a> ContentAudit<'a> {
     /// Whether `file` was read whole and holds no version at or below `t_e` of a subject of `table`.
     #[cfg(any(test, feature = "test-support"))]
     pub(super) async fn file_clean(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<bool> {
-        Ok(self.data_file(table, slug, file).await? == Read::Clean)
+        Ok(self.data_file(table, slug, file, SourceCut::SAME_LINE_FIXTURE).await? == Read::Clean)
     }
 }
 
@@ -245,7 +248,7 @@ impl<'a> ErasureAudit<'a> {
     pub async fn content_holds(&self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects) -> Result<bool> {
         let mut content = self.content_audit(subjects, &[], BTreeSet::new(), None);
         content.remaining = usize::MAX;
-        Ok(content.data_file(table, slug, file).await? == Read::Holds)
+        Ok(content.data_file(table, slug, file, SourceCut::SAME_LINE_FIXTURE).await? == Read::Holds)
     }
 
     /// Whether `file` of `table` was read whole within `budget` pages and holds no version at or below `t_e` of a
@@ -288,6 +291,7 @@ impl<'a> ErasureAudit<'a> {
         let (mut replaced, mut leftover, mut sectioned) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         let plan = ErasePlan::over(&self.storage);
         let members = plan.members(erased.issuer).await?;
+        let sources = SourceCuts::read(self.storage.store().as_ref(), erased.issuer, &members).await?;
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
         let reading: Vec<_> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         let tables = erased.tables(&plan, &reading).await?;
@@ -309,7 +313,7 @@ impl<'a> ErasureAudit<'a> {
                     // An original only the subtree reads is read as it is stored, past its successors: a page of it
                     // holding an erased version must no longer open.
                     let originals = catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?;
-                    for descriptor in originals.descriptors() {
+                    for (file, descriptor) in originals.files().iter().zip(originals.descriptors()) {
                         for held in descriptor.sections.iter().filter(|held| super::plan::retired_router_section(held, &routers)) {
                             let (object, _, _) = super::sealed_object(held.object.as_ref())?
                                 .ok_or_else(|| corrupt("A retired router section has no sealed object"))?;
@@ -319,7 +323,8 @@ impl<'a> ErasureAudit<'a> {
                         }
                         let Some((key, _, _)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         if outside.contains(&key) { continue; }
-                        if content.data_file(table, &slug, descriptor).await? == Read::Holds {
+                        let source = sources.file(&originals, file.object.name)?;
+                        if content.data_file(table, &slug, descriptor, source).await? == Read::Holds {
                             files.insert(key.clone());
                         }
                         if !replaced.insert(key.clone()) || !content.charge() { continue; }
@@ -329,12 +334,15 @@ impl<'a> ErasureAudit<'a> {
                             if self.opens(&object).await? { leftover.insert(object); }
                         }
                     }
-                    for descriptor in catalog.tries(table).await?.descriptors() {
-                        if content.data_file(table, &slug, descriptor).await? == Read::Holds {
+                    let tries = catalog.tries(table).await?;
+                    for (file, descriptor) in tries.files().iter().zip(tries.descriptors()) {
+                        let source = sources.file(&tries, file.object.name)?;
+                        if content.data_file(table, &slug, descriptor, source).await? == Read::Holds {
                             files.extend(data_key(descriptor, &slug)?);
                         }
                         held.extend(erased.held_artefacts(table, descriptor).await?);
-                        if content.index_sections(self.storage.store().as_ref(), table, descriptor).await? == Read::Holds {
+                        let subjects = source.subjects(erased.subjects);
+                        if content.index_sections(self.storage.store().as_ref(), table, descriptor, source, &subjects).await? == Read::Holds {
                             sectioned.insert((table.clone(), descriptor.trie_key().to_owned()));
                         }
                         if value_bearing(descriptor) {

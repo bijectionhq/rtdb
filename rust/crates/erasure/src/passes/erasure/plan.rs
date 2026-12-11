@@ -8,7 +8,7 @@ use rtdb_unit_store::crypt::lineage::{self, lineage};
 use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_fold_persisted::catalog::CatalogTrie;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, NoSuccessors};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, NoSuccessors, TableTries, database_id};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_index::generation::{router_models_table, router_section_identity};
@@ -16,8 +16,8 @@ use rtdb_value::unit_digest::UnitDigest;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version},
-    rtdb_value::object::ObjectRef,
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{SpaceId, Version}},
+    rtdb_value::object::{ObjectName, ObjectRef},
 };
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
@@ -60,6 +60,78 @@ pub(super) struct Erased<'a> {
     pub(super) position: u64,
     pub(super) subjects: &'a ErasedSubjects,
     pub(super) closed_units: &'a [[u8; 32]],
+}
+
+/// One issuer's common-prefix evidence, read from the durable birth manifests of the family.
+pub(super) struct SourceCuts {
+    through: BTreeMap<SpaceId, u64>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct SourceCut {
+    line: SpaceId,
+    through: u64,
+}
+
+impl SourceCut {
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) const SAME_LINE_FIXTURE: Self = Self { line: SpaceId([0; 32]), through: u64::MAX };
+
+    pub(super) fn subjects<'a>(self, subjects: &'a ErasedSubjects) -> std::borrow::Cow<'a, ErasedSubjects> {
+        subjects.within_source_prefix(self.through)
+    }
+
+    pub(super) fn audit_name(self, object: &ObjectKey) -> String {
+        format!("source-cut:{}:{:016x}:{}", rtdb_value::ordered_hex::hex_bytes(&self.line.0), self.through, crate::progress::audited_name(object))
+    }
+}
+
+impl SourceCuts {
+    pub(super) async fn read(store: &rtdb_unit_store::unit_store::UnitStore, issuer: Uuid, members: &[Member]) -> Result<Self> {
+        let mut parents = BTreeMap::new();
+        let mut pending = vec![issuer];
+        pending.extend(members.iter().flat_map(|member| std::iter::once(member.keys).chain(member.chain.iter().copied())));
+        while let Some(database) = pending.pop() {
+            if parents.contains_key(&database) { continue; }
+            let parent = lineage(store, database).await?.born_of;
+            if let Some(parent) = parent { pending.push(parent.database); }
+            parents.insert(database, parent);
+        }
+        let path = |mut database| {
+            let mut path = BTreeMap::new();
+            let mut through = u64::MAX;
+            loop {
+                if path.insert(database, through).is_some() {
+                    return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+                }
+                let Some(Some(parent)) = parents.get(&database) else { break };
+                through = through.min(parent.source_through);
+                database = parent.database;
+            }
+            Ok(path)
+        };
+        let issuer_path = path(issuer)?;
+        let mut through = BTreeMap::new();
+        for &source in parents.keys() {
+            let shared = path(source)?.into_iter().filter_map(|(ancestor, cut)| {
+                issuer_path.get(&ancestor).map(|bound| cut.min(*bound))
+            }).max();
+            if let Some(shared) = shared { through.insert(database_id(source), shared); }
+        }
+        Ok(Self { through })
+    }
+
+    pub(super) fn bind(&self, line: SpaceId) -> Result<SourceCut> {
+        let through = *self.through.get(&line).ok_or_else(|| {
+            super::corrupt("A retained source version line has no authenticated common cut with the erase issuer")
+        })?;
+        Ok(SourceCut { line, through })
+    }
+
+    pub(super) fn file(&self, tries: &TableTries, name: ObjectName) -> Result<SourceCut> {
+        let source = tries.source_catalog(name).ok_or_else(|| super::corrupt("A retained file has no source version line"))?;
+        self.bind(source)
+    }
 }
 
 impl Erased<'_> {
@@ -156,7 +228,7 @@ pub(super) struct SegmentPages<'a> {
     storage: &'a ErasureStorage,
     buffers: Arc<BufferPool>,
     closed_units: &'a [[u8; 32]],
-    located: Mutex<BTreeMap<(TableRef, ObjectKey), BTreeSet<u32>>>,
+    located: Mutex<BTreeMap<(SourceCut, TableRef, ObjectKey), BTreeSet<u32>>>,
 }
 
 impl<'a> SegmentPages<'a> {
@@ -169,8 +241,8 @@ impl<'a> SegmentPages<'a> {
         }
     }
 
-    pub(super) fn at<'b>(&'b self, catalog: &'b BoundedCatalog) -> RootPages<'a, 'b> {
-        RootPages { catalog, segments: self }
+    pub(super) fn at<'b>(&'b self, catalog: &'b BoundedCatalog, source: SourceCut) -> RootPages<'a, 'b> {
+        RootPages { catalog, segments: self, source }
     }
 
     pub(super) async fn held_versions(
@@ -188,6 +260,7 @@ impl<'a> SegmentPages<'a> {
 pub(super) struct RootPages<'storage, 'root> {
     catalog: &'root BoundedCatalog,
     segments: &'root SegmentPages<'storage>,
+    source: SourceCut,
 }
 
 #[async_trait::async_trait]
@@ -198,7 +271,7 @@ impl PageIndex for RootPages<'_, '_> {
         if !may_hold_unit_versions(table, file, erased, segments.closed_units)? { return Ok(Some(BTreeSet::new())) }
         let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
         let Some(key) = data_key(file, &slug)? else { return Ok(None) };
-        let identity = (table.clone(), key);
+        let identity = (self.source, table.clone(), key);
         if let Some(pages) = segments.located.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&identity).cloned() {
             return Ok(Some(pages));
         }
@@ -207,7 +280,7 @@ impl PageIndex for RootPages<'_, '_> {
             &segments.buffers, &segments.storage.options().memory, &CancellationToken::new(), &slug, &trie, erased, table, true,
         ).await?;
         let ranges: Vec<_> = found.holding.into_values().collect();
-        let key = &identity.1;
+        let key = &identity.2;
         let pages = segments.storage.units().header_of(key).await?.pages_covering(key, &ranges)?;
         segments.located.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(identity, pages.clone());
         Ok(Some(pages))
@@ -446,7 +519,7 @@ impl<'a> ErasePlan<'a> {
     pub async fn erased_data_pages(
         &self, catalog: &BoundedCatalog, table: &TableRef, file: &publication::File, subjects: &ErasedSubjects,
     ) -> Result<Option<BTreeSet<u32>>> {
-        SegmentPages::new(self.storage, &[]).at(catalog).data_pages(table, file, subjects).await
+        SegmentPages::new(self.storage, &[]).at(catalog, SourceCut::SAME_LINE_FIXTURE).data_pages(table, file, subjects).await
     }
 }
 
@@ -489,6 +562,34 @@ mod tests {
     use {rtdb_value::id::Iid, rtdb_value::object::ObjectName};
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_loss_successor_cannot_purge_an_aliased_suffix_of_the_shared_source_line() {
+        use rtdb_fold_core::erasure::{EraseMark, Slot};
+
+        let store = rtdb_unit_store::memory::units();
+        let [ancestor, lost, successor] = [11, 12, 13].map(Uuid::from_u128);
+        lineage::record_child(&store, ancestor, lost, lineage::Birth::Fork { at: 5, as_of: Some(100) }).await.unwrap();
+        lineage::record_loss(&store, lost, successor, 7).await.unwrap();
+        let sources = SourceCuts::read(&store, successor, &[]).await.unwrap();
+        let source = sources.bind(database_id(ancestor)).unwrap();
+        let own = sources.bind(database_id(successor)).unwrap();
+        let table = TableRef::new("public", "docs");
+        let iid = Iid([1; 16]);
+        let time = Timestamp(100);
+        let mark = |version| EraseMark { time, version, ordinal: 0 };
+        let subjects = ErasedSubjects {
+            t_e: time, version: 10, tables: BTreeMap::new(),
+            versions: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, BTreeSet::from([mark(5), mark(8)]))]))]),
+        };
+        let inherited = source.subjects(&subjects);
+        assert_eq!(inherited.slot(&table, iid, time, 5, 0), Some(Slot::Tombstone));
+        assert_eq!(inherited.slot(&table, iid, time, 8, 0), None);
+        assert_eq!(own.subjects(&subjects).slot(&table, iid, time, 8, 0), Some(Slot::Tombstone));
+        let physical = ObjectKey::new("data/object").unwrap();
+        assert_ne!(source.audit_name(&physical), own.audit_name(&physical));
+        assert!(sources.bind(database_id(Uuid::from_u128(99))).is_err());
+    }
 
     const ISSUER: Uuid = Uuid::from_u128(5);
 

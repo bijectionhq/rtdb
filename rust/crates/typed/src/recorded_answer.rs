@@ -625,8 +625,8 @@ impl RecordedAnswer {
     pub fn held_erasure(body: &[u8]) -> Result<AnswerErasure> { Ok(decode_held(body)?.0.erasure) }
 
     /// Old held-image dependencies name the previous attachment rule and retire on the erasure pass.
-    pub fn held_erasure_for_purge(body: &[u8]) -> Result<Option<AnswerErasure>> {
-        Ok(read_held(body)?.map(|(held, _)| held.erasure))
+    pub fn held_erasure_for_purge(body: &[u8]) -> Result<Option<(TimedCut, AnswerErasure)>> {
+        Ok(read_held(body)?.map(|(held, _)| (held.witness.cut(), held.erasure)))
     }
 }
 

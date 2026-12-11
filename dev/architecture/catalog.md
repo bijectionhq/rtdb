@@ -24,4 +24,7 @@ Forks keep the filter with the descriptor of the shared ancestor segment.
 An absent filter supplies no negative evidence, and a hit requires exact version inspection before it contributes to a purge receipt.
 The field is `rtdb.fold.catalog.Publication.File.unit_filter = 9`, encoded as the existing portable Bloom bitmap over domain-separated `UnitDigest` values.
 The erasure planner uses negative results to skip data-page lookup for exact typed unit targets.
-The content audit still checks exact version coordinates independently, and whole-row and derived targets keep their existing reach rules.
+The physical pass binds a file's authenticated source line to the erase issuer through the lineage manifests' fork and declared-loss cuts.
+Exact version masks compare only the shared prefix, and closed hold and image attachments keep their independent selection by digest.
+Page location, index rewriting and the content audit use the same source cut.
+Shared page and audit caches bind the source cut before reusing a result.
