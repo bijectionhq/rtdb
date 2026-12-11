@@ -258,7 +258,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "text erase replay checks the section admission and the erase cut before folding": "(?s)let has_erase = .*?if let Some\\(evidence\\) = tx\\.text_erase\\(\\) \\{.*?if !has_erase\\s*\\|\\| evidence\\.cut\\(\\) != \\(Cut \\{ basis: receipt\\.basis, system_time: receipt\\.system_time \\}\\)\\s*\\|\\| !self\\.head\\.meta\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\s*\\.any\\(\\|\\(family, id\\)\\| family == TextEraseCorrections::NAME && \\(\\s*id == TextEraseCorrections::ID\\s*\\|\\| \\(!evidence\\.has_sources\\(\\) && TextEraseCorrections::ANCESTORS\\.iter\\(\\)\\.any\\(\\|ancestor\\| ancestor\\.id == id\\)\\)\\s*\\)\\)\\s*\\|\\| evidence\\.tables\\(\\)\\.any\\(\\|table\\| !tables\\.contains\\(table\\)\\)"
+        "text erase replay checks the section admission and the erase cut before folding": "(?s)let has_erase = .*?if let Some\\(evidence\\) = tx\\.text_erase\\(\\) \\{.*?if !has_erase\\s*\\|\\| evidence\\.cut\\(\\) != \\(Cut \\{ basis: receipt\\.basis, system_time: receipt\\.system_time \\}\\)\\s*\\|\\| !self\\.head\\.meta\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\s*\\.any\\(\\|\\(family, id\\)\\| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID\\)\\s*\\|\\| evidence\\.tables\\(\\)\\.any\\(\\|table\\| !tables\\.contains\\(table\\)\\)"
       }
     },
     {
