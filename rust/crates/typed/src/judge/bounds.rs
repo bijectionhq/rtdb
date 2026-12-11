@@ -609,9 +609,9 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
         }
         for row in view.view.visible(&bound::bounds_table().table, &bound::parents_of(table))? {
             if !row.valid.contains(view.time) { continue; }
-            let Some(key) = bound::read_parent_key(row).filter(|key| key.table == *table && row.key() == key.parent_key()) else { continue };
+            let Some(key) = bound::read_parent_key(&row).filter(|key| key.table == *table && row.key() == key.parent_key()) else { continue };
             if !ending.contains(key.index.as_str()) { continue; }
-            let parent = bound::read_parent(row).ok_or(Refusal::EvidenceUnavailable)?;
+            let parent = bound::read_parent(&row).ok_or(Refusal::EvidenceUnavailable)?;
             deletes.push(delete(bound::bounds_table().table, key.parent_key()));
             deletes.extend(parent.owners().map(|owner| delete(bound::bound_blocks_table().table, key.block_key(owner))));
         }

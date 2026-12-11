@@ -6,6 +6,7 @@
 //! typed writes are lowered to ordinary declarations, puts, deletes and erases.
 //! Its record carries its submit frame, which a follower checks the record against instead of resolving it again.
 
+use std::borrow::Cow;
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
 use rtdb_typed::place_census;
@@ -545,14 +546,14 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         Ok(self.definitions.get(table))
     }
 
-    fn row(&self, table: &TableName, id: &[u8]) -> std::result::Result<Option<&typed::Row>, Refusal> {
+    fn row(&self, table: &TableName, id: &[u8]) -> std::result::Result<Option<typed::Row>, Refusal> {
         let now = self.now();
-        Ok(self.versions(table, id)?.iter().find(|row| row.valid.contains(now)))
+        Ok(self.versions(table, id)?.iter().find(|row| row.valid.contains(now)).cloned())
     }
 
-    fn versions(&self, table: &TableName, id: &[u8]) -> std::result::Result<&[typed::Row], Refusal> {
-        if !self.definitions.contains_key(table) { return Ok(&[]); }
-        self.rows.get(&(table.clone(), id.to_vec())).map(Vec::as_slice).ok_or(Refusal::EvidenceUnavailable)
+    fn versions(&self, table: &TableName, id: &[u8]) -> std::result::Result<Cow<'_, [typed::Row]>, Refusal> {
+        if !self.definitions.contains_key(table) { return Ok(Cow::Borrowed(&[])); }
+        self.rows.get(&(table.clone(), id.to_vec())).map(|rows| Cow::Borrowed(rows.as_slice())).ok_or(Refusal::EvidenceUnavailable)
     }
 
     fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> std::result::Result<rtdb_index::projection::VersionId, Refusal> {
@@ -563,14 +564,18 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         self.unique_counts.get(read).copied().ok_or_else(|| Refusal::UniqueUnread(BTreeSet::from([read.clone()])))
     }
 
-    fn visible(&self, table: &TableName, predicate: &Predicate) -> std::result::Result<Vec<&typed::Row>, Refusal> {
+    fn visible(&self, table: &TableName, predicate: &Predicate) -> std::result::Result<Vec<Cow<'_, typed::Row>>, Refusal> {
         match predicate.pinned_keys() {
+            Some(_) if !self.definitions.contains_key(table) => Ok(Vec::new()),
             Some(keys) => {
                 let mut rows = Vec::new();
-                for key in keys { rows.extend(self.versions(table, &key)?); }
+                for key in keys {
+                    let versions = self.rows.get(&(table.clone(), key)).ok_or(Refusal::EvidenceUnavailable)?;
+                    rows.extend(versions.iter().map(Cow::Borrowed));
+                }
                 Ok(rows)
             }
-            None => self.sought.get(predicate).map(|rows| rows.iter().collect()).ok_or(Refusal::EvidenceUnavailable),
+            None => self.sought.get(predicate).map(|rows| rows.iter().map(Cow::Borrowed).collect()).ok_or(Refusal::EvidenceUnavailable),
         }
     }
 
@@ -1177,7 +1182,7 @@ fn witness_part_at(
     };
     if matches!(use_as, Use::Live) {
         for writes in commits.values_mut() {
-            if let std::borrow::Cow::Owned(with_carries) = witness.footprint().with_kept_counts(writes, predicate.valid.section_window(), |section, place, time, version| {
+            if let Cow::Owned(with_carries) = witness.footprint().with_kept_counts(writes, predicate.valid.section_window(), |section, place, time, version| {
                 if !owned(place) || !rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place) { return None; }
                 meta.kept_count_at(section, place, (time, version))
             })? {

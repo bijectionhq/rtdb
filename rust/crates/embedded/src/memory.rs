@@ -1,6 +1,7 @@
 //! An in-memory log and section source for the typed data plane.
 
 use rtdb_typed::summary_witness::SummaryWitness;
+use std::borrow::Cow;
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU64,
@@ -64,7 +65,6 @@ use rtdb_history::certificate::CutEvidence;
 
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
-type RowKey = (TableName, Vec<u8>);
 type CarryEvent = (SectionKey, Vec<u8>, [u8; 32]);
 
 /// A finished read and its authenticated witnesses, in query order.
@@ -280,7 +280,7 @@ impl MemoryDatabase {
         if state.generation_floors != self.state.generation_floors {
             Arc::make_mut(&mut state).generation_floors = self.state.generation_floors.clone();
         }
-        if let std::borrow::Cow::Owned(reflected) = family.reflect(DatabaseId(self.id), retained)? {
+        if let Cow::Owned(reflected) = family.reflect(DatabaseId(self.id), retained)? {
             Arc::make_mut(&mut state).carries = Arc::new(reflected);
         }
         let through = state.time.unwrap_or(Timestamp::MIN);
@@ -316,7 +316,7 @@ impl MemoryDatabase {
         }
         let mut state = retained.clone();
         state.generation_floors = self.state.generation_floors.clone();
-        if let std::borrow::Cow::Owned(reflected) = family.reflect(id, retained)? {
+        if let Cow::Owned(reflected) = family.reflect(id, retained)? {
             state.carries = Arc::new(reflected);
         }
         let marker = self.next_cut(time)?;
@@ -573,7 +573,7 @@ impl MemoryDatabase {
         let mut state = self.state.as_ref().clone();
         state.clearance = clearance;
         state.clearance_erase_epoch = family.erase_epoch();
-        if let std::borrow::Cow::Owned(carries) = reflected {
+        if let Cow::Owned(carries) = reflected {
             state.carries = Arc::new(carries);
         }
         state.time = Some(prepared.time());
@@ -1094,6 +1094,24 @@ impl Table {
         SectionCoverage { held: u64::from(has_rows && maintained), missing: u64::from(has_rows && !maintained), owners: 1 }
     }
 
+    fn selected_events(&self, predicate: &Predicate) -> Vec<&[Event]> {
+        if predicate.every_place() {
+            return self.rows.values().map(Vec::as_slice).collect();
+        }
+        let places = if predicate.has_membership() || !predicate.families.is_empty() {
+            self.rows.keys().filter_map(|key| rtdb_value::place::split_key(key).map(|(place, _)| place))
+                .filter(|place| predicate.admits_place(place)).collect::<BTreeSet<_>>()
+        } else {
+            predicate.places.iter().map(Vec::as_slice).collect()
+        };
+        let mut selected = BTreeMap::new();
+        for place in places {
+            let (lo, hi) = rtdb_typed::seek::place_rows(place);
+            selected.extend(self.rows.range(lo..).take_while(|(key, _)| hi.is_empty() || key.as_slice() < hi.as_slice()));
+        }
+        selected.into_values().map(Vec::as_slice).collect()
+    }
+
     fn images<'e>(&self, events: &'e [Event], replaced: ValidTime, hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
         let edits = events.iter().rev().map(|event| {
             (event.valid, (!hidden(event)).then(|| event.stored_row(&self.def)).flatten().map(|row| (row, event)))
@@ -1431,7 +1449,6 @@ struct PredecessorView<'a> {
     family: &'a purge::Family,
     erased: &'a BTreeSet<UnitDigest>,
     scope: &'a ReaderScope,
-    rows: BTreeMap<RowKey, Vec<Row>>,
     changes: Vec<(Predicate, Version, TableChanges)>,
     indexed_guards: BTreeMap<(Predicate, Option<Version>), Result<IndexedGuardSelection, IndexedGuardError>>,
     units: Vec<UnitVersion>,
@@ -1492,16 +1509,21 @@ impl<'a> PredecessorView<'a> {
         db: &'a MemoryDatabase, reflected: &'a CarryBook, clearance: &'a ClearanceIndex, submit: &Submit,
         erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, scope: &'a ReaderScope,
     ) -> Self {
-        let mut rows = BTreeMap::new();
-        let mut units = Vec::new();
         let requested = submit.erased_units();
-        for (table, data) in &db.state.tables {
-            for (key, events) in &data.rows {
-                rows.insert((table.clone(), key.clone()), data.visible(events, |event| event.erased(erased)).into_iter().map(|(row, _)| row).collect());
-                units.extend(events.iter().filter(|event| !event.erased(erased)).filter_map(|event| {
-                    let row = event.stored_row(&data.def)?;
-                    (!row.units.is_disjoint(&requested)).then(|| UnitVersion { table: table.clone(), version: version_at(event.version), row, origin: event.at })
-                }));
+        let mut units = Vec::new();
+        if !requested.is_empty() {
+            for (table, data) in &db.state.tables {
+                let keys: BTreeSet<_> = requested.iter().flat_map(|unit| {
+                    let (lo, hi) = rtdb_typed::seek::unit_entries(unit);
+                    data.unit_keys.range(lo..).take_while(move |entry| hi.is_empty() || entry.as_slice() < hi.as_slice())
+                        .filter_map(|entry| rtdb_typed::seek::unit_row(entry))
+                }).collect();
+                for events in keys.iter().filter_map(|key| data.rows.get(key)) {
+                    units.extend(events.iter().filter(|event| !event.erased(erased)).filter_map(|event| {
+                        let row = event.stored_row(&data.def)?;
+                        (!row.units.is_disjoint(&requested)).then(|| UnitVersion { table: table.clone(), version: version_at(event.version), row, origin: event.at })
+                    }));
+                }
             }
         }
         let mut indexed_guards = BTreeMap::new();
@@ -1523,12 +1545,12 @@ impl<'a> PredecessorView<'a> {
             }
             if let Ok(state) = db.retained(*since) && let Some(table) = state.tables.get(&predicate.table) {
                 let time = state.time.unwrap_or(Timestamp::MIN).0;
-                changes.expiring.extend(table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(erased)))
+                changes.expiring.extend(table.selected_events(predicate).into_iter().flat_map(|events| table.visible(events, |event| event.erased(erased)))
                     .filter(|(row, _)| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(time)).map(|(row, _)| row));
             }
             Some((predicate.clone(), Version(*since), changes))
         }).collect();
-        Self { db, reflected, clearance, family, erased, scope, rows, changes, indexed_guards, units }
+        Self { db, reflected, clearance, family, erased, scope, changes, indexed_guards, units }
     }
 }
 
@@ -1549,12 +1571,14 @@ impl Predecessor for PredecessorView<'_> {
         Ok(self.db.receipts.get(&(*principal, key.to_vec())).cloned())
     }
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.db.state.tables.get(table).map(|t| &t.def)) }
-    fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<&Row>, Refusal> {
+    fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
         let time = self.db.state.time.unwrap_or(Timestamp::MIN).0;
-        Ok(self.versions(table, key)?.iter().find(|row| row.valid.contains(time)))
+        Ok(self.versions(table, key)?.iter().find(|row| row.valid.contains(time)).cloned())
     }
-    fn versions(&self, table: &TableName, key: &[u8]) -> Result<&[Row], Refusal> {
-        Ok(self.rows.get(&(table.clone(), key.to_vec())).map_or(&[][..], Vec::as_slice))
+    fn versions(&self, table: &TableName, key: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> {
+        let Some(data) = self.db.state.tables.get(table) else { return Ok(Cow::Borrowed(&[])); };
+        let Some(events) = data.rows.get(key) else { return Ok(Cow::Borrowed(&[])); };
+        Ok(Cow::Owned(data.visible(events, |event| event.erased(self.erased)).into_iter().map(|(row, _)| row).collect()))
     }
     fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<VersionId, Refusal> {
         let data = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
@@ -1569,16 +1593,20 @@ impl Predecessor for PredecessorView<'_> {
         let data = self.db.state.tables.get(&request.table).ok_or(Refusal::EvidenceUnavailable)?;
         let key = SectionKey { table: request.table.table_ref(), identity: request.projection, generation: data.generation };
         let Some(section) = self.db.state.sections.get(&key) else { return Ok(0); };
-        let mask = EraseMask::new(data.rows.values().flatten().filter(|event| event.erased(self.erased)).map(|event| event.version));
+        let masked_rows = (!self.erased.is_empty()).then_some(&data.rows);
+        let mask = EraseMask::new(masked_rows.into_iter().flat_map(|rows| rows.values()).flatten()
+            .filter(|event| event.erased(self.erased)).map(|event| event.version));
         let read = IndexRead::new(std::slice::from_ref(section), self.db.head, &mask);
         let range = rtdb_value::index_key::prefix_range(request.prefix.clone());
         let time = request.time.0;
         let temporal = request.sliced.then(|| (ValidSlice { from: time, to: time.saturating_add(1) }, time));
         Ok(rtdb_index::derive::ordered_keys(&read, &range, ScanDirection::Forward, temporal).count() as u64)
     }
-    fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> {
-        Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows)
-            .filter(|row| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid)).collect())
+    fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
+        let Some(data) = self.db.state.tables.get(table) else { return Ok(Vec::new()); };
+        Ok(data.selected_events(predicate).into_iter().flat_map(|events| data.visible(events, |event| event.erased(self.erased)))
+            .filter(|(row, _)| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid))
+            .map(|(row, _)| Cow::Owned(row)).collect())
     }
     fn bound_group_clears(
         &self, group: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp,

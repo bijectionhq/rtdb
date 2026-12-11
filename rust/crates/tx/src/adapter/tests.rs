@@ -5,6 +5,7 @@ use rtdb_typed::judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, Hold, TableChanges, UnitVersion, VersionAt};
 use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined, SectionCoverage, StageLease, StagedIndex}};
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::hash::Digest;
@@ -56,13 +57,13 @@ impl Predecessor for View {
 
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.definitions.get(table)) }
 
-    fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal> { Ok(self.versions(table, id)?.first()) }
+    fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> { Ok(self.versions(table, id)?.first().cloned()) }
 
-    fn versions(&self, table: &TableName, id: &[u8]) -> Result<&[Row], Refusal> {
+    fn versions(&self, table: &TableName, id: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> {
         if rtdb_typed::bound::is_bound_table(table) && self.bounds_unread.contains(id) {
             return Err(Refusal::EvidenceUnavailable);
         }
-        Ok(self.rows.get(&(table.clone(), id.to_vec())).map_or(&[], Vec::as_slice))
+        Ok(Cow::Borrowed(self.rows.get(&(table.clone(), id.to_vec())).map_or(&[], Vec::as_slice)))
     }
 
     fn expiry_version(&self, _: &TableName, _: &[u8], _: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
@@ -70,9 +71,9 @@ impl Predecessor for View {
     }
     fn unique_holders(&self, _: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { Err(Refusal::EvidenceUnavailable) }
 
-    fn visible(&self, table: &TableName, _: &rtdb_typed::filter::Predicate) -> Result<Vec<&Row>, Refusal> {
+    fn visible(&self, table: &TableName, _: &rtdb_typed::filter::Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
         assert!(self.bound_sections.keys().all(|section| section.table != table.table_ref()));
-        Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).collect())
+        Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).map(Cow::Borrowed).collect())
     }
 
     fn bound_group_clears(&self, group: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp) -> Result<bool, Refusal> {
@@ -1017,13 +1018,13 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn label_column(&self, table: &TableName) -> Option<&str> { self.0.label_column(table) }
         fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> { self.0.receipt(principal, key) }
         fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { self.0.definition(table) }
-        fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal> { self.0.row(table, id) }
-        fn versions(&self, table: &TableName, id: &[u8]) -> Result<&[Row], Refusal> { self.0.versions(table, id) }
+        fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> { self.0.row(table, id) }
+        fn versions(&self, table: &TableName, id: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> { self.0.versions(table, id) }
         fn expiry_version(&self, table: &TableName, id: &[u8], time: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
             self.0.expiry_version(table, id, time)
         }
         fn unique_holders(&self, read: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { self.0.unique_holders(read) }
-        fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> { self.0.visible(table, predicate) }
+        fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> { self.0.visible(table, predicate) }
         fn bound_group_clears(&self, key: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp) -> Result<bool, Refusal> {
             self.0.bound_group_clears(key, token, at)
         }

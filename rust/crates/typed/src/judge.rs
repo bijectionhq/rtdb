@@ -1,5 +1,6 @@
 //! Resolves adapter submissions against one authenticated log predecessor.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
@@ -132,19 +133,19 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     }
 
     /// The row at storage key `key` live at the commit's time.
-    fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<&'v Row>, Refusal> {
+    fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
         let row = self.view.row(table, key)?.filter(|row| row.live_at(self.time));
-        if let Some(row) = row { self.require_visible(table, row)?; }
+        if let Some(row) = &row { self.require_visible(table, row)?; }
         Ok(row)
     }
 
     /// The original stored slice at ordering, even if its expiry has elapsed.
-    fn stored_row(&self, table: &TableName, key: &[u8]) -> Result<Option<&'v Row>, Refusal> {
-        Ok(self.view.versions(table, key)?.iter().find(|row| row.valid.contains(self.time)))
+    fn stored_row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
+        Ok(self.view.versions(table, key)?.iter().find(|row| row.valid.contains(self.time)).cloned())
     }
 
     /// The versions a guard's predicate may match that are live at the commit's time.
-    fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&'v Row>, Refusal> {
+    fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'v, Row>>, Refusal> {
         let rows: Vec<_> = self.view.visible(table, predicate)?.into_iter()
             .filter(|row| row.live_at(self.time)).collect();
         for row in &rows { self.require_visible(table, row)?; }
@@ -300,6 +301,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd])
         checked_add(def, add, mutation)?;
         let key = row_key(&add.place, &add.id);
         let live = view.row(&add.table, &key)?;
+        let live = live.as_ref();
         let previous = counter_value(live, &add.column, mutation)?;
         let Some(next) = bounded_add::checked(previous, add.delta, add.min, add.max) else { return Ok(None) };
         let expires = added_expiry(live, add.expires);
@@ -507,18 +509,18 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
         Ok(self.slices(table, key)?.iter().find(|row| row.valid.contains(self.view.time)).cloned())
     }
 
-    fn slices(&self, table: &TableName, key: &[u8]) -> Result<&[Row], Refusal> {
+    fn slices(&self, table: &TableName, key: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> {
         match self.rows.get(&(table.clone(), key.to_vec())) {
-            Some(rows) => Ok(rows),
-            None if self.fresh.contains(table) => Ok(&[]),
+            Some(rows) => Ok(Cow::Borrowed(rows)),
+            None if self.fresh.contains(table) => Ok(Cow::Borrowed(&[])),
             None => self.view.view.versions(table, key),
         }
     }
 
     fn replace(&mut self, table: &TableName, key: Vec<u8>, valid: ValidTime, put: Option<Row>) -> Result<(), Refusal> {
         let mut kept = Vec::new();
-        let slices = if valid == ValidTime::ALWAYS { &[][..] } else { self.slices(table, &key)? };
-        for row in slices {
+        let slices = if valid == ValidTime::ALWAYS { Cow::Borrowed(&[][..]) } else { self.slices(table, &key)? };
+        for row in slices.iter() {
             if !row.valid.overlaps(&valid) {
                 kept.push(row.clone());
                 continue;
@@ -1113,7 +1115,7 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
     let matches = |rows: &[Row]| rows.iter().any(|row| row.valid.contains(time) && row.live_at(time) && row.place == *place
         && columns.iter().zip(values).all(|(column, value)| row.columns.get(column).unwrap_or(&Value::Null) == value));
     for ((_, key), after) in overlay.rows.range((table.clone(), Vec::new())..).take_while(|((name, _), _)| name == table) {
-        if !fresh_table && matches(overlay.view.view.versions(table, key)?) {
+        if !fresh_table && matches(&overlay.view.view.versions(table, key)?) {
             count = count.checked_sub(1).ok_or(Refusal::EvidenceUnavailable)?;
         }
         if matches(after) {

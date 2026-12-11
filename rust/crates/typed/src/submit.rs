@@ -3,6 +3,7 @@
 
 pub mod reaction;
 
+use std::borrow::Cow;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use bytes::Bytes;
@@ -1162,15 +1163,15 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// The table's definition at the head; `None` for a table never defined or dropped.
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal>;
     /// The version of a row visible at the head, at the head's time in valid time.
-    fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal>;
+    fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal>;
     /// Every visible version of a row at the head, one per valid-time segment.
-    fn versions(&self, table: &TableName, id: &[u8]) -> Result<&[Row], Refusal>;
+    fn versions(&self, table: &TableName, id: &[u8]) -> Result<Cow<'_, [Row]>, Refusal>;
     /// Physical identity of the predecessor event visible at `time`, even after its expiry.
     fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<rtdb_index::projection::VersionId, Refusal>;
     /// Live holders of one complete logical key prefix of a signed ordered index.
     fn unique_holders(&self, read: &UniqueRead) -> Result<u64, Refusal>;
     /// Every version visible at the head that a guard's predicate may match, sought at the predicate's places alone.
-    fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal>;
+    fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal>;
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError>;
     /// The bounded Total's committed token set for this exact group, independent of user guard visibility.
     fn bound_group_clears(&self, key: &crate::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp) -> Result<bool, Refusal>;
