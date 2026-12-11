@@ -212,3 +212,9 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | Law | Disposition | Binding and mutants |
 | --- | --- | --- |
 | A signed text or vector continuation compares the valid start before physical row identity, and replay checks the original logical slice. | MOVED | `answer-guard` compares `(valid_from, version, ordinal)`. Its mutants move the valid start behind the physical coordinate, move the ordinal ahead of the version, and omit the replay valid start. |
+
+## Raised version through birth (R70)
+
+| Law | Disposition | Binding and mutant |
+| --- | --- | --- |
+| A child carries inherited state and starts its database-local registers fresh. | MOVED | `fold-subfolds` still binds the entire birth assembly and also requires the raised floor in inherited retention. The mutant drops the inherited raised floor while keeping the rest of the initializer. |

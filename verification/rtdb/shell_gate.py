@@ -9509,6 +9509,10 @@ class ShellTests(unittest.TestCase):
             "position, cap: point.cap, at: at_version.0",
             ("position: floor.position, cap: point.cap, at: at_version.0",),
         )
+        self.check_rejected_replacements(
+            "fold-subfolds", "fork carries shared state and starts database local subfolds fresh",
+            "raised: *raised,", ("raised: None,",),
+        )
         self.check_forbidden_replacements(
             shell, "an inherited cut at the requested time cannot bypass the surviving version lookup",
             "let inherited_cut = (inherited.is_some() && floor.time_micros == Some(time.0))",

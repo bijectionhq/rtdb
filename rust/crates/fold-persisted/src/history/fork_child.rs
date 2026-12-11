@@ -79,7 +79,7 @@ impl DbHead {
                 scoped: _, // (2)
                 pins: _, // (2)
                 window_micros: history_window_micros, // (1)
-                raised: _, // (2): the child's birth catalog carries the parent's floor, and its own raises are its own
+                raised, // (1): the inherited version line keeps the parent's raised floor
             },
             admitted, // (1)
             text_epochs: _, // (2): a fork can cap or filter the corpus
@@ -145,7 +145,7 @@ impl DbHead {
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
             definitions: Definitions { tables: definitions, changed: None },
             admitted: admitted.clone(),
-            retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
+            retention: Retention { window_micros: *history_window_micros, raised: *raised, ..Retention::default() },
             erasure: erasure_at_birth,
             grouped_expiry_carries: grouped_expiry_carries.through(through),
             live,
@@ -328,7 +328,12 @@ mod tests {
             .advance(timed(1, 100))?.advance(timed(2, 100))?.fold_control(&raise, 3)?;
         let fork = |position| DbHead::fork_child(&parent, PARENT, CHILD, 2, Some(timed(position, 100)), lineage(2), HeadLimits::default());
         assert_eq!(fork(1).unwrap_err().code, crate::errors::CUT_RETIRED);
-        assert!(fork(2).is_ok());
+        let child = fork(2)?;
+        let inventory = crate::catalog::roots::host_inventory();
+        for head in [child.clone(), DbHead::restore(&child.snapshots()?, &inventory)?] {
+            assert!(head.check_retained_version(Version(2)).is_ok());
+            assert_eq!(head.check_retained_version(Version(1)).unwrap_err().code, crate::errors::CUT_RETIRED);
+        }
         Ok(())
     }
 

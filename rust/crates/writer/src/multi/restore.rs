@@ -855,18 +855,20 @@ impl ForkHistory<'_> {
     pub async fn resolve_restore_time(&self, log: &DatabaseLog, time: Timestamp) -> Result<TerminalCut> {
         let observed = log.observe_head().await.map_err(log_anomaly)?;
         let (floor, inherited) = self.restore_floor(log, &observed).await?;
+        let head = self.database.state().transactions.head();
         let inherited_cut = (inherited.is_some() && floor.time_micros == Some(time.0))
-            .then_some(TerminalCut { position: floor.position, time_micros: floor.time_micros });
+            .then_some(TerminalCut { position: floor.position, time_micros: floor.time_micros })
+            .filter(|cut| head.meta.check_retained_version(rtdb_value::coord::Version(cut.position)).is_ok());
         let range = self.restorable_range().await?;
         if time < range.from {
             return inherited_cut.ok_or_else(|| rtdb_fold_persisted::persisted::history::before_history(range.from));
         }
-        let head = self.database.state().transactions.head();
         let position = rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, time).await?;
         let position = self.surviving_position(position);
         if let Some(inherited_cut) = inherited_cut.filter(|cut| position <= cut.position) {
             return Ok(inherited_cut);
         }
+        head.meta.check_retained_version(rtdb_value::coord::Version(position))?;
         Ok(TerminalCut { position, time_micros: self.restore_cap_time(position).await?.map(|time| time.0) })
     }
 
@@ -890,6 +892,7 @@ impl ForkHistory<'_> {
         if position > state.head.0 {
             return Err(unsealable_restore_cut());
         }
+        head.meta.check_retained_version(rtdb_value::coord::Version(position))?;
         let observed = log.observe_head().await.map_err(log_anomaly)?;
         let (floor, inherited) = self.restore_floor(log, &observed).await?;
         if position < floor.position || restores.iter().any(|restore| restore.position < position && position < restore.at) {
