@@ -1,12 +1,14 @@
 //! Passive place selection and change interest dependencies.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_index::witness::WitnessEvidence;
+use bincode::Options;
+use rtdb_index::witness::{DerivedFootprint, WitnessEvidence};
+use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, labels::ReaderScope, timestamp::Timestamp};
 
-use crate::{filter::{Filter, Predicate, ValidSelect, WitnessSelection}, model::{Row, TableName}, summary_witness::SummaryWitness};
+use crate::{filter::{Filter, Predicate, ValidSelect, WitnessSelection}, model::{Defined, Row, TableName}, read::{self, SectionSource}, summary_witness::SummaryWitness};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Selection {
     pub table: TableName,
     /// Empty places and families select every place.
@@ -14,6 +16,39 @@ pub struct Selection {
     pub families: BTreeSet<Vec<u8>>,
     pub filter: Option<Filter>,
     pub ids_only: bool,
+}
+
+/// A selection whose destinations are resolved at registration under the interest's authority.
+pub struct IndexedSelection {
+    predicate: Predicate,
+    ids_only: bool,
+}
+
+impl IndexedSelection {
+    pub fn new(selection: Selection) -> Option<Self> {
+        let Selection { table, places, families, filter, ids_only } = selection;
+        let predicate = Predicate { table, places, families, filter, valid: ValidSelect::All };
+        predicate.memberships().next()?;
+        Some(Self { predicate, ids_only })
+    }
+
+    pub fn predicate(&self) -> &Predicate { &self.predicate }
+
+    pub async fn capture<S: SectionSource>(
+        self, source: &S, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut, incarnation: u64,
+        scope: &ReaderScope, now: Timestamp, positioned: bool, budget: &mut S::Budget,
+    ) -> Result<WitnessInterest> {
+        let predicate = self.predicate;
+        let defined = definitions.get(&predicate.table).ok_or_else(|| read::unknown_table(&predicate.table))?;
+        predicate.check_read(&defined.def).map_err(|detail| Anomaly::from_code(crate::errors::INVALID_PREDICATE, detail))?;
+        let (places, dependencies) = read::resolve_place_set(source, definitions, &predicate, cut, scope, budget).await?;
+        let footprint = dependencies.into_iter().fold(DerivedFootprint::place_selection(), DerivedFootprint::with_membership);
+        let evidence = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&predicate), footprint, now);
+        let rows = (positioned && !places.is_empty()).then(|| Selection {
+            table: predicate.table.clone(), places, families: BTreeSet::new(), filter: predicate.row_filter().cloned(), ids_only: self.ids_only,
+        });
+        Ok(WitnessInterest { evidence, rows })
+    }
 }
 
 impl Selection {
@@ -62,6 +97,18 @@ pub struct WitnessInterest {
 }
 
 impl WitnessInterest {
+    /// The retained evidence and row projection are both charged to the feed's residency limit.
+    pub fn captured_bytes(&self) -> Result<usize> {
+        let encoding = rtdb_index::witness::witness_encoding();
+        let sized = || -> bincode::Result<u64> {
+            let evidence = encoding.serialized_size(&self.evidence)?;
+            let rows = self.rows.as_ref().map(|rows| encoding.serialized_size(rows)).transpose()?.unwrap_or(0);
+            Ok(evidence.saturating_add(rows))
+        };
+        sized().map(|bytes| usize::try_from(bytes).unwrap_or(usize::MAX))
+            .map_err(|_| <rtdb_index::read_token::DerivedReadToken as rtdb_index::read_token::TokenPayload>::invalid())
+    }
+
     pub fn new(evidence: WitnessEvidence<WitnessSelection, SummaryWitness>, filter: Option<Filter>, positioned: bool) -> Self {
         let selection = evidence.selection();
         let rows = positioned.then(|| {

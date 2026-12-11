@@ -50,6 +50,7 @@
     "typed.place-census-held-ranges",
     "typed.place-keyed-bounded-add",
     "typed.place-set-exact-destination",
+    "typed.place-set-indexed-interest",
     "typed.place-set-interval-set",
     "typed.place-set-literal-selection",
     "typed.place-set-row-witness",

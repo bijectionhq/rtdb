@@ -232,6 +232,31 @@ pub struct PlacedDatabase {
 }
 
 impl PlacedDatabase {
+    /// Captures the scoped registry dependencies of an indexed Changes selection at its complete basis.
+    pub async fn adapter_indexed_interest(
+        &self, selection: rtdb_typed::interest::IndexedSelection, at: u64, positioned: bool, now: Timestamp,
+        scope: &ReaderScope, cancellation: &CancellationToken,
+    ) -> Result<rtdb_typed::interest::WitnessInterest> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let admission = self.handle.admit_replica_read(Some(at)).await?;
+                let admission = &admission;
+                let ((interest, _owner_pin), delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
+                    self.handle.current_head(), None, |head, read_ctx| async move {
+                        let storage = self.storage.with_read_context(&read_ctx);
+                        let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, Some(at)).await?;
+                        admission.require_cut(cut.basis.position())?;
+                        let owners = if head.shard_placement().is_absent() { None }
+                            else { self.handle.shard_reads_under(admission).await? };
+                        crate::feeds::capture_indexed_interest(&head, &storage, cut, scope,
+                            owners.as_ref().map(|reads| (reads, admission)), selection, positioned, now).await
+                    }).await?;
+                let _grant = delivery.grant().await?;
+                Ok(interest)
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     pub async fn serve<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
         let _admitted = self.enter()?;
         operation.await

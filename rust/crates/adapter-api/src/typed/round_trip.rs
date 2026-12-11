@@ -156,6 +156,8 @@ fn codec_round_trips_an_indexed_place_set_and_its_residual() {
     assert!(predicate(Some(&missing_column)).is_err());
     let selection = proto::Selection { table: wire.table, filter: wire.filter, ..Default::default() };
     assert!(super::selection(&selection).is_err());
+    let ChangeSelection::Indexed(interest) = super::change_selection(&selection).unwrap() else { panic!("expected indexed selection") };
+    assert_eq!(interest.predicate(), &Predicate { valid: ValidSelect::All, ..selected.clone() });
     for selector in [
         MembershipSelector::Prefix(vec![Value::Int64(1)]),
         MembershipSelector::Range { lower: None, upper: Some(vec![Value::Int64(3), Value::Utf8("clear".into())]) },

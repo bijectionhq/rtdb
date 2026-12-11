@@ -18,6 +18,8 @@ use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, derive::v
 use rtdb_fold_persisted::persisted::RowWindowAllowance;
 use rtdb_index::{projection::VersionId, ranked_sections::RankedSectionsAtPlace, router::CommittedRouter, section::{ScanDirection, SectionKey}};
 use rtdb_typed::{
+    filter::Predicate,
+    interest::{IndexedSelection, WitnessInterest},
     model::{Defined, SectionCoverage, TableName, held_table},
     query::Query,
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, RowRange, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
@@ -110,7 +112,7 @@ async fn seek_limited_ranges(
 }
 
 pub(crate) async fn read_typed_at(
-    head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], mut cut: Cut,
+    head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
     shard_read: Option<(&ShardReads, &ReadAdmission)>, record_answers: bool,
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadWork,
@@ -135,35 +137,16 @@ pub(crate) async fn read_typed_at(
     };
     let original_queries = queries;
     let queries = redemption.as_ref().map_or(original_queries, |(queries, _, _)| queries.as_slice());
-    // The registry's generation and default valid instant both depend on the exact time of the version line.
-    let _membership_clock = if placed_database && indexed {
-        let (reads, read_admission) = shard_read.ok_or_else(missing_rank_owner)?;
-        let at = cut.basis.version();
-        read_admission.require_cut(at.0)?;
-        let home = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), at).await?;
-        home.require_held()?;
-        cut.system_time = home.time(&shard_sections(storage, &admission)).await?;
-        Some(home)
-    } else {
-        None
-    };
-    let registry = cells::definitions();
-    let names: BTreeSet<TableName> = queries.iter().flat_map(|query| {
-        std::iter::once(query.predicate.table.clone()).chain(query.predicate.memberships().map(|(_, index)| index.registry.table.clone()))
-    }).collect();
-    let visible_table = |name: &TableName| {
-        scope.for_table(visibility_at_cut(head, &name.table_ref(), cut.basis).is_some()) != RowAccess::Hidden
-    };
-    let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
-    opened.insert(registry.clone());
-    let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
-    let definitions = registered(&captured, &mut admission).await?;
+    let names = selection_tables(queries.iter().map(|query| &query.predicate));
+    let (mut source, definitions, _membership_clock) = open_typed_sections(
+        head, storage, cut, scope, shard_read, &names, indexed, &mut admission,
+    ).await?;
+    for query in queries.iter().filter(|query| placed_database && query.predicate.has_membership()) {
+        let data = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
+        query.check(&data.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
+    }
+    let mut cut = source.cut;
     let mut erasures = head.erasure_fingerprint();
-    let mut source = DurableSections {
-        head, storage, cut, scope, range: captured, units: None,
-        derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
-        shard_read, ranked: None, ranked_pins: Vec::new(), placed: None,
-    };
     // The rows and index entries of a table placed across owners lie at its owners' places, so a read of it that spans
     // shards reads every owner at one pinned cut (SHARD-v2): a database of one shard reads its one head, as before.
     let placed_tables: Vec<TableRef> = names.iter().map(TableName::table_ref)
@@ -171,7 +154,7 @@ pub(crate) async fn read_typed_at(
             query.predicate.table.is_held() && query.predicate.table.table_ref() == *table && read::query_unit(query).is_some()
         })).collect();
     if placed_database && (indexed || !placed_tables.is_empty()) {
-        source.open_placed(queries, &placed_tables, &mut admission).await?;
+        source.open_placed(queries, queries.iter().map(|query| &query.predicate), &placed_tables, &mut admission).await?;
         // One pinned cut, one time: expiry and visibility are judged at the version line's time at the cut, the same for
         // every owner (SHARD-v2 R36), and a cursor binds the state of every owner it read, not home's alone.
         cut = source.cut;
@@ -227,6 +210,62 @@ pub(crate) async fn read_typed_at(
         _placed_pin: source.placed.map(|placed| placed.pin),
         answer_owners,
     })
+}
+
+fn selection_tables<'p>(predicates: impl Iterator<Item = &'p Predicate>) -> BTreeSet<TableName> {
+    predicates.flat_map(|predicate| {
+        std::iter::once(predicate.table.clone()).chain(predicate.memberships().map(|(_, index)| index.registry.table.clone()))
+    }).collect()
+}
+
+async fn open_typed_sections<'a>(
+    head: &'a CapturedHead, storage: &'a DatabaseFiles, mut cut: Cut, scope: &'a ReaderScope,
+    shard_read: Option<(&'a ShardReads, &'a ReadAdmission)>, names: &BTreeSet<TableName>, indexed: bool,
+    admission: &mut ReadBudget,
+) -> Result<(DurableSections<'a>, BTreeMap<TableName, Defined>, Option<PinnedCut>)> {
+    // The registry's generation and default valid instant both depend on the exact time of the version line.
+    let membership_clock = if !head.shard_placement().is_absent() && indexed {
+        let (reads, read_admission) = shard_read.ok_or_else(missing_rank_owner)?;
+        let at = cut.basis.version();
+        read_admission.require_cut(at.0)?;
+        let home = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), at).await?;
+        home.require_held()?;
+        cut.system_time = home.time(&shard_sections(storage, admission)).await?;
+        Some(home)
+    } else {
+        None
+    };
+    let visible_table = |name: &TableName| {
+        scope.for_table(visibility_at_cut(head, &name.table_ref(), cut.basis).is_some()) != RowAccess::Hidden
+    };
+    let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
+    opened.insert(cells::definitions());
+    let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
+    let definitions = registered(&captured, admission).await?;
+    let source = DurableSections {
+        head, storage, cut, scope, range: captured, units: None,
+        derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
+        shard_read, ranked: None, ranked_pins: Vec::new(), placed: None,
+    };
+    Ok((source, definitions, membership_clock))
+}
+
+pub(crate) async fn capture_indexed_interest(
+    head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, scope: &ReaderScope,
+    shard_read: Option<(&ShardReads, &ReadAdmission)>, selection: IndexedSelection, positioned: bool, now: Timestamp,
+) -> Result<(WitnessInterest, Option<PinnedCut>)> {
+    let mut admission = storage.read_budget()?;
+    let names = selection_tables(std::iter::once(selection.predicate()));
+    let (mut source, definitions, _membership_clock) = open_typed_sections(
+        head, storage, cut, scope, shard_read, &names, true, &mut admission,
+    ).await?;
+    if !head.shard_placement().is_absent() {
+        source.open_placed(&[], std::iter::once(selection.predicate()), &[], &mut admission).await?;
+    }
+    let cut = source.cut;
+    let witness = selection.capture(&source, &definitions, cut, head.incarnation_at(cut.basis.position()),
+        scope, now, positioned, &mut admission).await?;
+    Ok((witness, source.placed.map(|placed| placed.pin)))
 }
 
 /// The places a read of `placed` tables names (SHARD-v2 R58): the explicit places of every query of a placed table, so the read
@@ -369,7 +408,9 @@ impl DurableSections<'_> {
     }
 
     /// Holds the union of the request's owners at the admitted version.
-    async fn open_placed(&mut self, queries: &[Query], placed_tables: &[TableRef], budget: &mut ReadBudget) -> Result<()> {
+    async fn open_placed<'p>(
+        &mut self, queries: &[Query], predicates: impl Iterator<Item = &'p Predicate>, placed_tables: &[TableRef], budget: &mut ReadBudget,
+    ) -> Result<()> {
         let (reads, admission) = self.shard_read.ok_or_else(missing_rank_owner)?;
         let at = self.cut.basis.version();
         admission.require_cut(at.0)?;
@@ -380,12 +421,11 @@ impl DurableSections<'_> {
         let mut membership_pins = Vec::new();
         let mut home_tables = BTreeSet::new();
         let mut selected_tables: BTreeSet<_> = placed_tables.iter().cloned().collect();
-        for query in queries {
-            let predicate = &query.predicate;
+        for predicate in predicates {
             if !predicate.has_membership() { continue; }
             let definitions = &self.derivation.definitions;
             let data = definitions.get(&predicate.table).ok_or_else(|| unknown_table(&predicate.table))?;
-            query.check(&data.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
+            predicate.check_read(&data.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
             let data = predicate.table.table_ref();
             let destinations: BTreeSet<_> = predicate.exact_destinations().cloned().collect();
             if !destinations.is_empty() {

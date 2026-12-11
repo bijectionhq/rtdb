@@ -639,6 +639,12 @@ entity TypedChangeFeed {
     -- refused Overloaded{CHANGE_FEED_BYTES} and the feed goes on. A refusal or a restore marker ends the feed.
     -- An encoded selection registration draws from the 4 MiB Read request envelope, irrespective of how many places or families it names.
     -- A Changes or SealedChanges selection with an exact-destination union follows its distinct named places and applies the union's residual to their rows.
+    -- A live selection may submit a PlaceSet or an indexed PlaceSetUnion directly.
+    -- It captures the union and its registry dependencies under its own authority at the complete cut before the next deliverable event.
+    -- If the cursor is mid-commit, that basis is the predecessor of the partial commit.
+    -- A positioned interest applies the row residual at the captured destinations and preserves ids_only.
+    -- A data-only commit can deliver rows without ending the indexed selection.
+    -- A registry change invalidates the interest after delivery drains through the complete invalidating commit.
     -- A registration beyond that envelope is refused LimitExceeded{READ_REQUEST_BYTES} for its id, and the feed goes on.
     -- A SealedChanges request draws from the same 4 MiB envelope across all its interests.
     -- Authority is per interest: the stream's own credentials authorise opening the feed under Read and cursor controls under Write.

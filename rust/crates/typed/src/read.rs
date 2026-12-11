@@ -423,6 +423,28 @@ async fn indexed_members<S: SectionSource>(
     Ok((places, dependency))
 }
 
+/// Resolve one admitted place set, retaining every registry interval and deduplicating the destinations.
+pub(crate) async fn resolve_place_set<S: SectionSource>(
+    source: &S, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut, scope: &ReaderScope,
+    budget: &mut S::Budget,
+) -> Result<(BTreeSet<Vec<u8>>, Vec<MembershipRange>)> {
+    let mut members = BTreeSet::new();
+    for place in predicate.exact_destinations() {
+        budget.charge((place.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
+        members.insert(place.clone());
+    }
+    let mut dependencies = Vec::new();
+    for (family, membership) in predicate.memberships() {
+        let defined = definitions.get(&membership.registry.table).ok_or_else(|| unknown_table(&membership.registry.table))?;
+        let (places, dependency) = indexed_members(source, defined, membership, family, scope, cut, budget).await?;
+        budget.charge((dependency.place.len() + dependency.family.len() + dependency.range.0.len()
+            + dependency.range.1.len() + std::mem::size_of::<MembershipRange>()) as u64)?;
+        members.extend(places);
+        dependencies.push(dependency);
+    }
+    Ok((members, dependencies))
+}
+
 /// Resolves the registry selector for both owner pinning and the signed typed read.
 pub fn membership_dependency(
     def: &TableDef, membership: MembershipOperand<'_>, family: &[u8], generation: u64, time: Timestamp,
@@ -549,14 +571,7 @@ async fn answer_at<S: SectionSource>(
     let mut indexed = Vec::with_capacity(queries.len());
     for (number, query) in queries.iter().enumerate() {
         let selection = if query.predicate.has_membership() {
-            let mut members: BTreeSet<_> = query.predicate.exact_destinations().cloned().collect();
-            let mut dependencies = Vec::new();
-            for (family, membership) in query.predicate.memberships() {
-                let defined = definitions.get(&membership.registry.table).ok_or_else(|| unknown_table(&membership.registry.table))?;
-                let (places, dependency) = indexed_members(captured, defined, membership, family, scope, cut, admission).await?;
-                members.extend(places);
-                dependencies.push(dependency);
-            }
+            let (members, dependencies) = resolve_place_set(captured, definitions, &query.predicate, cut, scope, admission).await?;
             if let Some(report) = work.get_mut(number)
                 && scope.for_table(captured.visibility_column(&query.predicate.table.table_ref()).is_some()) != RowAccess::Hidden
             {

@@ -1841,12 +1841,12 @@ class ShellTests(unittest.TestCase):
              ("registries.insert(&membership.section.table, vec![membership]);",)),
             ("one complete commit is compared against each selector independently", "membership.changed(entries)", ("Effect::Stable",)),
             ("a typed read deduplicates all selector results before judging its one answer",
-             "let mut members: BTreeSet<_> = query.predicate.exact_destinations().cloned().collect();\n            let mut dependencies = Vec::new();",
-             ("let mut members = Vec::new();\n            let mut dependencies = Vec::new();",
-              "let mut members = BTreeSet::new();\n            let mut dependencies = Vec::new();",)),
+             "let mut members = BTreeSet::new();\n    for place in predicate.exact_destinations() {",
+             ("let mut members = Vec::new();\n    for place in predicate.exact_destinations() {",
+              "let mut members = BTreeSet::new();\n    for place in std::iter::empty::<&Vec<u8>>() {",)),
             ("a typed read deduplicates all selector results before judging its one answer",
-             "members.extend(places);\n                dependencies.push(dependency);",
-             ("members = places;\n                dependencies.push(dependency);", "members.extend(places);")),
+             "members.extend(places);\n        dependencies.push(dependency);",
+             ("members = places;\n        dependencies.push(dependency);", "members.extend(places);")),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
@@ -13146,7 +13146,8 @@ class ShellTests(unittest.TestCase):
              "Arc::clone(port), Arc::clone(admission.family_closure())",
              ("Arc::clone(port), Arc::new(LineageErasures::default())",)),
             ("a placed typed read at a certified follower takes its shard reads from the follower's folded heads, not from a writer alone (ix-placeset)",
-             "self.handle.shard_reads_under(admission).await?", ("self.handle.shard_reads().await?",)),
+             "let shard_reads = if needs_shards {\n                        self.handle.shard_reads_under(admission).await?",
+             ("let shard_reads = if needs_shards {\n                        self.handle.shard_reads().await?",)),
             ("an owner's flush binds the family mask to its own head's history before the irreversible freeze (SHARD-v2 R70, V11)",
              "let erased = head.meta.source_erasures(&erased);\n        let frozen", ("let frozen",)),
             ("the flush fence reads the family's committed mask for the head's own ancestors (SHARD-v2 R52, R53)",
@@ -19719,12 +19720,31 @@ class ShellTests(unittest.TestCase):
         for law, original, replacements in (
             (count, "report.member_roots = members.len() as u64;", ("report.member_roots = report.rows_examined;",)),
             (count, "let visible = read.with_admitted_versions(admitted.as_ref());", ("let visible = read.with_admitted_versions(None);",)),
+            (count, "members.extend(places);", ("members.clear();",)),
             (count, "let selection = if query.predicate.has_membership() {", ("let selection = if true {",)),
             (count, "!= RowAccess::Hidden\n            {\n                report.member_roots",
              ("== RowAccess::Hidden\n            {\n                report.member_roots",)),
             (wire, "member_roots: work.member_roots,", ("member_roots: work.rows_returned,",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
+
+    def test_direct_indexed_interest_uses_the_retained_membership_path(self):
+        shell = "read-consistency"
+        for law, original, replacement in (
+            ("indexed Changes captures registry dependencies and the distinct row selection separately",
+             "DerivedFootprint::place_selection(), DerivedFootprint::with_membership",
+             "DerivedFootprint::rows(places.clone(), None), DerivedFootprint::with_membership"),
+            ("indexed Changes captures registry dependencies and the distinct row selection separately",
+             "(positioned && !places.is_empty())", "positioned"),
+            ("indexed Changes admits the registration scope and charges retained evidence before installation",
+             "adapter_indexed_interest(selection, basis, positioned, now, &admission.scope,",
+             "adapter_indexed_interest(selection, basis, positioned, now, &ReaderScope::Unrestricted,"),
+            ("indexed Changes admits the registration scope and charges retained evidence before installation",
+             "charge.grow_to(charge.bytes().saturating_add(captured.saturating_mul(4)))", "Ok(())"),
+            ("indexed Changes captures from the preceding complete cut of a partial cursor",
+             "let basis = position.saturating_sub(u64::from(after_event.is_some()));", "let basis = position;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_replica_serves_only_a_bounded_read_and_the_writer_every_linearizable_one(self):
         shell = "read-consistency"
@@ -20966,7 +20986,8 @@ class ShellTests(unittest.TestCase):
             ("embedded member purge reflects every retained cut before it removes any source payload",
              "self.reflect_history(&family)?;\n        for key in pending", "for key in pending"),
             ("embedded read capture takes the mask and grouped residue from the same family view",
-             "(family.closed_units(id), family.reflect(id, state)?)", "(family.closed_units(id), Cow::Borrowed(&state.carries))"),
+             "(family.closed_units(id), family.reflect(id, state)?)\n        };\n        let definitions: BTreeMap<_, _>",
+             "(family.closed_units(id), Cow::Borrowed(&state.carries))\n        };\n        let definitions: BTreeMap<_, _>"),
             ("embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection",
              "if self.settled.contains_key(&event) { return Ok(false); }", ""),
             ("embedded settlement is shared by live erase, expiry and reflection and executes once per exact event and projection",

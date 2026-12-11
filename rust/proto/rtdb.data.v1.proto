@@ -1978,6 +1978,9 @@ message Selection {
   repeated bytes places = 2;
   repeated bytes families = 5;
   // An exact-destination PlaceSetUnion selects its distinct named places.
+  // On live Changes, a PlaceSet or indexed PlaceSetUnion captures its distinct
+  // destinations at the registration cursor's complete basis. Positioned feeds
+  // deliver matching data row events there until the registry dependency changes.
   Filter filter = 3;
   // Only Delete, Erased and Schema events, and Touched for each put.
   bool ids_only = 4;

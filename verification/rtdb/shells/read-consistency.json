@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/interest.rs"
+      ],
+      "require": {
+        "indexed Changes captures registry dependencies and the distinct row selection separately": "(?s)pub async fn capture<S: SectionSource>.*?predicate\\.check_read\\(&defined\\.def\\).*?read::resolve_place_set\\(source, definitions, &predicate, cut, scope, budget\\)\\.await\\?;\\s*let footprint = dependencies\\.into_iter\\(\\)\\.fold\\(DerivedFootprint::place_selection\\(\\), DerivedFootprint::with_membership\\);.*?let rows = \\(positioned && !places\\.is_empty\\(\\)\\)\\.then\\(\\|\\| Selection \\{.*?places, families: BTreeSet::new\\(\\), filter: predicate\\.row_filter\\(\\)\\.cloned\\(\\), ids_only: self\\.ids_only,.*?Ok\\(WitnessInterest \\{ evidence, rows \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "indexed Changes admits the registration scope and charges retained evidence before installation": "(?s)async fn admit_indexed_selection.*?let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?attachment\\.adapter_indexed_interest\\(selection, basis, positioned, now, &admission\\.scope, &self\\.opened\\.cancellation\\).*?let captured = interest\\.captured_bytes\\(\\).*?charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(captured\\.saturating_mul\\(4\\)\\)\\).*?attachment\\.adapter_live_witness\\(&head, &interest\\.evidence, &admission\\.scope, now\\)\\.await.*?admission\\.authority\\.interest_scope_after_snapshot"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "indexed Changes captures from the preceding complete cut of a partial cursor": "(?s)let basis = position\\.saturating_sub\\(u64::from\\(after_event\\.is_some\\(\\)\\)\\);\\s*match register\\(port\\.as_ref\\(\\), &mut interests, &memory, &registration, interest, basis,.*?let \\(admission, witness\\) = port\\.admit_indexed_selection\\(&authority, selection, basis, positioned, reservation\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/filter.rs"
       ],
       "require": {
@@ -166,7 +190,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "query work counts distinct admitted place set roots before matching data": "(?s)async fn indexed_members.*?let mut places = BTreeSet::new\\(\\);.*?let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);.*?for place in dependency\\.members_at\\(&visible, cut\\.system_time\\).*?places\\.insert\\(place\\);.*?Ok\\(\\(places, dependency\\)\\).*?let mut work = clock\\.map_or_else\\(Vec::new, \\|_\\| vec!\\[QueryWork::empty\\(\\); queries\\.len\\(\\)\\]\\);.*?let selection = if query\\.predicate\\.has_membership\\(\\) \\{\\s*let mut members: BTreeSet<_> = query\\.predicate\\.exact_destinations\\(\\)\\.cloned\\(\\)\\.collect\\(\\);.*?members\\.extend\\(places\\);.*?if let Some\\(report\\) = work\\.get_mut\\(number\\).*?!= RowAccess::Hidden\\s*\\{\\s*report\\.member_roots = members\\.len\\(\\) as u64;\\s*\\}.*?Some\\(\\(members, dependencies\\)\\)"
+        "query work counts distinct admitted place set roots before matching data": "(?s)async fn indexed_members.*?let mut places = BTreeSet::new\\(\\);.*?let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);.*?for place in dependency\\.members_at\\(&visible, cut\\.system_time\\).*?places\\.insert\\(place\\);.*?Ok\\(\\(places, dependency\\)\\).*?async fn resolve_place_set.*?let mut members = BTreeSet::new\\(\\);.*?members\\.insert\\(place\\.clone\\(\\)\\);.*?indexed_members\\(source, defined, membership, family, scope, cut, budget\\)\\.await\\?;.*?members\\.extend\\(places\\);\\s*dependencies\\.push\\(dependency\\);.*?let mut work = clock\\.map_or_else\\(Vec::new, \\|_\\| vec!\\[QueryWork::empty\\(\\); queries\\.len\\(\\)\\]\\);.*?let selection = if query\\.predicate\\.has_membership\\(\\) \\{\\s*let \\(members, dependencies\\) = resolve_place_set\\(captured, definitions, &query\\.predicate, cut, scope, admission\\)\\.await\\?;.*?if let Some\\(report\\) = work\\.get_mut\\(number\\).*?!= RowAccess::Hidden\\s*\\{\\s*report\\.member_roots = members\\.len\\(\\) as u64;\\s*\\}.*?Some\\(\\(members, dependencies\\)\\)"
       }
     },
     {

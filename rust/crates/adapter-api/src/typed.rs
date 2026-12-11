@@ -1102,8 +1102,20 @@ pub fn group_to_wire(group: &Group) -> proto::Group {
     proto::Group { key: group.key.iter().map(value_to_wire).collect(), measures: group.measures.iter().map(value_to_wire).collect() }
 }
 
-/// The selection of one typed change-feed interest.
+pub enum ChangeSelection {
+    Rows(Selection),
+    Indexed(rtdb_typed::interest::IndexedSelection),
+}
+
+/// A selection usable in SealedChanges, whose reply carries row events only.
 pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
+    match change_selection(selection)? {
+        ChangeSelection::Rows(selection) => Ok(selection),
+        ChangeSelection::Indexed(_) => Err(invalid("an indexed place set requires a live change interest")),
+    }
+}
+
+pub fn change_selection(selection: &proto::Selection) -> Result<ChangeSelection, Status> {
     let keyable = |bytes: &[u8]| bytes.len() <= usize::from(u16::MAX);
     if !selection.places.iter().chain(&selection.families).all(|bytes| keyable(bytes)) {
         return Err(invalid("a selected place or family is longer than any key holds"));
@@ -1116,9 +1128,11 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
         ids_only: selection.ids_only,
     };
     if selection.filter.as_ref().is_some_and(Filter::contains_place_set) {
-        return selection.literal_union().ok_or_else(|| invalid("an indexed place set is followed through a witnessed interest"));
+        if let Some(rows) = selection.literal_union() { return Ok(ChangeSelection::Rows(rows)); }
+        return rtdb_typed::interest::IndexedSelection::new(selection).map(ChangeSelection::Indexed)
+            .ok_or_else(|| invalid("a change interest names its place set as the top-level filter"));
     }
-    Ok(selection)
+    Ok(ChangeSelection::Rows(selection))
 }
 
 /// The rows a submit carries, by table, decoded without definitions: the judge checks each put against its table.

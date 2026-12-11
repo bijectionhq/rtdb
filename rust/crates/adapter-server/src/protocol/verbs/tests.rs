@@ -1240,6 +1240,13 @@ impl verbs::ChangeFeedPort for FeedBackend {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
 
+    async fn admit_indexed_selection(
+        &self, _: &proto::InterestAuthority, _: rtdb_typed::interest::IndexedSelection, _: u64, _: bool,
+        _: &mut rtdb_budget::memory::MemoryReservation,
+    ) -> Outcome<(Admission<Vec<u8>>, WitnessInterest)> {
+        Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
+    }
+
     async fn renew_witness(
         &self, _: &proto::InterestAuthority, _: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
     ) -> Outcome<Admission<Vec<u8>>> {

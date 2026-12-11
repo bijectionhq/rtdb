@@ -283,6 +283,11 @@ Its Active Object (`rtdb_adapter_server::protocol::verbs::change_feed`) holds a 
 With `typed.byte-budgeted-selectors`, a Changes selection registration and a complete SealedChanges request use the shared 4 MiB Read envelope.
 A wide Changes registration that exceeds this byte budget is refused at its interest id and the stream continues.
 An exact-destination `PlaceSetUnion` in `Selection.filter` selects its distinct literal places with the union's residual in both Changes and SealedChanges.
+With `typed.place-set-indexed-interest`, live Changes also accepts `PlaceSet` and indexed `PlaceSetUnion` in `Selection.filter`.
+Registration resolves the registry at the feed cursor's complete basis in the interest's own scope, including the predecessor when the cursor is inside a commit.
+The feed charges the captured destinations and registry dependencies, and positioned pages deliver row events there with the residual and `ids_only`.
+Data changes can deliver events while the interest stays live.
+The existing witnessed feed drains through the complete commit that invalidates a registry dependency.
 After a registration or an applied advance the feed reads each interested table's touches after its own position under the table's definition at the head, only at the key ranges of its interests' explicit places (`InterestIndex::table_read`; the whole table only when an interest on it follows every place or a place family), finds the interests reading each touched row by table and place through the index, matches their filters, and pushes one page by batch, each event naming its interest's id.
 Authority is per interest.
 The stream's own credentials admit the open under Read and cursor-pin controls under Write.

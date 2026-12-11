@@ -8,7 +8,7 @@
 
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
-use rtdb_typed::interest::WitnessInterest;
+use rtdb_typed::interest::{IndexedSelection, WitnessInterest};
 use rtdb_adapter_api::typed as typed_wire;
 use futures::StreamExt;
 use std::fmt::Debug;
@@ -857,6 +857,25 @@ impl ChangeFeedPort for FeedPort {
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
         Ok((admission, WitnessInterest::new(witness, filter, positioned)))
+    }
+
+    async fn admit_indexed_selection(
+        &self, authority: &proto::InterestAuthority, selection: IndexedSelection, basis: u64, positioned: bool,
+        charge: &mut rtdb_budget::memory::MemoryReservation,
+    ) -> Outcome<(Admission<ReadCall>, WitnessInterest)> {
+        let admission = self.admit_authority(authority).await?;
+        let attachment = self.opened.attachment();
+        let now = Timestamp(self.opened.wall.now().as_micros());
+        let interest = attachment.adapter_indexed_interest(selection, basis, positioned, now, &admission.scope, &self.opened.cancellation)
+            .await.map_err(|error| refusal_of(&error))?;
+        let captured = interest.captured_bytes().map_err(|error| refusal_of(&error))?;
+        charge.grow_to(charge.bytes().saturating_add(captured.saturating_mul(4)))
+            .map_err(|_| crate::protocol::verbs::change_feed_bytes_refusal())?;
+        let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
+        attachment.adapter_live_witness(&head, &interest.evidence, &admission.scope, now).await
+            .map_err(|error| refusal_of(&error))?;
+        admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
+        Ok((admission, interest))
     }
 
     async fn renew_witness(
@@ -1752,7 +1771,7 @@ mod tests {
                 ..base.clone()
             };
             let request = ReadRequest {
-                queries: [base, union].iter().map(|query| typed_wire::query_to_wire(query, None).unwrap()).collect(),
+                queries: [base, union.clone()].iter().map(|query| typed_wire::query_to_wire(query, None).unwrap()).collect(),
                 report_work: true,
                 ..read()
             };
@@ -1786,6 +1805,17 @@ mod tests {
             ).await.unwrap();
             assert!(charge.bytes() > held_answer.len());
             interests.register_target(11, Target::Witnessed(witness), admission, Some(charge)).unwrap();
+            let selection = IndexedSelection::new(rtdb_typed::interest::Selection {
+                table: table.clone(), places: Default::default(), families: Default::default(),
+                filter: union.predicate.filter, ids_only: true,
+            }).unwrap();
+            let mut capture_charge = cell.memory.try_reserve(0).unwrap();
+            let (admission, witness) = port.admit_indexed_selection(
+                &proto::InterestAuthority::default(), selection, before, true, Arc::get_mut(&mut capture_charge).unwrap(),
+            ).await.unwrap();
+            assert!(capture_charge.bytes() > 0);
+            assert!(witness.rows().unwrap().ids_only);
+            interests.register_target(12, Target::Witnessed(witness), admission, Some(capture_charge)).unwrap();
             let mut mismatch = cell.memory.try_reserve(0).unwrap();
             assert!(matches!(port.admit_held_witness(
                 &proto::InterestAuthority::default(), &held_answer, Some(&page.answers[0].answer_recipe), true,
@@ -1820,7 +1850,7 @@ mod tests {
             assert!(progress.groups.is_empty());
             assert_eq!(progress.after_event, open.starting.event);
             assert!(progress.through_event.is_none());
-            assert_eq!(advances.invalidated.iter().map(|event| event.id).collect::<Vec<_>>(), vec![10, 11]);
+            assert_eq!(advances.invalidated.iter().map(|event| event.id).collect::<Vec<_>>(), vec![10, 11, 12]);
             assert!(advances.invalidated.iter().all(|event| event.observed.as_ref().unwrap().position >= grant.basis.position()));
             let (guarded, _) = send(3, Vec::new(), vec![typed::Guard::Witnessed { sealed: sealed.to_vec() }]).await.unwrap();
             assert!(matches!(guarded.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));

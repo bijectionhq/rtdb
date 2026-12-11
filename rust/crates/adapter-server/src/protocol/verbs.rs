@@ -328,6 +328,11 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
         &self, authority: &proto::InterestAuthority, sealed: &[u8],
     ) -> Outcome<(Admission<Self::Authority>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)>;
 
+    async fn admit_indexed_selection(
+        &self, authority: &proto::InterestAuthority, selection: rtdb_typed::interest::IndexedSelection,
+        basis: u64, positioned: bool, charge: &mut rtdb_budget::memory::MemoryReservation,
+    ) -> Outcome<(Admission<Self::Authority>, WitnessInterest)>;
+
     async fn admit_held_witness(
         &self, authority: &proto::InterestAuthority, sealed: &[u8], recipe: Option<&[u8]>, positioned: bool,
         charge: &mut rtdb_budget::memory::MemoryReservation,
@@ -533,7 +538,8 @@ pub fn change_feed<P: ChangeFeedPort>(
                         let interest = registration.interest.as_ref()
                             .ok_or_else(|| invalid_request_status("A registration names its interest"))?;
                         let id = interest.id;
-                        match register(port.as_ref(), &mut interests, &memory, &registration, interest, open.event_limits.is_some()).await {
+                        let basis = position.saturating_sub(u64::from(after_event.is_some()));
+                        match register(port.as_ref(), &mut interests, &memory, &registration, interest, basis, open.event_limits.is_some()).await {
                             Ok(lapses_at) => {
                                 owed = true;
                                 yield reply(Reply::Registered(proto::InterestRegistered {
@@ -756,6 +762,7 @@ async fn register<P: ChangeFeedPort>(
     memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     registration: &proto::RegisterInterest,
     interest: &proto::Interest,
+    basis: u64,
     positioned: bool,
 ) -> Outcome<Option<WallTime>> {
     use prost::Message as _;
@@ -777,9 +784,19 @@ async fn register<P: ChangeFeedPort>(
     let reservation = Arc::get_mut(&mut charge).expect("the registration owns its new reservation");
     let (target, admission) = match interest.target.as_ref().ok_or_else(invalid)? {
         proto::interest::Target::Selection(_) => {
-            let selection = fields::interest(interest).and_then(typed_wire::selection).map_err(|_| invalid())?;
-            let admission = port.admit(&authority, &selection).await?;
-            (Target::Selection(selection), admission)
+            let selection = fields::interest(interest).and_then(typed_wire::change_selection).map_err(|error| {
+                super::status::decode_status_refusal(&error).and_then(|refusal| refusal.reason).unwrap_or_else(invalid)
+            })?;
+            match selection {
+                typed_wire::ChangeSelection::Rows(selection) => {
+                    let admission = port.admit(&authority, &selection).await?;
+                    (Target::Selection(selection), admission)
+                }
+                typed_wire::ChangeSelection::Indexed(selection) => {
+                    let (admission, witness) = port.admit_indexed_selection(&authority, selection, basis, positioned, reservation).await?;
+                    (Target::Witnessed(witness), admission)
+                }
+            }
         }
         proto::interest::Target::LatestRows(selection) => {
             if !positioned { return Err(invalid()); }

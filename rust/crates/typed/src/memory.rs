@@ -26,7 +26,7 @@ use crate::{
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
-    interest::{PlaceFamilyRows, Selection, WitnessInterest},
+    interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, SectionCoverage, TableName, ValidTime, Value, held_table},
     query::{Query, Shape},
@@ -762,6 +762,24 @@ impl MemoryDatabase {
 
     pub fn register_positioned_witness(&self, sealed: &[u8], scope: &ReaderScope) -> Result<RegisteredWitness> {
         self.admit_witness_interest(WitnessInterest::new(self.open_witness(sealed)?, None, true), scope)
+    }
+
+    pub async fn register_indexed_interest(
+        &self, selection: IndexedSelection, cursor: ChangeCursor, scope: &ReaderScope, budget: usize, now: Timestamp,
+    ) -> Result<RegisteredWitness> {
+        let at = cursor.version().0.checked_sub(u64::from(cursor.ordinal().is_some())).ok_or_else(DerivedReadToken::invalid)?;
+        let state = self.retained(at)?;
+        let cut = self.timed_cut(at, state);
+        let id = DatabaseId(self.id);
+        let (erased, carries) = {
+            let family = self.erasures.lock().expect("memory erase ledger");
+            (family.closed_units(id), family.reflect(id, state)?)
+        };
+        let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
+        let source = source::MemorySections::new(self.id, cut, scope, state, &carries, &erased);
+        let mut budget = source::Budget::new(budget);
+        let interest = selection.capture(&source, &definitions, cut, self.state.incarnation, scope, now, true, &mut budget).await?;
+        self.admit_witness_interest(interest, scope)
     }
 
     pub fn register_held_witness(
@@ -4425,6 +4443,13 @@ mod tests {
         assert_eq!(held.0.rows(), inline.0.rows());
         assert_eq!(watch.0.evidence.footprint().memberships().count(), 3);
         assert!(watch.0.evidence.selection().places.contains(exact.as_slice()));
+        let direct = || IndexedSelection::new(Selection {
+            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: query.predicate.filter.clone(), ids_only: true,
+        }).unwrap();
+        let raw = complete(db.register_indexed_interest(direct(), ChangeCursor::Commit(Version(2)), &scope, 1 << 20, Timestamp(2))).unwrap();
+        let rows = raw.0.rows().unwrap();
+        assert_eq!(rows.places, BTreeSet::from([a.to_vec(), b.to_vec(), exact.to_vec()]));
+        assert!(rows.ids_only);
 
         apply(&mut db, 3, vec![grant(4, c, 39, 20), grant(5, c, 42, 0)]);
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(3)).unwrap(), None);
@@ -4433,7 +4458,7 @@ mod tests {
         apply(&mut db, 4, vec![grant(6, c, 42, 20)]);
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
         assert_eq!(db.witness_changes(&unsigned_watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
-        for interest in [&held, &inline] {
+        for interest in [&held, &inline, &raw] {
             let start = ChangeCursor::Commit(Version(3));
             let WitnessChanges::Page(Changes::Page { cursor, groups, .. }) = db.positioned_witness_changes(
                 interest, start, ChangeLimits::default(), &scope, Timestamp(4),
@@ -4456,11 +4481,17 @@ mod tests {
         }
         let before = read(&db);
         let count = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        let raw = complete(db.register_indexed_interest(direct(), ChangeCursor::Commit(Version(4)), &scope, 1 << 20, Timestamp(4))).unwrap();
         apply(&mut db, 8, vec![Mutation::Delete { table: table(), place: a.to_vec(), id: vec![1] }, member(8, exact)]);
         let after = read(&db);
         assert_eq!(before.result.answers[0].answer, Answer::Count(4));
         assert_eq!(after.result.answers[0].answer, Answer::Count(4));
         assert_eq!(db.witness_changes(&count, &scope, Timestamp(8)).unwrap(), Some(db.cut().basis.version()));
+        assert_eq!(db.witness_changes(&raw, &scope, Timestamp(8)).unwrap(), None);
+        let WitnessChanges::Page(Changes::Page { groups, .. }) = db.positioned_witness_changes(
+            &raw, ChangeCursor::Commit(Version(4)), ChangeLimits::default(), &scope, Timestamp(8),
+        ).unwrap() else { panic!("expected row changes") };
+        assert!(groups.iter().flat_map(|group| &group.events).any(|event| matches!(&event.change.action, ChangeAction::Touched)));
     }
 
     #[test]

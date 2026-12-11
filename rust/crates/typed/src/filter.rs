@@ -587,7 +587,7 @@ impl Predicate {
         self.check_filter(def, self.filter.as_ref())
     }
 
-    pub(crate) fn check_read(&self, def: &TableDef) -> Result<(), String> {
+    pub fn check_read(&self, def: &TableDef) -> Result<(), String> {
         match &self.filter {
             Some(Filter::PlaceSet { .. }) if !self.places.is_empty() || self.families.len() != 1 => {
                 return Err("An indexed place set selects one named family".to_owned());
