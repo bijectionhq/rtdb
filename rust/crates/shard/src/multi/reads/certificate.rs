@@ -65,10 +65,10 @@ fn table(placed: &[TableLeaf], oid: u32) -> Option<TableClass> {
     Some(TableClass { oid, run: placed[first..first + count].to_vec(), proof: Some(proof(placed, first, count)?) })
 }
 
-fn selection_at(opening: &TrailOpening, selection: &Selection) -> Option<(Vec<TableClass>, Option<PlacementProof>, BTreeSet<u32>)> {
+fn selection_at(opening: &TrailOpening, selection: &Selection, kind: &ReadKind) -> Option<(Vec<TableClass>, Option<PlacementProof>, BTreeSet<u32>)> {
     let tables = selection.tables.iter().copied().collect::<BTreeSet<_>>();
     let classes = tables.iter().map(|&oid| table(&opening.tables, oid)).collect::<Option<_>>()?;
-    let placed = opening.tables.iter().any(|table| tables.contains(&table.oid));
+    let placed = matches!(kind, ReadKind::Coverage) || opening.tables.iter().any(|table| tables.contains(&table.oid));
     let mut owners = BTreeSet::from([0]);
     if !placed {
         return Some((classes, None, owners));
@@ -139,7 +139,7 @@ pub(crate) async fn build(
     let w = Version(judge.fold.w);
     let judge_frame = databases.certificate_frame(database, ShardId::HOME, w, w, true).await?.ok_or_else(missing)?;
     let (opening, at_version) = trail_at(state, judge, version.0).ok_or_else(missing)?;
-    let (tables, placement, selected) = selection_at(opening, selection).ok_or_else(missing)?;
+    let (tables, placement, selected) = selection_at(opening, selection, kind).ok_or_else(missing)?;
     let mut owners = Vec::new();
     for shard in selected {
         let at_v = row(&opening.owners, shard).ok_or_else(missing)?;
@@ -147,7 +147,15 @@ pub(crate) async fn build(
         let owed = Version(at_j.row.last_grant.min(version.0));
         let owner_db = if shard == 0 { database } else { Uuid::from_bytes(at_v.row.database) };
         let fenced = shard != 0 && at_j.row.fenced_through != 0 && at_j.row.fenced_through >= owed.0;
-        let frame = databases.certificate_frame(owner_db, ShardId(shard), owed, w, false).await;
+        let exact = if matches!(kind, ReadKind::Exact) {
+            databases.certificate_frame(owner_db, ShardId(shard), version, version, false).await?
+        } else {
+            None
+        };
+        let frame = match exact {
+            Some(frame) => Ok(Some(frame)),
+            None => databases.certificate_frame(owner_db, ShardId(shard), owed, w, false).await,
+        };
         let evidence = match frame {
             Ok(Some(frame)) => OwnerEvidence::Sealed(Box::new(owner_opening(state, judge, at_j.row, frame).ok_or_else(missing)?)),
             Ok(None) | Err(_) if fenced => OwnerEvidence::Fenced,

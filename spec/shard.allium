@@ -94,6 +94,9 @@ entity LeaseUnderCeiling {
 -- R79 §3.5: a requested certificate at or beyond the first Place is verified against the read's tables and cell windows before serving.
 -- The reply either carries that certificate or refuses CertificateRequired at the requested cut.
 -- Requested single-log evidence carries the anchor's opened Exact frame, whose header must be unplaced.
+-- Ordinary change pages end before a roster change.
+-- A dedicated boundary page covers exactly the roster-change version and authenticates it with the shared verifier.
+-- Due inventories verify the complete placement tiling before accepting their coverage or advancing client state.
 entity ShardedRead {
     waited_owners: Set<ShardId>
     owners_of_named_places: Set<ShardId>
@@ -109,9 +112,9 @@ entity ShardedRead {
     }
 
     invariant ACutAcrossOwnersCarriesACertificate {
-        -- SHARD-v2 R58: a read whose cut spans owners may carry home's Mark at or above the cut and each touched owner's seal.
-        -- It verifies when the Mark reaches the cut, each touched owner has one seal, each seal reaches min(last grant, cut), and each authenticates.
-        -- A read of one shard carries none.
+        -- R79 §3.3: the signed Mark commits to the roster, owner epochs, segment registrations, tenures and incarnation.
+        -- When requested, evidence for a placed cut proves exactly home and the owners of the selected cell windows.
+        -- Each proved owner has a valid Exact frame that reaches its owed version, or a fence at or above that version.
         certificate_verifies == mark_reaches_cut and one_authentic_seal_per_owner
     }
 }

@@ -6,9 +6,6 @@
 
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind};
 
-/// A cut certificate that does not verify (SHARD-v2 R58): its Mark does not reach the cut, an owner's seal is missing, repeated, behind
-/// what the Mark says the owner owes, or does not authenticate.
-pub const CERTIFICATE_INVALID: Code = Code::new("rtdb.shard/certificate-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// Requested evidence for a placed cut cannot yet be served (R79 §3.5).
 pub const CERTIFICATE_REQUIRED: Code = Code::new("rtdb.shard/certificate-required", Kind::Busy(BusyKind::Busy));
 /// The shard that owns a row's place has not adopted the `Place` that gave it the place (SHARD-v2 R63): the interval between a

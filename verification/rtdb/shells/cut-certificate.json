@@ -2,40 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/owner/reads/evidence.rs"
-      ],
-      "require": {
-        "a certificate's Mark reaches the cut it certifies (SHARD-v2 R58, V5')": "if\\s+self\\.mark\\.w\\s+<\\s+self\\.version\\s+\\{\\s+return\\s+Err\\(invalid\\(",
-        "a certificate holds exactly one seal for each owner the read touched (SHARD-v2 R58)": "if\\s+sealed\\.len\\(\\)\\s+!=\\s+self\\.seals\\.len\\(\\)\\s+\\|\\|\\s+sealed\\s+!=\\s+\\*owners\\s+\\{",
-        "an owner's seal reaches what the Mark says the owner owes at the cut, min(last grant, version) (SHARD-v2 R58, V5')": "let\\s+owed\\s+=\\s+self\\.mark\\.last_grant\\.get\\(\\&seal\\.shard\\)\\.map_or\\(Version\\(0\\),\\s+\\|last\\|\\s+\\(\\*last\\)\\.min\\(self\\.version\\)\\);\\s+if\\s+seal\\.frontier\\s+<\\s+owed\\s+\\{",
-        "an owner's seal authenticates under its own segment's genesis at the log position it names (SHARD-v2 R58)": "WriterSeal::authenticates_exact\\(\\&seal\\.head\\.seal,\\s+seal\\.head\\.database,\\s+seal\\.head\\.lsn\\)[\\s\\S]*?if\\s+!authentic\\(seal\\)\\s+\\{",
-        "the Mark a certificate carries is a durable Mark at or above the cut, never one below it (SHARD-v2 R58, §3)": "if\\s+mark\\.w\\s+<\\s+version\\s+\\{\\s+return\\s+Err\\(incomplete\\(\\)\\);\\s+\\}",
-        "an owner's frontier is read before its head is sealed, so the seal covers at least it (SHARD-v2 R58)": "let\\s+scanned_through\\s+=\\s+reader\\.applied\\(\\);\\s+let\\s+epoch\\s+=\\s+reader\\.epoch\\(\\);\\s+let\\s+head\\s+=\\s+match\\s+\\&self\\.sealer",
-        "a cut's certificate seals every owner it holds, and refuses Busy where one cannot be sealed (SHARD-v2 R58)": "for\\s+shard\\s+in\\s+cut\\.shards\\(\\)\\s+\\{\\s+let\\s+evidence\\s+=\\s+self\\.owner_evidence\\(shard\\)\\.await\\?;\\s+let\\s+head\\s+=\\s+evidence\\.head\\.ok_or_else"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/home/log.rs"
-      ],
-      "require": {
-        "a log's tip seal is the writer's committed seal at the log head, signed now under its segment's key (SHARD-v2 R58)": "let\\s+head\\s+=\\s+self\\.db_log\\.head\\(\\)\\.await\\.map_err\\(segment_log_error\\)\\?;\\s+if\\s+head\\s+<\\s+genesis\\.base\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+seal\\s+=\\s+seat\\.writer\\.committed_seal\\(head\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
-      ],
-      "require": {
-        "the typed read no longer treats unavailable evidence as an optional R58 certificate (R79 §3.5)": "certificate: None, frame: None, placed_from: None"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a placed read reply that asked for evidence encodes its authenticated certificate (R79 §3.5)": "\\(asked, Some\\(certificate\\)\\) => Some\\(certified_cut_evidence\\(certificate, asked == AdapterReadEvidence::Exact\\)"
+        "a placed read reply that asked for evidence encodes its authenticated certificate (R79 §3.5)": "\\(asked, Some\\(certificate\\)\\) => Some\\(certified_cut_evidence\\(certificate, asked == AdapterReadEvidence::Exact && at.exact\\(\\).is_some\\(\\)\\)"
       }
     },
     {
@@ -60,6 +30,30 @@
       ],
       "require": {
         "the retained trail proof opens the same tiling, tables, and owner rows as the durable trail (R79 §3.1, CR6)": "placement: tree_of\\(&opening.placement\\), tables: tree_of\\(&opening.tables\\), owners: tree_of\\(&opening.owners\\)[\\s\\S]*?self.mark_fold.openings.insert\\(index, std::sync::Arc::new\\(opening\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "a placed feed caps each page before the next trail leaf or serves that leaf on a single-version boundary page (R79 §3.3)": "let cap = boundary.map\\(\\|at\\| if request.after.checked_add\\(1\\) == Some\\(at\\) \\{ at \\} else \\{ at - 1 \\}\\);[\\s\\S]*?through: cap,[\\s\\S]*?ReadKind::FeedBoundary \\{ after: request.after \\}[\\s\\S]*?page.certificate = Some\\(rtdb_adapter_api::evidence::certificate::encode"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "a feed boundary proof covers one version and the trail leaf at that version (R79 §3.3)": "ReadKind::FeedBoundary \\{ after \\} if after.checked_add\\(1\\) != Some\\(v\\) \\|\\| e_v.version != v => return Err\\(Invalid::Feed\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/due_inventory.rs"
+      ],
+      "require": {
+        "the inventory publishes client state only after the shared verifier and the authenticated coverage agree (R79 CR1)": "certificate::verify\\(proof, self.database, version, &selection, &ReadKind::Coverage, &mut next\\)[\\s\\S]*?verified.owners != owners[\\s\\S]*?CellRange::coalesce\\(cells\\) != owner.cells[\\s\\S]*?\\*state = next;"
       }
     }
   ]

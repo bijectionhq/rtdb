@@ -1290,6 +1290,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
             vec![]
         };
         Ok(verbs::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
+            certificate: None, frame: None, frame_sealed: None, placement_boundary: false,
             after: read.after, through: Some(cut(head)), groups, sealed: None,
             after_event: None, through_event: None,
             range_completeness: Vec::new(),
@@ -1859,6 +1860,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let open = DecodedChangesOpen::try_from(&feed_open(4)).unwrap();
     let interests = SealedInterests::decode(&[proto::Interest { id: 7, target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
     let mut page = proto::RowChangePage {
+        certificate: None, frame: None, frame_sealed: None, placement_boundary: false,
         after: 4,
         through: Some(cut(7)),
         groups: vec![],
@@ -3341,6 +3343,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         crate::protocol::seal_evidence::seal_evidence(genesis, Some(&batch), kind)
     };
     let page = |sealed| proto::RowChangePage {
+        certificate: None, frame: None, frame_sealed: None, placement_boundary: false,
         after: 1,
         through: Some(cut(3)),
         groups: Vec::new(),
@@ -3365,6 +3368,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
 
     let zero_request = SealedChangeRange { after: 0, through: Some(0), ..range };
     let zero_page = proto::RowChangePage {
+        certificate: None, frame: None, frame_sealed: None, placement_boundary: false,
         after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
         groups: Vec::new(), sealed: None,
         after_event: None, through_event: None,

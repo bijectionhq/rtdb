@@ -102,10 +102,6 @@ pub trait HomeLog: Send + Sync {
     /// The log position the next append starts at.
     fn next(&self) -> Lsn;
 
-    /// The writer's seal of this log's committed tip, signed now under its segment's key (SHARD-v2 R58, a cut certificate's owner
-    /// seal): `None` for a log with no writer seat or no batch yet, and for one that seals nothing (the in-memory log).
-    async fn tip_seal(&self) -> Result<Option<crate::owner::reads::evidence::SealedHead>> { Ok(None) }
-
     /// Appends `frames` at consecutive log positions from [`Self::next`] as one group, and returns home's committed
     /// seal for it and the keepers' witness at it once the group is durable.
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended>;
@@ -382,19 +378,6 @@ impl HomeLog for SegmentHomeLog {
     async fn register_owner(&self, registrar: Arc<dyn rtdb_log::seat::SegmentRegistrar>, shard: ShardId, epoch: u64) -> Result<()> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         seat.writer.register_owner(registrar, shard.0, epoch).await
-    }
-
-    async fn tip_seal(&self) -> Result<Option<crate::owner::reads::evidence::SealedHead>> {
-        let Some(seat) = self.db_log.seat() else { return Ok(None) };
-        let genesis = seat.segment().genesis;
-        let head = self.db_log.head().await.map_err(segment_log_error)?;
-        if head < genesis.base {
-            return Ok(None);
-        }
-        let seal = seat.writer.committed_seal(head).await.map_err(|error| segment_log_error(log_error(error)))?;
-        let database = rtdb_log::log_address::database(&genesis.db).into_bytes();
-        Ok(rtdb_log::writer_seal::WriterSeal { genesis, seal: Some(seal) }.bytes()
-            .map(|seal| crate::owner::reads::evidence::SealedHead { database, lsn: head.0, seal }))
     }
 
     async fn restorable_floor(&self) -> Result<u64> {

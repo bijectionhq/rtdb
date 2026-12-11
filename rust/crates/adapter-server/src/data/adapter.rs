@@ -415,7 +415,7 @@ impl ReadCall {
             let cut = read_cut(database, &read);
             let evidence = match (read_evidence, &read.certificate) {
                 (AdapterReadEvidence::None, _) => None,
-                (asked, Some(certificate)) => Some(certified_cut_evidence(certificate, asked == AdapterReadEvidence::Exact)
+                (asked, Some(certificate)) => Some(certified_cut_evidence(certificate, asked == AdapterReadEvidence::Exact && at.exact().is_some())
                     .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?),
                 (asked, None) => {
                     let exact = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
@@ -559,10 +559,21 @@ impl ReadCall {
         &self, request: FeedRead<'_, ReadCall>, witness_head: Option<&rtdb_database::serving::AdapterWitnessHead>,
     ) -> Outcome<RowChangeResponse> {
         let database = self.database_id();
+        let evidence_head = if request.open.seal.is_some() {
+            Some(self.attachment().admitted_feed_head().await.map_err(|error| refusal_of(&error))?)
+        } else {
+            None
+        };
+        let boundary = evidence_head.as_ref().and_then(|head| {
+            let state = head.shard_placement().mark_fold_state();
+            state.trail().values().find(|leaf| leaf.version > request.after && leaf.version >= state.placed_from())
+                .map(|leaf| leaf.version)
+        });
+        let cap = boundary.map(|at| if request.after.checked_add(1) == Some(at) { at } else { at - 1 });
         let polled = if request.interests.tables().next().is_none() {
             use rtdb_database::feeds::AdapterChanges;
             let head = witness_head.ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
-            let progress = self.attachment().adapter_changes_progress(head, request.after, request.after_event.is_some()).await
+            let progress = self.attachment().adapter_changes_progress(head, request.after, request.after_event.is_some(), cap).await
                 .map_err(|error| refusal_of(&error))?;
             match progress {
                 AdapterChanges::Restored { cap, at, cap_time } =>
@@ -572,6 +583,7 @@ impl ReadCall {
                     return Err(crate::protocol::pages::cursor_expired(floor, last_restore));
                 }
                 AdapterChanges::Touches { through, times, .. } => RowChangeResponse::Page(proto::RowChangePage {
+                    certificate: None, frame: None, frame_sealed: None, placement_boundary: false,
                     after: request.after,
                     through: Some(proto::Cut {
                         database_id: to_wire(database), position: through,
@@ -584,7 +596,7 @@ impl ReadCall {
             }
         } else {
             let read = TypedChangesRead {
-                interests: request.interests, after: request.after, through: None, limit_groups: request.open.limit_groups,
+                interests: request.interests, after: request.after, through: cap, limit_groups: request.open.limit_groups,
                 after_event: request.after_event, event_pages: request.open.event_limits,
             };
             let source = AttachedChanges { attachment: self.attachment(), database, cancellation: &self.cancellation };
@@ -595,24 +607,63 @@ impl ReadCall {
             pause.hold().await;
         }
         let RowChangeResponse::Page(mut page) = polled else { return Ok(polled) };
-        if let Some(kind) = request.open.seal {
-            let incomplete = || Reason::IncompleteHistory(proto::Empty {});
-            let through = page.through.clone().ok_or_else(incomplete)?;
-            page.sealed = match kind {
-                proto::SealKind::Covering => tip_evidence(self.attachment(), &self.cancellation).await,
-                proto::SealKind::Exact => Some(self.exact_evidence(&through).await?),
-            };
+        if let Some((kind, head)) = request.open.seal.zip(evidence_head.as_ref()) {
+            let through = page.through.clone().ok_or_else(|| Reason::IncompleteHistory(proto::Empty {}))?;
+            let placed_from = head.shard_placement().mark_fold_state().placed_from();
+            if placed_from > 0 && through.position >= placed_from {
+                use rtdb_history::certificate::{ReadKind, Selection};
+                use rtdb_value::cell::CellRange;
+                use crate::protocol::interests::TableRead;
+                let mut selection = Selection::default();
+                for table in request.interests.tables() {
+                    let table_ref = table.table_ref();
+                    let Some(entry) = head.state().snapshot().table_entry(&table_ref) else {
+                        return Err(Reason::IncompleteHistory(proto::Empty {}));
+                    };
+                    selection.tables.push(entry.oid);
+                    let iids = head.row_iids(&table_ref);
+                    if !iids.class().is_home() {
+                        let windows = match request.interests.table_read(table) {
+                            TableRead::Whole => vec![CellRange::ALL],
+                            TableRead::Places(ranges) => rtdb_value::place::places_of_ranges(&ranges).map_or_else(
+                                || vec![CellRange::ALL],
+                                |names| names.into_iter().filter_map(|name| iids.place(&rtdb_value::id::EntityId::Binary(name)).cells()).collect(),
+                            ),
+                        };
+                        selection.windows.extend(windows);
+                    }
+                }
+                page.placement_boundary = boundary == Some(through.position) && request.after.checked_add(1) == Some(through.position);
+                let kind = if page.placement_boundary {
+                    ReadKind::FeedBoundary { after: request.after }
+                } else {
+                    ReadKind::Feed { after: request.after }
+                };
+                let certificate = self.attachment().adapter_certificate(through.position, &selection, &kind).await
+                    .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?;
+                page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode(&certificate)
+                    .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?);
+            } else if through.position > 0 {
+                let exact = self.attachment().adapter_cut_frame(through.position).await
+                    .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?;
+                if exact.as_ref().is_some_and(|frame| frame.frame.opening.header.placed()) {
+                    return Err(Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: Some(through) }));
+                }
+                let (sealed, frame) = frame_sealed_exactly(exact, &through)?;
+                page.frame = Some(frame);
+                match kind {
+                    proto::SealKind::Covering => {
+                        page.sealed = tip_evidence(self.attachment(), &self.cancellation).await;
+                        page.frame_sealed = Some(sealed);
+                    }
+                    proto::SealKind::Exact => page.sealed = Some(sealed),
+                }
+            }
         }
         Ok(RowChangeResponse::Page(page))
     }
 
-    /// The Exact seal of the batch holding `cut`, or a refusal naming the cut.
-    async fn exact_evidence(&self, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
-        let exact = self.attachment().adapter_exact_seal(cut.position, &self.cancellation).await.map_err(|error| {
-            if error.is(&Kind::NotFound(NotFoundKind::CutUnsealable)) { unsealable_cut(cut.clone()) } else { refusal_of(&error) }
-        })?;
-        sealed_exactly(exact, cut)
-    }
+
 }
 
 impl WriteCall {

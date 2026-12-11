@@ -139,7 +139,17 @@ pub fn verify_read_page(
     if cut.database_id.as_ref() != database { return Err(invalid()); }
     let evidence = required(&page.evidence)?;
     if let Some(certificate) = &evidence.certificate {
-        return verify_wire(certificate, database, cut.position, selection, kind, state).map(Verdict::Certified).map(Some);
+        let certificate = decode(certificate)?;
+        if matches!(kind, ReadKind::Exact) {
+            let frame = sealed_frame(required(&evidence.sealed)?, required(&evidence.frame)?)?;
+            let at_cut = frame.open().map_err(Invalid::anomaly)?.version == cut.position;
+            let belongs = certificate.owners.iter().any(|owner| matches!(&owner.evidence,
+                OwnerEvidence::Sealed(owner) if owner.frame == frame));
+            if !at_cut || !belongs {
+                return Err(invalid());
+            }
+        }
+        return verify(&certificate, database, cut.position, selection, kind, state).map(Verdict::Certified).map(Some);
     }
     if page.placed_from.is_some_and(|placed_from| cut.position >= placed_from) {
         return Err(Invalid::Downgrade.anomaly());
@@ -158,6 +168,28 @@ pub fn verify_read_page(
         }
         _ => Err(invalid()),
     }
+}
+
+/// Verifies a requested change page and its exact resume position.
+pub fn verify_change_page(
+    page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, state: &mut ClientState,
+) -> Result<Option<Verdict>> {
+    let invalid = || Invalid::Malformed.anomaly();
+    let cut = required(&page.through)?;
+    if cut.database_id.as_ref() != database || page.after != after || cut.position < after {
+        return Err(invalid());
+    }
+    let kind = if page.placement_boundary { ReadKind::FeedBoundary { after } } else { ReadKind::Feed { after } };
+    if let Some(certificate) = &page.certificate {
+        return verify_wire(certificate, database, cut.position, selection, &kind, state).map(Verdict::Certified).map(Some);
+    }
+    if page.placement_boundary { return Err(invalid()); }
+    if cut.position == 0 && page.frame.is_none() && page.frame_sealed.is_none() && page.sealed.is_none() {
+        return Ok(None);
+    }
+    let sealed = page.frame_sealed.as_ref().or(page.sealed.as_ref()).ok_or_else(invalid)?;
+    let evidence = CutEvidence::SingleLog(Box::new(sealed_frame(sealed, required(&page.frame)?)?));
+    judge(&evidence, database, cut.position, selection, &kind, state).map(Some)
 }
 
 fn encode_range<L: FoldLeaf>(leaves: &[L], proof: &RangeProof) -> proto::RangeProof {
@@ -289,6 +321,18 @@ mod tests {
         assert_eq!(singleton::<TableLeaf>(&message).unwrap(), (table, proof));
         message.right[0] = Bytes::from_static(&[2; 31]);
         assert_eq!(singleton::<TableLeaf>(&message).unwrap_err().code, CERTIFICATE_INVALID);
+    }
+
+    #[test]
+    fn wire_read_and_feed_boundaries_refuse_a_dropped_certificate() {
+        let cut = proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: 11, time_micros: None };
+        let mut state = ClientState::default();
+        let selection = Selection::default();
+        let read = proto::ReadPage { cut: Some(cut.clone()), placed_from: Some(11), evidence: Some(Default::default()), ..Default::default() };
+        let feed = proto::RowChangePage { through: Some(cut), after: 10, placement_boundary: true, ..Default::default() };
+        assert_eq!(verify_read_page(&read, [1; 16], &selection, &ReadKind::Head, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
+        assert_eq!(verify_change_page(&feed, [1; 16], 10, &selection, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
+        assert_eq!(state, ClientState::default());
     }
 
     #[test]

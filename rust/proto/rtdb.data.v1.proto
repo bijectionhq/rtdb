@@ -2363,6 +2363,12 @@ message RowChangePage {
   // Whole-version delivery coverage of each explicit place range selected by an interest.
   // An empty range of events still advances. A partial commit is excluded.
   repeated ChangeRangeCompleteness range_completeness = 7;
+  CutCertificate certificate = 11;
+  FrameEvidence frame = 8;
+  // The frame's Exact seal when sealed is a requested Covering seal.
+  SealEvidence frame_sealed = 9;
+  // A dedicated single-version page at a roster change.
+  bool placement_boundary = 10;
 }
 
 message ChangeRangeCompleteness {

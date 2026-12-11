@@ -271,6 +271,12 @@ pub enum AckCommit {
 pub enum ReadKind {
     Head,
     Pinned,
+    /// A named-position read carrying an Exact frame at the selected version.
+    Exact,
+    /// A database-wide inventory of the owners of the complete cell space.
+    Coverage,
+    /// A dedicated one-version feed page at a roster change.
+    FeedBoundary { after: u64 },
     /// A feed page `(after, v]`.
     Feed { after: u64 },
     Ack(AckCommit),
@@ -386,7 +392,11 @@ pub fn verify(
     if certificate.tables.len() != selected.len() {
         return Err(Invalid::Tables);
     }
-    let mut placed_any = false;
+    let covers_all = matches!(kind, ReadKind::Coverage);
+    if covers_all && (!selection.tables.is_empty() || selection.windows != [CellRange::ALL]) {
+        return Err(Invalid::Placement);
+    }
+    let mut placed_any = covers_all;
     for oid in &selected {
         let class = certificate.tables.iter().find(|class| class.oid == *oid).ok_or(Invalid::Tables)?;
         placed_any |= classify(class, &e_v.tables).ok_or(Invalid::Tables)?;
@@ -440,6 +450,8 @@ pub fn verify(
     match kind {
         ReadKind::Head if v < state.head_watermark => return Err(Invalid::Head),
         ReadKind::Feed { after } if e_v.version > *after => return Err(Invalid::Feed),
+        ReadKind::FeedBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v => return Err(Invalid::Feed),
+        ReadKind::Exact if !frames.values().any(|frame| frame.version == v) => return Err(Invalid::Incomplete),
         ReadKind::Ack(AckCommit::Single { shard }) if frames.get(shard).is_none_or(|frame| frame.version != v) => return Err(Invalid::Ack),
         ReadKind::Ack(AckCommit::Cross { coordinator, participants }) => {
             let opening = xact_control_digest(Version(v), *coordinator, participants);
@@ -451,7 +463,8 @@ pub fn verify(
                 return Err(Invalid::Ack);
             }
         }
-        ReadKind::Head | ReadKind::Pinned | ReadKind::Feed { .. } | ReadKind::Ack(AckCommit::Single { .. }) => {}
+        ReadKind::Head | ReadKind::Pinned | ReadKind::Exact | ReadKind::Coverage | ReadKind::Feed { .. } | ReadKind::FeedBoundary { .. }
+            | ReadKind::Ack(AckCommit::Single { .. }) => {}
     }
 
     // 6. Only now raise what the client keeps.

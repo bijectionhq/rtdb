@@ -775,10 +775,10 @@ async fn change_window(
 
 /// The ordinary feed cursor, restore and floor rules, with no row data.
 pub(crate) async fn read_adapter_progress(
-    head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, min_floor: u64,
+    head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
     line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>,
 ) -> Result<AdapterChanges> {
-    match change_window(head, storage, after, include_after, None, min_floor, line).await? {
+    match change_window(head, storage, after, include_after, through, min_floor, line).await? {
         ChangeWindow::Stopped(stopped) => Ok(stopped),
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
             seen: line.map_or_else(|| head.cut().basis.position(), |(_, cut)| cut.basis.position()),

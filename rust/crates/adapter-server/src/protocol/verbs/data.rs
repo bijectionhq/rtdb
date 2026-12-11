@@ -415,7 +415,8 @@ pub(crate) fn change_page<A>(
         || cut.database_id.as_ref() != open.database.0
         || through < page.after
         || (open.limit_groups != 0 && page.groups.len() > open.limit_groups as usize)
-        || (page.sealed.is_some() && open.seal.is_none())
+        || ((page.sealed.is_some() || page.certificate.is_some() || page.frame.is_some() || page.frame_sealed.is_some()) && open.seal.is_none())
+        || (page.placement_boundary && (page.certificate.is_none() || page.after.checked_add(1) != Some(through)))
     {
         return Err(invalid());
     }
@@ -430,7 +431,7 @@ pub(crate) fn change_page<A>(
         return Err(invalid());
     }
     sealed(page.sealed.as_ref(), through)?;
-    if let Some(kind) = open.seal {
+    if let Some(kind) = open.seal.filter(|_| page.certificate.is_none() && through > 0) {
         seal_kind(page.sealed.as_ref(), kind)?;
     }
     change_groups(page, interests, through, open.event_limits.is_some())

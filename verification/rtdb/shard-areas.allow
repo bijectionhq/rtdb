@@ -48,13 +48,7 @@ owner/plane.rs	multi	7
 owner/plane.rs	publish_owner_job	1
 owner/plane.rs	require_unplaced_since	1
 owner/port.rs	TurnOrder	1
-owner/reads/due_inventory.rs	CutCertificate	5
 owner/reads/due_inventory.rs	DueInventoryPage	5
-owner/reads/due_inventory.rs	MarkEvidence	2
-owner/reads/evidence.rs	CutCertificate	6
-owner/reads/evidence.rs	MarkEvidence	5
-owner/reads/evidence.rs	MarkVector	2
-owner/reads/evidence.rs	OwnLogPort	1
 owner/reads/exact.rs	multi	2
 owner/reads/exact.rs	owner_control_sections	2
 owner/reads/fresh.rs	HomeRegistration	1

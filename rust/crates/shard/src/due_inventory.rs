@@ -7,7 +7,7 @@
 //!   the placement gives cells at `v`, each naming the cells it owns ([`ShardPlacement::cells_of_at`]). The named ranges tile the
 //!   window with no gap and no overlap, so no owner is omitted and none is invented. A giver a merge retired owns no cell at `v`
 //!   and its slots moved to its receivers with the handoff, so it is no owner here.
-//! - **The certificate (R58).** Home's Mark at or above `v` and one seal of each covering owner ([`CutCertificate`]), which
+//! - **The certificate (R58).** Home's Mark at or above `v` and one seal of each covering owner ([`Certificate`]), which
 //!   verifies against exactly the covering owners. Absent at one shard, whose one stream is home's.
 //! - **The entries.** `(owner, lineage, earliest pending due)` for every covering owner whose due index holds a pending
 //!   (fired, unclaimed) due, in owner order. The owner is the one a `RowDueEvent` of that slot names: the shard whose own database
@@ -32,9 +32,11 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
 use sha2::{Digest, Sha256};
 
+use rtdb_history::certificate::{self, Certificate, ClientState, ReadKind, Selection};
+
 use crate::placement::tiling::{Answer, require_tiling};
 
-use crate::{errors::{DUE_INVENTORY_CURSOR, DUE_INVENTORY_INVALID}, owner::reads::evidence::{CutCertificate, OwnerSeal}, owner::reads::fresh::ShardReads};
+use crate::{errors::{DUE_INVENTORY_CURSOR, DUE_INVENTORY_INVALID}, owner::reads::fresh::ShardReads};
 
 const COVERAGE_DOMAIN: &[u8] = b"rtdb.shard/due-inventory-coverage/v1\0";
 const CURSOR_DOMAIN: &[u8] = b"rtdb.shard/due-inventory-cursor/v1\0";
@@ -164,7 +166,7 @@ pub struct DueInventoryPage {
     pub database: [u8; 16],
     pub coverage: OwnerCoverage,
     /// `None` at one shard.
-    pub certificate: Option<CutCertificate>,
+    pub certificate: Option<Certificate>,
     /// The owner the page resumes after; `None` on the first page.
     pub after: Option<ShardId>,
     /// The last covering owner the page visited.
@@ -175,28 +177,41 @@ pub struct DueInventoryPage {
 }
 
 impl DueInventoryPage {
-    /// The client's check of one page, from the page alone, the seals authenticated by `authentic` ([`CutCertificate::verify_with`]):
-    /// the coverage holds home and tiles every cell; at more than one owner the certificate is at the coverage's cut and verifies for
-    /// exactly its owners, and at home alone there is none; the entries are strictly ascending covering owners of `(after, through]`
-    /// with `lineage`; `through` is a covering owner above `after`; and a continuation is present exactly while owners remain, naming
-    /// this page's cut, coverage and `through`. `resumed` is the cursor the page was asked with, which it must answer.
-    pub fn verify_with(
-        &self, lineage: [u8; 16], resumed: Option<&InventoryCursor>, authentic: impl Fn(&OwnerSeal) -> bool,
+    /// Checks the page against the authenticated roster, followed by its continuation and owner span.
+    pub fn verify(
+        &self, lineage: [u8; 16], resumed: Option<&InventoryCursor>, placed_from: Option<u64>, state: &mut ClientState,
     ) -> Result<()> {
+        self.verify_span(lineage, resumed)?;
+        let owners: Vec<u32> = self.coverage.shards().map(|shard| shard.0).collect();
+        let version = self.coverage.version.0;
+        match &self.certificate {
+            Some(proof) => {
+                let mut next = state.clone();
+                let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
+                let verified = certificate::verify(proof, self.database, version, &selection, &ReadKind::Coverage, &mut next)
+                    .map_err(|error| error.anomaly())?;
+                let placement = proof.placement.as_ref().ok_or_else(|| invalid("The certificate has no cell tiling"))?;
+                let mut proved = std::collections::BTreeMap::<u32, Vec<CellRange>>::new();
+                for leaf in &placement.leaves {
+                    proved.entry(leaf.shard).or_default().push(CellRange { start: leaf.start, end: leaf.end });
+                }
+                if verified.owners != owners || self.coverage.owners.iter().any(|owner| {
+                    let cells = proved.remove(&owner.shard.0).unwrap_or_default();
+                    CellRange::coalesce(cells) != owner.cells
+                }) {
+                    return Err(invalid("The certificate and inventory cover different owners or cells"));
+                }
+                *state = next;
+                Ok(())
+            }
+            None if owners == [0] && placed_from.is_none_or(|first| version < first) => Ok(()),
+            None => Err(invalid("A placed due inventory requires a certificate")),
+        }
+    }
+
+    fn verify_span(&self, lineage: [u8; 16], resumed: Option<&InventoryCursor>) -> Result<()> {
         self.coverage.verify()?;
         let owners: BTreeSet<ShardId> = self.coverage.shards().collect();
-        let sharded = owners.len() > 1 || owners.first() != Some(&ShardId::HOME);
-        match (&self.certificate, sharded) {
-            (Some(certificate), true) => {
-                if certificate.version != self.coverage.version {
-                    return Err(invalid("The certificate of a due inventory is not at its coverage's cut"));
-                }
-                certificate.verify_with(&owners, authentic)?;
-            }
-            (None, false) => {}
-            (Some(_), false) => return Err(invalid("A due inventory of home alone carries no certificate")),
-            (None, true) => return Err(invalid("A due inventory over several owners carries no certificate")),
-        }
         let coverage = self.coverage.digest();
         if let Some(resumed) = resumed
             && (resumed.database != self.database || resumed.version != self.coverage.version || resumed.coverage != coverage
@@ -228,7 +243,7 @@ impl DueInventoryPage {
 /// slots in home's index, which home's entry lists, so it lists nothing of its own.
 #[allow(clippy::too_many_arguments)]
 pub async fn inventory_page(
-    placement: &ShardPlacement, home: uuid::Uuid, lineage: [u8; 16], coverage: OwnerCoverage, certificate: Option<CutCertificate>,
+    placement: &ShardPlacement, home: uuid::Uuid, lineage: [u8; 16], coverage: OwnerCoverage, certificate: Option<Certificate>,
     after: Option<ShardId>, limit: NonZeroUsize, binding: &[u8; 32], source: &dyn OwnerDueSource,
 ) -> Result<DueInventoryPage> {
     let database = *home.as_bytes();
@@ -265,7 +280,7 @@ impl ShardReads {
     /// `cursor` (see the module): the coverage at the cut, each covering owner pinned there and sealed into the cut's certificate,
     /// and at most `limit` owners with pending dues. A cursor not issued for `home` under `binding`, or whose coverage the cut no
     /// longer yields, is refused `rtdb.shard/due-inventory-cursor`; a cut no owner can be pinned or sealed at is refused Busy as a
-    /// certified read is ([`ShardReads::certificate`]).
+    /// certified read is ([`ShardReads::authenticated_cut`]).
     #[allow(clippy::too_many_arguments)]
     pub async fn due_inventory(
         &self, home: uuid::Uuid, lineage: [u8; 16], version: Version, cursor: Option<&InventoryCursor>, limit: NonZeroUsize,
@@ -284,11 +299,15 @@ impl ShardReads {
         {
             return Err(cursor_refused("The due inventory cursor names a coverage its cut does not yield"));
         }
-        let certificate = if self.placement.is_absent() {
-            None
-        } else {
+        let placed_from = self.placement.mark_fold_state().placed_from();
+        let certificate = if placed_from > 0 && version.0 >= placed_from {
             let cut = self.pin_cut(&coverage.shards().collect(), version).await?;
-            self.certificate(&cut).await?
+            cut.require_held()?;
+            let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
+            let incarnation = self.placement.mark_fold_state().incarnation().marker_lsn;
+            Some(self.authenticated_cut(home, version, &selection, &ReadKind::Coverage, incarnation).await?)
+        } else {
+            None
         };
         inventory_page(&self.placement, home, lineage, coverage, certificate, after, limit, binding, source).await
     }
@@ -306,7 +325,6 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::owner::reads::evidence::{MarkEvidence, SealedHead};
 
     // Guessed fixtures (unrun): home `H`; shard 1 streams into its own database `A` and owns cells [100, 200) from version 10;
     // shard 2 owns [200, 300) from 20 with its stream in home's log; shard 3 streams into `C` and owns [300, 400) from 30.
@@ -354,15 +372,6 @@ mod tests {
         }
     }
 
-    fn certificate(coverage: &OwnerCoverage) -> CutCertificate {
-        let head = SealedHead { database: [1; 16], lsn: 9, seal: vec![7] };
-        CutCertificate {
-            version: coverage.version,
-            mark: MarkEvidence { w: coverage.version, last_grant: BTreeMap::new() },
-            seals: coverage.shards().map(|shard| OwnerSeal { shard, epoch: 1, frontier: coverage.version, head: head.clone() }).collect(),
-        }
-    }
-
     fn limit(n: usize) -> NonZeroUsize { NonZeroUsize::new(n).unwrap() }
 
     #[test]
@@ -385,10 +394,8 @@ mod tests {
         ).await.unwrap();
         assert_eq!(page.owners, vec![OwnerDues { owner: ShardId::HOME, lineage: LINEAGE, earliest_micros: 40 }]);
         assert_eq!((page.through, page.next), (ShardId::HOME, None));
-        page.verify_with(LINEAGE, None, |_| true).unwrap();
-        let mut certified = page.clone();
-        certified.certificate = Some(certificate(&certified.coverage));
-        assert_eq!(certified.verify_with(LINEAGE, None, |_| true).unwrap_err().code, DUE_INVENTORY_INVALID);
+        page.verify(LINEAGE, None, None, &mut ClientState::default()).unwrap();
+        assert_eq!(page.verify(LINEAGE, None, Some(4), &mut ClientState::default()).unwrap_err().code, DUE_INVENTORY_INVALID);
     }
 
     #[tokio::test]
@@ -398,21 +405,21 @@ mod tests {
         let dues = Dues::new(&[(0, H, 50), (1, A, 20), (2, H, 10), (3, C, 30)]);
         let coverage = OwnerCoverage::at(&placement, Version(30)).unwrap();
         let first = inventory_page(
-            &placement, H, LINEAGE, coverage.clone(), Some(certificate(&coverage)), None, limit(2), &BINDING, &dues,
+            &placement, H, LINEAGE, coverage.clone(), None, None, limit(2), &BINDING, &dues,
         ).await.unwrap();
         assert_eq!(first.owners.iter().map(|entry| (entry.owner, entry.earliest_micros)).collect::<Vec<_>>(), vec![(ShardId::HOME, 50), (ShardId(1), 20)]);
-        first.verify_with(LINEAGE, None, |_| true).unwrap();
+        first.verify_span(LINEAGE, None).unwrap();
         let cursor = first.next.unwrap();
         cursor.open(*H.as_bytes(), &BINDING).unwrap();
         assert_eq!(cursor.open(*H.as_bytes(), &[4; 32]).unwrap_err().code, DUE_INVENTORY_CURSOR, "the cursor is bound to its request");
         let moved = InventoryCursor { after: ShardId(2), ..cursor };
         assert_eq!(moved.open(*H.as_bytes(), &BINDING).unwrap_err().code, DUE_INVENTORY_CURSOR, "no field moves without the seal");
         let last = inventory_page(
-            &placement, H, LINEAGE, coverage.clone(), Some(certificate(&coverage)), Some(cursor.after), limit(2), &BINDING, &dues,
+            &placement, H, LINEAGE, coverage.clone(), None, Some(cursor.after), limit(2), &BINDING, &dues,
         ).await.unwrap();
         assert_eq!(last.owners, vec![OwnerDues { owner: ShardId(3), lineage: LINEAGE, earliest_micros: 30 }]);
         assert_eq!((last.through, last.next), (ShardId(3), None));
-        last.verify_with(LINEAGE, Some(&cursor), |_| true).unwrap();
+        last.verify_span(LINEAGE, Some(&cursor)).unwrap();
         assert!(!dues.asked.lock().unwrap().contains(&(ShardId(2), H)), "an owner whose slots lie in home's index is asked through home's entry");
     }
 
@@ -422,26 +429,21 @@ mod tests {
         let dues = Dues::new(&[(1, A, 20), (3, C, 30)]);
         let coverage = OwnerCoverage::at(&placement, Version(30)).unwrap();
         let page = inventory_page(
-            &placement, H, LINEAGE, coverage.clone(), Some(certificate(&coverage)), None, limit(8), &BINDING, &dues,
+            &placement, H, LINEAGE, coverage.clone(), None, None, limit(8), &BINDING, &dues,
         ).await.unwrap();
-        page.verify_with(LINEAGE, None, |_| true).unwrap();
+        page.verify_span(LINEAGE, None).unwrap();
         let mut gap = page.clone();
         gap.coverage.owners.retain(|answer| answer.shard != ShardId(3));
-        assert_eq!(gap.verify_with(LINEAGE, None, |_| true).unwrap_err().code, DUE_INVENTORY_INVALID, "an omitted owner leaves a gap");
-        let mut unsealed = page.clone();
-        unsealed.certificate.as_mut().unwrap().seals.retain(|seal| seal.shard != ShardId(1));
-        assert!(unsealed.verify_with(LINEAGE, None, |_| true).is_err(), "every covering owner is sealed");
-        let mut bare = page.clone();
-        bare.certificate = None;
-        assert_eq!(bare.verify_with(LINEAGE, None, |_| true).unwrap_err().code, DUE_INVENTORY_INVALID);
+        assert_eq!(gap.verify_span(LINEAGE, None).unwrap_err().code, DUE_INVENTORY_INVALID, "an omitted owner leaves a gap");
+        assert_eq!(page.verify(LINEAGE, None, Some(10), &mut ClientState::default()).unwrap_err().code, DUE_INVENTORY_INVALID);
         let mut early = page.clone();
         early.through = ShardId(1);
-        assert_eq!(early.verify_with(LINEAGE, None, |_| true).unwrap_err().code, DUE_INVENTORY_INVALID, "a page ending early continues");
+        assert_eq!(early.verify_span(LINEAGE, None).unwrap_err().code, DUE_INVENTORY_INVALID, "a page ending early continues");
         let mut foreign = page.clone();
         foreign.owners[0].lineage = [8; 16];
-        assert_eq!(foreign.verify_with(LINEAGE, None, |_| true).unwrap_err().code, DUE_INVENTORY_INVALID);
+        assert_eq!(foreign.verify_span(LINEAGE, None).unwrap_err().code, DUE_INVENTORY_INVALID);
         let mut unordered = page;
         unordered.owners.reverse();
-        assert_eq!(unordered.verify_with(LINEAGE, None, |_| true).unwrap_err().code, DUE_INVENTORY_INVALID);
+        assert_eq!(unordered.verify_span(LINEAGE, None).unwrap_err().code, DUE_INVENTORY_INVALID);
     }
 }

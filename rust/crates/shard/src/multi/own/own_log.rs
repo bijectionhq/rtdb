@@ -165,11 +165,6 @@ impl rtdb_log::seat::SegmentRegistrar for HomeRegistrar {
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { mutex.lock().unwrap_or_else(|error| error.into_inner()) }
 
 impl OwnLogPort {
-    /// The writer's seal of this shard's own log tip (SHARD-v2 R58): the owner's signed head of a cut certificate.
-    pub async fn tip_seal(&self) -> Result<Option<crate::owner::reads::evidence::SealedHead>> {
-        let log = Arc::clone(&self.log.lock().unwrap_or_else(|error| error.into_inner()));
-        log.tip_seal().await
-    }
 
     /// The port of `shard`, whose stream lives in `database`, appended through `log`, the seat
     /// [`ShardDatabases::create`] or [`ShardDatabases::take_over`] gave. Registers the log with home, which reads a

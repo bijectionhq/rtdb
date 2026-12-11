@@ -216,6 +216,30 @@ fn refused(world: &World, v: u64, state: &mut ClientState) -> Invalid {
 }
 
 #[test]
+fn the_feed_crosses_a_roster_leaf_only_as_a_single_version_boundary_page() {
+    let world = World::new();
+    let version = world.trail()[0].version;
+    let proof = world.certificate(version);
+    let at = |kind| check(&proof, version, kind, &mut ClientState::default());
+    assert_eq!(at(&ReadKind::Feed { after: version - 1 }), Err(Invalid::Feed));
+    assert_eq!(at(&ReadKind::FeedBoundary { after: version - 2 }), Err(Invalid::Feed));
+    at(&ReadKind::FeedBoundary { after: version - 1 }).unwrap();
+}
+
+#[test]
+fn a_coverage_certificate_proves_the_whole_database_without_a_synthetic_table() {
+    let world = World::new();
+    let mut proof = world.certificate(58);
+    proof.tables.clear();
+    let mut selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
+    let mut state = ClientState::default();
+    let verified = verify(&proof, database(HOME), 58, &selection, &ReadKind::Coverage, &mut state).unwrap();
+    assert_eq!(verified.owners, [0, 2]);
+    selection.windows[0].start = 1;
+    assert_eq!(verify(&proof, database(HOME), 58, &selection, &ReadKind::Coverage, &mut state), Err(Invalid::Placement));
+}
+
+#[test]
 fn a_whole_table_read_answers_for_home_and_every_shard_its_window_meets() {
     let world = World::new();
     let mut state = ClientState::default();

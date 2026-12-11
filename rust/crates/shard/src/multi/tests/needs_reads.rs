@@ -10,7 +10,7 @@ fn reads_of(database: &Database, readers: impl IntoIterator<Item = ShardReader>)
         readers: readers.into_iter().map(|reader| (reader.shard(), reader)).collect(),
         placement: database.home.placement(),
         born: std::collections::BTreeMap::new(),
-        sealer: None, certificate_logs: None,
+        certificate_logs: None,
         family: crate::FamilyClosure::alone(),
     }
 }

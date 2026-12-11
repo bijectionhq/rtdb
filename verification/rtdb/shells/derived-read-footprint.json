@@ -249,7 +249,7 @@
     {
       "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
       "require": {
-        "positioned pages without row interests preserve the cursor and read progress at the witness head": "(?s)async fn poll_changes\\(.*?if request\\.interests\\.tables\\(\\)\\.next\\(\\)\\.is_none\\(\\).*?adapter_changes_progress\\(head, request\\.after, request\\.after_event\\.is_some\\(\\)\\)\\.await.*?after_event: request\\.after_event\\.cloned\\(\\), through_event: None,"
+        "positioned pages without row interests preserve the cursor and read progress at the witness head": "(?s)async fn poll_changes\\(.*?if request\\.interests\\.tables\\(\\)\\.next\\(\\)\\.is_none\\(\\).*?adapter_changes_progress\\(head, request\\.after, request\\.after_event\\.is_some\\(\\), cap\\)\\.await.*?after_event: request\\.after_event\\.cloned\\(\\), through_event: None,"
       }
     },
     {

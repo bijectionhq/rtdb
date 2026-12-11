@@ -748,7 +748,7 @@ impl PlacedDatabase {
                         }
                         let reads = self.handle.shard_reads_under(admission).await?.ok_or_else(required)?;
                         let selection = crate::feeds::certificate_selection(&head, &queries);
-                        let kind = if exact.is_some() { rtdb_history::certificate::ReadKind::Pinned } else { rtdb_history::certificate::ReadKind::Head };
+                        let kind = if exact.is_some() { rtdb_history::certificate::ReadKind::Exact } else { rtdb_history::certificate::ReadKind::Head };
                         let certificate = reads.authenticated_cut(uuid::Uuid::from_bytes(self.handle.database_id()), version, &selection, &kind,
                             head.shard_placement().mark_fold_state().incarnation().marker_lsn)
                             .await.map_err(|error| {
@@ -773,6 +773,34 @@ impl PlacedDatabase {
             }).await.ok_or_else(interrupted)??;
             Ok((rows, view as Arc<dyn crate::feeds::AdapterReadDelivery>))
         }).await
+    }
+
+    /// Authenticates an admitted adapter cut under home's durable Mark.
+    pub async fn adapter_certificate(
+        &self, position: u64, selection: &rtdb_history::certificate::Selection, kind: &rtdb_history::certificate::ReadKind,
+    ) -> Result<rtdb_history::certificate::Certificate> {
+        self.serve(async {
+            let admission = self.handle.admit_replica_read(Some(position)).await?;
+            let version = rtdb_value::coord::Version(position);
+            let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The selected placed cut has no verifying certificate")
+                .with_context("cut", position.into());
+            let mut reads = self.handle.shard_reads_under(&admission).await?.ok_or_else(required)?;
+            if reads.placement.mark_w().unwrap_or(0) < position {
+                reads.mark(version).await?;
+                reads = self.handle.shard_reads_under(&admission).await?.ok_or_else(required)?;
+            }
+            let incarnation = reads.placement.mark_fold_state().incarnation().marker_lsn;
+            reads.authenticated_cut(uuid::Uuid::from_bytes(self.handle.database_id()), version, selection, kind, incarnation).await
+                .map_err(|error| {
+                    tracing::debug!(%error, "The adapter cut has no verifying certificate");
+                    required()
+                })
+        }).await
+    }
+
+    /// The retained Exact anchor used by a single-log adapter reply.
+    pub async fn adapter_cut_frame(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        self.serve(self.handle.adapter_cut_evidence(position)).await
     }
 
     /// The typed row changes of the selected tables after a feed cursor, or the marker of the restore the cursor sits
@@ -890,10 +918,12 @@ impl PlacedDatabase {
         }).await
     }
 
-    pub async fn adapter_changes_progress(&self, observed: &AdapterWitnessHead, after: u64, include_after: bool) -> Result<crate::feeds::AdapterChanges> {
+    pub async fn adapter_changes_progress(
+        &self, observed: &AdapterWitnessHead, after: u64, include_after: bool, through: Option<u64>,
+    ) -> Result<crate::feeds::AdapterChanges> {
         let line = observed.placed.as_ref().map(|placed| (placed as &dyn crate::feeds::LineClock, observed.cut));
         let floor = observed.placed.as_ref().and_then(|placed| placed.reads.floor_in_force()).map_or(0, |floor| floor.position);
-        self.serve(crate::feeds::read_adapter_progress(&observed.head, &self.storage, after, include_after, floor, line)).await
+        self.serve(crate::feeds::read_adapter_progress(&observed.head, &self.storage, after, include_after, through, floor, line)).await
     }
 
     pub async fn adapter_live_witness(
