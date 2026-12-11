@@ -77,6 +77,17 @@ impl Adapter {
         })
     }
 
+    pub async fn require_revision(&mut self, expected: &str) -> Result<()> {
+        let request = self.request(wire::Empty {});
+        let actual = self.data.capabilities(request).await?.into_inner().revision;
+        if actual != expected {
+            return Err(
+                format!("expected deployed RTDB revision {expected}, got {actual:?}").into(),
+            );
+        }
+        Ok(())
+    }
+
     fn request<T>(&self, body: T) -> Request<T> {
         let mut request = Request::new(body);
         let headers = request.metadata_mut();

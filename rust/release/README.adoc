@@ -152,6 +152,8 @@ Key generations live in the storage domain's primary and replica key buckets und
 
 Each Linux platform requires its own execution evidence.
 The link:../crates/acceptance/[`rtdb-acceptance` crate] owns black-box cases.
+The manually dispatched RTDB typed conformance workflow runs against a disposable cell at the workflow's checkout revision.
+Its adapter runner checks the endpoint's `Capabilities` revision and required features before each vector starts.
 
 == Historical cutover prerequisites
 

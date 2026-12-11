@@ -42,6 +42,7 @@ jobs:
         run: cargo +1.94.1 test --locked -p rtdb-conformance --test conformance
       - name: Run vectors through the adapter server
         env:
+          RTDB_CONFORMANCE_REVISION: ${{ github.sha }}
           RTDB_CONFORMANCE_ENDPOINT: ${{ inputs.endpoint }}
           RTDB_CONFORMANCE_DATABASE: ${{ inputs.database }}
           RTDB_CONFORMANCE_DATABASE_ID: ${{ inputs.database_id }}

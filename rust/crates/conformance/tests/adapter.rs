@@ -10,6 +10,15 @@ use tonic::transport::{Certificate, Channel, ClientTlsConfig, Identity};
 
 #[tokio::test]
 async fn adapter_server() {
+    let revision = env::var("RTDB_CONFORMANCE_REVISION").expect("expected deployed RTDB revision");
+    assert!(
+        revision.len() == 40
+            && revision
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            && revision.bytes().any(|byte| byte != b'0'),
+        "RTDB_CONFORMANCE_REVISION must be a full lowercase Git commit"
+    );
     let endpoint = env::var("RTDB_CONFORMANCE_ENDPOINT")
         .expect("a disposable RTDB adapter endpoint is required");
     let target = Target {
@@ -61,9 +70,12 @@ async fn adapter_server() {
             vector.features,
         )
         .unwrap();
-        tokio::time::timeout(Duration::from_secs(150), run(runner, &vector))
-            .await
-            .unwrap_or_else(|_| panic!("{} timed out", vector.name))
-            .unwrap_or_else(|error| panic!("{}: {error}", vector.name));
+        tokio::time::timeout(Duration::from_secs(150), async {
+            runner.require_revision(&revision).await?;
+            run(runner, &vector).await
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{} timed out", vector.name))
+        .unwrap_or_else(|error| panic!("{}: {error}", vector.name));
     }
 }
