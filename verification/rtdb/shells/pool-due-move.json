@@ -86,7 +86,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/desk.rs"
+        "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
         "publication and cleanup follow successful adoption": "let adopted = self\\.dispatcher\\.dispatch\\(&to_pool, LifecycleAct::Adopt \\{ name, db, from_pool: pool\\.clone\\(\\) \\}\\)\\.await\\?;\\s*let end_position = match adopted \\{\\s*LifecycleOutcome::Moved \\{ to_pool: adopted_in, end_position, \\.\\. \\} if adopted_in == to_pool => end_position,\\s*other => return Ok\\(other\\),\\s*\\};\\s*Ok\\(LifecycleOutcome::PoolMoved[^\\n]*\\)\\s*\\}[^\\{]+\\{\\s*if self\\.records\\.publish_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\? \\{\\s*self\\.dispatcher\\.dispatch\\(pool, LifecycleAct::MarkMoved \\{ name, db, to_pool \\}\\)\\.await\\?;\\s*self\\.records\\.release_route_move"
