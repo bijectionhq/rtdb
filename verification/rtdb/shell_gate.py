@@ -144,6 +144,11 @@ def frame_stream_matches(root, sources):
                 yield f"{path.relative_to(root)}:{line}: FrameStream arms must name Home, Shard and Control explicitly"
 
 
+def proto_source_digest(source):
+    tokens = PROTO_TOKEN.findall(re.sub(r"//[^\n]*|/\*.*?\*/", " ", source, flags=re.S))
+    return hashlib.sha256(" ".join(tokens).encode()).hexdigest()
+
+
 def check_shell(root, manifest):
     checks = json.loads(manifest.read_text())["checks"]
     if not checks:
@@ -160,9 +165,7 @@ def check_shell(root, manifest):
         sources = {path: path.read_text() for path in shell_paths(root, check["paths"], check.get("exclude", ()))}
         if frozen := check.get("frozen_proto"):
             for path, source in sources.items():
-                tokens = PROTO_TOKEN.findall(re.sub(r"//[^\n]*|/\*.*?\*/", " ", source, flags=re.S))
-                digest = hashlib.sha256(" ".join(tokens).encode()).hexdigest()
-                if frozen.get(path.relative_to(root).as_posix()) != digest:
+                if frozen.get(path.relative_to(root).as_posix()) != proto_source_digest(source):
                     failures.append(f"{manifest.stem}: PO-1 descriptor source changed: {path.relative_to(root)}")
         if admissions := check.get("open_admissions"):
             for path, source in sources.items():
@@ -24662,17 +24665,29 @@ class ShellTests(unittest.TestCase):
         ):
             with self.subTest(path=path, original=original), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                for check in checks:
-                    for relative in check["paths"]:
-                        target = root / relative
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        target.write_text((ROOT / relative).read_text())
-                self.assertEqual(check_shell(root, manifest), [])
                 target = root / path
-                source = target.read_text()
+                target.parent.mkdir(parents=True, exist_ok=True)
+                source = (ROOT / path).read_text()
+                target.write_text(source)
+                check = {**next(check for check in checks if path in check["paths"]), "paths": [path]}
+                if "frozen_proto" in check:
+                    check["frozen_proto"] = {path: proto_source_digest(source)}
+                trial = root / manifest.name
+                trial.write_text(json.dumps({"checks": [check]}))
+                self.assertEqual(check_shell(root, trial), [])
                 self.assertEqual(source.count(original), 1)
                 target.write_text(source.replace(original, replacement))
-                self.assertEqual(check_shell(root, manifest), [f"{manifest.stem}: {failure}: {path}"])
+                self.assertEqual(check_shell(root, trial), [f"{manifest.stem}: {failure}: {path}"])
+
+    def test_sliced_birth_admissions(self):
+        for law, original, mutants in (
+            ("PO-3 records inherited sliced admission in the birth append",
+             "write.entry.sections = rtdb_history::Entry::single(&admission)?;", ("",)),
+            ("PO-3 replay requires the exact admissions of the inherited root",
+             "entry.sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? != inherited",
+             ("false", "inherited.is_none()")),
+        ):
+            self.check_rejected_replacements("sliced-places", law, original, mutants)
 
     def test_r91_typed_place_hints(self):
         shell = "typed-place-hint"

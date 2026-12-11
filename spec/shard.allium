@@ -929,6 +929,8 @@ entity OwnerCopySettlement {
 -- A retained sliced definition keeps its qualifier in the lazy snapshot while its ordinary definition remains in DefinitionsSnapshot.
 -- A later live definition of that table must retain the placement qualifier.
 -- Transaction replay and an owner's replay of a global definition use the same ordinal pairing.
+-- Custody tenancy §R4.3(c) (PO-3): a fork child or loss successor whose birth root keeps sliced definitions admits their families in its own genesis.
+-- Genesis replay requires those inherited admissions before the new database can append updates to the definitions.
 
 -- R87 §2.4 X6 and SHARD-v2 §4 X7: read the coordinator's own stream at takeover before deciding an unresolved Xact.
 -- An absent or unreadable coordinator reader leaves the Xact unresolved.

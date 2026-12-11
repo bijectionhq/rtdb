@@ -3800,3 +3800,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.1 HC3′, C.8 r2-m4 and r2-m7, SHARD-v2 V11, `owner-page-mark`, `control-header-time-cross-stream`, `spec/shard.allium` `ControlSlot` and `DurableMarkTime`.
 - mutation-controls: Ignore the witnessed clock, skip raising or recovering the grant floor, mark before settlement, use a delta at park, leave grant admission open during park, or park without a Mark.
 - shell classifications: MOVED — HC3, Mark admission and first-opening retention remain bound at the stamped top; Home resume and aligned assignment preserve their existing lease and predecessor premises alongside the new floor. LOST — none.
+
+### Sliced definition birth admission
+
+- status: todo
+- files: `rust/crates/{writer/src/multi/writer.rs,tx/src/{log_entry,replay}.rs,fold-persisted/src/history.rs}`.
+- obligation: A child retaining a sliced definition repeats exactly those lazy admissions alongside its authenticated genesis, before the first transaction. A fork that cuts before the definition and a database born without one keep the ordinary genesis bytes.
+- maps-to: custody tenancy §R4.3(c), PO-3, and SHARD-v2 R60 P1 §4.
+- mutation-controls: omit the birth append section, accept absent or unrelated admission on replay, or bypass the signed fork catalog and filter verification.

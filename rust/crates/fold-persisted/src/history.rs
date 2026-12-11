@@ -791,6 +791,17 @@ pub type HostRegisters = (CensusHostRegister, ShardPlacement);
 pub type DbHead = Head<HostRegisters>;
 
 impl Head<HostRegisters> {
+    /// The lazy sliced families an inherited definition requires the new log to admit at birth.
+    pub fn inherited_sliced_admission(&self) -> Result<Option<SchemaAdmitted>> {
+        if self.index.definitions.tables.values().all(|history| {
+            history.iter().all(|defined| defined.tenancy_namespace.is_none())
+        }) {
+            return Ok(None);
+        }
+        self.index.require_sliced_definition_schemas()?;
+        self.index.admitted.repeat_for_birth(&[SlicedDefinitions::NAME, SlicedDefinitionsSnapshot::NAME]).map(Some)
+    }
+
     /// Applies the same signed address section to the transaction's staged or replayed head.
     pub fn record_row_addresses(&mut self, record: RowAddresses) -> Result<()> {
         Arc::make_mut(&mut self.index).record_row_addresses(record)

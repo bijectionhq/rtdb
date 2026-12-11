@@ -143,9 +143,14 @@ impl Schema for SlicedDefinitionsSnapshot {
 #[cfg(test)]
 mod tests {
     use rtdb_history::{Entry, admission::SchemaInventory};
-    use rtdb_value::{coord::{Cut, TimedCut}, schema::Framed, timestamp::Timestamp};
+    use rtdb_value::{coord::{Cut, SpaceId, TimedCut, Version}, schema::Framed, timestamp::Timestamp};
 
-    use crate::{catalog::roots::host_inventory, history::{Head, IndexHead, TableDefinitions}, meta::BranchTable, sections::TxBatch};
+    use crate::{
+        catalog::{publish::ForkEdge, roots::host_inventory},
+        history::{DbHead, Head, IndexHead, TableDefinitions},
+        meta::{BranchTable, HeadLimits},
+        sections::TxBatch,
+    };
 
     use super::*;
 
@@ -194,6 +199,27 @@ mod tests {
         assert!(restored.fold(Cut::new(DATABASE, 4), Some(Timestamp(4)), None,
             &Entry::new(definition(table)?)?, &inventory).is_err());
         assert!(IndexHead::is_named_snapshot(SlicedDefinitionsSnapshot::NAME));
+        Ok(())
+    }
+
+    #[test]
+    fn a_fork_repeats_sliced_admissions_only_for_definitions_in_its_birth_root() -> Result<()> {
+        let inventory = host_inventory();
+        let table = TableRef::new("app", "custody");
+        let cut = |version| TimedCut { basis: Cut::new(DATABASE, version), system_time: Timestamp(version as i64) };
+        let parent = DbHead::genesis(DATABASE).advance(cut(1))?;
+        let parent = parent.admit_schemas(parent.admitted_schemas().lazy_admissions(&inventory)?.unwrap(), &inventory)?
+            .advance(cut(2))?
+            .with_table_definitions(&[(table, BranchTable::default())],
+                SlicedDefinitions::new([(0, NAMESPACE)].into()).as_ref(), Timestamp::MIN)?;
+        let edge = ForkEdge { predecessor: SpaceId([9; 32]), through: Version(2), evidence: [5; 32] };
+        let child = DbHead::fork_child(&parent, DATABASE, [8; 16], 2, None, edge.clone(), HeadLimits::default())?;
+        let before_definition = DbHead::fork_child(&parent, DATABASE, [7; 16], 2, Some(cut(1)), edge, HeadLimits::default())?;
+        let admission = child.inherited_sliced_admission()?.unwrap();
+        assert_eq!(admission.schemas().collect::<Vec<_>>(), [
+            (SlicedDefinitions::NAME, SlicedDefinitions::ID), (SlicedDefinitionsSnapshot::NAME, SlicedDefinitionsSnapshot::ID),
+        ]);
+        assert!(before_definition.inherited_sliced_admission()?.is_none());
         Ok(())
     }
 }

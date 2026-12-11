@@ -1109,6 +1109,10 @@ impl Committed {
             if fork.filter().map(|digest| digest.0) != self.expected_fork_filter_digest {
                 return Err(invalid("The genesis opens another filter than its birth root"));
             }
+            let inherited = self.transactions.head().meta.inherited_sliced_admission()?;
+            if entry.sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? != inherited {
+                return Err(invalid("The genesis does not admit exactly its inherited sliced definitions"));
+            }
             self.expected_fork_filter_digest = None;
             self.forked = Some((parent, ForkPin { at: catalog.through.0, root: catalog.root, cap: catalog.cap_time.map(Timestamp), exact: None }));
         }

@@ -150,6 +150,17 @@ impl AdmittedSchemas {
         self.0.schemas()
     }
 
+    /// States the admissions that a birth must repeat in its own stream.
+    pub fn repeat_for_birth(&self, families: &[&str]) -> Result<SchemaAdmitted> {
+        let mut admissions = BTreeMap::new();
+        for &family in families {
+            let schema = self.0.0.get(family).copied()
+                .ok_or_else(|| invalid(format!("The birth root does not admit its inherited family {family}")))?;
+            admissions.insert(family.to_owned(), schema);
+        }
+        Ok(SchemaAdmitted(admissions))
+    }
+
     pub fn encode_bytes(&self) -> Result<Vec<u8>> {
         if self.0.is_empty() { return Ok(Vec::new()); }
         self.0.encode()
