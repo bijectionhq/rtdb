@@ -16261,6 +16261,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_tenancy_decisions_bind_spans_claims_and_the_ordered_stamp_floor(self):
+        for law, original, mutants in (
+            ('SP1′ the seat change replaces the exact predecessor spans and takes its tenure from the commit',
+             'tenure: version, decision: edit.decision', ('tenure: version.saturating_add(1), decision: edit.decision',)),
+            ('SP2′ occupied spans remain disjoint, and the space cap counts seats only',
+             'next.0.len().saturating_add(edit.seats.len()) > span_limit', ('next.0.len() > span_limit',)),
+            ('SP5′ checks exact live claims and coverage by any claim on every write',
+             'claims.iter().any(|claim| claim.range.contains(coordinate))', ('claims.first().is_some_and(|claim| claim.range.contains(coordinate))',)),
+            ("SP6′ a claim's span must match the database incarnation",
+             'self.seated_in == incarnation', ('self.seated_in.marker == incarnation.marker',)),
+            ('SP9″ the declared namespace and supplied incarnation precede an ordered P1 check',
+             'self.fences.authority(self.namespace).is_some_and(|floor| floor.admit_floor(issued_under).is_err())', ('false',)),
+        ):
+            self.check_rejected_replacements("tenancy", law, original, mutants)
+
     def test_sliced_event_rebuilds_keep_key_checks(self):
         for law, original, mutant in (
             ('SL3 rebuilds every checked event with its original digest remainder',

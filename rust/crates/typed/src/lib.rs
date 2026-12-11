@@ -20,6 +20,7 @@ pub mod fence;
 pub mod generation_floor;
 pub mod judge;
 pub mod submit;
+pub mod tenancy;
 pub mod summary_witness;
 pub mod interest;
 pub mod reservation;

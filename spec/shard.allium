@@ -1176,3 +1176,10 @@ entity CertifiedOwnerPage {
 -- An uncompacted owned anchor still needs a compaction due even if its receipt is pending.
 -- A compacted owned anchor still needs a due on reopen when the starting root holds its older row.
 -- Recovery only arms a due. The passive fire's root and purge premises decide whether it settles.
+
+-- Custody tenancy §A.2 through §A.6 (SP1′–SP3 and SP5′–SP6′): the per-family predecessor supplies the exact spans affected by an edit.
+-- New seats and vacancies are disjoint, every replaced span is fully covered, and the resulting seat count stays within the tier limit.
+-- A newly seated span carries the commit version, the declared incarnation and the server-computed digests.
+-- The local authority judgement requires the declared namespace, the expected incarnation, and the issued lineage passing the ordered R84 P1 floor.
+-- A claim names the exact span at the predecessor and the span must belong to this incarnation.
+-- Every write in a claimed family is covered by some claim, and a span requiring claims refuses an uncovered write.

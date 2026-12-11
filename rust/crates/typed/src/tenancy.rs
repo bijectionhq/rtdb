@@ -1,0 +1,300 @@
+//! Ordered seating and claim judgement for spans of one sliced family.
+
+use std::{collections::BTreeMap, num::NonZeroU64};
+
+use rtdb_value::{
+    cell::{CellMask, CellRange, KeyHashRange},
+    hash::Digest,
+};
+use sha2::{Digest as _, Sha256};
+
+use crate::fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceRegister};
+
+pub const DEFAULT_MAX_TENANCY_SPANS_PER_PLACE: usize = 1024;
+
+/// What clients and writers use to identify a participant or decision without retaining its bytes.
+pub fn digest(value: &[u8]) -> Digest {
+    let mut digest = Sha256::new_with_prefix(b"rtdb/tenancy-digest/v1\0");
+    digest.update(value);
+    digest.finalize().into()
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TenancySpan {
+    pub range: KeyHashRange,
+    pub participant: Digest,
+    pub tenure: NonZeroU64,
+    pub decision: Digest,
+    pub seated_in: FenceIncarnation,
+    pub claims_required: bool,
+}
+
+impl TenancySpan {
+    pub fn is_seated(self, incarnation: FenceIncarnation) -> bool {
+        self.seated_in == incarnation
+    }
+}
+
+/// The exact predecessor span a seat change or claim names. Participant bytes have already been hashed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TenancyMatch {
+    pub range: KeyHashRange,
+    pub participant: Digest,
+    pub tenure: NonZeroU64,
+}
+
+impl TenancyMatch {
+    fn matches(self, span: TenancySpan) -> bool {
+        self.range == span.range && self.participant == span.participant && self.tenure == span.tenure
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TenancySeat {
+    pub range: KeyHashRange,
+    pub participant: Digest,
+    pub claims_required: bool,
+}
+
+/// An edit of one sliced family. The union of the seats and vacancies is the affected range set.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SeatEdit {
+    pub replaced: Vec<TenancyMatch>,
+    pub seats: Vec<TenancySeat>,
+    pub vacate: Vec<KeyHashRange>,
+    pub decision: Digest,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TenancyRefusal {
+    Forbidden,
+    IncarnationRequired,
+    IncarnationChanged,
+    LineageRequired,
+    LineageSuperseded,
+    ExpectMismatch,
+    InvalidRanges,
+    SpanLimit,
+    TenureChanged { current: Option<(NonZeroU64, Digest)> },
+    Unseated,
+    ClaimMissing,
+    ClaimOutside,
+}
+
+/// The authority of the defining table and home at the ordered predecessor.
+pub struct SeatPredecessor<'a> {
+    pub namespace: FenceNamespace,
+    pub incarnation: FenceIncarnation,
+    pub fences: &'a FenceRegister,
+}
+
+impl SeatPredecessor<'_> {
+    /// R84 P1 uses the folded stamp floor. The request names both an incarnation and an issuance.
+    pub fn authorize(
+        &self, principal: FenceNamespace, expected: Option<FenceIncarnation>, issued_under: Option<FenceIssuer>,
+    ) -> Result<(), TenancyRefusal> {
+        if self.namespace != principal {
+            return Err(TenancyRefusal::Forbidden);
+        }
+        let expected = expected.ok_or(TenancyRefusal::IncarnationRequired)?;
+        if expected != self.incarnation {
+            return Err(TenancyRefusal::IncarnationChanged);
+        }
+        let issued_under = issued_under.ok_or(TenancyRefusal::LineageRequired)?;
+        if self.fences.authority(self.namespace).is_some_and(|floor| floor.admit_floor(issued_under).is_err()) {
+            return Err(TenancyRefusal::LineageSuperseded);
+        }
+        Ok(())
+    }
+}
+
+/// The ordered spans of one sliced family, keyed by their inclusive start. Vacancies have no entries.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Tenancy(BTreeMap<u32, TenancySpan>);
+
+impl Tenancy {
+    pub fn spans(&self) -> impl Iterator<Item = &TenancySpan> {
+        self.0.values()
+    }
+
+    pub fn covering(&self, coordinate: u32) -> Option<&TenancySpan> {
+        self.0.range(..=coordinate).next_back().map(|(_, span)| span)
+            .filter(|span| span.range.contains(coordinate))
+    }
+
+    /// Check the exact affected predecessor spans before producing an edition at the commit version.
+    pub fn replace(
+        &self, edit: &SeatEdit, version: NonZeroU64, incarnation: FenceIncarnation, span_limit: usize,
+    ) -> Result<Self, TenancyRefusal> {
+        let mut affected: Vec<_> = edit.seats.iter().map(|seat| cells(seat.range))
+            .chain(edit.vacate.iter().copied().map(cells)).collect();
+        affected.sort_unstable_by_key(|range| range.start);
+        if affected.is_empty() || affected.windows(2).any(|pair| pair[0].overlaps(&pair[1])) {
+            return Err(TenancyRefusal::InvalidRanges);
+        }
+        let affected = CellMask::of(affected);
+        let mut replaced = BTreeMap::new();
+        for expected in &edit.replaced {
+            if !affected.covers(&cells(expected.range)) {
+                return Err(TenancyRefusal::InvalidRanges);
+            }
+            if replaced.insert(expected.range.start(), expected).is_some() {
+                return Err(TenancyRefusal::ExpectMismatch);
+            }
+        }
+
+        let mut next = Self::default();
+        for span in self.spans() {
+            if span.tenure >= version {
+                return Err(TenancyRefusal::ExpectMismatch);
+            }
+            if affected.meets(&cells(span.range)) {
+                if replaced.remove(&span.range.start()).is_none_or(|expected| !expected.matches(*span)) {
+                    return Err(TenancyRefusal::ExpectMismatch);
+                }
+            } else {
+                next.0.insert(span.range.start(), *span);
+            }
+        }
+        if !replaced.is_empty() {
+            return Err(TenancyRefusal::ExpectMismatch);
+        }
+        if next.0.len().saturating_add(edit.seats.len()) > span_limit {
+            return Err(TenancyRefusal::SpanLimit);
+        }
+        for seat in &edit.seats {
+            next.0.insert(seat.range.start(), TenancySpan {
+                range: seat.range, participant: seat.participant, tenure: version, decision: edit.decision,
+                seated_in: incarnation, claims_required: seat.claims_required,
+            });
+        }
+        Ok(next)
+    }
+
+    /// Judge claims against this edition. The caller supplies only this family's writes in the selected arm or part.
+    /// Stage and Publish both use the same test at their respective ordered predecessors.
+    pub fn judge_claims(
+        &self, incarnation: FenceIncarnation, claims: &[TenancyMatch], writes: impl IntoIterator<Item = u32>,
+    ) -> Result<(), TenancyRefusal> {
+        for claim in claims {
+            let span = self.covering(claim.range.start()).copied();
+            let matched = span.filter(|span| claim.matches(*span)).ok_or_else(|| TenancyRefusal::TenureChanged {
+                current: span.map(|span| (span.tenure, span.decision)),
+            })?;
+            if !matched.is_seated(incarnation) {
+                return Err(TenancyRefusal::Unseated);
+            }
+        }
+
+        for coordinate in writes {
+            let covered = claims.iter().any(|claim| claim.range.contains(coordinate));
+            if let Some(span) = self.covering(coordinate)
+                && span.claims_required
+            {
+                if !span.is_seated(incarnation) {
+                    return Err(TenancyRefusal::Unseated);
+                }
+                if !covered {
+                    return Err(TenancyRefusal::ClaimMissing);
+                }
+            }
+            if !claims.is_empty() && !covered {
+                return Err(TenancyRefusal::ClaimOutside);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn cells(range: KeyHashRange) -> CellRange {
+    CellRange { start: u64::from(range.start()), end: Some(range.end()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fence::FenceLineage;
+    use rtdb_value::coord::{DatabaseId, Version};
+
+    fn version(n: u64) -> NonZeroU64 { NonZeroU64::new(n).unwrap() }
+
+    fn incarnation(database: u8, marker: u64) -> FenceIncarnation {
+        FenceIncarnation { database: DatabaseId([database; 16]), marker: Version(marker) }
+    }
+
+    fn seat(start: u32, end: u64) -> TenancySeat {
+        TenancySeat { range: KeyHashRange::new(start, end).unwrap(), participant: digest(b"participant"), claims_required: true }
+    }
+
+    fn first(seats: Vec<TenancySeat>) -> SeatEdit {
+        SeatEdit { seats, vacate: vec![], replaced: vec![], decision: digest(b"assign") }
+    }
+
+    fn expect(seat: TenancySeat, tenure: u64) -> TenancyMatch {
+        TenancyMatch { range: seat.range, participant: seat.participant, tenure: version(tenure) }
+    }
+
+    #[test]
+    fn tenancy_replaces_exact_spans_and_rejudges_claims_at_publish() {
+        let current = incarnation(1, 0);
+        let parent = seat(0, 40);
+        let active = Tenancy::default().replace(&first(vec![parent]), version(5), current, 2).unwrap();
+        let old = expect(parent, 5);
+        assert!(active.judge_claims(current, &[old], [0, 39]).is_ok());
+        assert_eq!(active.replace(&first(vec![parent]), version(6), current, 2), Err(TenancyRefusal::ExpectMismatch));
+
+        let (left, right) = (seat(0, 20), seat(20, 40));
+        let split = SeatEdit { replaced: vec![old], ..first(vec![left, right]) };
+        let decided = active.replace(&split, version(6), current, 2).unwrap();
+        assert_eq!(decided.judge_claims(current, &[old], [3]), Err(TenancyRefusal::TenureChanged {
+            current: Some((version(6), split.decision)),
+        }));
+        assert!(decided.judge_claims(current, &[expect(left, 6), expect(right, 6)], [10, 30]).is_ok());
+        assert_eq!(decided.judge_claims(current, &[], [30]), Err(TenancyRefusal::ClaimMissing));
+        assert_eq!(decided.judge_claims(current, &[expect(left, 6)], [40]), Err(TenancyRefusal::ClaimOutside));
+
+        let vacant = SeatEdit { replaced: vec![expect(right, 6)], seats: vec![], vacate: vec![right.range], decision: digest(b"vacate") };
+        let next = decided.replace(&vacant, version(7), current, 2).unwrap();
+        assert_eq!(next.spans().count(), 1);
+        assert_eq!(next.covering(30), None);
+        assert!(next.judge_claims(current, &[], [30]).is_ok());
+    }
+
+    #[test]
+    fn tenancy_inherits_unseated_spans_in_forks_and_loss_successors() {
+        let parent = incarnation(1, 0);
+        let range = seat(10, 20);
+        let inherited = Tenancy::default().replace(&first(vec![range]), version(8), parent, 1024).unwrap();
+        for successor in [incarnation(2, 0), incarnation(3, 0), incarnation(1, 10)] {
+            let held = expect(range, 8);
+            assert_eq!(inherited.judge_claims(successor, &[held], [10]), Err(TenancyRefusal::Unseated));
+            assert_eq!(inherited.judge_claims(successor, &[], [10]), Err(TenancyRefusal::Unseated));
+            let edit = SeatEdit { replaced: vec![held], ..first(vec![range]) };
+            let reseated = inherited.replace(&edit, version(12), successor, 1024).unwrap();
+            assert!(reseated.judge_claims(successor, &[expect(range, 12)], [10]).is_ok());
+        }
+    }
+
+    #[test]
+    fn tenancy_uses_the_local_stamp_floor_without_cell_register_authority() {
+        use crate::fence::{FenceAuthority, LineageStamp};
+
+        let namespace = FenceNamespace([4; 32]);
+        let current = incarnation(1, 0);
+        let lineage = FenceLineage::first(current.database);
+        let issuer = |generation, epoch| FenceIssuer { generation: version(generation), store_epoch: 0, lineage: FenceLineage { epoch, ..lineage } };
+        let newest = issuer(2, 1);
+        let mut fences = FenceRegister::default();
+        let stamp = LineageStamp::new(newest, Default::default(), newest.lineage).unwrap();
+        fences.restore_authority(namespace, FenceAuthority::new(newest, Some(stamp)).unwrap()).unwrap();
+        let predecessor = SeatPredecessor { namespace, incarnation: current, fences: &fences };
+
+        assert_eq!(predecessor.authorize(namespace, None, Some(newest)), Err(TenancyRefusal::IncarnationRequired));
+        assert_eq!(predecessor.authorize(namespace, Some(incarnation(2, 0)), Some(newest)), Err(TenancyRefusal::IncarnationChanged));
+        assert_eq!(predecessor.authorize(namespace, Some(current), None), Err(TenancyRefusal::LineageRequired));
+        assert_eq!(predecessor.authorize(FenceNamespace([7; 32]), Some(current), Some(newest)), Err(TenancyRefusal::Forbidden));
+        assert_eq!(predecessor.authorize(namespace, Some(current), Some(issuer(1, 0))), Err(TenancyRefusal::LineageSuperseded));
+        assert!(predecessor.authorize(namespace, Some(current), Some(newest)).is_ok());
+        assert!(predecessor.authorize(namespace, Some(current), Some(issuer(3, 2))).is_ok());
+    }
+}

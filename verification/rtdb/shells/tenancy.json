@@ -1,0 +1,16 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/tenancy.rs"
+      ],
+      "require": {
+        "SP1′ the seat change replaces the exact predecessor spans and takes its tenure from the commit": "affected\\.covers\\(&cells\\(expected\\.range\\)\\)[\\s\\S]*?span\\.tenure >= version[\\s\\S]*?replaced\\.remove\\(&span\\.range\\.start\\(\\)\\)\\.is_none_or\\(\\|expected\\| !expected\\.matches\\(\\*span\\)\\)[\\s\\S]*?if !replaced\\.is_empty\\(\\)[\\s\\S]*?tenure: version,",
+        "SP2′ occupied spans remain disjoint, and the space cap counts seats only": "affected\\.windows\\(2\\)\\.any\\(\\|pair\\| pair\\[0\\]\\.overlaps\\(&pair\\[1\\]\\)\\)[\\s\\S]*?next\\.0\\.len\\(\\)\\.saturating_add\\(edit\\.seats\\.len\\(\\)\\) > span_limit",
+        "SP5′ checks exact live claims and coverage by any claim on every write": "claim\\.matches\\(\\*span\\)[\\s\\S]*?!matched\\.is_seated\\(incarnation\\)[\\s\\S]*?for coordinate in writes \\{\\s*let covered = claims\\.iter\\(\\)\\.any\\(\\|claim\\| claim\\.range\\.contains\\(coordinate\\)\\);[\\s\\S]*?span\\.claims_required[\\s\\S]*?!covered \\{\\s*return Err\\(TenancyRefusal::ClaimMissing\\);",
+        "SP6′ a claim's span must match the database incarnation": "pub fn is_seated\\(self, incarnation: FenceIncarnation\\) -> bool \\{\\s*self\\.seated_in == incarnation\\s*\\}",
+        "SP9″ the declared namespace and supplied incarnation precede an ordered P1 check": "if self\\.namespace != principal[\\s\\S]*?expected\\.ok_or\\(TenancyRefusal::IncarnationRequired\\)\\?[\\s\\S]*?expected != self\\.incarnation[\\s\\S]*?issued_under\\.ok_or\\(TenancyRefusal::LineageRequired\\)\\?[\\s\\S]*?self\\.fences\\.authority\\(self\\.namespace\\)\\.is_some_and\\(\\|floor\\| floor\\.admit_floor\\(issued_under\\)\\.is_err\\(\\)\\)"
+      }
+    }
+  ]
+}

@@ -3944,3 +3944,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.3 SJ2; `scope-due-reseat`, `spec/shard.allium`.
 - mutation-controls: arm only the giver, acknowledge before arming, or omit rooted debt after a compaction.
 - shell classifications: MOVED — `carried-freeze-cleared`, `freeze-clear-armed-at-seat-open` and `split-handoff` bind the combined pre-serve and pre-adoption arming call and retain its original freeze clear. LOST — none.
+
+## Custody tenancy ordered predecessor judgement
+
+- status: todo
+- files: `rust/crates/typed/src/tenancy.rs`, `spec/shard.allium`.
+- obligation: Preserve disjoint spans under exact compare-and-replace, check all selected writes under an exact live claim, and require the database incarnation and ordered R84 P1 floor for seating.
+- maps-to: NOTE-rev3 SP1′–SP3, SP5′, SP6′ and SP9″, with review-rev2 §Rev 3 rn1.
+- mutation-controls: choose tenure independently of the commit version, omit the namespace or predecessor floor, judge a span only by its marker, or use only the first claim for coverage.
