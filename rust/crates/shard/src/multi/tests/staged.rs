@@ -58,6 +58,10 @@ impl rtdb_writer::publication::StagingPages for Custody {
 
     async fn finish(&self) -> rtdb_value::error::Result<()> { Ok(()) }
 
+    async fn staged_payload_retired(&self, page: &rtdb_format::cow_page::RootRef) -> rtdb_value::error::Result<bool> {
+        Ok(self.retired.lock().unwrap().contains(&page.address))
+    }
+
     async fn retire_unheld_payloads(&self, roots: &[StagingRoot]) -> rtdb_value::error::Result<()> {
         let mut held = std::collections::BTreeSet::new();
         for root in roots {

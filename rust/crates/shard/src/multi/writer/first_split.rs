@@ -356,7 +356,7 @@ impl ShardWriter {
     /// a directory of parts to read (one that holds none has none to scan).
     pub async fn register_first_split(&mut self, files: &dyn FirstSplitFiles, staging: Option<&StagingGround>) -> Result<FirstSplitScan> {
         let placement = self.head().meta.shard_placement();
-        if self.shard != ShardId::HOME || !placement.registers_units() || placement.scopes_erasure() {
+        if self.shard() != ShardId::HOME || !placement.registers_units() || placement.scopes_erasure() {
             return Err(unscanned("Only home scans, between its first split's Prepare and its first Place"));
         }
         let head = self.head().clone();

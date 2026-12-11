@@ -881,6 +881,10 @@ impl keyhome::KeyBucket for FailingBucket {
         self.inner.get(path)
     }
 
+    fn list<'a>(&'a self, prefix: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Vec<String>>> {
+        self.inner.list(prefix)
+    }
+
     fn put<'a>(
         &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
     ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {

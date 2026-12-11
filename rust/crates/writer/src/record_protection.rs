@@ -310,7 +310,7 @@ mod tests {
             Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::PlainCommitment))
         ));
 
-        let signer = Signer::generate();
+        let signer = Signer::generate().unwrap();
         let db_ref = DbRef {
             cell: CellId::new("cell").unwrap(),
             pool: PoolId::new("pool").unwrap(),

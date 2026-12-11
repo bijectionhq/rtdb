@@ -1373,6 +1373,10 @@ struct JournalDatabases<'a> {
     events: Arc<Mutex<Vec<String>>>,
 }
 
+impl crate::HeldParts for JournalDatabases<'_> {
+    fn held(&self, database: uuid::Uuid) -> Option<rtdb_unit_store::held_answers::HeldAnswers> { self.inner.held(database) }
+}
+
 #[async_trait::async_trait]
 impl crate::ShardDatabases for JournalDatabases<'_> {
     async fn create(&self, database: uuid::Uuid) -> Result<Arc<dyn HomeLog>> { self.inner.create(database).await }
