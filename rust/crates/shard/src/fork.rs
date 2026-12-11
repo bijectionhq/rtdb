@@ -184,6 +184,7 @@ pub(crate) fn require_capped(cap_floor: Version, capped: Version) -> Result<()> 
 ///   cell of at `u` (K-b); at `u = w` no carry lies above `u`, so the as-of view is the head view;
 /// - its grouped expiry residues every listing's, through the cut, at the places it held at `u`;
 /// - its purge frontiers the lowest each listing records (RE5(b)), which the child's re-purge reads before it serves;
+/// - its generation floors the highest each listing records (R80), never lower than any owner's admission floor;
 /// - text epochs, unit scopes, staging and held answers not inherited, as a fork child of one root.
 ///
 /// The census is not composed here: the child's census at the cut is rebuilt over this head, reading each file through its
@@ -226,6 +227,10 @@ pub fn birth_head_at(
     }
     let frontiers: Vec<&DbHead> = kept.iter().map(|(listing, _)| *listing).collect();
     let meta = meta.with_birth_purge_frontiers(&frontiers);
+    // R80: the birth's generation floors are the maximum of every listing's register, home's and each owner's, so no owner
+    // the composition reads can carry a lower admission floor into the child (or into D′, the successor of a lost home) than
+    // the one a raise or an exact purge it folded set; the fork's own inheritance from home's image is one term of the join.
+    let meta = frontiers.iter().fold(meta, |meta, listing| meta.with_generation_floors(listing.generation_floors()));
     let catalog = composed.catalog.with_published(home.meta.head().system_time, home.meta.readable_window(), None);
     let tx_id = i64::try_from(at.0).map(TxId)
         .map_err(|_| Anomaly::from_code(crate::errors::FORK_UNFLUSHED, "The fork position exceeds the transaction id range"))?;

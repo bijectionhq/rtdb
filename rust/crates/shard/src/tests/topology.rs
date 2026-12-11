@@ -353,6 +353,24 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_composing_each_owner_s_root_a
     assert!(database.log.frames().iter().all(|(_, frame)| !matches!(frame.record, Record::Shard(ShardRecord::Adopted { .. }))),
         "a fork appends no shard record");
 
+    // R80: the child's generation floors are the maximum of every listing's register: an owner's floor above home's reaches it.
+    // GUESSED fixture: the owner's floor is written into its listing's head directly, the birth point is the fork's own cut.
+    {
+        use rtdb_typed::generation_floor::{GenerationFloor, GenerationFloors};
+        let mut raised = GenerationFloors::default();
+        raised.raise([7; 32], GenerationFloor::AtLeast(4));
+        let floored = one.head().clone().with_meta(std::sync::Arc::new(one.head().meta.with_generation_floors(&raised)));
+        let listings = vec![OwnerListing { head: floored, ..listings[0].clone() }];
+        let composed = child_catalog(home.head().catalog(), &listings, SpaceId([9; 32]), c).await.unwrap();
+        let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], c.0), system_time: home.head().cut().system_time };
+        let point = crate::BirthPoint { parent: uuid::Uuid::from_bytes([1; 16]), at: c, root: [4; 32], cut, capped: c };
+        let locator = rtdb_tx::typed::placer::Locator::new(home.head(), slot_places);
+        let child = crate::birth_head(home.head(), &listings, composed, &placement, &locator, point, uuid::Uuid::from_bytes([9; 16]),
+            rtdb_fold_persisted::meta::HeadLimits::default()).unwrap();
+        assert_eq!(child.meta.generation_floors().get(&[7; 32]), GenerationFloor::AtLeast(4), "an owner's floor reaches the child");
+        assert!(home.head().meta.generation_floors().is_empty(), "home's register alone would have admitted the stale generation");
+    }
+
     let alone = Database::new();
     let parent = alone.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let image = child_catalog(parent.head().catalog(), &[], SpaceId([9; 32]), Version(1)).await.unwrap();
@@ -1141,6 +1159,43 @@ async fn a_receiver_holds_no_carry_before_its_place() {
     let mut three = ShardWriter::new(parts(&database, ShardId(3), 1).await).unwrap().with_typed_places(slot_places);
     let refused = three.carry_kept_totals(one.head(), Version(1), &[prefixes(0x40, 0x60)]).unwrap_err();
     assert_eq!(refused.code, crate::errors::TOPOLOGY_INVALID, "no carry is written before the Place");
+}
+
+/// R80: the receiver of a split joins the giver's generation floor register before its `Adopted`, by maximum: a floor the giver
+/// raised (here directly in its head, as a raise or an exact purge it folded below its root would leave it) refuses the stale
+/// generation at the receiver, the receiver's own higher floor stands, and a repeat of the carry changes nothing.
+/// (Fixture guessed, unrun: the floors are written into the giver's head directly rather than by a folded raise.)
+#[tokio::test]
+async fn a_split_carries_the_givers_generation_floors_to_the_receiver() {
+    use rtdb_typed::generation_floor::{GenerationFloor, GenerationFloors};
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    let mut raised = GenerationFloors::default();
+    raised.raise([7; 32], GenerationFloor::AtLeast(8));
+    raised.raise([8; 32], GenerationFloor::AtLeast(2));
+    let head = one.head().clone();
+    one.rebase(head.clone().with_meta(std::sync::Arc::new(head.meta.with_generation_floors(&raised)))).unwrap();
+
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
+    let mut own = GenerationFloors::default();
+    own.raise([8; 32], GenerationFloor::AtLeast(5));
+    let head = two.head().clone();
+    two.rebase(head.clone().with_meta(std::sync::Arc::new(head.meta.with_generation_floors(&own)))).unwrap();
+
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
+    let floors = two.head().meta.generation_floors().clone();
+    assert_eq!(floors.get(&[7; 32]), GenerationFloor::AtLeast(8), "the giver's floor reaches the receiver");
+    assert!(!floors.get(&[7; 32]).admits(7), "the receiver refuses a generation below the carried floor");
+    assert!(floors.get(&[7; 32]).admits(8), "the at-floor successor is admitted");
+    assert_eq!(floors.get(&[8; 32]), GenerationFloor::AtLeast(5), "the receiver's own higher floor stands: the join is a maximum");
+    assert_eq!(one.head().meta.generation_floors(), &raised, "the giver keeps its register");
+
+    // Keyed by the Place: once adopted, a repeat carries nothing.
+    assert!(!two.carry_kept_totals(one.head(), handoff.place, &[prefixes(0x40, 0x60)]).unwrap());
+    assert_eq!(two.head().meta.generation_floors(), &floors);
 }
 
 /// What a flush saw in the head it published: the carries it held, and whether the `Place` at `place` was adopted yet.

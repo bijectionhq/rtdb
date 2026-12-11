@@ -330,11 +330,40 @@ impl ShardWriter {
     /// The moved places' text statistics partials travel in the same step (SHARD-v2 ix-stats, R27, R57 §3.1), so the same
     /// flush-before-`Adopted` makes both durable. Answers whether the handoff carried a kept count or a text partial, which is
     /// what its caller flushes for.
+    ///
+    /// The giver's generation floors travel in the same step too (R80, [`Self::carry_generation_floors`]).
     pub(crate) fn carry_kept_totals(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
+        let floors = self.carry_generation_floors(giver, place)?;
+        Ok(self.carry_moved_state(giver, place, places)? || floors)
+    }
+
+    /// The per-place part of [`Self::carry_kept_totals`]: the moved places' kept counts, text epochs and unit scopes.
+    fn carry_moved_state(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         let counts = self.carry_kept_counts(giver, place, places)?;
         let epochs = self.carry_text_epochs(giver, place, places)?;
         let scopes = self.carry_scopes(giver, place, places)?;
         Ok(counts || epochs || scopes)
+    }
+
+    /// Joins the giver's generation floor register into this receiver's (R80) under the `Place` at `place`, before its
+    /// `Adopted`, in the same flush-before-`Adopted` step as the kept totals: an owner that takes cells never admits a wrapping
+    /// generation below a floor the giver held for them, whether a global raise or the closure of an exact purge set it, and
+    /// whether the record lies in the tail the receiver replayed or below the giver's root. The register is per owner, not
+    /// per place, and joins by maximum, so the whole of it travels. Keyed by the `Place`: adopted, it does nothing, and run
+    /// again before the `Adopted` it joins the same floors and changes nothing. Inert where the giver's floors raise none of
+    /// this receiver's, as at N = 1 and in a database that never raised a floor.
+    fn carry_generation_floors(&mut self, giver: &HeadState, place: Version) -> Result<bool> {
+        if self.adopted(place) {
+            return Ok(false);
+        }
+        let head = self.pipeline.durable().head().clone();
+        let joined = head.meta.with_generation_floors(giver.meta.generation_floors());
+        if joined.generation_floors() == head.meta.generation_floors() {
+            return Ok(false);
+        }
+        self.require_placed()?;
+        self.rebase(head.with_meta(Arc::new(joined)))?;
+        Ok(true)
     }
 
     /// Carries the giver's unit scopes a `Place` moves (SHARD-v2 §5.1 K13): the anchors of the cells it moves, with any freeze
@@ -621,6 +650,9 @@ impl ShardWriter {
         if !self.composed(place) {
             let head = self.pipeline.durable().head().clone();
             let giver = head.shard_root_head(merge.root).await?;
+            // R80: the merged owner admits no wrapping generation below the giver's floors, read off the giver's root the merge
+            // composes and joined by maximum into this owner's register, which the composition keeps as its metadata.
+            let head = head.clone().with_meta(Arc::new(head.meta.with_generation_floors(giver.meta.generation_floors())));
             let census = match self.census_before_merge.get(&place.0) {
                 Some(before) => {
                     let mut merged = before.clone();

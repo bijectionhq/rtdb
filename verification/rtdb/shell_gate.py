@@ -21282,6 +21282,44 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_shard_generation_floor_mutants(self):
+        shell = "shard-generation-floor"
+        self.check_rejected_replacements(
+            shell, "a scoped erase's participant report carries the exact generations its authenticated copy purged (R80)",
+            "purged_generations: share.purged_generations()?, ..Default::default()",
+            ("..Default::default()", "purged_generations: Default::default(), ..Default::default()"),
+        )
+        self.check_rejected_replacements(
+            shell, "every committed scoped erase copy reports its evidence to the ledger (R80)",
+            "evidence.push((erase.v, share.shard, scoped_evidence(&tx, &meta, owner)?));",
+            ("let _ = scoped_evidence(&tx, &meta, owner)?;",),
+        )
+        self.check_rejected_replacements(
+            shell, "a composed birth's generation floors are the maximum of every listing's register (R80)",
+            "let meta = frontiers.iter().fold(meta, |meta, listing| meta.with_generation_floors(listing.generation_floors()));",
+            ("", "let meta = frontiers.iter().take(1).fold(meta, |meta, listing| meta.with_generation_floors(listing.generation_floors()));"),
+        )
+        self.check_rejected_replacements(
+            shell, "a handoff receiver joins the giver's generation floors before its Adopted (R80)",
+            "let floors = self.carry_generation_floors(giver, place)?;",
+            ("let floors = false;",),
+        )
+        self.check_rejected_replacements(
+            shell, "a handoff receiver joins the giver's generation floors before its Adopted (R80)",
+            "Ok(self.carry_moved_state(giver, place, places)? || floors)",
+            ("Ok(self.carry_moved_state(giver, place, places)?)",),
+        )
+        self.check_rejected_replacements(
+            shell, "the handoff floor carry is a maximum join of the giver's whole register, keyed by the Place (R80)",
+            "let joined = head.meta.with_generation_floors(giver.meta.generation_floors());",
+            ("let joined = head.meta.as_ref().clone();",),
+        )
+        self.check_rejected_replacements(
+            shell, "a merge composition joins the giver's generation floors (R80)",
+            "let head = head.clone().with_meta(Arc::new(head.meta.with_generation_floors(giver.meta.generation_floors())));",
+            ("let head = head.clone();",),
+        )
+
     def test_generation_floor_mutants(self):
         shell = "generation-floor"
         self.check_rejected_replacements(

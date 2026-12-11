@@ -1521,10 +1521,16 @@ impl Sharded {
 /// What participant `owner`'s copy of a scoped erase erased (SHARD-v2 §5.1 K6, K7): its share's exact versions, and the kept
 /// totals its erases counted under `owner`, the database of the participant's own stream, at the table generations `meta`
 /// holds. A typed erase by unit erases exact versions alone, so no whole subject is named.
+///
+/// R80: also the exact protection generations the committed arm purged, read off this authenticated durable copy itself, so
+/// the family ledger entry home publishes under the mark carries them to every already-born descendant. A copy whose receipt
+/// applied no erasure carries none, so a database that never purges a generation publishes exactly what it did before.
 fn scoped_evidence(
     share: &rtdb_tx::transact::ResolvedTransact, meta: &rtdb_fold_persisted::history::DbHead, owner: uuid::Uuid,
-) -> rtdb_writer::erasure::scoped::ScopedEraseEvidence {
-    let mut evidence = rtdb_writer::erasure::scoped::ScopedEraseEvidence::default();
+) -> Result<rtdb_writer::erasure::scoped::ScopedEraseEvidence> {
+    let mut evidence = rtdb_writer::erasure::scoped::ScopedEraseEvidence {
+        purged_generations: share.purged_generations()?, ..Default::default()
+    };
     for effect in share.effects() {
         if let rtdb_tx::transact::Effect::EraseVersions { table, iid, versions, kept_counts, .. } = effect {
             evidence.versions.extend(versions.iter().map(|version| (table.clone(), *iid, *version)));
@@ -1534,7 +1540,7 @@ fn scoped_evidence(
             }));
         }
     }
-    evidence
+    Ok(evidence)
 }
 
 /// What a seated writer that runs shards does through the shard runtime ([`Sharded`]), as the writer's [`Plane`](rtdb_writer::plane::Plane) calls it.
@@ -2087,7 +2093,7 @@ impl ShardedCore for WriterCore {
                 };
                 time = tx.receipt().system_time;
                 let owner = shards.get(&share.shard).copied().unwrap_or(database);
-                evidence.push((erase.v, share.shard, scoped_evidence(&tx, &meta, owner)));
+                evidence.push((erase.v, share.shard, scoped_evidence(&tx, &meta, owner)?));
             }
             grants.push(rtdb_writer::erasure::scoped::ScopedEraseGrant {
                 version: erase.v, time, erase_by: rtdb_history::erasure_time::legal_erase_by(time),
