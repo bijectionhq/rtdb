@@ -17,7 +17,7 @@ use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::{Arc, Mutex, atomic
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState};
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLogError, segment_log_error}};
 use rtdb_value::{error::{Anomaly, Kind, Result, UnavailableKind}, coord::Version, timestamp::Timestamp};
 use uuid::Uuid;
