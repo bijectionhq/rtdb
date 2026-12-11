@@ -270,6 +270,14 @@ impl BoundedCatalog {
 
     pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.l0) }
 
+    /// How many live files of `table` are read at fewer cells than their span (SHARD-v2 R60 P1 §5): the files materialization
+    /// still has to rewrite. Read off the table's scalars, so no leaf is loaded; zero at N = 1.
+    pub fn masked_files(&self, table: &TableRef) -> u64 { self.tables.get(table).map_or(0, |slot| slot.scalars.masked) }
+
+    /// Whether any live file of any table is read masked: what `ForkMaterialized` waits on beside the fork's caps
+    /// (SHARD-v2 R60 P1 §5). Never at N = 1.
+    pub fn holds_masked_files(&self) -> bool { self.tables.0.values().any(|slot| slot.scalars.masked > 0) }
+
     pub fn retirement(&self, table: &TableRef) -> Option<TableRetirement> {
         self.tables.get(table)?.scalars.retired
     }

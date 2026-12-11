@@ -11936,6 +11936,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_owned_masks_materialize_at_a_bounded_rate_and_never_answer_from_statistics(self):
+        """SHARD-v2 R60 P1 §5: the materialization job class, ForkMaterialized after it, and no answer from a masked file's statistics."""
+        shell = "owned-mask"
+        planned = "materialization rewrites each masked file above level 0 alone, read at its mask, at most MASK_REWRITES_PER_PLAN per plan (SHARD-v2 R60 P1 §5)"
+        for law, original, replacement in (
+            (planned, ".take(MASK_REWRITES_PER_PLAN)", ""),
+            (planned, "fold)?.with_owned(owned.clone());", "fold)?.with_owned(None);"),
+            (planned, "owned.is_some() && meta.level >= 1 && !taken.contains(&meta.object.name)", "meta.level >= 1 && !taken.contains(&meta.object.name)"),
+            ("every table's plan offers its masked files' rewrites (SHARD-v2 R60 P1 §5)", "    jobs.extend(unmasked);\n", "    drop(unmasked);\n"),
+            ("a masked file's rewrite ranks below K11's removals and above every compaction (SHARD-v2 R60 P1 §5)",
+             "else if self.is_mask_rewrite() { JobRank::Unmask }", "else if false { JobRank::Unmask }"),
+            ("ForkMaterialized waits until no live file is read masked (SHARD-v2 R60 P1 §5)",
+             "if rtdb_maintenance::masked_files_remain(head.catalog())\n", "if false\n"),
+            ("a range's work answers no version count from a masked file's statistics (SHARD-v2 R60 P1 §5)",
+             "        if !trie.answers_from_metadata() { return None; }\n", ""),
+            ("the masked count a ForkMaterialized waits on is every table's masked scalar (SHARD-v2 R60 P1 §5)",
+             "any(|slot| slot.scalars.masked > 0) }", "any(|slot| slot.scalars.masked > 1) }"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_place_folds_into_the_placement_map(self):
         shell = "shard-placement"
         ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"

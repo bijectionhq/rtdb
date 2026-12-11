@@ -922,7 +922,8 @@ pub async fn located_entities_ever(
 pub struct TableWork {
     pub files: u64,
     /// The versions those files and segments hold, obsolete ones included. `None` when a file's catalog entry records
-    /// no row count.
+    /// no row count, or when a file is read masked (SHARD-v2 R60 P1 §5): its recorded count holds rows of cells it is not
+    /// read at, so it answers nothing.
     pub versions: Option<u64>,
 }
 
@@ -935,6 +936,7 @@ pub fn range_work(head: &impl ReadBasis, table: &TableRef, at: Cut) -> Result<Op
     let files = files_at(&snapshot, at_head, table, None);
     let segments = snapshot.iter_segments(table).map(|segment| u64::from(segment.row_count())).sum::<u64>();
     let versions = files.iter().try_fold(segments, |total, trie| {
+        if !trie.answers_from_metadata() { return None; }
         let rows = u64::try_from(trie.metadata.as_ref()?.row_count?).ok()?;
         total.checked_add(rows)
     });

@@ -287,3 +287,47 @@ async fn a_forks_own_files_are_never_capped() {
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1]]);
     assert!(crate::capped_files_remain(&capped, 2).await.unwrap());
 }
+
+/// `catalog(files)` with its table placed by a column, after a merge moving the upper half of the cell space into it composed
+/// with a giver that lists nothing: every file admitted before the `Place` is read at its cells in the lower half (SHARD-v2
+/// R60 P1 §3). Guessed fixture: an empty giver stands for one whose files hold no row of the moved cells.
+fn masked_catalog(files: Vec<publication::File>) -> BoundedCatalog {
+    use rtdb_value::cell::{CellMask, CellRange};
+    let home = catalog(files);
+    let table = TableRef::new("public", "foo");
+    let placed = home.table_catalog().as_ref().clone()
+        .with_placement(&table, &rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }).unwrap();
+    let home = home.with_table_catalog(Arc::new(placed));
+    let giver = home.empty_fork_image().with_catalog_id(SpaceId([2; 32]));
+    let upper = CellMask::of([CellRange::new(1 << 63, None).unwrap()]);
+    let at = home.at();
+    home.with_pending_merge(Version(at.0 + 1), upper).compose_merge(Version(at.0 + 2), Version(at.0 + 1), &giver).unwrap()
+}
+
+#[tokio::test]
+async fn a_composition_s_masked_files_are_rewritten_alone_at_a_bounded_rate_ahead_of_compaction() {
+    let table = TableRef::new("public", "foo");
+    // File 1 spans every cell; files 2 to 7 lie in the upper half, three per partition so no level split takes them.
+    let part = |seq: u64| -> &'static [u8] { if seq < 5 { &[2] } else { &[3] } };
+    let files = std::iter::once(file(1, 1, &[])).chain((2..8).map(|seq| file(seq, 2, part(seq)))).collect();
+    let masked = masked_catalog(files);
+    assert_eq!(masked.masked_files(&table), 7, "every file holding a moved cell is read masked");
+    assert!(crate::masked_files_remain(&masked), "ForkMaterialized waits on them");
+    let jobs = available_jobs(&masked).await.unwrap();
+    assert_eq!(jobs.len(), crate::MASK_REWRITES_PER_PLAN, "materialization runs at a bounded rate");
+    for job in &jobs {
+        assert_eq!(job.rank(false), crate::JobRank::Unmask);
+        assert!(job.is_mask_rewrite() && job.inputs()[0].trie().owned.is_some(), "the input is read at its mask");
+        assert_eq!(job.output().epoch(), job.inputs()[0].trie().key.epoch() + 1, "the rewrite replaces the file in place");
+        assert_eq!(job.recency_mode(), RecencyMode::Preserve);
+    }
+    assert!(crate::JobRank::Erasure < crate::JobRank::Unmask && crate::JobRank::Unmask < crate::JobRank::Compaction,
+        "below K11's removals, above every compaction");
+}
+
+#[tokio::test]
+async fn a_never_placed_catalog_holds_no_masked_file_and_plans_no_materialization() {
+    let plain = catalog(vec![file(1, 1, &[]), file(2, 2, &[2])]);
+    assert!(!crate::masked_files_remain(&plain));
+    assert!(available_jobs(&plain).await.unwrap().iter().all(|job| !job.is_mask_rewrite()));
+}

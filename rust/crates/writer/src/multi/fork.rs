@@ -333,9 +333,10 @@ impl Forks<'_> {
         }).await
     }
 
-    /// Once no current file is a fork ancestor's under a cap any more, appends `ForkMaterialized` for the highest such
-    /// cap: the child has rewritten what its caps named, and its reads have nothing left to skip. Answers whether any capped
-    /// file remains.
+    /// Once no current file is a fork ancestor's under a cap any more, and none is read masked (SHARD-v2 R60 P1 §5: a child
+    /// that composed its parent's owners reads their files at its share's cells until materialization rewrote them), appends
+    /// `ForkMaterialized` for the highest such cap: the child has rewritten what its caps named, and its reads have nothing
+    /// left to skip. Answers whether any capped or masked file remains.
     pub async fn settle_fork_caps(&mut self) -> Result<bool> {
         Box::pin(async move {
             let head = self.database.state().transactions.head();
@@ -345,7 +346,8 @@ impl Forks<'_> {
                 .chain(edge.map(|edge| edge.through.0)).max();
             let Some(at) = at else { return Ok(false) };
             let writer_epoch = self.database.authority()?;
-            if rtdb_maintenance::capped_files_remain(head.catalog(), at).await?
+            if rtdb_maintenance::masked_files_remain(head.catalog())
+                || rtdb_maintenance::capped_files_remain(head.catalog(), at).await?
                 || edge.is_some() && rtdb_maintenance::inherited_files_remain(head.catalog()).await?
             {
                 return Ok(true);

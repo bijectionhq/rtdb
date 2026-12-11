@@ -97,6 +97,40 @@
       "require": {
         "a compaction drops a masked input's rows outside its mask before every other rule (SHARD-v2 R60 P1 §5)": "if\\s+let\\s+Some\\(owned\\)\\s*=\\s*&input\\.owned\\s*\\{\\s*events\\.retain\\(\\|event\\|\\s*owned\\.holds\\(rtdb_value::cell::Cell::At\\(event\\.header\\(\\)\\.iid\\.cell\\(\\)\\)\\)\\);\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/job.rs"
+      ],
+      "require": {
+        "materialization rewrites each masked file above level 0 alone, read at its mask, at most MASK_REWRITES_PER_PLAN per plan (SHARD-v2 R60 P1 §5)": "owned\\.is_some\\(\\)\\s*\\&\\&\\s*meta\\.level\\s*>=\\s*1\\s*\\&\\&\\s*!taken\\.contains\\(\\&meta\\.object\\.name\\)\\s*\\&\\&\\s*\\(masked\\s*\\|\\|\\s*!\\*tainted\\)[\\s\\S]*?\\.take\\(MASK_REWRITES_PER_PLAN\\)[\\s\\S]*?CompactionInput::from_descriptor\\(meta,\\s*descriptor,\\s*\\(\\*admitted,\\s*\\*capped_at\\),\\s*fold\\)\\?\\.with_owned\\(owned\\.clone\\(\\)\\);",
+        "every table's plan offers its masked files' rewrites (SHARD-v2 R60 P1 §5)": "let\\s*unmasked\\s*=\\s*plan_mask_jobs\\(tries,\\s*base,\\s*\\&taken,\\s*witness\\.is_some\\(\\),\\s*fold\\)\\?;[\\s\\S]*?jobs\\.extend\\(unmasked\\);",
+        "a masked file's rewrite ranks below K11's removals and above every compaction (SHARD-v2 R60 P1 §5)": "if\\s*self\\.absorbs_erase\\.is_some\\(\\)\\s*\\|\\|\\s*self\\.purge\\.is_some\\(\\)\\s*\\{\\s*JobRank::Erasure\\s*\\}\\s*else\\s*if\\s*self\\.is_mask_rewrite\\(\\)\\s*\\{\\s*JobRank::Unmask\\s*\\}[\\s\\S]*?pub\\s+enum\\s+JobRank\\s*\\{\\s*Erasure,[\\s\\S]*?Unmask,[\\s\\S]*?Compaction,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "ForkMaterialized waits until no live file is read masked (SHARD-v2 R60 P1 §5)": "if\\s*rtdb_maintenance::masked_files_remain\\(head\\.catalog\\(\\)\\)\\s*\\|\\|"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "a range's work answers no version count from a masked file's statistics (SHARD-v2 R60 P1 §5)": "if\\s*!trie\\.answers_from_metadata\\(\\)\\s*\\{\\s*return\\s*None;\\s*\\}\\s*let\\s*rows\\s*=\\s*u64::try_from\\(trie\\.metadata\\.as_ref\\(\\)\\?\\.row_count\\?\\)\\.ok\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/tables.rs"
+      ],
+      "require": {
+        "the masked count a ForkMaterialized waits on is every table's masked scalar (SHARD-v2 R60 P1 §5)": "pub\\s*fn\\s*holds_masked_files\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.tables\\.0\\.values\\(\\)\\.any\\(\\|slot\\|\\s*slot\\.scalars\\.masked\\s*>\\s*0\\)\\s*\\}"
+      }
     }
   ]
 }
