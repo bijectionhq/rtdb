@@ -594,6 +594,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_k9_withdrawal_of_an_observed_decided_frame_advances_or_ends_the_speculative_generation(self):
+        """SHARD-v2 §5.1 K10 (R56), §7(d): the cascade's withdrawal moves the generation every observed read captured."""
+        shell = "scoped-erase"
+        for law, original, mutants in (
+            ("a K9 withdrawal of an observed Decided frame advances or ends the SpeculativeGeneration: withdrawing from the refused version moves the generation (SHARD-v2 §5.1 K10, §7(d))",
+             'pub fn withdraw_from(&mut self, position: u64) -> Vec<TxKey> {\n        self.next_generation();\n        self.discard_unpublished_from(position)',
+             ('pub fn withdraw_from(&mut self, position: u64) -> Vec<TxKey> {\n        self.discard_unpublished_from(position)',)),
+            ("a new speculative generation is a greater one of the same incarnation and ends every snapshot taken before it (SHARD-v2 §5.1 K10, §7(d))",
+             'self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
+             ('self.generation.generation = self.generation.generation.checked_add(0).expect("speculative generation exhausted");\n        self.live = Arc::new(());',
+              'self.generation.generation = self.generation.generation.checked_add(1).expect("speculative generation exhausted");',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_scoped_erase_jobs_freeze_clear_and_compaction(self):
         """SHARD-v2 §5.1 (R56) K4, §2: the stale-freeze clear and the post-purge compaction."""
         shell = "scoped-erase"

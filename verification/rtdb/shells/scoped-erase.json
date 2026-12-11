@@ -447,6 +447,15 @@
       "require": {
         "a claim reaches the owner of each row it names, and every owner where it names a placed table, an index range of one, or no region (SHARD-v2 §5.1 K5, R71)": "(?s)let\\s+Some\\(regions\\)\\s*=\\s*evidence\\.footprint\\.regions\\(\\)\\s*else\\s*\\{\\s*owners\\.extend\\(every\\.iter\\(\\)\\.copied\\(\\)\\);\\s*continue;\\s*\\};.*?owners\\.insert\\(placement\\.owner\\(cell\\)\\.shard\\);.*?if\\s+placed\\(table\\)\\s*\\{\\s*owners\\.extend\\(every\\.iter\\(\\)\\.copied\\(\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "require": {
+        "a K9 withdrawal of an observed Decided frame advances or ends the SpeculativeGeneration: withdrawing from the refused version moves the generation (SHARD-v2 §5.1 K10, §7(d))": "pub\\s+fn\\s+withdraw_from\\(\\&mut\\s+self,\\s*position:\\s*u64\\)\\s*->\\s*Vec<TxKey>\\s*\\{\\s*self\\.next_generation\\(\\);\\s*self\\.discard_unpublished_from\\(position\\)",
+        "a new speculative generation is a greater one of the same incarnation and ends every snapshot taken before it (SHARD-v2 §5.1 K10, §7(d))": "self\\.generation\\.generation\\s*=\\s*self\\.generation\\.generation\\.checked_add\\(1\\)\\.expect\\(\\\"speculative generation exhausted\\\"\\);\\s*self\\.live\\s*=\\s*Arc::new\\(\\(\\)\\);"
+      }
     }
   ]
 }

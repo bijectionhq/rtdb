@@ -701,6 +701,35 @@ mod tests {
         assert!(!new.is_live());
     }
 
+    /// SHARD-v2 §5.1 K10 (R56), §7(d): a read that observed a decided frame the fold-set check at the append then refused
+    /// (`ShardWriter::cascade` withdraws from its version) sees its generation ended and the head's advanced, and cannot be
+    /// brought forward over the withdrawn suffix; the decision below the refused one stays decided.
+    #[tokio::test]
+    async fn a_k9_withdrawal_of_an_observed_decided_frame_ends_the_generation_the_read_captured() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let mut head = speculative(&store);
+        let before = head.decision_snapshot().unwrap();
+        decide_at(&mut head, &store, Frame::at(Version(5)), &delete(&[1; 16])).await.unwrap();
+        decide_at(&mut head, &store, Frame::at(Version(6)), &delete(&[2; 16])).await.unwrap();
+        let observed = head.decision_snapshot().unwrap();
+        assert_eq!(observed.mark.position, 6, "the read observed the frame decided at 6");
+        assert!(observed.is_live());
+        assert!(head.staged_since(observed.mark).is_some(), "the head the read observed is still the head's");
+
+        let dropped = head.withdraw_from(6);
+
+        assert_eq!(dropped.len(), 1, "only the refused decision and those above it are withdrawn");
+        assert!(!observed.is_live(), "the generation the read captured over the withdrawn frame ended");
+        assert!(!before.is_live());
+        assert!(head.staged_since(observed.mark).is_none(), "the observed head is never brought forward");
+        let after = head.decision_snapshot().unwrap();
+        assert_ne!(after.mark.generation, observed.mark.generation, "the head's generation advanced");
+        assert_eq!(after.mark.generation.incarnation, observed.mark.generation.incarnation);
+        assert!(after.mark.generation.generation > observed.mark.generation.generation);
+        assert_eq!(after.mark.position, 5, "the decision below the refused one stays decided");
+        assert_eq!(head.decided_through(), 5);
+    }
+
     fn delete(key: &[u8]) -> GuardedWrite {
         GuardedWrite {
             key: key.to_vec(),
