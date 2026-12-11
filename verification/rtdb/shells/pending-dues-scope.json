@@ -1,0 +1,35 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)": "let\\ shards\\ =\\ self\\.shard_deadlines\\(reader,\\ \\&placement,\\ scope\\.owner\\)\\.await\\?;",
+        "a pending continuation binds the roots of the owners in its scope alone (R78)": "let\\ cursor_root\\ =\\ pending_cursor_root\\(home_roots,\\ \\&shard_roots,\\ suspended\\);",
+        "only a continuation is bound to its cut and roots; a watermark resumes at any cut (R78)": "if\\ let\\ Some\\(PendingResume::Cursor\\(position\\)\\)\\ =\\ \\&resume",
+        "a restore folded above a watermark's cut is reported, not resumed over (R78)": "if\\ let\\ Some\\(resumed_cut\\)\\ =\\ resumed_cut\\ \\&\\&\\ let\\ Some\\(mark\\)\\ =\\ last_restore\\ \\&\\&\\ mark\\.at\\ >\\ resumed_cut\\ \\{",
+        "a due outside the scope's coordinate window is skipped before it is judged (R78)": "if\\ !scope\\.admits_coordinate\\(due_coordinate\\(\\&head,\\ \\&row\\.row\\)\\)\\ \\{\\ continue;\\ \\}",
+        "a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)": "\\&\\&\\ scope\\.admits_coordinate\\(due_coordinate\\(\\&head,\\ \\&row\\.row\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+      ],
+      "require": {
+        "a pending selection binds its coordinate window and a watermark with it (R78)": "digest\\.update\\(window\\.end\\(\\)\\.to_be_bytes\\(\\)\\);",
+        "a pending selection binds its owner, and a watermark with it (R78)": "digest\\.update\\(owner\\.0\\.to_be_bytes\\(\\)\\);",
+        "a watermark is read back only under the selection it was issued for (R78)": "if\\ \\&watermark\\.selection_digest\\ !=\\ binding\\ \\|\\|\\ watermark\\.after\\.is_empty\\(\\)\\ \\{\\ return\\ Err\\(invalid_cursor\\(\\)\\);\\ \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/decode.rs"
+      ],
+      "require": {
+        "a pending read resumes from a continuation or a watermark, never both (R78)": "require\\(request\\.continuation\\.is_none\\(\\)\\ \\|\\|\\ request\\.watermark\\.is_none\\(\\),"
+      }
+    }
+  ]
+}

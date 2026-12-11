@@ -779,7 +779,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
         heads
     };
     let request = proto::PendingRowDuesRequest {
-        database_id: Bytes::copy_from_slice(db.0.as_bytes()), range: None, continuation: None, limit: 1, writer_epoch: None,
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()), range: None, continuation: None, limit: 1, writer_epoch: None, ..Default::default()
     };
     let principal = reader(&["orders"]).await;
     let backend = route().bind(principal.clone(), None);

@@ -82,6 +82,9 @@ impl KeyHashRange {
 
     pub fn start(self) -> u32 { self.start }
     pub fn end(self) -> u64 { self.end }
+
+    /// Whether `coordinate` lies in the half-open window.
+    pub fn contains(self, coordinate: u32) -> bool { self.start <= coordinate && u64::from(coordinate) < self.end }
 }
 
 impl TryFrom<(u32, u64)> for KeyHashRange {

@@ -300,6 +300,7 @@ impl Runner for Adapter {
             continuation: None,
             limit: 32,
             writer_epoch: self.target.writer_epoch,
+            ..Default::default()
         };
         let until = tokio::time::Instant::now() + Duration::from_secs(30);
         loop {

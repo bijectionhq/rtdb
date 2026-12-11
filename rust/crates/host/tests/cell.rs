@@ -149,7 +149,7 @@ async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
     assert_eq!(listed[0].row.row, row);
 
     let reader = SealedChangesReader::new(pool.clone(), node.storage().clone());
-    let range = || RowRange { table: Some(&table_ref), start: b"", end: None };
+    let range = || rtdb_cell::head_access::PendingScope::of_rows(RowRange { table: Some(&table_ref), start: b"", end: None });
     let page = heads.pending_row_dues(&reader, pool.as_str(), custody.0, range(), None, 2).await.unwrap();
     assert_eq!(page.rows, vec![listed[0].row.clone()]);
     let (_, snapshot) = heads.snapshot_row_dues(&reader, pool.as_str(), custody.0, page.cut, [row.clone()]).await.unwrap();

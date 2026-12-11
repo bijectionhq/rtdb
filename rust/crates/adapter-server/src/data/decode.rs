@@ -509,6 +509,12 @@ pub(crate) struct DecodedPendingRowDues {
     pub(crate) database: DatabaseId,
     pub(crate) range: Option<PendingDueRange>,
     pub(crate) continuation: Option<Bytes>,
+    /// The window of the placement coordinate the read is scoped to (SHARD-v2 R78); every coordinate when absent.
+    pub(crate) place_hash: Option<rtdb_typed::submit::reaction::KeyHashRange>,
+    /// The one owner the read is scoped to (SHARD-v2 R78); every owner when absent.
+    pub(crate) owner: Option<rtdb_format::log_record::shard::ShardId>,
+    /// The watermark of an earlier page to resume after at any cut (SHARD-v2 R78); never with a continuation.
+    pub(crate) watermark: Option<Bytes>,
     pub(crate) limit: usize,
 }
 
@@ -521,8 +527,17 @@ impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
         require_limit(request.limit <= 128, proto::refusal::LimitKind::PageSize, 128, "invalid pending row due page size")?;
         require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 256),
             "invalid pending row due continuation")?;
+        require(request.watermark.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 256),
+            "invalid pending row due watermark")?;
+        require(request.continuation.is_none() || request.watermark.is_none(),
+            "a pending row due read resumes from a continuation or a watermark, not both")?;
+        let place_hash = request.place_hash
+            .map(|window| rtdb_typed::submit::reaction::KeyHashRange::new(window.start, window.end))
+            .map(|window| window.ok_or_else(|| invalid_request_status("pending row due place hash window must be increasing within the placement coordinate")))
+            .transpose()?;
+        let owner = request.owner.map(rtdb_format::log_record::shard::ShardId);
         let limit = if request.limit == 0 { 64 } else { request.limit as usize };
-        Ok(Self { database, range, continuation: request.continuation, limit })
+        Ok(Self { database, range, continuation: request.continuation, place_hash, owner, watermark: request.watermark, limit })
     }
 }
 
@@ -670,8 +685,36 @@ mod tests {
         assert_eq!(range.table, Some(TableRef::new("app", "leases")));
         assert_eq!(range.start.as_ref(), b"a");
         assert_eq!(range.end.as_deref(), Some(b"c".as_slice()));
+        assert!(decoded.place_hash.is_none() && decoded.owner.is_none() && decoded.watermark.is_none());
         request.range.as_mut().unwrap().end = Some(Bytes::from_static(b"a"));
         assert_eq!(DecodedPendingRowDues::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    /// SHARD-v2 R78 (written unrun): the owner, the placement-coordinate window and the watermark decode; a window that is
+    /// empty or leaves the coordinate, an empty or oversized watermark, and a watermark beside a continuation are refused.
+    #[test]
+    fn pending_dues_decode_the_owner_the_coordinate_window_and_the_watermark() {
+        let request = proto::PendingRowDuesRequest {
+            database_id: Bytes::from_static(&[8; 16]),
+            place_hash: Some(proto::PlaceHashRange { start: 4, end: 1 << 32 }),
+            owner: Some(3),
+            watermark: Some(Bytes::from_static(b"settled")),
+            ..Default::default()
+        };
+        let decoded = DecodedPendingRowDues::try_from(request.clone()).unwrap();
+        let window = decoded.place_hash.unwrap();
+        assert_eq!((window.start(), window.end()), (4, 1 << 32));
+        assert_eq!(decoded.owner, Some(rtdb_format::log_record::shard::ShardId(3)));
+        assert_eq!(decoded.watermark.as_deref(), Some(b"settled".as_slice()));
+        for refused in [
+            proto::PendingRowDuesRequest { place_hash: Some(proto::PlaceHashRange { start: 4, end: 4 }), ..request.clone() },
+            proto::PendingRowDuesRequest { place_hash: Some(proto::PlaceHashRange { start: 0, end: (1 << 32) + 1 }), ..request.clone() },
+            proto::PendingRowDuesRequest { watermark: Some(Bytes::new()), ..request.clone() },
+            proto::PendingRowDuesRequest { watermark: Some(Bytes::from(vec![1; 257])), ..request.clone() },
+            proto::PendingRowDuesRequest { continuation: Some(Bytes::from_static(b"c")), ..request.clone() },
+        ] {
+            assert_eq!(DecodedPendingRowDues::try_from(refused).unwrap_err().code(), tonic::Code::InvalidArgument);
+        }
     }
 
     #[test]

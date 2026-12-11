@@ -862,6 +862,42 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("place-census", law, original, mutants)
 
+    def test_pending_dues_scope(self):
+        """R78: an owner-scoped, coordinate-windowed pending-dues read resumes from a watermark at any cut."""
+        for law, original, mutants in (
+            ("a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)",
+             "let shards = self.shard_deadlines(reader, &placement, scope.owner).await?;",
+             ("let shards = self.shard_deadlines(reader, &placement, None).await?;",)),
+            ("a pending continuation binds the roots of the owners in its scope alone (R78)",
+             "let cursor_root = pending_cursor_root(home_roots, &shard_roots, suspended);",
+             ("let cursor_root = pending_cursor_root(Some(read.roots), &shard_roots, suspended);",)),
+            ("only a continuation is bound to its cut and roots; a watermark resumes at any cut (R78)",
+             "if let Some(PendingResume::Cursor(position)) = &resume",
+             ("if let Some(PendingResume::Cursor(position) | PendingResume::Watermark(position)) = &resume",)),
+            ("a restore folded above a watermark's cut is reported, not resumed over (R78)",
+             "if let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > resumed_cut {",
+             ("if false && let Some(mark) = last_restore && mark.at > resumed_cut {",)),
+            ("a due outside the scope's coordinate window is skipped before it is judged (R78)",
+             "if !scope.admits_coordinate(due_coordinate(&head, &row.row)) { continue; }",
+             ("if false { continue; }",)),
+            ("a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)",
+             "&& scope.admits_coordinate(due_coordinate(&head, &row.row))",
+             ("&& true",)),
+            ("a pending selection binds its coordinate window and a watermark with it (R78)",
+             "digest.update(window.end().to_be_bytes());",
+             ("let _ = window.end();",)),
+            ("a pending selection binds its owner, and a watermark with it (R78)",
+             "digest.update(owner.0.to_be_bytes());",
+             ("let _ = owner;",)),
+            ("a watermark is read back only under the selection it was issued for (R78)",
+             "if &watermark.selection_digest != binding || watermark.after.is_empty() { return Err(invalid_cursor()); }",
+             ("if watermark.after.is_empty() { return Err(invalid_cursor()); }",)),
+            ("a pending read resumes from a continuation or a watermark, never both (R78)",
+             "require(request.continuation.is_none() || request.watermark.is_none(),",
+             ("require(true,",)),
+        ):
+            self.check_rejected_replacements("pending-dues-scope", law, original, mutants)
+
     def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None,
                                     control_id=None, occurrences=1):
         manifest = manifest or RULES / f"{shell}.json"
@@ -13563,7 +13599,7 @@ class ShellTests(unittest.TestCase):
             ("a fired slot is listed only from the database of the shard that owns its row's place now, never from a giver's stale copy (SHARD-v2 R12)",
              "if !holders_of(&head, database, &row.row)?.holds(shard) { continue; }", ""),
             ("a pending-dues cursor binds every owning database's roots (SHARD-v2 R12)",
-             "pending_cursor_root(read.roots, &shard_roots, suspended)", "pending_cursor_root(read.roots, &[], suspended)"),
+             "pending_cursor_root(home_roots, &shard_roots, suspended)", "pending_cursor_root(home_roots, &[], suspended)"),
             ("a row's pending slot is read at the database of the shard that owns its place now (SHARD-v2 R12)",
              "for (owner, db) in holders_of(&head, database, &row)?.holders() {", "for (owner, db) in [(ShardId::HOME, Db(database))] {"),
             ("a selected-row snapshot checks the routed holder's fired root even if home has no fires (R63)",

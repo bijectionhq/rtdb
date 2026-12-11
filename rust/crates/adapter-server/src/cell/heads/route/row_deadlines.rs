@@ -1,6 +1,6 @@
 use rtdb_history::row_deadline::{FiredKey, FiredRow, RowRange};
 use prost::Message;
-use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, SealedChangesError};
+use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, SealedChangesError};
 use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer};
 use rtdb_database::feeds::ExpiredRestore;
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
@@ -53,11 +53,20 @@ impl BoundHeads {
             start: request.range.as_ref().map_or(&[], |range| range.start.as_ref()),
             end: request.range.as_ref().and_then(|range| range.end.as_deref()),
         };
+        let scope = PendingScope { rows: selection, owner: request.owner, hashes: request.place_hash };
         let binding = selection_binding(&request, &pool, self.heads.access.cell());
-        let resume = request.continuation.as_deref().map(|bytes| decode_cursor(bytes, &binding)).transpose()?;
-        let resumed_cut = resume.as_ref().map_or(0, |resume| resume.cut);
+        let resume = match (request.continuation.as_deref(), request.watermark.as_deref()) {
+            (Some(bytes), _) => Some(PendingResume::Cursor(decode_cursor(bytes, &binding)?)),
+            (None, Some(bytes)) => Some(PendingResume::Watermark(decode_watermark(bytes, &binding)?)),
+            (None, None) => None,
+        };
+        let resumed_cut = match &resume {
+            Some(PendingResume::Cursor(position)) => position.cut,
+            Some(PendingResume::Watermark(watermark)) => watermark.cut,
+            None => 0,
+        };
         let database_id = Bytes::copy_from_slice(&request.database.0);
-        let page = match self.heads.access.pending_row_dues(reader, &pool, database, selection, resume, request.limit).await {
+        let page = match self.heads.access.pending_row_dues(reader, &pool, database, scope, resume, request.limit).await {
             Ok(page) => page,
             Err(PendingRowDuesError::Restored(mark)) => {
                 if self.sealed_changes_pool(database).await? != pool { return Err(Reason::Unavailable(Empty {})); }
@@ -92,14 +101,15 @@ impl BoundHeads {
         }
         if self.sealed_changes_pool(database).await? != pool { return Err(Reason::Unavailable(Empty {})); }
         let remainder = match page.resume {
-            Some(resume) => proto::pending_row_dues_page::Remainder::Continuation(encode_cursor(resume, binding)),
+            Some(resume) => proto::pending_row_dues_page::Remainder::Continuation(encode_cursor(resume, binding.clone())),
             None => proto::pending_row_dues_page::Remainder::Complete(Empty {}),
         };
         let last_restore = page.last_restore.map(|mark| proto::ChangesRestored {
             cap: Some(mark.cap), at: Some(mark.at), cap_time_micros: mark.cap_time_micros,
         });
+        let watermark = page.watermark.map(|watermark| encode_watermark(watermark, binding));
         Ok(PendingRowDuesResponse::Page(proto::PendingRowDuesPage {
-            through: Some(through), sealed, terminal: page.terminal, dues, remainder: Some(remainder), last_restore,
+            through: Some(through), sealed, terminal: page.terminal, dues, remainder: Some(remainder), last_restore, watermark,
         }))
     }
 }
@@ -291,7 +301,29 @@ fn selection_binding(request: &DecodedPendingRowDues, pool: &str, cell: &str) ->
         };
         digest.update(wire_range.encode_to_vec());
     }
+    // The scope of SHARD-v2 R78 joins the digest only where it is set, so an unscoped read binds the bytes it always did.
+    if let Some(window) = request.place_hash {
+        digest.update(b"\0place-hash\0");
+        digest.update(window.start().to_be_bytes());
+        digest.update(window.end().to_be_bytes());
+    }
+    if let Some(owner) = request.owner {
+        digest.update(b"\0owner\0");
+        digest.update(owner.0.to_be_bytes());
+    }
     Bytes::copy_from_slice(&digest.finalize())
+}
+
+fn encode_watermark(watermark: PendingWatermark, binding: Bytes) -> Bytes {
+    proto::PendingRowDuesWatermark {
+        selection_digest: binding, through: watermark.cut, after: Bytes::copy_from_slice(watermark.after.as_bytes()),
+    }.encode_to_vec().into()
+}
+
+fn decode_watermark(bytes: &[u8], binding: &Bytes) -> Reply<PendingWatermark> {
+    let watermark = proto::PendingRowDuesWatermark::decode(bytes).map_err(|_| invalid_cursor())?;
+    if &watermark.selection_digest != binding || watermark.after.is_empty() { return Err(invalid_cursor()); }
+    Ok(PendingWatermark { cut: watermark.through, after: FiredKey::from_bytes(watermark.after.to_vec()) })
 }
 
 fn encode_cursor(resume: PendingRowPosition, binding: Bytes) -> Bytes {
@@ -348,6 +380,31 @@ mod tests {
         assert!(decode_cursor(&opaque, &selection_binding(&selection(other_range), "pool", "cell")).is_err());
         assert!(decode_cursor(&opaque, &selection_binding(&selection(request), "elsewhere", "cell")).is_err());
     }
+    /// SHARD-v2 R78 (written unrun): a watermark binds the selection alone, so it is read back at any cut and root; the owner
+    /// and the coordinate window are part of the selection, and a scope that is unset leaves the binding as it was.
+    #[test]
+    fn pending_row_due_watermarks_bind_the_selection_including_its_owner_and_coordinate_window() {
+        let request = proto::PendingRowDuesRequest {
+            database_id: Bytes::from_static(&[1; 16]), limit: 1, ..Default::default()
+        };
+        let selection = |request| DecodedPendingRowDues::try_from(request).unwrap();
+        let unscoped = selection_binding(&selection(request.clone()), "pool", "cell");
+        let scoped = |owner, window: Option<(u32, u64)>| selection_binding(&selection(proto::PendingRowDuesRequest {
+            owner, place_hash: window.map(|(start, end)| proto::PlaceHashRange { start, end }), ..request.clone()
+        }), "pool", "cell");
+        let range = scoped(Some(2), Some((0, 1 << 31)));
+        let watermark = PendingWatermark { cut: 9, after: FiredKey::from_bytes(b"row-then-firing".to_vec()) };
+        let opaque = encode_watermark(watermark.clone(), range.clone());
+        assert_eq!(decode_watermark(&opaque, &range), Ok(watermark));
+        for other in [unscoped.clone(), scoped(Some(3), Some((0, 1 << 31))), scoped(Some(2), Some((0, 1 << 30))), scoped(None, Some((0, 1 << 31))), scoped(Some(2), None)] {
+            assert!(decode_watermark(&opaque, &other).is_err());
+        }
+        assert_ne!(scoped(Some(0), None), unscoped, "owner 0 is a scope, as an owner of a database of one shard");
+        assert!(decode_watermark(&encode_cursor(PendingRowPosition {
+            root: [2; 32], cut: 7, writer_epoch: 3, terminal: false, after: FiredKey::from_bytes(b"x".to_vec()),
+        }, range.clone()), &range).is_err(), "a continuation is not a watermark");
+    }
+
     #[test]
     fn fired_deadline_continuations_bind_the_cell_pool_and_selection() {
         let request = proto::FiredDeadlinesRequest {

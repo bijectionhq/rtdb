@@ -1036,7 +1036,7 @@ mod tests {
         assert_eq!(copied, [copied_follow_up]);
         let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
         let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
-            RowRange { table: None, start: b"", end: None }, None, 4);
+            crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None }), None, 4);
         let pending_before = pending().await.ok().expect("expected the adopted database's Exact pending page");
         assert!(!pending_before.terminal);
         assert!(pending_before.seal.is_some());
@@ -1257,7 +1257,7 @@ mod tests {
         let heads = HeadAccess::new(registers.clone(), logs, None, cell_name.clone());
         let reader = SealedChangesReader::new(pool.clone(), cell.storage().clone());
         let selection = RowRange { table: None, start: b"", end: None };
-        let while_suspended = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection, None, 4)
+        let while_suspended = heads.pending_row_dues(&reader, pool.as_str(), db.0, crate::head_access::PendingScope::of_rows(selection), None, 4)
             .await.ok().expect("pending_row_dues succeeds while suspended");
         assert!(!while_suspended.terminal);
         assert!(while_suspended.seal.is_some());
@@ -1266,18 +1266,46 @@ mod tests {
             vec![(earlier_fired.event_id, 0), (due_during.event_id, 20_000)],
         );
         let page_one = heads.pending_row_dues(&reader, pool.as_str(), db.0,
-            RowRange { table: None, start: b"", end: None }, None, 1)
+            crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None }), None, 1)
             .await.ok().expect("first suspended page");
         assert_eq!(page_one.rows.len(), 1);
         assert_eq!(page_one.rows[0].slot.armed.event_id, earlier_fired.event_id);
         let page_two = heads.pending_row_dues(&reader, pool.as_str(), db.0,
-            RowRange { table: None, start: b"", end: None }, page_one.resume, 1)
+            crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None }), page_one.resume.map(Into::into), 1)
             .await.ok().expect("second suspended page");
         assert_eq!(page_two.rows.len(), 1);
         assert_eq!(page_two.rows[0].slot.armed.event_id, due_during.event_id);
         assert_eq!(page_two.rows[0].slot.armed.at_micros, 20_000);
         assert!(page_two.resume.is_none());
         assert_eq!(log.head().await.unwrap(), suspended_head);
+
+        // SHARD-v2 R78 (written unrun): a watermark resumes after the last listed due at any cut, the same page a continuation
+        // gives; the one owner of a database of one shard is home, whose scope lists what the unscoped read lists, and no other
+        // owner lists any; a database of one shard places every row at coordinate 0.
+        {
+            use crate::head_access::{PendingResume, PendingScope};
+            use rtdb_format::log_record::shard::ShardId;
+            let everything = || RowRange { table: None, start: b"", end: None };
+            let watermark = page_one.watermark.clone().expect("a page that lists a due carries its watermark");
+            assert_eq!(watermark.after, page_one.rows[0].key());
+            let resumed = heads.pending_row_dues(&reader, pool.as_str(), db.0, PendingScope::of_rows(everything()),
+                Some(PendingResume::Watermark(watermark)), 1).await.ok().expect("a watermark resumes");
+            assert_eq!(resumed.rows, page_two.rows);
+            let at = |owner, hashes| PendingScope { rows: everything(), owner, hashes };
+            let home = heads.pending_row_dues(&reader, pool.as_str(), db.0, at(Some(ShardId::HOME), None), None, 4)
+                .await.ok().expect("home's scope");
+            assert_eq!(home.rows, while_suspended.rows);
+            let other = heads.pending_row_dues(&reader, pool.as_str(), db.0, at(Some(ShardId(7)), None), None, 4)
+                .await.ok().expect("another owner's scope");
+            assert!(other.rows.is_empty() && other.resume.is_none() && other.watermark.is_none());
+            let window = |start, end| rtdb_typed::submit::reaction::KeyHashRange::new(start, end);
+            let low = heads.pending_row_dues(&reader, pool.as_str(), db.0, at(None, window(0, 1)), None, 4)
+                .await.ok().expect("the window of coordinate 0");
+            assert_eq!(low.rows, while_suspended.rows);
+            let high = heads.pending_row_dues(&reader, pool.as_str(), db.0, at(None, window(1, 1 << 32)), None, 4)
+                .await.ok().expect("a window above coordinate 0");
+            assert!(high.rows.is_empty() && high.watermark.is_none());
+        }
 
         let current = registers.control_records().suspension(&cell_name, db).await.unwrap().unwrap();
         let resumed = current.value.resuming(Resume {

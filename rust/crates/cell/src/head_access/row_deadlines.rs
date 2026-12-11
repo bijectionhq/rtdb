@@ -28,6 +28,55 @@ pub struct PendingRowPosition {
     pub after: FiredKey,
 }
 
+/// Where a scoped pending-dues pass has settled, independent of the cut it was read at (SHARD-v2 R78): the fired key (row,
+/// then firing) of the last due a page listed, and the cut that page was read at. A later read resumes strictly after it at
+/// any cut, whichever roots have changed since, so a range's pass is not restarted by commits elsewhere. A due that fires
+/// behind it, in an earlier row, is found by the next pass from the range's start.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingWatermark {
+    pub cut: u64,
+    pub after: FiredKey,
+}
+
+/// How a pending-dues read resumes: a continuation, bound to the roots, cut and epoch it was read at and expired by any
+/// change of them in its scope, or a watermark, bound to none of them.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PendingResume {
+    Cursor(PendingRowPosition),
+    Watermark(PendingWatermark),
+}
+
+impl From<PendingRowPosition> for PendingResume {
+    fn from(position: PendingRowPosition) -> Self { Self::Cursor(position) }
+}
+
+impl From<PendingWatermark> for PendingResume {
+    fn from(watermark: PendingWatermark) -> Self { Self::Watermark(watermark) }
+}
+
+/// The dues a pending read selects (SHARD-v2 R78): the rows of `rows`, at the one owner `owner` names (every owner when
+/// absent; a database of one shard has the one owner, [`ShardId::HOME`]), whose placement coordinate lies in `hashes`
+/// (every coordinate when absent). The coordinate of a row is its cell's, the keyed hash its placement gives the row at its
+/// place; a row at home, which names no cell, and a reaction custody address, which names a place and no row, lie at
+/// coordinate 0. A scoped read reads only its owner's head, so one owner's pass neither waits for nor expires on another's.
+#[derive(Clone, Copy, Debug)]
+pub struct PendingScope<'a> {
+    pub rows: RowRange<'a>,
+    pub owner: Option<ShardId>,
+    pub hashes: Option<rtdb_typed::submit::reaction::KeyHashRange>,
+}
+
+impl<'a> PendingScope<'a> {
+    /// Every owner and every coordinate of `rows`.
+    pub fn of_rows(rows: RowRange<'a>) -> Self { Self { rows, owner: None, hashes: None } }
+
+    fn admits_coordinate(&self, coordinate: u32) -> bool {
+        self.hashes.is_none_or(|hashes| hashes.contains(coordinate))
+    }
+
+    fn admits_owner(&self, shard: ShardId) -> bool { self.owner.is_none_or(|owner| owner == shard) }
+}
+
 pub struct PendingRowDues {
     pub writer_epoch: u64,
     pub cut: u64,
@@ -37,6 +86,8 @@ pub struct PendingRowDues {
     pub last_restore: Option<RestoreMark>,
     pub rows: Vec<FiredRow>,
     pub resume: Option<PendingRowPosition>,
+    /// The last listed due's position, when the page lists any (SHARD-v2 R78).
+    pub watermark: Option<PendingWatermark>,
 }
 
 #[derive(Debug)]
@@ -136,17 +187,30 @@ pub(crate) fn deadline_holders_at_head(
         let holders = rtdb_shard::reaction_holders_in(head.shard_placement(), head.shard_roots(), home, place, |_shard, _place| false)?;
         return Ok(SlotHolders::of(&holders));
     }
-    // A typed row's cell is located by its table's placement in the head: `Home` for a table no placement declares.
-    let cell = match rtdb_value::place::split_key(row_key) {
+    let cell = row_cell_at_head(head, table, row_key);
+    let holder = rtdb_shard::deadline_owner_in(head.shard_placement(), head.shard_roots(), home, cell, |_, _| false)?;
+    Ok(SlotHolders::One(holder.shard, Db(holder.database)))
+}
+
+/// A typed row's cell, located by its table's placement in the head: `Home` for a table no placement declares.
+fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> rtdb_value::cell::Cell {
+    match rtdb_value::place::split_key(row_key) {
         Some((name, _)) => {
             let locality = rtdb_value::id::EntityId::Binary(name.to_vec());
             head.row_iids(table).cell(&rtdb_value::id::EntityId::Binary(row_key.to_vec()), Some(&locality))
                 .unwrap_or(rtdb_value::cell::Cell::Home)
         }
         None => rtdb_value::cell::Cell::Home,
-    };
-    let holder = rtdb_shard::deadline_owner_in(head.shard_placement(), head.shard_roots(), home, cell, |_, _| false)?;
-    Ok(SlotHolders::One(holder.shard, Db(holder.database)))
+    }
+}
+
+/// The placement coordinate of a due's row (SHARD-v2 R78, [`PendingScope`]): its cell's, and 0 for a row at home and for a
+/// reaction custody address, which lies at its member place's anchor cell.
+fn due_coordinate(head: &rtdb_database::read_capture::CapturedHead, row: &RowAddress) -> u32 {
+    if rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some() {
+        return 0;
+    }
+    row_cell_at_head(head, &row.table, &row.row_key).coordinate().unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -215,11 +279,13 @@ enum FiredStanding {
 }
 
 impl HeadAccess {
-    /// Every owning shard database's deadline roots at its head now, for the shards `placement` gives a place: read with
-    /// home's, so a fired or pending slot a shard's database holds is as visible as one home's holds (SHARD-v2 R12).
-    async fn shard_deadlines(&self, reader: &SealedChangesReader, placement: &ShardPlacement) -> std::result::Result<Vec<ShardDeadlines>, SealedChangesError> {
+    /// Every owning shard database's deadline roots at its head now, for the shards `placement` gives a place (only `owner`'s
+    /// when one is named): read with home's, so a fired or pending slot a shard's database holds is as visible as one home's holds (SHARD-v2 R12).
+    async fn shard_deadlines(
+        &self, reader: &SealedChangesReader, placement: &ShardPlacement, owner: Option<ShardId>,
+    ) -> std::result::Result<Vec<ShardDeadlines>, SealedChangesError> {
         let mut shards = Vec::new();
-        for (shard, db) in shard_databases(placement) {
+        for (shard, db) in shard_databases(placement).into_iter().filter(|(shard, _)| owner.is_none_or(|owner| owner == *shard)) {
             self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
             let log = self.logs.of(&reader.pool)?.database(db.0);
             let observed = match log.observe_head().await {
@@ -440,7 +506,7 @@ impl HeadAccess {
         let files = read.handle.files();
         let memory = &reader.opener.settings().memory;
         let placement = head.shard_placement().clone();
-        let shards = self.shard_deadlines(reader, &placement).await?;
+        let shards = self.shard_deadlines(reader, &placement, None).await?;
         let index_of = |db: Db| RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, db);
         let mut pending = BTreeMap::new();
         for row in selected {
@@ -470,8 +536,9 @@ impl HeadAccess {
 
     pub async fn pending_row_dues(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
-        selection: RowRange<'_>, resume: Option<PendingRowPosition>, limit: usize,
+        scope: PendingScope<'_>, resume: Option<PendingResume>, limit: usize,
     ) -> std::result::Result<PendingRowDues, PendingRowDuesError> {
+        let selection = scope.rows;
         if !(1..=128).contains(&limit) {
             return Err(Anomaly::from_code(crate::errors::PENDING_ROW_DUES, "Invalid pending row due page size").into());
         }
@@ -499,22 +566,33 @@ impl HeadAccess {
         let suspended = is_suspended().await?;
         // Every owning shard database's head is read with home's: a fired slot lies at the owner of its row's place.
         let placement = head.shard_placement().clone();
-        let shards = self.shard_deadlines(reader, &placement).await?;
+        let shards = self.shard_deadlines(reader, &placement, scope.owner).await?;
         let shard_roots: Vec<(Db, RowDeadlineRoots)> = shards.iter().map(|held| (held.db, held.roots)).collect();
-        let cursor_root = pending_cursor_root(read.roots, &shard_roots, suspended);
-        if let Some(resume) = &resume {
-            if let Some(mark) = last_restore && mark.at > resume.cut {
-                return Err(PendingRowDuesError::Restored(mark));
-            }
-            if Some(resume.root) != cursor_root || resume.cut != cut || resume.writer_epoch != writer_epoch || resume.terminal != read.terminal {
-                return Err(PendingRowDuesError::CursorExpired { last_restore });
-            }
+        let home_roots = scope.admits_owner(ShardId::HOME).then_some(read.roots);
+        // A continuation is bound to the roots of the owners in its scope alone (SHARD-v2 R78): another owner's commit
+        // leaves it valid.
+        let cursor_root = pending_cursor_root(home_roots, &shard_roots, suspended);
+        let resumed_cut = match &resume {
+            Some(PendingResume::Cursor(position)) => Some(position.cut),
+            Some(PendingResume::Watermark(watermark)) => Some(watermark.cut),
+            None => None,
+        };
+        if let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > resumed_cut {
+            return Err(PendingRowDuesError::Restored(mark));
+        }
+        if let Some(PendingResume::Cursor(position)) = &resume
+            && (Some(position.root) != cursor_root || position.cut != cut || position.writer_epoch != writer_epoch || position.terminal != read.terminal)
+        {
+            return Err(PendingRowDuesError::CursorExpired { last_restore });
         }
         let memory = &reader.opener.settings().memory;
-        let start_after = resume.map(|resume| resume.after);
+        let start_after = resume.map(|resume| match resume {
+            PendingResume::Cursor(position) => position.after,
+            PendingResume::Watermark(watermark) => watermark.after,
+        });
         // Home's own database first, then each shard's: a row lies in exactly one of them, the database of the owner of
         // its place now, so the pages merge by fired key with nothing listed twice and none of a giver's stale copy.
-        let sources: Vec<(ShardId, Db, RowDeadlineRoots)> = std::iter::once((ShardId::HOME, Db(database), read.roots))
+        let sources: Vec<(ShardId, Db, RowDeadlineRoots)> = home_roots.map(|roots| (ShardId::HOME, Db(database), roots)).into_iter()
             .chain(shards.iter().map(|held| (held.shard, held.db, held.roots)))
             .collect();
         let mut rows = Vec::new();
@@ -533,6 +611,7 @@ impl HeadAccess {
                 let complete = scanned.len() < 64;
                 for row in scanned {
                     fired_after = Some(row.key());
+                    if !scope.admits_coordinate(due_coordinate(&head, &row.row)) { continue; }
                     if !holders_of(&head, database, &row.row)?.holds(shard) { continue; }
                     // A shard's removal of a row ends its slots in the same append (R12): a slot its database holds is a
                     // live row's. Home's rows are read at home's cut, as at one shard.
@@ -562,7 +641,9 @@ impl HeadAccess {
                                 fired_at_micros: timer.at_micros,
                             },
                         };
-                        if start_after.as_ref().is_none_or(|after| row.key() > *after) && selection.contains(&row.row) {
+                        if start_after.as_ref().is_none_or(|after| row.key() > *after) && selection.contains(&row.row)
+                            && scope.admits_coordinate(due_coordinate(&head, &row.row))
+                        {
                             match holders_of(&head, database, &row.row) {
                                 Ok(holders) if holders.holds(shard) => deferred.push((shard, row)),
                                 Ok(_) => {}
@@ -592,6 +673,7 @@ impl HeadAccess {
                 root, cut, writer_epoch, terminal: read.terminal, after: last.key(),
             })
         } else { None };
+        let watermark = rows.last().map(|last| PendingWatermark { cut, after: last.key() });
         let seal = if cut == 0 { None } else {
             let exact = read.handle.adapter_exact_seal(cut).await?;
             Some(exact.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FRAME_UNAVAILABLE, "The pending due cut has no Exact seal"))?)
@@ -602,7 +684,7 @@ impl HeadAccess {
         if read.terminal { self.confirm_sealed_hold(reader, pool, database).await?; }
         Ok(PendingRowDues {
             writer_epoch, cut, time_micros: (cut > 0).then_some(head.cut().system_time.0),
-            terminal: read.terminal, seal, last_restore, rows, resume,
+            terminal: read.terminal, seal, last_restore, rows, resume, watermark,
         })
     }
 }
@@ -625,11 +707,11 @@ impl RowDeadlineRead {
 /// The identity a pending-dues cursor holds: home's fired root alone for a database of one shard (a page is bound to
 /// the bytes it always was), and for a database of shards a digest over every owning database's roots, so a cursor
 /// expires when any of them changes (SHARD-v2 R12).
-fn pending_cursor_root(home: RowDeadlineRoots, shards: &[(Db, RowDeadlineRoots)], suspended: bool) -> Option<[u8; 32]> {
+fn pending_cursor_root(home: Option<RowDeadlineRoots>, shards: &[(Db, RowDeadlineRoots)], suspended: bool) -> Option<[u8; 32]> {
     if shards.is_empty() {
-        return home_cursor_root(home, suspended);
+        return home.and_then(|home| home_cursor_root(home, suspended));
     }
-    let roots: Vec<(Option<Db>, RowDeadlineRoots)> = std::iter::once((None, home))
+    let roots: Vec<(Option<Db>, RowDeadlineRoots)> = home.map(|home| (None, home)).into_iter()
         .chain(shards.iter().map(|&(db, roots)| (Some(db), roots))).collect();
     if roots.iter().all(|(_, roots)| roots.fired.is_none() && (!suspended || roots.slots.is_none())) {
         return None;

@@ -18,7 +18,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
-        "a pending row due continuation is admitted against the typed selection of the same pool and cell": "let binding = selection_binding\\(\\&request, \\&pool, self\\.heads\\.access\\.cell\\(\\)\\);\\s*let resume = request\\.continuation\\.as_deref\\(\\)\\.map\\(\\|bytes\\| decode_cursor\\(bytes, \\&binding\\)\\)\\.transpose\\(\\)\\?;"
+        "a pending row due continuation is admitted against the typed selection of the same pool and cell": "let binding = selection_binding\\(\\&request, \\&pool, self\\.heads\\.access\\.cell\\(\\)\\);\\s*let resume = match \\(request\\.continuation\\.as_deref\\(\\), request\\.watermark\\.as_deref\\(\\)\\) \\{\\s*\\(Some\\(bytes\\), _\\) => Some\\(PendingResume::Cursor\\(decode_cursor\\(bytes, \\&binding\\)\\?\\)\\),"
       }
     },
     {

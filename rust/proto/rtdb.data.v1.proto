@@ -663,6 +663,23 @@ message PendingRowDuesRequest {
   // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
   // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
   optional uint64 writer_epoch = 5;
+  // Scope the read to the dues in one half-open window of the placement coordinate (the lineage-keyed hash of the due's row
+  // within its place; a row at home and a reaction custody address lie at coordinate 0). Absent selects every coordinate.
+  optional PlaceHashRange place_hash = 6;
+  // Scope the read to the dues one owner (shard) holds; absent selects every owner. A database of one shard has the one
+  // owner 0. A scoped read reads only its owner's head, so a continuation over it expires only on that owner's changes.
+  optional uint32 owner = 7;
+  // Resume strictly after a watermark from an earlier page of the same selection, at any cut: it is bound to the selection
+  // alone, not to the roots or cut it was read at. Mutually exclusive with continuation. A due that fires in a row before the
+  // watermark is found by the next pass from the start of the selection.
+  optional bytes watermark = 8;
+}
+
+// A half-open window [start, end) of the placement coordinate.
+message PlaceHashRange {
+  uint32 start = 1;
+  // Exclusive upper bound, at most 2^32, with start < end.
+  uint64 end = 2;
 }
 
 message PendingRowDuesReply {
@@ -689,6 +706,16 @@ message PendingRowDuesPage {
   // ever been restored. Reported on every page so consumers can detect a
   // restore discontinuity before processing re-fired dues.
   ChangesRestored last_restore = 7;
+  // The position of the page's last due; absent when the page lists none. Resume a later pass of the same selection with it
+  // in PendingRowDuesRequest.watermark.
+  optional bytes watermark = 8;
+}
+
+message PendingRowDuesWatermark {
+  bytes selection_digest = 1;
+  // The cut the page was read at: a resume reports a restore folded above it as a discontinuity.
+  uint64 through = 2;
+  bytes after = 3;
 }
 
 message PendingRowDuesCursor {

@@ -3329,7 +3329,7 @@ fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker() {
         terminal: false,
         dues: Vec::new(),
         remainder: Some(proto::pending_row_dues_page::Remainder::Complete(proto::Empty {})),
-        last_restore: Some(marker.clone()),
+        last_restore: Some(marker.clone()), watermark: None,
     };
     let reply = pending_row_dues_reply(request.database_id, Ok(PendingRowDuesResponse::Page(page)));
     let Some(proto::pending_row_dues_reply::Outcome::Page(returned)) = reply.outcome else {
