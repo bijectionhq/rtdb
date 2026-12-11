@@ -270,7 +270,8 @@ impl HomeState {
         // Stage 2's records (SHARD-v1 §9, V7): where a shard's stream lives, and the Mark (SHARD-v2 §3), whose lease a
         // waiting grant asks again on.
         let mut stage_2_record = false;
-        if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) = record {
+        if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. }
+            | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScanCovered { .. })) = record {
             match self.meta.fold_shard_record(stage_2, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),
@@ -489,6 +490,9 @@ fn restored_section(sections: &rtdb_history::Entry) -> Result<Option<rtdb_histor
 /// placement map, whatever its scope (SHARD-v1 §9, V7), so a writer's root names the map a replay of it rebuilds.
 pub(crate) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -> bool {
     if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {
+        return true;
+    }
+    if matches!(record, Record::Shard(ShardRecord::ScanCovered { .. })) {
         return true;
     }
     // A `ScopedGrant` is home's own: no shard folds the entries home owes (SHARD-v2 §5.1 K7). So is a declared loss (SHARD-v2 R60
@@ -811,6 +815,33 @@ impl Home {
         Ok((pending, database))
     }
 
+    pub(crate) async fn cover_first_split(
+        self: &Arc<Self>, places: Vec<PlaceRange>, cancelled: &tokio_util::sync::CancellationToken,
+    ) -> Result<()> {
+        if places.is_empty() {
+            return Ok(());
+        }
+        let record = Record::Shard(ShardRecord::ScanCovered { places });
+        let mut committed = self.globals_committed.subscribe();
+        loop {
+            if cancelled.is_cancelled() {
+                return Err(Anomaly::from_code(crate::errors::FIRST_SPLIT_UNSCANNED, "The first-split scan was cancelled before it recorded coverage"));
+            }
+            match self.begin_record(record.clone(), rtdb_history::Entry::default(), false, false) {
+                Ok(pending) => return pending.commit().await.map(drop),
+                Err(error) if is_home_slot_held(&error) => {
+                    // A plain home write may settle without shipping a global, so a quiet stream must also wake this retry.
+                    tokio::select! {
+                        _ = cancelled.cancelled() => {},
+                        _ = committed.changed() => {},
+                        () = tokio::time::sleep(std::time::Duration::from_millis(100)) => {},
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
     /// Takes the next version for a Pass B section entry on home's own stream, and gates every other shard's grants on
     /// it until it commits.
     pub async fn begin_global_sections(self: &Arc<Self>, sections: rtdb_history::Entry) -> Result<PendingGlobal> {
@@ -874,6 +905,11 @@ impl Home {
     ) -> Result<PendingGlobal> {
         debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
         let mut state = self.lock();
+        if matches!(&record, Record::Shard(ShardRecord::ScanCovered { .. }))
+            && (state.xacts.holds(ShardId::HOME) || state.outstanding.get(&ShardId::HOME).is_some_and(|versions| !versions.is_empty()))
+        {
+            return Err(home_slot_held());
+        }
         if after_slot && let Record::Shard(ShardRecord::Place { places, shard, .. }) = &record {
             // A `Place` involves the shard it gives to, home, and each current owner of a range it moves.
             let placement = state.meta.shard_placement();

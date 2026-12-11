@@ -131,7 +131,7 @@ async fn a_crash_mid_scan_resumes_and_registers_each_pair_once() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn home_accepts_a_commit_while_the_first_split_scan_waits_on_a_file() {
-    use crate::multi::first_split::{HeldScanRoot, RunningScan};
+    use crate::multi::first_split::{HeldScanRoot, RunningScan, ScanWork};
     use crate::owner::lane::{Job, Lane, Reply, Routes, Work};
     use std::time::Duration;
     use tokio::sync::{Notify, oneshot};
@@ -167,6 +167,7 @@ async fn home_accepts_a_commit_while_the_first_split_scan_waits_on_a_file() {
     let lane = Lane::spawn(home, routes.open(ShardId::HOME), Arc::clone(&routes), gate, Arc::new(Notify::new()));
     let scan = RunningScan::spawn(
         head, PausedFile { entered: Arc::clone(&entered), release: Arc::clone(&release) }, units.clone(), None, Arc::clone(&routes), held,
+        ScanWork { places: Vec::new(), staged: true }, Arc::new(Notify::new()),
     );
     tokio::time::timeout(Duration::from_secs(2), entered.notified()).await.unwrap();
 

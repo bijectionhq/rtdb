@@ -536,42 +536,54 @@ entity BoundRowsAtCut {
 -- Each batch the scan registers is one durable record, so a crash in the middle leaves the database prepared and unplaced, and the repeated split scans again and registers only what is not marked.
 -- R87 §8(b).1: an unreadable snapshot staged part is covered only when its keys are durably punctured in both regions.
 -- A body read failure without that proof refuses the scan retryably.
--- The first Place appends only once the scan covered every file and staged part (Registration Placed): from it on an erase by unit is a scoped Xact (K1). No erase plans a scoped Xact while the scan runs.
+-- The first Place appends after the scan covers the moving cells and every staged part.
+-- An ordinary file is scanned where its iid range intersects the scan range.
+-- A held-copy table is read by each copy's source cell, and every staged part is read whole.
+-- Completed ranges fold from the home log and survive checkpoints.
+-- The background scan covers the remaining cells, with one K3 Xact per registration batch and anchor owner.
+-- From the first Place an erase by unit is a scoped Xact (K1).
+-- Until the scan covers every cell, every scoped erase sends home a copy that folds the closure (R87 K5′).
 -- The state is one-way: a database merged back to one shard keeps registering and scoping, so §9's N = 1 bytes rule applies only to a database never placed.
 -- The scan reads home's head: its catalog lists every version within retention, current and historical, since a compaction rewrites every version within retention into its output, so the files the head names hold the history owners and pins can serve inside retention (the shard test the_first_split_registers_a_unit_only_an_overwritten_version_within_retention_carries). A version only a pinned cut, a read lease, a follower or a cursor still serves from a superseded file needs no registration: Fam names the places a unit's rows can still be written or published into, and a write or stage of the unit into any place attaches first (K3), which a closed unit refuses; that version is masked by the erase ledger on every read, and K11 reads every file by its fingerprint set whether or not its unit was registered.
--- Cost: one scan of home's files and staged parts, once, at the database's first split; never again, at a later split, a merge or a failover.
+-- A later move waits only for its moving cells still owed, including after failover.
 -- Rust: fold-persisted history::unit_scope::Registration and ShardPlacement::fold_record (Prepare, Place), shard multi::first_split (RunningScan, HomeFiles, FirstSplitFiles), Sharded::first_split_scan in split and split_to_node, tx AnchorCommit::FirstSplitScan, maintenance::unit_backfill::scan_file, unit-store RootRegister::walked.
 -- The shells are first-split and first-split-live-scan.
 invariant AFirstPlaceFollowsHomesRegistrationScan {
     for split in FirstSplitAtCut:
-        split.placed_before_scan_complete = 0
-        split.rows_before_prepare_unregistered = 0
+        split.moved_before_coverage = 0
+        split.moved_legacy_rows_unregistered = 0
         split.scoped_erases_before_place = 0
-        split.unregistered_after_placed = 0
+        split.unregistered_after_full_scan = 0
         split.unreadable_parts_skipped_without_retirement = 0
         split.scan_halted_lanes = 0
         split.scan_objects_retired_during_read = 0
+        split.held_copy_scanned_by_own_cell = 0
+        split.scoped_erases_missing_home_copy_during_scan = 0
 }
 
 entity FirstSplitAtCut {
     cut: history/Cut
-    placed_before_scan_complete: Integer
-    rows_before_prepare_unregistered: Integer
+    moved_before_coverage: Integer
+    moved_legacy_rows_unregistered: Integer
     scoped_erases_before_place: Integer
-    unregistered_after_placed: Integer
+    unregistered_after_full_scan: Integer
     unreadable_parts_skipped_without_retirement: Integer
     scan_halted_lanes: Integer
     scan_objects_retired_during_read: Integer
+    held_copy_scanned_by_own_cell: Integer
+    scoped_erases_missing_home_copy_during_scan: Integer
 }
 invariant RegisteredPlacesHoldEveryRowOfTheUnit {
     for family in UnitFamilyAtCut:
-        family.places_with_rows_unregistered = 0
+        family.covered_places_with_rows_unregistered = 0
+        family.uncovered_legacy_rows_outside_home = 0
         family.markers_without_registration = 0
 }
 
 entity UnitFamilyAtCut {
     cut: history/Cut
-    places_with_rows_unregistered: Integer
+    covered_places_with_rows_unregistered: Integer
+    uncovered_legacy_rows_outside_home: Integer
     markers_without_registration: Integer
 }
 
@@ -693,6 +705,7 @@ entity OwnerCensusAppend {
 
 -- R87 §2.3 R96: the Mark records the line time at w when Home holds a timed grant at or below it.
 -- The placement snapshot keeps the optional time floor in the Mark fold payload at the same w as its folded last-grant vector.
+-- The coverage envelope retains that same optional floor while it records which first-split cells have durable registrations.
 -- A checkpoint without a floor retains its original Mark fold encoding and the placement schema identity stays fixed at every N.
 -- A reader of an older Mark or a Mark lacking a known line time has no time evidence from it.
 -- MOVED (mark-fold-replay, shard-records): the fold and record admission binding includes the extra field and still verifies the same R79 digest.

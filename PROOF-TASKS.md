@@ -2942,7 +2942,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 - status: todo
 - files: `rust/crates/fold-persisted/src/history/unit_scope.rs` (`Registration`, `UnitScopes::{registers, scoped, registered}`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`fold_record` on `Prepare` and `Place`), `rust/crates/shard/src/multi/writer/first_split.rs` (`register_first_split`), `rust/crates/shard/src/multi/sharded.rs` (`register_before_first_place`, `split`, `split_to_node`).
-- obligation: (1) registration is monotone: no fold takes a database from `Scanning` or `Placed` back, a merge to one shard included; (2) no `Place` is appended for a database whose registration is `Never`, and the first `Place` follows a scan that covered every file of one head taken after the `Prepare` folded and every open staged part, so every (unit, place) of a row or staged part below the `Prepare` is registered when `scopes_erasure` first holds (X12); (3) `scopes_erasure` implies `registers_units`, and no scoped `Xact` is planned while `Scanning`.
+- obligation: (1) registration is monotone from `Scanning` and `Placed`, a merge to one shard included; (2) a `Place` gives only covered cells, and the first one follows the staged-parts pass; (3) `scopes_erasure` implies `registers_units`; before the first `Place` erasure is home's global, and after that an incomplete scan still requires home's scoped erase copy (R87 K5′).
 - maps-to: SHARD-v2 §5.1 K1, K3, X12 (R56); `verification/rtdb/shells/first-split.json`; `spec/shard.allium` `AFirstPlaceFollowsHomesRegistrationScan`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_the_first_place_never_appends_before_home_s_registration_scan`.
 
@@ -3513,3 +3513,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.10.5–§2.10.8 and §11 step 0a, `spec/shard.allium` `ControlPrefix`, `verification/tla/ShardControlReaders.tla`, R79 §3.3 step 1, SHARD-v1 V1 and SHARD-v2 V7/V9′.
 - mutation-controls: `verification/cases/tla-ShardControlReaders.json` and the `control-only-after-prepare` and `control-stream-sites` shell mutants.
 - shell classifications: MOVED — Home-only version routing, Home resume and hand-back, placement fold and tenure, follower Mark inputs, the R79 judge stream, and address and readback bindings now cover the dedicated Control stream. LOST — none.
+
+## R87 §8(b) first-split coverage and home copy
+
+- status: todo
+- files: `rust/crates/shard/src/multi/writer/first_split.rs` (`HomeFiles`, `AtHome`, `RunningScan`), `rust/crates/shard/src/multi/sharded.rs` (`first_split_scan`, `scan_unmoved_cells`), `rust/crates/shard/src/multi/home/scoped.rs` (`scoped_owners`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`FirstSplitCoverage`), `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs` (`MarkFoldState::encode`, `decode`), `rust/crates/maintenance/src/unit_backfill.rs` (`scan_file`, `observe_selected`), `rust/crates/fold-persisted/src/persisted/page_reader.rs` (`route_pages`).
+- obligation: `MovedCellsCovered` requires staged parts and moving cells at the first Place, `HeldCopiesFollowSource` uses each copy's source cell, and `IncompleteCoverageCopiesHome` supplies home with each closure until the durable coverage union is complete.
+  Routing skips pages only when their authenticated IID bounds exclude every selected cell.
+  Coverage advances only after the registration receipts and outstanding home frames settle, survives replay and checkpoints, and preserves never-prepared bytes.
+- maps-to: R87 §8(b) K5′, R56 K3 and X12, `spec/shard.allium`, `verification/tla/FirstSplitCellCoverage.tla`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_first_split_cell_coverage` and the move, held and erase controls registered for `FirstSplitCellCoverage`.

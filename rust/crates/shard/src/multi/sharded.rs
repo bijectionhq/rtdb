@@ -39,7 +39,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, ti
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_writer::{ComposedChild, ShardedPoint, WriterCore, flush::Publications};
 use crate::owner::lane::{Job, Lane, Queue, Reply, Routes, Work};
-use crate::multi::first_split::{HeldScanRoot, RunningScan, ScanWait};
+use crate::multi::first_split::{HeldScanRoot, RunningScan, ScanWait, ScanWork};
 use crate::multi::own::own_log::stage_adoption;
 use crate::owner::runtime::{RuntimeCore as _, ShardFactory};
 use crate::multi::own::own_db::OwnDbCore as _;
@@ -127,6 +127,7 @@ pub struct Sharded {
     /// R37, R57 §7); replaced at each operation that edits staged parts.
     staging: Option<rtdb_writer::publication::StagingGround>,
     first_split_scan: Option<RunningScan>,
+    first_split_catalog: Option<(ShardRoot, rtdb_fold_persisted::head::HeadState)>,
     /// The queue each writer at rest left, with the requests its lane did not take; a shard with a writer at rest and no
     /// queue here has never run as a task.
     queues: BTreeMap<ShardId, Queue>,
@@ -509,7 +510,7 @@ impl Sharded {
     /// and flushes; the giver flushes again, and home publishes the root of roots listing both. Answers the handoff;
     /// the receiver's database is its port's ([`Sharded::own_port`]).
     pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
-        if let Some(scan) = self.first_split_scan(giver, receiver).await? {
+        while let Some(scan) = self.first_split_scan(giver, receiver, &places).await? {
             scan.finished().await?;
         }
         let databases = Arc::clone(&self.own);
@@ -586,56 +587,99 @@ impl Sharded {
             self.flush_shard(giver).await?;
         }
         self.publish().await?;
+        self.due.notify_one();
         Ok(handoff)
     }
 
     /// Starts or joins the registration scan. The at-rest Prepare enables registration for new writes.
     /// The scan holds the published catalog in home's collection register and orders its batches through the running lanes.
-    pub(crate) async fn first_split_scan(&mut self, giver: ShardId, receiver: ShardId) -> Result<Option<ScanWait>> {
-        if self.home.placement().scopes_erasure() {
-            self.stop_first_split_scan().await;
+    pub(crate) async fn first_split_scan(&mut self, giver: ShardId, receiver: ShardId, places: &[PlaceRange]) -> Result<Option<ScanWait>> {
+        let placement = self.home.placement();
+        if giver != ShardId::HOME && placement.scopes_erasure() {
             return Ok(None);
         }
         if giver != ShardId::HOME || receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() {
             return Err(Anomaly::from_code(crate::errors::FIRST_SPLIT_UNSCANNED,
                 "A database's first split gives home's places to a configured receiver"));
         }
+        let places = placement.first_split_unscanned(places)?;
+        if places.is_empty() {
+            return Ok(None);
+        }
+        let staged = !placement.scopes_erasure();
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let incarnation = home_head.meta.incarnation_at(home_head.cut().basis.position());
-        if let Some(scan) = self.first_split_scan.as_ref().filter(|scan| scan.incarnation == incarnation) {
+        if let Some(scan) = self.first_split_scan.as_ref().filter(|scan| scan.incarnation == incarnation && scan.places == places) {
             match scan.completion.result() {
-                Some(Ok(())) => return Ok(None),
                 None => return Ok(Some(scan.completion.clone())),
-                Some(Err(_)) => {}
+                Some(_) => {}
             }
         }
+        self.start_scan(ScanWork { places, staged }, Some(receiver)).await.map(Some)
+    }
+
+    async fn start_scan(&mut self, work: ScanWork, receiver: Option<ShardId>) -> Result<ScanWait> {
         self.stop_first_split_scan().await;
-        self.rest().await?;
-        let snapshot = self.publish().await?;
-        if !self.home.placement().registers_units() {
-            let (prepare, database) = self.home.begin_prepare(receiver, self.database)?;
-            crate::multi::remote::topology::refuse_disposed(&self.home, self.own.as_ref(), database).await?;
-            prepare.commit().await?;
-        }
+        let (snapshot, head) = self.scan_catalog(receiver).await?;
         let staging = self.staging.clone();
-        let home = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        home.catch_up().await?;
-        let head = home.head().clone();
-        self.resume();
         let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.flush.units());
         let epoch = self.home.home_epoch().0;
         let root = (snapshot.through.0, snapshot.root.digest);
         records.hold_first_split_root(self.database, epoch, root).await?;
         let units = self.flush.units().clone();
-        let files = crate::HomeFiles::new(units.clone(), Arc::clone(&self.memory));
+        let files = crate::HomeFiles::new(Arc::clone(self.factory.buffers()), Arc::clone(&self.memory), &work.places);
         let held = HeldScanRoot { database: self.database, epoch, root };
-        let scan = RunningScan::spawn(head, files, units, staging, Arc::clone(&self.routes), held);
+        self.resume();
+        let scan = RunningScan::spawn(head, files, units, staging, Arc::clone(&self.routes), held, work, Arc::clone(&self.due));
         let completion = scan.completion.clone();
         self.first_split_scan = Some(scan);
-        Ok(Some(completion))
+        Ok(completion)
     }
 
-    pub(crate) async fn stop_first_split_scan(&mut self) {
+    async fn scan_catalog(&mut self, receiver: Option<ShardId>) -> Result<(ShardRoot, rtdb_fold_persisted::head::HeadState)> {
+        if let Some(catalog) = self.first_split_catalog.clone() {
+            return Ok(catalog);
+        }
+        self.rest().await?;
+        let snapshot = self.publish().await?;
+        if !self.home.placement().registers_units() && let Some(receiver) = receiver {
+            let (prepare, database) = self.home.begin_prepare(receiver, self.database)?;
+            crate::multi::remote::topology::refuse_disposed(&self.home, self.own.as_ref(), database).await?;
+            prepare.commit().await?;
+        }
+        let home = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        home.catch_up().await?;
+        let head = home.head().clone();
+        self.resume();
+        self.first_split_catalog = Some((snapshot.clone(), head.clone()));
+        Ok((snapshot, head))
+    }
+
+    async fn scan_unmoved_cells(&mut self) -> Result<()> {
+        let placement = self.home.placement();
+        if !placement.scopes_erasure() || !placement.first_split_incomplete()
+            || self.first_split_scan.as_ref().is_some_and(|scan| scan.completion.result().is_none())
+        {
+            return Ok(());
+        }
+        let places = placement.first_split_unscanned(&[PlaceRange::Home, PlaceRange::Cells { start: [0; 8], end: None }])?;
+        if !places.is_empty() {
+            self.start_scan(ScanWork { places, staged: false }, None).await?;
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scan_wait(&self) -> Option<ScanWait> {
+        self.first_split_scan.as_ref().map(|scan| scan.completion.clone())
+    }
+
+    pub(crate) async fn invalidate_first_split_scan(&mut self) {
+        self.first_split_catalog = None;
+        self.stop_first_split_scan().await;
+    }
+
+    async fn stop_first_split_scan(&mut self) {
         if let Some(scan) = self.first_split_scan.take() {
             scan.stop().await;
         }
@@ -656,7 +700,7 @@ impl Sharded {
         &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: &str,
         pool: Option<&rtdb_store::register::Pool>,
     ) -> Result<Handoff> {
-        if let Some(scan) = self.first_split_scan(giver, receiver).await? {
+        while let Some(scan) = self.first_split_scan(giver, receiver, &places).await? {
             scan.finished().await?;
         }
         self.rest().await?;
@@ -679,6 +723,7 @@ impl Sharded {
         }
         self.publish().await?;
         self.serve_seated_elsewhere();
+        self.due.notify_one();
         Ok(handoff)
     }
 
@@ -1047,6 +1092,12 @@ impl Sharded {
     /// Starts every writer at rest as its own task over the queue it left, or a new one, and routes again the requests
     /// left in the queue of a shard that runs no writer any more, a merged one, to the shard that owns them now.
     pub(crate) fn resume(&mut self) {
+        if self.first_split_scan.is_none() {
+            let placement = self.home.placement();
+            if placement.scopes_erasure() && placement.first_split_incomplete() {
+                self.due.notify_one();
+            }
+        }
         for (shard, writer) in std::mem::take(&mut self.writers) {
             let queue = self.queues.remove(&shard).unwrap_or_else(|| self.routes.open(shard));
             let lane = Lane::spawn(writer.with_arming_clock(Arc::clone(&self.arming)).with_scope_dues(self.scope_dues.clone()), queue, Arc::clone(&self.routes), self.gate_of(shard), Arc::clone(&self.due));
@@ -1174,6 +1225,12 @@ impl Sharded {
         let roots = self.roots();
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let root = self.flush.publish_roots(home_writer, roots.clone()).await?;
+        let placement = self.home.placement();
+        if placement.registers_units() && (!placement.scopes_erasure() || placement.first_split_incomplete()) {
+            self.first_split_catalog = Some((root.clone(), home_writer.head().clone()));
+        } else {
+            self.first_split_catalog = None;
+        }
         // The root of roots is durable: the shards seated elsewhere whose roots it lists can be told so.
         self.home.roots_listed(&roots);
         self.gate_of(ShardId::HOME).rooted_at(root.through);
@@ -1300,7 +1357,7 @@ impl Sharded {
     /// `Adopted` names it and composes from it (§8 step 2, R60 P1 §3); each shard's own database then folds into home's by
     /// its `Place` and is retired, disposed of once P2′ holds ([`merge_own_into_home`]).
     pub async fn merge_for_park(&mut self) -> Result<Vec<Merged>> {
-        self.stop_first_split_scan().await;
+        self.invalidate_first_split_scan().await;
         self.rest().await?;
         let shards: Vec<ShardId> = self.own_ports.keys().copied().collect();
         let mut merged = Vec::with_capacity(shards.len());
@@ -1551,7 +1608,7 @@ pub trait ShardedCore: Send + Sync {
     async fn shard_punctures(&mut self) -> Result<()>;
     /// Starts a first-split scan and returns a wait which the split caller drives outside the writer task.
     async fn split_scan_wait(
-        &mut self, giver: ShardId, receiver: ShardId,
+        &mut self, giver: ShardId, receiver: ShardId, places: &[PlaceRange],
     ) -> Result<Option<std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>>>;
     /// Splits `places` off `giver` to the new shard `receiver`, which gets a database of its own. A receiver whose writer
     /// runs on `node`, another node, is seated there by the `Place` ([`Sharded::split_to_node`]);
@@ -1807,7 +1864,7 @@ impl ShardedCore for WriterCore {
         let flush = CatalogFlush::new(self.options().database, Arc::clone(&home), publications, Arc::clone(&self.options().memory), chain);
         let mut sharded = Sharded {
             database: self.options().database, home: Arc::clone(&home), log, factory, gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
-            writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, first_split_scan: None,
+            writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, first_split_scan: None, first_split_catalog: None,
             queues: BTreeMap::new(), lanes: BTreeMap::new(),
             routes: Arc::new(Routes::new(Arc::clone(&home))), due: home.roots_due(),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
@@ -2108,6 +2165,7 @@ impl ShardedCore for WriterCore {
     }
 
     async fn shard_enforce_flush(&mut self) -> Result<()> {
+        self.sharded_or_refuse()?.scan_unmoved_cells().await?;
         if !self.sharded_or_refuse()?.flush_pending() {
             return Ok(());
         }
@@ -2203,12 +2261,12 @@ impl ShardedCore for WriterCore {
     }
 
     async fn split_scan_wait(
-        &mut self, giver: ShardId, receiver: ShardId,
+        &mut self, giver: ShardId, receiver: ShardId, places: &[PlaceRange],
     ) -> Result<Option<std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>>> {
         let staging = self.staging_ground().ok();
         let sharded = self.sharded_or_refuse()?;
         sharded.staging = staging;
-        match sharded.first_split_scan(giver, receiver).await? {
+        match sharded.first_split_scan(giver, receiver, places).await? {
             Some(wait) => Ok(Some(Box::pin(wait.finished()))),
             None => Ok(None),
         }

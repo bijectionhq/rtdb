@@ -25,11 +25,46 @@ use rtdb_history::mark_fold::{
 use rtdb_history::merkle::{Hash, Peaks, TreeRoot};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{ShardPlacement, TOP};
+use super::{FirstSplitCoverage, ShardPlacement, TOP};
 use rtdb_format::log_record::shard::ShardId;
+use rtdb_value::cell::{CellMask, CellRange};
 
 const STATE_VERSION: u8 = 1;
 const STATE_VERSION_TIME_FLOOR: u8 = 2;
+const STATE_VERSION_SCAN_COVERAGE: u8 = 3;
+
+impl FirstSplitCoverage {
+    fn put(&self, bytes: &mut Vec<u8>) {
+        bytes.push(u8::from(self.home));
+        put_u64(bytes, self.cells.runs().len() as u64);
+        for range in self.cells.runs() {
+            put_u64(bytes, range.start);
+            put_u64(bytes, (range.end_wide() - 1) as u64);
+        }
+    }
+
+    fn take(bytes: &mut &[u8]) -> Option<Self> {
+        let home = take_present(bytes)?;
+        let count = usize::try_from(take_u64(bytes)?).ok()?;
+        if count > bytes.len() / 16 {
+            return None;
+        }
+        let cells = (0..count).map(|_| {
+            let start = take_u64(bytes)?;
+            let last = take_u64(bytes)?;
+            CellRange::new(start, last.checked_add(1)).ok()
+        }).collect::<Option<Vec<_>>>()?;
+        Some(Self { home, cells: CellMask::from_runs(cells).ok()? })
+    }
+}
+
+fn take_present(bytes: &mut &[u8]) -> Option<bool> {
+    match take::<1>(bytes)? {
+        [0] => Some(false),
+        [1] => Some(true),
+        _ => None,
+    }
+}
 
 /// The canonical leaves committed by a retained placement trail step.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -101,6 +136,9 @@ pub struct MarkFoldState {
     judge: Option<std::sync::Arc<MarkOpening>>,
     /// The R96 floor for the enclosing placement's Mark version.
     pub(super) time_floor: Option<i64>,
+    /// The cells whose first-split registrations are durable (R87 §8(b)).
+    /// A legacy placed database completed its scan before the first Place.
+    pub(super) first_split_coverage: Option<FirstSplitCoverage>,
     tenures: Vec<TenureRow>,
     /// The version each placed shard's current epoch began at, by shard number.
     epoch_from: BTreeMap<u32, u64>,
@@ -154,7 +192,13 @@ impl MarkFoldState {
 
     /// The closed canonical encoding the placement snapshot carries (`ShardPlacementSnapshot.mark_fold`).
     pub fn encode(&self) -> Vec<u8> {
-        let version = if self.time_floor.is_some() { STATE_VERSION_TIME_FLOOR } else { STATE_VERSION };
+        let version = if self.first_split_coverage.is_some() {
+            STATE_VERSION_SCAN_COVERAGE
+        } else if self.time_floor.is_some() {
+            STATE_VERSION_TIME_FLOOR
+        } else {
+            STATE_VERSION
+        };
         let mut bytes = vec![version];
         put_u64(&mut bytes, self.trail_hashes.len() as u64);
         for hash in &self.trail_hashes {
@@ -197,8 +241,14 @@ impl MarkFoldState {
         if let Some(judge) = &self.judge {
             judge.put(&mut bytes);
         }
+        if version == STATE_VERSION_SCAN_COVERAGE {
+            bytes.push(u8::from(self.time_floor.is_some()));
+        }
         if let Some(time_floor) = self.time_floor {
             bytes.extend(time_floor.to_be_bytes());
+        }
+        if let Some(coverage) = &self.first_split_coverage {
+            coverage.put(&mut bytes);
         }
         bytes
     }
@@ -206,7 +256,7 @@ impl MarkFoldState {
     /// Decodes [`Self::encode`]'s bytes, refusing any other.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let mut cursor = bytes;
-        let [version @ (STATE_VERSION | STATE_VERSION_TIME_FLOOR)] = take::<1>(&mut cursor)? else {
+        let [version @ (STATE_VERSION | STATE_VERSION_TIME_FLOOR | STATE_VERSION_SCAN_COVERAGE)] = take::<1>(&mut cursor)? else {
             return None;
         };
         let hashes = take_u64(&mut cursor)?;
@@ -263,13 +313,20 @@ impl MarkFoldState {
             [1] => Some(std::sync::Arc::new(MarkOpening::take(&mut cursor)?)),
             _ => return None,
         };
-        let time_floor = if version == STATE_VERSION_TIME_FLOOR {
+        let has_time_floor = version == STATE_VERSION_TIME_FLOOR
+            || (version == STATE_VERSION_SCAN_COVERAGE && take_present(&mut cursor)?);
+        let time_floor = if has_time_floor {
             Some(i64::from_be_bytes(take(&mut cursor)?))
         } else {
             None
         };
+        let first_split_coverage = if version == STATE_VERSION_SCAN_COVERAGE {
+            Some(FirstSplitCoverage::take(&mut cursor)?)
+        } else {
+            None
+        };
         cursor.is_empty().then_some(Self {
-            trail_hashes, trail, openings, judge, time_floor, tenures, epoch_from, merge_fences, segments, tables, incarnation, undone, restoring, placed_from, home,
+            trail_hashes, trail, openings, judge, time_floor, first_split_coverage, tenures, epoch_from, merge_fences, segments, tables, incarnation, undone, restoring, placed_from, home,
         })
     }
 }
@@ -624,5 +681,20 @@ mod tests {
         assert_eq!(&new[old.len()..], &(-1i64).to_be_bytes());
         assert_eq!(MarkFoldState::decode(&new), Some(with_floor));
         assert_eq!(MarkFoldState::decode(&new[..new.len() - 1]), None);
+    }
+
+    #[test]
+    fn scan_coverage_keeps_the_top_cell_and_an_optional_mark_time() {
+        let coverage = FirstSplitCoverage {
+            home: true,
+            cells: CellMask::of([CellRange::new(0, Some(42)).unwrap(), CellRange::new(75, None).unwrap()]),
+        };
+        for time_floor in [None, Some(-1)] {
+            let covered = MarkFoldState { time_floor, first_split_coverage: Some(coverage.clone()), ..state() };
+            let bytes = covered.encode();
+            assert_eq!(bytes[0], STATE_VERSION_SCAN_COVERAGE);
+            assert_eq!(MarkFoldState::decode(&bytes), Some(covered));
+            assert_eq!(MarkFoldState::decode(&bytes[..bytes.len() - 1]), None);
+        }
     }
 }

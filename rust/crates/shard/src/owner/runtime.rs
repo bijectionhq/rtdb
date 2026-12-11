@@ -61,6 +61,8 @@ impl ShardFactory {
     /// The number of shards the database is configured with, home included.
     pub(crate) fn shards(&self) -> NonZeroU32 { self.shards }
 
+    pub(crate) fn buffers(&self) -> &Arc<BufferPool> { &self.buffers }
+
     /// The database's fork family closure, which every shard writer decides under and every read of an owner is admitted under.
     pub(crate) fn family(&self) -> &Arc<FamilyClosure> { &self.family }
 

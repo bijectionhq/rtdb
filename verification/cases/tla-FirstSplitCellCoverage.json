@@ -1,0 +1,9 @@
+{
+  "defaults": { "tool": "tlc", "source": "verification/tla/FirstSplitCellCoverage.tla" },
+  "cases": [
+    { "name": "tlc-first-split-cell-coverage", "config": "verification/tla/FirstSplitCellCoverage.cfg" },
+    { "name": "tlc-first-split-cell-coverage-move", "config": "verification/tla/FirstSplitCellCoverageMove.cfg", "violation": "MovedCellsCovered" },
+    { "name": "tlc-first-split-cell-coverage-held", "config": "verification/tla/FirstSplitCellCoverageHeld.cfg", "violation": "HeldCopiesFollowSource" },
+    { "name": "tlc-first-split-cell-coverage-erase", "config": "verification/tla/FirstSplitCellCoverageErase.cfg", "violation": "IncompleteCoverageCopiesHome" }
+  ]
+}

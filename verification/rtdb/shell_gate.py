@@ -565,7 +565,7 @@ class ShellTests(unittest.TestCase):
              '"A member never placed is not scoped and resolves no family erase"));\n        }\n        self.derive_erase(resolution).await',
              ('"A member never placed is not scoped and resolves no family erase"));\n        }\n        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "unresolved"))',)),
             ("a scoped grant's participants are every owner of each family place and each anchor (SHARD-v2 §5.1 K5, X11)",
-             'places.chain(anchors).chain(units).collect()',
+             'places.chain(anchors).chain(units).chain(placement.first_split_incomplete().then_some(ShardId::HOME)).collect()',
              ('anchors.chain(units).collect()',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -6026,7 +6026,7 @@ class ShellTests(unittest.TestCase):
              "ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {\n        return true;",
              "ShardRecord::Stream { .. })) {\n        return true;"),
             ("every shard writer folds Prepare, Stream and Mark at their versions",
-             "Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }\n                | ShardRecord::ShardSuccession { .. })) => {\n                self.pipeline",
+             "Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }\n                | ShardRecord::ShardSuccession { .. } | ShardRecord::ScanCovered { .. })) => {\n                self.pipeline",
              "Record::Shard(stage_2 @ ShardRecord::Stream { .. }) => {\n                self.pipeline"),
             ("home's writer of shards folds every frame's witness after a split, as its replay of home's log does",
              "        self.pipeline.fold_control(|meta| Ok(meta.witnessed(lo)))\n",
@@ -8907,6 +8907,50 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_first_split_cell_coverage(self):
+        shell = "first-split-cell-coverage"
+        for law, original, mutants in (
+            ("the split scans only the uncovered ranges it is about to move (R87 §8(b))",
+             "let places = placement.first_split_unscanned(places)?;",
+             ("let places = Vec::new();", "let places = places.to_vec();")),
+            ("the background scan covers the remaining home ranges after the first Place (R87 §8(b))",
+             "self.start_scan(ScanWork { places, staged: false }, None).await?;", ("drop(places);",)),
+            ("held copy files are considered regardless of their iid bounds and their attachments are filtered by source cell (R87 §8(b))",
+             "Locate::HeldSource(&at_source)", ("Locate::Iid",)),
+            ("held copy files are considered regardless of their iid bounds and their attachments are filtered by source cell (R87 §8(b))",
+             "trie, table, locate, &|cell| self.contains(cell),", ("trie, table, locate, &|_| true,",)),
+            ("the scan checks the selected source or iid cell before reading the row attachments (R87 §8(b))",
+             "if !selected(cell) {", ("if false {",)),
+            ("an ordinary placed file is selected only when its iid bounds intersect the moving range (R87 §8(b))",
+             "start <= last && u128::from(first) < end", ("true", "start < last && u128::from(first) < end")),
+            ("placed files use their page index to skip unrelated data pages and other tables read whole (R87 §8(b))",
+             "route_pages(storage, memory, || Ok(()), slug, trie, intersects).await?;",
+             ("route_pages(storage, memory, || Ok(()), slug, trie, |_, _| true).await?;",)),
+            ("coverage orders after outstanding home frames and transactions (R87 §8(b), V1)",
+             "state.xacts.holds(ShardId::HOME) || state.outstanding.get(&ShardId::HOME).is_some_and(|versions| !versions.is_empty())",
+             ("state.xacts.holds(ShardId::HOME)", "state.outstanding.get(&ShardId::HOME).is_some_and(|versions| !versions.is_empty())")),
+            ("registration batches use the anchor owner and settle before coverage is recorded (R87 §8(b))",
+             "owners.entry(owner).or_default().push(attach);", ("owners.entry(ShardId::HOME).or_default().push(attach);",)),
+            ("registration batches use the anchor owner and settle before coverage is recorded (R87 §8(b))",
+             "result = scan_snapshot(&head, &files, staging.as_ref(), scan_staged, &mut registrations) => result,",
+             ("result = async { Ok(FirstSplitScan::default()) } => result,",)),
+            ("each staged part is opened whole even when the moved range does not include it (R87 §8(b))",
+             'let part = StagingPartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;\n            let body =',
+             ('let part = StagingPartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;\n'
+              '            if part.units.is_empty() { continue; }\n            let body =',)),
+            ("a scoped erase sends home a copy until durable scan coverage is complete (R87 K5′)",
+             ".chain(placement.first_split_incomplete().then_some(ShardId::HOME))", ("",)),
+            ("scan coverage grows by union and survives placement snapshots (R87 §8(b))",
+             "coverage.cells = coverage.cells.union(&added.cells);", ("coverage.cells = added.cells;",)),
+            ("the coverage payload is written and read only within its new envelope (R87 §8(b), §9)",
+             "if let Some(coverage) = &self.first_split_coverage {\n            coverage.put(&mut bytes);",
+             ("if let Some(coverage) = &self.first_split_coverage {",)),
+            ("the coverage payload is written and read only within its new envelope (R87 §8(b), §9)",
+             "let first_split_coverage = if version == STATE_VERSION_SCAN_COVERAGE {",
+             ("let first_split_coverage = if true {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_the_first_place_never_appends_before_home_s_registration_scan(self):
         """SHARD-v2 §5.1 K1, K3, X12 (R56): a database is scoped from its first Place, with no switch. Its first split's Prepare turns
         registration on for good, home's scan registers every pair its files and staged parts attach, and only then the Place
@@ -8915,23 +8959,23 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             ("the first Place of a database never appends before its registration scan completes (SHARD-v2 §5.1 X12, R56)",
              "pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {\n"
-             "        if let Some(scan) = self.first_split_scan(giver, receiver).await? {\n            scan.finished().await?;\n        }",
+             "        while let Some(scan) = self.first_split_scan(giver, receiver, &places).await? {\n            scan.finished().await?;\n        }",
              ("pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {",)),
             ("a first split to another node registers home's rows between its Prepare and its seating Place (SHARD-v2 §5.1 X12, R56)",
              "pool: Option<&rtdb_store::register::Pool>,\n    ) -> Result<Handoff> {\n"
-             "        if let Some(scan) = self.first_split_scan(giver, receiver).await? {\n            scan.finished().await?;\n        }",
+             "        while let Some(scan) = self.first_split_scan(giver, receiver, &places).await? {\n            scan.finished().await?;\n        }",
              ("pool: Option<&rtdb_store::register::Pool>,\n    ) -> Result<Handoff> {",)),
-            ("only a database never placed scans, and only home's places are given at its first split (SHARD-v2 §5.1 X12, R56)",
+            ("the first split and every outstanding scan range come from home (R87 §8(b), R56 X12)",
              "if giver != ShardId::HOME || receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() {",
              ("if receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() {",)),
             ("home flushes every row below the Prepare into its files before the scan (SHARD-v2 §5.1 X12, R56)",
-             "let snapshot = self.publish().await?;\n        if !self.home.placement().registers_units()",
-             ("let snapshot = unsafe_root;\n        if !self.home.placement().registers_units()",)),
+             "let snapshot = self.publish().await?;\n        if !self.home.placement().registers_units() && let Some(receiver) = receiver",
+             ("let snapshot = unsafe_root;\n        if !self.home.placement().registers_units() && let Some(receiver) = receiver",)),
             ("the scan reads one head, every file it lists in one total order, and resumes strictly after the last it read (SHARD-v2 §5.1 X12, R56)",
              "after = Some(scan.name);", ("after = None;",)),
             ("a scan with no staging ground is refused where home holds staged parts (SHARD-v2 §5.1 X12, R56)",
-             "if staging.is_none() && head.meta.staging_root().directory().is_some() {",
-             ("if false {", "if staging.is_none() && head.meta.staging_root().directory().is_none() {")),
+             "if scan_staged && staging.is_none() && head.meta.staging_root().directory().is_some() {",
+             ("if false {", "if scan_staged && staging.is_none() && head.meta.staging_root().directory().is_none() {")),
             ("the scan covers every open staged part of home's staging root after its files (SHARD-v2 §5.1 X12, R56)",
              "after = Some(last.clone());\n        for (_, staged) in page {",
              ("after = None;\n        for (_, staged) in page {",)),
@@ -8942,11 +8986,12 @@ class ShellTests(unittest.TestCase):
              "let commit = AnchorCommit::FirstSplitScan { attaches: batch.to_vec() };",
              ("let commit = AnchorCommit::Stage { attaches: batch.to_vec() };",)),
             ("a file's rows are read as placed or unplaced by its table's placement at the scanned head (SHARD-v2 §5.1 X12)",
-             "} else if head.snapshot().placement(&table).is_home() {\n            Locate::Home", ("} else if true {\n            Locate::Home",)),
+             "} else if head.snapshot().placement(table).is_home() {\n            Locate::Home", ("} else if true {\n            Locate::Home",)),
             ("the files are listed in one total order by table oid and data key, strictly after the last read (SHARD-v2 §5.1 X12)",
-             "if after.is_some_and(|after| name.as_str() <= after) || least.as_ref().is_some_and(|(least, _, _)| *least <= name) {",
-             ("if after.is_some_and(|after| name.as_str() < after) || least.as_ref().is_some_and(|(least, _, _)| *least <= name) {",
-              "if after.is_some_and(|after| name.as_str() <= after) {")),
+             "files.partition_point(|file| after.is_some_and(|after| file.name.as_str() <= after))",
+             ("files.partition_point(|file| after.is_some_and(|after| file.name.as_str() < after))", "0")),
+            ("the files are listed in one total order by table oid and data key, strictly after the last read (SHARD-v2 §5.1 X12)",
+             "files.sort_unstable_by(|a, b| a.name.cmp(&b.name));", ("",)),
             ("the first Prepare turns registration on and the first Place scopes the database (SHARD-v2 §5.1 K1, K3, R56)",
              "                next.scopes = next.scopes.registered(Registration::Scanning);",
              ("                next.scopes = next.scopes.registered(Registration::Placed);", "                let _ = Registration::Scanning;")),
@@ -11049,7 +11094,7 @@ class ShellTests(unittest.TestCase):
              'split_receiver_base(&base, catalog_id(self.database, giver), places)?;\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts('),
             (law9, '&handoff, &mut writer, frontier, self.limits.unpublished_bytes,',
              '&handoff, &mut writer, handoff.place, self.limits.unpublished_bytes,'),
-            (law10, '        if giver != ShardId::HOME {\n            self.flush_shard(giver).await?;\n        }\n        self.publish().await?;\n        Ok(handoff)',
+            (law10, '        if giver != ShardId::HOME {\n            self.flush_shard(giver).await?;\n        }\n        self.publish().await?;\n        self.due.notify_one();\n        Ok(handoff)',
              '        self.publish().await?;\n        Ok(handoff)'),
             (law11, 'parks_as_one(&self.home, home_writer)?;',
              'let _ = home_writer;'),
@@ -11126,6 +11171,12 @@ class ShellTests(unittest.TestCase):
         wake = "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions"
         listed = "an own log is trimmed only through a listed root above Stream, once per root"
         published = ("        let root = self.flush.publish_roots(home_writer, roots.clone()).await?;\n"
+                     "        let placement = self.home.placement();\n"
+                     "        if placement.registers_units() && (!placement.scopes_erasure() || placement.first_split_incomplete()) {\n"
+                     "            self.first_split_catalog = Some((root.clone(), home_writer.head().clone()));\n"
+                     "        } else {\n"
+                     "            self.first_split_catalog = None;\n"
+                     "        }\n"
                      "        // The root of roots is durable: the shards seated elsewhere whose roots it lists can be told so.\n"
                      "        self.home.roots_listed(&roots);\n"
                      "        self.gate_of(ShardId::HOME).rooted_at(root.through);\n        self.trim_own().await;\n")
@@ -14460,7 +14511,7 @@ class ShellTests(unittest.TestCase):
             ("fold_fn", "|| place > self.version", ""),
             ("fold_fn", ".entry(place).or_insert(at);", ".insert(place, at);"),
             ("encode", "adoptions: self.adoptions.iter().flat_map(", "adoptions: Vec::<proto::AdoptionEntry>::new().into_iter().chain(self.adoptions.iter().flat_map("),
-            ("decode", "            retired,\n            merged,\n            adoptions,\n            mark_fold:", "            retired,\n            merged,\n            adoptions: BTreeMap::new(),\n            mark_fold:"),
+            ("decode", "            retired,\n            merged,\n            adoptions,\n            mark_fold,", "            retired,\n            merged,\n            adoptions: BTreeMap::new(),\n            mark_fold,"),
             ("hot", "head.shard_roots(), home, cell, |_, _| false)?", "&[], home, cell, |_, _| false)?"),
             ("hot", "|_, _| false)?", "|_, _| true)?"),
             ("record", "if shard == ShardId::HOME || self.placement().adopted(shard, place.0) {", "if shard == ShardId::HOME {"),
@@ -17745,10 +17796,10 @@ class ShellTests(unittest.TestCase):
             ("the checkpoint keeps the floor only for its own Mark (R87 §2.3 R96)",
              "next.mark_fold.time_floor = *time_floor;", "next.mark_fold.time_floor = None;"),
             ("a checkpoint without a floor keeps the original Mark fold bytes (R87 §9)",
-             "let version = if self.time_floor.is_some() { STATE_VERSION_TIME_FLOOR } else { STATE_VERSION };",
-             "let version = STATE_VERSION_TIME_FLOOR;"),
+             "} else if self.time_floor.is_some() {",
+             "} else if true {"),
             ("a checkpoint decodes a floor only with the extended Mark fold envelope (R87 §2.3 R96)",
-             "let time_floor = if version == STATE_VERSION_TIME_FLOOR {", "let time_floor = if true {"),
+             "let time_floor = if has_time_floor {", "let time_floor = if true {"),
             ("log and checkpoint readers use the floor of the vector's own Mark (R87 §2.3 R96)",
              "time_floor: placement.mark_time_floor().map(Timestamp),", "time_floor: None,"),
         ):
@@ -20632,8 +20683,8 @@ class ShellTests(unittest.TestCase):
              "for unit in erasure_units_of(table, event, memory)? {",
              ("for unit in rtdb_fold_persisted::catalog::event_units(event, memory)? {",)),
             (": the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)",
-             "trie.data_object().as_ref(), &table, locate, &self.memory,",
-             ("trie.data_object().as_ref(), &rtdb_value::id::TableRef::new(\"app\", \"t\"), locate, &self.memory,",)),
+             "trie, table, locate,",
+             ("trie, &rtdb_value::id::TableRef::new(\"app\", \"t\"), locate,",)),
             (": a subject erase leaves each owner's copy readable and selected by no subject unit",
              'assert!(!units.contains(&subject), "the subject\'s unit selects no held copy: neither the mask nor K11 removes it");',
              ("",)),
@@ -20683,8 +20734,8 @@ class ShellTests(unittest.TestCase):
              "Locate::HeldSource(&at_source)",
              ("Locate::Home",)),
             (": a held file with no evidence of its holds' units is refused before it is read (no backfill)",
-             "descriptor.require_held_unit_evidence(&table)?;",
-             ("", "let _ = descriptor.require_held_unit_evidence(&table);")),
+             "descriptor.require_held_unit_evidence(table)?;",
+             ("", "let _ = descriptor.require_held_unit_evidence(table);")),
             (": a held copy is current only when its attachments name its hold's unit (R75)",
              "encoded_unit_digests(event, &[UNITS], memory)?.contains(&UnitDigest::of(&hold_unit(&hold)))",
              ("true", "encoded_unit_digests(event, &[UNITS], memory)?.contains(&UnitDigest::of(&hold))")),

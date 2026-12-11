@@ -218,7 +218,7 @@ impl Sharded {
     pub(crate) async fn restore_to_time(
         &mut self, context: RestoreContext, time: Timestamp, keep_undone: Option<String>,
     ) -> Result<RestoredShards> {
-        self.stop_first_split_scan().await;
+        self.invalidate_first_split_scan().await;
         self.rest().await?;
         if !self.home.declared_losses().is_empty() {
             return self.lose_owners(context, Vec::new(), Some(time)).await;
@@ -240,7 +240,7 @@ impl Sharded {
     /// `rtdb.multi/restore-cut`. A repeat of a rewind that landed, with nothing written above its record since, answers the restore it
     /// made. A declared loss of an owner in progress refuses the rewind `rtdb.shard/restoring`: its procedure fixes its own cut.
     pub(crate) async fn restore_to_version(&mut self, context: RestoreContext, version: Version) -> Result<RestoredShards> {
-        self.stop_first_split_scan().await;
+        self.invalidate_first_split_scan().await;
         self.rest().await?;
         if !self.home.declared_losses().is_empty() {
             return Err(Anomaly::from_code(crate::errors::RESTORING, "A declared loss of an owner fixes its own cut; rewind once it finished"));

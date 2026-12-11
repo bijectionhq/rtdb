@@ -103,7 +103,7 @@ impl HomeResume {
                     if let Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
                         | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScopedGrant { .. }
                         | ShardRecord::ShardSuccession { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::OwnerSegment { .. }
-                        | ShardRecord::Lease { .. })) = &frame.record
+                        | ShardRecord::Lease { .. } | ShardRecord::ScanCovered { .. })) = &frame.record
                     {
                         meta = meta.fold_shard_record(placement, version.0)?;
                         prepared |= matches!(placement, ShardRecord::Prepare { .. });

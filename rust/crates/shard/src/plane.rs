@@ -385,7 +385,7 @@ impl Plane for ShardPlane {
                 Answer::Started
             }
             Request::Split { giver, receiver, places, node } => {
-                match core.split_scan_wait(giver, receiver).await? {
+                match core.split_scan_wait(giver, receiver, &places).await? {
                     Some(scan) => Answer::SplitScanning(scan),
                     None => Answer::Split(core.split_shard(giver, receiver, places, node).await?),
                 }

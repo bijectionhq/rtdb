@@ -408,6 +408,11 @@ pub struct RoutedPages {
     _full: Option<OpenedTrieMetadata>,
 }
 
+impl RoutedPages {
+    /// With no page index, every page may hold a matching IID.
+    pub fn is_indexed(&self) -> bool { self.indexed }
+}
+
 pub async fn route_pages(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
     slug: &TableSlug, trie: &CatalogTrie, admits: impl Fn(Iid, Iid) -> bool,

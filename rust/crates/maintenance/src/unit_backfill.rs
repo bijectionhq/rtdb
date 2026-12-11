@@ -13,13 +13,14 @@ use arrow_array::RecordBatch;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
-    catalog::{erasure_units_of, held_copy_source, is_held_units, require_hold_selected},
+    catalog::{CatalogTrie, erasure_units_of, held_copy_source, is_held_units, require_hold_selected},
     io::{open_input, read_page},
+    persisted::{DataProjection, route_pages},
 };
-use rtdb_format::{batch::EventBatch, event::PageEvent};
+use rtdb_format::{batch::EventBatch, event::PageEvent, table_keys::TableSlug};
 use rtdb_store::{ExpectedObject, ObjectRead};
-use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{cell::Cell, error::Result, id::TableRef, time::EventOp};
+use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
+use rtdb_value::{cell::Cell, error::Result, id::{Iid, TableRef}, time::EventOp};
 
 /// What a file's rows attach: each unit and the cell of the row it is attached to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -52,6 +53,13 @@ impl FileAttachments {
     /// Refused [`rtdb_fold_persisted::errors::PRE_CUTOVER_HELD`] by a held copy or posting that predates its hold's unit: the
     /// first split registers no such state, and nothing backfills it (hard cutover).
     pub fn observe(&mut self, events: &[PageEvent], table: &TableRef, locate: Locate<'_>, memory: &Arc<MemoryBudget>) -> Result<()> {
+        self.observe_selected(events, table, locate, &|_| true, memory)
+    }
+
+    fn observe_selected(
+        &mut self, events: &[PageEvent], table: &TableRef, locate: Locate<'_>, selected: &(dyn Fn(Cell) -> bool + Sync),
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<()> {
         for event in events.iter().filter(|event| event.op == EventOp::Put) {
             require_hold_selected(table, event, memory)?;
             if is_held_units(table) {
@@ -65,6 +73,9 @@ impl FileAttachments {
                     None => Cell::Home,
                 },
             };
+            if !selected(cell) {
+                continue;
+            }
             for unit in erasure_units_of(table, event, memory)? {
                 self.attaches.insert((unit.0, cell));
             }
@@ -79,10 +90,30 @@ impl FileAttachments {
     }
 }
 
-/// Reads the data file of `table` stored at `key` (as the catalog's descriptor recorded it, `expected`) page by page and answers
-/// what its rows attach. The file is charged to `memory` as it is held.
+/// Reads the file's pages whose IID ranges can reach the selected cells and returns the units its selected rows attach.
+/// Held rows and home tables have no useful relationship between their IID and their registration cell, so they read whole files.
 pub async fn scan_file(
-    store: &UnitStore, key: &ObjectKey, expected: Option<&ExpectedObject>, table: &TableRef, locate: Locate<'_>, memory: &Arc<MemoryBudget>,
+    storage: &Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie, table: &TableRef, locate: Locate<'_>,
+    selected: &(dyn Fn(Cell) -> bool + Sync), intersects: &(dyn Fn(Iid, Iid) -> bool + Sync), memory: &Arc<MemoryBudget>,
+) -> Result<FileAttachments> {
+    if matches!(locate, Locate::Iid) {
+        let mut routed = route_pages(storage, memory, || Ok(()), slug, trie, intersects).await?;
+        if routed.is_indexed() {
+            let mut found = FileAttachments::default();
+            for page in routed.pages.into_keys() {
+                let (batch, _charge) = routed.file.decode_event_page(page, memory, DataProjection::Full, false).await?;
+                let events = EventBatch::new(batch)?.page_events()?;
+                found.observe_selected(&events, table, locate, selected, memory)?;
+            }
+            return Ok(found);
+        }
+    }
+    scan_whole_file(storage.object_store(), &trie.data_key(slug)?, trie.data_object().as_ref(), table, locate, selected, memory).await
+}
+
+async fn scan_whole_file(
+    store: &UnitStore, key: &ObjectKey, expected: Option<&ExpectedObject>, table: &TableRef, locate: Locate<'_>,
+    selected: &(dyn Fn(Cell) -> bool + Sync), memory: &Arc<MemoryBudget>,
 ) -> Result<FileAttachments> {
     let read = expected.map_or(ObjectRead::Whole, ObjectRead::Sealed);
     let bytes = store.read_object(key, read).await?;
@@ -91,7 +122,8 @@ pub async fn scan_file(
     let mut found = FileAttachments::default();
     for page in 0..reader.page_count() {
         let batch = read_page(&mut reader, page, memory)?;
-        found.observe_page(batch.as_record_batch(), table, locate, memory)?;
+        let events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
+        found.observe_selected(&events, table, locate, selected, memory)?;
     }
     Ok(found)
 }
@@ -100,7 +132,7 @@ pub async fn scan_file(
 mod tests {
     use super::*;
     use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}};
-    use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp, unit_digest::UnitDigest, value::Value};
+    use rtdb_value::{ordered::StructFields, time::Interval, timestamp::Timestamp, unit_digest::UnitDigest, value::Value};
 
     /// The column a row's units lie in (`rtdb_typed::model::UNITS`).
     const UNITS: &str = "_units";
@@ -142,6 +174,40 @@ mod tests {
         let once = found.clone();
         found.observe_page(&page(&rows), &notes(), Locate::Iid, &memory).unwrap();
         assert_eq!(found, once, "the same page observed twice");
+    }
+
+    #[tokio::test]
+    async fn a_scoped_scan_does_not_read_an_unrelated_iid_page() {
+        use rtdb_format::{ipc::{PageDecoder, pages::ARROW_FILE, write_file}, metadata::MetadataBuilder, table_keys::TrieKey};
+        use rtdb_value::coord::Version;
+
+        let moving = [0x40; 16];
+        let remaining = [0x80; 16];
+        let pages = [page(&[event(moving, 1, put(&[b"moving"]))]), page(&[event(remaining, 1, put(&[b"remaining"]))])];
+        let mut metadata = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
+        let first = metadata.write_leaf(&pages[0]).unwrap();
+        let second = metadata.write_leaf(&pages[1]).unwrap();
+        metadata.write_iid_branch([None, Some(first), Some(second), None]).unwrap();
+        let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let mut data = write_file(pages[0].schema().as_ref(), &pages).unwrap();
+        let tail = data.len() - 10;
+        let footer = tail - arrow_ipc::reader::read_footer_length(data[tail..].try_into().unwrap()).unwrap();
+        let decoder = PageDecoder::from_footer(&data[footer..tail], footer as u64, None).unwrap();
+        let bad_page = decoder.page_metadata_range(1).unwrap().start as usize;
+        data[bad_page..bad_page + 8].fill(0);
+
+        let trie = CatalogTrie::notification(TrieKey::l0(Version(1)).unwrap(), data.len() as i64, Some(statistics)).unwrap();
+        let slug = TableSlug::for_oid(1);
+        let store = Arc::new(rtdb_unit_store::memory::units());
+        rtdb_unit_store::memory::put(&store, &trie.data_key(&slug).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &trie.metadata_key(&slug).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+        let storage = Arc::new(BufferPool::new(store, 8 << 20, rtdb_effects::system::monotonic()));
+        let memory = MemoryBudget::new(8 << 20);
+        let iid = Iid(moving);
+        let cell = Cell::At(iid.cell());
+        let found = scan_file(&storage, &slug, &trie, &notes(), Locate::Iid, &|candidate| candidate == cell,
+            &|first, last| first <= iid && iid <= last, &memory).await.unwrap();
+        assert_eq!(found.attaches, BTreeSet::from([(UnitDigest::of(b"moving").0, cell)]));
     }
 
     /// A table no placement places registers at `Home`, whatever its rows' iids.
@@ -201,6 +267,21 @@ mod tests {
         found.observe_page(&page, &held(), Locate::HeldSource(&locate_source), &memory).unwrap();
         assert_eq!(found.attaches, BTreeSet::from([(UnitDigest::of(&hold).0, SOURCE), (UnitDigest::of(&generation()).0, SOURCE)]),
             "the hold's unit and the one generation unit, at the source row's cell and no other");
+    }
+
+    #[test]
+    fn a_scoped_scan_selects_a_held_copy_by_its_source_cell() {
+        let hold = rtdb_fold_persisted::catalog::hold_unit(b"hold-1");
+        let page = held_page(COPY, b"hold-1", &[hold.clone(), generation()], &[generation()]);
+        let memory = MemoryBudget::new(1 << 20);
+        let events = EventBatch::new(page).unwrap().page_events().unwrap();
+        let mut found = FileAttachments::default();
+        found.observe_selected(&events, &held(), Locate::HeldSource(&locate_source),
+            &|cell| cell == Cell::At(Iid(COPY).cell()), &memory).unwrap();
+        assert!(found.attaches.is_empty());
+        found.observe_selected(&events, &held(), Locate::HeldSource(&locate_source),
+            &|cell| cell == SOURCE, &memory).unwrap();
+        assert_eq!(found.attaches, BTreeSet::from([(UnitDigest::of(&hold).0, SOURCE), (UnitDigest::of(&generation()).0, SOURCE)]));
     }
 
     /// Legal-hold contract over R75: a held posting attaches nothing of its own, its copy registers the units it carries, so the

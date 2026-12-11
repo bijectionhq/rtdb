@@ -314,6 +314,32 @@ struct WireMarkGrant {
     owed: Option<u32>,
 }
 
+#[derive(Message)]
+pub(super) struct ScanCovered {
+    #[prost(message, repeated, tag = "1")]
+    places: Vec<WirePlaceRange>,
+}
+
+fn wire_place_range(place: &PlaceRange) -> WirePlaceRange {
+    WirePlaceRange { span: Some(match place {
+        PlaceRange::Home => PlaceSpan::Home(HomePlace {}),
+        PlaceRange::Prefixes { start, end } => PlaceSpan::Prefixes(PrefixRange {
+            start: start.to_vec(), end: end.map(|end| end.to_vec()),
+        }),
+        PlaceRange::Cells { start, end } => PlaceSpan::Cells(CellRange {
+            start: start.to_vec(), end: end.map(|end| end.to_vec()),
+        }),
+    }) }
+}
+
+pub(super) fn scan_covered(covered: ScanCovered) -> Result<ShardRecord> {
+    let places = covered.places.into_iter().map(place).collect::<Result<Vec<_>>>()?;
+    if places.is_empty() {
+        return Err(invalid("A first-split coverage record names one or more ranges"));
+    }
+    Ok(ShardRecord::ScanCovered { places })
+}
+
 pub(super) fn encode(record: &ShardRecord) -> Kind {
     match record {
         ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped } => Kind::Xact(Xact {
@@ -335,15 +361,7 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
             }),
         }),
         ShardRecord::Place { places, shard, epoch, seat } => Kind::Place(Place {
-            places: places.iter().map(|place| WirePlaceRange { span: Some(match place {
-                PlaceRange::Home => PlaceSpan::Home(HomePlace {}),
-                PlaceRange::Prefixes { start, end } => PlaceSpan::Prefixes(PrefixRange {
-                    start: start.to_vec(), end: end.map(|end| end.to_vec()),
-                }),
-                PlaceRange::Cells { start, end } => PlaceSpan::Cells(CellRange {
-                    start: start.to_vec(), end: end.map(|end| end.to_vec()),
-                }),
-            }) }).collect(),
+            places: places.iter().map(wire_place_range).collect(),
             shard: shard.0, epoch: *epoch, seat: seat.clone(),
         }),
         ShardRecord::Adopted { place, from, root, tail } => Kind::Adopted(Adopted {
@@ -380,6 +398,7 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         ShardRecord::OwnerSegment { shard, epoch, segment, genesis_digest, base_lsn } => Kind::OwnerSegment(OwnerSegment {
             shard: shard.0, epoch: *epoch, segment: segment.to_vec(), genesis_digest: genesis_digest.to_vec(), base_lsn: *base_lsn,
         }),
+        ShardRecord::ScanCovered { places } => Kind::ScanCovered(ScanCovered { places: places.iter().map(wire_place_range).collect() }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold, time_floor, tenure_from } => Kind::Mark(Mark {

@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))": "prepare\\.commit\\(\\)\\.await\\?;\\s*\\}[\\s\\S]*?home\\.catch_up\\(\\)\\.await\\?;\\s*let head = home\\.head\\(\\)\\.clone\\(\\);\\s*self\\.resume\\(\\);[\\s\\S]*?records\\.hold_first_split_root\\(self\\.database, epoch, root\\)\\.await\\?;[\\s\\S]*?RunningScan::spawn\\(head, files, units, staging, Arc::clone\\(&self\\.routes\\), held\\)"
+        "home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))": "records\\.hold_first_split_root\\(self\\.database, epoch, root\\)\\.await\\?;[\\s\\S]*?self\\.resume\\(\\);\\s*let scan = RunningScan::spawn[\\s\\S]*?prepare\\.commit\\(\\)\\.await\\?;\\s*\\}[\\s\\S]*?home\\.catch_up\\(\\)\\.await\\?;\\s*let head = home\\.head\\(\\)\\.clone\\(\\);\\s*self\\.resume\\(\\);"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/shard/src/plane.rs"
       ],
       "require": {
-        "the split caller waits outside the writer control handler while the scan runs (R87 §8(b))": "core\\.split_scan_wait\\(giver, receiver\\)\\.await\\? \\{\\s*Some\\(scan\\) => Answer::SplitScanning\\(scan\\),[\\s\\S]*?match ask\\(self, request\\)\\.await\\? \\{\\s*Answer::Split\\(handoff\\) => return Ok\\(handoff\\),\\s*Answer::SplitScanning\\(scan\\) => scan\\.await\\?"
+        "the split caller waits outside the writer control handler while the scan runs (R87 §8(b))": "core\\.split_scan_wait\\(giver, receiver, &places\\)\\.await\\? \\{\\s*Some\\(scan\\) => Answer::SplitScanning\\(scan\\),[\\s\\S]*?match ask\\(self, request\\)\\.await\\? \\{\\s*Answer::Split\\(handoff\\) => return Ok\\(handoff\\),\\s*Answer::SplitScanning\\(scan\\) => scan\\.await\\?"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/shard/src/multi/writer/first_split.rs"
       ],
       "require": {
-        "the scan releases the catalog only after the snapshot work stops (R87 §8(b))": "result = scan_snapshot\\(&head, &files, staging\\.as_ref\\(\\), &mut registrations\\) => result,\\s*\\};\\s*let records = [^;]*;\\s*let release = records\\.release_first_split_root\\(held\\.database, held\\.epoch, held\\.root\\)\\.await;\\s*done\\.send_replace\\(Some\\(scan\\.map\\(\\|_\\| \\(\\)\\)\\.and\\(release\\)\\)\\)"
+        "the scan releases the catalog only after the snapshot work stops (R87 §8(b))": "result = scan_snapshot\\(&head, &files, staging\\.as_ref\\(\\), scan_staged, &mut registrations\\) => result,[\\s\\S]*?Ok\\(_\\) => routes\\.home\\(\\)\\.cover_first_split\\(work\\.places, &cancelled\\)\\.await,[\\s\\S]*?let release = records\\.release_first_split_root\\(held\\.database, held\\.epoch, held\\.root\\)\\.await;\\s*let result = scan\\.and\\(release\\);"
       }
     },
     {

@@ -31,7 +31,7 @@ pub(crate) fn scoped_owners(placement: &ShardPlacement, scoped: &ScopedAsk) -> B
     let places = scoped.places.iter().flat_map(|place| placement.owner_shards(*place));
     let anchors = scoped.anchors.iter().map(|cell| placement.owner(*cell).shard);
     let units = scoped.scope.units.iter().map(|unit| placement.owner(anchor_cell(unit)).shard);
-    places.chain(anchors).chain(units).collect()
+    places.chain(anchors).chain(units).chain(placement.first_split_incomplete().then_some(ShardId::HOME)).collect()
 }
 
 /// One scoped erase home owes the ledger (SHARD-v2 §5.1 K7): its version, its definite end, its scope and, committed, every
@@ -68,6 +68,25 @@ mod tests {
         };
         assert_eq!(scoped_owners(&placement, &scoped), BTreeSet::from([ShardId::HOME, ShardId(1), ShardId(2)]),
             "the split place's two owners and the anchor's home; shard 3 holds nothing of the family");
+    }
+
+    #[test]
+    fn k5_keeps_a_home_copy_until_the_last_legacy_cell_has_been_scanned() {
+        let moved = PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) };
+        let placement = ShardPlacement::default()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1) }, 1).unwrap()
+            .fold_record(&ShardRecord::ScanCovered { places: vec![moved.clone()] }, 2).unwrap()
+            .fold_record(&ShardRecord::Place { places: vec![moved], shard: ShardId(1), epoch: 1, seat: None }, 3).unwrap();
+        let unit = [0x50; 32];
+        let scoped = ScopedAsk {
+            scope: ScopedErase { units: vec![unit], plan: [8; 32], resolves: None },
+            places: BTreeSet::new(),
+            anchors: BTreeSet::from([anchor_cell(&unit)]),
+        };
+        assert_eq!(scoped_owners(&placement, &scoped), BTreeSet::from([ShardId::HOME, ShardId(1)]));
+        let remaining = placement.first_split_unscanned(&[PlaceRange::Home, PlaceRange::of_cells(0, 1 << 64)]).unwrap();
+        let finished = placement.fold_record(&ShardRecord::ScanCovered { places: remaining }, 4).unwrap();
+        assert_eq!(scoped_owners(&finished, &scoped), BTreeSet::from([ShardId(1)]));
     }
 }
 

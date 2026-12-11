@@ -1,0 +1,72 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "the split scans only the uncovered ranges it is about to move (R87 §8(b))": "let places = placement\\.first_split_unscanned\\(places\\)\\?;\\s*if places\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}[\\s\\S]*?self\\.start_scan\\(ScanWork \\{ places, staged \\}, Some\\(receiver\\)\\)",
+        "the background scan covers the remaining home ranges after the first Place (R87 §8(b))": "if !placement\\.scopes_erasure\\(\\) \\|\\| !placement\\.first_split_incomplete\\(\\)[\\s\\S]*?let places = placement\\.first_split_unscanned\\(&\\[PlaceRange::Home, PlaceRange::Cells \\{ start: \\[0; 8\\], end: None \\}\\]\\)\\?;[\\s\\S]*?self\\.start_scan\\(ScanWork \\{ places, staged: false \\}, None\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/first_split.rs"
+      ],
+      "require": {
+        "held copy files are considered regardless of their iid bounds and their attachments are filtered by source cell (R87 §8(b))": "if held \\{\\s*return true;\\s*\\}[\\s\\S]*?Locate::HeldSource\\(&at_source\\)[\\s\\S]*?trie, table, locate, &\\|cell\\| self\\.contains\\(cell\\),",
+        "an ordinary placed file is selected only when its iid bounds intersect the moving range (R87 §8(b))": "fn intersects\\(&self, first: Iid, last: Iid\\) -> bool \\{[\\s\\S]*?start <= last && u128::from\\(first\\) < end\\)[\\s\\S]*?let \\(first, last\\) = trie\\.iids\\.map_or[^\\n]*;\\s*self\\.intersects\\(first, last\\)",
+        "registration batches use the anchor owner and settle before coverage is recorded (R87 §8(b))": "owner\\(anchor_cell\\(&attach\\.unit\\)\\)\\.shard;\\s*owners\\.entry\\(owner\\)\\.or_default\\(\\)\\.push\\(attach\\);[\\s\\S]*?for group in owners\\.values\\(\\) \\{[\\s\\S]*?for batch in group\\.chunks\\(REGISTRATION_BATCH\\)[\\s\\S]*?result = scan_snapshot\\([^\\n]*\\) => result,[\\s\\S]*?Ok\\(_\\) => routes\\.home\\(\\)\\.cover_first_split\\(work\\.places, &cancelled\\)\\.await,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
+      "require": {
+        "each staged part is opened whole even when the moved range does not include it (R87 §8(b))": "let part = StagingPartRef::decode\\(&row\\.value\\)[^\\n]*;\\s*let body = match self\\.read_body\\(&part\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/scoped.rs"
+      ],
+      "require": {
+        "a scoped erase sends home a copy until durable scan coverage is complete (R87 K5′)": "chain\\(placement\\.first_split_incomplete\\(\\)\\.then_some\\(ShardId::HOME\\)\\)\\.collect\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "scan coverage grows by union and survives placement snapshots (R87 §8(b))": "coverage\\.home \\|= added\\.home;\\s*coverage\\.cells = coverage\\.cells\\.union\\(&added\\.cells\\);[\\s\\S]*?mark_fold: \\(!self\\.mark_fold\\.is_empty\\(\\)\\)\\.then\\(\\|\\| self\\.mark_fold\\.encode\\(\\)\\),[\\s\\S]*?let mark_fold = snapshot\\.mark_fold\\.map\\(\\|bytes\\| MarkFoldState::decode\\(&bytes\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/unit_backfill.rs"
+      ],
+      "require": {
+        "the scan checks the selected source or iid cell before reading the row attachments (R87 §8(b))": "let cell = match locate \\{[\\s\\S]*?Locate::HeldSource\\(at\\) => match held_copy_source[\\s\\S]*?if !selected\\(cell\\) \\{\\s*continue;\\s*\\}\\s*for unit in erasure_units_of",
+        "placed files use their page index to skip unrelated data pages and other tables read whole (R87 §8(b))": "if matches!\\(locate, Locate::Iid\\) \\{\\s*let mut routed = route_pages\\(storage, memory, \\|\\| Ok\\(\\(\\)\\), slug, trie, intersects\\)\\.await\\?;\\s*if routed\\.is_indexed\\(\\) \\{[\\s\\S]*?for page in routed\\.pages\\.into_keys\\(\\) \\{[\\s\\S]*?scan_whole_file\\(storage\\.object_store\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "coverage orders after outstanding home frames and transactions (R87 §8(b), V1)": "if matches!\\(&record, Record::Shard\\(ShardRecord::ScanCovered \\{ \\.\\. \\}\\)\\)\\s*&& \\(state\\.xacts\\.holds\\(ShardId::HOME\\) \\|\\| state\\.outstanding\\.get\\(&ShardId::HOME\\)\\.is_some_and\\(\\|versions\\| !versions\\.is_empty\\(\\)\\)\\)\\s*\\{\\s*return Err\\(home_slot_held\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
+      ],
+      "require": {
+        "the coverage payload is written and read only within its new envelope (R87 §8(b), §9)": "let version = if self\\.first_split_coverage\\.is_some\\(\\) \\{\\s*STATE_VERSION_SCAN_COVERAGE\\s*\\} else if self\\.time_floor\\.is_some\\(\\) \\{[\\s\\S]*?if let Some\\(coverage\\) = &self\\.first_split_coverage \\{\\s*coverage\\.put\\(&mut bytes\\);[\\s\\S]*?let first_split_coverage = if version == STATE_VERSION_SCAN_COVERAGE \\{\\s*Some\\(FirstSplitCoverage::take\\(&mut cursor\\)\\?\\)\\s*\\} else \\{\\s*None\\s*\\};"
+      }
+    }
+  ]
+}

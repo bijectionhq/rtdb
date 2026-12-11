@@ -42,7 +42,7 @@
         "rust/crates/shard/src/multi/writer/first_split.rs"
       ],
       "require": {
-        "no subject erase masks, purges or refuses a held copy: the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)": "trie\\.data_object\\(\\)\\.as_ref\\(\\), &table, locate, &self\\.memory,",
+        "no subject erase masks, purges or refuses a held copy: the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)": "trie, table, locate,",
         "no subject erase masks, purges or refuses a held copy: the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)": "for unit in erasure_units_of\\(table, event, memory\\)\\? \\{"
       }
     },
@@ -83,8 +83,8 @@
         "rust/crates/shard/src/multi/writer/first_split.rs"
       ],
       "require": {
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the first split locates a held file's copies by the placer of the head it scans (K3, R57 §6)": "let at_source = \\|source: &rtdb_value::id::TableRef, key: &\\[u8\\]\\| rtdb_tx::typed::placer::declared_cell\\(head, source, key\\);\\s*let locate = if rtdb_typed::model::is_legal_hold_table\\(&table\\) \\{\\s*Locate::HeldSource\\(&at_source\\)",
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held file with no evidence of its holds' units is refused before it is read (no backfill)": "descriptor\\.require_held_unit_evidence\\(&table\\)\\?;[\\s\\S]*?let\\s+read\\s*=\\s*rtdb_maintenance::unit_backfill::scan_file\\("
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the first split locates a held file's copies by the placer of the head it scans (K3, R57 §6)": "let at_source = \\|source: &TableRef, key: &\\[u8\\]\\| rtdb_tx::typed::placer::declared_cell\\(head, source, key\\);\\s*let locate = if rtdb_typed::model::is_legal_hold_table\\(table\\) \\{\\s*Locate::HeldSource\\(&at_source\\)",
+        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held file with no evidence of its holds' units is refused before it is read (no backfill)": "descriptor\\.require_held_unit_evidence\\(table\\)\\?;[\\s\\S]*?let\\s+read\\s*=\\s*rtdb_maintenance::unit_backfill::scan_file\\("
       }
     },
     {

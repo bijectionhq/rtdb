@@ -155,6 +155,7 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         ShardRecord::ShardLossDeclared { shard: ShardId(2), lost: Uuid::from_u128(12), successor: Uuid::from_u128(13), c0: 40 },
         ShardRecord::ShardSuccession { shard: ShardId(2), database: Uuid::from_u128(13), epoch: 6, cut: 38 },
         ShardRecord::OwnerSegment { shard: ShardId(2), epoch: 6, segment: [5; 16], genesis_digest: [6; 32], base_lsn: 40 },
+        ShardRecord::ScanCovered { places: vec![PlaceRange::of_cells(1, 5)] },
         ShardRecord::Reservation { sequence: 7, event: ReservationEvent::Reserved {
             principal: [3; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[4; 32]]], |set| set).unwrap(), lapse: 900, footprint: vec![1, 2, 3],
         } },
@@ -342,7 +343,7 @@ fn a_records_scope_is_derived_from_its_kind() {
             ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
             | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }
             | ShardRecord::ScopedGrant { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }
-            | ShardRecord::OwnerSegment { .. } | ShardRecord::Lease { .. } => Global,
+            | ShardRecord::OwnerSegment { .. } | ShardRecord::Lease { .. } | ShardRecord::ScanCovered { .. } => Global,
             ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => Stream,
         };
         assert_eq!(Record::Shard(record.clone()).scope(), scope, "{record:?}");

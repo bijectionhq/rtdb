@@ -290,6 +290,8 @@ pub enum ShardRecord {
     /// trail leaf, since a frame's segment is judged under the judging Mark, never at its own version. Idempotent, keyed by
     /// `(shard, epoch, base_lsn, segment)`; it gates no grant.
     OwnerSegment { shard: ShardId, epoch: u64, segment: [u8; 16], genesis_digest: [u8; 32], base_lsn: u64 },
+    /// R87 §8(b): the first-split scan completed these ranges, and the staged-parts pass has settled.
+    ScanCovered { places: Vec<PlaceRange> },
 }
 
 impl ShardRecord {
@@ -309,6 +311,7 @@ impl ShardRecord {
             Self::ShardLossDeclared { .. } => "ShardLossDeclared",
             Self::ShardSuccession { .. } => "ShardSuccession",
             Self::OwnerSegment { .. } => "OwnerSegment",
+            Self::ScanCovered { .. } => "ScanCovered",
         }
     }
 
@@ -317,7 +320,7 @@ impl ShardRecord {
     pub fn scope(&self) -> RecordScope {
         match self {
             Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
-            | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } => RecordScope::Global,
+            | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } | Self::ScanCovered { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
     }

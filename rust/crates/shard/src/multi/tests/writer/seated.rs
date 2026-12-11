@@ -2114,6 +2114,7 @@ async fn a_shard_root_home_stops_listing_is_retired_by_the_root_of_roots_that_li
 #[tokio::test]
 async fn the_first_split_registers_a_unit_only_an_overwritten_version_within_retention_carries() {
     use rtdb_format::log_record::shard::ShardId;
+    use rtdb_fold_persisted::history::anchor_cell;
     use rtdb_value::{id::Place, unit_digest::UnitDigest};
 
     let cell = Cell::new();
@@ -2127,10 +2128,20 @@ async fn the_first_split_registers_a_unit_only_an_overwritten_version_within_ret
     writer.shard_flush().await.unwrap();
     writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
 
+    let placement = writer.sharded().unwrap().placement();
+    assert!(placement.first_split_unscanned(&shard_one_places()).unwrap().is_empty());
+    assert!(!placement.first_split_unscanned(&[rtdb_format::log_record::shard::PlaceRange::Home]).unwrap().is_empty());
+    writer.shard_enforce_flush().await.unwrap();
+    writer.sharded().unwrap().scan_wait().unwrap().finished().await.unwrap();
+    writer.shard_flush().await.unwrap();
+
     let home = writer.sharded().unwrap().owner_head(ShardId::HOME).unwrap();
-    let scopes = home.meta.shard_placement().unit_scopes();
+    assert!(!home.meta.shard_placement().first_split_incomplete());
     for unit in [b"unit/overwritten".as_slice(), b"unit/current"] {
-        assert!(scopes.anchor(&UnitDigest::of(unit).0).is_some(), "the first split registered {}", String::from_utf8_lossy(unit));
+        let digest = UnitDigest::of(unit).0;
+        let owner = home.meta.shard_placement().owner(anchor_cell(&digest)).shard;
+        let anchor = writer.sharded().unwrap().owner_head(owner).unwrap();
+        assert!(anchor.meta.shard_placement().unit_scopes().anchor(&digest).is_some());
     }
 }
 

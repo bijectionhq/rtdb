@@ -133,7 +133,7 @@
         "rust/crates/shard/src/multi/home/scoped.rs"
       ],
       "require": {
-        "a scoped grant's participants are every owner of each family place and each anchor (SHARD-v2 §5.1 K5, X11)": "places\\.chain\\(anchors\\)\\.chain\\(units\\)\\.collect\\(\\)"
+        "a scoped grant's participants are every owner of each family place and each anchor (SHARD-v2 §5.1 K5, X11)": "places\\.chain\\(anchors\\)\\.chain\\(units\\)\\.chain\\(placement\\.first_split_incomplete\\(\\)\\.then_some\\(ShardId::HOME\\)\\)\\.collect\\(\\)"
       }
     },
     {

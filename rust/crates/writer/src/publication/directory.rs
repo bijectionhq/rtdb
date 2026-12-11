@@ -313,10 +313,6 @@ impl<'a> Directory<'a> {
         for row in rows {
             let address = parse_entry(&row.key)?;
             let part = StagingPartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;
-            if part.units.is_empty() {
-                parts.push((row.key, Vec::new()));
-                continue;
-            }
             let body = match self.read_body(&part).await {
                 Ok(body) => body,
                 Err(error) => {

@@ -236,6 +236,28 @@ pub struct ShardPlacement {
     trail: PlacementTrail,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct FirstSplitCoverage {
+    home: bool,
+    cells: rtdb_value::cell::CellMask,
+}
+
+impl FirstSplitCoverage {
+    fn from_places(places: &[PlaceRange]) -> Result<Self> {
+        let mut home = false;
+        let mut cells = Vec::new();
+        for place in places {
+            match place {
+                PlaceRange::Home => home = true,
+                place => cells.push(PlacedRange::from(place).cells()
+                    .ok_or_else(|| invalid_snapshot("First-split coverage names a nonempty range"))?),
+            }
+        }
+        Ok(Self { home, cells: rtdb_value::cell::CellMask::of(cells) })
+    }
+
+}
+
 /// The typed event a `Place` leaves in the change feed (SHARD-v2 ix-interface 3): at its version `version`, `places` moved
 /// from the shards `from` to `to`. The query layer re-routes the live queries on those places by it and wakes them.
 ///
@@ -427,6 +449,25 @@ impl ShardPlacement {
     /// `Place`, which appends only once home's registration scan completed, and is from then on. Never in a database never
     /// placed (N = 1).
     pub fn scopes_erasure(&self) -> bool { self.scopes.scoped() }
+
+    /// The parts of `requested` whose first-split registration is still owed.
+    pub fn first_split_unscanned(&self, requested: &[PlaceRange]) -> Result<Vec<PlaceRange>> {
+        let target = FirstSplitCoverage::from_places(requested)?;
+        let covered = match &self.mark_fold.first_split_coverage {
+            Some(covered) => covered.clone(),
+            None if self.scopes_erasure() => return Ok(Vec::new()),
+            None => FirstSplitCoverage::default(),
+        };
+        let remaining = target.cells.minus(&covered.cells);
+        Ok((target.home && !covered.home).then_some(PlaceRange::Home).into_iter()
+            .chain(remaining.runs().iter().map(|range| PlaceRange::of_cells(range.start, range.end_wide())))
+            .collect())
+    }
+
+    /// Whether a scoped erase still needs a copy at home for pre-Prepare rows (R87 K5′).
+    pub fn first_split_incomplete(&self) -> bool {
+        self.mark_fold.first_split_coverage.as_ref().is_some_and(|coverage| !coverage.home || !coverage.cells.covers(&CellRange::ALL))
+    }
 
     /// The anchor `change` folded at the row of `unit` (K2, K4, K6): only the shard that owns `unit`'s anchor cell folds one.
     pub fn fold_anchor(&self, unit: &[u8; 32], change: &AnchorChange) -> Result<Self> {
@@ -1353,6 +1394,15 @@ impl ShardPlacement {
                 // SHARD-v2 §5.1 K3 (R56): from the first split's `Prepare` on every write and stage registers, for good.
                 next.scopes = next.scopes.registered(Registration::Scanning);
             }
+            ShardRecord::ScanCovered { places } => {
+                if !next.scopes.registers() {
+                    return Err(invalid_snapshot("First-split coverage follows the first Prepare"));
+                }
+                let added = FirstSplitCoverage::from_places(places)?;
+                let coverage = next.mark_fold.first_split_coverage.get_or_insert_with(FirstSplitCoverage::default);
+                coverage.home |= added.home;
+                coverage.cells = coverage.cells.union(&added.cells);
+            }
             ShardRecord::Stream { shard, database } => {
                 next.stream(*shard, database.into_bytes(), at)?;
                 next.push_trail(rtdb_history::mark_fold::TrailKind::Stream, at);
@@ -1662,6 +1712,9 @@ impl ShardPlacement {
         }
         let mark_fold = snapshot.mark_fold.map(|bytes| MarkFoldState::decode(&bytes)
             .ok_or_else(|| invalid_snapshot("The placement snapshot's Mark fold does not decode"))).transpose()?.unwrap_or_default();
+        if mark_fold.first_split_coverage.is_some() && snapshot.registration.is_none() {
+            return Err(invalid_snapshot("Only a prepared database has first-split coverage"));
+        }
         if mark_fold.time_floor.is_some() && snapshot.mark_w.is_none() {
             return Err(invalid_snapshot("The Mark time floor requires a Mark version"));
         }
@@ -2235,15 +2288,32 @@ mod tests {
         }.encode_to_vec()).is_err(), "a digest of another length is refused");
     }
 
-    /// SHARD-v2 §5.1: a shard's scopes, its registration, its markers and home's owed grants, survive a root snapshot, and its
-    /// anchors (one frozen, one closed and compacted) are not in it: an install restores them from the root's anchor-table page
-    /// (§2). A database never placed encodes none of them.
+    #[test]
+    fn scan_coverage_keeps_half_open_cell_boundaries_through_a_placement_snapshot() {
+        let moving = PlaceRange::of_cells(10, 30);
+        let keep = PlaceRange::of_cells(30, 40);
+        let prepared = ShardPlacement::default().fold_record(
+            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1) }, 1,
+        ).unwrap();
+        let placement = prepared.fold_record(&ShardRecord::ScanCovered { places: vec![moving.clone()] }, 2).unwrap()
+            .fold_record(&ShardRecord::Place { places: vec![moving.clone()], shard: ShardId(1), epoch: 1, seat: None }, 3).unwrap();
+        let reopened = ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
+        assert!(reopened.first_split_incomplete());
+        assert!(reopened.first_split_unscanned(&[moving]).unwrap().is_empty());
+        assert_eq!(reopened.first_split_unscanned(&[PlaceRange::of_cells(20, 40), PlaceRange::Home]).unwrap(),
+            vec![PlaceRange::Home, keep]);
+    }
+
+    /// SHARD-v2 §5.1: a shard's scopes, its registration, its markers and home's owed grants survive a root snapshot.
+    /// An install restores the anchors from the root's anchor-table page (§2).
+    /// A database never placed encodes none of them.
     #[test]
     fn unit_scopes_round_trip_a_snapshot_without_their_anchors_and_a_never_placed_database_encodes_none() {
         use rtdb_format::log_record::shard::ScopedErase;
         let never = ShardPlacement::default();
         let wire = proto::ShardPlacementSnapshot::decode(never.encode().unwrap().as_slice()).unwrap();
         assert!(wire.registration.is_none() && wire.markers.is_empty() && wire.scoped_grants.is_empty());
+        assert!(wire.mark_fold.is_none());
         assert!(!never.registers_units() && !never.scopes_erasure());
 
         let prepared = never.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(9) }, 3).unwrap();
