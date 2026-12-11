@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ScopeDueAdvance.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-scope-due-advance",
+      "config": "verification/tla/ScopeDueAdvance.cfg"
+    },
+    {
+      "name": "tlc-scope-due-advance-droprearm",
+      "config": "verification/tla/ScopeDueAdvanceDropRearm.cfg",
+      "violation": "RearmedWaitIsImmediate"
+    },
+    {
+      "name": "tlc-scope-due-advance-failpending",
+      "config": "verification/tla/ScopeDueAdvanceFailPending.cfg",
+      "violation": "PendingIsNotFailure"
+    },
+    {
+      "name": "tlc-scope-due-advance-ignoreroot",
+      "config": "verification/tla/ScopeDueAdvanceIgnoreRoot.cfg",
+      "violation": "SettleRequiresOwnerRoot"
+    }
+  ]
+}

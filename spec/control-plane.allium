@@ -1964,3 +1964,22 @@ invariant SuspensionPreservedAcrossPoolMove {
     for db in ControlDatabase:
         db.standing == suspended implies db.suspension != null
 }
+
+-- R87 §2.13-C.3: advance creates the scoped due at the supplied time or moves its unclaimed invitation to the earlier time.
+-- If the due is claimed, advance sets rearmed by CAS without changing the claim's owner or scheduled time.
+-- A fire ending a rearmed claim makes it eligible immediately, including when a stale purge observation returns NotYet.
+entity ScopeDueAdvance {
+    advancing_claimed: Boolean
+    rearmed: Boolean
+    fire_ended: Boolean
+    next_at: Integer
+    now: Integer
+
+    invariant ClaimedAdvanceRearms {
+        (advancing_claimed and not fire_ended) implies rearmed
+    }
+
+    invariant RearmedFireIsEligibleNow {
+        (rearmed and fire_ended) implies next_at = now
+    }
+}

@@ -80,10 +80,8 @@ pub trait PoolDueWork: Send + Sync {
     /// witnessed among the erase's progress records (SHARD-v2 R52, R53). Refused retryably where no writer is held here,
     /// and while the owner's witness is not recorded: a shard another node runs reports its own.
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()>;
-    /// Whether the scoped-erase job `due` of `issuer` can run now, read from the erase ledger and its progress records alone,
-    /// waking no database (SHARD-v2 §5.1 R56): a compaction is refused retryably until its erase's purge receipt landed, so a
-    /// cold database is woken for it once, when it has work.
-    async fn scope_job_owed(&self, issuer: Db, due: &ScopeJobDue) -> Result<()>;
+    /// Reads the scoped job's purge premise from the issuer's durable ledger and progress records.
+    async fn scope_purge_ready(&self, issuer: Db, due: &ScopeJobDue) -> Result<bool>;
     /// Runs the scoped-erase job `due` on the writer of `issuer` this node holds, at the shard that owes it (SHARD-v2 §5.1 R56):
     /// answers what it left to a later fire ([`ScopeJobLeft`]): nothing, work that comes due at an instant of the keeper-witnessed
     /// clock, or work with no instant of its own. Refused retryably where no writer is held here.
@@ -590,17 +588,14 @@ impl PoolDueWork for NodePoolDueWork {
         Ok(())
     }
 
-    async fn scope_job_owed(&self, issuer: Db, due: &ScopeJobDue) -> Result<()> {
+    async fn scope_purge_ready(&self, issuer: Db, due: &ScopeJobDue) -> Result<bool> {
         if due.job != OwedScope::Compaction {
-            return Ok(());
+            return Ok(true);
         }
         // A compaction follows the erase it was armed for, once its purge receipt landed: read from the ledger and the progress
         // records through a reader of the issuer, so a database that is parked stays so until the receipt is there.
         let site = self.databases.opener().reader_database(issuer.0).await?.erase_site().await?;
-        if !rtdb_database::purge_landed(&site, due.erase).await? {
-            return Err(scope_job_pending("the erase's purge receipt has not landed"));
-        }
-        Ok(())
+        rtdb_database::purge_landed(&site, due.erase).await
     }
 
     async fn scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<ScopeJobLeft> {
@@ -874,13 +869,20 @@ impl NodeDueExecutor {
     /// Fires `due`, a scoped-erase job of `issuer` (SHARD-v2 §5.1 R56), at the writer of the owner that owes it: the issuer's writer,
     /// which runs every shard of its process and home, is reached here, waking a cold or suspended database for it as a due that
     /// reaches a writer does, under a transient erase-only seat that parks again once the job ran. A compaction whose erase has not
-    /// purged is refused before anything is woken. A job with work left asks again at the instant it comes due on the
+    /// purged waits before anything is woken. A job with work left asks again at the instant it comes due on the
     /// keeper-witnessed clock, or at the escalation ceiling where it has none.
     async fn fire_scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome> {
-        self.work.scope_job_owed(issuer, due).await?;
         match self.classify_head(issuer).await? {
             HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
             HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
+        }
+        match self.work.scope_purge_ready(issuer, due).await {
+            Ok(true) => {}
+            Ok(false) => return Ok(FireOutcome::NotYet),
+            Err(error) => {
+                tracing::debug!(%issuer, erase = due.erase, code = error.code.name, "Scope job awaits readable purge evidence");
+                return Ok(FireOutcome::NotYet);
+            }
         }
         if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
             drop(self.acts.wake(issuer, false, SeatKind::Erasure).await?);

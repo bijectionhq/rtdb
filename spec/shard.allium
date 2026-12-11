@@ -975,3 +975,16 @@ entity XactCoordinatorRecovery {
         voided implies read_installed_coordinator_end and not decision_present
     }
 }
+
+-- R87 §2.13-C.3 SJ3: a compaction with no readable purge receipt keeps its due and wakes no seat.
+-- An owed job with no seat wakes the issuer's Home, which can run or reach the anchor owner.
+entity ScopeCompactionFire {
+    purge_proved: Boolean
+    pending: Boolean
+    wakes_home: Boolean
+    increments_failures: Boolean
+
+    invariant PendingPurgeWaits {
+        (pending and not purge_proved) implies not wakes_home and not increments_failures
+    }
+}

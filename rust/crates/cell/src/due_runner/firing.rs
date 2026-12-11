@@ -150,18 +150,18 @@ impl DueRunner {
         match outcome {
             FireOutcome::Done | FireOutcome::Superseded => timers.settle(&claim.work, now).await?,
             FireOutcome::Later { at } => {
-                timers.retime(&claim.work, at.max(now), Attempt::Succeeded).await?;
+                timers.retime_fire(&claim.work, now, at.max(now), Attempt::Succeeded).await?;
             }
             FireOutcome::NotYet | FireOutcome::Deferred => {
-                timers.retime(&claim.work, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
+                timers.retime_fire(&claim.work, now, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
             }
             FireOutcome::Rerouted => {
-                timers.retime(&claim.work, now.saturating_add(millis(SHARD_REVIEW_EVERY)), Attempt::Wait).await?;
+                timers.retime_fire(&claim.work, now, now.saturating_add(millis(SHARD_REVIEW_EVERY)), Attempt::Wait).await?;
             }
             FireOutcome::Failed { error } => {
                 let attempts = u32::from(claim.failures) + 1;
                 let delay = self.retry_delay(attempts);
-                if let Some(retried) = timers.retime(&claim.work, now.saturating_add(millis(delay)), Attempt::Retry).await? {
+                if let Some(retried) = timers.retime_fire(&claim.work, now, now.saturating_add(millis(delay)), Attempt::Retry).await? {
                     self.failures.record(work.marker.kind, retried.failures);
                 }
                 if attempts >= self.config.max_attempts {

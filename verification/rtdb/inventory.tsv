@@ -642,6 +642,11 @@ verification/tla/EscrowParentPlacementR59.cfg	-	tla	keep	r87-books	R59 placed es
 verification/tla/EscrowParentPlacementR59.tla	-	tla	keep	r87-books	R59 placed escrow parents and IID cutover	design	active
 verification/tla/EscrowParentPlacementR59AcceptLegacy.cfg	-	tla	keep	r87-books	R59 placed escrow parents and IID cutover	design	active
 verification/tla/EscrowParentPlacementR59HomePin.cfg	-	tla	keep	r87-books	R59 placed escrow parents and IID cutover	design	active
+verification/tla/ScopeDueAdvance.cfg	-	tla	keep	r87-c13	SJ3 scope due advance and owner-root settlement	design	active
+verification/tla/ScopeDueAdvance.tla	-	tla	keep	r87-c13	SJ3 scope due advance and owner-root settlement	design	active
+verification/tla/ScopeDueAdvanceDropRearm.cfg	-	tla	keep	r87-c13	SJ3 scope due advance and owner-root settlement	design	active
+verification/tla/ScopeDueAdvanceFailPending.cfg	-	tla	keep	r87-c13	SJ3 scope due advance and owner-root settlement	design	active
+verification/tla/ScopeDueAdvanceIgnoreRoot.cfg	-	tla	keep	r87-c13	SJ3 scope due advance and owner-root settlement	design	active
 verification/tla/TypedPlaceHint.cfg	-	tla	keep	r87-books	R91 base-row cell and advisory owner	design	active
 verification/tla/TypedPlaceHint.tla	-	tla	keep	r87-books	R91 base-row cell and advisory owner	design	active
 verification/tla/TypedPlaceHintTrustHint.cfg	-	tla	keep	r87-books	R91 base-row cell and advisory owner	design	active

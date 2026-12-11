@@ -3819,3 +3819,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4-X X.7, X.9, X.17 (CUT-T, X0), SHARD-v2 §4 X5 and X6, R60 H2, `spec/shard.allium` (CutFoldVersion and DPrimeCopyOwed).
 - mutation-controls: `dprime-cut-keeps-copy-above-cut`, `dprime-cut-at-v-keeps-coordinator-share`, `restore-fork-cut-t-regression`, and the PositionalCut, SkipByEnd and CoverPastFold model cases.
 - shell classifications: MOVED — r60-dprime H2 replay bound and X5/X6 copy settlement and evidence. LOST — none.
+
+## R87 §2.13-C.3 scope due advance and pending purge
+
+- status: todo
+- files: `rust/crates/cell/src/{due_queue.rs,due_runner.rs,due_runner/firing.rs,due_runner/node_executor.rs}`, `verification/tla/ScopeDueAdvance.tla`
+- obligation: A scope advance changes only the pending invitation for its key. A claimed advance survives a retime based on a stale purge read. Missing or unreadable receipt evidence never escalates or wakes a seat. The model also checks M8, whose passive production root check belongs to the owner-routing change.
+- maps-to: R87 C.3 M7 and SJ3, C.8 r2-m5, `scope-due-pending-purge`, `spec/shard.allium` and `spec/control-plane.allium`.
+- mutation-controls: Drop a claimed advance, count pending purge as failure, ignore the owner's root, delay a rearmed wait, or wake a non-Home database.
+- shell classifications: MOVED — due-report binds indexed replacement through its shared CAS helper, pool-due-move retains ordinary arming at the destination, and scoped-erase binds the purge-before-wake check to NotYet. LOST — none.

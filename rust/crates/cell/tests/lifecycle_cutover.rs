@@ -856,6 +856,7 @@ struct RecordingPoolWork {
     settled: Mutex<BTreeSet<rtdb_cell::due::AfterErase>>,
     /// The erases whose purge receipt landed, and what the next scoped-erase job leaves to a later fire.
     purged: Mutex<BTreeSet<u64>>,
+    purge_unreadable: Mutex<bool>,
     scope_left: Mutex<Option<rtdb_cell::due_runner::node_executor::ScopeJobLeft>>,
     /// Whether staging of the erase's family still holds an erased unit or an unretired payload key (SHARD-v2 R53).
     staging_held: Mutex<bool>,
@@ -910,11 +911,11 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.settled.lock().insert(*after);
         Ok(())
     }
-    async fn scope_job_owed(&self, _issuer: Db, due: &rtdb_cell::due::ScopeJobDue) -> Result<()> {
-        if due.job == rtdb_cell::due::OwedScope::Compaction && !self.purged.lock().contains(&due.erase) {
-            return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell::errors::SCOPE_JOB_PENDING, "the purge receipt has not landed"));
+    async fn scope_purge_ready(&self, _issuer: Db, due: &rtdb_cell::due::ScopeJobDue) -> Result<bool> {
+        if *self.purge_unreadable.lock() {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The receipt source could not be opened"));
         }
-        Ok(())
+        Ok(due.job != rtdb_cell::due::OwedScope::Compaction || self.purged.lock().contains(&due.erase))
     }
     async fn scope_job(&self, issuer: Db, due: &rtdb_cell::due::ScopeJobDue) -> Result<rtdb_cell::due_runner::node_executor::ScopeJobLeft> {
         self.ops.lock().push(format!("scope_job:{issuer}:{:?}:{}", due.job, due.erase));
@@ -968,8 +969,11 @@ async fn a_scoped_erase_job_fires_at_its_owner_and_a_compaction_waits_for_its_er
 
     let compaction = ScopeJobDue::compaction(ShardId(2), 3, Uuid::from_u128(717), 9);
     let purpose = DuePurpose::ScopeJob { due: compaction, at_micros: 0 };
-    assert!(runner.fire_purpose(db, &purpose).await.is_err(), "a compaction whose erase has not purged is refused");
-    assert!(heads.wakes.lock().is_empty(), "and wakes nothing");
+    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::NotYet);
+    *work.purge_unreadable.lock() = true;
+    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::NotYet);
+    *work.purge_unreadable.lock() = false;
+    assert!(heads.wakes.lock().is_empty());
     assert!(work.ops.lock().iter().all(|op| !op.starts_with("scope_job:")));
 
     work.purged.lock().insert(9);

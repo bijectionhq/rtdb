@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a missing or unreadable purge receipt waits before Home wakes": "match self\\.work\\.scope_purge_ready\\(issuer, due\\)\\.await \\{\\s*Ok\\(true\\) => \\{\\}\\s*Ok\\(false\\) => return Ok\\(FireOutcome::NotYet\\),\\s*Err\\(error\\) => \\{[\\s\\S]*?return Ok\\(FireOutcome::NotYet\\);\\s*\\}\\s*\\}[\\s\\S]*?self\\.acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_queue.rs"
+      ],
+      "require": {
+        "advance replaces an unclaimed occurrence only with an earlier one": "if schedule == ArmSchedule::Advance && entry\\.body\\.claim\\.is_none\\(\\) && marker\\.at < armed\\.at \\{[\\s\\S]*?entry\\.body\\.deadline = entry\\.body\\.deadline\\.min\\(marker\\.at\\);\\s*if self\\.replace_occurrence\\(&key, index\\.clone\\(\\), &work, marker\\.at, entry\\.body\\)\\.await\\?\\.is_some\\(\\)",
+        "an advance while claimed sets the rearmed bit before the claim can retire": "let rearmed = if let Some\\(claim\\) = entry\\.body\\.claim\\.as_mut\\(\\)\\.filter\\(\\|claim\\| !claim\\.rearmed\\) \\{\\s*claim\\.rearmed = true;[\\s\\S]*?cas_env\\(self\\.store, &key, Some\\(&index\\.tag\\), &value, DUE_FORMAT\\)",
+        "a rearmed scope claim retimes to now": "self\\.retime_occurrence\\(work, at, attempt, \\(work\\.marker\\.kind == DueKind::ScopeJob\\)\\.then_some\\(now\\)\\)\\.await[\\s\\S]*?let at = rearm_at\\.filter\\(\\|_\\| entry\\.body\\.claim\\.as_ref\\(\\)\\.is_some_and\\(\\|claim\\| claim\\.rearmed\\)\\)\\.unwrap_or\\(at\\);",
+        "waiting does not add a failure": "Self::Claim \\{ \\.\\. \\} \\| Self::Wait \\| Self::Renew => prior,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/firing.rs"
+      ],
+      "require": {
+        "pending purge and deferral end the claim without failing or dropping a concurrent advance": "FireOutcome::NotYet \\| FireOutcome::Deferred => \\{\\s*timers\\.retime_fire\\(&claim\\.work, now, now\\.saturating_add\\(millis\\(ceiling\\)\\), Attempt::Wait\\)\\.await\\?;",
+        "a Later outcome also honors an advance while claiming": "FireOutcome::Later \\{ at \\} => \\{\\s*timers\\.retime_fire\\(&claim\\.work, now, at\\.max\\(now\\), Attempt::Succeeded\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner.rs"
+      ],
+      "require": {
+        "scope arming uses advance": "let marker = DueMarker::scope_job\\(pool\\.clone\\(\\), crate::due_queue::pacing_millis\\(at_micros\\), issuer, scope\\);\\s*registers\\.timers\\(\\)\\.advance\\(&marker, armed_by, &payload\\)\\.await"
+      }
+    }
+  ]
+}

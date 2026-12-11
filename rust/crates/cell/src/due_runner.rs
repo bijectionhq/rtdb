@@ -374,7 +374,7 @@ async fn arm_scope_job(
     let payload = serde_json::to_string(scope)
         .map_err(|error| Anomaly::from_code(crate::errors::DUE_KEY, format!("A scoped-erase job does not encode: {error}")))?;
     let marker = DueMarker::scope_job(pool.clone(), crate::due_queue::pacing_millis(at_micros), issuer, scope);
-    registers.timers().arm_named(&marker, armed_by, Some(&payload)).await
+    registers.timers().advance(&marker, armed_by, &payload).await
 }
 
 /// In-memory, non-persisted node work owned by [`DueRunner`] (T18, T39a).

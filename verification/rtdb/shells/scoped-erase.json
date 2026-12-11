@@ -365,7 +365,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a compaction waits for its erase's purge receipt before anything is woken for it (SHARD-v2 §2, R1, R56)": "if\\s*!rtdb_database::purge_landed\\(\\&site,\\s*due\\.erase\\)\\.await\\?\\s*\\{\\s*return\\s*Err\\(scope_job_pending\\(\"the\\s*erase's\\s*purge\\s*receipt\\s*has\\s*not\\s*landed\"\\)\\);\\s*\\}"
+        "a compaction waits for its erase's purge receipt before anything is woken for it (SHARD-v2 §2, R1, R56)": "rtdb_database::purge_landed\\(&site, due\\.erase\\)\\.await[\\s\\S]*?match self\\.work\\.scope_purge_ready\\(issuer, due\\)\\.await \\{\\s*Ok\\(true\\) => \\{\\}\\s*Ok\\(false\\) => return Ok\\(FireOutcome::NotYet\\),\\s*Err\\(error\\) => \\{[\\s\\S]*?return Ok\\(FireOutcome::NotYet\\);\\s*\\}\\s*\\}[\\s\\S]*?self\\.acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?\\);"
       }
     },
     {
