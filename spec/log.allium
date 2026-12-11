@@ -1,6 +1,7 @@
 -- allium: 3
 -- Continuing log frames and copied adopted tails use the same sectioned entry encoding.
 -- A shard operation is one typed section, occupying its own entry.
+-- Copying refuses a shard operation mixed with other sections or supplied as a Beacon's section with rtdb.shard/copied-frame-ambiguous.
 -- Log subsystem: RTDB's segment log over the LogContract premise.
 -- Owns segments, seals, head feed, declared loss (lost_end), restorable floor, terminal records,
 -- the single RTDB segment write fence (SeatWriter over writer epoch and handoff), and SHARD-v1 aligned/multiplexed framing.

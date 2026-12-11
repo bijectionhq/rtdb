@@ -378,8 +378,15 @@ fn mixed_entry() -> Anomaly {
 
 /// The giver's copied frame carries the version followed by its canonical entry.
 pub fn copied_frame(version: rtdb_value::coord::Version, record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
+    let body = encode_continuing(record, sections).map_err(|error| {
+        if error.code == crate::errors::MIXED_ENTRY {
+            Anomaly::from_code(crate::errors::COPIED_FRAME_AMBIGUOUS, "A copied shard operation must occupy its own log entry")
+        } else {
+            error
+        }
+    })?;
     let mut bytes = version.0.to_be_bytes().to_vec();
-    bytes.extend(encode_continuing(record, sections)?);
+    bytes.extend(body);
     Ok(bytes)
 }
 
@@ -685,16 +692,26 @@ mod tests {
         }
         assert!(decode_copied(&[0; 7]).is_err(), "a copied frame shorter than its version is refused");
 
-        // A frame carrying both a record other than a `Beacon` and sections is refused, never copied without its record.
         let window = entry(rtdb_value::schema::Framed::encode(
             &rtdb_fold_persisted::sections::HistoryWindow { micros: 2 },
         ).unwrap().into_untyped());
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 1, seat: None });
-        assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, crate::errors::MIXED_ENTRY);
+        assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, crate::errors::COPIED_FRAME_AMBIGUOUS);
         let old_body = [4_u64.to_be_bytes().as_slice(), b"RTDBR\x02", &place.encode().unwrap()[6..]].concat();
         assert!(decode_copied(&old_body).is_err());
         let bytes = copied_frame(Version(4), &Record::Beacon, &window).unwrap();
         assert_eq!(decode_copied(&bytes).unwrap(), (Version(4), Record::Beacon, window), "a Beacon with sections round-trips");
+    }
+
+    #[test]
+    fn copying_a_shard_operation_in_the_sections_argument_is_refused() {
+        let operation = ShardRecord::Place {
+            places: vec![rtdb_format::log_record::shard::PlaceRange::Home],
+            shard: rtdb_format::log_record::shard::ShardId(2), epoch: 1, seat: None,
+        };
+        let sections = HistoryEntry::single(&operation).unwrap();
+        let error = copied_frame(Version(4), &Record::Beacon, &sections).unwrap_err();
+        assert_eq!(error.code, crate::errors::COPIED_FRAME_AMBIGUOUS);
     }
 
     #[test]

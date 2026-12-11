@@ -33,3 +33,5 @@ A singleton uses its frame commitment and a multi-frame append uses the signed r
 Settling through a fence or terminal cut selects those roots only for the exact append at or below the recovered end.
 A ledger database's segment keepers must lie in a failure domain no data database's segment uses; Logkeeper's keeper placement does not yet take the class, so this is owed (`LedgerReplicasApartFromData`).
 Under SHARD-v1, every genesis frame (`Created`, `Forked`, `DeclaredLoss`) is sealed at aligned offset 0 so `version == position` at birth, and `logkeeper_contract` types remain confined to the Logkeeper adapter.
+Copied adopted frames prefix the shared sectioned log body with the giver's big-endian version.
+The copy encoder returns `rtdb.shard/copied-frame-ambiguous` for a shard operation mixed with other sections or supplied as a Beacon's section.

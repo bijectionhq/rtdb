@@ -10978,14 +10978,28 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("model-laws", law, original, mutants)
 
     def test_a_copied_frame_never_drops_a_record(self):
-        refusal = ("        if *record != Record::Beacon {\n"
-                   "            return Err(Anomaly::from_code(crate::errors::COPIED_FRAME_AMBIGUOUS,\n"
-                   "                \"A copied adopted frame carries both a record and sections; its copy would drop the record\"));\n"
-                   "        }\n")
-        self.check_rejected_replacements(
-            "own-wake", "a copied frame never drops a record", refusal,
-            ("", refusal.replace("*record != Record::Beacon", "false")),
-        )
+        refusal = "        _ => Err(mixed_entry()),\n"
+        shard_guard = "Record::Shard(operation) if sections.is_empty() =>"
+        beacon_guard = "Record::Beacon if sections.section(ShardRecord::NAME).is_none() =>"
+        for shell, law in (
+            ("own-wake", "a copied frame never drops a record"),
+            ("copied-tail", "copied_frame refuses a non-Beacon record with sections, so a copied frame never drops a record"),
+        ):
+            for original, mutants in (
+                (refusal, ("", "        _ => sections.encode(),\n")),
+                (shard_guard, ("Record::Shard(operation) =>",)),
+                (beacon_guard, ("Record::Beacon =>",)),
+                ("encode_continuing(record, sections).map_err", ("sections.encode().map_err",)),
+                ("Anomaly::from_code(crate::errors::COPIED_FRAME_AMBIGUOUS,", ("Anomaly::from_code(crate::errors::MIXED_ENTRY,",)),
+            ):
+                self.check_rejected_replacements(shell, law, original, mutants)
+            self.check_rejected_replacements(
+                shell,
+                "COPIED_FRAME_AMBIGUOUS is declared rtdb.shard/copied-frame-ambiguous with kind Kind::Incorrect(IncorrectKind::Invalid)",
+                'Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Incorrect(IncorrectKind::Invalid));',
+                ('Code::new("rtdb.log/mixed-entry", Kind::Incorrect(IncorrectKind::Invalid));',
+                 'Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Fault(FaultKind::Internal));'),
+            )
 
     def test_a_lost_own_log_append_is_resolved_definitely(self):
         shell = "lost-own"
@@ -11589,10 +11603,10 @@ class ShellTests(unittest.TestCase):
              "&crate::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }", "&crate::transact::ByPlace::new(|_| true)"),
             ("a copied frame carries its version ahead of its body and decodes back to it",
              "version.0.to_be_bytes()", "version.0.to_le_bytes()"),
-            ("copied_frame refuses a non-Beacon record with sections, so a copied frame never drops a record",
-             "if *record != Record::Beacon {", "if false {"),
+            ("a copied frame carries its version ahead of its body and decodes back to it",
+             "u64::from_be_bytes(*version)", "u64::from_le_bytes(*version)"),
             ("a unit test pins that copied_frame refuses a record with sections and round-trips a Beacon with sections",
-             "assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code.name, SHARD_COPIED_FRAME_AMBIGUOUS);",
+             "assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, crate::errors::COPIED_FRAME_AMBIGUOUS);",
              "let _ = copied_frame(Version(4), &place, &window);"),
             ("a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries",
              "assert_eq!(decode_copied(&bytes).unwrap(), (version, record, sections));",

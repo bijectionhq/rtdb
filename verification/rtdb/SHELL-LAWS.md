@@ -148,7 +148,9 @@ This shell adds two laws and drops none. When `d3b8d044b9` was restored, `sharde
 
 ## 4. `own-wake.json`: a copied frame never drops a record (SHARD design ruling, 2026-12-08)
 
-The rule `a copied frame never drops a record` binds `copied_frame` in `rust/crates/tx/src/log_entry.rs`: a frame that carries both a record other than a `Beacon` and sections is refused with `rtdb.shard/copied-frame-ambiguous`. Before this rule, `copied_frame` encoded the sections and silently dropped the record. The `shell_gate.py` test `test_a_copied_frame_never_drops_a_record` kills the mutants that delete the refusal or disable its condition. This adds a law; no law is dropped.
+The rule `a copied frame never drops a record` binds `copied_frame` in `rust/crates/tx/src/log_entry.rs` to the shared continuing-entry encoder, which only admits a shard operation alone or a Beacon with sections that contain no shard operation.
+The copy boundary reports a mixed entry as `rtdb.shard/copied-frame-ambiguous`.
+The `shell_gate.py` test `test_a_copied_frame_never_drops_a_record` kills mutants that bypass the encoder, bypass either admission guard, discard the record, drop the refusal or alter its diagnostic name or kind.
 
 ## SHARD-v2 §5.1 R56: scoped from the first `Place` (lane r56-core-6, 2026-12-11)
 

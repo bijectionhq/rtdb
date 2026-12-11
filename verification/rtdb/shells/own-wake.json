@@ -67,7 +67,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a copied frame never drops a record": "pub\\s+fn\\s+copied_frame\\(version:\\s*rtdb_value::coord::Version,\\s*record:\\s*&Record,\\s*sections:\\s*&HistoryEntry\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{\\s*let\\s+mut\\s+bytes\\s*=\\s*version\\.0\\.to_be_bytes\\(\\)\\.to_vec\\(\\);\\s*if\\s+!sections\\.is_empty\\(\\)\\s*\\{\\s*if\\s+\\*record\\s*!=\\s*Record::Beacon\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::COPIED_FRAME_AMBIGUOUS,"
+        "a copied frame never drops a record": "pub\\s+fn\\s+encode_continuing\\(record:\\s*&Record,\\s*sections:\\s*&HistoryEntry\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{\\s*match\\s+record\\s*\\{\\s*Record::Beacon\\s+if\\s+sections\\.section\\(ShardRecord::NAME\\)\\.is_none\\(\\)\\s*=>\\s*sections\\.encode\\(\\),\\s*Record::Shard\\(operation\\)\\s+if\\s+sections\\.is_empty\\(\\)\\s*=>\\s*HistoryEntry::single\\(operation\\)\\?\\.encode\\(\\),\\s*_\\s*=>\\s*Err\\(mixed_entry\\(\\)\\),\\s*\\}\\s*\\}[\\s\\S]*?fn\\s+mixed_entry\\(\\)\\s*->\\s*Anomaly\\s*\\{\\s*Anomaly::from_code\\(crate::errors::MIXED_ENTRY,[^\\n]*\\)\\s*\\}[\\s\\S]*?pub\\s+fn\\s+copied_frame\\(version:\\s*rtdb_value::coord::Version,\\s*record:\\s*&Record,\\s*sections:\\s*&HistoryEntry\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{\\s*let\\s+body\\s*=\\s*encode_continuing\\(record,\\s*sections\\)\\.map_err\\(\\|error\\|\\s*\\{\\s*if\\s+error\\.code\\s*==\\s*crate::errors::MIXED_ENTRY\\s*\\{\\s*Anomaly::from_code\\(crate::errors::COPIED_FRAME_AMBIGUOUS,[^\\n]*\\)\\s*\\}\\s*else\\s*\\{\\s*error\\s*\\}\\s*\\}\\)\\?;\\s*let\\s+mut\\s+bytes\\s*=\\s*version\\.0\\.to_be_bytes\\(\\)\\.to_vec\\(\\);\\s*bytes\\.extend\\(body\\);\\s*Ok\\(bytes\\)\\s*\\}"
       }
     },
     {
