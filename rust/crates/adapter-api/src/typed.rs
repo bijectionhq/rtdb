@@ -931,6 +931,7 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
     use proto::query::Shape;
     let at = ReadAt::from_wire(request.selector.as_ref());
     let mut selected = None;
+    let mut ranked_continuation = None;
     for query in &request.queries {
         let ranked = match &query.shape {
             Some(Shape::Text(text)) => text.after.as_ref(),
@@ -940,20 +941,34 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::EmptyRange(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
         let cut = match (ranked, &query.section_after) {
-            (Some(after), None) => ranked_cursor(after)?.cut,
+            (Some(after), None) => {
+                let cursor = ranked_cursor(after)?;
+                let cut = cursor.cut;
+                ranked_continuation = Some(cursor);
+                cut
+            }
             (None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::Count(_) | Shape::CountContributors(_) | Shape::Aggregate(_))) =>
                 SealedSectionCursor::from_wire(after)?.cut(),
             (None, None) => continue,
             _ => return Err(invalid("the section cursor must accompany rows, count or aggregate")),
         };
         let database = cut.database_id();
-        if !(at == ReadAt::Head || at == ReadAt::Exact(cut.position()))
-            || request.database_id.as_deref().is_some_and(|asked| asked != database.as_slice())
+        if request.database_id.as_deref().is_some_and(|asked| asked != database.as_slice())
             || selected.is_some_and(|previous| previous != cut)
         {
             return Err(invalid("a cursor must agree with the exact cut of the read"));
         }
         selected = Some(cut);
+    }
+    if let Some(cut) = selected {
+        match (at, ranked_continuation) {
+            (ReadAt::Head, _) => {}
+            (ReadAt::Exact(position), _) if position == cut.position() => {}
+            (ReadAt::Exact(position), Some(cursor)) => {
+                cursor.check_cut(Cut::new(cut.database_id(), position)).map_err(rtdb_wire::grpc::anomaly)?;
+            }
+            _ => return Err(invalid("a cursor must agree with the exact cut of the read")),
+        }
     }
     Ok(selected)
 }
@@ -1111,7 +1126,16 @@ mod tests {
             request.selector = ReadAt::AtLeast(20).to_wire();
             assert!(pin_typed_read(&mut request).is_err());
             request.selector = ReadAt::Exact(22).to_wire();
-            assert!(pin_typed_read(&mut request).is_err());
+            let stale = pin_typed_read(&mut request).unwrap_err();
+            let error = rtdb_wire::grpc::decode_status_anomaly(&stale).unwrap();
+            use rtdb_value::error::{ConflictKind, Kind, OutcomeEffect};
+            assert_eq!(error.kind, Kind::Conflict(ConflictKind::RankedContinuationStale));
+            assert_eq!(error.effect(), OutcomeEffect::NotApplied);
+            request.database_id = Some(Bytes::copy_from_slice(&[9; 16]));
+            let invalid = pin_typed_read(&mut request).unwrap_err();
+            assert_eq!(invalid.code(), tonic::Code::InvalidArgument);
+            let refusal = proto::Refusal::decode(invalid.details()).unwrap();
+            assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(_))));
         }
     }
 

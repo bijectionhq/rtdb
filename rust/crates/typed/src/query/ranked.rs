@@ -32,7 +32,8 @@ pub struct RankedCursor {
 }
 
 impl RankedCursor {
-    pub(crate) fn check_cut(&self, cut: Cut) -> Result<()> {
+    /// Validates the cursor against an exact cut at routing or evaluation.
+    pub fn check_cut(&self, cut: Cut) -> Result<()> {
         if self.cut.database != cut.database {
             return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor names another database"));
         }
@@ -396,5 +397,24 @@ mod tests {
         let two = page(&[&second, &first], Some(&cursor), 3);
         assert_eq!(named(&two), at(&[("b", "w", 0), ("b", "x", 0), ("c", "y", 0)]));
         assert!(two.resume.is_none(), "the last page names no cursor");
+    }
+
+    #[test]
+    fn a_ranked_cursor_distinguishes_staleness_from_a_different_database_or_ranking() {
+        use rtdb_value::error::IncorrectKind;
+
+        let (first, second) = owners();
+        let page = page(&[&first, &second], None, 1);
+        let cursor = page.resume.unwrap();
+        let project = Projection::All;
+        let check = |cut, generation, ranking| RankedWindow::<()>::new(
+            RankOrder::Fused, cut, generation, ranking, Some(&cursor), &project, 1, page.footprint.clone(),
+        ).err().unwrap().kind;
+        let stale = Kind::Conflict(ConflictKind::RankedContinuationStale);
+        let invalid = Kind::Incorrect(IncorrectKind::InvalidPredicate);
+        assert_eq!(check(Cut::new([1; 16], 6), GENERATION, RANKING), stale);
+        assert_eq!(check(cursor.cut, [8; 32], RANKING), stale);
+        assert_eq!(check(Cut::new([2; 16], 5), GENERATION, RANKING), invalid);
+        assert_eq!(check(cursor.cut, GENERATION, [10; 32]), invalid);
     }
 }

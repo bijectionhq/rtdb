@@ -266,6 +266,8 @@ Fuse takes a bounded window from each of the text and vector section readers und
 It combines the windows by reciprocal rank with offset 60, carries the vector component's serving evidence, and pins its continuation to both projection identities and the fused order.
 The cursor binds each hit's component ranks and resumes strictly after the last hit's descending score and ascending `(place, id, valid_from)` position.
 Text cursors bind the section generation and candidate ranking after erasure and reader admission, so a change to that ranking requires a fresh read.
+Data Read and the typed evaluator use the same cut check for ranked cursors.
+A ranked cursor naming a different exact cut of the same database returns `RankedContinuationStale` with definite non-application, including when the mismatch is detected before routing.
 Typed vector reads select candidates from signed entries at the pinned cut and resolve candidate rows by point.
 The requested vector mode defaults to approximate at the declared recall target, and a small filtered population is scored exactly.
 A label-scoped approximate request on a non-bitemporal table can record its exact flat vector answer for ordering.

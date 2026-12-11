@@ -16,7 +16,7 @@ use tonic_prost::{ProstCodec, ProstEncoder};
 
 use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, table}};
 use crate::protocol::interests::SealedInterests;
-use crate::protocol::status::{RefusalEffect, internal_status};
+use crate::protocol::status::{RefusalEffect, internal_status, status_from_external};
 use rtdb_adapter_api::data::v1 as proto;
 
 pub(crate) fn require_read_request_budget(bytes: usize) -> std::result::Result<(), Status> {
@@ -455,7 +455,9 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
 
     fn try_from(request: &proto::ReadRequest) -> std::result::Result<Self, Status> {
         request.check_bytes(request.encoded_len())?;
-        let (at, database) = match typed_wire::typed_read_cursor_cut(request)? {
+        let cursor = typed_wire::typed_read_cursor_cut(request)
+            .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
+        let (at, database) = match cursor {
             Some(cut) => (ReadAt::Exact(cut.position()), Some(DatabaseId(cut.database_id()))),
             None => (ReadAt::from_wire(request.selector.as_ref()), request.database_id.as_deref().map(database).transpose()?),
         };
@@ -893,6 +895,44 @@ mod tests {
         request.require_cut_evidence = false;
         request.database_id = None;
         assert!(DecodedRead::try_from(&request).is_err());
+    }
+
+    #[test]
+    fn live_read_exact_cut_mismatch_returns_a_definite_ranked_continuation_refusal() {
+        use rtdb_typed::{model::F64, query::{RankedCursor, RankedPosition}};
+        use rtdb_value::{coord::Cut, error::{ConflictKind, Kind}};
+
+        let cursor = typed_wire::ranked_cursor_to_wire(&RankedCursor {
+            cut: Cut::new([6; 16], 12),
+            generation: [2; 32],
+            ranking: [3; 32],
+            position: RankedPosition {
+                score: F64(0.75), id: b"a".to_vec(), place: b"tenant".to_vec(),
+                version: Version(11), ordinal: 7, valid_from: -10,
+            },
+        });
+        let request = proto::ReadRequest {
+            database: "orders".into(),
+            database_id: Some(Bytes::copy_from_slice(&[6; 16])),
+            selector: ReadAt::Exact(13).to_wire(),
+            queries: vec![proto::Query {
+                predicate: Some(proto::Predicate {
+                    table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+                    ..Default::default()
+                }),
+                shape: Some(proto::query::Shape::Text(proto::query::Text {
+                    after: Some(cursor), ..Default::default()
+                })),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let Err(status) = DecodedRead::try_from(&request) else { panic!("cursor names another cut"); };
+        let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        assert!(matches!(refusal.reason, Some(proto::refusal::Reason::RankedContinuationStale(_))));
+        let anomaly = rtdb_wire::grpc::decode_status_anomaly(&status).unwrap();
+        assert_eq!(anomaly.kind, Kind::Conflict(ConflictKind::RankedContinuationStale));
     }
 
     #[test]
