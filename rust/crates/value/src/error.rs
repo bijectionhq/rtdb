@@ -966,12 +966,19 @@ impl Anomaly {
     }
 
     pub fn cut_undone(database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
+        Self::undone_by(
+            Code::new(CUT_UNDONE, Kind::Conflict(ConflictKind::CutUndone)),
+            "The requested position was undone by an in-place restore", database, marker, cap, cap_time,
+        )
+    }
+
+    /// A refusal of the `CutUndone` kind under its own `code` (SHARD-v2 R60 §3): what an in-place restore whose marker is
+    /// `marker`, at the cut `cap` (time `cap_time`) of `database`, undid, with the context the typed `Undone` refusal names.
+    pub fn undone_by(code: Code, message: impl Into<String>, database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
+        debug_assert!(matches!(code.kind, Kind::Conflict(ConflictKind::CutUndone)), "an undone refusal is of the CutUndone kind");
         let hex: String = database.iter().map(|byte| format!("{byte:02x}")).collect();
         let cap_time = (cap > 0).then_some(cap_time).flatten();
-        Self::from_code(
-            Code::new(CUT_UNDONE, Kind::Conflict(ConflictKind::CutUndone)),
-            "The requested position was undone by an in-place restore",
-        )
+        Self::from_code(code, message)
         .with_context("database", hex.into())
         .with_context("restored-marker", marker.into())
         .with_context("cap-position", cap.into())

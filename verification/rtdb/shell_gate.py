@@ -4183,11 +4183,15 @@ class ShellTests(unittest.TestCase):
         replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"
         home = "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork"
         push = "self.restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
-        recorded = "        index.lineage.record_restore(restore);\n        Ok(restored)\n    }"
+        # SHARD-v2 R60 §3: the replica restore also fences the placement map's reservation book before it answers.
+        fence = ("        // Every owner's placement map folds home's restore fence as home's does (SHARD-v2 R60 §3).\n"
+                 "        restored.rest.2 = restored.rest.2.restore_reservations(at, position, Some(cap.0));\n")
+        recorded = "        index.lineage.record_restore(restore);\n" + fence + "        Ok(restored)\n    }"
         for law, original, replacement in (
-            (replica, recorded, "        Ok(restored)\n    }"),
+            (replica, recorded, fence + "        Ok(restored)\n    }"),
             (replica, recorded,
-             "        index.lineage.record_restore(restore);\n        index.lineage.caps.push(ForkCap { at: 0, position: 0, system_time: Timestamp::MIN });\n        Ok(restored)\n    }"),
+             "        index.lineage.record_restore(restore);\n        index.lineage.caps.push(ForkCap { at: 0, position: 0, system_time: Timestamp::MIN });\n"
+             + fence + "        Ok(restored)\n    }"),
             (replica, "        let mut restored = self.clone();\n        let changed",
              "        let mut restored = self.clone();\n        restored.index_mut().lineage.fork_pins = Default::default();\n        let changed"),
             (replica, push, push.replace("Restore { position,", "Restore { position: position.min(at),")),
@@ -11522,8 +11526,8 @@ class ShellTests(unittest.TestCase):
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update(StagingPartRef::digest_body(&tail.encode()));", "digest.update([0; 32]);"),
             ("Publish checks the binding before consulting the terminal receipt",
-             "let order = self.begin_publication(admission, id).await?;\n        self.require_local_turn_incarnation(&turn)?;\n        let key = receipt_key(&id.principal, &id.key);",
-             "let order = TransactionOrder::Local;\n        self.require_local_turn_incarnation(&turn)?;\n        let key = receipt_key(&id.principal, &id.key);"),
+             "let order = self.begin_publication(admission, id).await?;\n        self.require_current_turn(&turn)?;\n        let key = receipt_key(&id.principal, &id.key);",
+             "let order = TransactionOrder::Local;\n        self.require_current_turn(&turn)?;\n        let key = receipt_key(&id.principal, &id.key);"),
             ("queued publication checks both the bound epoch and grant expiry",
              "                self.require_grant_unexpired(expiry)?;\n", ""),
             ("queued publication checks both the bound epoch and grant expiry",
@@ -18675,11 +18679,14 @@ class ShellTests(unittest.TestCase):
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
              "&& ticket.sequence() <= mark.at", "&& false"),
             ("a conflict from a prior incarnation cannot replay its reservation grant",
-             "|| conflict.incarnation() != incarnation", ""),
+             "if conflict.incarnation() != incarnation || ", "if "),
+            ("a conflict from a prior incarnation cannot replay its reservation grant",
+             "rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)),",
+             "rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket),"),
             ("a hosted Submit fences the ticket before receipt lookup",
-             "self.database.require_local_turn_incarnation(turn)?;", ""),
+             "self.database.require_current_turn(turn)?;", ""),
             ("a hosted Publish fences the ticket before receipt lookup",
-             "self.require_local_turn_incarnation(&turn)?;", ""),
+             "self.require_current_turn(&turn)?;", ""),
             ("the single-log book considers only current-incarnation reservations",
              "if sequence > incarnation && live.lapse > now.0", "if live.lapse > now.0"),
             ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
@@ -18757,7 +18764,7 @@ class ShellTests(unittest.TestCase):
             ("a resumed home charges each restored turn the lease its grant was charged, which a Redeemed record carries (SHARD-v2 R40)",
              "reservations.leases.insert(sequence, lease);", ("drop((sequence, lease));",)),
             ("a redemption's replay is answered before the live policy is read, and spends nothing (SHARD-v2 R40)",
-             "if let Some(id) = redeeming && let Some(replayed) = self.redemption_replay(id, caller)? {",
+             "if let Some(id) = redeeming && let Some(replayed) = self.redemption_replay(id, conflict_incarnation, caller)? {",
              ("if let Some(id) = redeeming && let Some(replayed) = None::<Grant>.filter(|_| id.attempt == caller) {",)),
             ("a shard runtime's home charges its grants by the database's live policy (SHARD-v2 R40)",
              "home.set_reservation_policy(self.reservation_limits_source());", ("drop(&home);",)),
@@ -18792,6 +18799,60 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_restore_fences_every_earlier_reservation_and_a_successor_names_its_predecessor(self):
+        """SHARD-v2 R60 §3, "Reservation book": no fold, the incarnation rule holds at every N; each law with its mutants."""
+        shell = "reservation-order"
+        for law, original, mutants in (
+            ("a ticket of an earlier single-log incarnation returns the restore refusal",
+             "rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));",
+             ("rtdb_value::error::Anomaly::cut_undone(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));",)),
+            ("at N > 1 a ticket at or below the placement map's restore fence is refused reservation-restored before any receipt (SHARD-v2 R60 §3)",
+             "&& ticket.sequence() <= fence.through", ("&& false",)),
+            ("a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)",
+             "Some(succession) if succession.predecessor == ticket.database() => Err(rtdb_tx::transact::reservation_succeeded(succession)),",
+             ("Some(_) => Ok(()),",)),
+            ("a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 §3)",
+             "self.require_current(database, ticket)?;", ("",)),
+            ("a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 §3)",
+             "Some(fence) if ticket.sequence <= fence.through =>", ("Some(fence) if false =>",)),
+            ("a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 §3)",
+             "=> Refusal::Succeeded(succession),", ("=> Refusal::InvalidTicket,",)),
+            ("a restore fence lapses every live turn at or below it and the sequence resumes above it (SHARD-v2 R60 §3)",
+             "self.sequence = self.sequence.max(through);", ("",)),
+            ("a restore fence lapses every live turn at or below it and the sequence resumes above it (SHARD-v2 R60 §3)",
+             "let kept = self.entries.split_off(&through.saturating_add(1));", ("let kept = std::mem::take(&mut self.entries);",)),
+            ("a conflict of an ended incarnation is refused Restored naming the marker (SHARD-v2 R60 §3)",
+             "Some(fence) if conflict.incarnation < incarnation =>", ("Some(fence) if false =>",)),
+            ("a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 §3)",
+             "next.reservations.clear();", ("",)),
+            ("a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 §3)",
+             "let issued = self.lease.map_or(0, |lease| lease.through_reservation)", ("let issued = 0u64",)),
+            ("a turn issued before a restore whose record lands after it is never live, its conflict still consumed (SHARD-v2 R60 §3)",
+             "self.reservation_fence.is_some_and(|fence| sequence <= fence.through) }", ("false }",)),
+            ("the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)",
+             "if let Some(fence) = self.reservation_fence {\n            book.fence(fence);",
+             ("if let Some(fence) = self.reservation_fence {\n            let _ = fence;",)),
+            ("the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)",
+             "reservation_redemptions,\n            reservation_fence,", ("reservation_redemptions,\n            reservation_fence: None,",)),
+            ("every replay of a restore, in place or of a shard's global replica, fences the placement map's reservation book (SHARD-v2 R60 §3)",
+             "next.rest.2 = next.rest.2.restore_reservations(at, position, Some(cap.0));", ("",)),
+            ("every replay of a restore, in place or of a shard's global replica, fences the placement map's reservation book (SHARD-v2 R60 §3)",
+             "restored.rest.2 = restored.rest.2.restore_reservations(at, position, Some(cap.0));", ("",)),
+            ("home's Restored fences its book at its own record, live and on replay (SHARD-v2 R60 §3)",
+             "self.reservations.restored(fence);", ("",)),
+            ("home's Restored fences its book at its own record, live and on replay (SHARD-v2 R60 §3)",
+             "                meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));", ("",)),
+            ("a home that takes over holds the restore fence its placement map folded (SHARD-v2 R60 §3)",
+             "reservations.book.fence(fence);", ("",)),
+            ("a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 §3)",
+             "let ended = conflict < current || ", ("let ended = ",)),
+            ("a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 §3)",
+             "map_or(at, |fence| at.max(fence.marker))", ("map_or(at, |_| at)",)),
+            ("home's settlement seam refuses a pre-restore or predecessor ticket without admitting it (SHARD-v2 R60 §3)",
+             "state.reservations.book.require_current(state.meta.head().basis.database_id(), ticket)", ("Ok::<(), Refusal>(())",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_ticket_redeems_once_at_home_and_a_staged_publish_takes_its_turn(self):
         shell = "reservation-order"
         for law, original, mutants in (
@@ -18815,7 +18876,8 @@ class ShellTests(unittest.TestCase):
             ("a redemption refused before its turn was granted consumes nothing (SHARD-v2 R40)",
              "Err(refusal) => {\n                unconsume(&**self);\n", ("Err(refusal) => {\n",)),
             ("a redemption of another incarnation's retained conflict is refused (SHARD-v2 R40)",
-             "if state.meta.incarnation_at(id.predecessor) != incarnation {", ("if false {",)),
+             "if let Some(refusal) = stale_conflict(state, cut.basis.database_id(), conflict, id.predecessor) {",
+             ("if let Some(refusal) = None::<Refusal> {",)),
             ("a redemption holds the one guard its deciding attempt conflicted on (SHARD-v2 R40)",
              "held.len() != 1 =>", ("held.is_empty() =>",)),
             ("home's turn authority redeems a deciding conflict at home's durable journal (SHARD-v2 R40)",

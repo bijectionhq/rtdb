@@ -30,7 +30,9 @@ A repeated redemption returns its original grant without another charge.
 The single-log authority appends a conflict redemption before returning a grant.
 Its checkpoint holds the live turns and original grant identities without turning the log into a multiplexed stream.
 Each new single-log ticket has a sequence above the current head, so the restore marker fences all tickets from earlier incarnations.
-The writer returns `CutUndone` for those tickets before replaying a receipt, and excludes those turns from both ordering and stock.
+The writer returns `rtdb/reservation-restored` (of the `CutUndone` kind, naming the restore marker) for those tickets and for a prior incarnation's deciding conflict before replaying a receipt or a grant, and excludes those turns from both ordering and stock.
+On a sharded database the restore fences Home's sequence in the placement map at the `Restored` record itself, and `WriterCore::require_current_turn` refuses a ticket at or below that fence the same way (SHARD-v2 R60).
+A successor database (a fork child or a home-loss successor) refuses a ticket of the database it succeeded with `rtdb/reservation-succeeded`, naming itself and the cut.
 On a sharded database the writer dispatches redemption to Home through the tenure-bound reservation authority.
 On a single log the writer checks the admitted turn and the candidate's signed changes before consuming the position.
 It stores the end of an appending attempt in the same frame as the transaction and its receipt.

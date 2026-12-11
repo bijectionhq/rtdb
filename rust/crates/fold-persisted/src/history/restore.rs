@@ -107,6 +107,8 @@ impl DbHead {
         index.staging = super::StagingRoot::EMPTY;
         // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
         next.rest.0 = next.source().rewind(head.basis.database_id(), at)?;
+        // SHARD-v2 R60 §3: a placed database's reservation book is fenced at the restore itself; at N = 1 nothing changes.
+        next.rest.2 = next.rest.2.restore_reservations(at, position, Some(cap.0));
         Ok(next)
     }
 
@@ -120,6 +122,7 @@ impl DbHead {
     /// `(position, at)` reads as undone here as on home ([`DbHead::check_not_undone`]), and the shard's next restore
     /// names it as its predecessor.
     pub fn restored_global_replica(&self, restore: RestoreRecord) -> Result<Self> {
+        let (cap, position, at) = (restore.cap, restore.position, restore.at);
         let mut restored = self.clone();
         let changed = rtdb_value::coord::Cut::new(self.index.cut.basis.database_id(), restore.at);
         let index = restored.index_mut();
@@ -128,6 +131,8 @@ impl DbHead {
         index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));
         index.staging = super::StagingRoot::EMPTY;
         index.lineage.record_restore(restore);
+        // Every owner's placement map folds home's restore fence as home's does (SHARD-v2 R60 §3).
+        restored.rest.2 = restored.rest.2.restore_reservations(at, position, Some(cap.0));
         Ok(restored)
     }
 }

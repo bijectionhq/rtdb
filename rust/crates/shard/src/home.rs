@@ -284,8 +284,14 @@ impl HomeState {
             self.fold_loss(loss);
             stage_2_record = true;
         }
-        if let Ok(Some(cap)) = restored_cap(sections) {
+        if let Ok(Some(restored)) = restored_section(sections) {
+            let cap = Timestamp(restored.cap);
             self.previous = Some(self.previous.map_or(cap, |previous| previous.max(cap)));
+            // SHARD-v2 R60 §3: the restore fences the reservation book at its own record, as every replay's placement map does.
+            self.meta = self.meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));
+            if let Some(fence) = self.meta.shard_placement().reservation_fence() {
+                self.reservations.restored(fence);
+            }
         }
         stage_2_record
     }
@@ -472,6 +478,10 @@ impl HomeResume {
         let mut meta = meta;
         for (version, record, sections) in &home_frames {
             meta = admit_lazy_schemas(meta, sections)?;
+            // SHARD-v2 R60 §3: a `Restored` fences the reservation book at its own record.
+            if let Some(restored) = restored_section(sections)? {
+                meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));
+            }
             match record {
                 Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
                     | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) => {
@@ -569,11 +579,15 @@ fn sealed_root(sections: rtdb_history::Entry, sealed: [u8; 32]) -> Result<rtdb_h
 
 /// Decodes the restore timestamp cap from a Pass B `Restored` section, if present.
 pub(super) fn restored_cap(sections: &rtdb_history::Entry) -> Result<Option<Timestamp>> {
+    Ok(restored_section(sections)?.map(|restored| Timestamp(restored.cap)))
+}
+
+/// Decodes a Pass B `Restored` section, if present.
+fn restored_section(sections: &rtdb_history::Entry) -> Result<Option<rtdb_history::lineage::Restored>> {
     let Some(section) = sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME) else {
         return Ok(None);
     };
-    let restored: rtdb_history::lineage::Restored = section.decode()?;
-    Ok(Some(Timestamp(restored.cap)))
+    Ok(Some(section.decode()?))
 }
 
 /// Whether home's record `record` / `sections` is one every shard folds (V6): a record that gates other shards' grants

@@ -24,11 +24,14 @@ const DATABASE: [u8; 16] = [1; 16];
 fn items() -> TableName { TableName::new("app", "items").unwrap() }
 
 /// The conflict evidence of `principal`'s attempt, whose one guard reads the rows of `items` at `place`.
-fn conflict(principal: u8, place: &[u8]) -> AfterConflict {
+fn conflict(principal: u8, place: &[u8]) -> AfterConflict { conflict_at(principal, place, 0) }
+
+/// [`conflict`] of an attempt decided under the incarnation `incarnation`.
+fn conflict_at(principal: u8, place: &[u8], incarnation: u64) -> AfterConflict {
     let predicate = Predicate {
         table: items(), places: [place.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
     };
-    AfterConflict::new(DATABASE, [principal; 32], 0, Ok(vec![Footprint::Predicate(predicate)]))
+    AfterConflict::new(DATABASE, [principal; 32], incarnation, Ok(vec![Footprint::Predicate(predicate)]))
 }
 
 /// A decision's candidate that writes one row of `items` at `place`.
@@ -479,4 +482,83 @@ async fn home_charges_both_stocks_after_the_replay_lookup_and_releases_them_once
     disabled.home.set_reservation_policy(rtdb_writer::turns::ReservationLimitsSource::fixed(None));
     assert_eq!(disabled.home.redeem_conflict(deciding(1, b"a", 1), class.clone(), Timestamp(10), Timestamp(500)).await.unwrap_err().code,
         rtdb_tx::errors::RESERVATION_DISABLED, "a disabled policy grants nothing fresh");
+/// Home's Pass B `Restored` of an in-place restore to `cap`. (Guessed fixture: home folds it at the version it lands at, which
+/// is its marker, as the gate tests' restore entry is built.)
+fn restore_entry(cap: i64) -> rtdb_history::Entry {
+    rtdb_history::Entry::single(&rtdb_history::lineage::Restored {
+        cap, position: Version(0), at: rtdb_value::coord::Lsn(0), root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+    }).unwrap()
+}
+
+/// SHARD-v2 R60 §3, "Reservation book", at N > 1: home's `Restored` lapses every live turn at its own record and wakes their
+/// waiters; every pre-restore ticket, live or settled, is refused `rtdb/reservation-restored` naming the marker, by the book and by
+/// the seam a settlement calls; the same attempt's redemption is never replayed across the incarnation and an earlier
+/// incarnation's conflict is refused the same; a new conflict redeems fresh, its sequence above the highest ever issued; and a
+/// home that takes over holds the same fence. (Guessed fixture: a restore global commits through `begin_global_sections`, and the
+/// renewal after the fence takes a lease as `booked` does.)
+#[tokio::test]
+async fn a_restore_lapses_every_live_turn_and_refuses_each_earlier_ticket_and_conflict_naming_its_marker() {
+    let database = booked().await;
+    let class = Requirement::clauses(&[[[1; 32]]], |set| set).unwrap();
+    let live = database.home.redeem_conflict(deciding(1, b"a", 7), class.clone(), Timestamp(10), Timestamp(500)).await.unwrap();
+    let settled = database.home.reserve(conflict(2, b"b"), class.clone(), Timestamp(11), Timestamp(900)).await.unwrap();
+    database.port(ShardId::HOME).await.finish_turn(&settled.ticket).await.unwrap();
+    let mut woken = database.home.turns_changed();
+    woken.mark_unchanged();
+    database.home.begin_global_sections(restore_entry(5)).await.unwrap().commit().await.unwrap();
+    assert!(database.home.live_turns().is_empty(), "the restore lapses every live turn at its own record");
+    assert!(woken.has_changed().unwrap(), "the lapse wakes the submissions waiting behind the turns");
+    let fence = database.home.reservation_fence().expect("the restore fenced the book");
+    assert!(fence.through >= live.ticket.sequence().max(settled.ticket.sequence()));
+
+    for ticket in [&live.ticket, &settled.ticket] {
+        let turn = Turn { attempt: Some(ticket.clone()), standing: Default::default() };
+        let refused = database.home.order_turn(DATABASE, [1; 32], &turn, Timestamp(20), &BTreeMap::new(), &IndexDelta::new()).unwrap_err();
+        assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_RESTORED, "a pre-restore ticket names the restore, not a bare InvalidTicket");
+        assert_eq!(refused.context.get("restored-marker").and_then(|marker| marker.as_u64()), Some(fence.marker));
+        assert_eq!(database.home.require_current_turn(&turn).unwrap_err().code, rtdb_tx::errors::RESERVATION_RESTORED,
+            "the settlement seam refuses it before any receipt is answered");
+    }
+    let replay = database.home.redeem_conflict(deciding(1, b"a", 7), class.clone(), Timestamp(21), Timestamp(500)).await.unwrap_err();
+    assert_eq!(replay.code, rtdb_tx::errors::RESERVATION_RESTORED, "a redemption is never replayed across an incarnation");
+    let earlier = database.home.reserve(conflict(3, b"c"), class.clone(), Timestamp(21), Timestamp(500)).await.unwrap_err();
+    assert_eq!(earlier.code, rtdb_tx::errors::RESERVATION_RESTORED, "a conflict of the ended incarnation is refused naming the marker");
+
+    let renewed = conflict_at(3, b"c", fence.marker)
+        .redeeming(rtdb_typed::reservation::ConflictId { predecessor: fence.marker, attempt: [11; 32] });
+    let fresh = database.home.redeem_conflict(renewed, class.clone(), Timestamp(22), Timestamp(500)).await.unwrap();
+    assert!(fresh.ticket.sequence() > fence.through, "sequences resume above the highest ever issued");
+    let admitted = Turn { attempt: Some(fresh.ticket.clone()), standing: Default::default() };
+    assert_eq!(database.home.order_turn(DATABASE, [3; 32], &admitted, Timestamp(23), &BTreeMap::new(), &IndexDelta::new()).unwrap().turn,
+        Some(fresh.ticket.sequence()), "a new conflict redeems fresh and its ticket is admitted");
+
+    let resumed = taken_over(&database).await;
+    assert_eq!(resumed.reservation_fence(), Some(fence), "the fence is the placement map's, folded at the Restored on every replay");
+    assert_eq!(resumed.live_turns(), vec![fresh.ticket.sequence()]);
+    let stale = Turn { attempt: Some(live.ticket.clone()), standing: Default::default() };
+    assert_eq!(resumed.require_current_turn(&stale).unwrap_err().code, rtdb_tx::errors::RESERVATION_RESTORED);
+}
+
+/// SHARD-v2 R60 §3, a new database: a successor's home refuses a ticket and a conflict of the database it succeeded
+/// `rtdb/reservation-succeeded`, naming itself and the cut, and another database's ticket `InvalidTicket` as before. (Guessed
+/// fixture: the successor is `DATABASE`, and its opener sets the succession.)
+#[tokio::test]
+async fn a_successors_home_refuses_its_predecessors_ticket_naming_itself_and_the_cut() {
+    let database = booked().await;
+    let predecessor = [7; 16];
+    database.home.succeed_reservations(rtdb_typed::reservation::Succession {
+        predecessor, successor: DATABASE, cut: 4, cut_time: Some(40),
+    });
+    let old = Turn { attempt: Some(rtdb_typed::reservation::Ticket::new(predecessor, 3, Timestamp(900))), standing: Default::default() };
+    let refused = database.home.order_turn(DATABASE, [1; 32], &old, Timestamp(20), &BTreeMap::new(), &IndexDelta::new()).unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
+    assert_eq!(refused.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(4), "the refusal names the cut");
+    assert_eq!(database.home.require_current_turn(&old).unwrap_err().code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
+    let held = conflict(1, b"a");
+    let inherited = AfterConflict::new(predecessor, held.principal(), 0, held.footprint().map(<[Footprint]>::to_vec));
+    let refused = database.home.reserve(inherited, Requirement::Public, Timestamp(20), Timestamp(500)).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
+    let stranger = Turn { attempt: Some(rtdb_typed::reservation::Ticket::new([8; 16], 3, Timestamp(900))), standing: Default::default() };
+    let invalid = database.home.order_turn(DATABASE, [1; 32], &stranger, Timestamp(20), &BTreeMap::new(), &IndexDelta::new()).unwrap_err();
+    assert_eq!(invalid.code, rtdb_tx::errors::RESERVATION_INVALID);
 }

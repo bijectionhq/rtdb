@@ -399,7 +399,7 @@ impl WriterCore {
         use rtdb_tx::publication::{publish_intent, receipt_key};
 
         let order = self.begin_publication(admission, id).await?;
-        self.require_local_turn_incarnation(&turn)?;
+        self.require_current_turn(&turn)?;
         let key = receipt_key(&id.principal, &id.key);
         let intent = visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within));
         let read = TransactState::receipt_read_key(&key, None);
@@ -3073,7 +3073,7 @@ impl Writes<'_> {
     ) -> Result<Planned> {
         self.database.require_speculative_basis(basis)?;
         if let Some(turn) = request.turn() {
-            self.database.require_local_turn_incarnation(turn)?;
+            self.database.require_current_turn(turn)?;
         }
         if basis.is_none() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
             return Ok(Planned::Answer(receipt));

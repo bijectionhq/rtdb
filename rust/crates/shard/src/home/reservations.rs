@@ -55,14 +55,17 @@ use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
 use rtdb_index::section::IndexDelta;
 use rtdb_typed::{
     model::TableName,
-    reservation::{AfterConflict, Book, Check, Requirement, ConflictId, Footprint, Grant, LiveCharge, Refusal, Reservation, Ticket, Turn},
+    reservation::{
+        AfterConflict, Book, Check, Requirement, ConflictId, Footprint, Grant, LiveCharge, Refusal, Reservation, RestoreFence, Succession,
+        Ticket, Turn,
+    },
     submit::TableChanges,
 };
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, timestamp::Timestamp};
 use rtdb_writer::turns::ReservationLimitsSource;
 use tokio::sync::watch;
 
-use super::{Bound, Home};
+use super::{Bound, Home, HomeState};
 
 /// The answer to one owner's ask of the book ([`Home::order_turn`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,6 +106,10 @@ impl Reservations {
     pub(super) fn resumed(placement: &ShardPlacement) -> Self {
         let mut reservations = Self::default();
         reservations.book.resume_above(placement.lease().map_or(0, |lease| lease.through_reservation));
+        // SHARD-v2 R60 §3: the restore fence the map folded at the `Restored` holds after a takeover as before it.
+        if let Some(fence) = placement.reservation_fence() {
+            reservations.book.fence(fence);
+        }
         for (sequence, turn) in placement.reservations() {
             match restored(turn) {
                 Ok(restored) => {
@@ -121,6 +128,18 @@ impl Reservations {
     pub(super) fn sequence(&self) -> u64 { self.book.sequence() }
 
     fn ended(&self) { self.changed.send_modify(|count| *count = count.wrapping_add(1)); }
+
+    /// The in-place restore `fence` names, folded into the book at home's `Restored` (SHARD-v2 R60 §3, "Reservation book"): no
+    /// fold, the incarnation rule holds. Every live turn lapses with the `Restored` itself (`Lapsed{reason: Restored}`), its
+    /// waiters woken; no record is appended for them, because the placement map lapses them at the same record on every replay
+    /// ([`ShardPlacement::reservation_fence`]). Every ticket at or below the fence is refused `rtdb/reservation-restored` from now
+    /// on, and the sequence resumes above it.
+    pub(super) fn restored(&mut self, fence: RestoreFence) {
+        if !self.book.fence(fence).is_empty() {
+            self.release();
+            self.ended();
+        }
+    }
 
     /// Ends the turns that lapsed by `now`, waking their waiters, and answers their sequences: home records each lapse.
     fn lapse(&mut self, now: Timestamp) -> Vec<u64> {
@@ -158,17 +177,38 @@ fn restored(turn: &LiveReservation) -> std::result::Result<Reservation, Refusal>
     })
 }
 
+/// The incarnation home's book judges a conflict by (SHARD-v2 R60 §3): the newest restore marker home's metadata or its book's
+/// restore fence knows. Home folds a `Restored` into its book, not into its metadata's lineage, so the fence is the newer.
+fn incarnation(state: &HomeState) -> u64 {
+    let at = state.meta.incarnation_at(state.meta.head().basis.position());
+    state.reservations.book.restore_fence().map_or(at, |fence| at.max(fence.marker))
+}
+
+/// Whether a deciding conflict of incarnation `conflict` decided at `predecessor` belongs to an incarnation a restore ended
+/// (SHARD-v2 R60 §3), and the refusal it gets: `rtdb/reservation-restored` naming the fence's marker where home's book was fenced,
+/// otherwise today's `InvalidTicket`. `None` for a conflict of the current incarnation.
+fn stale_conflict(state: &HomeState, database: [u8; 16], conflict: u64, predecessor: u64) -> Option<Refusal> {
+    let current = incarnation(state);
+    let fence = state.reservations.book.restore_fence();
+    let ended = conflict < current || fence.is_some_and(|fence| predecessor < fence.marker)
+        || state.meta.incarnation_at(predecessor) < state.meta.incarnation_at(state.meta.head().basis.position());
+    if ended {
+        return Some(fence.map_or(Refusal::InvalidTicket, |fence| Refusal::Restored { database, fence }));
+    }
+    (conflict != current).then_some(Refusal::InvalidTicket)
+}
+
 fn lease_stopped() -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a reservation waited for its lease")
 }
 
 /// What the durable book answers a redemption of `id` by `caller`: the original grant to replay, `None` for a fresh one, or a
 /// refusal (another incarnation's conflict, or another caller of a consumed identity).
-fn redemption_state(state: &super::HomeState, id: ConflictId, caller: Digest) -> Result<Option<Grant>> {
+fn redemption_state(state: &HomeState, id: ConflictId, conflict: u64, caller: Digest) -> Result<Option<Grant>> {
     let cut = state.meta.head();
-    let incarnation = state.meta.incarnation_at(cut.basis.position());
-    if state.meta.incarnation_at(id.predecessor) != incarnation {
-        return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
+    // SHARD-v2 R60 §3: the incarnation check stays ahead of `Replay`, so no grant of an ended incarnation is answered.
+    if let Some(refusal) = stale_conflict(state, cut.basis.database_id(), conflict, id.predecessor) {
+        return Err(rtdb_tx::transact::reservation_refused(refusal));
     }
     match state.meta.shard_placement().redemption_state(id, caller) {
         RedemptionState::Replay(receipt) => Ok(Some(receipt.grant(cut.basis.database_id()))),
@@ -192,7 +232,9 @@ impl Home {
     pub fn set_reservation_policy(&self, policy: ReservationLimitsSource) { self.lock().reservations.policy = Some(policy); }
 
     /// The original grant of a redemption the durable book holds already, read under a short hold of home's lock.
-    fn redemption_replay(&self, id: ConflictId, caller: Digest) -> Result<Option<Grant>> { redemption_state(&self.lock(), id, caller) }
+    fn redemption_replay(&self, id: ConflictId, conflict: u64, caller: Digest) -> Result<Option<Grant>> {
+        redemption_state(&self.lock(), id, conflict, caller)
+    }
 
     /// The instant a lapse is judged at when the caller's effects port says `now`: never below the newest keeper-witnessed lower
     /// bound of home's log, so a caller whose clock stands still cannot keep a turn alive. Home reads no wall clock.
@@ -228,9 +270,10 @@ impl Home {
         };
         let redeeming = conflict.deciding();
         let caller = conflict.principal();
+        let conflict_incarnation = conflict.incarnation();
         // A replay is answered before the policy is read, under any policy, and spends nothing; the lookup is judged again under
         // the lock that grants, since a record may land meanwhile.
-        if let Some(id) = redeeming && let Some(replayed) = self.redemption_replay(id, caller)? {
+        if let Some(id) = redeeming && let Some(replayed) = self.redemption_replay(id, conflict_incarnation, caller)? {
             return Ok(replayed);
         }
         // The live policy is read outside home's lock, since its Control record is remote, and judged under it.
@@ -249,7 +292,7 @@ impl Home {
                     // Under home's lock, before any limit or lease: a redemption is judged against the durable book once, in the
                     // order the lock is taken in. The same attempt of the same caller replays its original grant, live, settled or
                     // lapsed (a lost reply); any other caller is refused. Both are the single-log writer's rule.
-                    if let Some(replayed) = redemption_state(state, id, caller)? {
+                    if let Some(replayed) = redemption_state(state, id, conflict_incarnation, caller)? {
                         return Ok(replayed);
                     }
                 }
@@ -258,9 +301,8 @@ impl Home {
                 };
                 let leased = state.own.lease.map_or(0, |lease| lease.reservation);
                 if state.reservations.sequence() < leased {
-                    let cut = state.meta.head();
-                    let database = cut.basis.database_id();
-                    let incarnation = state.meta.incarnation_at(cut.basis.position());
+                    let database = state.meta.head().basis.database_id();
+                    let incarnation = incarnation(state);
                     if let Some(id) = redeeming {
                         // A record in flight (or landed unanswered) consumed the identity in memory: its replay waits for the record.
                         if !state.reservations.redeeming.insert(id) {
@@ -431,6 +473,25 @@ impl Home {
             self.turns_ended(vec![(ticket.sequence(), ReservationEvent::Ended)]);
         }
     }
+
+    /// Refuses a ticket `turn` holds that belongs to no turn of this database's incarnation (SHARD-v2 R60 §3), without admitting
+    /// it or asking for its lapse: one at or below home's restore fence is refused `rtdb/reservation-restored` naming the restore's
+    /// marker, one of the database this one succeeded `rtdb/reservation-succeeded` naming this database and the cut, any other
+    /// database's `InvalidTicket`. What a settlement or a receipt dedup of a turn-bearing request calls before it answers.
+    pub fn require_current_turn(&self, turn: &Turn) -> Result<()> {
+        let Some(ticket) = turn.attempt.as_ref() else { return Ok(()) };
+        let state = self.lock();
+        state.reservations.book.require_current(state.meta.head().basis.database_id(), ticket)
+            .map_err(rtdb_tx::transact::reservation_refused)
+    }
+
+    /// Marks this home's database as the successor of `succession`, a fork child or a home-loss successor (SHARD-v2 R60 §3): a
+    /// ticket or deciding conflict of the predecessor is refused `rtdb/reservation-succeeded` from now on. The opener of the
+    /// successor sets it; it is not persisted, and is set again whenever home opens.
+    pub fn succeed_reservations(&self, succession: Succession) { self.lock().reservations.book.succeed(succession); }
+
+    /// The newest in-place restore that fenced home's book, if any (SHARD-v2 R60 §3).
+    pub fn reservation_fence(&self) -> Option<RestoreFence> { self.lock().reservations.book.restore_fence() }
 
     /// Changes whenever a turn ends, settled or lapsed: what a deferred submission's waiter watches.
     pub fn turns_changed(&self) -> watch::Receiver<u64> { self.lock().reservations.changed.subscribe() }

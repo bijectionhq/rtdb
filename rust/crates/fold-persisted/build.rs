@@ -120,9 +120,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if symbol == "SHARD_PLACEMENT_SNAPSHOT" {
+            // The schema before the restore fence of the reservation book (SHARD-v2 R60 §3): no `ReservationFenceEntry` and no
+            // `ShardPlacementSnapshot.reservation_fence = 21`. Every older schema below is derived from it.
+            let mut unfenced = canonical.clone();
+            let file = unfenced.file.iter_mut().find(|file| file.name() == "placement.proto").ok_or("the placement file is absent")?;
+            file.message_type.retain(|ty| ty.name() != "ReservationFenceEntry");
+            let snapshot = file.message_type.iter_mut().find(|ty| ty.name() == "ShardPlacementSnapshot").ok_or("the placement snapshot is absent")?;
+            snapshot.field.retain(|field| field.number() != 21);
+            let id: [u8; 32] = Sha256::digest(unfenced.encode_to_vec()).into();
+            writeln!(schemas, "pub const UNFENCED_SHARD_PLACEMENT_SNAPSHOT_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+
             // A root with no live class-token grants is readable at the R68 cutover.
             // Reconstruct the prior descriptor without teaching the new body decoder to reinterpret its grants.
-            let mut before_requirement = canonical.clone();
+            let mut before_requirement = unfenced.clone();
             let file = before_requirement.file.iter_mut().find(|file| file.name() == "placement.proto").ok_or("the placement file is absent")?;
             let entry = file.message_type.iter_mut().find(|ty| ty.name() == "ReservationEntry").ok_or("the reservation entry is absent")?;
             let mut class = entry.field.pop().filter(|field| field.name() == "requirement").ok_or("the requirement field is absent")?;

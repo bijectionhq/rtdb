@@ -142,4 +142,15 @@ message ShardPlacementSnapshot {
   repeated UnitMarkerEntry markers = 18;
   repeated ScopedGrantEntry scoped_grants = 19;
   repeated ReservationRedemptionEntry reservation_redemptions = 20;
+  // SHARD-v2 R60 §3, additive: the newest in-place restore that fenced home's reservation book. A database never placed writes none.
+  ReservationFenceEntry reservation_fence = 21;
+}
+
+// SHARD-v2 R60 §3: every reservation turn at or below `through` was issued in an incarnation the in-place restore whose marker is
+// `marker`, at the cut `cap` (time `cap_time`), ended; its ticket is refused `rtdb/reservation-restored`.
+message ReservationFenceEntry {
+  optional uint64 through = 1;
+  optional uint64 marker = 2;
+  optional uint64 cap = 3;
+  optional sint64 cap_time = 4;
 }

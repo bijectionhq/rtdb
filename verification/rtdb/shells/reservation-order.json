@@ -94,8 +94,8 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "a hosted Submit fences the ticket before receipt lookup": "(?s)async fn decide_one\\(.*?if let Some\\(turn\\) = request\\.turn\\(\\) \\{\\s*self\\.database\\.require_local_turn_incarnation\\(turn\\)\\?;\\s*\\}\\s*if basis\\.is_none\\(\\) && let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt",
-        "a hosted Publish fences the ticket before receipt lookup": "(?s)let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*self\\.require_local_turn_incarnation\\(&turn\\)\\?;.*?state\\.retry_publication",
+        "a hosted Submit fences the ticket before receipt lookup": "(?s)async fn decide_one\\(.*?if let Some\\(turn\\) = request\\.turn\\(\\) \\{\\s*self\\.database\\.require_current_turn\\(turn\\)\\?;\\s*\\}\\s*if basis\\.is_none\\(\\) && let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt",
+        "a hosted Publish fences the ticket before receipt lookup": "(?s)let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*self\\.require_current_turn\\(&turn\\)\\?;.*?state\\.retry_publication",
         "the local order compares the candidate before taking the grant and discards a deferred candidate": "(?s)let allowed = order_local_candidate\\(pipeline, \\*position, check, reads, base\\);\\s*if let Err\\(error\\) = allowed \\{\\s*pipeline\\.discard_unpublished_from\\(\\*position\\);\\s*return Err\\(error\\);.*?writer\\.took\\(stream, grant, &decision\\)\\?;",
         "the local grant ends in the same frame and bounds its append": "write\\.admit_before = Some\\(ticket\\.lapse\\(\\)\\);\\s*write\\.entry\\.record = Record::Shard\\(ShardRecord::Reservation \\{\\s*sequence: ticket\\.sequence\\(\\), event: ReservationEvent::Ended,",
         "a deferred hosted submission orders again after progress or the blocking lapse": "(?s)loop \\{\\s*let mut applied = self\\.watch_applied\\(\\);.*?Err\\(error\\) if error\\.code == rtdb_tx::errors::RESERVATION_DEFERRED.*?until\\.saturating_sub\\(self\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\).*?tokio::select! \\{\\s*result = applied\\.local_changed\\(\\) => result\\?,\\s*\\(\\) = self\\.monotonic\\.sleep\\(std::time::Duration::from_micros\\(micros\\)\\)"
@@ -190,8 +190,8 @@
         "rust/crates/writer/src/multi/turns.rs"
       ],
       "require": {
-        "a ticket of an earlier single-log incarnation returns the restore refusal": "(?s)let RestoreCoverage::Last\\(mark\\) = head\\.meta\\.restore_coverage\\(basis\\.position\\(\\)\\)\\s*&& ticket\\.sequence\\(\\) <= mark\\.at\\s*\\{\\s*return Err\\(rtdb_value::error::Anomaly::cut_undone\\(basis\\.database_id\\(\\), mark\\.at, mark\\.position, Some\\(mark\\.cap\\.0\\)\\)\\);",
-        "a conflict from a prior incarnation cannot replay its reservation grant": "(?s)if self\\.is_sharded\\(\\) \\|\\| conflict\\.database\\(\\) != basis\\.database_id\\(\\) \\|\\| conflict\\.incarnation\\(\\) != incarnation.*?head\\.meta\\.incarnation_at\\(deciding\\.predecessor\\) != incarnation\\s*\\{\\s*return Err\\(rtdb_tx::transact::reservation_refused\\(Refusal::InvalidTicket\\)\\);\\s*\\}\\s*let placement = head\\.meta\\.shard_placement\\(\\);\\s*match placement\\.redemption_state",
+        "a ticket of an earlier single-log incarnation returns the restore refusal": "if\\s*let\\s*RestoreCoverage::Last\\(mark\\)\\s*=\\s*head\\.meta\\.restore_coverage\\(basis\\.position\\(\\)\\)\\s*\\&\\&\\s*ticket\\.sequence\\(\\)\\s*<=\\s*mark\\.at\\s*\\{\\s*return\\s*Err\\(rtdb_tx::transact::reservation_restored\\(basis\\.database_id\\(\\),\\s*mark\\.at,\\s*mark\\.position,\\s*Some\\(mark\\.cap\\.0\\)\\)\\);",
+        "a conflict from a prior incarnation cannot replay its reservation grant": "(?s)if\\s*self\\.is_sharded\\(\\)\\s*\\|\\|\\s*conflict\\.database\\(\\)\\s*!=\\s*basis\\.database_id\\(\\)\\s*\\|\\|\\s*deciding\\.predecessor\\s*>\\s*basis\\.position\\(\\)\\s*\\{\\s*return\\s*Err\\(rtdb_tx::transact::reservation_refused\\(Refusal::InvalidTicket\\)\\);\\s*\\}.*?if\\s*conflict\\.incarnation\\(\\)\\s*!=\\s*incarnation\\s*\\|\\|\\s*head\\.meta\\.incarnation_at\\(deciding\\.predecessor\\)\\s*!=\\s*incarnation\\s*\\{\\s*return\\s*Err\\(match\\s*head\\.meta\\.restore_coverage\\(basis\\.position\\(\\)\\)\\s*\\{.*?rtdb_tx::transact::reservation_restored\\(basis\\.database_id\\(\\),\\s*mark\\.at,\\s*mark\\.position,\\s*Some\\(mark\\.cap\\.0\\)\\),.*?let\\s*placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\);\\s*match\\s*placement\\.redemption_state",
         "a local conflict receipt follows the durable redemption append after a first-grant lookup": "(?s)let deciding = conflict\\.deciding\\(\\).*?match placement\\.redemption_state\\(deciding, conflict\\.principal\\(\\)\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),.*?let grant = book\\.reserve\\(.*?event: ReservationEvent::Redeemed.*?append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)",
         "a single-log redemption is judged by the one rule home shares: the same attempt of the same caller replays its original grant and any other caller is refused (SHARD-v2 R40)": "(?s)match placement\\.redemption_state\\(deciding, conflict\\.principal\\(\\)\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),\\s*RedemptionState::Refused => return Err\\(Anomaly::from_code\\(rtdb_tx::errors::RESERVATION_REDEEMED,.*?RedemptionState::Fresh => \\{\\}\\s*\\}",
         "a first grant charges both stocks for its exact lease before the redemption record is built": "(?s)let grant = book\\.reserve\\(.*?limits\\.require_stock\\(LiveCharge \\{ principal, class: requirement\\.digest\\(\\), lease_micros: grant\\.lease_micros \\}, placement\\.reservation_charges\\(now, incarnation\\)\\)\\s*\\.map_err\\(rtdb_tx::transact::reservation_refused\\)\\?;.*?event: ReservationEvent::Redeemed"
@@ -247,10 +247,10 @@
         "a lapsed turn ends, wakes its waiters and is recorded before any ticket is admitted (SHARD-v2 R40)": "let lapsed = state\\.reservations\\.lapse\\(now\\);\\s*let admitted = state\\.reservations\\.book\\.admit\\([\\s\\S]*?self\\.turns_lapsed\\(lapsed\\);",
         "a turn is durable in home's log before its ticket is answered (SHARD-v2 R40)": "match self\\.record_turn\\(sequence, event\\)\\.await \\{[\\s\\S]*?return Err\\(error\\);\\s*\\}\\s*\\}\\s*Ok\\(grant\\)",
         "a deciding conflict is consumed under home's lock before anything is recorded, so a ticket redeems once across concurrent requests and failover (SHARD-v2 R40, V9′)": "if !state\\.reservations\\.redeeming\\.insert\\(id\\) \\{\\s*return Err\\(already_redeemed\\(\\)\\);",
-        "a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)": "(?s)match state\\.meta\\.shard_placement\\(\\)\\.redemption_state\\(id, caller\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => Ok\\(Some\\(receipt\\.grant\\(cut\\.basis\\.database_id\\(\\)\\)\\)\\),\\s*RedemptionState::Refused => Err\\(already_redeemed\\(\\)\\),\\s*RedemptionState::Fresh => Ok\\(None\\),\\s*\\}.*?if let Some\\(replayed\\) = redemption_state\\(state, id, caller\\)\\? \\{\\s*return Ok\\(replayed\\);\\s*\\}\\s*\\}\\s*let Some\\(limits\\) = limits else",
+        "a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)": "(?s)match state\\.meta\\.shard_placement\\(\\)\\.redemption_state\\(id, caller\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => Ok\\(Some\\(receipt\\.grant\\(cut\\.basis\\.database_id\\(\\)\\)\\)\\),\\s*RedemptionState::Refused => Err\\(already_redeemed\\(\\)\\),\\s*RedemptionState::Fresh => Ok\\(None\\),\\s*\\}.*?if let Some\\(replayed\\) = redemption_state\\(state, id, conflict_incarnation, caller\\)\\? \\{\\s*return Ok\\(replayed\\);\\s*\\}\\s*\\}\\s*let Some\\(limits\\) = limits else",
         "a redemption is one Redeemed record that grants the turn and consumes the identity together (SHARD-v2 R40)": "Some\\(id\\) => ReservationEvent::Redeemed \\{\\s*principal, requirement, lapse: grant\\.lapse\\.0, footprint, predecessor: id\\.predecessor, attempt: id\\.attempt,\\s*lease_micros: grant\\.lease_micros,",
         "a redemption refused before its turn was granted consumes nothing (SHARD-v2 R40)": "Err\\(refusal\\) => \\{\\s*unconsume\\(&\\*\\*self\\);\\s*return Err\\(rtdb_tx::transact::reservation_refused\\(refusal\\)\\);",
-        "a redemption of another incarnation's retained conflict is refused (SHARD-v2 R40)": "if state\\.meta\\.incarnation_at\\(id\\.predecessor\\) != incarnation \\{",
+        "a redemption of another incarnation's retained conflict is refused (SHARD-v2 R40)": "if\\s*let\\s*Some\\(refusal\\)\\s*=\\s*stale_conflict\\(state,\\s*cut\\.basis\\.database_id\\(\\),\\s*conflict,\\s*id\\.predecessor\\)\\s*\\{\\s*return\\s*Err\\(rtdb_tx::transact::reservation_refused\\(refusal\\)\\);\\s*\\}\\s*match\\s*state\\.meta\\.shard_placement\\(\\)\\.redemption_state\\(id,\\s*caller\\)\\s*\\{",
         "a redemption holds the one guard its deciding attempt conflicted on (SHARD-v2 R40)": "Ok\\(held\\) if conflict\\.deciding\\(\\)\\.is_some\\(\\) && held\\.len\\(\\) != 1 =>",
         "a settled attempt's turn is recorded ended (SHARD-v2 R40)": "self\\.turns_ended\\(vec!\\[\\(ticket\\.sequence\\(\\), ReservationEvent::Ended\\)\\]\\);",
         "a lapsed turn is recorded lapsed (SHARD-v2 R40)": "lapsed\\.into_iter\\(\\)\\.map\\(\\|sequence\\| \\(sequence, ReservationEvent::Lapsed\\)\\)",
@@ -263,7 +263,7 @@
         "a resumed home charges each restored turn the lease its grant was charged, which a Redeemed record carries (SHARD-v2 R40)": "if let Some\\(lease\\) = turn\\.lease_micros\\(\\) \\{\\s*reservations\\.leases\\.insert\\(sequence, lease\\);",
         "home charges every fresh grant against both stocks of the live policy, judged under its lock against every live turn, records in flight included (SHARD-v2 R40)": "let live = state\\.reservations\\.charges\\(now\\);[\\s\\S]*?\\.reserve\\(database, incarnation, conflict, requirement\\.clone\\(\\), now, deadline, limits\\.turn_limits\\(\\)\\)[\\s\\S]*?let proposed = LiveCharge \\{ principal: caller, class: requirement\\.digest\\(\\), lease_micros: grant\\.lease_micros \\};\\s*match limits\\.require_stock\\(proposed, live\\) \\{\\s*Ok\\(\\(\\)\\) => Ok\\(grant\\),[\\s\\S]*?state\\.reservations\\.leases\\.insert\\(grant\\.ticket\\.sequence\\(\\), grant\\.lease_micros\\);",
         "a live turn holds the lease it was charged at its grant, never only what remains of it (SHARD-v2 R40)": "lease_micros: self\\.leases\\.get\\(&sequence\\)\\.copied\\(\\)\\.unwrap_or\\(turn\\.lapse\\.0\\.abs_diff\\(now\\.0\\)\\),",
-        "a redemption's replay is answered before the live policy is read, and spends nothing (SHARD-v2 R40)": "if let Some\\(id\\) = redeeming && let Some\\(replayed\\) = self\\.redemption_replay\\(id, caller\\)\\? \\{\\s*return Ok\\(replayed\\);\\s*\\}\\s*// The live policy is read outside home's lock[^\\n]*\\n\\s*let policy = self\\.lock\\(\\)\\.reservations\\.policy\\.clone\\(\\);\\s*let limits = match policy \\{\\s*Some\\(policy\\) => policy\\.read\\(\\)\\.await\\?,"
+        "a redemption's replay is answered before the live policy is read, and spends nothing (SHARD-v2 R40)": "if let Some\\(id\\) = redeeming && let Some\\(replayed\\) = self\\.redemption_replay\\(id, conflict_incarnation, caller\\)\\? \\{\\s*return Ok\\(replayed\\);\\s*\\}\\s*// The live policy is read outside home's lock[^\\n]*\\n\\s*let policy = self\\.lock\\(\\)\\.reservations\\.policy\\.clone\\(\\);\\s*let limits = match policy \\{\\s*Some\\(policy\\) => policy\\.read\\(\\)\\.await\\?,"
       },
       "forbid": {
         "a reservation's lapse reads no wall clock: only the effects port's witnessed or keeper time (SHARD-v2 R40)": "SystemTime|Instant::now|Utc::now|Timestamp::now|chrono::|OffsetDateTime|\\bnow_micros\\("
@@ -323,7 +323,7 @@
         "the single-log book considers only current-incarnation reservations": "if sequence > incarnation && live\\.lapse > now\\.0",
         "checkpointed live redemptions restore their full charge and elapsed turns spend no stock": "(?s)pub fn reservation_charges\\(.*?filter\\(move \\|\\(sequence, turn\\)\\| \\*sequence > incarnation && turn\\.lapse > now\\.0\\).*?lease_micros: turn\\.lease_micros\\.unwrap_or.*?for entry in snapshot\\.reservation_redemptions.*?turn\\.lease_micros = Some\\(receipt\\.lease_micros\\);",
         "the placement map folds home's reservation records, so every replay and every root holds the book (SHARD-v2 R40)": "ShardRecord::Reservation\\s*\\{\\s*sequence,\\s*event\\s*\\}\\s*=>\\s*next\\.reservation\\(\\*sequence,\\s*event\\)\\?,",
-        "a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens": "(?s)if let Some\\(granted\\) = self\\.reservation_redemptions\\.get\\(&conflict\\) \\{\\s*return if \\*granted == receipt \\{ Ok\\(\\(\\)\\) \\} else \\{.*?self\\.reservation_redemptions\\.insert\\(conflict, receipt\\);\\s*self\\.reservations\\.insert\\(sequence, LiveReservation.*?reservation_redemptions: self\\.reservation_redemptions\\.iter\\(\\)\\.map\\(.*?for entry in snapshot\\.reservation_redemptions.*?reservation_redemptions,\\s*seats,",
+        "a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens": "(?s)if let Some\\(granted\\) = self\\.reservation_redemptions\\.get\\(&conflict\\) \\{\\s*return if \\*granted == receipt \\{ Ok\\(\\(\\)\\) \\} else \\{.*?self\\.reservation_redemptions\\.insert\\(conflict, receipt\\);.*?self\\.reservations\\.insert\\(sequence, LiveReservation.*?reservation_redemptions: self\\.reservation_redemptions\\.iter\\(\\)\\.map\\(.*?for entry in snapshot\\.reservation_redemptions.*?reservation_redemptions,\\s*reservation_fence,\\s*seats,",
         "the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)": "(?s)pub fn grant\\(&self, database: \\[u8; 16\\]\\).*?Ticket::new\\(database, self\\.sequence, lapse\\).*?lease_micros: self\\.lease_micros.*?principal: Some\\(\\*principal\\) \\};.*?pub fn redemption_state\\(.*?None if self\\.redeemed_by_another_attempt\\(conflict, principal\\) => RedemptionState::Refused,\\s*None => RedemptionState::Fresh,\\s*Some\\(receipt\\) if receipt\\.principal == Some\\(principal\\) => RedemptionState::Replay\\(\\*receipt\\),\\s*Some\\(_\\) => RedemptionState::Refused,.*?fn redeemed_by_another_attempt\\(.*?range\\(at\\(\\[0; 32\\]\\)\\.\\.=at\\(\\[u8::MAX; 32\\]\\)\\)\\.any\\(\\|\\(_, receipt\\)\\| receipt\\.principal == Some\\(principal\\)\\)",
         "a reserve holds its turn once, keeping its first record (SHARD-v2 R40)": "self\\.reservations\\.entry\\(sequence\\)\\.or_insert_with\\(",
         "an end or a lapse removes the turn (SHARD-v2 R40)": "ReservationEvent::Ended \\| ReservationEvent::Lapsed => \\{\\s*self\\.reservations\\.remove\\(&sequence\\);",
@@ -535,6 +535,61 @@
       ],
       "require": {
         "an Xact coordinator's unrecorded conflict answers the decision's own receipt, deciding guard included (SHARD-v2 R40)": "Ok\\(Decision::Answer\\(receipt\\)\\) => return Ok\\(Err\\(Decided::Answered\\(Ok\\(receipt\\)\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/turns.rs"
+      ],
+      "require": {
+        "at N > 1 a ticket at or below the placement map's restore fence is refused reservation-restored before any receipt (SHARD-v2 R60 §3)": "if\\s*self\\.is_sharded\\(\\)\\s*\\{\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.reservation_fence\\(\\)\\s*\\&\\&\\s*ticket\\.sequence\\(\\)\\s*<=\\s*fence\\.through\\s*\\{\\s*return\\s*Err\\(rtdb_tx::transact::reservation_refused\\(Refusal::Restored\\s*\\{\\s*database:\\s*basis\\.database_id\\(\\),\\s*fence\\s*\\}\\)\\);",
+        "a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)": "if\\s*ticket\\.database\\(\\)\\s*!=\\s*basis\\.database_id\\(\\)\\s*\\{\\s*return\\s*match\\s*self\\.turns\\.succession\\(\\)\\s*\\{\\s*Some\\(succession\\)\\s*if\\s*succession\\.predecessor\\s*==\\s*ticket\\.database\\(\\)\\s*=>\\s*Err\\(rtdb_tx::transact::reservation_succeeded\\(succession\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/reservation.rs"
+      ],
+      "require": {
+        "a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 §3)": "(?s)let\\s*Some\\(ticket\\)\\s*=\\s*attempt\\s*else\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\};\\s*self\\.require_current\\(database,\\s*ticket\\)\\?;\\s*if\\s*ticket\\.lapse\\s*<=\\s*now\\s*\\{\\s*return\\s*Err\\(Refusal::Expired\\);\\s*\\}.*?pub\\s*fn\\s*require_current\\(.*?if\\s*ticket\\.database\\s*!=\\s*database\\s*\\{\\s*return\\s*Err\\(self\\.foreign\\(database,\\s*ticket\\.database\\)\\);\\s*\\}\\s*match\\s*self\\.fence\\s*\\{\\s*Some\\(fence\\)\\s*if\\s*ticket\\.sequence\\s*<=\\s*fence\\.through\\s*=>\\s*Err\\(Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\}\\),.*?Some\\(succession\\)\\s*if\\s*succession\\.successor\\s*==\\s*database\\s*\\&\\&\\s*succession\\.predecessor\\s*==\\s*other\\s*=>\\s*Refusal::Succeeded\\(succession\\),",
+        "a restore fence lapses every live turn at or below it and the sequence resumes above it (SHARD-v2 R60 §3)": "(?s)pub\\s*fn\\s*fence\\(\\&mut\\s*self,\\s*fence:\\s*RestoreFence\\)\\s*\\->\\s*Vec<u64>\\s*\\{.*?self\\.sequence\\s*=\\s*self\\.sequence\\.max\\(through\\);\\s*let\\s*kept\\s*=\\s*self\\.entries\\.split_off\\(\\&through\\.saturating_add\\(1\\)\\);\\s*std::mem::replace\\(\\&mut\\s*self\\.entries,\\s*kept\\)\\.into_keys\\(\\)\\.collect\\(\\)",
+        "a conflict of an ended incarnation is refused Restored naming the marker (SHARD-v2 R60 §3)": "(?s)if\\s*conflict\\.incarnation\\s*!=\\s*incarnation\\s*\\{.*?Some\\(fence\\)\\s*if\\s*conflict\\.incarnation\\s*<\\s*incarnation\\s*=>\\s*Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\},"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 §3)": "(?s)pub\\(crate\\)\\s*fn\\s*restore_reservations\\(.*?if\\s*ShardPlacement::is_absent\\(self\\)\\s*\\{\\s*return\\s*self\\.clone\\(\\);\\s*\\}\\s*let\\s*issued\\s*=\\s*self\\.lease\\.map_or\\(0,\\s*\\|lease\\|\\s*lease\\.through_reservation\\).*?next\\.reservations\\.clear\\(\\);\\s*next\\.reservation_fence\\s*=\\s*Some\\(",
+        "a turn issued before a restore whose record lands after it is never live, its conflict still consumed (SHARD-v2 R60 §3)": "fn\\s*fenced\\(\\&self,\\s*sequence:\\s*u64\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.reservation_fence\\.is_some_and\\(\\|fence\\|\\s*sequence\\s*<=\\s*fence\\.through\\)\\s*\\}",
+        "the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)": "(?s)if\\s*let\\s*Some\\(fence\\)\\s*=\\s*self\\.reservation_fence\\s*\\{\\s*book\\.fence\\(fence\\);\\s*\\}.*?reservation_fence:\\s*self\\.reservation_fence\\.map\\(\\|fence\\|\\s*proto::ReservationFenceEntry\\s*\\{.*?reservation_redemptions,\\s*reservation_fence,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/restore.rs"
+      ],
+      "require": {
+        "every replay of a restore, in place or of a shard's global replica, fences the placement map's reservation book (SHARD-v2 R60 §3)": "(?s)pub\\s*fn\\s*restored\\(\\&self,\\s*restore:\\s*RestoreRecord\\).*?next\\.rest\\.2\\s*=\\s*next\\.rest\\.2\\.restore_reservations\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);.*?pub\\s*fn\\s*restored_global_replica\\(.*?restored\\.rest\\.2\\s*=\\s*restored\\.rest\\.2\\.restore_reservations\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home.rs"
+      ],
+      "require": {
+        "home's Restored fences its book at its own record, live and on replay (SHARD-v2 R60 §3)": "(?s)self\\.meta\\s*=\\s*self\\.meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\);\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*self\\.meta\\.shard_placement\\(\\)\\.reservation_fence\\(\\)\\s*\\{\\s*self\\.reservations\\.restored\\(fence\\);.*?if\\s*let\\s*Some\\(restored\\)\\s*=\\s*restored_section\\(sections\\)\\?\\s*\\{\\s*meta\\s*=\\s*meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/reservations.rs"
+      ],
+      "require": {
+        "a home that takes over holds the restore fence its placement map folded (SHARD-v2 R60 §3)": "if\\s*let\\s*Some\\(fence\\)\\s*=\\s*placement\\.reservation_fence\\(\\)\\s*\\{\\s*reservations\\.book\\.fence\\(fence\\);",
+        "a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 §3)": "(?s)state\\.reservations\\.book\\.restore_fence\\(\\)\\.map_or\\(at,\\s*\\|fence\\|\\s*at\\.max\\(fence\\.marker\\)\\).*?let\\s*ended\\s*=\\s*conflict\\s*<\\s*current\\s*\\|\\|\\s*fence\\.is_some_and\\(\\|fence\\|\\s*predecessor\\s*<\\s*fence\\.marker\\).*?return\\s*Some\\(fence\\.map_or\\(Refusal::InvalidTicket,\\s*\\|fence\\|\\s*Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\}\\)\\);",
+        "home's settlement seam refuses a pre-restore or predecessor ticket without admitting it (SHARD-v2 R60 §3)": "(?s)pub\\s*fn\\s*require_current_turn\\(\\&self,\\s*turn:\\s*\\&Turn\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{.*?state\\.reservations\\.book\\.require_current\\(state\\.meta\\.head\\(\\)\\.basis\\.database_id\\(\\),\\s*ticket\\)"
       }
     }
   ]

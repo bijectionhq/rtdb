@@ -18,7 +18,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "an image records no placement snapshot of an absent placement map and restores a missing one absent": "impl\\s+Register<crate::history::IndexHead>\\s+for\\s+ShardPlacement\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?fn\\s+absent\\(\\)\\s*->\\s*Option<Self>\\s*\\{\\s*Some\\(Self::default\\(\\)\\)\\s*\\}(?:(?!\\n\\}\\n)[\\s\\S])*?fn\\s+is_absent\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*ShardPlacement::is_absent\\(self\\)\\s*&&\\s*self\\.reservations\\.is_empty\\(\\)\\s*&&\\s*self\\.reservation_redemptions\\.is_empty\\(\\)\\s*\\}"
+        "an image records no placement snapshot of an absent placement map and restores a missing one absent": "impl\\s+Register<crate::history::IndexHead>\\s+for\\s+ShardPlacement\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?fn\\s+absent\\(\\)\\s*->\\s*Option<Self>\\s*\\{\\s*Some\\(Self::default\\(\\)\\)\\s*\\}(?:(?!\\n\\}\\n)[\\s\\S])*?fn\\s+is_absent\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*ShardPlacement::is_absent\\(self\\)\\s*&&\\s*self\\.reservations\\.is_empty\\(\\)\\s*&&\\s*self\\.reservation_redemptions\\.is_empty\\(\\)\\s*&&\\s*self\\.reservation_fence\\.is_none\\(\\)\\s*\\}"
       }
     },
     {

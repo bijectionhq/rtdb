@@ -429,9 +429,10 @@ pub fn owed_from(wire: &pb::OwedReply) -> Owing { Owing { owes: wire.owes, lost_
 
 fn array<const N: usize>(bytes: &[u8], what: &str) -> Result<[u8; N]> { bytes.try_into().map_err(|_| malformed(what)) }
 
-/// The number a typed [`Refusal`] travels as in a reserve request whose conflict left no footprint.
-fn refusal_number(refusal: Refusal) -> u32 {
-    match refusal {
+/// The number a typed [`Refusal`] travels as in a reserve request whose conflict left no footprint. A restore's or a
+/// succession's refusal (SHARD-v2 R60) judges a ticket or a conflict, never why a conflict has no footprint: it has no number.
+fn refusal_number(refusal: Refusal) -> Result<u32> {
+    Ok(match refusal {
         Refusal::Disabled => 1,
         Refusal::EmptyFootprint => 2,
         Refusal::InvalidFootprint => 3,
@@ -444,7 +445,8 @@ fn refusal_number(refusal: Refusal) -> u32 {
         Refusal::SequenceExhausted => 10,
         Refusal::InvalidTicket => 5,
         Refusal::Expired => 6,
-    }
+        Refusal::Restored { .. } | Refusal::Succeeded(_) => return Err(malformed("a footprint refusal")),
+    })
 }
 
 fn refusal_from(number: u32) -> Result<Refusal> {
@@ -501,7 +503,7 @@ pub fn reserve_request(ask: &ReserveAsk) -> Result<pb::ReserveRequest> {
     let conflict = &ask.conflict;
     let footprint = match conflict.footprint() {
         Ok(held) => Held::Held(Footprint::encode_all(held).map_err(|_| malformed("reservation footprint"))?),
-        Err(refusal) => Held::Refusal(refusal_number(refusal)),
+        Err(refusal) => Held::Refusal(refusal_number(refusal)?),
     };
     Ok(pb::ReserveRequest {
         database: conflict.database().to_vec(), principal: conflict.principal().to_vec(), incarnation: conflict.incarnation(),

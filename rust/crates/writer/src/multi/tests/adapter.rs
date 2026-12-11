@@ -1386,7 +1386,7 @@ async fn a_restore_fences_a_live_ticket_before_the_same_attempt_can_replay() {
         incarnation: writer.head().meta.incarnation_at(basis.position()), position: basis.position(),
         attempt: [4; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let grant = writer.redeem_local_conflict(epoch, conflict, class.clone(), Timestamp(kept.system_time.0 + 100_000)).await.unwrap();
+    let grant = writer.redeem_local_conflict(epoch, conflict.clone(), class.clone(), Timestamp(kept.system_time.0 + 100_000)).await.unwrap();
     cell.reach(kept.system_time.0 + 1_000);
     let undone = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"undone")]);
     submit(&mut writer, epoch, undone).await;
@@ -1398,11 +1398,48 @@ async fn a_restore_fences_a_live_ticket_before_the_same_attempt_can_replay() {
     let request = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write.clone())
         .with_turn(Turn { attempt: Some(grant.ticket), standing: Standing::new(class.sets(), |set| set.tokens()).unwrap() });
     let refused = writer.apply_transaction(&request).await.unwrap_err();
-    assert!(refused.is(&Kind::Conflict(ConflictKind::CutUndone)));
+    assert!(refused.is(&Kind::Conflict(ConflictKind::CutUndone)), "the wire reason stays Undone");
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_RESTORED, "SHARD-v2 R60 §3: the refusal names the restore kind");
     assert_eq!(writer.head().cut(), before);
     let without_ticket = writer.apply_transaction(&rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write)).await.unwrap();
     assert!(without_ticket.replayed);
     assert_eq!(without_ticket.basis, kept.basis);
+
+    // SHARD-v2 R60 §3 at N = 1: the same attempt's redemption is never replayed across the incarnation, and is refused naming the
+    // restore's marker rather than a bare InvalidTicket; a conflict of the restored incarnation redeems fresh, above the marker.
+    let replay = writer.redeem_local_conflict(epoch, conflict, class.clone(), Timestamp(before.system_time.0 + 100_000)).await.unwrap_err();
+    assert_eq!(replay.code, rtdb_tx::errors::RESERVATION_RESTORED);
+    let marker = writer.head().meta.incarnation_at(before.basis.position());
+    assert_eq!(replay.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
+    let renewed = AfterConflict::admitted(DecidingConflict {
+        database: before.basis.database_id(), principal: PRINCIPAL, scope: [1; 32], incarnation: marker,
+        position: before.basis.position(), attempt: [6; 32], guard: 0,
+    }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
+    let fresh = writer.redeem_local_conflict(epoch, renewed, class, Timestamp(before.system_time.0 + 100_000)).await.unwrap();
+    assert!(fresh.ticket.sequence() > marker, "the restored incarnation's sequence resumes above the marker");
+}
+
+/// SHARD-v2 R60 §3: a successor's writer (a fork child or a home-loss successor at N = 1) refuses a ticket of the database it
+/// succeeded `rtdb/reservation-succeeded`, naming itself and the cut, before any receipt lookup, and leaves its head as it was.
+/// (Unrun; guessed fixture: the opener sets the succession on the open writer.)
+#[tokio::test]
+async fn a_successor_refuses_its_predecessors_ticket_before_any_receipt() {
+    use rtdb_typed::reservation::{Succession, Ticket, Turn};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"kept")]);
+    submit(&mut writer, epoch, write.clone()).await;
+    let before = writer.head().cut();
+    let predecessor = [7; 16];
+    writer.succeed_reservations(Succession { predecessor, successor: before.basis.database_id(), cut: 3, cut_time: None });
+    let request = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write)
+        .with_turn(Turn { attempt: Some(Ticket::new(predecessor, 2, Timestamp(i64::MAX))), standing: Default::default() });
+    let refused = writer.apply_transaction(&request).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
+    assert_eq!(refused.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(3), "the refusal names the cut");
+    assert_eq!(writer.head().cut(), before);
 }
 
 #[tokio::test]

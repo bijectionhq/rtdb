@@ -1359,3 +1359,27 @@ fn retaining_places_carries_the_decisions_original_writer_receipts_to_each_owner
     assert_eq!(share.retaining_places(&head, &Cells(Cell::At(1)))?.row_addresses(), share.row_addresses());
     Ok(())
 }
+
+/// SHARD-v2 R60 §3: a restore's and a succession's reservation refusals are of the `CutUndone` kind under their own codes, and
+/// carry the context the adapter's typed `Undone` refusal names: the restore's marker and cut, or the successor and its cut.
+/// (Unrun.)
+#[test]
+fn a_restored_or_succeeded_reservation_refusal_names_its_marker_or_successor() {
+    use rtdb_typed::reservation::{Refusal, RestoreFence, Succession};
+    use rtdb_value::error::{ConflictKind, Kind};
+
+    let fence = RestoreFence { through: 9, marker: 40, cap: 30, cap_time: Some(300) };
+    let restored = reservation_refused(Refusal::Restored { database: [1; 16], fence });
+    assert_eq!(restored.code, crate::errors::RESERVATION_RESTORED);
+    assert!(restored.is(&Kind::Conflict(ConflictKind::CutUndone)));
+    assert_eq!(restored.context.get("restored-marker").and_then(|marker| marker.as_u64()), Some(40));
+    assert_eq!(restored.context.get("cap-position").and_then(|cap| cap.as_u64()), Some(30));
+    assert_eq!(restored.context.get("cap-time").and_then(|time| time.as_i64()), Some(300));
+
+    let succeeded = reservation_refused(Refusal::Succeeded(Succession { predecessor: [1; 16], successor: [2; 16], cut: 7, cut_time: Some(70) }));
+    assert_eq!(succeeded.code, crate::errors::RESERVATION_SUCCEEDED);
+    assert!(succeeded.is(&Kind::Conflict(ConflictKind::CutUndone)));
+    assert_eq!(succeeded.context.get("database").and_then(|database| database.as_str()), Some("02".repeat(16).as_str()), "it names the successor");
+    assert_eq!(succeeded.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(7), "and the cut");
+    assert_eq!(succeeded.context.get("predecessor").and_then(|database| database.as_str()), Some("01".repeat(16).as_str()));
+}

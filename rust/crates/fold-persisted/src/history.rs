@@ -663,6 +663,15 @@ impl Head<HostRegisters> {
         Ok(next)
     }
 
+    /// This fold with its placement map's reservation book fenced by the in-place restore whose marker is `marker`, at the cut
+    /// `cap` (time `cap_time`) (SHARD-v2 R60 §3): what [`DbHead::restored`] folds into the map, for home's own state, which folds
+    /// its records one by one. A database never placed is unchanged.
+    pub fn fence_reservations(&self, marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
+        let mut next = self.clone();
+        next.rest.2 = self.rest.2.restore_reservations(marker, cap, cap_time);
+        next
+    }
+
     /// Closes the units `digests` in the erased-units ledger of the placement map at the version `version` of the erase's
     /// global record (SHARD-v2 A13). The head's cut and every other register stay.
     pub fn close_units(&self, digests: &[[u8; 32]], version: u64) -> Self {

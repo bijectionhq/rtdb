@@ -86,6 +86,13 @@ pub const RESERVATION_INVALID: Code = Code::new("rtdb.tx/reservation-invalid", K
 /// A deciding conflict whose redemption Home consumed already (SHARD-v2 R40): a ticket is single use, across concurrent requests and
 /// across failover, so a second redemption of the same conflict is refused and issues no turn. The first grant stands.
 pub const RESERVATION_REDEEMED: Code = Code::new("rtdb.tx/reservation-redeemed", Kind::Conflict(ConflictKind::Conflict));
+/// A reservation ticket, turn or deciding conflict from an incarnation an in-place restore ended (SHARD-v2 R60 §3, "Reservation
+/// book"): refused naming the restore's marker and cut, at every number of shards, before any receipt is replayed. A new
+/// conflict of the restored incarnation redeems fresh. Of the `CutUndone` kind, so the adapter answers it `Undone`.
+pub const RESERVATION_RESTORED: Code = Code::new("rtdb/reservation-restored", Kind::Conflict(ConflictKind::CutUndone));
+/// A reservation ticket or deciding conflict of a database a new database succeeded, a fork child or a home-loss successor
+/// (SHARD-v2 R60 §3): refused at the successor naming it and the cut it was born at. Of the `CutUndone` kind.
+pub const RESERVATION_SUCCEEDED: Code = Code::new("rtdb/reservation-succeeded", Kind::Conflict(ConflictKind::CutUndone));
 /// A reservation whose footprint is empty or cannot be held (SHARD-v2 R40).
 pub const RESERVATION_FOOTPRINT: Code = Code::new("rtdb.tx/reservation-footprint", Kind::Incorrect(IncorrectKind::Invalid));
 /// A reservation asked of an owner that takes none (SHARD-v2 R40).

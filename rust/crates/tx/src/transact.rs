@@ -206,7 +206,31 @@ pub fn reservation_refused(refusal: rtdb_typed::reservation::Refusal) -> Anomaly
         ),
         Refusal::InvalidTicket => Anomaly::from_code(crate::errors::RESERVATION_INVALID, "The ordering owner holds no live turn for the ticket"),
         Refusal::Expired => Anomaly::from_code(crate::errors::RESERVATION_EXPIRED, "The reserved turn lapsed before its decision"),
+        Refusal::Restored { database, fence } => reservation_restored(database, fence.marker, fence.cap, fence.cap_time),
+        Refusal::Succeeded(succession) => reservation_succeeded(succession),
     }
+}
+
+/// The refusal of a reservation ticket, turn or deciding conflict of `database` from an incarnation the in-place restore whose
+/// marker is `marker`, at the cut `cap` (time `cap_time`), ended (SHARD-v2 R60 §3): [`crate::errors::RESERVATION_RESTORED`],
+/// naming the marker and the cut as an undone position's refusal does.
+pub fn reservation_restored(database: [u8; 16], marker: u64, cap: u64, cap_time: Option<i64>) -> Anomaly {
+    Anomaly::undone_by(
+        crate::errors::RESERVATION_RESTORED, "The reservation belongs to an incarnation an in-place restore ended",
+        database, marker, cap, cap_time,
+    )
+}
+
+/// The refusal at the successor of a reservation ticket or deciding conflict of the database it succeeded (SHARD-v2 R60 §3):
+/// [`crate::errors::RESERVATION_SUCCEEDED`], naming the successor and the cut it was born at (as the marker and the cap of the
+/// successor's line) and the predecessor.
+pub fn reservation_succeeded(succession: rtdb_typed::reservation::Succession) -> Anomaly {
+    let predecessor: String = succession.predecessor.iter().map(|byte| format!("{byte:02x}")).collect();
+    Anomaly::undone_by(
+        crate::errors::RESERVATION_SUCCEEDED, "The reservation belongs to a database a new database succeeded",
+        succession.successor, succession.cut, succession.cut, succession.cut_time,
+    )
+    .with_context("predecessor", predecessor.into())
 }
 
 /// The answer to a submission deferred behind an earlier live reservation it yields to (SHARD-v2 R40): no effect is held, and

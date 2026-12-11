@@ -131,7 +131,10 @@ use "./read.allium" as read
 -- At the single-log authority, an appending attempt ends the turn in the same frame as the transaction.
 -- Within the same incarnation a recorded retry returns its original receipt even after its turn has ended or lapsed.
 -- A single-log restore ends earlier turns and releases their stock at the restore marker.
--- The single-log writer refuses a prior incarnation's ticket with CutUndone before looking up an attempt's receipt.
+-- The single-log writer refuses a prior incarnation's ticket with ReservationRestored, of the CutUndone kind and naming the restore marker, before looking up an attempt's receipt (SHARD-v2 R60).
+-- The single-log writer refuses a prior incarnation's deciding conflict with ReservationRestored before replaying any grant, and a conflict of the restored incarnation redeems fresh above the marker.
+-- A placed database's restore lapses every live turn at its own record and fences every sequence issued before it, so every owner and every home that takes over refuses a pre-restore ticket with ReservationRestored and issues above the fence.
+-- A successor database refuses a ticket or conflict of the database it succeeded with ReservationSucceeded, naming itself and the cut it was born at.
 -- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
 -- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
 -- A submission that would invalidate an earlier intersecting turn defers only if each requirement set of that turn contains a whole standing set of the submission.

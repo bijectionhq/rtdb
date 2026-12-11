@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::history::RestoreCoverage;
-use rtdb_typed::reservation::{AfterConflict, Book, Check, Requirement, Grant, Limits, Refusal, Ticket, Turn};
+use rtdb_typed::reservation::{AfterConflict, Book, Check, Requirement, Grant, Limits, Refusal, Succession, Ticket, Turn};
 use rtdb_value::{error::Result, hash::Digest, timestamp::Timestamp};
 
 /// The instant a turn is judged at: the effects port's time, floored at the keepers' witnessed lower bound.
@@ -90,6 +90,14 @@ impl LocalTurns {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, LocalBook> { self.state.lock().unwrap_or_else(|error| error.into_inner()) }
 
+    /// Marks this writer's database as the successor of `succession` (SHARD-v2 R60 §3): from now on a ticket or deciding conflict
+    /// of the predecessor is refused `rtdb/reservation-succeeded`, naming this database and the cut. The opener of a fork child or
+    /// a home-loss successor sets it.
+    pub(crate) fn succeed(&self, succession: Succession) { self.lock().book.succeed(succession); }
+
+    /// The succession this writer's database holds, if any.
+    fn succession(&self) -> Option<Succession> { self.lock().book.succession() }
+
     /// The authority over this book for the database `database` at `incarnation`, judging on `clock`.
     pub(crate) fn authority(self: &Arc<Self>, database: [u8; 16], incarnation: u64, clock: TurnClock) -> Arc<dyn TurnAuthority> {
         Arc::new(LocalAuthority { turns: Arc::clone(self), database, incarnation, clock })
@@ -149,11 +157,24 @@ impl super::WriterCore {
         let head = self.head();
         let basis = head.cut().basis;
         let incarnation = head.meta.incarnation_at(basis.position());
-        if self.is_sharded() || conflict.database() != basis.database_id() || conflict.incarnation() != incarnation
-            || deciding.predecessor > basis.position()
-            || deciding.predecessor < head.meta.raised_floor().map_or(0, |floor| floor.position)
-            || head.meta.incarnation_at(deciding.predecessor) != incarnation
+        if !self.is_sharded() && conflict.database() != basis.database_id()
+            && let Some(succession) = self.turns.succession().filter(|succession| succession.predecessor == conflict.database())
         {
+            return Err(rtdb_tx::transact::reservation_succeeded(succession));
+        }
+        if self.is_sharded() || conflict.database() != basis.database_id() || deciding.predecessor > basis.position() {
+            return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
+        }
+        // SHARD-v2 R60 §3: a conflict of an incarnation a restore ended is refused naming the restore's marker, before any
+        // receipt is replayed; one of no incarnation this head knows is refused as before.
+        if conflict.incarnation() != incarnation || head.meta.incarnation_at(deciding.predecessor) != incarnation {
+            return Err(match head.meta.restore_coverage(basis.position()) {
+                RestoreCoverage::Last(mark) if conflict.incarnation() < incarnation || head.meta.incarnation_at(deciding.predecessor) < incarnation =>
+                    rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)),
+                _ => rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket),
+            });
+        }
+        if deciding.predecessor < head.meta.raised_floor().map_or(0, |floor| floor.position) {
             return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
         }
         let placement = head.meta.shard_placement();
@@ -211,24 +232,50 @@ impl super::WriterCore {
         let basis = head.cut().basis;
         let incarnation = head.meta.incarnation_at(basis.position());
         let mut book = head.meta.shard_placement().reservation_book(now, incarnation)?;
+        if let Some(succession) = self.turns.succession() {
+            book.succeed(succession);
+        }
         let own = book.admit(basis.database_id(), *principal, turn.attempt.as_ref(), now).map_err(rtdb_tx::transact::reservation_refused)?;
         Ok(Some(book.check(own, &turn.standing)))
     }
 
-    /// Single-log issuance reserves a sequence above the current head. A restore's marker therefore separates
-    /// every earlier ticket from every ticket issued in the restored incarnation, including settled tickets.
-    pub(super) fn require_local_turn_incarnation(&self, turn: &Turn) -> Result<()> {
+    /// Refuses a ticket of `turn` that belongs to no turn of this database's incarnation, before any receipt is replayed or the
+    /// book is asked (SHARD-v2 R60 §3, "Reservation book"), at every number of shards:
+    /// - Single-log issuance reserves a sequence above the current head, so a restore's marker separates every earlier ticket from
+    ///   every ticket issued in the restored incarnation, settled tickets included.
+    /// - Home's sequence is its own, so at N > 1 the restore fence the placement map folds at the `Restored` separates them.
+    /// - A ticket of the database this one succeeded (a fork child or a home-loss successor) names the succession.
+    ///
+    /// Each is refused [`rtdb_tx::errors::RESERVATION_RESTORED`] naming the restore's marker, or
+    /// [`rtdb_tx::errors::RESERVATION_SUCCEEDED`] naming this database and the cut. The seam every decision and every receipt dedup
+    /// of a turn-bearing request calls first.
+    pub(crate) fn require_current_turn(&self, turn: &Turn) -> Result<()> {
         let Some(ticket) = turn.attempt.as_ref() else { return Ok(()); };
         let head = self.head();
         let basis = head.cut().basis;
-        if !self.is_sharded() && ticket.database() == basis.database_id()
-            && let RestoreCoverage::Last(mark) = head.meta.restore_coverage(basis.position())
-            && ticket.sequence() <= mark.at
-        {
-            return Err(rtdb_value::error::Anomaly::cut_undone(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));
+        if ticket.database() != basis.database_id() {
+            return match self.turns.succession() {
+                Some(succession) if succession.predecessor == ticket.database() => Err(rtdb_tx::transact::reservation_succeeded(succession)),
+                _ => Ok(()),
+            };
+        }
+        if self.is_sharded() {
+            if let Some(fence) = head.meta.shard_placement().reservation_fence() && ticket.sequence() <= fence.through {
+                return Err(rtdb_tx::transact::reservation_refused(Refusal::Restored { database: basis.database_id(), fence }));
+            }
+            return Ok(());
+        }
+        if let RestoreCoverage::Last(mark) = head.meta.restore_coverage(basis.position()) && ticket.sequence() <= mark.at {
+            return Err(rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));
         }
         Ok(())
     }
+
+    /// Marks this writer's database as the successor of `succession`, a fork child or a home-loss successor (SHARD-v2 R60 §3):
+    /// from now on its book and [`Self::require_current_turn`] refuse a ticket or deciding conflict of the predecessor
+    /// `rtdb/reservation-succeeded`, naming this database and the cut. Not persisted: the opener of the successor sets it each time
+    /// it opens the writer.
+    pub fn succeed_reservations(&self, succession: Succession) { self.turns.succeed(succession); }
 
     pub(super) fn reservation_now(&self) -> Timestamp {
         let lower = self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo));

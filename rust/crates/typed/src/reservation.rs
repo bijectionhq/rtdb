@@ -300,6 +300,35 @@ pub enum Refusal {
     SequenceExhausted,
     InvalidTicket,
     Expired,
+    /// A ticket, turn or deciding conflict of `database` from an incarnation the in-place restore `fence` names ended (SHARD-v2
+    /// R60 §3, "Reservation book"): refused naming the restore's marker, never admitted and never replayed.
+    Restored { database: [u8; 16], fence: RestoreFence },
+    /// A ticket or deciding conflict of a database a new database succeeded (SHARD-v2 R60 §3): refused naming the successor and
+    /// the cut it was born at.
+    Succeeded(Succession),
+}
+
+/// The in-place restore that fenced an ordering owner's book (SHARD-v2 R60 §3, "Reservation book"): every turn whose sequence is
+/// at or below `through` was issued in an incarnation the restore whose marker is `marker` ended, and its ticket is refused
+/// [`Refusal::Restored`]. The book issues no sequence at or below `through` again, so sequences resume above the highest ever
+/// issued. `cap` is the restore's cut position and `cap_time` its time, which the refusal names with the marker.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RestoreFence {
+    pub through: u64,
+    pub marker: u64,
+    pub cap: u64,
+    pub cap_time: Option<i64>,
+}
+
+/// A new database, a fork child or a home-loss successor `successor`, born from `predecessor`'s state at the cut `cut` (time
+/// `cut_time`) (SHARD-v2 R60 §3): a ticket or deciding conflict of `predecessor` presented to `successor`'s book is refused
+/// [`Refusal::Succeeded`]. The owner that opens the successor sets it ([`Book::succeed`]).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Succession {
+    pub predecessor: [u8; 16],
+    pub successor: [u8; 16],
+    pub cut: u64,
+    pub cut_time: Option<i64>,
 }
 
 /// An earlier live turn a submission yields to, as the book holds it: where it stands in the sequence, when it lapses and what it
@@ -368,6 +397,10 @@ pub struct Reservation {
 pub struct Book {
     sequence: u64,
     entries: BTreeMap<u64, Reservation>,
+    /// The newest in-place restore that fenced this book (SHARD-v2 R60): its tickets at or below `through` are refused.
+    fence: Option<RestoreFence>,
+    /// The database this book's database succeeded, if it is a fork child or a home-loss successor (SHARD-v2 R60).
+    succession: Option<Succession>,
 }
 
 impl Book {
@@ -375,7 +408,14 @@ impl Book {
         &mut self, database: [u8; 16], incarnation: u64, conflict: AfterConflict, requirement: Requirement,
         now: Timestamp, deadline: Timestamp, limits: Limits,
     ) -> Result<Grant, Refusal> {
-        if conflict.database != database || conflict.incarnation != incarnation { return Err(Refusal::InvalidTicket); }
+        if conflict.database != database { return Err(self.foreign(database, conflict.database)); }
+        if conflict.incarnation != incarnation {
+            // A conflict of an earlier incarnation was ended by a restore (SHARD-v2 R60 §3): refused naming its marker.
+            return Err(match self.fence {
+                Some(fence) if conflict.incarnation < incarnation => Refusal::Restored { database, fence },
+                _ => Refusal::InvalidTicket,
+            });
+        }
         let footprint = conflict.footprint?;
         if footprint.is_empty() { return Err(Refusal::EmptyFootprint); }
         let lease = i64::try_from(limits.attempt_lease_micros.get()).unwrap_or(i64::MAX);
@@ -402,13 +442,61 @@ impl Book {
     ) -> Result<Option<u64>, Refusal> {
         self.expire(now);
         let Some(ticket) = attempt else { return Ok(None); };
-        if ticket.database != database { return Err(Refusal::InvalidTicket); }
+        self.require_current(database, ticket)?;
         if ticket.lapse <= now { return Err(Refusal::Expired); }
         match self.entries.get(&ticket.sequence) {
             Some(turn) if turn.principal == principal && turn.lapse == ticket.lapse => Ok(Some(ticket.sequence)),
             _ => Err(Refusal::InvalidTicket),
         }
     }
+
+    /// Refuses `ticket` where this book, the ordering owner's of `database`, holds no turn of its incarnation (SHARD-v2 R60 §3):
+    /// a ticket of the database this one succeeded is refused [`Refusal::Succeeded`], one of any other database
+    /// [`Refusal::InvalidTicket`], and one issued at or below the restore fence [`Refusal::Restored`], whether its turn was live,
+    /// settled or lapsed. Judged before the ticket's lapse and before any receipt is replayed, so no pre-restore ticket is ever
+    /// answered.
+    pub fn require_current(&self, database: [u8; 16], ticket: &Ticket) -> Result<(), Refusal> {
+        if ticket.database != database {
+            return Err(self.foreign(database, ticket.database));
+        }
+        match self.fence {
+            Some(fence) if ticket.sequence <= fence.through => Err(Refusal::Restored { database, fence }),
+            _ => Ok(()),
+        }
+    }
+
+    /// The refusal of a ticket or conflict of `other` at the book of `database`: the succession, if `database` succeeded `other`.
+    fn foreign(&self, database: [u8; 16], other: [u8; 16]) -> Refusal {
+        match self.succession {
+            Some(succession) if succession.successor == database && succession.predecessor == other => Refusal::Succeeded(succession),
+            _ => Refusal::InvalidTicket,
+        }
+    }
+
+    /// Fences the book by the in-place restore `fence` (SHARD-v2 R60 §3): every live turn at or below `fence.through` lapses,
+    /// answered in sequence order (their waiters may go on), and no sequence at or below it is issued again. A fence of an older
+    /// restore than the one held changes nothing.
+    pub fn fence(&mut self, fence: RestoreFence) -> Vec<u64> {
+        if self.fence.is_some_and(|held| held.marker > fence.marker) {
+            return Vec::new();
+        }
+        let through = self.fence.map_or(fence.through, |held| held.through.max(fence.through));
+        let fence = RestoreFence { through, ..fence };
+        self.fence = Some(fence);
+        self.sequence = self.sequence.max(through);
+        let kept = self.entries.split_off(&through.saturating_add(1));
+        std::mem::replace(&mut self.entries, kept).into_keys().collect()
+    }
+
+    /// The newest restore that fenced this book, if any.
+    pub fn restore_fence(&self) -> Option<RestoreFence> { self.fence }
+
+    /// Marks this book as the successor's of `succession` (SHARD-v2 R60 §3): a ticket or conflict of its predecessor is refused
+    /// [`Refusal::Succeeded`] from now on.
+    pub fn succeed(&mut self, succession: Succession) { self.succession = Some(succession); }
+
+    /// The succession this book's database holds, if any.
+    pub fn succession(&self) -> Option<Succession> { self.succession }
 
     /// Earlier live turns whose requirements this standing covers, in sequence order.
     pub fn check(&self, own_turn: Option<u64>, standing: &Standing) -> Check {
@@ -532,5 +620,57 @@ mod tests {
         assert!(book.get(3).is_none() && book.get(5).is_some());
         assert_eq!(book.lapse(Timestamp(100)), [5]);
         assert!(book.is_empty());
+    }
+
+    fn limits() -> Limits { Limits { outstanding: NonZeroU32::new(8).unwrap(), attempt_lease_micros: NonZeroU64::new(1_000).unwrap() } }
+
+    fn conflict(principal: u8, incarnation: u64) -> AfterConflict {
+        AfterConflict::new([1; 16], [principal; 32], incarnation, Ok(vec![footprint(b"a")]))
+    }
+
+    /// SHARD-v2 R60 §3: a restore fence lapses every live turn in one step, a ticket issued at or below it is refused `Restored`
+    /// naming the marker (live, settled or lapsed, before its own lapse is judged), a conflict of the earlier incarnation is refused
+    /// the same, a new conflict of the restored incarnation is reserved fresh and sequences resume above the highest ever issued.
+    /// (Unrun.)
+    #[test]
+    fn a_restore_fence_lapses_every_live_turn_and_refuses_each_earlier_ticket_naming_its_marker() {
+        let mut book = Book::default();
+        let class = Requirement::Public;
+        let first = book.reserve([1; 16], 0, conflict(1, 0), class.clone(), Timestamp(10), Timestamp(500), limits()).unwrap();
+        let second = book.reserve([1; 16], 0, conflict(2, 0), class.clone(), Timestamp(10), Timestamp(500), limits()).unwrap();
+        book.finish(Some(first.ticket.sequence()));
+        let fence = RestoreFence { through: 7, marker: 40, cap: 30, cap_time: Some(300) };
+        assert_eq!(book.fence(fence), [second.ticket.sequence()], "the restore lapses every live turn in the same step");
+        assert!(book.is_empty());
+        for ticket in [&first.ticket, &second.ticket] {
+            assert_eq!(book.admit([1; 16], [1; 32], Some(ticket), Timestamp(20)), Err(Refusal::Restored { database: [1; 16], fence }));
+            assert_eq!(book.admit([1; 16], [1; 32], Some(ticket), Timestamp(900)), Err(Refusal::Restored { database: [1; 16], fence }),
+                "the restore is named before the ticket's own lapse");
+        }
+        assert_eq!(book.reserve([1; 16], 40, conflict(3, 0), class.clone(), Timestamp(20), Timestamp(500), limits()).unwrap_err(),
+            Refusal::Restored { database: [1; 16], fence }, "a conflict of the ended incarnation is refused naming the marker");
+        assert_eq!(book.reserve([1; 16], 40, conflict(3, 41), class.clone(), Timestamp(20), Timestamp(500), limits()).unwrap_err(),
+            Refusal::InvalidTicket, "a conflict of no incarnation the book knows is not a restore's");
+        let fresh = book.reserve([1; 16], 40, conflict(3, 40), class.clone(), Timestamp(20), Timestamp(500), limits()).unwrap();
+        assert_eq!(fresh.ticket.sequence(), 8, "sequences resume above the highest ever issued");
+        assert_eq!(book.admit([1; 16], [3; 32], Some(&fresh.ticket), Timestamp(30)), Ok(Some(8)));
+        assert!(book.fence(RestoreFence { through: 3, marker: 20, cap: 10, cap_time: None }).is_empty(), "an older fence changes nothing");
+        assert_eq!(book.restore_fence(), Some(fence));
+    }
+
+    /// SHARD-v2 R60 §3: the book of a successor refuses its predecessor's ticket and conflict `Succeeded`, naming the successor and
+    /// the cut, and any other database's `InvalidTicket` as before. (Unrun.)
+    #[test]
+    fn a_successor_refuses_its_predecessors_ticket_naming_itself_and_the_cut() {
+        let succession = Succession { predecessor: [1; 16], successor: [9; 16], cut: 70, cut_time: Some(700) };
+        let mut book = Book::default();
+        let ticket = Ticket::new([1; 16], 3, Timestamp(900));
+        assert_eq!(book.admit([9; 16], [1; 32], Some(&ticket), Timestamp(10)), Err(Refusal::InvalidTicket), "no succession set: today's refusal");
+        book.succeed(succession);
+        assert_eq!(book.admit([9; 16], [1; 32], Some(&ticket), Timestamp(10)), Err(Refusal::Succeeded(succession)));
+        assert_eq!(book.reserve([9; 16], 0, conflict(1, 0), Requirement::Public, Timestamp(10), Timestamp(500), limits()).unwrap_err(),
+            Refusal::Succeeded(succession));
+        let stranger = Ticket::new([4; 16], 3, Timestamp(900));
+        assert_eq!(book.admit([9; 16], [1; 32], Some(&stranger), Timestamp(10)), Err(Refusal::InvalidTicket));
     }
 }
