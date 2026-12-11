@@ -1281,7 +1281,7 @@ message ExpectGlobal {
 
 message ExternalTenureAttestation {
   string operator_root = 1;
-  // The root's COSE signatures over one rtdb.trust/external-tenure/v1 claim.
+  // The root's COSE signatures over one rtdb.trust/external-tenure/v2 claim.
   repeated bytes signatures = 2;
 }
 

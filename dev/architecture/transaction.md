@@ -147,11 +147,13 @@ The judge can settle a row that was already removed once its bound expiry is rea
 A different row at that address cannot stand in for the charged version.
 The released charge continues blocking a new redemption of that address through its deadline.
 Under `typed.external-escrow-authenticated-tenure`, hosted escrow attaches `SubmitRequest.external_tenure` with the operator root and its signatures.
-The claim binds the database log, declared bound identity, account ID, generation, authenticated actor key, holder key, access and expiry.
+The claim binds the database log, Store incarnation, declared bound identity, account ID, generation, authenticated actor key, holder key, access and expiry.
+The writer checks the signed incarnation at the deciding predecessor.
 Issue authorizes the attested holder and bounds the new lease by the attestation.
 Hold and Recover have distinct authority, and recovery acts as the stable issuer only for the signed generation.
 With `typed.external-escrow-recovery-replay`, a recovery proof on the original redemption opens its holder-scoped receipt through ordered status.
 This recovery form accepts a Covering seal request and returns the original receipt or a typed unknown-receipt outcome.
+Receipt recovery confirms the signed current incarnation both before and after the anchored status lookup.
 With `typed.external-escrow-settle-due`, an overdue linked charge leaves an otherwise failing capacity request pending settlement.
 The issuer must obtain the ordered release of each due charge before retrying for a negative capacity verdict.
 An issuing principal must clear the declared bound group and name itself as the account issuer.

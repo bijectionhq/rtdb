@@ -763,10 +763,17 @@ impl WriteCall {
         })?;
         let fences = std::mem::take(&mut transaction.fences);
         let submit = transaction.bind(writer.db_log);
+        let mut fences = fences;
         let tenure = match self.external_tenure(&submit, order.external_tenure.as_ref())? {
-            Some(EscrowAdmission::Order { principal, expires }) => Some((principal, expires)),
-            Some(EscrowAdmission::Replay { principal }) => {
-                return self.replay_external_redemption(writer.database, principal, &submit, order.seal).await;
+            Some(EscrowAdmission::Order { principal, expires, incarnation }) => {
+                if fences.expected_incarnation.is_some_and(|expected| expected != incarnation) {
+                    return Err(Reason::IncarnationChanged(proto::Empty {}));
+                }
+                fences.expected_incarnation = Some(incarnation);
+                Some((principal, expires))
+            }
+            Some(EscrowAdmission::Replay { principal, incarnation }) => {
+                return self.replay_external_redemption(writer.database, principal, incarnation, &submit, order.seal).await;
             }
             None => None,
         };
@@ -820,7 +827,8 @@ impl WriteCall {
     }
 
     async fn replay_external_redemption(
-        &self, database: DatabaseId, principal: [u8; 32], submit: &rtdb_typed::submit::Submit, kind: proto::SealKind,
+        &self, database: DatabaseId, principal: [u8; 32], incarnation: rtdb_typed::fence::FenceIncarnation,
+        submit: &rtdb_typed::submit::Submit, kind: proto::SealKind,
     ) -> Outcome<SubmitResult> {
         use rtdb_typed::submit::AdapterReceipt;
 
@@ -829,6 +837,9 @@ impl WriteCall {
         }
         let attachment = self.attachment();
         let head = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
+        if head.state().meta.fence_incarnation() != incarnation {
+            return Err(Reason::IncarnationChanged(proto::Empty {}));
+        }
         let placement = head.shard_placement();
         let anchor = if placement.is_absent() {
             rtdb_value::id::Place::Home
@@ -848,7 +859,11 @@ impl WriteCall {
         if receipt.erasure.is_some() {
             return Err(Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position: receipt.basis.position() }));
         }
-        head.check_not_undone(receipt.basis.position()).map_err(|error| refusal_of(&error))?;
+        let confirmed = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
+        if confirmed.state().meta.fence_incarnation() != incarnation {
+            return Err(Reason::IncarnationChanged(proto::Empty {}));
+        }
+        confirmed.check_not_undone(receipt.basis.position()).map_err(|error| refusal_of(&error))?;
         if !matches_redemption_receipt(submit, receipt.adapter.as_ref()) {
             return Err(Reason::KeyConflict(proto::Empty {}));
         }
@@ -1062,8 +1077,8 @@ fn tenure_denied() -> Reason {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum EscrowAdmission {
-    Order { principal: [u8; 32], expires: rtdb_value::timestamp::Timestamp },
-    Replay { principal: [u8; 32] },
+    Order { principal: [u8; 32], expires: rtdb_value::timestamp::Timestamp, incarnation: rtdb_typed::fence::FenceIncarnation },
+    Replay { principal: [u8; 32], incarnation: rtdb_typed::fence::FenceIncarnation },
 }
 
 fn escrow_admission(submit: &rtdb_typed::submit::Submit, tenure: &rtdb_trust::escrow::Tenure) -> Option<EscrowAdmission> {
@@ -1074,7 +1089,9 @@ fn escrow_admission(submit: &rtdb_typed::submit::Submit, tenure: &rtdb_trust::es
     let movement = order.movement();
     let request = &movement.request;
     let issuer = tenure.issuer();
-    if submit.database_id != tenure.database || movement.bound.bound_key().id() != tenure.bound
+    let incarnation = rtdb_typed::fence::FenceIncarnation::from_bytes(tenure.incarnation);
+    if rtdb_value::coord::LogId::of(incarnation.database).bytes() != tenure.database
+        || submit.database_id != tenure.database || movement.bound.bound_key().id() != tenure.bound
         || request.account.issuer != issuer || request.account.account != tenure.account || request.generation != tenure.generation
     {
         return None;
@@ -1083,7 +1100,7 @@ fn escrow_admission(submit: &rtdb_typed::submit::Submit, tenure: &rtdb_trust::es
         HistoryWindow::Before(before) | HistoryWindow::Between { before, .. } => before.0,
         HistoryWindow::NotBefore(_) => return None,
     };
-    let order = |principal| EscrowAdmission::Order { principal, expires: tenure.expires };
+    let order = |principal| EscrowAdmission::Order { principal, expires: tenure.expires, incarnation };
     match (tenure.access, request.action) {
         (Access::Issue, Action::Issue { holder, .. })
             if holder == tenure.holder() && before <= tenure.expires.0.saturating_sub(LEASE_MICROS) => Some(order(issuer)),
@@ -1092,7 +1109,7 @@ fn escrow_admission(submit: &rtdb_typed::submit::Submit, tenure: &rtdb_trust::es
         (Access::Hold, Action::Redeem { .. } | Action::Release { .. })
             if before <= tenure.expires.0 => Some(order(tenure.holder())),
         (Access::Recover, Action::Redeem { .. }) if before <= tenure.expires.0 =>
-            Some(EscrowAdmission::Replay { principal: tenure.holder() }),
+            Some(EscrowAdmission::Replay { principal: tenure.holder(), incarnation }),
         _ => None,
     }
 }
@@ -1257,10 +1274,12 @@ mod tests {
         use rtdb_value::timestamp::Timestamp;
 
         let bound = BoundGroup { table: TableName::new("app", "roles").unwrap(), index: "slots".into(), scope: Vec::new() };
+        let incarnation = rtdb_typed::fence::FenceIncarnation { database: DatabaseId([1; 16]), marker: Version(2) };
         let mut tenure = Tenure {
             cell: rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap(),
             root: rtdb_value::names::RootId::try_from("provider".to_owned()).unwrap(),
-            root_version: 1, database: [1; 32], bound: bound.bound_key().id(), account: [2; 32], generation: 7,
+            root_version: 1, database: rtdb_value::coord::LogId::of(incarnation.database).bytes(),
+            incarnation: incarnation.bytes(), bound: bound.bound_key().id(), account: [2; 32], generation: 7,
             actor: [3; 32], holder: [4; 32], access: Access::Issue, expires: Timestamp(10 * LEASE_MICROS),
         };
         let issuer = tenure.issuer();
@@ -1273,7 +1292,7 @@ mod tests {
             })],
             within: Some(HistoryWindow::Before(Timestamp(9 * LEASE_MICROS))),
         };
-        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Order { principal: issuer, expires: tenure.expires }));
+        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Order { principal: issuer, expires: tenure.expires, incarnation }));
         submit.within = Some(HistoryWindow::Before(tenure.expires));
         assert_eq!(escrow_admission(&submit, &tenure), None);
         let Mutation::ExternalEscrow(movement) = &mut submit.ops[0] else { panic!("escrow") };
@@ -1281,10 +1300,10 @@ mod tests {
         tenure.actor = [5; 32];
         tenure.root_version = 2;
         tenure.access = Access::Recover;
-        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Order { principal: issuer, expires: tenure.expires }));
+        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Order { principal: issuer, expires: tenure.expires, incarnation }));
         let Mutation::ExternalEscrow(movement) = &mut submit.ops[0] else { panic!("escrow") };
         movement.request.action = Action::Redeem { reservation: [6; 32], units: 1 };
-        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Replay { principal: holder }));
+        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Replay { principal: holder, incarnation }));
         assert!(!matches_redemption_receipt(&submit, None));
         let receipt = |units| rtdb_typed::submit::Evidence::Applied {
             head: rtdb_typed::submit::Head {
@@ -1297,6 +1316,9 @@ mod tests {
         };
         assert!(matches_redemption_receipt(&submit, Some(&receipt(1))));
         assert!(!matches_redemption_receipt(&submit, Some(&receipt(2))));
+        tenure.incarnation = [3; 24];
+        assert_eq!(escrow_admission(&submit, &tenure), None);
+        tenure.incarnation = incarnation.bytes();
         tenure.generation += 1;
         assert_eq!(escrow_admission(&submit, &tenure), None);
     }

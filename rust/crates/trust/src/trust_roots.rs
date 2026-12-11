@@ -423,7 +423,8 @@ mod tests {
         let chain = pool_key.issue(&cell(), &pool(), [1; 16], vec![0], [2; 32], Timestamp(1)).unwrap();
         let capability = roots.admit(&chain, [2; 32], now).unwrap();
         let mut tenure = Tenure {
-            cell: cell(), root: root_id(), root_version: 1, database: [1; 32], bound: [3; 32], account: [4; 32],
+            cell: cell(), root: root_id(), root_version: 1, database: [1; 32], incarnation: [1; 24],
+            bound: [3; 32], account: [4; 32],
             generation: 1, actor: [2; 32], holder: [2; 32], access: Access::Hold, expires: Timestamp(10),
         };
         let signature = |tenure: &Tenure, key: &PoolSigner| [Signed::sign(tenure, key).unwrap().into_bytes()];
