@@ -119,6 +119,9 @@ impl Forks<'_> {
             if position < floor.position {
                 return Err(retired_restore_cut());
             }
+            rtdb_fold_persisted::ledger::retirement::require_lineage_basis(
+                self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
+            ).await?;
             let point = match self.flushed_point(time).await? {
                 Undo::Nothing(unchanged) => return Ok(unchanged),
                 Undo::Above(point) => point,
@@ -923,6 +926,9 @@ impl ForkHistory<'_> {
         if position < floor.position || restores.iter().any(|restore| restore.position < position && position < restore.at) {
             return Err(retired_restore_cut());
         }
+        rtdb_fold_persisted::ledger::retirement::require_lineage_basis(
+            self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
+        ).await?;
         let at_birth = head.meta.birth_edge().is_some_and(|edge| position <= edge.through.0);
         let at_inherited_floor = position == floor.position && (at_birth || inherited.is_some());
         let time = if at_inherited_floor && (inherited.is_some() || floor.time_micros.is_some()) {

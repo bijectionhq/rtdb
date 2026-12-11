@@ -216,6 +216,11 @@ entity EraseStatusAnswer {
     -- The exact record is create-only and the monotone retirement head admits it before an entry or selector page is removed.
     -- The retained ledger excludes entries in the retired prefix even during an interrupted sweep.
     -- Exact entry access checks retirement on both sides of the object read and refuses EraseRetired for a retired entry.
+    -- Single-owner collection computes one minimum over checkpoint-verified published roots of all lineage members, including forks and loss successors.
+    -- A member stays in the floor calculation until its disposal has settled, and an unavailable member floor prevents retirement.
+    -- Collection examines a prefix of committed entries and stops at the first one whose cut is at or above the family minimum or whose complete purge receipt is not archived.
+    -- It also stops while the keepers' witnessed lower bound has not passed the witness window, the decision lease plus skew, or the admission's recorded in-flight bound.
+    -- The retirement head retains the joined protected-generation floors and a source replay refuses if a required whole-subject selector has retired.
     -- The embedded plane closes the same unit digests for every family member before it acknowledges the erase.
     -- Its purge rewrites retained snapshots, change images and derived sections while preserving the uncovered history and erased-version tombstones.
     -- Its receipt settles after each reached member has purged or released its copies and uses the same typed facts and wire codec as the hosted receipt.
@@ -332,6 +337,8 @@ rule EraseByUnit {
 }
 
 rule ErasedUnitsStayClosed {
+    -- The guarantee is per incarnation: an erased incarnation stays closed and a later write of the same subject uses a fresh, unrelated unit.
+    -- A deployment retiring closed digests mints each unit once and admits use of an existing unit only through its live incarnation.
     -- R97 identifies the anchor of an erasure unit by interpreting the first eight bytes of its id in big-endian R57 cell order.
     -- The minter chooses these bytes and all suffixes at the same prefix name the same cell.
     -- Anchor routing uses the owner of that cell at the decision cut, including when a place has more than one owner.

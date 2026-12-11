@@ -55,9 +55,11 @@ pub(crate) mod loss;
 mod retirement_seals;
 mod root_objects;
 mod history_floor;
+mod erase_retirement;
 mod disposed_log;
 
 pub use history_floor::ShardCollectionEvidence;
+pub use erase_retirement::SignedLineageFloor;
 
 pub use loss::LossReleaseRefusal;
 use loss::SuccessorRooted;
@@ -711,6 +713,11 @@ impl Reclamation<'_> {
         let mut collected = self.collect_after_head(log.database(), lost, Some(head), Some(log)).await?;
         if !lost && self.certify_history_collection(log, head, collected.pending, evidence).await? {
             collected.pending += 1;
+        }
+        if evidence.is_empty() && !matches!(head.value, Head::End { .. }) {
+            let retired = self.retire_erases(log).await?;
+            collected.deleted += retired.deleted;
+            collected.pending += retired.pending;
         }
         Ok(collected)
     }

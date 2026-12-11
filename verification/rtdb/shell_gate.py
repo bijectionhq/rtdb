@@ -1145,8 +1145,33 @@ class ShellTests(unittest.TestCase):
             ("physical retirement requires a published exact record",
              "let Some(record) = at(store, domain, issuer, position).await? else { return Err(invalid()) };",
              "let record = Retirement { through: position, floor: 0, digest: [0; 32] };"),
+            ("retirement needs both elapsed windows against the witnessed lower bound",
+             "age >= self.witness.as_micros() && age >= self.decision.as_micros() + self.skew.as_micros()",
+             "age >= self.witness.as_micros()"),
+            ("retirement needs both elapsed windows against the witnessed lower bound",
+             "windows, now.lower(), previous", "windows, now.upper(), previous"),
+            ("the signed floor covers recursive forks and applies the least checked published floor",
+             "members.extend(lineage::descendants(store, root).await?);", ""),
+            ("the signed floor covers recursive forks and applies the least checked published floor",
+             "floor = floor.min(root.root_publish.writer_history_floor);", "floor = floor.max(root.root_publish.writer_history_floor);"),
+            ("the signed floor covers recursive forks and applies the least checked published floor",
+             "checkpoint.verify_evidence(log.verifier.as_ref()).is_err()", "false"),
+            ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
+             "let archived = archive.read(issuer, position).await?;", "let archived = None;"),
+            ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
+             "let record = retirement::publish(store, domain, eligible).await?;\n            retirement::remove(store, objects, domain, issuer, position).await?;",
+             "retirement::remove(store, objects, domain, issuer, position).await?;\n            let record = retirement::publish(store, domain, eligible).await?;"),
         ):
             self.check_rejected_replacements("erase-retirement", law, original, (mutant,))
+        self.check_rejected_replacements(
+            "source-ingest", "replay reads the whole lineage and each erase's recorded cursor",
+            "for issuer in chain {\n            rtdb_fold_persisted::ledger::retirement::require_source_masks(store, domain, issuer).await?;",
+            ("for issuer in chain {",),
+        )
+        self.check_rejected_replacements(
+            "source-ingest", "replay reads the whole lineage and each erase's recorded cursor",
+            "cursor: entry.source_cursor.clone(),", ("cursor: None,",),
+        )
 
     def test_inherited_text_erasure_corrects_the_held_cut_with_its_mask(self):
         shell = "text-statistics-epoch"

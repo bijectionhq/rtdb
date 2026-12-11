@@ -67,6 +67,7 @@ pub struct ErasureStorage {
     units: UnitStore,
     reclaim_registers: Registers,
     masking_marks: Option<MaskingMarks>,
+    retirement_windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>,
     incidents: Arc<dyn IncidentSink>,
     parked_floor: Arc<dyn ParkedFloorReader>,
     object_retirement: ObjectRetirement,
@@ -95,6 +96,7 @@ impl ErasureStorage {
             units,
             reclaim_registers,
             masking_marks: None,
+            retirement_windows: None,
             incidents,
             parked_floor,
             object_retirement,
@@ -104,6 +106,19 @@ impl ErasureStorage {
     pub fn with_masking_marks(mut self, marks: Option<MaskingMarks>) -> Self {
         self.masking_marks = marks;
         self
+    }
+
+    pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>) -> Self {
+        self.retirement_windows = windows;
+        self
+    }
+
+    pub(crate) fn retirement_windows(&self) -> Option<rtdb_fold_persisted::ledger::retirement::Windows> {
+        self.retirement_windows
+    }
+
+    pub(crate) fn purge_archive(&self) -> Option<rtdb_fold_persisted::ledger::purge_archive::PurgeArchive<'_>> {
+        self.masking_marks.as_ref().map(MaskingMarks::purge_archive)
     }
 
     pub(crate) async fn purge_positions(&self, issuer: Uuid) -> Result<(Vec<u64>, bool)> {

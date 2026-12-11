@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, key::ObjectKey};
+use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_log::Witnessed;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, unit_digest::PurgedGenerations};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -28,6 +29,16 @@ pub struct EligibleRetirement {
     issuer: Uuid,
     previous: Option<Retirement>,
     record: Retirement,
+    generations: PurgedGenerations,
+    source_masks: bool,
+}
+
+/// Irreversible authority that must survive removal of exact-unit digests and historical subject selectors.
+#[derive(Serialize, Deserialize)]
+struct Head {
+    retirement: Retirement,
+    generations: PurgedGenerations,
+    source_masks: bool,
 }
 
 /// The service's maximum old-witness lifetime, maximum decision lease, and its skew allowance.
@@ -103,13 +114,30 @@ pub async fn at(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) ->
     }
 }
 
-async fn observed_head(store: &UnitStore, key: &ObjectKey) -> Result<Option<(Retirement, Tag)>> {
-    store.get_tagged(key).await?.map(|(bytes, tag)| Ok((decode(&bytes)?, tag))).transpose()
+async fn observed_head(store: &UnitStore, key: &ObjectKey) -> Result<Option<(Head, Tag)>> {
+    store.get_tagged(key).await?.map(|(bytes, tag)| {
+        let head: Head = ciborium::from_reader(bytes.as_ref()).map_err(|_| invalid())?;
+        if head.retirement.through >= head.retirement.floor { return Err(invalid()); }
+        Ok((head, tag))
+    }).transpose()
 }
 
 /// The last certified position, including entries whose objects have already been removed.
 pub async fn frontier(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Option<Retirement>> {
-    Ok(observed_head(store, &head_key(domain, issuer)?).await?.map(|(record, _)| record))
+    Ok(observed_head(store, &head_key(domain, issuer)?).await?.map(|(head, _)| head.retirement))
+}
+
+/// Durable generation floor constraints carried out of the retired entries.
+pub async fn generations(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<PurgedGenerations> {
+    Ok(observed_head(store, &head_key(domain, issuer)?).await?.map(|(head, _)| head.generations).unwrap_or_default())
+}
+
+/// A replay that compares whole-subject masks must have the complete mask history.
+pub async fn require_source_masks(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<()> {
+    if observed_head(store, &head_key(domain, issuer)?).await?.is_some_and(|(head, _)| head.source_masks) {
+        return Err(erase_retired());
+    }
+    Ok(())
 }
 
 /// An exact position required by a caller must still have its ledger evidence.
@@ -128,13 +156,37 @@ pub async fn require_basis(store: &UnitStore, domain: &str, issuer: Uuid, basis:
     Ok(())
 }
 
+/// Checks a historical basis on its own and every source line it can reach.
+pub async fn require_lineage_basis(store: &UnitStore, domain: &str, mut issuer: Uuid, basis: u64) -> Result<()> {
+    let mut visited = BTreeSet::new();
+    loop {
+        if !visited.insert(issuer) {
+            return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+        }
+        require_basis(store, domain, issuer, basis).await?;
+        let Some(parent) = rtdb_unit_store::crypt::lineage::lineage(store, issuer).await?.born_of else {
+            return Ok(());
+        };
+        if basis > parent.source_through {
+            return Ok(());
+        }
+        issuer = parent.database;
+    }
+}
+
 /// The shared guard and digest for publishing the next retirement on an ordered ledger view.
 pub fn retire_through(
-    issuer: Uuid, position: u64, entry: &Entry, floor: u64, archive: Option<&ArchivedPurge>,
+    issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, floor: u64, archive: Option<&ArchivedPurge>,
     windows: Windows, now: Witnessed, previous: Option<Retirement>,
 ) -> Option<EligibleRetirement> {
+    if now.lower() <= entry.inflight().ok()?.deadline(entry.t_e) { return None; }
+    if archive?.evidence.family_mask_digest != Some(erase_ledger::family_mask_digest(issuer, &entry.units, subjects)) {
+        return None;
+    }
     let record = retirement_at(issuer, position, entry, floor, archive, windows, now.lower(), previous)?;
-    Some(EligibleRetirement { issuer, previous, record })
+    Some(EligibleRetirement {
+        issuer, previous, record, generations: entry.purged_generations.clone(), source_masks: !subjects.tables.is_empty(),
+    })
 }
 
 fn retirement_at(
@@ -168,23 +220,31 @@ fn retirement_at(
 
 /// Publishes a record for the next eligible entry. Readers begin refusing it as soon as the record lands.
 pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetirement) -> Result<Retirement> {
-    let EligibleRetirement { issuer, previous, record } = eligible;
+    let EligibleRetirement { issuer, previous, record, mut generations, mut source_masks } = eligible;
     if let Some(record) = at(store, domain, issuer, record.through).await? {
         return Ok(record);
     }
     let head = head_key(domain, issuer)?;
     let observed = observed_head(store, &head).await?;
-    if observed.as_ref().map(|(record, _)| *record) != previous {
+    if observed.as_ref().map(|(head, _)| head.retirement) != previous {
         return Err(erase_retired());
     }
     let key = record_key(domain, issuer, record.through)?;
     let record = match store.create(&key, encode(&record)?).await? {
         CreateOutcome::Created(_) => record,
-        CreateOutcome::Occupied => stored_record(store, domain, issuer, record.through).await?.ok_or_else(invalid)?,
+        CreateOutcome::Occupied => stored_record(store, domain, issuer, record.through).await?
+            .filter(|winner| winner.digest == record.digest).ok_or_else(invalid)?,
     };
+    if let Some((old, _)) = &observed {
+        generations.join(&old.generations);
+        source_masks |= old.source_masks;
+    }
+    let mut body = Vec::new();
+    ciborium::into_writer(&Head { retirement: record, generations, source_masks }, &mut body).map_err(|_| invalid())?;
+    let bytes = Bytes::from(body);
     let advanced = match observed {
-        Some((_, tag)) => matches!(store.replace(&head, &tag, encode(&record)?).await?, ReplaceOutcome::Replaced(_)),
-        None => matches!(store.create(&head, encode(&record)?).await?, CreateOutcome::Created(_)),
+        Some((_, tag)) => matches!(store.replace(&head, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
+        None => matches!(store.create(&head, bytes).await?, CreateOutcome::Created(_)),
     };
     if advanced {
         Ok(record)
@@ -251,13 +311,35 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let issuer = Uuid::from_u128(1);
         let record = Retirement { through: 8, floor: 9, digest: [1; 32] };
-        let eligible = EligibleRetirement { issuer, previous: None, record };
+        let eligible = EligibleRetirement { issuer, previous: None, record, generations: PurgedGenerations::default(), source_masks: false };
         assert_eq!(publish(&store, "domain", eligible).await.unwrap(), record);
         assert_eq!(frontier(&store, "domain", issuer).await.unwrap(), Some(record));
         assert_eq!(erase_ledger::written_entry(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
         assert!(erase_ledger::written_entry(&store, "domain", issuer, 7).await.unwrap().is_none());
         assert_eq!(require_basis(&store, "domain", issuer, 8).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
         assert!(require_basis(&store, "domain", issuer, 9).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_retirement_keeps_generation_floors_and_requires_retained_source_evidence() {
+        use rtdb_value::unit_digest::GenerationUnit;
+
+        let store = rtdb_unit_store::memory::units();
+        let issuer = Uuid::from_u128(1);
+        let record = Retirement { through: 8, floor: 9, digest: [1; 32] };
+        let protection = [6; 32];
+        let first = EligibleRetirement {
+            issuer, previous: None, record, source_masks: true,
+            generations: [GenerationUnit { protection, generation: 3 }].into_iter().collect(),
+        };
+        publish(&store, "domain", first).await.unwrap();
+        let next = EligibleRetirement {
+            issuer, previous: Some(record), record: Retirement { through: 9, floor: 10, digest: [2; 32] },
+            source_masks: false, generations: PurgedGenerations::default(),
+        };
+        publish(&store, "domain", next).await.unwrap();
+        assert_eq!(generations(&store, "domain", issuer).await.unwrap().get(&protection), Some(3));
+        assert_eq!(require_source_masks(&store, "domain", issuer).await.unwrap_err().code, crate::errors::ERASE_RETIRED);
     }
 }
 

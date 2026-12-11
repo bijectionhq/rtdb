@@ -5,13 +5,21 @@
       "require": {
         "only a position strictly below the signed family floor can retire": "if position >= floor \\|\\| previous\\.is_some_and",
         "exact retirement evidence is checked before a missing entry can be returned": "pub async fn require_entry[\\s\\S]*?if at\\(store, domain, issuer, position\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Err\\(erase_retired\\(\\)\\);",
-        "physical retirement requires a published exact record": "let Some\\(record\\) = at\\(store, domain, issuer, position\\)\\.await\\? else \\{ return Err\\(invalid\\(\\)\\) \\};\\s*for object in store\\.list"
+        "physical retirement requires a published exact record": "let Some\\(record\\) = at\\(store, domain, issuer, position\\)\\.await\\? else \\{ return Err\\(invalid\\(\\)\\) \\};\\s*for object in store\\.list",
+        "retirement needs both elapsed windows against the witnessed lower bound": "age >= self\\.witness\\.as_micros\\(\\) && age >= self\\.decision\\.as_micros\\(\\) \\+ self\\.skew\\.as_micros\\(\\)[\\s\\S]*?windows, now\\.lower\\(\\), previous"
       }
     },
     {
       "paths": ["rust/crates/fold-persisted/src/ledger/erase_ledger.rs"],
       "require": {
         "entry lookup checks retirement on both sides of the physical read": "pub async fn written_entry[\\s\\S]*?retirement::require_entry\\(store, domain, issuer, position\\)\\.await\\?;\\s*let read = store\\.read_object[^\\n]*\\.await;\\s*retirement::require_entry\\(store, domain, issuer, position\\)\\.await\\?;\\s*match read"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/passes/collection/erase_retirement.rs"],
+      "require": {
+        "the signed floor covers recursive forks and applies the least checked published floor": "members\\.extend\\(lineage::descendants\\(store, root\\)\\.await\\?\\);[\\s\\S]*?for &member in &family[\\s\\S]*?checkpoint\\.verify_evidence\\(log\\.verifier\\.as_ref\\(\\)\\)\\.is_err\\(\\)[\\s\\S]*?registry\\.root_published\\(\\)\\.any[\\s\\S]*?floor = floor\\.min\\(root\\.root_publish\\.writer_history_floor\\);[\\s\\S]*?if family_members\\(store, issuer\\)\\.await\\? != family",
+        "the collector reads an archived receipt and publishes the retirement before deleting its entry": "let archived = archive\\.read\\(issuer, position\\)\\.await\\?;\\s*let Some\\(eligible\\) = retirement::retire_through\\(issuer, position, &entry, &subjects, floor, archived\\.as_ref\\(\\), windows, now, previous\\) else[\\s\\S]*?let record = retirement::publish\\(store, domain, eligible\\)\\.await\\?;\\s*retirement::remove\\(store, objects, domain, issuer, position\\)\\.await\\?;"
       }
     }
   ]

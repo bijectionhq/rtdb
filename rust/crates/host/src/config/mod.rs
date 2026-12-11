@@ -19,7 +19,7 @@ pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguratio
 #[cfg(feature = "multi")]
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 #[cfg(feature = "multi")]
-pub use domain::{DomainSettings, PlaintextCacheSettings};
+pub use domain::{DomainSettings, EraseRetirementSettings, PlaintextCacheSettings};
 
 #[derive(Clone, Debug)]
 pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<PemIdentitySettings> }

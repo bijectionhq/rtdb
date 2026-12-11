@@ -367,6 +367,7 @@ impl SourceIngest<'_> {
         );
         let mut erases = Vec::new();
         for issuer in chain {
+            rtdb_fold_persisted::ledger::retirement::require_source_masks(store, domain, issuer).await?;
             for position in erase_ledger::listed(store, domain, issuer).await? {
                 let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
                 let at = EraseRef {
@@ -379,6 +380,7 @@ impl SourceIngest<'_> {
                     removed: subjects.tables,
                 });
             }
+            rtdb_fold_persisted::ledger::retirement::require_source_masks(store, domain, issuer).await?;
         }
         Ok(erases)
     }

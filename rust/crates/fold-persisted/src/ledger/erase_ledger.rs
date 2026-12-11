@@ -895,6 +895,9 @@ impl ErasureReader {
             let newest = positions.last().copied().max(retired);
             if cached == Some((newest, retired)) { continue; }
             let mut erased = LineageErasures::default();
+            if retired.is_some() {
+                erased.close_generations(&retirement::generations(store, domain, *db).await?);
+            }
             for &position in &positions {
                 let (entry, subjects) = subjects(store, domain, *db, position).await?;
                 entry.read_into(&mut erased, *db, position, &subjects)?;
@@ -999,6 +1002,9 @@ pub async fn chain_erasures(store: &UnitStore, domain: &str, chain: &[Uuid], mar
         let (retired, positions) = retained_positions(store, domain, *db).await?;
         if retired > through {
             return Err(retirement::erase_retired());
+        }
+        if retired.is_some() {
+            erased.close_generations(&retirement::generations(store, domain, *db).await?);
         }
         if index == 0 {
             erased.read_own_through(through);

@@ -12,6 +12,16 @@ Each retirement commits the issuer, erase cut, family mask and sorted closed-uni
 A create-only record and a compare-and-swap on the issuer's retirement head precede deletion of the ledger entry and its selector pages.
 Exact reads distinguish retirement from absence even before a retried collector finishes deletion.
 
+Single-owner collection takes the minimum floor from checkpoint-verified published roots of the whole lineage, including recursive forks and loss successors until their disposals settle.
+A member awaiting its first checked root holds the family minimum, and a family with a placed member waits for the R87 owner path.
+Collection judges the witness window, decision lease plus skew and recorded in-flight bound against the keepers' witnessed lower bound.
+It preserves the joined protection-generation floors when retiring exact-generation evidence.
+Source replay requiring a retired whole-subject mask refuses with `EraseRetired`.
+
+The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
+Enable it only for a domain whose producers mint an unrepeatable incarnation and require a live-incarnation witness before using an existing unit.
+The deployment bounds must cover every witness and lease that could still reference a candidate erase, including those admitted under earlier settings.
+
 Once an erase retires, EraseStatus returns the family purge receipt with the minimum signed lineage floor and a digest committing to the retired ledger entries and closed-unit digests.
 The pool signature covers both values.
 Receipts issued before retirement retain their existing canonical encoding.

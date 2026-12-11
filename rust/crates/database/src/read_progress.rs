@@ -133,6 +133,16 @@ impl Missed {
 pub(crate) async fn check_erased_since(
     writes: &WriterHandle, head: &HeadState, basis: &InflightBasis,
 ) -> Result<()> {
+    use rtdb_fold_persisted::ledger::retirement;
+    let site = writes.erase_site().await?;
+    retirement::require_basis(&site.store, &site.domain, site.database, basis.position).await?;
+    for ancestor in head.meta.ancestors() {
+        let database = uuid::Uuid::from_bytes(ancestor.database_id);
+        let retired = retirement::frontier(&site.store, &site.domain, database).await?.map(|record| record.through);
+        if retired > basis.masks.ancestor_read_through_entry(ancestor.database_id) {
+            return Err(retirement::erase_retired());
+        }
+    }
     let positions = head.erases_above(basis.position).into_iter().map(|(position, _)| position).collect();
     let (current, bounds, keeper_time) = writes.erase_inflight(positions).await?;
     let Some(missed) = basis.missed(head, current) else { return Ok(()) };

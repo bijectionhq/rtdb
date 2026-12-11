@@ -933,6 +933,14 @@ impl Forks<'_> {
             ForkFrom::Exact { position, time } => Some((position, time)),
             _ => None,
         };
+        let basis = match (exact, cap) {
+            (Some((position, _)), _) => position,
+            (None, Some(time)) => rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, time).await?,
+            (None, None) => head.cut().basis.position(),
+        };
+        rtdb_fold_persisted::ledger::retirement::require_lineage_basis(
+            self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, basis,
+        ).await?;
         Ok((cap, exact))
     }
 }

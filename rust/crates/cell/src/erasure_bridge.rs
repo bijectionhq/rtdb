@@ -59,6 +59,7 @@ pub struct DomainCollection {
     incidents: Arc<dyn IncidentSink>,
     terminals: Option<Arc<dyn TerminalRetentionReader>>,
     objects: ObjectRetirement,
+    retirement_windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>,
 }
 
 /// The erase and collection settings of a domain whose databases are opened with `settings`.
@@ -83,7 +84,12 @@ impl DomainCollection {
         let CollectionParts { domain, units, keys, options, registers, incidents, terminals, objects } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(units.keys().lineages()));
-        Self { reach, domain, units, store, keys, options, families, registers, incidents, terminals, objects }
+        Self { reach, domain, units, store, keys, options, families, registers, incidents, terminals, objects, retirement_windows: None }
+    }
+
+    pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>) -> Self {
+        self.retirement_windows = windows;
+        self
     }
 
     /// The domain's passes as `rtdb-erasure` runs them, reading a parked database's floor through `opener`.
@@ -99,7 +105,7 @@ impl DomainCollection {
             Arc::clone(&self.incidents),
             Arc::new(OpenedParkedFloor { opener: opener.clone(), terminals: self.terminals.clone() }),
             self.objects.clone(),
-        ).with_masking_marks(opener.masking_marks().cloned())
+        ).with_masking_marks(opener.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
     }
 
     /// The standing of every database's physical removal: the registry the domain's removal job writes and its writers' admission

@@ -10,6 +10,7 @@ mod storage;
 pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress, LossReleaseRefusal, Reclamation, ShardCollectionEvidence};
 pub use passes::collector::Collector;
 pub use passes::erasure::{EraseOutcome, audit::EraseAudit};
+pub use passes::collection::SignedLineageFloor;
 pub use storage::{DisposalStep, ErasureOptions, ErasureStorage, ParkedFloorReader};
 
 #[cfg(feature = "test-support")]

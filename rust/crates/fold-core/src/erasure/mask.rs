@@ -522,6 +522,10 @@ impl LineageErasures {
     /// holding none, or not read. The fold set a decision is made under names it (SHARD-v2 §5.1 K9).
     pub fn own_read_through_entry(&self) -> Option<u64> { self.own_read_through }
 
+    pub fn ancestor_read_through_entry(&self, database: [u8; 16]) -> Option<u64> {
+        self.read_through.get(&database).copied()
+    }
+
     /// Records that the ledger of `database`, another of the chain, was read through its newest entry, `newest`.
     pub fn read_through(&mut self, database: [u8; 16], newest: Option<u64>) {
         match newest {

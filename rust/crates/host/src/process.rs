@@ -104,7 +104,11 @@ pub fn node_domain(
         incidents: Arc::clone(&incidents),
         terminals: Some(rtdb_cell::databases::terminal_retention(seat.registers, seat.cell)),
         objects: rtdb_unit_store::retirement::ObjectRetirement::new(objects_retirement),
-    }));
+    }).with_retirement_windows(configuration.domain_storage.erase_retirement.map(|windows| {
+        rtdb_fold_persisted::ledger::retirement::Windows {
+            witness: windows.witness_window, decision: windows.decision_lease, skew: windows.skew,
+        }
+    })));
     let ports = rtdb_cell::databases::pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     let opener = DatabaseOpener::new(OpenerParts {
         domain: domain.clone(),

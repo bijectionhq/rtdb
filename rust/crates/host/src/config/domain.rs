@@ -28,6 +28,7 @@ pub struct DomainSettings {
     /// Bytes per second the removal job rewrites at, as its projection of whether it finishes in time assumes. The default is
     /// 64 MiB/s.
     pub erase_rewrite_throughput: u64,
+    pub erase_retirement: Option<EraseRetirementSettings>,
     pub plaintext_cache: Option<PlaintextCacheSettings>,
 }
 
@@ -41,6 +42,7 @@ impl Default for DomainSettings {
             erase_rewrite_bound: Duration::from_secs(ERASE_REWRITE_BOUND_SECS),
             erase_window: Duration::from_secs(ERASE_WINDOW_SECS),
             erase_rewrite_throughput: ERASE_REWRITE_THROUGHPUT,
+            erase_retirement: None,
             plaintext_cache: None,
         }
     }
@@ -53,6 +55,29 @@ const LEGAL_ERASURE_BOUND_SECS: u64 = rtdb_history::erasure_time::LEGAL_ERASURE_
 const ERASE_REWRITE_BOUND_SECS: u64 = 28 * 24 * 60 * 60;
 const ERASE_WINDOW_SECS: u64 = 24 * 60 * 60;
 const ERASE_REWRITE_THROUGHPUT: u64 = 64 << 20;
+
+/// Authoritative window bounds for a domain whose producers mint a new unit for each incarnation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EraseRetirementSettings {
+    pub witness_window: Duration,
+    pub decision_lease: Duration,
+    pub skew: Duration,
+}
+
+impl EraseRetirementSettings {
+    fn decode(value: Yaml) -> Result<Self> {
+        let mut fields = YamlFields::new(value, "domainStorage.eraseRetirement")?;
+        let witness_window = duration(&mut fields, "witnessWindow", 0)?;
+        let decision_lease = duration(&mut fields, "decisionLease", 0)?;
+        let skew = fields.string("skew")?.ok_or_else(|| invalid("domainStorage.eraseRetirement.skew is required"))?;
+        let skew = super::parse_duration(&skew)?;
+        fields.finish()?;
+        if witness_window.is_zero() || decision_lease.is_zero() {
+            return Err(invalid("domainStorage.eraseRetirement requires positive witnessWindow and decisionLease"));
+        }
+        Ok(Self { witness_window, decision_lease, skew })
+    }
+}
 
 /// `domainStorage.plaintextCache`: the node's cache of opened units (DEC-E6), `memoryBytes` of them locked in memory,
 /// spilling up to `spillBytes` under `spillPath`, sealed under a key that dies with the process.
@@ -77,6 +102,7 @@ impl DomainSettings {
         let erase_rewrite_throughput = u64::try_from(integer(&mut fields, "eraseRewriteThroughput", i64::try_from(ERASE_REWRITE_THROUGHPUT).unwrap_or(i64::MAX))?)
             .map_err(|_| invalid("domainStorage.eraseRewriteThroughput must not be negative"))?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
+        let erase_retirement = fields.take_nullable("eraseRetirement").map(EraseRetirementSettings::decode).transpose()?;
         fields.finish()?;
         if collection_interval.is_zero() {
             return Err(invalid("domainStorage.collectionInterval must be positive"));
@@ -94,7 +120,7 @@ impl DomainSettings {
             .map_err(|error| invalid(format!("domainStorage: {}", error.message.unwrap_or_default())))?;
         Ok(Self {
             collection_interval, job_interval, erase_inflight, legal_erasure_bound, erase_rewrite_bound, erase_window,
-            erase_rewrite_throughput, plaintext_cache,
+            erase_rewrite_throughput, erase_retirement, plaintext_cache,
         })
     }
 }
@@ -117,5 +143,24 @@ impl PlaintextCacheSettings {
         let swap_encrypted = fields.boolean("swapEncrypted")?.unwrap_or(false);
         fields.finish()?;
         Ok(Self { memory_bytes, spill_path, spill_bytes, swap_encrypted })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retirement_requires_each_domain_bound() {
+        let decode = |yaml| DomainSettings::decode(super::super::yaml::parse_yaml(yaml).unwrap());
+        assert_eq!(decode("{}").unwrap().erase_retirement, None);
+        let settings = decode("eraseRetirement: {witnessWindow: P2D, decisionLease: PT1H, skew: PT3S}").unwrap();
+        let retirement = settings.erase_retirement.unwrap();
+        assert_eq!(retirement.witness_window, Duration::from_secs(2 * 24 * 60 * 60));
+        assert_eq!(retirement.decision_lease, Duration::from_secs(3600));
+        assert_eq!(retirement.skew, Duration::from_secs(3));
+        assert!(decode("eraseRetirement: {witnessWindow: P2D, decisionLease: PT1H}").is_err());
+        assert!(decode("eraseRetirement: {witnessWindow: P2D, skew: PT3S}").is_err());
+        assert!(decode("eraseRetirement: {decisionLease: PT1H, skew: PT3S}").is_err());
     }
 }
