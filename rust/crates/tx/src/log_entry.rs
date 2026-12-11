@@ -1042,6 +1042,22 @@ mod tests {
         assert!(!head.agrees_through(committed).unwrap());
     }
 
+    /// R79 §6: the Mark fold's incarnation is the `Restored` marker's home log position with its cap and its own version,
+    /// exactly the control fields its header commits to and Bijection's lineage opens (`restored_control_fields`).
+    #[test]
+    fn the_fold_s_incarnation_is_the_restored_marker_s_header_fields() {
+        let entry = section_entry(&rtdb_history::lineage::Restored {
+            cap: 4, position: Version(30), at: rtdb_value::coord::Lsn(46), root: [1; 32], kept: None, scope_change: None,
+            previous_marker: None,
+        });
+        let fields = restored_control_fields(Lsn(47), FrameCoordinates::aligned(3), &entry.sections).unwrap().unwrap();
+        assert_eq!(
+            rtdb_history::mark_fold::Incarnation::of_restored(&fields),
+            rtdb_history::mark_fold::Incarnation { marker_lsn: 47, cap_version: 30, marker_version: 50 },
+            "the incarnation id is the marker's log position, not its version",
+        );
+    }
+
     fn root_publish() -> rtdb_fold_persisted::sections::RootPublish {
         rtdb_fold_persisted::sections::RootPublish(rtdb_fold_persisted::catalog::publish::RootPublish {
             frontier: rtdb_value::coord::Version(1), through: rtdb_value::coord::Lsn(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],

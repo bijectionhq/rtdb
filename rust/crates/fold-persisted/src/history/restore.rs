@@ -113,6 +113,15 @@ impl DbHead {
         Ok(next)
     }
 
+    /// This fold once the replay that folded the `Restored` marker at version `marker` names the marker's home log position
+    /// `position` (R79 §6): the Mark fold's incarnation id, as the marker's header commits to it
+    /// ([`rtdb_history::mark_fold::Incarnation::of_restored`]). A database never placed keeps no fold, and is unchanged.
+    pub fn restored_at_position(&self, marker: u64, position: u64) -> Self {
+        let mut next = self.clone();
+        next.rest.2 = next.rest.2.restored_at_position(marker, position);
+        next
+    }
+
     /// This fold's global replica restored by home's `restore` (SHARD-v1 §8 "Restore", V6): the definitions go back to
     /// what they were at the restore's cut, exactly as [`DbHead::restored`] takes them back, and everything else
     /// stays. It is the restore of a shard whose own head is at or below the cap: the shard has no row or file to undo,

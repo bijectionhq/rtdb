@@ -266,7 +266,10 @@ impl ShardPlacement {
     /// ([`ShardPlacement::restored_at_position`]).
     pub(super) fn restored_fold(&mut self, marker: u64, cap: u64) {
         if cap < marker {
-            self.mark_fold.undone.push(UndoneLeaf { cap_version: cap, marker_version: marker });
+            // The undone tree is ordered by cap (R79 §3.1), so a later restore to an earlier cut lands in its place.
+            let leaf = UndoneLeaf { cap_version: cap, marker_version: marker };
+            let at = self.mark_fold.undone.partition_point(|held| (held.cap_version, held.marker_version) < (cap, marker));
+            self.mark_fold.undone.insert(at, leaf);
         }
         self.mark_fold.incarnation = Incarnation { marker_lsn: 0, cap_version: cap, marker_version: marker };
         self.mark_fold.restoring = None;

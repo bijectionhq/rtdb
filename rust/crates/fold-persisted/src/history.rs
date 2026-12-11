@@ -826,6 +826,10 @@ impl Head<HostRegisters> {
             return Err(invalid(format!("Section family {} is not a control section", section.family())));
         }
         let record = IndexFamily::decode(section)?.ok_or_else(|| invalid("A control section decodes to no index family"))?;
+        let floor = match &record {
+            IndexFamily::HistoryFloorRaised(raise) => Some(raise.position.0),
+            _ => None,
+        };
         let mut next = self.clone();
         let index = Arc::make_mut(&mut next.index);
         let cut = index.cut;
@@ -833,6 +837,11 @@ impl Head<HostRegisters> {
         index.fold(record, cut, &SchemaInventory::default())?;
         index.cut = cut;
         index.require_limits()?;
+        // R79 §3.1: the Mark fold's trail and owner segment index are pruned at the history floor home's log raises, so every
+        // replay of that log prunes alike (CR6). A database never placed holds no fold, and keeps its bytes.
+        if let Some(floor) = floor {
+            next.rest.2 = next.rest.2.prune_mark_fold(floor);
+        }
         Ok(next)
     }
 }
@@ -1407,6 +1416,30 @@ mod tests {
         assert_eq!(head.fold_control(&raise(4, 60), 8).unwrap_err().code.name, crate::errors::HISTORY_FLOOR_LOWERED.name);
         let restored = DbHead::restore(&head.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
         assert_eq!(restored.raised_floor(), head.raised_floor(), "a root image carries the raised floor");
+    }
+
+    /// R79 §3.1, CR6: a raised history floor prunes the Mark fold's trail leaves below the leaf in force at the floor, keeping
+    /// every hash so the trail's root is unchanged; a database never placed holds no fold and is unchanged.
+    #[test]
+    fn a_raised_floor_prunes_the_mark_fold_trail_and_keeps_its_root() {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+
+        let raise = |position, time| control_section(&HistoryFloorRaised { position: rtdb_value::coord::Version(position), time });
+        let never = DbHead::genesis([1; 16]);
+        assert_eq!(never.fold_control(&raise(5, 50), 7).unwrap().shard_placement(), never.shard_placement(), "N = 1: no fold to prune");
+
+        let place = |start: u32, epoch| ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: start.to_be_bytes(), end: Some((start + 1).to_be_bytes()) }],
+            shard: ShardId(1), epoch, seat: None,
+        };
+        let placed = never.fold_shard_record(&place(5, 1), 10).unwrap().fold_shard_record(&place(5, 2), 20).unwrap()
+            .fold_shard_record(&place(6, 2), 30).unwrap();
+        let before = placed.shard_placement();
+        assert_eq!(before.mark_fold_state().trail().len(), 3);
+        let pruned = placed.fold_control(&raise(25, 50), 31).unwrap();
+        let after = pruned.shard_placement();
+        assert_eq!(after.mark_fold_state().trail().keys().copied().collect::<Vec<_>>(), [1, 2], "the leaf in force at the floor stays");
+        assert_eq!(after.trail_root(), before.trail_root(), "pruning drops leaves, never hashes");
     }
 
     #[test]

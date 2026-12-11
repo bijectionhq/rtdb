@@ -35,6 +35,15 @@ pub struct Incarnation {
     pub marker_version: u64,
 }
 
+impl Incarnation {
+    /// The incarnation a `Restored` marker begins, from the control fields its frame's header commits to
+    /// ([`crate::frame_header::RestoredControlFields`], the value Bijection's lineage opens): the marker's home log
+    /// position, its cap and its own version. The one map between the two, so the fold and the opened marker never drift.
+    pub fn of_restored(fields: &crate::frame_header::RestoredControlFields) -> Self {
+        Self { marker_lsn: fields.marker_position.0, cap_version: fields.cap_position.0, marker_version: fields.marker_version.0 }
+    }
+}
+
 /// A declared owner loss home is restoring through (SHARD-v2 R60 L1): its bound `c0`, and the version of the declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Restoring {

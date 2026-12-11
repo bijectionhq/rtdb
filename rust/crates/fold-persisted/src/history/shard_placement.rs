@@ -2799,4 +2799,51 @@ mod tests {
         let decoded = ShardPlacement::try_decode(&retried.encode().unwrap()).unwrap();
         assert_eq!(decoded.owner_segments().collect::<Vec<_>>(), retried.owner_segments().collect::<Vec<_>>(), "the index survives a root");
     }
+
+    /// R79 §6: a restore of a placed database moves the fold's incarnation to its marker, keyed by the marker's home log
+    /// position (the value its header's control fields commit to), and retains its undone interval; a map never placed keeps
+    /// no fold.
+    #[test]
+    fn a_restore_moves_the_incarnation_to_the_marker_s_log_position_and_retains_its_undone_interval() {
+        use rtdb_history::frame_header::RestoredControlFields;
+        use rtdb_history::mark_fold::{Incarnation, UndoneLeaf};
+
+        let unplaced = ShardPlacement::default();
+        assert_eq!(unplaced.restore_reservations(50, 30, Some(300)).restored_at_position(50, 47), unplaced, "N = 1: no fold");
+
+        let mut placement = ShardPlacement::default();
+        placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
+        let restored = placement.restore_reservations(50, 30, Some(300));
+        assert_eq!(restored.mark_fold(60, 90, 0, 1).incarnation.marker_lsn, 0, "the position comes from the replay that folds it");
+        let restored = restored.restored_at_position(50, 47);
+        let fields = RestoredControlFields {
+            marker_position: logkeeper_contract::Lsn(47), marker_version: rtdb_value::coord::Version(50),
+            cap_position: rtdb_value::coord::Version(30), cap_time_micros: Some(300), previous_marker: None, restore_time_micros: Some(300),
+        };
+        let fold = restored.mark_fold(60, 90, 0, 1);
+        assert_eq!(fold.incarnation, Incarnation::of_restored(&fields));
+        assert_eq!(restored.mark_fold_state().undone(), [UndoneLeaf { cap_version: 30, marker_version: 50 }]);
+        assert_eq!(restored.restored_at_position(49, 12).mark_fold(60, 90, 0, 1).incarnation, fold.incarnation,
+            "only the replay of the newest marker names its position");
+    }
+
+    /// R79 §3.1: the placed tables a first `Place` finds are committed by its trail leaf, and every later change of the set
+    /// is a `Tables` leaf of its own; an unchanged set adds nothing.
+    #[test]
+    fn a_change_of_the_placed_tables_is_a_trail_leaf_once_the_database_is_placed() {
+        use rtdb_history::mark_fold::TrailKind;
+
+        let seeded = ShardPlacement::default().with_placed_tables([7].into(), 4);
+        assert!(seeded.mark_fold_state().trail().is_empty(), "before the first Place the set is seeded, no leaf");
+        let placed = seeded.fold_record(&place_record(5, 6), 10).unwrap();
+        let first = placed.mark_fold_state().trail().values().next().copied().unwrap();
+        assert_eq!(first.tables, rtdb_history::mark_fold::tree_of(&[rtdb_history::mark_fold::TableLeaf { oid: 7 }]),
+            "the first Place's leaf commits to the tables placed before it");
+        let same = placed.with_placed_tables([7].into(), 12);
+        assert_eq!(same.mark_fold_state().trail().len(), placed.mark_fold_state().trail().len(), "an unchanged set adds no leaf");
+        let grown = placed.with_placed_tables([7, 9].into(), 12);
+        let last = grown.mark_fold_state().trail().values().next_back().copied().unwrap();
+        assert_eq!((last.kind, last.version), (TrailKind::Tables, 12));
+        assert_eq!(grown.mark_fold_state().placed_tables(), &BTreeSet::from([7, 9]));
+    }
 }

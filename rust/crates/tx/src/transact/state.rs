@@ -520,7 +520,14 @@ impl TransactState {
             }
             _ => rtdb_value::cell::CellMask::default(),
         };
-        let mut meta = self.head.meta.fold_shard_record(place, version)?;
+        // R79 §3.1: the first `Place` finds the tables declared placed before it, so its trail leaf commits to them.
+        let seeded = if self.head.meta.shard_placement().mark_fold_state().placed_from() == 0 {
+            let placement = self.head.meta.shard_placement().with_placed_tables(placed_table_oids(&self.head), version);
+            self.head.meta.with_shard_placement(placement)
+        } else {
+            self.head.meta.as_ref().clone()
+        };
+        let mut meta = seeded.fold_shard_record(place, version)?;
         let placement = meta.shard_placement().clone();
         let receives = placement.changes(version.saturating_sub(1), version).iter()
             .any(|change| change.to.shard == own && change.from.iter().any(|from| *from != own));
@@ -716,7 +723,8 @@ impl TransactState {
         }
         check_publication(&tx.receipt, tx)?;
         let (taints, owed) = taints(&meta, tx, &tx.effects, &write, position)?;
-        self.head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
+        let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
+        self.head = fold_placed_tables(head, position);
         self.taint(taints, owed)?;
         Ok(tx.receipt.clone())
     }
@@ -744,10 +752,32 @@ impl TransactState {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
         let (taints, owed) = taints(&meta, tx, &effects, &write, cut.basis.position())?;
-        self.head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
+        let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
+        self.head = fold_placed_tables(head, cut.basis.position());
         self.taint(taints, owed)?;
         Ok(Applied { receipt: Some(receipt), effects, staged: Some(write) })
     }
+}
+
+/// The oids of the tables `head`'s table catalog places off home (SHARD-v1 §7), the set R79's fold commits to.
+fn placed_table_oids(head: &HeadState) -> BTreeSet<u32> {
+    head.snapshot().table_catalog().placements_by_oid().into_iter().map(|(oid, _)| oid).collect()
+}
+
+/// R79 §3.1: `head` with the placed tables its catalog holds after the record at `version` folded into the placement map's
+/// Mark fold, a trail leaf of its own where the set changed. Only a placed database folds them: one never placed keeps no
+/// fold and its bytes are today's (CR8), and the set a first `Place` finds is seeded by [`TransactState::fold_place`].
+fn fold_placed_tables(head: HeadState, version: u64) -> HeadState {
+    let placement = head.meta.shard_placement();
+    if placement.mark_fold_state().placed_from() == 0 {
+        return head;
+    }
+    let oids = placed_table_oids(&head);
+    if &oids == placement.mark_fold_state().placed_tables() {
+        return head;
+    }
+    let meta = Arc::new(head.meta.with_shard_placement(placement.with_placed_tables(oids, version)));
+    head.with_meta(meta)
 }
 
 impl TransactState {

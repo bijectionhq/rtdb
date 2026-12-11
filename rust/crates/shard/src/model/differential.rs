@@ -664,6 +664,13 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
         if coordinates != FrameCoordinates::default() {
             broken.push(format!("frame at {position}: coordinates {coordinates:?} at N = 1, not home's at its log position"));
         }
+        // R79 CR8: a database never placed writes today's header bytes: no `PLACED` bit and no `HEADER_CONTROL` commitment.
+        if header.placed() {
+            broken.push(format!("frame at {position}: a PLACED header at N = 1"));
+        }
+        if header.control().is_some() {
+            broken.push(format!("frame at {position}: a HEADER_CONTROL commitment at N = 1"));
+        }
         let Some(payload) = keys.open(coordinates.address(lsn)?, header, &record.plain_commit, stored.ciphertext).await? else { continue };
         let (_, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header)?;
         match body {

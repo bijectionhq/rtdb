@@ -17022,6 +17022,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("owner-seal-archive", law, original, mutants)
 
+    def test_the_mark_fold_inputs_incarnation_tables_pruning_and_n1(self):
+        """R79 §3.1, §6, CR6, CR8: the fold's incarnation, placed tables and pruning, and N = 1 header bytes."""
+        for law, original, mutants in (
+            ("a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6)",
+             "self.transactions.head().restored(restore)?.restored_at_position(frame_version.0, lsn.0);",
+             ("self.transactions.head().restored(restore)?.restored_at_position(frame_version.0, frame_version.0);",
+              "self.transactions.head().restored(restore)?;")),
+            ("the incarnation is the Restored marker's header control fields: its log position, its cap and its version (R79 §6)",
+             "Self { marker_lsn: fields.marker_position.0, cap_version: fields.cap_position.0, marker_version: fields.marker_version.0 }",
+             ("Self { marker_lsn: fields.marker_version.0, cap_version: fields.cap_position.0, marker_version: fields.marker_version.0 }",)),
+            ("a placed database folds its placed tables after every applied and every adopted record (R79 §3.1)",
+             "self.head = fold_placed_tables(head, position);", ("self.head = head;",)),
+            ("the first Place's trail leaf commits to the tables placed before it (R79 §3.1)",
+             "with_placed_tables(placed_table_oids(&self.head), version);", ("with_placed_tables(Default::default(), version);",)),
+            ("a database never placed folds no placed tables (R79 CR8)",
+             "    if placement.mark_fold_state().placed_from() == 0 {\n        return head;", ("    if false {\n        return head;",)),
+            ("a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)",
+             "next.rest.2 = next.rest.2.prune_mark_fold(floor);", ("let _ = floor;",)),
+            ("the N = 1 structural law refuses a PLACED or HEADER_CONTROL header written through today's writer (R79 CR8)",
+             "        if header.placed() {\n            broken.push(", ("        if false {\n            broken.push(",)),
+        ):
+            self.check_rejected_replacements("mark-fold-inputs", law, original, mutants)
+
     def test_the_mark_fold_trees_proofs_and_header_bits(self):
         """R79 §3.1, §3.3: the Merkle trees, the range proof, the fold's one encoding, PLACED and HEADER_CONTROL."""
         for law, original, mutants in (

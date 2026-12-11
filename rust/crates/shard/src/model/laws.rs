@@ -711,6 +711,12 @@ pub fn n1_is_today(history: &History) -> Checked {
         if coordinates.require_aligned().is_err() {
             return Err(Violation::new("N=1", format!("one-stream replay refuses the frame at log position {}", record.lsn.0)));
         }
+        // R79 CR8: no `PLACED` bit and no `HEADER_CONTROL` commitment on a database never placed.
+        let header = rtdb_history::frame_header::FrameHeader::decode(&record.header)
+            .map_err(|error| Violation::new("F2", format!("the header at log position {} does not decode: {error}", record.lsn.0)))?;
+        if header.placed() || header.control().is_some() {
+            return Err(Violation::new("N=1", format!("the frame at log position {} carries a placed or control header", record.lsn.0)));
+        }
         if matches!(record.body, Body::Place { .. }) || record.stream() != ShardId::HOME {
             return Err(Violation::new("N=1", format!("the record at log position {} is not home's", record.lsn.0)));
         }
