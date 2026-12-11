@@ -43,7 +43,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/witness.rs"],
       "require": {
         "a router model or calibration change can reach a scoped ranked observation without changing rows": "(?s)first\\.is_none\\(\\) && access == RowAccess::All && answer\\.uses_rank_routers\\(\\) \\{\\s*router_model_change\\(view, answer\\)\\?.*?model_id\\(cells\\)\\?\\.scope;\\s*let selected = if indexed \\{\\s*predicate\\.places\\.contains\\(&scope\\.place\\) \\|\\| footprint\\.covers_place\\(&scope\\.place\\)\\s*\\} else \\{\\s*predicate\\.admits_place\\(&scope\\.place\\)\\s*\\};\\s*if selected && footprint\\.sections\\(\\)\\.any\\(\\|key\\| \\{\\s*key\\.table == scope\\.table && key\\.generation == scope\\.table_generation && key\\.identity == scope\\.projection"
       }
@@ -74,7 +74,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/witness.rs"],
       "require": {
         "only an observation flagged by its matcher requests a signed comparison": "(?s)if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| answer\\.clock_at_ordering\\(time\\) < expiry\\) && !answer\\.staged_expired_at\\(time, access, label\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?let agrees = replays\\.request\\(key,.*?return Ok\\(conflict\\(!agrees\\)\\);",
         "an aggregate page matches prefix changes independently of valid time": "let valid = \\(!aggregate_page\\)\\.then_some\\(predicate\\.valid\\);\\s*let mut commits = crate::typed::derive::witness_commits\\(defined, generation, histories, at, valid,",
@@ -162,7 +162,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/witness.rs"],
       "require": {
         "an answer handle from before the admitted erase mask is invalid": "if view\\.head\\.check_answer_erasure\\(answer\\.erasure\\(\\)\\)\\.is_err\\(\\) \\{\\s*return Ok\\(WitnessCheck::Invalid\\);"
       }
@@ -176,7 +176,7 @@
     {
       "paths": ["rust/crates/tx/src/transact.rs"],
       "require": {
-        "the recorder authenticates the answer-purpose seal before decoding evidence": "(?s)open_read_token::<AnswerReadToken>\\(database, keys, sealed\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let recipe = .*?open_read_token::<AnswerRecipeToken>\\(database, keys, recipe\\)\\.await\\?;\\s*let held = answers\\.redeem\\(handle\\)\\.await\\?;\\s*let body_handle = AnswerHandle::from_body\\(handle\\.position, &held\\);\\s*rtdb_typed::recorded_answer::RecordedAnswer::open_held\\(body_handle, &held, &recipe\\)"
+        "the recorder authenticates the answer-purpose seal before decoding evidence": "(?s)open_read_token::<AnswerReadToken>\\(database, keys, sealed\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let recipe = .*?open_read_token::<AnswerRecipeToken>\\(database, keys, recipe\\)\\.await\\?;\\s*let held = answers\\.redeem\\(handle\\)\\.await\\?;\\s*let body_handle = AnswerHandle::from_body\\(handle\\.position, &held\\);\\s*rtdb_typed::recorded_answer::RecordedAnswer::open_recorded\\(body_handle, &held, &recipe\\)"
       }
     },
     {
