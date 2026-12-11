@@ -916,7 +916,7 @@ entity OwnerCopySettlement {
 }
 
 -- R87 §2.4-X X0, CUT-T: a home-loss successor replays surviving owner frames above their base roots in log order.
--- A Copy or Xact folds at its decision version, even if its frame version exceeds the cut.
+-- A Copy or Xact folding a nonempty share on its own stream uses its decision version, even if its frame version exceeds the cut.
 -- Other frames fold at their frame version.
 -- A transient seat can reuse its base root through the cut only if no frame qualifies for replay.
 -- MOVED (r60-dprime): the replay and settlement laws use fold versions and explicit copy evidence.
@@ -925,7 +925,13 @@ entity CutFoldVersion {
     base_frontier: history/Version
     frame_version: history/Version
     fold_version: history/Version
+    decision_version: history/Version
+    folds_share: Boolean
     replayed: Boolean
+
+    invariant DPrimeOnlySharesUseDecisionVersion {
+        (folds_share implies fold_version = decision_version) and (not folds_share implies fold_version = frame_version)
+    }
 
     invariant DPrimeReplaysByFoldVersion {
         replayed = (frame_version.value > base_frontier.value and fold_version.value <= cut.value)

@@ -32,6 +32,11 @@
       "name": "tlc-dprime-cut-t-first-lsn",
       "config": "verification/tla/DPrimeCutTFirstLsn.cfg",
       "violation": "ReplayThrough"
+    },
+    {
+      "name": "tlc-dprime-cut-t-fold-non-share",
+      "config": "verification/tla/DPrimeCutTFoldNonShare.cfg",
+      "violation": "NonShareByFrameVersion"
     }
   ]
 }

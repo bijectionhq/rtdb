@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
       ],
       "require": {
-        "CUT-T keeps an above-cut Copy at its decision version and reuses the base only if replay is empty": "let through = frames_through_cut\\(&self\\.frames, base\\.frontier, cut\\);\\s*if through\\.is_empty\\(\\) \\{\\s*return Ok\\(covering\\(base, cut\\)\\);\\s*\\}[\\s\\S]*?writer\\.replay_stream_bounded\\(&through, above, cut, Some\\(cut\\)\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|frame\\| frame\\.version > rooted && fold_version\\(frame\\) <= cut\\)[\\s\\S]*?Record::Shard\\(ShardRecord::Copy \\{ v, \\.\\. \\} \\| ShardRecord::Xact \\{ v, \\.\\. \\}\\) => Version\\(\\*v\\),\\s*_ => frame\\.version,",
+        "CUT-T keeps an above-cut Copy at its decision version and reuses the base only if replay is empty": "let through = frames_through_cut\\(&self\\.frames, base\\.frontier, cut\\);\\s*if through\\.is_empty\\(\\) \\{\\s*return Ok\\(covering\\(base, cut\\)\\);\\s*\\}[\\s\\S]*?writer\\.replay_stream_bounded\\(&through, above, cut, Some\\(cut\\)\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|frame\\| frame\\.version > rooted && fold_version\\(frame\\) <= cut\\)[\\s\\S]*?fn fold_version\\([^\\n]+\\n\\s*match &frame\\.record \\{\\s*Record::Shard\\(record\\) => record\\.share_of\\(\\)\\.map_or\\(frame\\.version, \\|\\(v, _\\)\\| Version\\(v\\)\\),\\s*_ => frame\\.version,",
         "X0 identifies an already-retained Copy by its decision version": "let copied: BTreeSet<Version> = retained\\.iter\\(\\)\\.filter_map\\(\\|frame\\| match &frame\\.record \\{\\s*Record::Shard\\(ShardRecord::Copy \\{ v, \\.\\. \\}\\) => Some\\(Version\\(\\*v\\)\\),[\\s\\S]*?v <= rooted \\|\\| v > cut \\|\\| copied\\.contains\\(&v\\)",
         "X0-1 snaps the cut over the replayed owner heads and composes the birth at that cut": "let root = seat\\.flush_to\\([^;]+bound\\.cut\\)\\.await\\?;\\s*heads\\.push\\(\\(shard, home\\.shard_root_head\\(&root\\)\\.await\\?\\)\\);[\\s\\S]*?let snapped = crate::multi::sharded::restore::snap_ties\\(&heads, &buffers, bound\\.cut\\)\\.await\\?;[\\s\\S]*?HomeLossPlan::of\\([^;]+\\|_\\| Ok\\(snapped\\)\\)\\?;\\s*let cut = plan\\.cut;[\\s\\S]*?successor_listings\\(&home, &roots, &past\\.placement, cut\\)\\.await\\?;[\\s\\S]*?cut: TimedCut \\{ basis: rtdb_value::coord::Cut::new\\(\\*lost_database\\.as_bytes\\(\\), cut\\.0\\), system_time: time \\},[\\s\\S]*?ComposedChild \\{ at: lost\\.at, root: lost\\.root, cut: point\\.cut, head, owners \\}"
       }
@@ -25,6 +25,14 @@
       ],
       "require": {
         "X0-1 the survivor root publishes the noted frontier and physical through LSN": "let \\(frontier, through\\) = match writer\\.last_frame\\(\\) \\{\\s*Some\\(\\(version, lsn\\)\\) => \\(version\\.max\\(writer\\.applied_through\\(\\)\\), Lsn\\(lsn\\.0\\)\\),[\\s\\S]*?with_frontier\\(frontier, through\\);[\\s\\S]*?Ok\\(ShardRoot \\{ shard, places, root, frontier, through \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/shard.rs"
+      ],
+      "require": {
+        "X0-2 only a Copy with a nonempty Xact share uses its decision version": "pub fn share_of\\(&self\\) -> Option<\\(u64, &\\[u8\\]\\)> \\{\\s*match self \\{\\s*Self::Copy \\{ v, kind: CopyKind::Xact \\{ share \\} \\} if !share\\.is_empty\\(\\) => Some\\(\\(\\*v, share\\.as_slice\\(\\)\\)\\),[\\s\\S]*?_ => None,"
       }
     }
   ]

@@ -3839,3 +3839,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4-X X.7 X0-1 and X.15.1 R3-2, SHARD-v2 R60 H2 and RC6, `spec/shard.allium` (`DPrimeReplayPosition`).
 - mutation-controls: above-cut note at its physical version, first LSN at C, physical LSN replaced by version, composed cut replaced by the highest version.
 - shell classifications: MOVED — H2 bounded replay and X0 share-fold bindings follow `replay_stream_bounded`, and the transient `close_through` remains bound from its H2 caller. LOST — none.
+
+## R87 X0-2, only nonempty shares use the decision version at a D′ cut
+
+- status: todo
+- files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs` (`fold_version`, `frames_through_cut`), `rust/crates/format/src/log_record/shard.rs` (`ShardRecord::share_of`), `verification/tla/DPrimeCutT.tla`.
+- obligation: Refine `NonShareByFrameVersion` against `share_of`; an empty, refused or voided share does not make its frame eligible before its physical version.
+  A nonempty participant copy and a nonempty committed coordinator share still replay at their decision version, including at the inclusive cut.
+- maps-to: R87 §2.4-X X.7 X0 fix 1 and X.15.1 X0-2, `spec/shard.allium` (`CutFoldVersion`).
+- mutation-controls: use the decision version for every Copy or Xact, fold empty participant or coordinator shares, or omit the coordinator from the fold-version selector.
+- shell classifications: MOVED — X0 copy and coordinator bindings follow `share_of` and retain inclusive selection. LOST — none.

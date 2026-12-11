@@ -13907,6 +13907,10 @@ class ShellTests(unittest.TestCase):
             (replay, "fold_version(frame) <= cut", "frame.version <= cut"),
             (replay, "if through.is_empty() {",
              "if !self.frames.iter().any(|frame| frame.version > base.frontier && frame.version <= cut) {"),
+            (replay, "Record::Shard(record) => record.share_of().map_or(frame.version, |(v, _)| Version(v)),",
+             "Record::Shard(ShardRecord::Copy { v, .. } | ShardRecord::Xact { v, .. }) => Version(*v),"),
+            ("X0-2 only a Copy with a nonempty Xact share uses its decision version",
+             "if !share.is_empty() => Some((*v, share.as_slice())),", "=> Some((*v, share.as_slice())),"),
             ("X0 identifies an already-retained Copy by its decision version",
              "v <= rooted || v > cut || copied.contains(&v)",
              "v <= retained.last().map_or(rooted, |frame| frame.version).max(rooted) || v > cut"),
@@ -13929,7 +13933,8 @@ class ShellTests(unittest.TestCase):
         shell = "dprime-cut-at-v-keeps-coordinator-share"
         replay = "CUT-T selects the coordinator Xact at an inclusive decision cut and replays appended participant copies"
         for law, original, replacement in (
-            (replay, " | ShardRecord::Xact { v, .. }", ""),
+            (replay, "Record::Shard(record) => record.share_of().map_or(frame.version, |(v, _)| Version(v)),",
+             "Record::Shard(record @ ShardRecord::Copy { .. }) => record.share_of().map_or(frame.version, |(v, _)| Version(v)),"),
             (replay, "fold_version(frame) <= cut", "fold_version(frame) < cut"),
             (replay, "        seat.frames.extend(copies);\n", ""),
             ("CUT-T replay applies each selected share at stream_record's version",
@@ -13937,6 +13942,8 @@ class ShellTests(unittest.TestCase):
              "apply_prefetched_staged(&self.buffers, frame.version.0, record).await?"),
             ("CUT-T the committed Xact folds its coordinator's own nonempty share at v",
              "share.shard == *coordinator && !share.payload.is_empty()", "share.shard != *coordinator && !share.payload.is_empty()"),
+            ("CUT-T the committed Xact folds its coordinator's own nonempty share at v",
+             "share.shard == *coordinator && !share.payload.is_empty()", "share.shard == *coordinator"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

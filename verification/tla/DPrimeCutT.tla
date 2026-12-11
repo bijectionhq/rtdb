@@ -2,9 +2,9 @@
 EXTENDS Naturals
 
 CONSTANT Mutation
-VARIABLES cut, committed, copyAt, participantRooted, extraCopy, appended, published, shares, birthCut, through
+VARIABLES cut, committed, copyAt, participantRooted, extraCopy, noShareAt, appended, published, shares, birthCut, through
 
-vars == <<cut, committed, copyAt, participantRooted, extraCopy, appended, published, shares, birthCut, through>>
+vars == <<cut, committed, copyAt, participantRooted, extraCopy, noShareAt, appended, published, shares, birthCut, through>>
 V == 3
 Owners == {"coordinator", "participant"}
 Max(S) == CHOOSE m \in S : \A n \in S : n <= m
@@ -19,6 +19,7 @@ Init ==
     /\ ~(participantRooted /\ copyAt = 6)
     /\ extraCopy \in BOOLEAN
     /\ (extraCopy => copyAt = 6)
+    /\ noShareAt \in 5..7
     /\ appended = FALSE
     /\ published = FALSE
     /\ shares = {}
@@ -28,7 +29,8 @@ Init ==
 \* Each pair is <<frame version, fold version>>. A zero copyAt means no retained copy.
 RetainedFrames(owner) ==
     IF owner = "coordinator"
-    THEN IF committed THEN {<<V + 1, V>>} ELSE {}
+    THEN {<<noShareAt, IF Mutation = "FoldNonShare" THEN V ELSE noShareAt>>}
+         \cup (IF committed THEN {<<V + 1, V>>} ELSE {})
     ELSE {<<8, 8>>} \cup (IF copyAt = 0 THEN {} ELSE {<<copyAt, V>>})
                     \cup (IF extraCopy THEN {<<5, V - 1>>} ELSE {})
 
@@ -59,7 +61,8 @@ KeepsShare(owner, addCopy) ==
     /\ V <= cut
     /\ \/ V <= Rooted(owner)
        \/ /\ ~ReusesBase(owner, addCopy)
-          /\ \E frame \in Replay(owner, addCopy, Mutation = "PositionalCut") : frame[2] = V
+          /\ \E frame \in Replay(owner, addCopy, Mutation = "PositionalCut") :
+                 frame[2] = V /\ (owner = "participant" \/ frame[1] = V + 1)
 
 \* The fixture's frame versions also order its physical LSNs; they are used as LSN labels here.
 ReplayedPositions(owner, addCopy) == {frame[1] : frame \in Replay(owner, addCopy, FALSE)}
@@ -82,7 +85,7 @@ Publish ==
     /\ through' = [owner \in Owners |-> NotedThrough(owner, Owed)]
     /\ birthCut' = Snap(Owed)
     /\ published' = TRUE
-    /\ UNCHANGED <<cut, committed, copyAt, participantRooted, extraCopy>>
+    /\ UNCHANGED <<cut, committed, copyAt, participantRooted, extraCopy, noShareAt>>
 
 Spec == Init /\ [][Publish]_vars
 
@@ -92,4 +95,5 @@ ExcludedShareAbsent == published /\ (~committed \/ V > cut) => shares = {}
 CopyOnce == appended => copyAt = 0 /\ ~participantRooted
 BirthCutPreserved == published => birthCut = cut
 ReplayThrough == published => \A owner \in Owners : through[owner] = Max(ReplayedPositions(owner, appended) \cup {0})
+NonShareByFrameVersion == published => ((noShareAt \in ReplayedPositions("coordinator", appended)) <=> (noShareAt <= cut))
 ====

@@ -2019,3 +2019,4 @@ verification/tla/DPrimeCutTPositionalCut.cfg	-	tla	keep	r87-x0	D′ positional r
 verification/tla/DPrimeCutTSkipByEnd.cfg	-	tla	keep	r87-x0	D′ end-as-copy-evidence mutant	design	active
 verification/tla/DPrimeCutTNoteAtFrame.cfg	-	tla	keep	r87-x0-follow	D′ above-cut frame note mutant	design	active
 verification/tla/DPrimeCutTFirstLsn.cfg	-	tla	keep	r87-x0-follow	D′ first LSN at the cut mutant	design	active
+verification/tla/DPrimeCutTFoldNonShare.cfg	-	tla	keep	r87-x0-follow	D′ non-share fold version mutant	design	active

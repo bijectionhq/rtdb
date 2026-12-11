@@ -304,7 +304,7 @@ fn frames_through_cut(frames: &[CommittedFrame], rooted: Version, cut: Version) 
 
 fn fold_version(frame: &CommittedFrame) -> Version {
     match &frame.record {
-        Record::Shard(ShardRecord::Copy { v, .. } | ShardRecord::Xact { v, .. }) => Version(*v),
+        Record::Shard(record) => record.share_of().map_or(frame.version, |(v, _)| Version(v)),
         _ => frame.version,
     }
 }
@@ -605,6 +605,20 @@ mod tests {
         let Record::Shard(record) = &coordinator_replay[0].record else { panic!("the coordinator replays its Xact") };
         assert_eq!(record.share_of(), Some((cut.0, b"coordinator".as_slice())));
         assert_eq!(frames_through_cut(&participant_frames, rooted, cut), participant_frames.to_vec());
+    }
+
+    #[test]
+    fn a_successor_uses_the_frame_version_when_a_record_folds_no_share() {
+        let cut = Version(12);
+        let rooted = Version(10);
+        let terminal = |kind| CommittedFrame::record(Version(13), Lsn(4), Record::Shard(ShardRecord::Copy { v: cut.0, kind }));
+        let refused = xact(cut.0, 2, vec![(2, b"ignored")], XactOutcome::Refuse);
+        let empty_coordinator = xact(cut.0, 2, vec![(1, b"participant"), (2, b"")], XactOutcome::Commit);
+        for frame in [terminal(CopyKind::Refuse), terminal(CopyKind::Void), copy(cut.0, 13, b""), refused, empty_coordinator] {
+            assert_eq!(fold_version(&frame), frame.version);
+            assert!(frames_through_cut(std::slice::from_ref(&frame), rooted, cut).is_empty());
+            assert_eq!(frames_through_cut(std::slice::from_ref(&frame), rooted, frame.version), vec![frame]);
+        }
     }
 
     /// SHARD-v2 R60 §2 H2 (unrun; guessed fixture: a beacon carrying a `CarriesFolded` section, which home ships to every owner): a
