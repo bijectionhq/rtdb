@@ -192,7 +192,7 @@ impl MemoryDatabase {
     }
 
     pub(super) fn purge_payloads(&mut self, units: &BTreeSet<UnitDigest>) -> PurgeWork {
-        self.answers.get_mut().expect("memory answer holds").clear();
+        self.answers.get_mut().expect("memory answer holds").retain(|_, held| held.units.is_disjoint(units));
         self.masked_armings.extend(self.state.erased_armings(units));
         let versions: BTreeSet<_> = self.history.values().flat_map(|entry| entry.state.events())
             .filter(|event| event.erased(units)).map(|event| event.version).collect();

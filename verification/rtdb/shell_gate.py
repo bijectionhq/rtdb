@@ -17671,6 +17671,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, ("",))
 
+    def test_embedded_held_answers_follow_the_answer_units(self):
+        for law, original, replacement in (
+            ("embedded held answers refuse a closure intersecting the admitted digests",
+             "if !held.units.is_disjoint(erased) {", "if false {"),
+            ("embedded held custody binds its address to its own unit dependencies",
+             "answer.with_erasure_fingerprint(erasure_fingerprint(&units))", "answer"),
+            ("embedded purge retires exactly the intersecting held answers",
+             ".retain(|_, held| held.units.is_disjoint(units));", ".clear();"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
     def test_held_answer_changes_uses_authenticated_and_charged_membership_evidence(self):
         for law, original, replacement in (
             ("a held membership interest authenticates and charges the redeemed dependency before decoding under its scope",
@@ -18330,8 +18341,8 @@ class ShellTests(unittest.TestCase):
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "self.reservation_footprint(request, visibility.read_scope()),", "Ok(Vec::new()),"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
-             "Guard::Answer { sealed, recipe } => {\n                let answer = self.open_recorded_answer(sealed, recipe).map_err(invalid)?;",
-             "Guard::Answer { sealed, recipe } => {\n                let answer = self.decode_recorded_answer(sealed, recipe).map_err(invalid)?;"),
+             "let answer = self.open_recorded_answer(sealed, recipe, &erased).map_err(invalid)?;",
+             "let answer = self.decode_recorded_answer(sealed, recipe).map_err(invalid)?;"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "self.id, principal, self.state.incarnation,\n                        self.reservation_footprint(request, visibility.read_scope()),",
              "self.id, principal, 0,\n                        self.reservation_footprint(request, visibility.read_scope()),"),

@@ -160,6 +160,11 @@ impl RecordedAnswer {
 
     pub fn erasure_fingerprint(&self) -> Digest { self.erasures }
 
+    pub(crate) fn with_erasure_fingerprint(mut self, erasures: Digest) -> Self {
+        self.erasures = erasures;
+        self
+    }
+
     pub fn is_aggregate_page(&self) -> bool { self.aggregate_page }
 
     pub fn requires_local_signed_replay(&self) -> bool {

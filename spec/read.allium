@@ -229,6 +229,7 @@ entity TypedRead {
     -- Row images match the witnessed valid-time selection and, for recipe-backed answers, the authenticated residual.
     -- The positioned row cursor drains the invalidating observation before the interest ends.
     -- A lapsed or erased held answer refuses registration as InvalidReadWitness.
+    -- In the embedded engine an answer holds only digests of the units in its admitted dependency and purges the hold when one of those units is erased.
     -- For each owner part, the data places and each registry place are admitted under their respective table routes at the common judging cut.
     -- If the registry place spans several owners, each part attributes a changed member row to the owner of its cell.
     -- The ordered guard judges those owner parts together at its predecessor, with the signed changes grouped by version before the unchanged matcher runs.

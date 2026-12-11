@@ -101,8 +101,13 @@ pub struct MemoryDatabase {
     restores: Vec<(u64, u64)>,
     erasures: Arc<Mutex<purge::Family>>,
     masked_armings: BTreeSet<uuid::Uuid>,
-    answers: Mutex<BTreeMap<AnswerHandle, Vec<u8>>>,
+    answers: Mutex<BTreeMap<AnswerHandle, HeldAnswer>>,
     member: Option<Arc<()>>,
+}
+
+struct HeldAnswer {
+    body: Vec<u8>,
+    units: BTreeSet<UnitDigest>,
 }
 
 #[derive(Clone, Default)]
@@ -302,11 +307,13 @@ impl MemoryDatabase {
         let recorded_answers = result.answers.iter().zip(queries).map(|(answer, query)| {
             let Some(answer) = RecordedAnswer::capture(cut, self.state.incarnation, scope, erasures, query, answer)? else { return Ok(None); };
             if answer.requires_local_signed_replay() && !answer.is_aggregate_page() { return Ok(None); }
+            let units = state.answer_units(&answer, scope, &source.mask);
+            let answer = answer.with_erasure_fingerprint(erasure_fingerprint(&units));
             let (handle, body, recipe) = answer.hold()?;
             let sealer = TokenSealer::new(self.id);
             let sealed = sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes();
             let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();
-            self.answers.lock().expect("memory answer holds").insert(handle, body);
+            self.answers.lock().expect("memory answer holds").insert(handle, HeldAnswer { body, units });
             Ok(Some(AnswerObservation { sealed, recipe }))
         }).collect::<Result<_>>()?;
         Ok(MemoryRead { cut, result, witnesses, recorded_answers })
@@ -366,9 +373,8 @@ impl MemoryDatabase {
                 Ok(Footprint::Signed { predicate: witness.selection().predicate(), dependency: witness.footprint().clone() })
             }
             Guard::Answer { sealed, recipe } => {
-                let answer = self.open_recorded_answer(sealed, recipe).map_err(invalid)?;
                 let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
-                if answer.erasure_fingerprint() != erasure_fingerprint(&erased) { return Err(InvalidFootprint); }
+                let answer = self.open_recorded_answer(sealed, recipe, &erased).map_err(invalid)?;
                 let witness = answer.witness();
                 witness.check_context(self.id, self.state.incarnation, scope).map_err(invalid)?;
                 self.retained(witness.cut().basis.position()).map_err(invalid)?;
@@ -586,15 +592,18 @@ impl MemoryDatabase {
         Ok(RegisteredWitness(witness))
     }
 
-    fn open_recorded_answer(&self, sealed: &[u8], recipe: &[u8]) -> Result<RecordedAnswer> {
+    fn open_recorded_answer(&self, sealed: &[u8], recipe: &[u8], erased: &BTreeSet<UnitDigest>) -> Result<RecordedAnswer> {
         let sealer = TokenSealer::new(self.id);
         let address = sealer.open::<AnswerReadToken>(0, &self.key, sealed)?;
         let handle = AnswerHandle::from_bytes(&address)?;
         let recipe = sealer.open::<AnswerRecipeToken>(0, &self.key, recipe)?;
         self.retained(handle.position).map_err(|_| AnswerReadToken::invalid())?;
         let answers = self.answers.lock().expect("memory answer holds");
-        let body = answers.get(&handle).ok_or_else(AnswerReadToken::invalid)?;
-        RecordedAnswer::open_held(handle, body, &recipe)
+        let held = answers.get(&handle).ok_or_else(AnswerReadToken::invalid)?;
+        if !held.units.is_disjoint(erased) {
+            return Err(AnswerReadToken::invalid());
+        }
+        RecordedAnswer::open_held(handle, &held.body, &recipe)
     }
 
     /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.
@@ -834,6 +843,60 @@ impl Table {
 }
 
 impl State {
+    fn answer_units(&self, answer: &RecordedAnswer, scope: &ReaderScope, masked: &BTreeSet<VersionId>) -> BTreeSet<UnitDigest> {
+        let query = answer.query();
+        let witness = answer.witness();
+        let cut = witness.cut();
+        let destinations = witness.footprint().membership_destinations();
+        let mut units = BTreeSet::new();
+        let mut capture = |table: &Table, history: &[Event], valid: &dyn Fn(&Row) -> bool| {
+            let visibility = table.visibility.as_ref().map(|label| label.column.as_str());
+            let access = scope.for_table(visibility.is_some());
+            for (row, _) in table.visible(history, |event| masked.contains(&event.version)) {
+                if valid(&row) && row.live_at(cut.system_time.0)
+                    && access.admits(visibility.and_then(|column| row.visibility_label(column)))
+                {
+                    units.extend(row.units.iter().map(|unit| UnitDigest::of(unit)));
+                }
+            }
+        };
+        if let Some(table) = self.tables.get(&query.predicate.table) {
+            for (key, history) in &table.rows {
+                let selected = rtdb_value::place::split_key(key).is_some_and(|(place, _)| {
+                    destinations.as_ref().map_or_else(|| query.predicate.admits_place(place), |places| places.contains(place))
+                });
+                if selected { capture(table, history, &|row| query.predicate.valid.admits(&row.valid)); }
+            }
+        }
+        if witness.footprint().memberships().next().is_some() {
+            let mask = rtdb_index::section::EraseMask::new(masked.iter().copied());
+            for membership in witness.footprint().memberships() {
+                let table = &membership.section.table;
+                let Some(table) = TableName::new(&table.schema, &table.table).and_then(|name| self.tables.get(&name)) else { continue; };
+                let Some(section) = self.sections.get(&membership.section) else { continue; };
+                let read = rtdb_index::section::IndexRead::new(std::slice::from_ref(section), cut.basis.position(), &mask);
+                for key in membership.registry_keys_at(&read, cut.system_time) {
+                    if let Some(history) = table.rows.get(&key) {
+                        let valid = |row: &Row| membership.valid.is_none_or(|window| {
+                            row.valid.from < window.to && row.valid.to.is_none_or(|to| to > window.from)
+                        });
+                        capture(table, history, &valid);
+                    }
+                }
+            }
+        }
+        if let Some(table) = self.tables.get(&query.predicate.table) {
+            let visibility = table.visibility.as_ref().map(|label| label.column.as_str());
+            let access = scope.for_table(visibility.is_some());
+            for row in read::admitted_staged_rows(query, cut.system_time, access, visibility)
+                .filter(|row| query.predicate.matches(row))
+            {
+                units.extend(row.units.iter().map(|unit| UnitDigest::of(unit)));
+            }
+        }
+        units
+    }
+
     fn inherit(&mut self, filter: &ForkFilter) {
         for (name, table) in &mut self.tables {
             let table_ref = name.table_ref();
@@ -1119,8 +1182,7 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
         let invalid = |_| Refusal::InvalidReadWitness;
-        let answer = self.db.open_recorded_answer(sealed, recipe).map_err(invalid)?;
-        if answer.erasure_fingerprint() != erasure_fingerprint(self.erased) { return Err(Refusal::InvalidReadWitness); }
+        let answer = self.db.open_recorded_answer(sealed, recipe, self.erased).map_err(invalid)?;
         let witness = answer.witness();
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(invalid)?;
         let query = answer.query();
@@ -1616,8 +1678,8 @@ mod tests {
         assert_eq!(broad.recipe.len(), narrow.recipe.len());
         let handle = TokenSealer::new(db.id).open::<AnswerReadToken>(0, &db.key, &broad.sealed).unwrap();
         assert_eq!(handle.len(), AnswerHandle::WIDTH);
-        assert!(db.answers.lock().unwrap()[&AnswerHandle::from_bytes(&handle).unwrap()].len() > 16 * 1024);
-        let live = db.open_recorded_answer(&broad.sealed, &broad.recipe).unwrap();
+        assert!(db.answers.lock().unwrap()[&AnswerHandle::from_bytes(&handle).unwrap()].body.len() > 16 * 1024);
+        let live = db.open_recorded_answer(&broad.sealed, &broad.recipe, &BTreeSet::new()).unwrap();
         let erasures = live.erasure_fingerprint();
         assert_eq!(live.into_live_witness(erasures).unwrap().0.selection().places.len(), 2048);
 
@@ -1642,6 +1704,34 @@ mod tests {
         apply(&mut db, 4, vec![put(1, "unrelated", b"subject")]);
         db.reclaim(db.cut().basis.version()).unwrap();
         assert_eq!(submit(&mut db, 5, broad), Err(Refusal::InvalidReadWitness));
+    }
+
+    #[test]
+    fn a_held_answer_lapses_only_when_erasure_reaches_its_admitted_units() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let mut outside = put(2, "outside", b"unrelated");
+        let Mutation::Put { row, .. } = &mut outside else { unreachable!() };
+        row.place = b"two".to_vec();
+        apply(&mut db, 2, vec![put(1, "inside", b"selected"), outside]);
+
+        let query = Query { shape: Shape::Count, ..text() };
+        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+        let guard = read.recorded_answers.into_iter().next().flatten().unwrap().guard();
+        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits {
+            units: BTreeSet::from([unit.to_vec()]), permit: [1; 32], hold: None,
+        });
+        let submit = |db: &mut MemoryDatabase, time: u8| {
+            let request = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
+            };
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
+        apply(&mut db, 3, vec![erase(b"unrelated")]);
+        assert!(matches!(submit(&mut db, 4), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 5, vec![erase(b"selected")]);
+        assert_eq!(submit(&mut db, 6), Err(Refusal::InvalidReadWitness));
     }
 
     #[test]
