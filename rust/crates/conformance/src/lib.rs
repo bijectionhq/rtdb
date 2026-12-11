@@ -17,7 +17,7 @@ use rtdb_typed::{
     model::{Row, SectionCoverage, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
-    submit::{HistoryWindow, Mutation, Refusal},
+    submit::{Guard, HistoryWindow, Mutation, Refusal},
 };
 use rtdb_value::timestamp::Timestamp;
 

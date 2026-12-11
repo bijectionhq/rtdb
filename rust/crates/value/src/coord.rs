@@ -235,6 +235,8 @@ pub struct TerminalCut {
 
 #[cfg(test)]
 mod tests {
+    use super::{Coord, Cut, DatabaseId, LogId, SpaceId, Timestamp, Version};
+
     #[test]
     fn database_id_accepts_only_the_existing_16_byte_wire_identity() {
         let wire = *b"0123456789abcdef";
@@ -289,8 +291,6 @@ mod tests {
         assert!(earlier < first && first < second);
     }
 
-    use super::Cut;
-
     #[test]
     fn cut_keeps_the_basis_token_encoding() {
         let database_id = [42; 16];
@@ -299,7 +299,7 @@ mod tests {
         let expected = database_id.into_iter().chain(1..=8).collect::<Vec<_>>();
         assert_eq!(token.to_bytes().as_slice(), expected);
         assert_eq!(Cut::from_bytes(&expected).unwrap(), token);
-        assert_eq!(token.version(), super::Version(position));
+        assert_eq!(token.version(), Version(position));
         assert_eq!(token.position(), position);
         assert!(Cut::from_bytes(&expected[..23]).is_err());
         assert!(Cut::from_bytes(&[0; 25]).is_err());
