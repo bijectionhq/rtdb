@@ -11923,6 +11923,10 @@ class ShellTests(unittest.TestCase):
              "(self.shard == ShardId::HOME\n", "(false\n"),
             ("a merge composes from a listed root at or above the giver's last adopted Place, refused before its Place otherwise (SHARD-v2 R60 P1 M0)",
              "Some(root) if root.frontier.0 >= last_place => Ok(root),", "Some(root) => Ok(root),"),
+            ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
+             "owned_only(capped(section, cap), owned)", "capped(section, cap)"),
+            ("a compaction drops a masked input's rows outside its mask before every other rule (SHARD-v2 R60 P1 §5)",
+             "events.retain(|event| owned.holds(rtdb_value::cell::Cell::At(event.header().iid.cell())));", "let _ = owned;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -16923,8 +16927,8 @@ class ShellTests(unittest.TestCase):
             ("the pinned owner file supplies the requested SectionKey's object and its fork cap",
              "for object in held.runs(key) {", ("for object in held.runs(&other_key) {",)),
             ("the pinned owner file supplies the requested SectionKey's object and its fork cap",
-             "read_section(storage.object_store(), object, trie.fork_cap, repair.memory).await?",
-             ("read_section(storage.object_store(), object, None, repair.memory).await?",)),
+             "read_section(storage.object_store(), object, trie.fork_cap, trie.owned.as_deref(), repair.memory).await?",
+             ("read_section(storage.object_store(), object, None, trie.owned.as_deref(), repair.memory).await?",)),
             ("each file run matches the requested projection identity and table generation",
              "let key = (key.identity, key.generation);",
              ("let key = (key.identity, 0);", "let key = ([0; 32], key.generation);")),

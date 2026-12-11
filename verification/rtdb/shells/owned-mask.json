@@ -81,6 +81,22 @@
       "require": {
         "a merge composes from a listed root at or above the giver's last adopted Place, refused before its Place otherwise (SHARD-v2 R60 P1 M0)": "let\\s+last_place\\s*=\\s*home\\.placement\\(\\)\\.adopted_places\\(shard\\)\\.max\\(\\)\\.unwrap_or\\(0\\);\\s*match\\s+listed\\s*\\{\\s*Some\\(root\\)\\s+if\\s+root\\.frontier\\.0\\s*>=\\s*last_place\\s*=>\\s*Ok\\(root\\),\\s*_\\s*=>\\s*Err\\(Anomaly::from_code\\(crate::errors::MERGE_GIVER_UNROOTED,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
+      "require": {
+        "a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)": "Ok\\(bytes\\)\\s*=>\\s*Ok\\(Section::decode\\(&bytes\\)\\.ok\\(\\)\\.map\\(\\|section\\|\\s*owned_only\\(capped\\(section,\\s*cap\\),\\s*owned\\)\\)\\),[\\s\\S]*?Some\\(owned\\)\\s*=>\\s*section\\.retaining\\(\\|entry\\|\\s*owned\\.holds\\(rtdb_value::cell::Cell::At\\(rtdb_value::id::Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/merge.rs"
+      ],
+      "require": {
+        "a compaction drops a masked input's rows outside its mask before every other rule (SHARD-v2 R60 P1 §5)": "if\\s+let\\s+Some\\(owned\\)\\s*=\\s*&input\\.owned\\s*\\{\\s*events\\.retain\\(\\|event\\|\\s*owned\\.holds\\(rtdb_value::cell::Cell::At\\(event\\.header\\(\\)\\.iid\\.cell\\(\\)\\)\\)\\);\\s*\\}"
+      }
     }
   ]
 }

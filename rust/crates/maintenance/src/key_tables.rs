@@ -132,7 +132,7 @@ impl SegmentCompactor {
                 if let Beside::Held(held) = section_object(input.trie(), &key) {
                     let mut intact = true;
                     for object in held.runs(&key) {
-                        let Some(section) = read_section(&self.store, object, input.cap(), &self.memory).await? else {
+                        let Some(section) = read_section(&self.store, object, input.cap(), input.trie().owned.as_deref(), &self.memory).await? else {
                             intact = false;
                             break;
                         };

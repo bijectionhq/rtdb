@@ -15,7 +15,7 @@
       ],
       "require": {
         "a census admits only retained versions at its cut under lineage erasure (R77)": "entry\\.at <= cut && snapshot\\.admits_index_version\\(entry\\.at, Timestamp\\(entry\\.time\\)\\)\\s*&& !hidden\\(erased, table, &entry\\.version\\) && !occupancy::closed\\(entry, \\|unit\\| erased\\.closes\\(unit\\)\\)\\?",
-        "an uncovered persisted occupancy run refuses the complete census (R77)": "(?s)pub async fn occupancy_sections_at.*?Beside::Missing => return Err\\(uncovered\\(\\)\\),.*?read_section\\(storage\\.object_store\\(\\), object, trie\\.fork_cap, budget\\)\\.await\\?\\s*\\.ok_or_else\\(uncovered\\)\\?;"
+        "an uncovered persisted occupancy run refuses the complete census (R77)": "(?s)pub async fn occupancy_sections_at.*?Beside::Missing => return Err\\(uncovered\\(\\)\\),.*?read_section\\(storage\\.object_store\\(\\), object, trie\\.fork_cap, trie\\.owned\\.as_deref\\(\\), budget\\)\\.await\\?\\s*\\.ok_or_else\\(uncovered\\)\\?;"
       }
     },
     {
@@ -91,7 +91,7 @@
         "rust/crates/shard/src/census.rs"
       ],
       "require": {
-        "a placed census pins every owner of the database and certifies their cells at the cut (R77, SHARD-v2 R57 \u00a74)": "let\\s*cut\\s*=\\s*self\\.pin_cut\\(\\&self\\.every_shard\\(\\),\\s*at\\)\\.await\\?;\\s*certify_inventory\\(\\&self\\.placement,\\s*cut\\.parts\\(\\)\\.map\\(\\|part\\|\\s*\\(part\\.shard\\(\\),\\s*part\\.head\\(\\)\\)\\),\\s*at\\)\\?;"
+        "a placed census pins every owner of the database and certifies their cells at the cut (R77, SHARD-v2 R57 §4)": "let\\s*cut\\s*=\\s*self\\.pin_cut\\(\\&self\\.every_shard\\(\\),\\s*at\\)\\.await\\?;\\s*certify_inventory\\(\\&self\\.placement,\\s*cut\\.parts\\(\\)\\.map\\(\\|part\\|\\s*\\(part\\.shard\\(\\),\\s*part\\.head\\(\\)\\)\\),\\s*at\\)\\?;"
       }
     },
     {
@@ -99,7 +99,7 @@
         "rust/crates/shard/src/census.rs"
       ],
       "require": {
-        "the owners of a census tile every cell of the database, each named by its own pinned map (R77, SHARD-v2 R57 \u00a74)": "let\\s*answers\\s*=\\s*owners\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*Answer::at_cut\\(placement,\\s*head\\.meta\\.shard_placement\\(\\),\\s*shard,\\s*at\\.0\\)\\)\\s*\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*require_tiling\\(placement,\\s*at\\.0,\\s*\\&CellRange::ALL,\\s*\\&answers\\)"
+        "the owners of a census tile every cell of the database, each named by its own pinned map (R77, SHARD-v2 R57 §4)": "let\\s*answers\\s*=\\s*owners\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*Answer::at_cut\\(placement,\\s*head\\.meta\\.shard_placement\\(\\),\\s*shard,\\s*at\\.0\\)\\)\\s*\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*require_tiling\\(placement,\\s*at\\.0,\\s*\\&CellRange::ALL,\\s*\\&answers\\)"
       }
     },
     {
@@ -107,7 +107,7 @@
         "rust/crates/shard/src/census.rs"
       ],
       "require": {
-        "a posting counts only at the owner of its row's cell at the cut (R77, SHARD-v2 R57 \u00a71)": "if\\s*custody\\(entry\\)\\?\\s*==\\s*shard\\s*\\{"
+        "a posting counts only at the owner of its row's cell at the cut (R77, SHARD-v2 R57 §1)": "if\\s*custody\\(entry\\)\\?\\s*==\\s*shard\\s*\\{"
       }
     },
     {
@@ -115,7 +115,7 @@
         "rust/crates/shard/src/census.rs"
       ],
       "require": {
-        "the custody of an occupancy posting is its row's cell (R77, SHARD-v2 R57 \u00a71)": "let\\s*cell\\s*=\\s*if\\s*by_cell\\s*\\{\\s*Cell::At\\(Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\s*\\}\\s*else\\s*\\{\\s*Cell::Home\\s*\\};"
+        "the custody of an occupancy posting is its row's cell (R77, SHARD-v2 R57 §1)": "let\\s*cell\\s*=\\s*if\\s*by_cell\\s*\\{\\s*Cell::At\\(Iid\\(entry\\.version\\.iid\\)\\.cell\\(\\)\\)\\s*\\}\\s*else\\s*\\{\\s*Cell::Home\\s*\\};"
       }
     },
     {

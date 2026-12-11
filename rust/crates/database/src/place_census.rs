@@ -32,6 +32,16 @@ fn stamp_files(stamp: &mut Sha256, snapshot: &Snapshot, table: &TableRef) {
         } else {
             stamp.update([0]);
         }
+        // A masked file is read at its owned cells (SHARD-v2 R60 P1 §5): the stamp names them, and a file read whole, as
+        // every file of a database never placed is, adds nothing, so its stamp is unchanged.
+        if let Some(owned) = &trie.owned {
+            stamp.update([2]);
+            stamp.update((owned.runs().len() as u64).to_be_bytes());
+            for run in owned.runs() {
+                stamp.update(run.start.to_be_bytes());
+                stamp.update(run.end.map_or(u128::from(u64::MAX) + 1, u128::from).to_be_bytes());
+            }
+        }
     }
 }
 

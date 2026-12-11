@@ -340,8 +340,10 @@ pub fn section_object<'a>(trie: &'a CatalogTrie, key: &SectionKey) -> Beside<'a>
 }
 
 /// Opens a run after the unit store verifies its catalog digest over the sealed object.
+/// A masked file's section answers only for the rows at its owned cells (SHARD-v2 R60 P1 §5): every entry of another
+/// cell is dropped as it is read, as every read of the file's rows drops them.
 pub async fn read_section(
-    store: &UnitStore, object: &PublishedObject, cap: Option<ForkCap>, memory: &Arc<MemoryBudget>,
+    store: &UnitStore, object: &PublishedObject, cap: Option<ForkCap>, owned: Option<&rtdb_value::cell::CellMask>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Section>> {
     let read = object.expected.as_ref().map_or(ObjectRead::Whole, ObjectRead::Sealed);
     let size = object.expected.as_ref().and_then(|expected| expected.length);
@@ -356,9 +358,16 @@ pub async fn read_section(
     let mut admission = Admission::read(memory)?;
     admission.charge(size)?;
     match store.read_object(&object.key, read).await {
-        Ok(bytes) => Ok(Section::decode(&bytes).ok().map(|section| capped(section, cap))),
+        Ok(bytes) => Ok(Section::decode(&bytes).ok().map(|section| owned_only(capped(section, cap), owned))),
         Err(error) if repairable(&error) => Ok(None),
         Err(error) => Err(error.into()),
+    }
+}
+
+fn owned_only(section: Section, owned: Option<&rtdb_value::cell::CellMask>) -> Section {
+    match owned {
+        Some(owned) => section.retaining(|entry| owned.holds(rtdb_value::cell::Cell::At(rtdb_value::id::Iid(entry.version.iid).cell()))),
+        None => section,
     }
 }
 
@@ -425,7 +434,7 @@ pub async fn occupancy_sections_at(
             Beside::Predates => {}
             Beside::Missing => return Err(uncovered()),
             Beside::Held(held) => for object in held.runs(&key) {
-                let section = read_section(storage.object_store(), object, trie.fork_cap, budget).await?
+                let section = read_section(storage.object_store(), object, trie.fork_cap, trie.owned.as_deref(), budget).await?
                     .ok_or_else(uncovered)?;
                 admit(section.in_range(range))?;
             },
@@ -536,7 +545,7 @@ async fn file_sections(
             let mut stored = Admission::read(repair.memory)?;
             let mut intact = true;
             for object in held.runs(key) {
-                let section = read_section(storage.object_store(), object, trie.fork_cap, repair.memory).await?;
+                let section = read_section(storage.object_store(), object, trie.fork_cap, trie.owned.as_deref(), repair.memory).await?;
                 let Some(section) = section else {
                     intact = false;
                     break;
@@ -625,6 +634,17 @@ mod tests {
         let section = Section::new(vec![earlier.clone(), later]);
         let cap = ForkCap { at: 3, position: 2, system_time: Timestamp(20) };
         assert_eq!(capped(section, Some(cap)).entries(), &[earlier]);
+    }
+
+    #[test]
+    fn a_masked_file_s_section_keeps_only_the_entries_of_its_owned_cells() {
+        // SHARD-v2 R60 P1 §5: iid [0x10; 16] lies in the lower half of the cell space, [0xf0; 16] in the upper.
+        let low = entry(b"low", 0x10, 1, Sign::Plus);
+        let high = entry(b"high", 0xf0, 1, Sign::Plus);
+        let section = Section::new(vec![low.clone(), high.clone()]);
+        let lower = rtdb_value::cell::CellMask::of([rtdb_value::cell::CellRange::new(0, Some(1 << 63)).unwrap()]);
+        assert_eq!(owned_only(section.clone(), Some(&lower)).entries(), &[low]);
+        assert_eq!(owned_only(section.clone(), None).entries(), section.entries(), "a file read whole keeps every entry");
     }
 
     #[tokio::test]
