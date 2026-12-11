@@ -316,6 +316,7 @@ pub fn query_to_wire(
             after: after.as_ref().map(keyset_to_wire),
         }),
         Shape::Count => q::Shape::Count(proto::Empty {}),
+        Shape::CompleteCount => q::Shape::CompleteCount(proto::Empty {}),
         Shape::Aggregate { group_by, measures } => q::Shape::Aggregate(q::Aggregate {
             group_by: group_by.clone(),
             measures: measures

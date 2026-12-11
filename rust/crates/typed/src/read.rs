@@ -304,7 +304,7 @@ pub struct ReadResult {
 /// The required unit of a row query, including counts and aggregates over rows.
 pub fn query_unit(query: &Query) -> Option<Vec<u8>> {
     match query.shape {
-        Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::Count | Shape::Aggregate { .. } =>
+        Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } =>
             query.predicate.row_filter().and_then(index::sought_unit),
         _ => None,
     }
@@ -576,7 +576,7 @@ async fn answer_at<S: SectionSource>(
                 if access != RowAccess::All { return None; }
                 OrderedQuery::Rows(ordered_row_plan(def, query, order, after.as_ref())?)
             }
-            Shape::Count | Shape::Aggregate { .. } => {
+            Shape::Count | Shape::CompleteCount | Shape::Aggregate { .. } => {
                 let labels = match access {
                     RowAccess::All => None,
                     RowAccess::Hidden => return None,
@@ -1037,12 +1037,13 @@ fn aggregate_page(
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let mut groups = match &query.shape {
         Shape::Aggregate { group_by, measures } => Some(AggregateFold::new(def, group_by, measures)),
-        Shape::Count => None,
+        Shape::Count | Shape::CompleteCount => None,
         _ => unreachable!(),
     };
     let mut count = 0u64;
     let mut contributors = rtdb_index::section::ContributorDigest::default();
     let count_page = groups.is_none();
+    let complete = matches!(query.shape, Shape::CompleteCount);
     let mut resume = None;
     let mut group_inputs = GroupInputs::new();
     if let Some(read) = read {
@@ -1073,7 +1074,7 @@ fn aggregate_page(
                     let prefix = plan.prefix(entry).ok_or_else(|| Anomaly::from_code(
                         crate::errors::ORDERED_SUMMARY, "An ordered aggregate has an invalid prefix",
                     ))?;
-                    if examined == SECTION_PAGE_WORK {
+                    if !complete && examined == SECTION_PAGE_WORK {
                         resume = Some(SectionCursor {
                             cut: cut.basis, context,
                             position: SectionPosition::Aggregate { next: remaining.0.max(prefix.key.to_vec()) },
@@ -1126,7 +1127,7 @@ fn aggregate_page(
             (Shape::Aggregate { group_by, measures }, Some(groups)) => (Answer::Groups(groups.finish()), SummaryWitness::Groups {
                 covered: covered(), keys: group_by.clone(), measures: measures.clone(), inputs: group_inputs,
             }),
-            (Shape::Count, None) => {
+            (Shape::Count | Shape::CompleteCount, None) => {
                 count_contributor_digest = Some(contributors.bytes());
                 (Answer::Count(count), SummaryWitness::Count {
                     covered: (!plan.predicate_in_ranges).then(covered), count, contributors,
@@ -2086,7 +2087,7 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
             let rows = first.into_iter().map(|entry| (project.apply(entry.row.clone()), entry.extra.clone())).collect();
             Answer::Rows { rows, resume }
         }
-        Shape::Count => Answer::Count(selected.count() as u64),
+        Shape::Count | Shape::CompleteCount => Answer::Count(selected.count() as u64),
         Shape::Aggregate { group_by, measures } => {
             let mut groups = AggregateFold::new(def, group_by, measures);
             if query.has_float_sum(def) {

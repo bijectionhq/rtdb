@@ -144,6 +144,7 @@ impl RecordedAnswer {
                 Shape::Rows { .. } => query.section_after.as_ref().is_none_or(|cursor| {
                     query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })
                 }),
+                Shape::CompleteCount => query.staged.is_empty() && query.section_after.is_none(),
                 Shape::Count | Shape::Aggregate { .. } => query.section_after.as_ref().is_none_or(|cursor| {
                     Self::admits_aggregate_page(query, indexed) && matches!(cursor.position, SectionPosition::Aggregate { .. })
                 }),

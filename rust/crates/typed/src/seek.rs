@@ -415,7 +415,7 @@ pub fn aggregate_index<'a>(
     def: &'a TableDef, query: &Query, labels: Option<(&str, &BTreeSet<Vec<u8>>)>,
 ) -> Option<AggregateIndex<'a>> {
     let (keys, measures) = match &query.shape {
-        Shape::Count => (&[][..], &[][..]),
+        Shape::Count | Shape::CompleteCount => (&[][..], &[][..]),
         Shape::Aggregate { group_by, measures } => (group_by.as_slice(), measures.as_slice()),
         _ => return None,
     };

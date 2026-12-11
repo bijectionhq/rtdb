@@ -207,6 +207,8 @@ entity TypedRead {
     -- Complete section-served counts, groups and totals seal their summary dependency for registration on Changes.
     -- For each complete admitted signed commit, the live matcher combines every selected sign before comparing the summary dependency.
     -- A complete signed count binds the cardinality and a fixed-width contributor digest under its derived seal.
+    -- A complete Count request combines the signed count and contributor digest of the entire committed selection under one cut, even when ordinary Count would have returned multiple section fragments.
+    -- A complete Count starts at the beginning of the selection and carries no staged edits.
     -- Each admitted occurrence contributes its place and immutable originating version, including that write's release provenance and erasure dependencies, within the selected valid window.
     -- Changing the count or its contributing occurrences invalidates the witness, including a replacement that leaves the count equal.
     -- Equal total and grouped results remain stable, including a clamped sum that stays at its bound or an extremum unaffected by replacement.

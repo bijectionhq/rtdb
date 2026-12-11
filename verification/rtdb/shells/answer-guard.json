@@ -36,7 +36,7 @@
     {
       "paths": ["rust/crates/typed/src/read.rs"],
       "require": {
-        "aggregate capture and replay evaluate the same bounded signed prefix page": "(?s)aggregate_answer<S: SectionSource>.*?aggregate_ranges\\(query, plan, places,.*?aggregate_page\\(&defined\\.def, query, plan, key, ranges,.*?fn aggregate_page.*?while let Some\\(entry\\) = read\\.first_counted_key\\(&remaining\\).*?if examined == SECTION_PAGE_WORK.*?position: SectionPosition::Aggregate.*?let through = successor\\(next\\);.*?impl<'a> AggregateReplay<'a>.*?aggregate_ranges\\(query, &plan, places, charge\\)\\?;.*?aggregate_page\\(self\\.def, self\\.query, &self\\.plan, self\\.key, self\\.ranges,"
+        "aggregate capture and replay evaluate the same bounded signed prefix page": "(?s)aggregate_answer<S: SectionSource>.*?aggregate_ranges\\(query, plan, places,.*?aggregate_page\\(&defined\\.def, query, plan, key, ranges,.*?fn aggregate_page.*?while let Some\\(entry\\) = read\\.first_counted_key\\(&remaining\\).*?if !complete && examined == SECTION_PAGE_WORK.*?position: SectionPosition::Aggregate.*?let through = successor\\(next\\);.*?impl<'a> AggregateReplay<'a>.*?aggregate_ranges\\(query, &plan, places, charge\\)\\?;.*?aggregate_page\\(self\\.def, self\\.query, &self\\.plan, self\\.key, self\\.ranges,"
       }
     },
     {

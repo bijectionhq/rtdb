@@ -31,7 +31,7 @@ impl<'a> AggregateMerger<'a> {
     /// Create a merger for the original count or grouped query shape.
     pub fn new(shape: &'a Shape) -> Result<Self> {
         Ok(Self(match shape {
-            Shape::Count => State::Count(0),
+            Shape::Count | Shape::CompleteCount => State::Count(0),
             Shape::Aggregate { group_by, measures } => State::Groups {
                 key_width: group_by.len(),
                 measures,

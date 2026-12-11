@@ -316,6 +316,9 @@ The originating write binds the occurrence's release provenance and erasure unit
 The digest combines signed block summaries under the same retained cut, scope, ranges, valid window and erasure mask as the count.
 An equal count invalidates the live witness when its contributor digest changes.
 The capability `typed.count-contributor-witness` advertises `ReadFootprint.count_contributor_digest` alongside the authenticating derived witness.
+The capability `typed.complete-count-witness` accepts `Query.complete_count` for one complete committed Count under the admitted cut and its section budget.
+The complete form combines all admitted prefixes in the same signed fold, including selections that require multiple ordinary Count fragments.
+It starts at the beginning of the selection and can return one held answer and one signed dependency for the merged result.
 R77 occupancy describes retained puts, which can include superseded versions, so it cannot enumerate a live count's contributors.
 Totals compare the returned count and sums under the declared overflow policy, and grouped summaries fold signed multiplicities of covered inputs through the query's aggregate evaluator.
 When expiry removal transfers an event into a kept count, the live total judges the admitted count and its signed retractions in the same commit.

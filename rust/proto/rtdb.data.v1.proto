@@ -1518,6 +1518,9 @@ message Query {
     Describe describe = 23;
     UnitRows unit_rows = 24;
     PrimaryRows primary_rows = 25;
+    // Combines the entire committed count at one cut, including selections
+    // whose ordinary Count has multiple section pages.
+    Empty complete_count = 26;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;

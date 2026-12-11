@@ -81,6 +81,8 @@ pub enum Shape {
     UnitRows { project: Projection, limit: u32, after: Option<Keyset> },
     /// A page in primary storage-key order.
     PrimaryRows { project: Projection, limit: u32, after: Option<Keyset> },
+    /// A complete committed count, even when the ordinary section read would return fragments.
+    CompleteCount,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,6 +243,8 @@ impl Query {
                 Ok(())
             }
             Shape::Count => Ok(()),
+            Shape::CompleteCount if self.staged.is_empty() && self.section_after.is_none() => Ok(()),
+            Shape::CompleteCount => Err("A complete count requires a committed view and starts at the beginning".into()),
             Shape::Aggregate { group_by, measures } => {
                 for column in group_by {
                     if def.column(column).is_none_or(|column| !column.ty.ordered()) {

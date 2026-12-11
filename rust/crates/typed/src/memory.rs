@@ -2626,6 +2626,47 @@ mod tests {
     }
 
     #[test]
+    fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor() {
+        use crate::filter::{Column, Compare, Filter};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "ordinal".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+        def.indexes = vec![IndexDef {
+            name: "by_ordinal_body".into(),
+            kind: IndexKind::Ordered { columns: vec!["ordinal".into(), "body".into()] },
+        }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let indexed = |number: usize, unit: &[u8]| {
+            let Mutation::Put { table, mut row } = put(1, "selected", unit) else { unreachable!() };
+            row.id = u32::try_from(number).unwrap().to_be_bytes().to_vec();
+            row.columns.insert("ordinal".into(), Term::Value(Value::Int64(number as i64)));
+            Mutation::Put { table, row }
+        };
+        let limit = read::SECTION_PAGE_WORK;
+        for (batch, start) in (0..=limit).step_by(64).enumerate() {
+            apply(&mut db, u8::try_from(batch + 2).unwrap(), (start..(start + 64).min(limit + 1))
+                .map(|number| indexed(number, b"unit")).collect());
+        }
+        let mut query = Query { shape: Shape::Count, ..text() };
+        query.predicate.filter = Some(Filter::Compare {
+            column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("selected".into()),
+        });
+        let scope = ReaderScope::Unrestricted;
+        let read = |db: &MemoryDatabase, query| complete(db.read(&[query], None, &scope, 1 << 26, Timestamp(90), None)).unwrap();
+        let fragment = read(&db, query.clone());
+        assert!(matches!(fragment.result.answers[0].answer,
+            Answer::SectionAggregate { fragment: AggregateFragment::Count(count), resume: Some(_) } if count == limit as u64));
+        query.shape = Shape::CompleteCount;
+        let merged = read(&db, query);
+        assert_eq!(merged.result.answers[0].answer, Answer::Count(limit as u64 + 1));
+        assert!(merged.recorded_answers[0].is_some());
+        let registration = db.register_positioned_witness(merged.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        apply(&mut db, 91, vec![indexed(limit, b"replacement")]);
+        assert_eq!(db.witness_changes(&registration, &scope, Timestamp(91)).unwrap(), Some(db.cut().basis.version()));
+    }
+
+    #[test]
     fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() {
         use crate::query::{Measure, MeasureFragment};
 
