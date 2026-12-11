@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::coord::TimedCut;
+use rtdb_value::{coord::TimedCut, error::Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Answer, Nearness, Query, RankOrder, RankedPage, RankedWindow, Shape, VectorServed};
@@ -52,20 +52,20 @@ impl Query {
     pub fn fuse_rank<R: Clone>(
         &self, cut: TimedCut, generation: [u8; 32],
         text_page: RankedPage<(Row, R)>, vector_page: RankedPage<(Row, R)>, served: VectorServed,
-    ) -> Result<Answer<(Row, R)>, String> {
+    ) -> Result<Answer<(Row, R)>> {
         self.fuse_rank_in(cut, Some(generation), text_page, vector_page, served)
     }
 
     pub(crate) fn fuse_replay_rank<R: Clone>(
         &self, cut: TimedCut, text_page: RankedPage<(Row, R)>, vector_page: RankedPage<(Row, R)>, served: VectorServed,
-    ) -> Result<Answer<(Row, R)>, String> {
+    ) -> Result<Answer<(Row, R)>> {
         self.fuse_rank_in(cut, None, text_page, vector_page, served)
     }
 
     fn fuse_rank_in<R: Clone>(
         &self, cut: TimedCut, generation: Option<[u8; 32]>,
         mut text_page: RankedPage<(Row, R)>, mut vector_page: RankedPage<(Row, R)>, served: VectorServed,
-    ) -> Result<Answer<(Row, R)>, String> {
+    ) -> Result<Answer<(Row, R)>> {
         let Shape::Fuse { text, vector, project, limit, after } = &self.shape else { unreachable!() };
         const RANK_OFFSET: f64 = 60.0;
         let derived = text_page.footprint.derived.take().zip(vector_page.footprint.derived.take())

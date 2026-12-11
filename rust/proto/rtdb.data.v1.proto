@@ -4051,6 +4051,7 @@ message Refusal {
     Empty fence_enrolled_cell_move = 118;
     Empty global_changed = 119;
     BindingClosed binding_closed = 120;
+    Empty ranked_continuation_stale = 121;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

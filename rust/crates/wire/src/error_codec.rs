@@ -70,6 +70,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::PreparedQueryOutOfDate) => {
             ErrorKind::ConflictPreparedQueryOutOfDate
         }
+        Kind::Conflict(ConflictKind::RankedContinuationStale) => ErrorKind::ConflictRankedContinuationStale,
         Kind::Conflict(ConflictKind::ReadExpired) => ErrorKind::ConflictReadExpired,
         Kind::Conflict(ConflictKind::KeyConflict) => ErrorKind::ConflictKeyConflict,
         Kind::Conflict(ConflictKind::Suspended) => ErrorKind::ConflictSuspended,
@@ -408,6 +409,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictPreparedQueryOutOfDate => {
             Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)
         }
+        ErrorKind::ConflictRankedContinuationStale => Kind::Conflict(ConflictKind::RankedContinuationStale),
         ErrorKind::ConflictReadExpired => Kind::Conflict(ConflictKind::ReadExpired),
         ErrorKind::ConflictKeyConflict => Kind::Conflict(ConflictKind::KeyConflict),
         ErrorKind::ConflictSuspended => Kind::Conflict(ConflictKind::Suspended),
@@ -757,6 +759,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::StandingState), ErrorKind::ConflictStandingState),
             (Kind::Conflict(ConflictKind::Expired), ErrorKind::ConflictExpired),
             (Kind::Conflict(ConflictKind::RowAbsent), ErrorKind::ConflictRowAbsent),
+            (Kind::Conflict(ConflictKind::RankedContinuationStale), ErrorKind::ConflictRankedContinuationStale),
             (Kind::Conflict(ConflictKind::Duplicate), ErrorKind::ConflictDuplicate),
             (Kind::Conflict(ConflictKind::CapacityExceeded), ErrorKind::ConflictCapacityExceeded),
             (Kind::Conflict(ConflictKind::PublicationMoved), ErrorKind::ConflictPublicationMoved),

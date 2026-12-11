@@ -330,6 +330,8 @@ entity TypedRead {
     -- For epoch-scored text the matcher evaluates the signed candidate ranges and the authenticated epoch changes independently.
     -- An exact-corpus text witness centers its stability box from the admitted corpus and candidate order, even when no row matches.
     -- A ranked continuation binds the ordering position to the same query and overlay and pins the exact retained cut before routing.
+    -- A continuation for the same database with a different cut or index generation returns RankedContinuationStale.
+    -- A cursor from another database or with mismatched query, overlay or ranking evidence is an invalid predicate.
     -- Text resumption requires the same section generation and candidate ranking after erasure and reader admission.
     -- A committed text answer over explicit places and without valid-time slices can record its logical ranked page at a single ordering authority.
     -- After a possible change it recomputes BM25 with the predecessor's signed postings and admitted published or exact corpus statistics at the assigned clock.

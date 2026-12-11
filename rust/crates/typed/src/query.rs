@@ -359,7 +359,7 @@ impl Query {
 
     pub fn spatial_window<R: Clone>(
         &self, cut: TimedCut, generation: [u8; 32], admission: ([u8; 32], [u8; 32]),
-    ) -> Result<RankedWindow<'_, R>, String> {
+    ) -> rtdb_value::error::Result<RankedWindow<'_, R>> {
         let Shape::Spatial { index, area, project, limit, after } = &self.shape else { unreachable!() };
         let ranking = self.ranked_digest(cut, project, *limit, (2u8, index, area, admission));
         RankedWindow::new(RankOrder::Spatial, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
@@ -372,7 +372,7 @@ impl Query {
 
     pub fn text_window<R: Clone>(
         &self, cut: TimedCut, generation: [u8; 32], candidates: [u8; 32],
-    ) -> Result<RankedWindow<'_, R>, String> {
+    ) -> rtdb_value::error::Result<RankedWindow<'_, R>> {
         let Shape::Text { index, query, project, limit, after } = &self.shape else { unreachable!() };
         let ranking = self.ranked_digest(cut, project, *limit, (0u8, index, query, candidates));
         RankedWindow::new(RankOrder::Descending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
@@ -391,22 +391,22 @@ impl Query {
 
     pub fn vector_rank<'q, R: Clone>(
         &'q self, def: &'q TableDef, cut: TimedCut, generation: [u8; 32],
-    ) -> Result<(VectorCandidates<'q>, VectorRanking<'q, R>), String> {
+    ) -> rtdb_value::error::Result<(VectorCandidates<'q>, VectorRanking<'q, R>)> {
         self.vector_rank_in(def, cut, Some(generation))
     }
 
     pub(crate) fn vector_replay_rank<'q, R: Clone>(
         &'q self, def: &'q TableDef, cut: TimedCut,
-    ) -> Result<(VectorCandidates<'q>, VectorRanking<'q, R>), String> {
+    ) -> rtdb_value::error::Result<(VectorCandidates<'q>, VectorRanking<'q, R>)> {
         self.vector_rank_in(def, cut, None)
     }
 
     fn vector_rank_in<'q, R: Clone>(
         &'q self, def: &'q TableDef, cut: TimedCut, generation: Option<[u8; 32]>,
-    ) -> Result<(VectorCandidates<'q>, VectorRanking<'q, R>), String> {
+    ) -> rtdb_value::error::Result<(VectorCandidates<'q>, VectorRanking<'q, R>)> {
         let Shape::Vector { index, vector, near, project, limit, after } = &self.shape else { unreachable!() };
         let Some(IndexKind::Vector { column, filter_fields, recall, .. }) = def.index(index).map(|index| &index.kind) else {
-            return Err("The vector query has no declared index".into());
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The vector query has no declared index"));
         };
         let mode = near.unwrap_or(Nearness::Approximate { recall: recall.unwrap_or(F64(0.95)) });
         let window = match generation {
@@ -697,8 +697,10 @@ mod tests {
         let cursor = first.resume.unwrap();
         let Shape::Vector { after, .. } = &mut read.shape else { unreachable!() };
         *after = Some(cursor);
-        assert!(read.vector_rank::<()>(&vector_def(), cut(8), [3; 32]).is_err());
-        assert!(read.vector_rank::<()>(&vector_def(), cut(7), [4; 32]).is_err());
+        use rtdb_value::error::{ConflictKind, Kind};
+        let stale = Kind::Conflict(ConflictKind::RankedContinuationStale);
+        assert_eq!(read.vector_rank::<()>(&vector_def(), cut(8), [3; 32]).err().unwrap().kind, stale);
+        assert_eq!(read.vector_rank::<()>(&vector_def(), cut(7), [4; 32]).err().unwrap().kind, stale);
         let (second, _) = vector_page(&read, &visible, &[]).unwrap();
         assert_eq!(second.rows[0].0.0.place.as_slice(), b"q");
         assert_eq!(second.rows[0].1, F64(0.0));

@@ -85,6 +85,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             ..Default::default()
         }),
         Kind::Conflict(ConflictKind::GlobalChanged) => Reason::GlobalChanged(Empty {}),
+        Kind::Conflict(ConflictKind::RankedContinuationStale) => Reason::RankedContinuationStale(Empty {}),
         Kind::Conflict(ConflictKind::IncarnationChanged) => Reason::IncarnationChanged(Empty {}),
         Kind::Conflict(ConflictKind::FenceLineageSuperseded) => Reason::FenceLineageSuperseded(proto::refusal::FenceLineageSuperseded {
             current_lineage: error.context.get("fence-lineage")

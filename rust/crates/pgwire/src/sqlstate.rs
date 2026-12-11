@@ -81,6 +81,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::PublicationMoved
             | ConflictKind::OptimisticConflict
             | ConflictKind::ReadExpired
+            | ConflictKind::RankedContinuationStale
             | ConflictKind::KeyConflict => SqlState("40001"),
             ConflictKind::AssertFailed => SqlState("P0004"),
             ConflictKind::GenerationEnded => SqlState("40001"),

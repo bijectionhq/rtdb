@@ -1,7 +1,10 @@
 use crate::summary_witness::SummaryWitness;
 use std::{cmp::Ordering, collections::{BTreeSet, BinaryHeap}};
 
-use rtdb_value::coord::{Cut, Version};
+use rtdb_value::{
+    coord::{Cut, Version},
+    error::{Anomaly, ConflictKind, Kind, Result},
+};
 use serde::{Deserialize, Serialize};
 
 use super::Projection;
@@ -26,6 +29,22 @@ pub struct RankedCursor {
     pub generation: [u8; 32],
     pub ranking: [u8; 32],
     pub position: RankedPosition,
+}
+
+impl RankedCursor {
+    pub(crate) fn check_cut(&self, cut: Cut) -> Result<()> {
+        if self.cut.database != cut.database {
+            return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor names another database"));
+        }
+        if self.cut != cut {
+            return Err(stale("The ranked cursor names another cut"));
+        }
+        Ok(())
+    }
+}
+
+fn stale(message: &'static str) -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(ConflictKind::RankedContinuationStale).code(), message)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,12 +171,15 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     pub(super) fn new(
         order: RankOrder, cut: Cut, generation: [u8; 32], ranking: [u8; 32], after: Option<&'q RankedCursor>,
         project: &'q Projection, limit: u32, footprint: ReadFootprint,
-    ) -> Result<Self, String> {
-        if after.is_some_and(|cursor| cursor.cut != cut || cursor.generation != generation) {
-            return Err("The ranked cursor names another cut or index generation".into());
-        }
-        if after.is_some_and(|cursor| cursor.ranking != ranking) {
-            return Err("The ranked cursor no longer names this query, staged overlay and ranking".into());
+    ) -> Result<Self> {
+        if let Some(cursor) = after {
+            cursor.check_cut(cut)?;
+            if cursor.generation != generation {
+                return Err(stale("The ranked cursor names another index generation"));
+            }
+            if cursor.ranking != ranking {
+                return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The ranked cursor no longer names this query, staged overlay and ranking"));
+            }
         }
         Ok(Self::at_position(order, cut, generation, ranking, after.map(|cursor| After::Version(&cursor.position)), project, limit, footprint))
     }

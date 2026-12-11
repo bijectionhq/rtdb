@@ -585,10 +585,9 @@ async fn answer_at<S: SectionSource>(
         query.check(&defined.def).map_err(invalid_predicate)?;
         if matches!(query.shape, Shape::EmptyRange { .. }) { empty_range::require_full_scope(scope)?; }
         if let Shape::Text { after: Some(after), .. } | Shape::Fuse { after: Some(after), .. }
-            | Shape::Spatial { after: Some(after), .. } = &query.shape
-            && after.cut != cut.basis
+            | Shape::Spatial { after: Some(after), .. } | Shape::Vector { after: Some(after), .. } = &query.shape
         {
-            return Err(invalid_predicate("The ranked cursor names another cut"));
+            after.check_cut(cut.basis)?;
         }
         let visibility = captured.visibility_column(&defined.def.table.table_ref());
         let access = scope.for_table(visibility.is_some());
@@ -673,24 +672,23 @@ async fn answer_at<S: SectionSource>(
                         }
                     }
                     Shape::Text { .. } => {
-                        let window = query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32]).map_err(invalid_predicate)?;
+                        let window = query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32])?;
                         section_answers.insert(number, (Answer::Ranked(window.finish()), None));
                     }
                     Shape::Spatial { .. } => {
-                        let window = query.spatial_window::<AdapterOrigin>(cut, [0; 32], (page_cut.scope, page_cut.erasures))
-                            .map_err(invalid_predicate)?;
+                        let window = query.spatial_window::<AdapterOrigin>(cut, [0; 32], (page_cut.scope, page_cut.erasures))?;
                         section_answers.insert(number, (Answer::Ranked(window.finish()), None));
                     }
                     Shape::Vector { .. } => {
-                        let (_, ranking) = query.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32]).map_err(invalid_predicate)?;
+                        let (_, ranking) = query.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32])?;
                         section_answers.insert(number, (ranking.finish(), None));
                     }
                     Shape::Fuse { .. } => {
                         let (text, vector) = query.fuse_components();
-                        let empty = text.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32]).map_err(invalid_predicate)?.finish();
-                        let (_, ranking) = vector.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32]).map_err(invalid_predicate)?;
+                        let empty = text.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32])?.finish();
+                        let (_, ranking) = vector.vector_rank::<AdapterOrigin>(&defined.def, cut, [0; 32])?;
                         let Answer::Nearest { page, served } = ranking.finish() else { unreachable!() };
-                        let answer = query.fuse_rank(cut, [0; 32], empty, page, served).map_err(invalid_predicate)?;
+                        let answer = query.fuse_rank(cut, [0; 32], empty, page, served)?;
                         section_answers.insert(number, (answer, None));
                     }
                     Shape::Total { index, .. } => {
@@ -1283,7 +1281,7 @@ async fn spatial_answer<S: SectionSource>(
     let key = section_key(&defined.def, index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No spatial projection"))?;
     let generation = Sha256::new_with_prefix(b"rtdb.typed-spatial.cursor.generation\0")
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
-    let mut window = query.spatial_window(at.cut, generation, (at.scope, at.erasures)).map_err(invalid_predicate)?;
+    let mut window = query.spatial_window(at.cut, generation, (at.scope, at.erasures))?;
     let mut probe = SpatialProbe::new(&defined.def, query).map_err(invalid_predicate)?;
     let mut ranges = Vec::new();
     for range in places.iter().flat_map(|place| probe.ranges(place)) {
@@ -1719,7 +1717,7 @@ async fn fused_page<S: RankedPageSource>(
     match boundary {
         RankBoundary::Captured(_) => query.fuse_rank(cut, generation, text_page, vector_page, served),
         RankBoundary::Recorded(_) => query.fuse_replay_rank(cut, text_page, vector_page, served),
-    }.map_err(invalid_predicate)
+    }
 }
 
 async fn text_answer<S: SectionSource>(
@@ -1759,7 +1757,7 @@ impl RankBoundary {
         match self {
             Self::Captured(cut) => query.vector_rank(def, cut, generation),
             Self::Recorded(cut) => query.vector_replay_rank(def, cut),
-        }.map_err(invalid_predicate)
+        }
     }
 }
 
@@ -1871,7 +1869,7 @@ async fn text_page<S: RankedPageSource>(
     }
     let mut window = match boundary {
         RankBoundary::Captured(cut) => query.text_window(cut, generation.finalize().into(),
-            ranking_digest(&ranked.hits, defined.def.valid_time && !matches!(valid, ValidSelect::At(_)))).map_err(invalid_predicate)?,
+            ranking_digest(&ranked.hits, defined.def.valid_time && !matches!(valid, ValidSelect::At(_))))?,
         RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis),
     };
     let start = ranked.hits.partition_point(|hit| !window.may_include(hit.score, &hit.id, &hit.place));

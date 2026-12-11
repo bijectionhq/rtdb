@@ -220,6 +220,7 @@ pub enum ConflictKind {
     SerializationFailure,
     AssertFailed,
     PreparedQueryOutOfDate,
+    RankedContinuationStale,
     ReadExpired,
     KeyConflict,
     PublicationMoved,
@@ -495,6 +496,7 @@ impl Kind {
                 ConflictKind::Conflict
                 | ConflictKind::AssertFailed
                 | ConflictKind::PreparedQueryOutOfDate
+                | ConflictKind::RankedContinuationStale
                 | ConflictKind::KeyConflict
                 | ConflictKind::PublicationMoved
                 | ConflictKind::Suspended
@@ -661,6 +663,7 @@ impl Kind {
             Self::Conflict(ConflictKind::SerializationFailure) => "rtdb.error/conflict-serialization-failure",
             Self::Conflict(ConflictKind::AssertFailed) => "rtdb.error/conflict-assert-failed",
             Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
+            Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::ReadExpired) => "rtdb.error/conflict-read-expired",
             Self::Conflict(ConflictKind::KeyConflict) => "rtdb.error/conflict-key-conflict",
             Self::Conflict(ConflictKind::Suspended) => "rtdb.error/conflict-suspended",
