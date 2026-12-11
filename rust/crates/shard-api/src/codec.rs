@@ -488,7 +488,7 @@ pub fn reserve_ask(wire: &pb::ReserveRequest) -> Result<ReserveAsk> {
     match (wire.predecessor, wire.attempt.as_deref()) {
         (None, None) => {}
         (Some(predecessor), Some(attempt)) => {
-            conflict = conflict.redeeming(rtdb_typed::reservation::ConflictId { predecessor, attempt: array(attempt, "deciding attempt")? });
+            conflict = conflict.redeeming(rtdb_shard::reservation::ConflictId { predecessor, attempt: array(attempt, "deciding attempt")? });
         }
         _ => return Err(malformed("a redemption names its predecessor and its attempt together")),
     }

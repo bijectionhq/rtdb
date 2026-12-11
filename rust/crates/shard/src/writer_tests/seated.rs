@@ -1695,12 +1695,12 @@ async fn a_shard_s_files_carry_unit_sets_and_its_compaction_is_published_into_it
     let root = writer.flush_read().owner_job_roots().into_iter().find(|root| root.owner == Some(1))
         .expect("the job loop plans at shard 1's own root");
     let listed = writer.sharded().unwrap().roots().into_iter().find(|listed| listed.shard == ShardId(1)).unwrap();
-    assert_eq!(root.top_page(writer.options.database), listed.root.name);
-    assert_eq!(rtdb_value::coord::SpaceId(listed.root.name.space.bytes()), catalog_id(writer.options.database, ShardId(1)));
+    assert_eq!(root.top_page(writer.options().database), listed.root.name);
+    assert_eq!(rtdb_value::coord::SpaceId(listed.root.name.space.bytes()), catalog_id(writer.options().database, ShardId(1)));
     assert!(writer.flush_read().job_root().is_some_and(|home| home.owner.is_none()), "home's root names no owner");
 
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let requests = cell.jobs.compaction_requests(writer.options.database, root).await.unwrap();
+    let requests = cell.jobs.compaction_requests(writer.options().database, root).await.unwrap();
     assert!(!requests.is_empty(), "shard 1's level-0 files are offered a merge at its own root");
     let mut applied = 0;
     for request in requests {
@@ -1718,7 +1718,7 @@ async fn a_shard_s_files_carry_unit_sets_and_its_compaction_is_published_into_it
 
     let compacted = live_files(&writer.sharded().unwrap().owner_head(ShardId(1)).unwrap()).await;
     assert!(compacted.len() < flushed.len(), "the merge replaced the level-0 files it took");
-    let memory = std::sync::Arc::clone(&writer.options.memory);
+    let memory = std::sync::Arc::clone(&writer.options().memory);
     let store = cell.units();
     let absent = UnitDigest::of(b"unit/absent");
     for file in &compacted {
