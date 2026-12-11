@@ -495,6 +495,13 @@ pub enum AckCommit {
     Cross { coordinator: u32, participants: Vec<u32> },
 }
 
+/// Evidence for the time lower bound of a certified owner page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TimeWitness {
+    Judge,
+    OwnerFrame(Box<SealedOwner>),
+}
+
 /// The kind of reply the evidence answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReadKind {
@@ -508,6 +515,8 @@ pub enum ReadKind {
     FeedBoundary { after: u64 },
     /// A feed page `(after, v]`.
     Feed { after: u64 },
+    /// A page of a single owner, wholly within the trail leaf in force at its end.
+    OwnerPage { after: u64, owner: u32, witness: Option<TimeWitness> },
     Ack(AckCommit),
 }
 
@@ -540,6 +549,15 @@ pub struct Verified {
     pub judge_time: Option<Timestamp>,
     /// The owners of the selection at `v`, home first.
     pub owners: Vec<u32>,
+    pub owner_page: Option<VerifiedOwnerPage>,
+}
+
+/// The scope owner and time lower bound authenticated for this page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedOwnerPage {
+    pub owner: u32,
+    pub epoch: u64,
+    pub time: Option<Timestamp>,
 }
 
 /// A full-coverage certificate naming a database version independently of every owner log position.
@@ -594,6 +612,7 @@ pub fn judge(
 ) -> Result<Verdict, Invalid> {
     match evidence {
         CutEvidence::Certified(certificate) => verify(certificate, database, v, selection, kind, state).map(Verdict::Certified),
+        _ if matches!(kind, ReadKind::OwnerPage { .. }) => Err(Invalid::Downgrade),
         CutEvidence::SingleLog(frame) => single_log(frame, database, v).map(|at| Verdict::SingleLog { at }),
         CutEvidence::Embedded => Ok(Verdict::Embedded),
     }
@@ -659,12 +678,17 @@ pub fn verify(
         let class = certificate.tables.iter().find(|class| class.oid == *oid).ok_or(Invalid::Tables)?;
         placed_any |= classify(class, &e_v.tables).ok_or(Invalid::Tables)?;
     }
-    let mut owners = BTreeSet::from([0_u32]);
-    match (&certificate.placement, placed_any) {
-        (None, false) => {}
-        (Some(placement), true) => owners.extend(tile(placement, &e_v.placement, &selection.windows).ok_or(Invalid::Placement)?),
+    let mut owners = match (&certificate.placement, placed_any) {
+        (None, false) => BTreeSet::new(),
+        (Some(placement), true) => tile(placement, &e_v.placement, &selection.windows).ok_or(Invalid::Placement)?,
         _ => return Err(Invalid::Placement),
+    };
+    if let ReadKind::OwnerPage { owner, .. } = kind
+        && (selected.len() != 1 || selection.windows.len() != 1 || owners.len() != 1 || !owners.contains(owner))
+    {
+        return Err(Invalid::Owners);
     }
+    owners.insert(0);
     let shards = certificate.owners.iter().map(|owner| owner.at_v.row.shard).collect::<Vec<_>>();
     if shards != owners.iter().copied().collect::<Vec<_>>() {
         return Err(Invalid::Owners);
@@ -708,10 +732,19 @@ pub fn verify(
     }
 
     // 5. By kind.
+    let mut owner_page = None;
     match kind {
         ReadKind::Head if v < state.head_watermark => return Err(Invalid::Head),
         ReadKind::Feed { after } if e_v.version > *after => return Err(Invalid::Feed),
         ReadKind::FeedBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v => return Err(Invalid::Feed),
+        ReadKind::OwnerPage { after, owner, witness } => {
+            if *after >= v || e_v.version > *after {
+                return Err(Invalid::Feed);
+            }
+            let proof = certificate.owners.iter().find(|proof| proof.at_v.row.shard == *owner).ok_or(Invalid::Owners)?;
+            let time = verify_time_witness(certificate, database, v, proof, frames.get(owner), judge_time, witness.as_ref())?;
+            owner_page = Some(VerifiedOwnerPage { owner: *owner, epoch: proof.at_v.row.epoch, time });
+        }
         ReadKind::Exact if !frames.values().any(|frame| frame.version == v) => return Err(Invalid::Incomplete),
         ReadKind::Ack(AckCommit::Single { shard }) if frames.get(shard).is_none_or(|frame| frame.version != v) => return Err(Invalid::Ack),
         ReadKind::Ack(AckCommit::Cross { coordinator, participants }) => {
@@ -736,7 +769,46 @@ pub fn verify(
     }
     state.w_cache = state.w_cache.max(fold.w);
     state.placed_from = Some(fold.placed_from);
-    Ok(Verified { w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect() })
+    Ok(Verified { w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect(), owner_page })
+}
+
+fn verify_time_witness(
+    certificate: &Certificate, database: [u8; 16], through: u64, proof: &OwnerProof,
+    complete: Option<&OpenedFrame>, judge_time: Option<Timestamp>, witness: Option<&TimeWitness>,
+) -> Result<Option<Timestamp>, Invalid> {
+    let fold = &certificate.judge.fold;
+    let row = &proof.at_j.row;
+    match witness {
+        None => Ok(None),
+        Some(TimeWitness::Judge) => {
+            if through != fold.w || !complete.is_some_and(|frame| frame.version >= row.last_grant) {
+                return Err(Invalid::Judge);
+            }
+            judge_time.map(Some).ok_or(Invalid::Judge)
+        }
+        Some(TimeWitness::OwnerFrame(sealed)) => {
+            let frame = sealed.frame.open()?;
+            if frame.version > through {
+                return Err(Invalid::Feed);
+            }
+            if certificate.undone.iter().any(|interval| interval.holds(frame.version)) {
+                return Err(Invalid::Undone);
+            }
+            if frame.version <= fold.incarnation.marker_version {
+                return Err(Invalid::Incarnation);
+            }
+            if row.shard == 0 {
+                home_frame(&frame, sealed, database)?;
+            } else {
+                owner_frame(&frame, sealed, row, fold, &fold.trail.tree_root())?;
+            }
+            let time = frame.header.system_time().ok_or(Invalid::Judge)?;
+            if judge_time.is_some_and(|judge| judge < time) {
+                return Err(Invalid::Judge);
+            }
+            Ok(Some(time))
+        }
+    }
 }
 
 /// Home's carve-out (R79 §12.2): its genesis names `D` and the frame is no Mark, on home's own stream. Home is judged

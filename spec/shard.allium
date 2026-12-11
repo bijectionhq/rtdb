@@ -1039,3 +1039,35 @@ entity ScopeCompactionFire {
         (pending and not purge_proved) implies not wakes_home and not increments_failures
     }
 }
+
+-- R87 C.1 OP4 and C.11 D1 OP6.
+-- An authenticated owner page proves its single scope owner under the trail leaf in force at the page end.
+-- The page advances its cursor inside that leaf, and a handoff's giver stops at the version before the boundary.
+-- The dedicated boundary page opens the receiver's placement at the handoff version.
+-- Time evidence is absent, a timed Mark at the page end where the scope owner is sealed through its last grant, or a timed frame of that owner at or below the page end.
+-- An owner time frame must be after the incarnation marker, outside undone intervals, and authenticated under the judge.
+-- The verifier checks the time witness before it advances any client floor.
+entity CertifiedOwnerPage {
+    after: Integer
+    through: Integer
+    trail_from: Integer
+    handoff: Integer?
+    judge_top: Integer
+    judge_time: Integer?
+    sealed_through: Integer?
+    last_grant: Integer
+    witness_version: Integer?
+    witness_time: Integer?
+    time: Integer?
+
+    invariant WithinOwnerTenure {
+        trail_from <= after and after < through
+        (handoff != null) implies through < handoff
+    }
+
+    invariant AuthenticatedTimeLowerBound {
+        (time != null) implies
+            (through == judge_top and sealed_through != null and sealed_through >= last_grant and time == judge_time)
+            or (witness_version != null and witness_version <= through and time == witness_time)
+    }
+}

@@ -260,9 +260,101 @@ fn a_whole_table_read_answers_for_home_and_every_shard_its_window_meets() {
     let world = World::new();
     let mut state = ClientState::default();
     let verified = check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap();
-    assert_eq!(verified, Verified { w: 60, home_epoch: 4, judge_time: None, owners: vec![0, 2] });
+    assert_eq!(verified, Verified { w: 60, home_epoch: 4, judge_time: None, owners: vec![0, 2], owner_page: None });
     assert_eq!(state, ClientState { home_epoch_floor: 4, w_cache: 60, placed_from: Some(10), ..ClientState::default() }, "a pinned read raises no head watermark");
     assert_eq!(verified, check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap(), "any later Mark judges as well (L-V5)");
+}
+
+fn owner_selection() -> Selection {
+    Selection { tables: vec![7], windows: vec![CellRange { start: TOP, end: None }] }
+}
+
+fn owner_time_witness(world: &World, version: u64, time: ContinuingTime) -> TimeWitness {
+    let at = world.owner_at - 1;
+    let header = ContinuingHeader { time, ..header(version, at, shard(2, world.owner_epoch, world.home_epoch), true, None) };
+    let OwnerEvidence::Sealed(opening) = world.sealed_owner(sealed(&world.owner, world.owner_db, at, header)) else { unreachable!() };
+    TimeWitness::OwnerFrame(opening)
+}
+
+#[test]
+fn owner_page_time_uses_only_a_complete_mark_or_a_timed_frame_of_that_owner() {
+    let mut world = World::new();
+    world.judge_time = ContinuingTime::Committed(Timestamp(80));
+    let check = |version, witness| {
+        let mut proof = world.certificate(version);
+        proof.judge = world.timed_control_judge();
+        let kind = ReadKind::OwnerPage { after: 50, owner: 2, witness };
+        let mut state = ClientState::default();
+        let result = verify(&proof, database(HOME), version, &owner_selection(), &kind, &mut state);
+        if result.is_err() { assert_eq!(state, ClientState::default()); }
+        result.map(|verified| verified.owner_page.unwrap().time)
+    };
+    assert_eq!(check(60, Some(TimeWitness::Judge)), Ok(Some(Timestamp(80))));
+    assert_eq!(check(59, Some(TimeWitness::Judge)), Err(Invalid::Judge));
+    assert_eq!(check(59, None), Ok(None));
+    for (version, time, expected) in [
+        (54, ContinuingTime::Committed(Timestamp(72)), Ok(Some(Timestamp(72)))),
+        (54, ContinuingTime::Untimed, Err(Invalid::Judge)),
+        (54, ContinuingTime::Committed(Timestamp(81)), Err(Invalid::Judge)),
+        (60, ContinuingTime::Committed(Timestamp(72)), Err(Invalid::Feed)),
+    ] {
+        assert_eq!(check(59, Some(owner_time_witness(&world, version, time))), expected);
+    }
+}
+
+#[test]
+fn owner_page_time_refuses_an_undone_frame_and_a_frame_at_the_incarnation_marker() {
+    let mut world = World::new();
+    world.undone.push(UndoneLeaf { cap_version: 51, marker_version: 53 });
+    let mut proof = world.certificate(59);
+    let mut fold = world.fold();
+    fold.incarnation = Incarnation { marker_lsn: 12, cap_version: 54, marker_version: 54 };
+    let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+    proof.judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
+    for (version, expected) in [(54, Invalid::Incarnation), (53, Invalid::Undone)] {
+        let witness = owner_time_witness(&world, version, ContinuingTime::Committed(Timestamp(72)));
+        let kind = ReadKind::OwnerPage { after: 55, owner: 2, witness: Some(witness) };
+        let mut state = ClientState { incarnation_lsn: 12, ..Default::default() };
+        assert_eq!(verify(&proof, database(HOME), 59, &owner_selection(), &kind, &mut state), Err(expected));
+    }
+}
+
+#[test]
+fn owner_page_certifies_the_giver_before_the_handoff_and_the_boundary_certifies_the_receiver() {
+    let mut world = World::new();
+    world.w = 61;
+    world.home_time = ContinuingTime::Committed(Timestamp(71));
+    let receiver = [PlacementLeaf { start: 0, end: None, shard: 0 }];
+    let mut trail = world.trail();
+    trail.push(TrailLeaf { version: 60, placement: tree_of(&receiver), ..trail[0] });
+    let mut fold = world.fold();
+    fold.trail = Peaks::of(&trail.iter().map(FoldLeaf::leaf).collect::<Vec<_>>());
+    let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+    let judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
+    let mut giver = world.certificate(59);
+    giver.judge = judge.clone();
+    giver.at_version = TrailProof { leaves: trail.clone(), proof: prove(&trail, 0, 2) };
+    let timed = owner_time_witness(&world, 54, ContinuingTime::Committed(Timestamp(72)));
+    let mut state = ClientState::default();
+    let selection = owner_selection();
+    let verified = verify(&giver, database(HOME), 59, &selection,
+        &ReadKind::OwnerPage { after: 55, owner: 2, witness: Some(timed) }, &mut state).unwrap();
+    assert_eq!(verified.owner_page, Some(VerifiedOwnerPage { owner: 2, epoch: 3, time: Some(Timestamp(72)) }));
+    let OwnerEvidence::Sealed(receiver_time) = world.home_evidence() else { unreachable!() };
+    assert_eq!(verify(&giver, database(HOME), 59, &selection,
+        &ReadKind::OwnerPage { after: 55, owner: 2, witness: Some(TimeWitness::OwnerFrame(receiver_time)) }, &mut state), Err(Invalid::Identity));
+
+    let mut boundary = world.certificate(60);
+    boundary.judge = judge;
+    boundary.at_version = TrailProof { leaves: trail[1..].to_vec(), proof: prove(&trail, 1, 1) };
+    boundary.placement = Some(PlacementProof { leaves: receiver.to_vec(), proof: prove(&receiver, 0, 1) });
+    boundary.owners.truncate(1);
+    assert_eq!(verify(&boundary, database(HOME), 60, &selection,
+        &ReadKind::OwnerPage { after: 59, owner: 2, witness: None }, &mut state), Err(Invalid::Owners));
+    assert_eq!(verify(&boundary, database(HOME), 60, &selection,
+        &ReadKind::OwnerPage { after: 59, owner: 0, witness: None }, &mut state), Err(Invalid::Feed));
+    let verified = verify(&boundary, database(HOME), 60, &selection, &ReadKind::FeedBoundary { after: 59 }, &mut state).unwrap();
+    assert_eq!(verified.owners, [0]);
 }
 
 #[test]

@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/OwnerPageHandoff.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-owner-page-handoff",
+      "config": "verification/tla/OwnerPageHandoff.cfg"
+    },
+    {
+      "name": "tlc-owner-page-handoff-boundaryasownerpage",
+      "config": "verification/tla/OwnerPageHandoffBoundaryAsOwnerPage.cfg",
+      "violation": "GiverPagePrecedesBoundary"
+    },
+    {
+      "name": "tlc-owner-page-handoff-foreigntime",
+      "config": "verification/tla/OwnerPageHandoffForeignTime.cfg",
+      "violation": "TimeHasAuthenticatedSource"
+    },
+    {
+      "name": "tlc-owner-page-handoff-owedmark",
+      "config": "verification/tla/OwnerPageHandoffOwedMark.cfg",
+      "violation": "TimeHasAuthenticatedSource"
+    },
+    {
+      "name": "tlc-owner-page-handoff-untimedaszero",
+      "config": "verification/tla/OwnerPageHandoffUntimedAsZero.cfg",
+      "violation": "TimeHasAuthenticatedSource"
+    }
+  ]
+}

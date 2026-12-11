@@ -18414,7 +18414,7 @@ class ShellTests(unittest.TestCase):
             ("the judge's tenure, incarnation, undone intervals and a known loss bound the cut (R79 §3.3 step 2)",
              "if state.known_loss.is_some_and(|loss| v > loss.c0 && fold.w < loss.declared_at) {", ("if false {",)),
             ("the owners are exactly home and the shards meeting a window, each row proven under E_v and J (CR1)",
-             "let mut owners = BTreeSet::from([0_u32]);", ("let mut owners = BTreeSet::new();",)),
+             "owners.insert(0);", ("owners.remove(&0);",)),
             ("the owners are exactly home and the shards meeting a window, each row proven under E_v and J (CR1)",
              "if shards != owners.iter().copied().collect::<Vec<_>>() {", ("if !owners.iter().all(|owner| shards.contains(owner)) {",)),
             ("the placement run is contiguous and tiles every window (CR1)",
@@ -24919,6 +24919,28 @@ class ShellTests(unittest.TestCase):
             ("X.11 Held folds no placement change",
              "ShardRecord::Held { .. } | ShardRecord::Copy",
              ("ShardRecord::Copy",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_owner_page_handoff_and_time_sources(self):
+        for shell, law, original, mutants in (
+            ("owner-page-handoff", "OP6 proves the scope owner under the placement at the page end",
+             "owners.len() != 1 || !owners.contains(owner)", ("owners.len() != 1",)),
+            ("owner-page-handoff", "OP5 an owner page cannot cross the handoff",
+             "if *after >= v || e_v.version > *after {", ("if *after >= v {",)),
+            ("owner-page-handoff", "OP6 the owner time frame is proven for the page owner",
+             "verify_time_witness(certificate, database, v, proof,",
+             ("verify_time_witness(certificate, database, v, &certificate.owners[0],",)),
+            ("owner-page-handoff", "OP6 the boundary page proves the new leaf at its own version",
+             "after.checked_add(1) != Some(v) || e_v.version != v", ("after.checked_add(1) != Some(v)",)),
+            ("owner-page-time-three-valued", "OP4 absent evidence supplies no time",
+             "match witness {\n        None => Ok(None),", ("match witness {\n        None => Ok(Some(Timestamp(0))),",)),
+            ("owner-page-time-three-valued", "OP4 Mark time requires the Mark cut and an idle sealed owner",
+             "through != fold.w || !complete.is_some_and(|frame| frame.version >= row.last_grant)",
+             ("through != fold.w", "!complete.is_some_and(|frame| frame.version >= row.last_grant)")),
+            ("owner-page-time-three-valued", "OP4 frame time opens its own timed seal at or below the cut",
+             "let time = frame.header.system_time().ok_or(Invalid::Judge)?;",
+             ("let time = frame.header.system_time().unwrap_or(Timestamp(0));",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "OP4 absent evidence supplies no time": "match witness \\{\\s*None => Ok\\(None\\),",
+        "OP4 Mark time requires the Mark cut and an idle sealed owner": "Some\\(TimeWitness::Judge\\) => \\{\\s*if through != fold\\.w \\|\\| !complete\\.is_some_and\\(\\|frame\\| frame\\.version >= row\\.last_grant\\)[\\s\\S]*?judge_time\\.map\\(Some\\)\\.ok_or\\(Invalid::Judge\\)",
+        "OP4 frame time opens its own timed seal at or below the cut": "if frame\\.version > through \\{\\s*return Err\\(Invalid::Feed\\);[\\s\\S]*?let time = frame\\.header\\.system_time\\(\\)\\.ok_or\\(Invalid::Judge\\)\\?;"
+      }
+    }
+  ]
+}

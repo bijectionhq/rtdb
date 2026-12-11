@@ -814,6 +814,12 @@ verification/tla/OwnedRetirementAuthorization.tla	-	tla	retire	r-w9-retire-docs	
 verification/tla/OwnerCensusFence.cfg	-	tla	keep	r-w6-tenure	R87 owner census append fence	design	active
 verification/tla/OwnerCensusFence.tla	-	tla	keep	r-w6-tenure	R87 owner census append fence	design	active
 verification/tla/OwnerCensusFenceUseGrant.cfg	-	tla	keep	r-w6-tenure	R87 owner census append fence	design	active
+verification/tla/OwnerPageHandoff.cfg	-	tla	keep	r-w2-replication	R87 owner-page handoff and witnessed time	design	active
+verification/tla/OwnerPageHandoff.tla	-	tla	keep	r-w2-replication	R87 owner-page handoff and witnessed time	design	active
+verification/tla/OwnerPageHandoffBoundaryAsOwnerPage.cfg	-	tla	keep	r-w2-replication	R87 owner-page handoff and witnessed time	design	active
+verification/tla/OwnerPageHandoffForeignTime.cfg	-	tla	keep	r-w2-replication	R87 owner-page handoff and witnessed time	design	active
+verification/tla/OwnerPageHandoffOwedMark.cfg	-	tla	keep	r-w2-replication	R87 owner-page handoff and witnessed time	design	active
+verification/tla/OwnerPageHandoffUntimedAsZero.cfg	-	tla	keep	r-w2-replication	R87 owner-page handoff and witnessed time	design	active
 verification/tla/OwnerPageJudgeTime.cfg	-	tla	keep	r-w2-replication	Sealed owner-page judge time	design	active
 verification/tla/OwnerPageJudgeTime.tla	-	tla	keep	r-w2-replication	Sealed owner-page judge time	design	active
 verification/tla/OwnerPageJudgeTimeSkipCheck.cfg	-	tla	keep	r-w2-replication	Sealed owner-page judge time	design	active
