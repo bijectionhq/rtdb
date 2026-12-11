@@ -404,6 +404,37 @@ impl<'a> Candidate<'a> {
         self.fold_tallies()
     }
 
+    pub(super) fn record_binding_premises(
+        &mut self, verdicts: &[rtdb_typed::erase::binding::CarrierBinding],
+        local: Option<rtdb_format::log_record::shard::ShardId>,
+    ) -> Result<()> {
+        let placement = self.meta.shard_placement();
+        if verdicts.is_empty() || !placement.registers_units() { return Ok(()); }
+        let carriers: BTreeSet<_> = verdicts.iter().map(|verdict| &verdict.carrier).collect();
+        let mut cells_by_key = BTreeMap::new();
+        for effect in &self.effects {
+            let Effect::Put { table, cells, .. } = effect else { continue; };
+            let Some(Value::Binary(bytes)) = cells.get("_id") else { continue; };
+            let key = rtdb_typed::submit::Key { table: table.clone(), bytes: bytes.clone().into() };
+            if carriers.contains(&key) {
+                let cell = self.registered_cell(table, &EntityId::Binary(bytes.clone()), cells)?;
+                cells_by_key.insert(key, cell);
+            }
+        }
+        let mut recorded = BTreeSet::new();
+        for verdict in verdicts {
+            let carrier = *cells_by_key.get(&verdict.carrier).ok_or_else(super::invalid_record)?;
+            let point = verdict.point;
+            let decision = verdict.decision;
+            let held_here = local.is_some_and(|local| placement.owner(carrier).shard == local)
+                && placement.unit_scopes().binding_at(&point, carrier.place()) == Some(decision.unit());
+            if !held_here && recorded.insert((carrier, point)) {
+                self.effects.push(Effect::BindingPremise { carrier, point, decision });
+            }
+        }
+        Ok(())
+    }
+
     /// Derive the carry from the exact version the erase ends, using the table generation's committed coverage.
     fn kept_counts(
         &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid, versions: &[rtdb_fold_core::erasure::EraseMark],

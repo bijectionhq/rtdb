@@ -510,6 +510,12 @@ impl ShardPlacement {
         Ok(next)
     }
 
+    pub(super) fn discard_binding_premises(&mut self, digests: impl IntoIterator<Item = [u8; 32]>) {
+        for digest in digests {
+            self.scopes.erase_binding(&digest);
+        }
+    }
+
     /// What a `Place` moving `moved` carries of this giver's scopes to its receiver (K13): the anchors of the cells it moves,
     /// the markers of every place it meets, and every closure the giver folded.
     pub fn moved_scopes(&self, moved: &[PlacedRange]) -> CarriedScopes {
@@ -1328,6 +1334,7 @@ impl ShardPlacement {
         }
         let mut next = self.ranges.clone();
         let mut moved = Vec::new();
+        let mut changed_owners = Vec::new();
         let mut from = BTreeSet::new();
         for range in places {
             let (start, end) = match *range {
@@ -1338,7 +1345,14 @@ impl ShardPlacement {
             if u128::from(start) >= end {
                 return Err(invalid("A Place names an empty cell range"));
             }
-            from.extend(self.givers(start, end));
+            let mut changed = false;
+            for giver in self.givers(start, end) {
+                changed |= giver != shard;
+                from.insert(giver);
+            }
+            if changed {
+                changed_owners.push((start, end));
+            }
             moved.push(*range);
             carve(&mut next, start, end);
             if shard != ShardId::HOME {
@@ -1364,6 +1378,7 @@ impl ShardPlacement {
                 }
             }
         }
+        self.scopes.displace_binding_premises(&changed_owners);
         self.ranges = next;
         let previous = self.epochs.get(&shard.0).copied();
         self.placed_epoch(shard, previous, epoch, at);
@@ -2503,6 +2518,15 @@ mod tests {
         let erased_giver = reopened.close_units(&[digest], 8);
         let settled = receiver.with_carried_scopes(&erased_giver.moved_scopes(&moved));
         assert_eq!(settled.unit_scopes().binding_at(&point, carrier), None);
+
+        let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+        let away = reopened.fold_record(&ShardRecord::Place {
+            places: places.clone(), shard: ShardId(1), epoch: 1, seat: None,
+        }, 12).unwrap();
+        assert!(away.unit_scopes().is_marked(&digest, carrier));
+        assert_eq!(away.unit_scopes().binding_at(&point, carrier), None);
+        let back = away.fold_record(&ShardRecord::Place { places, shard: ShardId::HOME, epoch: 0, seat: None }, 20).unwrap();
+        assert_eq!(back.unit_scopes().binding_at(&point, carrier), None);
     }
 
     /// SHARD-v2 §5.1 K13: a `Place` carries the giver's closures with the anchors and markers it moves, and the receiver keeps

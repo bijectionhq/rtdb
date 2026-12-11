@@ -376,6 +376,17 @@ impl UnitScopes {
         self.binding_premises.remove(digest);
     }
 
+    /// Once the owner set of a registered place changes, its prior premises must be carried or rejudged.
+    pub(super) fn displace_binding_premises(&mut self, ranges: &[(u64, u128)]) {
+        if self.binding_premises.is_empty() || ranges.is_empty() { return; }
+        for (digest, place) in &self.markers {
+            let Place::At(prefix) = place else { continue; };
+            if meets_place(*prefix, ranges) {
+                self.binding_premises.remove(digest);
+            }
+        }
+    }
+
     /// The anchor of `unit` with `change` folded ([`UnitAnchor::folded`]); a unit with no row starts from an empty one.
     pub fn fold_anchor(&self, unit: &UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
         let anchor = self.anchors.get(unit).cloned().unwrap_or_default().folded(change)?;
@@ -419,11 +430,7 @@ impl UnitScopes {
         };
         let meets = |place: Place| match place {
             Place::Home => moves_home,
-            Place::At(prefix) => {
-                let first = u64::from(u32::from_be_bytes(prefix)) << 32;
-                let end = u128::from(first) + (1u128 << 32);
-                moved_cells.iter().any(|&(start, stop)| u128::from(start) < end && stop > u128::from(first))
-            }
+            Place::At(prefix) => meets_place(prefix, moved_cells),
         };
         let markers: BTreeSet<_> = self.markers.iter().filter(|(_, place)| meets(*place)).copied().collect();
         let mut binding_premises = BindingPremises::default();
@@ -468,6 +475,12 @@ impl UnitScopes {
     ) -> Self {
         Self { registration, anchors: BTreeMap::new(), markers, grants, binding_premises }
     }
+}
+
+fn meets_place(prefix: [u8; 4], cells: &[(u64, u128)]) -> bool {
+    let first = u64::from(u32::from_be_bytes(prefix)) << 32;
+    let end = u128::from(first) + (1u128 << 32);
+    cells.iter().any(|&(start, stop)| u128::from(start) < end && stop > u128::from(first))
 }
 
 #[cfg(test)]

@@ -463,6 +463,12 @@ pub enum Effect {
     /// SHARD-v2 §5.1 K3 (R56): the marker of `unit` at the place of `cell`, the cell of the row whose write registered it,
     /// kept and folded at that cell's owner, in the same record as the anchor's registration. It stages no event.
     Marker { unit: [u8; 32], cell: rtdb_value::cell::Cell },
+    /// The binding point and verdict the carrier owner folds with its registered write.
+    BindingPremise {
+        carrier: rtdb_value::cell::Cell,
+        point: rtdb_typed::erase::binding::BindingPoint,
+        decision: rtdb_typed::erase::binding::BindingDecision,
+    },
     /// SHARD-v2 §5.1 K6 (R56): the closure of `units` a scoped erase's `Xact` carries to each of its participants, in that
     /// participant's share alone, folded at the `Xact`'s version atomically with the share's writes: every later write of
     /// the participant carrying one is refused `Erased`. Never in a decision's own effects: the coordinator adds it to each
@@ -478,7 +484,7 @@ impl Effect {
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. }
             | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. }
-            | Self::FoldExpired { .. } | Self::Anchor { .. } | Self::Marker { .. } | Self::Closure { .. } => None,
+            | Self::FoldExpired { .. } | Self::Anchor { .. } | Self::Marker { .. } | Self::Closure { .. } | Self::BindingPremise { .. } => None,
         }
     }
 
@@ -492,7 +498,7 @@ impl Effect {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
             Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::FoldExpired { .. }
-            | Self::Anchor { .. } | Self::Marker { .. } | Self::Closure { .. } => None,
+            | Self::Anchor { .. } | Self::Marker { .. } | Self::Closure { .. } | Self::BindingPremise { .. } => None,
         }
     }
 
@@ -570,7 +576,7 @@ pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) ->
             Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, ends_visible: true, .. } => Some((table, id)),
             Effect::EraseVersions { ends_visible: false, .. } | Effect::FamilyErase { .. } | Effect::Put { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } | Effect::FoldExpired { .. }
-            | Effect::Anchor { .. } | Effect::Marker { .. } | Effect::Closure { .. } => None,
+            | Effect::Anchor { .. } | Effect::Marker { .. } | Effect::Closure { .. } | Effect::BindingPremise { .. } => None,
         };
         if let Some((table, EntityId::Binary(key))) = removed && typed(table) {
             removals.rows.insert(RowAddress { table: table.clone(), row_key: key.clone() });
@@ -761,6 +767,9 @@ fn stage_over(
             // state of the owner that keeps the effect, which no event carries.
             Effect::Anchor { unit, change } => meta = meta.fold_anchor(unit, change)?,
             Effect::Marker { unit, cell } => meta = meta.fold_marker(unit, rtdb_fold_persisted::history::registered_place(*cell)),
+            Effect::BindingPremise { carrier, point, decision } => {
+                meta = meta.with_shard_placement(meta.shard_placement().fold_binding_premise(*point, decision.unit(), carrier.place())?);
+            }
             // A scoped erase's closure at this participant, at the `Xact`'s version (SHARD-v2 §5.1 K6).
             Effect::Closure { units } => meta = meta.close_units(units, cut.basis.position()),
             Effect::FoldExpired { table, place, projection, events } => {
@@ -817,6 +826,7 @@ fn stage_over(
             }
         }
     }
+    meta.discard_binding_premises(crate::erased_units::closed_by(effects).into_iter().map(|digest| digest.0));
     super::system_tables::write_declarations(metadata.defines(), before, cut, &mut buffer)?;
     // The folded deadline table records the rows this record removes ahead of its own deadline edits, in the order the
     // writer stages both into the deadline index: a removal ends the slots armed before it, and the record's own arms

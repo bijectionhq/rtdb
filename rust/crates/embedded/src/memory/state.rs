@@ -48,7 +48,7 @@ impl State {
         let at = batch.position().0;
         let time = batch.time().0;
         let (writes, evidence) = match batch.outcome() {
-            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials } => {
+            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => {
                 for cancel in cancelled {
                     self.deadlines.remove(&RowAddress {
                         table: cancel.address.key.table.clone(), row_key: cancel.address.key.bytes.to_vec(),

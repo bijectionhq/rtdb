@@ -197,13 +197,6 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
             | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::Observe(_) => {}
         }
     }
-    let binding_table = rtdb_typed::erase::binding::table();
-    let binding_class = class(&binding_table);
-    for binding in submit.binding_points() {
-        let place = place_in(keys, &binding_class, &binding.place);
-        reach.places.insert(place);
-        reach.cells.insert(cell_in(keys, &binding_table.table_ref(), place, &binding.key()));
-    }
     for add in submit.all_adds() { written.insert(add.table.clone()); }
     if written.iter().any(|table| class(table).is_home()) {
         reach.places.insert(Place::Home);

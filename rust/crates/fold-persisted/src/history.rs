@@ -882,6 +882,11 @@ impl Head<HostRegisters> {
         next
     }
 
+    /// A legacy global or a family resolution folds its own erase marker and invalidates any local positive premises.
+    pub fn discard_binding_premises(&mut self, digests: impl IntoIterator<Item = [u8; 32]>) {
+        self.rest.1.discard_binding_premises(digests);
+    }
+
     /// Folds the anchor `change` at the anchor table row of `unit` (SHARD-v2 §5.1 K2, K4, K6), which this shard owns. The
     /// head's cut and every other register stay; a refusal leaves this head standing.
     pub fn fold_anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey, change: &AnchorChange) -> Result<Self> {

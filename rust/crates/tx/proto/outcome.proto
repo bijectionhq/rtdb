@@ -339,6 +339,14 @@ message Effect {
   message Closure {
     repeated bytes units = 1;
   }
+  // The carrier owner's record of an ordered binding verdict.
+  message BindingPremise {
+    optional uint64 binding_cell = 1;
+    optional bytes subject = 2;
+    optional bytes unit = 3;
+    optional bool created = 4;
+    optional uint64 carrier_cell = 5;
+  }
   oneof kind {
     Put put = 1;
     Delete delete = 2;
@@ -355,6 +363,7 @@ message Effect {
     Anchor anchor = 12;
     Marker marker = 13;
     Closure closure = 14;
+    BindingPremise binding_premise = 15;
   }
 }
 

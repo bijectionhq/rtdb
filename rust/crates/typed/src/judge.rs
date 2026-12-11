@@ -24,6 +24,7 @@ pub enum BatchOutcome {
     Writes {
         branch: Branch,
         writes: Vec<Write>,
+        bindings: Vec<crate::erase::binding::CarrierBinding>,
         adds: Vec<AddResult>,
         condition_adds: Vec<AddResult>,
         row_deadlines: Vec<RowDeadlineEdited>,
@@ -855,19 +856,22 @@ fn judge_arm<V: Predecessor>(
         (_, outcome) => outcome,
     };
     selected.map_err(|cause| match cause {
-        Refusal::BindingUnread(_) | Refusal::BindingParked => cause,
+        Refusal::BindingUnread { .. } | Refusal::BindingParked => cause,
         _ if submit.alternative.is_some() => cause.at(branch.into()),
         _ => cause,
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn bind_carrier(
     overlay: &Overlay<'_, impl Predecessor>,
+    carrier_table: &TableName,
     bindings: &[crate::erase::binding::BindingRef],
     issued: &mut BTreeMap<Vec<u8>, crate::erase::binding::BoundUnit>,
     closing: &BTreeSet<Vec<u8>>,
     carrier: &mut Row,
     emitted: &mut Vec<Write>,
+    verdicts: &mut Vec<crate::erase::binding::CarrierBinding>,
     mutation: usize,
 ) -> Result<(), Refusal> {
     use crate::erase::binding::{self, BindingDecision, BindingRefusal};
@@ -879,6 +883,7 @@ fn bind_carrier(
     {
         return Err(invalid());
     }
+    let carrier_key = Key { table: carrier_table.table_ref(), bytes: carrier.key().into() };
     for binding in bindings {
         if binding.place.is_empty() || binding.place.len() > crate::model::MAX_KEY_BYTES {
             return Err(invalid());
@@ -886,7 +891,7 @@ fn bind_carrier(
         if !overlay.view.visibility.admits_write_label(&binding.place) {
             return Err(Refusal::ProtectedRowUnreadable);
         }
-        let evidence = overlay.view.view.unit_binding(binding)?;
+        let evidence = overlay.view.view.unit_binding(binding, &carrier_key)?;
         let key = binding.key();
         let decision = evidence.decide(binding.intent(), issued.get(&key).copied()).map_err(|refusal| match refusal {
             BindingRefusal::Closed => Refusal::BindingClosed { mutation },
@@ -904,6 +909,8 @@ fn bind_carrier(
         let bytes = unit.bytes();
         if closing.contains(&bytes) { return Err(Refusal::BindingClosed { mutation }); }
         carrier.units.insert(bytes);
+        let point = evidence.point().ok_or(Refusal::EvidenceUnavailable)?;
+        verdicts.push(binding::CarrierBinding { carrier: carrier_key.clone(), point, decision });
     }
     if !crate::model::admitted_row_units(&carrier.units) { return Err(invalid()); }
     Ok(())
@@ -957,6 +964,7 @@ fn materialize<'v, V: Predecessor>(
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
     let mut issued_bindings = BTreeMap::new();
+    let mut binding_verdicts = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
         if let Some(work) = judged.work { work.mutation_checked(); }
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
@@ -1053,7 +1061,7 @@ fn materialize<'v, V: Predecessor>(
                 }
                 if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {
                     if table.is_legal_hold() { return Err(Refusal::InvalidMutation { mutation }); }
-                    bind_carrier(&overlay, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, mutation)?;
+                    bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation)?;
                 }
                 emitted.push(Write::Put { table: table.clone(), row });
             }
@@ -1247,7 +1255,10 @@ fn materialize<'v, V: Predecessor>(
         Err(cause) => return Err(cause),
     };
     writes.extend(bounded);
-    Ok(BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled: cancellations.cancelled, erasures, fit_denials: Vec::new() })
+    Ok(BatchOutcome::Writes {
+        branch, writes, bindings: binding_verdicts, adds, condition_adds, row_deadlines,
+        cancelled: cancellations.cancelled, erasures, fit_denials: Vec::new(),
+    })
 }
 
 fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCondition, mutation: usize) -> Result<(), Refusal> {

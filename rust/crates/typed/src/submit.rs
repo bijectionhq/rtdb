@@ -1088,7 +1088,7 @@ pub enum Refusal {
     BindingClosed { mutation: usize },
     /// The selected arm requires a binding read at the same predecessor.
     #[serde(skip)]
-    BindingUnread(crate::erase::binding::BindingRef),
+    BindingUnread { binding: crate::erase::binding::BindingRef, carrier: Key },
     /// Ordering control: retry the selected binding at a new predecessor after the outstanding decision settles.
     #[serde(skip)]
     BindingParked,
@@ -1343,7 +1343,9 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// The witnessed receipt floor in history time, if this predecessor expires receipts.
     fn escrow_retry_floor(&self) -> Option<i64> { None }
     fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
-    fn unit_binding(&self, _binding: &crate::erase::binding::BindingRef) -> Result<&crate::erase::binding::BindingEvidence, Refusal> {
+    fn unit_binding(&self, _binding: &crate::erase::binding::BindingRef, _carrier: &Key)
+        -> Result<&crate::erase::binding::BindingEvidence, Refusal>
+    {
         Err(Refusal::EvidenceUnavailable)
     }
     fn generation_floor(&self, protection: &[u8; 32]) -> crate::generation_floor::GenerationFloor;

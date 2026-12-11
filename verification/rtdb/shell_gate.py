@@ -6221,7 +6221,7 @@ class ShellTests(unittest.TestCase):
              "if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {",
              "if let Mutation::PutBound { bindings, .. } = op {"),
             ("a selected carrier attaches its resolved unit and may create its live binding in the same arm",
-             "bind_carrier(&overlay, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, mutation)?;",
+             "bind_carrier(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation)?;",
              "let _ = bindings;"),
             ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
              "evidence.decide(binding.intent(), issued.get(&key).copied())",
@@ -6277,6 +6277,20 @@ class ShellTests(unittest.TestCase):
             "            next.scopes.erase_binding(digest);",
             ("            let _ = digest;",),
         )
+
+    def test_ordered_binding_uses_the_carrier_fold_and_records_its_point(self):
+        shell = "erased-units"
+        for law, original, mutant in (
+            ("steady binding reads the carrier's fold before the binding-owner path",
+             "placement.unit_scopes().binding_at(&point, carrier_cell.place())",
+             "read_binding_owner(&point)"),
+            ("the carrier share folds the verdict at its named binding point",
+             ".fold_binding_premise(*point, decision.unit(), carrier.place())?",
+             ".fold_binding_premise(other_point, decision.unit(), carrier.place())?"),
+            ("changing a carrier place's owners invalidates old premises",
+             "self.scopes.displace_binding_premises(&changed_owners);", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_blind_binding_freeze_stays_internal(self):
         shell = "erased-units"

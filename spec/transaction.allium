@@ -434,6 +434,8 @@ invariant InvalidWindowNeverCommits {
 -- The commit resubmits after retryable non-deciding writer replies and in-doubt sends, always under the same key, within the earlier of the statement deadline and the key's not_after, and never starts a wait that would cross that budget.
 -- UnitErasedSinceDecision requires re-planning, ErasureBehind leaves write backoff to the caller, and EraseStagingHeld is retried by reading receipt status.
 -- A bound put resolves its points only in the selected arm and appends the carrier with any create-only live bindings in one decision.
+-- An existing carrier premise and its registration let the carrier owner decide the attachment from its own fold.
+-- A binding verdict records the binding point on the carrier share when installing positive fold state.
 -- A commit ending undecided ends Cancelled or DeadlineExceeded when no send is outstanding, and CompletionUnknown when one may be.
 -- Every change to a transaction's characteristics after its first statement, or to a failed transaction's, is refused TransactionCharacteristicsFixed (25001), and a key declared late is told apart by its own code.
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.

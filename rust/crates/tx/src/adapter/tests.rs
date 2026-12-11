@@ -51,7 +51,7 @@ fn head() -> Head {
 }
 
 impl Predecessor for View {
-    fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef)
+    fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef, _: &rtdb_typed::submit::Key)
         -> Result<&rtdb_typed::erase::binding::BindingEvidence, Refusal>
     {
         self.bindings.get(&binding.key()).ok_or(Refusal::EvidenceUnavailable)
@@ -1102,14 +1102,14 @@ fn decide_with(view: &impl Predecessor, submit: &Submit) -> Result<Resolution, R
 
 #[test]
 fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_units() {
-    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingPoint, BindingRef, BoundUnit};
+    use rtdb_typed::erase::binding::{self, BindingDecision, BindingEvidence, BindingRef, BoundUnit};
     use rtdb_value::{labels::{ReaderScope, WriteLabels}, unit_digest::GenerationUnit};
 
     let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32], expected: None };
     let mut view = defined();
     view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
     view.label_columns.insert(binding::table(), "_place".into());
-    let point = BindingPoint { cell: 54, subject: binding.subject };
+    let point = binding.point(54);
     view.bindings.insert(binding.key(), BindingEvidence::Vacant { point, nonce: [19; 16] });
     let scope = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([binding.place.clone()].into()));
     let generation = GenerationUnit { protection: [8; 32], generation: 7 }.to_unit();
@@ -1121,7 +1121,7 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
     let request = submit(vec![bound_put(b"a", binding.clone()), bound_put(b"b", binding.clone())]);
     let judge = |view: &View, request: &Submit| SubmitJudge::judge_at(view, &scope, PRINCIPAL, request, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
     let Resolution::Append(batch) = judge(&view, &request).unwrap() else { panic!("expected bound puts") };
-    let BatchOutcome::Writes { writes, .. } = batch.outcome() else { panic!("expected writes") };
+    let BatchOutcome::Writes { writes, bindings, .. } = batch.outcome() else { panic!("expected writes") };
     let [Write::Put { table: live, row: binding_row }, Write::Put { row: first, .. }, Write::Put { row: second, .. }] = writes.as_slice()
         else { panic!("one create and two carriers") };
     assert_eq!(*live, binding::table());
@@ -1130,6 +1130,13 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
     assert_eq!(second.units, first.units);
 
     let unit = BoundUnit::from_bytes(bytes).unwrap();
+    assert_eq!(bindings.len(), 2);
+    assert_eq!(bindings[0].point, point);
+    assert_eq!(bindings[0].carrier.bytes.as_ref(), first.key().as_slice());
+    assert_eq!(bindings[0].decision, BindingDecision::Create(unit));
+    assert_eq!(bindings[1].point, point);
+    assert_eq!(bindings[1].carrier.bytes.as_ref(), second.key().as_slice());
+    assert_eq!(bindings[1].decision, BindingDecision::Existing(unit));
     let exact = BindingRef { expected: Some(unit.anchor().digest().0), ..binding.clone() };
     let retry = submit(vec![bound_put(b"c", exact)]);
     view.bindings.insert(binding.key(), BindingEvidence::Live { point, unit });

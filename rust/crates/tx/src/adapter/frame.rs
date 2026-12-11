@@ -78,7 +78,7 @@ impl SubmitFrame {
                 .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
                 .map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
-                branch, writes: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
+                branch, writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
                 row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(),
             },
         })
@@ -89,7 +89,7 @@ impl SubmitFrame {
         use proto::submit_frame::{Outcome, Writes};
         let refused = |refusal: proto::TimeRefusal| Outcome::Refused(refusal as i32);
         let outcome = match &self.outcome {
-            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials } => Outcome::Writes(Writes {
+            BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => Outcome::Writes(Writes {
                 branch: Some(typed::branch(*branch)),
                 fit_denials: fit_denials.iter().map(typed::bound_group).collect(),
                 writes: writes.iter().map(typed::write).collect(),
@@ -187,7 +187,7 @@ impl SubmitFrame {
                 {
                     return Err(invalid_frame());
                 }
-                BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials }
+                BatchOutcome::Writes { branch, writes, bindings: Vec::new(), adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials }
             }
             Outcome::Refused(refusal) => {
                 let expected =

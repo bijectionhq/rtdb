@@ -34,7 +34,7 @@ An operation that requires retired erase evidence receives the retryable `EraseR
 
 ## Ordered unit bindings
 
-The shared binding judgement takes positive liveness from the exact binding cell at the append's predecessor.
+The shared binding judgement takes positive liveness at the append's predecessor.
 A live incumbent is reused, and a vacancy can create a unit using fresh entropy from the deciding append.
 A reference to a particular incarnation requires a matching live incumbent, even after closure evidence retires.
 Store-minted units carry the binding's R97 cell and use an incarnation domain distinct from wrapping generation units.
@@ -51,10 +51,12 @@ A bound carrier that sees an anchor close or freeze during admission also return
 Commit or clear wakes the rejudgement at a current cut via applied-head progress or the poll interval.
 The park ends with ordinary Busy after X8 plus one failover, with the same code used for other incomplete predecessor evidence.
 Once the erase commits and masks the binding, resolving the subject can mint a fresh incarnation and the old exact reference still refuses.
-The canonical request names the binding premises and the applied batch records the chosen carrier attachments.
-The binding row's owner uses its cell at the deciding cut, including inside a split place.
-A cross-owner append requires the binding owner's authenticated premise and a shared Xact covering the carrier and any binding creation.
+The canonical request names the binding references and the applied batch records the chosen carrier attachments.
+The carrier share records the exact binding point and create or existing verdict after its marker.
+When the carrier has no positive premise and marker, the binding row's owner uses its cell at the deciding cut, including inside a split place.
+Cross-owner creation and first attachment require a shared Xact covering both owners and any binding creation.
 The carrier owner's placement snapshot preserves positive binding premises under the binding cell and a digest of the complete logical binding key.
 The carrier can reuse a premise with a marker for its own carrier place.
 An erase copy removes its unit's premise as it folds the closure, so closure retirement cannot restore liveness.
-Placement carries the premises of the markers it transfers to a receiver.
+Placement invalidates premises at a place when its owner set changes.
+The receiver can install current premises with the transferred markers before adoption.

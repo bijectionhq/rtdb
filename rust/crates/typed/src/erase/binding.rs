@@ -67,6 +67,13 @@ pub enum BindingEvidence {
 }
 
 impl BindingEvidence {
+    pub fn point(self) -> Option<BindingPoint> {
+        match self {
+            Self::Vacant { point, .. } | Self::Live { point, .. } => Some(point),
+            Self::Freezing | Self::Closed => None,
+        }
+    }
+
     pub fn decide(self, intent: BindingIntent, issued: Option<BoundUnit>) -> Result<BindingDecision, BindingRefusal> {
         match self {
             Self::Vacant { point, nonce } => {
@@ -152,6 +159,22 @@ pub enum BindingRefusal {
 pub enum BindingDecision {
     Existing(BoundUnit),
     Create(BoundUnit),
+}
+
+impl BindingDecision {
+    pub fn unit(self) -> BoundUnit {
+        match self {
+            Self::Existing(unit) | Self::Create(unit) => unit,
+        }
+    }
+}
+
+/// The selected carrier and the verdict the append reached for one of its binding points.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CarrierBinding {
+    pub carrier: crate::submit::Key,
+    pub point: BindingPoint,
+    pub decision: BindingDecision,
 }
 
 impl BindingPoint {

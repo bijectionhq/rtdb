@@ -338,7 +338,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         ),
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
         | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ArmObservationsUnread(_) | Refusal::ConstraintAboveWriter | Refusal::Reaction(_) | Refusal::IncarnationChanged | Refusal::GlobalChanged
-        | Refusal::ExternalEscrow(_) | Refusal::BindingClosed { .. } | Refusal::BindingUnread(_) | Refusal::BindingParked
+        | Refusal::ExternalEscrow(_) | Refusal::BindingClosed { .. } | Refusal::BindingUnread { .. } | Refusal::BindingParked
         | Refusal::UnitIdTooShort => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
         }
@@ -595,6 +595,13 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             unit: Some(unit.to_vec()),
             cell: match cell { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(*cell) },
         }),
+        Effect::BindingPremise { carrier, point, decision } => Kind::BindingPremise(message::BindingPremise {
+            binding_cell: Some(point.cell),
+            subject: Some(point.subject.to_vec()),
+            unit: Some(decision.unit().bytes()),
+            created: Some(matches!(decision, rtdb_typed::erase::binding::BindingDecision::Create(_))),
+            carrier_cell: match carrier { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(*cell) },
+        }),
         Effect::Closure { units } => Kind::Closure(message::Closure { units: units.iter().map(|unit| unit.to_vec()).collect() }),
         Effect::FoldExpired { table, place, projection, events } =>
             Kind::FoldedExpiry(family::typed::folded_expiry(table, place, projection, events)),
@@ -663,6 +670,23 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             unit: array(required(marker.unit, "a marker's unit")?, "marker unit")?,
             cell: marker.cell.map_or(rtdb_value::cell::Cell::Home, rtdb_value::cell::Cell::At),
         },
+        Kind::BindingPremise(premise) => {
+            use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
+            use rtdb_value::cell::Cell;
+            let point = BindingPoint {
+                cell: required(premise.binding_cell, "a binding premise's cell")?,
+                subject: array(required(premise.subject, "a binding premise's subject")?, "binding premise subject")?,
+            };
+            let unit = premise.unit.as_deref().and_then(BoundUnit::from_bytes)
+                .filter(|unit| unit.anchor().cell_number() == point.cell)
+                .ok_or_else(invalid_record)?;
+            let decision = if required(premise.created, "the binding verdict")? {
+                BindingDecision::Create(unit)
+            } else {
+                BindingDecision::Existing(unit)
+            };
+            Effect::BindingPremise { carrier: premise.carrier_cell.map_or(Cell::Home, Cell::At), point, decision }
+        }
         Kind::Closure(closure) => Effect::Closure {
             units: closure.units.into_iter().map(|unit| array(unit, "closed unit")).collect::<Result<_>>()?,
         },
@@ -748,6 +772,27 @@ mod tests {
             Effect::Marker { unit: [0x11; 32], cell: rtdb_value::cell::Cell::Home },
             Effect::Closure { units: vec![[0x11; 32], [0x12; 32]] },
         ]
+    }
+
+    #[test]
+    fn ordered_binding_share_codec_binds_point_verdict_and_carrier_cell() {
+        use rtdb_typed::erase::binding::{BindingDecision, BindingIntent, BindingPoint, BindingState};
+        use rtdb_value::cell::Cell;
+        let point = BindingPoint { cell: 0x3000_0000_0000_0000, subject: [42; 32] };
+        let created = point.decide(BindingIntent::ResolveOrCreate, BindingState::Vacant, || [3; 16]).unwrap();
+        let effects = vec![
+            Effect::BindingPremise { carrier: Cell::At(0x4000_0000_0000_0002), point, decision: created },
+            Effect::BindingPremise { carrier: Cell::Home, point, decision: BindingDecision::Existing(created.unit()) },
+        ];
+        let tx = record(effects.clone(), Metadata::default());
+        let bytes = TransactionRecord::Tx(tx).encode().unwrap();
+        let TransactionRecord::Tx(reopened) = TransactionRecord::decode(&bytes).unwrap();
+        assert_eq!(reopened.effects(), effects.as_slice());
+
+        let mut malformed = effect(&effects[0]);
+        let Some(proto::effect::Kind::BindingPremise(premise)) = &mut malformed.kind else { panic!("expected a premise"); };
+        premise.binding_cell = Some(point.cell + 1);
+        assert!(effect_of(malformed).is_err());
     }
 
     #[test]
