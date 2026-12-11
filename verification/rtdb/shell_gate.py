@@ -9490,6 +9490,16 @@ class ShellTests(unittest.TestCase):
             ("Some(_) => includes_time(event.system_from),",),
         )
         self.check_rejected_replacements(
+            shell, "typed exact visibility selects the declaration by version",
+            "meta.definition(table, basis)?.visibility.as_ref()",
+            ("meta.table(table)?.visibility.as_ref()", "meta.definition_at(table, head.cut().system_time)?.visibility.as_ref()"),
+        )
+        self.check_rejected_replacements(
+            shell, "typed exact generation selects the declaration by version",
+            "self.head.meta.definition(table, self.cut.basis).map_or(0, |definition| definition.generation)",
+            ("self.head.meta.definition_at(table, self.cut.system_time).map_or(0, |definition| definition.generation)",),
+        )
+        self.check_rejected_replacements(
             shell, "the model's V11 refuses a time that falls with its version and no other",
             "if high_time < low_time {", ("if high_time <= low_time {", "if false {"),
         )

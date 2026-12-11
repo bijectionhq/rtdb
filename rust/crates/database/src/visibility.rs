@@ -81,6 +81,10 @@ pub fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp
     head.fold().meta.visibility_at(table, at)
 }
 
+pub(crate) fn visibility_at_cut<'a>(head: &'a CapturedHead, table: &TableRef, basis: Basis) -> Option<&'a Visibility> {
+    Visibility::builtin(table).or_else(|| head.fold().meta.definition(table, basis)?.visibility.as_ref())
+}
+
 /// The bytes reading a hold's publication row may take.
 const PUBLICATION_READ_BYTES: u64 = 1 << 20;
 
@@ -90,7 +94,7 @@ async fn scoped_hold_publication(
     head: &CapturedHead, storage: &DatabaseFiles, hold: &ScopedHold, at: Cut, labels: &LabelScope,
 ) -> Result<Option<StoredEvent>> {
     let Some(table) = head.fold().snapshot().table_catalog().table_of(hold.publication.table) else { return Ok(None) };
-    let Some(visibility) = visibility_at(head, table, at.system_time) else {
+    let Some(visibility) = visibility_at_cut(head, table, at.basis) else {
         return Ok(None);
     };
     let reads = storage.point_histories(head, at, [(table.clone(), hold.publication.iid)], PUBLICATION_READ_BYTES).await?;
@@ -128,5 +132,30 @@ mod tests {
         assert!(!visible_to_labels(None, &event(1), &labels));
         assert!(visible_to_labels(Some(&declared), &event(1), &labels));
         assert!(!visible_to_labels(Some(&declared), &event(2), &labels));
+    }
+
+    #[tokio::test]
+    async fn a_tied_cut_keeps_its_visibility_declaration_and_index_generation() -> Result<()> {
+        use rtdb_fold_persisted::meta::BranchTable;
+        use rtdb_unit_store::cache::BufferPool;
+
+        let empty = CapturedHead::empty_in_memory([1; 16]);
+        let table = TableRef::new("public", "docs");
+        let at = |version| Cut { basis: Basis::new([1; 16], version), system_time: Timestamp(10) };
+        let meta = empty.fold().meta.advance(at(1))?.define(table.clone(), BranchTable {
+            visibility: Some(Visibility { column: "label".into() }), generation: 1, ..BranchTable::default()
+        }, Timestamp::MIN)?.advance(at(2))?.define(table.clone(), BranchTable {
+            generation: 2, ..BranchTable::default()
+        }, Timestamp::MIN)?;
+        let head = CapturedHead::from(empty.fold().clone().with_meta(Arc::new(meta)));
+        let scope = rtdb_value::labels::ReaderScope::PublicOnly;
+        assert_eq!(scope.for_table(visibility_at_cut(&head, &table, at(1).basis).is_some()), rtdb_value::labels::RowAccess::Hidden);
+        assert_eq!(scope.for_table(visibility_at_cut(&head, &table, at(2).basis).is_some()), rtdb_value::labels::RowAccess::All);
+        let storage = DatabaseFiles::from(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())));
+        for version in [1, 2] {
+            let ranges = crate::ordered_reads::OrderedRanges::open(&head, &storage, at(version), &BTreeSet::new()).await?;
+            assert_eq!(ranges.generation(&table), version);
+        }
+        Ok(())
     }
 }

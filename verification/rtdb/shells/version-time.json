@@ -40,6 +40,18 @@
       }
     },
     {
+      "paths": ["rust/crates/database/src/visibility.rs"],
+      "require": {
+        "typed exact visibility selects the declaration by version": "meta\\.definition\\(table, basis\\)\\?\\.visibility\\.as_ref\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/ordered_reads.rs"],
+      "require": {
+        "typed exact generation selects the declaration by version": "self\\.head\\.meta\\.definition\\(table, self\\.cut\\.basis\\)\\.map_or\\(0, \\|definition\\| definition\\.generation\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/shard/src/model/laws.rs"
       ],

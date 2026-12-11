@@ -10,7 +10,7 @@ use crate::{
     read::ReadAdmission,
     read_capture::CapturedHead,
     read_files::{DatabaseFiles, ReadBudget},
-    visibility::visibility_at,
+    visibility::visibility_at_cut,
 };
 use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
@@ -128,7 +128,7 @@ pub(crate) async fn read_typed_at(
         std::iter::once(query.predicate.table.clone()).chain(query.predicate.memberships().map(|(_, index)| index.registry.table.clone()))
     }).collect();
     let visible_table = |name: &TableName| {
-        scope.for_table(visibility_at(head, &name.table_ref(), cut.system_time).is_some()) != RowAccess::Hidden
+        scope.for_table(visibility_at_cut(head, &name.table_ref(), cut.basis).is_some()) != RowAccess::Hidden
     };
     let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
     opened.extend(queries.iter()
@@ -558,7 +558,7 @@ impl SectionSource for DurableSections<'_> {
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { Some(self.head.cut().basis.version()) }
 
     fn visibility_column(&self, table: &TableRef) -> Option<&str> {
-        visibility_at(self.head, table, self.cut.system_time).map(|visibility| visibility.column.as_str())
+        visibility_at_cut(self.head, table, self.cut.basis).map(|visibility| visibility.column.as_str())
     }
 
     async fn prepare_units(&mut self, tables: &BTreeSet<TableRef>) -> Result<()> {
@@ -768,7 +768,7 @@ async fn seek_rank_rows(
 ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
     let table = def.def.table.table_ref();
     let found = seek_ranges(captured, &table, ranges, budget).await?;
-    let visibility = visibility_at(head, &table, cut.system_time);
+    let visibility = visibility_at_cut(head, &table, cut.basis);
     let access = scope.for_table(visibility.is_some());
     let visible = |cells: &StructFields<Value>| access.admits(visibility.and_then(|column| column.label(cells)));
     let mut entries = Vec::with_capacity(found.len());

@@ -356,6 +356,7 @@ A follower's `FollowerAdapter` refuses writes, change feeds and linearizable rea
 
 After database admission, the principal supplies its effective ReaderScope from the configured grant or capability leaf.
 The one visibility rule in `rtdb_value::labels` combines the reader scope with the table's visibility declaration at the admitted cut.
+Typed reads select that declaration and the index generation by the admitted cut's version, including when a later commit has the same system time.
 Queries without ReadProtected filter the rows of governed tables.
 A decision uses the same visibility rule through `DecisionVisibility`, which returns a typed refusal when it encounters an unreadable version.
 The typed submission judge applies this to the rows and change images read by guards and to the predecessor of a bounded add.

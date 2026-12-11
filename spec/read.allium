@@ -382,6 +382,8 @@ entity SealedSnapshotRead {
 -- SQL mutation inputs, assertions, and tracked reads of a read-write transaction are decision reads.
 -- SQL examines a restricted decision's winning version before applying data predicates or joins.
 -- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
+-- Typed read visibility and index generation select the declaration by the admitted cut's version.
+-- At equal system times, a later declaration does not change an earlier exact cut's visibility or generation.
 -- Filters, pagination and aggregates operate on rows admitted by visibility.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
 -- A cached block summary may contribute only when every version in the block passes that rule and the erase mask.
