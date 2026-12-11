@@ -51,7 +51,7 @@
         "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
-        "the receiver takes the giver's frames in (frontier, Place] with home's global records and copies them": "let\\s+frames\\s*=\\s*own_tail\\(giver_log,\\s*handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;[\\s\\S]*?global_records\\(home_log,\\s*frontier\\.max\\(applied\\),\\s*handoff\\.place\\)\\.await\\?\\s*\\};\\s*receiver\\.apply_tail\\(\\&unapplied,\\s*globals,\\s*handoff\\.place,\\s*\\&handoff\\.places\\)\\.await\\?;[\\s\\S]*?Ok\\(\\(tail,\\s*carried(?:\\s*\\|\\|\\s*staged)?\\)\\)"
+        "the receiver takes the giver's frames in (frontier, Place] with home's global records and copies them": "let\\s+frames\\s*=\\s*own_tail\\(giver_log,\\s*handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+tail\\s*=\\s*copied_within\\(&frames,\\s*unpublished\\)\\?;\\s*let\\s+carried\\s*=\\s*stage_received\\(home_log,\\s*Some\\(giver_log\\),\\s*giver_head,\\s*handoff,\\s*receiver,\\s*frontier,\\s*&frames,\\s*floors\\)\\.await\\?;\\s*Ok\\(\\(tail,\\s*carried\\)\\)[\\s\\S]*?global_records\\(home_log,\\s*frontier\\.max\\(applied\\),\\s*handoff\\.place\\)\\.await\\?\\s*\\};\\s*receiver\\.apply_tail\\(\\&unapplied,\\s*globals,\\s*handoff\\.place,\\s*\\&handoff\\.places\\)\\.await\\?;"
       }
     },
     {

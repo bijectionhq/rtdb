@@ -4621,6 +4621,37 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements("shard-owner-loss", law, "            if loss.shard == ShardId::HOME {", ("            if false {",))
 
+    def test_a_receiver_whose_giver_was_lost_after_the_place_adopts_with_a_lost_tail(self):
+        """SHARD-v2 R60 L8, S4: a giver lost before its receiver adopted leaves no tail; the receiver adopts `AdoptedTail::Lost`."""
+        shell = "owner-loss-l8"
+        lost = "a giver is lost after its Place exactly when the database that held its stream there is neither its current one nor one a merge gave back (SHARD-v2 R60 L8)"
+        for law, original, replacement in (
+            ("a receiver whose giver was declared lost after the Place adopts with no tail, before it reads any giver log (SHARD-v2 R60 L8, S4)",
+             "    if super::own_log::giver_lost(received.placement, &handoff) {", "    if false {"),
+            ("a live giver's tail is read from the database that held its stream at the Place (SHARD-v2 R60 L8, P1 §4)",
+             "received.placement.database_at(handoff.giver, handoff.place.0)", "received.placement.stream_of(handoff.giver).map(|own| own.database())"),
+            (lost, "stream.since >= place", "stream.since < place"),
+            (lost, "\n        && !placement.merged_streams().any(|(_, merged)| merged.shard() == handoff.giver && merged.held_at(place))", ""),
+            (lost, "    handoff.giver != ShardId::HOME\n        && placement", "    placement"),
+            # A lost giver's adoption recorded as an empty copied tail: a replay could not tell a lost tail from an empty one.
+            ("a lost giver's adoption carries the Lost tail, never an empty copied one, and reads no giver log (SHARD-v2 R60 L8)",
+             "receiver.append_adopted(handoff.place, handoff.giver, None, rtdb_format::log_record::shard::AdoptedTail::Lost).await",
+             "receiver.append_adopted(handoff.place, handoff.giver, None, rtdb_format::log_record::shard::AdoptedTail::Copied(Vec::new())).await"),
+            ("a live giver's adoption asks its completeness through the Place and copies its tail (SHARD-v2 §2, R60 L8)",
+             "let carried = stage_received(home_log, Some(giver_log), giver_head", "let carried = stage_received(home_log, None, giver_head"),
+            ("the Lost tail is additive, at its own oneof tag, and encodes apart from an empty copied tail (SHARD-v2 R60 L8)",
+             "AdoptedTail::Lost => WireAdoptedTail::Lost(Empty {}),", "AdoptedTail::Lost => WireAdoptedTail::Copied(CopiedTail { frames: Vec::new() }),"),
+            ("the Lost tail is additive, at its own oneof tag, and encodes apart from an empty copied tail (SHARD-v2 R60 L8)",
+             '    #[prost(message, tag = "6")]\n    Lost(Empty),', '    #[prost(message, tag = "5")]\n    Lost(Empty),'),
+            ("a lost-tail adoption over the wire is keyed by the Place and takes the named history holds first (SHARD-v2 R60 L8, R76)",
+             "    if receiver.adopted(handoff.place) {\n        return Ok(None);\n    }\n    let floors = home.floor_work(",
+             "    let floors = home.floor_work("),
+            ("home never adopts a lost tail: a lost giver's merge completes through its successor (SHARD-v2 R60 L8, P1 §3 L-a)",
+             '                return Err(invalid("Home adopts no lost tail: a lost giver\'s merge completes through its successor"));',
+             '                return Ok(());'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_declared_loss_pauses_and_its_succession_undoes_by_cut(self):
         # SHARD-v2 R60 L1, L2, L3, R1: the records of a declared loss of an owner while home survives.
         shell = "shard-loss"
@@ -8039,10 +8070,10 @@ class ShellTests(unittest.TestCase):
         for shell, law, original, mutants in (
             ("shard-kept-totals",
              "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "    Ok((tail, carried || staged))", ("    Ok((tail, staged))", "    Ok((tail, carried))")),
+             "    Ok(carried || staged)", ("    Ok(staged)", "    Ok(carried)")),
             ("shard-kept-totals",
              "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             staged_split, ("let staged = return Ok((tail, false));", "let staged = false;")),
+             staged_split, ("let staged = return Ok(false);", "let staged = false;")),
             ("shard-kept-totals",
              "a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
              staged_home, (staged_home.replace("|| carried", "&& carried"), staged_home.replace(" || carried", ""))),
@@ -10666,8 +10697,8 @@ class ShellTests(unittest.TestCase):
             ("a landed frame is forwarded at most once",
              "if !forwarded.iter().any(|held| held.version == frame.version) {", "if true {"),
             ("an adopted copied tail is bounded by U before the receiver applies it",
-             "    let tail = copied_within(&frames, unpublished)?;\n    let applied = receiver.applied_through();",
-             "    let applied = receiver.applied_through();"),
+             "    let tail = copied_within(&frames, unpublished)?;\n    let carried = stage_received(",
+             "    let carried = stage_received("),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -13670,8 +13701,9 @@ class ShellTests(unittest.TestCase):
              "        for key in stale {\n            held.remove(&key);",
              ("        for key in stale {\n            let _ = key;",)),
             (f"an adoption publishes the receiver's carries and epoch sets before it appends its Adopted, whoever calls it ({stats})",
-             "    receiver.publish_carries(flush, carried).await?;\n    receiver.append_adopted",
-             ("    receiver.append_adopted", "    let _ = (flush, carried);\n    receiver.append_adopted")),
+             "    receiver.publish_carries(flush, carried).await?;\n    receiver.append_adopted(handoff.place, handoff.giver, None, tail)",
+             ("    receiver.append_adopted(handoff.place, handoff.giver, None, tail)",
+              "    let _ = (flush, carried);\n    receiver.append_adopted(handoff.place, handoff.giver, None, tail)")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (

@@ -114,6 +114,11 @@ pub enum AdoptedTail {
     Reference { first: u64, last: u64 },
     /// Stage 2: the giver's frames, copied, at most `U` bytes of them.
     Copied(Vec<Vec<u8>>),
+    /// SHARD-v2 R60 L8: the giver was declared lost after the `Place` and before the receiver adopted it, so none of its frames
+    /// above its durable root survives. The receiver's base is the giver's durable root and there is no tail: every version above
+    /// that root is undone by the loss's cut. Only a split receiver adopts so; a merge into home whose giver is lost completes
+    /// through the giver's successor instead (R60 P1 §3 L-a).
+    Lost,
 }
 
 /// What a participant's copy of the decision at `v` holds (SHARD-v2 §4 X4).

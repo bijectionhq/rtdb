@@ -106,7 +106,7 @@ pub use text_sum::{anchor_sample, owner_text_corrections, owner_text_sum, sample
 pub use remote_peers::{Adoption, DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads, RemotePeers};
 #[cfg(test)]
 pub(crate) use remote_topology::repeated_split_for_tests;
-pub use remote_topology::{ReadTail, RemoteMerged, Seat, adopt_over, complete_registration, database_of, fail_over_remote, fail_over_stalled, give_back_remote, merge_remote, prepare_own, split_remote};
+pub use remote_topology::{ReadTail, RemoteMerged, Seat, adopt_over, adopt_over_lost, complete_registration, database_of, fail_over_remote, fail_over_stalled, give_back_remote, merge_remote, prepare_own, split_remote};
 pub use home_side::{BatchGranted, CallKey, DropReplies, HomeEndpoint, HomeSide, LocalHome, LossyHome, Owing, RemoteShardPort, Report, Resending, SubmitAnswer, grant_batch_over, submit_over, is_peer_lost, peer_lost, resending};
 pub use seated::{SeatedCore, Assigned, SeatScope, SeatScopeJobs, Plan, Reconciled, RunningShard, SeatedFactory, SeatedHost, ShardHandle, ShardNode, assigned, plan, start_seated};
 pub use seat_candidates::SeatCandidates;

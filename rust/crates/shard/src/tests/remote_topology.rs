@@ -10,7 +10,7 @@ use super::stage2b::parts_on;
 use super::*;
 use crate::seat_candidates::Candidates;
 use crate::{
-    DropReplies, HomeEndpoint, HomeSide, LossyHome, ParticipantHead, ParticipantHeads, ReadTail, Resending, adopt_over,
+    DropReplies, HomeEndpoint, HomeSide, LossyHome, ParticipantHead, ParticipantHeads, ReadTail, Resending, adopt_over, adopt_over_lost,
     complete_registration, fail_over_remote, give_back_remote, merge_remote, prepare_own, Seat, split_remote,
 };
 
@@ -150,6 +150,53 @@ async fn a_split_is_placed_once_and_adopted_once_by_a_receiver_on_another_machin
         None, "Adopted is idempotent, keyed by the Place's version");
     assert!(giver_log.tail(giver, Version(0), Version(u64::MAX)).await.unwrap().iter().any(|frame| frame.version.0 == written),
         "the giver's tail is read from its database's read seat");
+}
+
+/// SHARD-v2 R60 L8 (unrun; GUESSED fixtures: home's loss records are appended directly, as `lose_owners` appends them, with the
+/// giver's head standing for its durable root; the successor's id is arbitrary): a giver declared lost after the `Place` and before
+/// the receiver adopted leaves no tail. Before the succession the giver is not lost; after it the receiver adopts with
+/// `AdoptedTail::Lost`, asking home no completeness, and the adoption is keyed by the `Place`.
+#[tokio::test]
+async fn a_receiver_whose_giver_was_lost_after_the_place_adopts_with_a_lost_tail() {
+    use rtdb_format::log_record::shard::AdoptedTail;
+    let loopback = Loopback::new();
+    let ports = loopback.staged(2).await;
+    let giver = ShardId(1);
+    let mut one = loopback.database.writer_on(giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).await;
+    one.transact(&[delete(b"a", ONE)]).await;
+
+    let receiver = ShardId(2);
+    let side = loopback.side(&loopback.database.home);
+    prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE).await.unwrap();
+    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
+    one.catch_up().await.unwrap();
+    let home = &loopback.database.home;
+    assert!(!crate::own_log::giver_lost(&home.placement(), &handoff), "a giver that runs is not lost");
+
+    // L1, L2: the giver is declared lost and succeeded at a cut below the `Place`.
+    let lost = home.placement().stream_of(giver).expect("the giver writes a database of its own").database();
+    let successor = Uuid::from_u128(0x4c38);
+    let cut = Version(handoff.place.0 - 1);
+    home.declare_owner_lost(giver, lost, successor, cut).await.unwrap();
+    let epoch = home.placement().epoch(giver).unwrap() + 1;
+    home.succeed_owner(giver, successor, epoch, cut).await.unwrap();
+    // GUESS: the procedure's `Restored` committed, so home is no longer *Restoring* and grants the receiver's `Adopted`.
+    home.end_losses();
+    assert!(crate::own_log::giver_lost(&home.placement(), &handoff), "the succession above the Place lost the giver's tail");
+
+    let receiver_port = loopback.node_of(2, Arc::clone(&side)).await;
+    let mut fresh = ShardWriter::new(parts_on(&loopback.database, receiver, handoff.epoch, Arc::clone(&receiver_port) as Arc<dyn ShardPort>)).unwrap();
+    let adopted = adopt_over_lost(&*side, loopback.database.log.as_ref(), one.head(), &handoff, &mut fresh, Version(0), None)
+        .await.unwrap().expect("the receiver adopts with no tail");
+    assert!(adopted.through >= handoff.place);
+    assert!(fresh.adopted(handoff.place));
+    assert_eq!(adopt_over_lost(&*side, loopback.database.log.as_ref(), one.head(), &handoff, &mut fresh, Version(0), None).await.unwrap(), None,
+        "the lost adoption is keyed by the Place's version");
+    let receiver_log = loopback.databases.reader(loopback.database_of(2)).unwrap();
+    let frames = crate::own_log::own_tail(receiver_log.as_ref(), receiver, Version(0), Version(u64::MAX)).await.unwrap();
+    assert!(frames.iter().any(|frame| matches!(&frame.record,
+        Record::Shard(ShardRecord::Adopted { place, tail: AdoptedTail::Lost, .. }) if *place == handoff.place.0)),
+        "the receiver's own log holds an Adopted with the lost tail");
 }
 
 /// SHARD-v2 ix-stats (R27): a receiver on another machine takes the moved place's epoch set whole from the giver's head,

@@ -62,7 +62,7 @@
         "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
-        "adopt takes the giver's frames above its root through the Place, and drops what the receiver's head holds": "let\\s+frames\\s*=\\s*own_tail\\(giver_log,\\s*handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+tail\\s*=\\s*copied_within\\(\\&frames,\\s*unpublished\\)\\?;\\s*let\\s+applied\\s*=\\s*receiver\\.applied_through\\(\\);\\s*let\\s+unapplied:\\s*Vec<CommittedFrame>\\s*=\\s*frames\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*>\\s*applied\\)\\.cloned\\(\\)\\.collect\\(\\);"
+        "adopt takes the giver's frames above its root through the Place, and drops what the receiver's head holds": "let\\s+frames\\s*=\\s*own_tail\\(giver_log,\\s*handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+tail\\s*=\\s*copied_within\\(\\&frames,\\s*unpublished\\)\\?;\\s*let\\s+carried\\s*=\\s*stage_received\\(home_log,\\s*Some\\(giver_log\\),\\s*giver_head,\\s*handoff,\\s*receiver,\\s*frontier,\\s*&frames,\\s*floors\\)\\.await\\?;[\\s\\S]*?async\\s+fn\\s+stage_received\\([\\s\\S]*?\\{\\s*let\\s+applied\\s*=\\s*receiver\\.applied_through\\(\\);\\s*let\\s+unapplied:\\s*Vec<CommittedFrame>\\s*=\\s*frames\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*>\\s*applied\\)\\.cloned\\(\\)\\.collect\\(\\);"
       }
     }
   ]

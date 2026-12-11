@@ -38,7 +38,7 @@ use super::home_side::HomeSide;
 use super::own_log::{OwnLogPort, ShardDatabases, own_tail};
 use super::port::CommittedFrame;
 use super::remote_peers::{DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads};
-use super::remote_topology::{adopt_over, received_handoff};
+use super::remote_topology::{adopt_over, adopt_over_lost, received_handoff};
 use super::sharded::{clears_named_floor, starts_on, trim_due};
 use super::topology::{StreamTail, global_records, invalid, split_receiver_base};
 use super::{Bound, ClaimOpener, FamilyClosure, JobsReport, ScopeJobs, ShardFlush, ShardPort, ShardRoot, ShardWriter, ShardWriterParts, TokenClaims, UnpublishedGate};
@@ -894,14 +894,20 @@ pub(super) async fn adopt_received(
     if writer.adopted(handoff.place) || listed.is_some_and(|root| root.frontier > handoff.place) {
         return Ok(None);
     }
+    let giver_head = received.heads.durable_head(handoff.giver).await?.head;
+    // L8 (SHARD-v2 R60): a giver declared lost after the `Place` left no tail above its durable root, which the base holds; the
+    // receiver adopts with none, and the loss's cut undoes every version above that root.
+    if super::own_log::giver_lost(received.placement, &handoff) {
+        return adopt_over_lost(received.home, received.home_tail, &giver_head, &handoff, writer, frontier, Some(received.flush)).await;
+    }
+    // The giver's tail lies in the database that held its stream at the `Place`.
     let database = if handoff.giver == ShardId::HOME {
         received.home_database
     } else {
-        received.placement.stream_of(handoff.giver).map(|own| own.database())
+        received.placement.database_at(handoff.giver, handoff.place.0)
             .ok_or_else(|| invalid("The giver's stream lives in a database of its own"))?
     };
     let giver_log = received.databases.reader(database).await?;
-    let giver_head = received.heads.durable_head(handoff.giver).await?.head;
     adopt_over(
         received.home, received.home_tail, giver_log.as_ref(), &giver_head, &handoff, writer, frontier, received.unpublished,
         Some(received.flush),

@@ -714,6 +714,53 @@ pub(super) async fn stage_adoption(
     }
     let frames = own_tail(giver_log, handoff.giver, frontier, handoff.place).await?;
     let tail = copied_within(&frames, unpublished)?;
+    let carried = stage_received(home_log, Some(giver_log), giver_head, handoff, receiver, frontier, &frames, floors).await?;
+    Ok((tail, carried))
+}
+
+/// [`adopt_tail`] for a `Place` whose giver was declared lost after it and before the receiver adopted it (SHARD-v2 R60 L8,
+/// [`giver_lost`]): the receiver's base is the giver's durable root, `frontier` its frontier, and there is no tail. Home's global
+/// records through the `Place` are applied over the base, the named history holds kept, the giver's carries read from `giver_head`,
+/// its durable head, and the `Adopted` carries [`AdoptedTail::Lost`](rtdb_format::log_record::shard::AdoptedTail::Lost).
+///
+/// No completeness is asked: the giver's every version above its durable root lies above the loss's cut, undone by it, and the
+/// succession discharged every grant of the giver's old epoch (V5′ "fenced past"). The moved places' deadline slots lived in the
+/// lost log: the restore that ends the loss reconciles every owner's deadlines over its own places at the cut (R60 §3, S2), so none
+/// is carried here.
+pub(super) async fn adopt_lost_tail(
+    home_log: &dyn StreamTail, giver_head: &HeadState, handoff: &super::Handoff, receiver: &mut ShardWriter, frontier: Version,
+    flush: Option<&dyn ShardFlush>, floors: &rtdb_writer::plane::NamedFloors,
+) -> Result<Option<Bound>> {
+    if receiver.shard() != handoff.receiver {
+        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Only the shard a Place gave places to adopts its tail"));
+    }
+    if receiver.adopted(handoff.place) {
+        return Ok(None);
+    }
+    let carried = stage_received(home_log, None, giver_head, handoff, receiver, frontier, &[], floors).await?;
+    receiver.publish_carries(flush, carried).await?;
+    receiver.append_adopted(handoff.place, handoff.giver, None, rtdb_format::log_record::shard::AdoptedTail::Lost).await
+}
+
+/// Whether the giver of `handoff` was declared lost after its `Place` (SHARD-v2 R60 L8): the database that held the giver's stream
+/// at the `Place` is neither its current one nor one a merge gave back, so a `ShardSuccession` above the `Place` moved the stream
+/// to the giver's successor, and nothing of the lost database above its durable root is read. Home is never a lost owner.
+pub(super) fn giver_lost(placement: &rtdb_fold_persisted::history::ShardPlacement, handoff: &super::Handoff) -> bool {
+    let place = handoff.place.0;
+    handoff.giver != ShardId::HOME
+        && placement.stream_of(handoff.giver).is_some_and(|stream| stream.since >= place)
+        && !placement.merged_streams().any(|(_, merged)| merged.shard() == handoff.giver && merged.held_at(place))
+}
+
+/// The receiver's side of an adoption after the giver's tail is read (SHARD-v1 §9 step 2, SHARD-v2 R12, R28): `frames`, the tail,
+/// applied over home's global records through the `Place`, the named history holds kept, the giver's deadline slots moved from
+/// `giver_log` where it is readable, and its kept-total carries and staged parts read from `giver_head`. Answers whether the moved
+/// places hold carries.
+#[allow(clippy::too_many_arguments)]
+async fn stage_received(
+    home_log: &dyn StreamTail, giver_log: Option<&dyn HomeLog>, giver_head: &HeadState, handoff: &super::Handoff,
+    receiver: &mut ShardWriter, frontier: Version, frames: &[CommittedFrame], floors: &rtdb_writer::plane::NamedFloors,
+) -> Result<bool> {
     let applied = receiver.applied_through();
     let unapplied: Vec<CommittedFrame> = frames.iter().filter(|frame| frame.version > applied).cloned().collect();
     let globals = if handoff.giver == ShardId::HOME {
@@ -728,14 +775,16 @@ pub(super) async fn stage_adoption(
     // places' history a hold names is never held by no owner, however the giver is trimmed or retired after.
     receiver.take_named_floors(floors).await?;
     // The moved places' deadline slots arrive with the places, before the `Adopted` that makes the receiver their owner
-    // (SHARD-v2 R12, V8).
-    receiver.carry_slots(giver_log, handoff.place, &handoff.places).await?;
+    // (SHARD-v2 R12, V8). A lost giver's slots went with its log: the loss's restore reconciles them (R60 L8, S2).
+    if let Some(giver_log) = giver_log {
+        receiver.carry_slots(giver_log, handoff.place, &handoff.places).await?;
+    }
     // So do its kept-total carries, read from the giver's head, root and tail, never from the tail alone: an erase the
     // giver's log was trimmed past leaves no frame to replay (SHARD-v2 ix-guard, R28).
     let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;
     // And its staged publication parts, by cell span, authenticated against the giver's sealed staging root (SHARD-v2 R37, R57 §7).
     let staged = receiver.carry_staged_parts(giver_head, handoff.place, &handoff.places).await?;
-    Ok((tail, carried || staged))
+    Ok(carried || staged)
 }
 
 /// `shard`'s committed frames in `(after, through]`, read from `log`, the log its stream lives in: its own database's,

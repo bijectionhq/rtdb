@@ -155,7 +155,7 @@ pub(super) struct Adopted {
     from: u32,
     #[prost(bytes = "vec", optional, tag = "3")]
     root: Option<Vec<u8>>,
-    #[prost(oneof = "WireAdoptedTail", tags = "4, 5")]
+    #[prost(oneof = "WireAdoptedTail", tags = "4, 5, 6")]
     tail: Option<WireAdoptedTail>,
 }
 
@@ -165,6 +165,10 @@ enum WireAdoptedTail {
     Reference(TailReference),
     #[prost(message, tag = "5")]
     Copied(CopiedTail),
+    /// SHARD-v2 R60 L8, additive: the giver was lost before the receiver adopted, so there is no tail. Absent from every other
+    /// `Adopted`, whose bytes are unchanged.
+    #[prost(message, tag = "6")]
+    Lost(Empty),
 }
 
 /// SHARD-v2 R63: home's record that `shard` holds the `Adopted` of the `Place` at version `place`.
@@ -321,6 +325,7 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
             tail: Some(match tail {
                 AdoptedTail::Reference { first, last } => WireAdoptedTail::Reference(TailReference { first: *first, last: *last }),
                 AdoptedTail::Copied(frames) => WireAdoptedTail::Copied(CopiedTail { frames: frames.clone() }),
+                AdoptedTail::Lost => WireAdoptedTail::Lost(Empty {}),
             }),
         }),
         ShardRecord::Adoption { place, shard } => Kind::Adoption(Adoption { place: *place, shard: shard.0 }),
@@ -530,6 +535,7 @@ pub(super) fn adopted(adopted: Adopted) -> Result<ShardRecord> {
                 AdoptedTail::Reference { first: range.first, last: range.last },
             WireAdoptedTail::Reference(_) => return Err(invalid("An adopted tail ends before it starts")),
             WireAdoptedTail::Copied(copied) => AdoptedTail::Copied(copied.frames),
+            WireAdoptedTail::Lost(_) => AdoptedTail::Lost,
         },
     })
 }

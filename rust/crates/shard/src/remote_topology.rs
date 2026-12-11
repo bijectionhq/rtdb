@@ -33,7 +33,7 @@ use super::writer::MergeRoot;
 
 use super::home_log::HomeLog;
 use super::home_side::HomeSide;
-use super::own_log::{ShardDatabases, adopt_tail, copied_within, own_tail};
+use super::own_log::{ShardDatabases, adopt_lost_tail, adopt_tail, copied_within, own_tail};
 use super::port::CommittedFrame;
 use super::seat_intents::Seating;
 use super::remote_peers::ParticipantHeads;
@@ -366,6 +366,21 @@ pub async fn adopt_over(
     // pulls it.
     let floors = home.floor_work(receiver.shard(), receiver.epoch()).await?;
     adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush, &floors).await
+}
+
+/// [`adopt_over`] for a `Place` whose giver was declared lost after it and before this receiver adopted it (SHARD-v2 R60 L8): the
+/// receiver's base is the giver's durable root, `giver_head` the giver's durable head, and the `Adopted` carries no tail
+/// ([`AdoptedTail::Lost`](rtdb_format::log_record::shard::AdoptedTail::Lost)). No completeness is asked of home: the loss's cut
+/// undid every version of the giver above its durable root. Idempotent, keyed by the `Place`'s version.
+pub async fn adopt_over_lost(
+    home: &dyn HomeSide, home_log: &dyn StreamTail, giver_head: &HeadState, handoff: &Handoff, receiver: &mut ShardWriter,
+    frontier: Version, flush: Option<&dyn super::ShardFlush>,
+) -> Result<Option<Bound>> {
+    if receiver.adopted(handoff.place) {
+        return Ok(None);
+    }
+    let floors = home.floor_work(receiver.shard(), receiver.epoch()).await?;
+    adopt_lost_tail(home_log, giver_head, handoff, receiver, frontier, flush, &floors).await
 }
 
 /// The `Place` that gave `receiver` its places, as a seated node reads it from durable records when it starts the shard

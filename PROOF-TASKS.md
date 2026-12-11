@@ -3163,3 +3163,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) every owner at C (`owner_at(·, C)`) is a listing, read from the root of the database that held its stream at C (a giver merged above C from its retained database) at a frontier ≥ C, at its cells at C; (2) every giver merged above C is an H2 survivor; (3) kept counts are each listing's as of C, filtered by `owners_at(P, C)` (K-b), so a place's total at C is exact (K2 lemma); (4) a cut below a pre-K2 replace carry of any listing is refused before anything is composed (K-c).
 - maps-to: SHARD-v2 R60 P1 §4 "Births: fork child and D′" (NOTE-final), §7.1 H1–H5, S5; `verification/rtdb/shells/r60-dprime.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_home_loss_successor_composes_every_owner_at_c`.
+
+## SHARD-v2 R60 L8: a receiver whose giver was lost after the Place adopts with `AdoptedTail::Lost`
+
+- status: todo
+- files: `rust/crates/shard/src/own_log.rs` (`giver_lost`, `adopt_lost_tail`, `stage_received`), `rust/crates/shard/src/remote_topology.rs` (`adopt_over_lost`), `rust/crates/shard/src/seated.rs` (`adopt_received`), `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}` (`AdoptedTail::Lost`, oneof tag 6), `rust/crates/tx/src/replay.rs` (`fold_adopted` refuses a lost tail at home).
+- obligation: (1) a receiver adopts with a lost tail exactly when the database that held its giver's stream at the `Place` was retired by a `ShardSuccession` (neither the giver's current stream nor a merged one), so a live giver's tail is never skipped; (2) the receiver's state after its `Adopted{Lost}` equals the giver's durable root restricted to the moved places plus home's globals through the `Place`, and every version of the giver above that root lies above the loss's cut C (RC2, RC4 hold at C); (3) home never folds a lost tail (its lost giver's merge completes through the successor, L-a); (4) the adoption is idempotent, keyed by the `Place`.
+- maps-to: SHARD-v2 R60 §2 L8, S4 (`docs/endgame/shard/SHARD-v2.md`, design-r60 NOTE-final); `verification/rtdb/shells/owner-loss-l8.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_receiver_whose_giver_was_lost_after_the_place_adopts_with_a_lost_tail`.

@@ -228,6 +228,20 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
     }
 }
 
+/// SHARD-v2 R60 L8: an `Adopted` whose giver was lost before the receiver adopted carries the additive `Lost` tail, which round
+/// trips at the `Adopted` tag, and the bytes of a copied tail are not changed by it.
+#[test]
+fn an_adopted_with_a_lost_tail_round_trips_and_a_copied_one_keeps_its_bytes() {
+    use shard::{AdoptedTail, ShardId, ShardRecord};
+    let lost = Record::Shard(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Lost });
+    let encoded = lost.encode().unwrap();
+    assert_eq!(Record::decode(&encoded).unwrap(), lost);
+    let copied = Record::Shard(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(vec![vec![1]]) });
+    assert_ne!(copied.encode().unwrap(), encoded, "a lost tail is told apart from an empty copied one");
+    let empty = Record::Shard(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(Vec::new()) });
+    assert_eq!(Record::decode(&empty.encode().unwrap()).unwrap(), empty, "an empty copied tail stays copied");
+}
+
 #[test]
 fn a_cell_range_place_round_trips_at_the_place_tag_and_a_malformed_one_is_refused() {
     use shard::{PlaceRange, ShardId, ShardRecord};

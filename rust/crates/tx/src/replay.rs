@@ -679,6 +679,11 @@ impl Committed {
             AdoptedTail::Reference { .. } => {
                 return Err(invalid("An Adopted names a range of home's log, which no shard other than home writes"));
             }
+            // SHARD-v2 R60 L8, P1 §3 L-a: only a split receiver adopts a lost giver's Place with no tail; home's merge from a lost
+            // giver completes through its successor, whose tail is copied.
+            AdoptedTail::Lost => {
+                return Err(invalid("Home adopts no lost tail: a lost giver's merge completes through its successor"));
+            }
             AdoptedTail::Copied(copied) => {
                 for bytes in copied {
                     let (held, record, sections) = crate::log_entry::decode_copied(bytes)?;

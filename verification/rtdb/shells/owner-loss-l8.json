@@ -1,0 +1,47 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/seated.rs"
+      ],
+      "require": {
+        "a receiver whose giver was declared lost after the Place adopts with no tail, before it reads any giver log (SHARD-v2 R60 L8, S4)": "let\\s+giver_head\\s*=\\s*received\\.heads\\.durable_head\\(handoff\\.giver\\)\\.await\\?\\.head;[\\s\\S]*?if\\s+super::own_log::giver_lost\\(received\\.placement,\\s*&handoff\\)\\s*\\{\\s*return\\s+adopt_over_lost\\(received\\.home,\\s*received\\.home_tail,\\s*&giver_head,\\s*&handoff,\\s*writer,\\s*frontier,\\s*Some\\(received\\.flush\\)\\)\\.await;\\s*\\}[\\s\\S]*?received\\.databases\\.reader\\(database\\)",
+        "a live giver's tail is read from the database that held its stream at the Place (SHARD-v2 R60 L8, P1 §4)": "received\\.placement\\.database_at\\(handoff\\.giver,\\s*handoff\\.place\\.0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/own_log.rs"
+      ],
+      "require": {
+        "a giver is lost after its Place exactly when the database that held its stream there is neither its current one nor one a merge gave back (SHARD-v2 R60 L8)": "handoff\\.giver\\s*!=\\s*ShardId::HOME\\s*&&\\s*placement\\.stream_of\\(handoff\\.giver\\)\\.is_some_and\\(\\|stream\\|\\s*stream\\.since\\s*>=\\s*place\\)\\s*&&\\s*!placement\\.merged_streams\\(\\)\\.any\\(\\|\\(_,\\s*merged\\)\\|\\s*merged\\.shard\\(\\)\\s*==\\s*handoff\\.giver\\s*&&\\s*merged\\.held_at\\(place\\)\\)",
+        "a lost giver's adoption carries the Lost tail, never an empty copied one, and reads no giver log (SHARD-v2 R60 L8)": "let\\s+carried\\s*=\\s*stage_received\\(home_log,\\s*None,\\s*giver_head,\\s*handoff,\\s*receiver,\\s*frontier,\\s*&\\[\\],\\s*floors\\)\\.await\\?;\\s*receiver\\.publish_carries\\(flush,\\s*carried\\)\\.await\\?;\\s*receiver\\.append_adopted\\(handoff\\.place,\\s*handoff\\.giver,\\s*None,\\s*rtdb_format::log_record::shard::AdoptedTail::Lost\\)\\.await",
+        "a live giver's adoption asks its completeness through the Place and copies its tail (SHARD-v2 §2, R60 L8)": "if\\s+!complete\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::GIVER_INCOMPLETE,[\\s\\S]*?let\\s+frames\\s*=\\s*own_tail\\(giver_log,\\s*handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+tail\\s*=\\s*copied_within\\(&frames,\\s*unpublished\\)\\?;\\s*let\\s+carried\\s*=\\s*stage_received\\(home_log,\\s*Some\\(giver_log\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/wire/shard.rs"
+      ],
+      "require": {
+        "the Lost tail is additive, at its own oneof tag, and encodes apart from an empty copied tail (SHARD-v2 R60 L8)": "#\\[prost\\(oneof\\s*=\\s*\"WireAdoptedTail\",\\s*tags\\s*=\\s*\"4,\\s*5,\\s*6\"\\)\\][\\s\\S]*?#\\[prost\\(message,\\s*tag\\s*=\\s*\"6\"\\)\\]\\s*Lost\\(Empty\\),[\\s\\S]*?AdoptedTail::Lost\\s*=>\\s*WireAdoptedTail::Lost\\(Empty\\s*\\{\\}\\),[\\s\\S]*?WireAdoptedTail::Lost\\(_\\)\\s*=>\\s*AdoptedTail::Lost,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "home never adopts a lost tail: a lost giver's merge completes through its successor (SHARD-v2 R60 L8, P1 §3 L-a)": "AdoptedTail::Lost\\s*=>\\s*\\{\\s*return\\s+Err\\(invalid\\(\"Home adopts no lost tail"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/remote_topology.rs"
+      ],
+      "require": {
+        "a lost-tail adoption over the wire is keyed by the Place and takes the named history holds first (SHARD-v2 R60 L8, R76)": "if\\s+receiver\\.adopted\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let\\s+floors\\s*=\\s*home\\.floor_work\\(receiver\\.shard\\(\\),\\s*receiver\\.epoch\\(\\)\\)\\.await\\?;\\s*adopt_lost_tail\\(home_log,\\s*giver_head,\\s*handoff,\\s*receiver,\\s*frontier,\\s*flush,\\s*&floors\\)\\.await"
+      }
+    }
+  ]
+}

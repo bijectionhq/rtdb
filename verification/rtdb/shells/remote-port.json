@@ -41,7 +41,7 @@
         "Prepare is appended only while the shard is not already prepared": "Some\\(database\\)\\s+if\\s+databases\\.reader\\(database\\)\\.await\\.is_ok\\(\\)\\s*=>\\s*database,\\s*_\\s*=>\\s*\\{\\s*let\\s+\\(pending",
         "a database that opens for reading is not created again": "if databases\\.reader\\(database\\)\\.await\\.is_err\\(\\) \\{\\s*databases\\.create\\(database\\)",
         "a stream already named in the database is a prepare done": "if\\s+let\\s+Some\\(own\\)\\s*=\\s*placement\\.stream_of\\(shard\\)\\s*\\{\\s*return\\s+Ok\\(own\\.database\\(\\)\\);",
-        "an adopt over the wire is keyed by the Place": "if receiver\\.adopted\\(handoff\\.place\\) \\{\\s*return Ok\\(None\\);",
+        "an adopt over the wire is keyed by the Place": "if receiver\\.adopted\\(handoff\\.place\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let complete",
         "a failover is keyed by the failed epoch": "Some\\(epoch\\) if epoch > failed_epoch => return Ok\\(FailedOver",
         "a failover fences only the epoch it was asked to fail": "Some\\(epoch\\) if epoch == failed_epoch => \\{\\}",
         "a registration round fails over only the shards that did not register": "for shard in home\\.await_registration\\(detection\\)\\.await\\?",
