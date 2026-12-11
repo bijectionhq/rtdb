@@ -118,6 +118,7 @@ pub enum Mode {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BoundRow {
     pub mode: Mode,
+    pub external: super::tenure::Accounts,
     pub max: u64,
     /// What the parent can lend now.
     pub free: u64,
@@ -177,7 +178,7 @@ impl BoundRow {
 
     /// The parent's account at this cut.
     pub fn accounts(&self) -> Accounts {
-        let blocks = self.blocks.values().fold(0u64, |sum, granted| sum.saturating_add(*granted));
+        let blocks = self.blocks.values().fold(self.external.granted(), |sum, granted| sum.saturating_add(*granted));
         Accounts { max: self.max, blocks, free: self.free, debt: self.debt }
     }
 
@@ -202,7 +203,7 @@ impl BoundRow {
     }
 
     /// An amount back in the parent: it pays the debt first, then is free.
-    fn returned(&mut self, amount: u64) {
+    pub(super) fn returned(&mut self, amount: u64) {
         let paid = amount.min(self.debt);
         self.debt -= paid;
         self.free = self.free.saturating_add(amount - paid);
@@ -283,6 +284,7 @@ impl BoundRow {
             self.fold(owner, block);
             block.lapse(i64::MIN);
         }
+        self.seal_external();
         self.mode = Mode::Exact;
         Ok(())
     }
@@ -293,9 +295,20 @@ impl BoundRow {
         block.spent -= returned;
         self.debit(owner, returned);
         self.returned(returned);
+        if returned != 0 {
+            self.reopen_after_credit();
+        }
+    }
+
+    pub(super) fn reopen_after_credit(&mut self) {
         if self.debt == 0 && self.free > self.max / 8 {
             self.mode = Mode::Lending;
         }
+    }
+
+    fn seal_external(&mut self) {
+        let returned = self.external.seal_all();
+        self.returned(returned);
     }
 
     /// A merge, a retirement or a restore that ends `from`'s ownership in favour of `to`: `from`'s headroom goes back to the parent
@@ -526,6 +539,7 @@ fn past_full(
         OnFull::Refuse => Judged::Refused(refusal(&parent, &block, add)),
         OnFull::Owe => {
             parent.overdraw(owner, &mut block, add);
+            parent.seal_external();
             parent.mode = Mode::Exact;
             block.lapse(i64::MIN);
             others.values_mut().for_each(|other| other.lapse(i64::MIN));

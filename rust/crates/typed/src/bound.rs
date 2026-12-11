@@ -54,6 +54,7 @@ pub fn bounds_table() -> TableDef {
         column("blocks", ColumnType::Binary),
         column("asked", ColumnType::Binary),
         column("mode", ColumnType::Int64),
+        column("external_accounts", ColumnType::Binary),
     ])
 }
 
@@ -308,6 +309,7 @@ pub fn parent_row(key: &BoundKey, bound: &BoundRow) -> Row {
         ("blocks", Value::Binary(encode_blocks(&bound.blocks))),
         ("asked", Value::Binary(encode_owners(&bound.asked))),
         ("mode", Value::Int64(match bound.mode { Mode::Lending => 0, Mode::Exact => 1 })),
+        ("external_accounts", Value::Binary(bound.external.encode())),
     ])
 }
 
@@ -326,7 +328,15 @@ pub fn read_parent(row: &Row) -> Option<BoundRow> {
         Some(Value::Int64(1)) => Mode::Exact,
         _ => return None,
     };
-    Some(BoundRow { mode, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks, asked })
+    let external = match row.columns.get("external_accounts") {
+        None | Some(Value::Null) => Default::default(),
+        Some(Value::Binary(bytes)) => rtdb_budget::escrow::tenure::Accounts::decode(bytes)?,
+        _ => return None,
+    };
+    if mode == Mode::Exact && external.has_leases() {
+        return None;
+    }
+    Some(BoundRow { mode, external, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks, asked })
 }
 
 /// The bound a stored parent row is the parent of, `None` for a row that is not one.
@@ -381,7 +391,7 @@ mod tests {
 
     #[test]
     fn a_parent_and_a_block_round_trip_through_their_rows_and_conform_to_their_tables() {
-        let bound = BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]), asked: BTreeSet::from([0]) };
+        let bound = BoundRow { mode: Mode::Lending, external: Default::default(), max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]), asked: BTreeSet::from([0]) };
         let parent = parent_row(&key(), &bound);
         parent.conforms(&bounds_table()).expect("a parent row conforms");
         assert_eq!(read_parent(&parent), Some(bound));

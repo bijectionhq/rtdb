@@ -186,7 +186,7 @@ impl Held {
             parent.set_max(self.max);
             return Ok(parent.free);
         }
-        let mut spent = 0u64;
+        let mut spent = parent.external.granted();
         let mut unread = Vec::new();
         for owner in parent.owners() {
             match self.block(view, key, owner, true) {

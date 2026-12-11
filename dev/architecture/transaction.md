@@ -104,6 +104,10 @@ After the reclaim, the parent alone can deny further charges.
 Accepted charges withdraw the exact amount, and credits repay parent debt before increasing free capacity.
 A credit that leaves more than one eighth of the maximum free with no debt reopens lending.
 Cleared `CapacityExceeded.exact_bound` reports the persisted exact mode.
+External tenure accounts draw from the same parent balance as native blocks.
+Their ordered redemption binds the issuer's account, holder, tenure and database incarnation.
+Reclaim fences the tenure before returning its unspent credit.
+Reservations already redeemed remain charged through tenure loss, and their release pays the parent.
 `SubmitReply.refusal_site` identifies the selected arm.
 `CapacityExceeded.contributing_mutation_indices` names the zero-based operations in that arm that contribute to the refused net debit.
 `CapacityExceeded.contributing_condition_add_indices` addresses a successful condition's add group separately.

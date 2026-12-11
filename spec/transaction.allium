@@ -306,6 +306,12 @@ rule CommitTransaction {
 -- Exact credits pay parent debt before adding to free capacity.
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
 -- Cleared CapacityExceeded evidence identifies an exact bound, including on receipt replay.
+-- An external tenure account shares the parent balance with native owner blocks.
+-- Its issuer advances tenure monotonically and names one authenticated holder for the lease.
+-- Redemption checks the tenure, database incarnation, holder, lease deadline, bound maximum and remaining units at ordering.
+-- A reservation identity can be redeemed once within its account.
+-- Sealing returns only unredeemed units and leaves redeemed reservations charged until release.
+-- A transition into Exact seals the parent's external leases along with its native leases.
 -- Receipt retries bind the admitted token and, for Publish, the admitted assertion and exact manifest that determine it.
 -- A writer the bound is above is never refused on fit: its debit commits, taking what is free and owing the rest as the parent's debt, and no fit or full bit reaches it.
 -- A debt lapses the lease of every block at its cut, so a refund's headroom is spent only once re-lent, and the lend pays the debt first: a later cleared spend is refused until the bounded quantity is back under the maximum, as after a lowering.
