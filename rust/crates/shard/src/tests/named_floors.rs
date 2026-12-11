@@ -107,6 +107,31 @@ async fn a_seated_owner_never_trims_below_a_named_hold_after_the_read_lease_maxi
     assert_eq!(seated.held(), 0, "once released, the trim goes below the listed root");
 }
 
+/// R76: a seated owner's compaction and collection honour its durable floor. The horizon any job at its catalog is planned and
+/// published under stays at or below the hold's time, the root image its flush records (which collection's root retirement reads
+/// its pins from) keeps the hold, and an owner that already retired the hold's history refuses to take it, so no admission rests
+/// on a floor that holds nothing. (Unrun; GUESS: the raised floor folded straight into the owner's head.)
+#[tokio::test]
+async fn a_seated_owners_compaction_and_collection_never_pass_its_named_floor() {
+    let mut seated = seated().await;
+    seated.write(0, 2).await;
+    seated.writer.take_named_floors(&holding(9, vec![feed(1, 2)])).await.unwrap();
+    let head = seated.writer.head().clone();
+    assert_eq!(crate::named_floor::owner_horizon(&head.meta, Timestamp(i64::MAX)), Timestamp(TIME),
+        "no job at the owner's catalog compacts past the hold's time");
+    let image = head.catalog().with_head_image(&head.meta).unwrap().head_image().unwrap().expect("the root records the owner's head");
+    assert!(image.live_pins(None).any(|(name, pin)| name == "feed" && pin.time == Timestamp(TIME)),
+        "the root collection retires roots against keeps the hold");
+
+    let raised = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised {
+        position: Version(5), time: TIME + DAY,
+    }).unwrap().into_untyped();
+    let meta = head.meta.fold_control(&raised, head.cut().basis.position()).unwrap();
+    let retired = crate::named_floor::floor_sections(&meta, &holding(10, vec![HistoryPin { name: "late".into(), ..feed(1, 3) }]), None)
+        .unwrap_err();
+    assert_eq!(retired.code, rtdb_writer::errors::CUT_RETIRED, "an owner never takes a hold below the history it retired");
+}
+
 /// R76: an owner that keeps the set already appends nothing, so a delivery repeated after a lost reply lands once; a hold renewed
 /// to a later expiry is taken again, and a hold the owner's own witness already ended is not taken.
 #[tokio::test]

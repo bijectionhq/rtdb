@@ -224,9 +224,11 @@ entity FeedHold {
     -- A new ordinary or cursor pin needs a free slot, and a renewal or acknowledgement retains that key's slot.
     -- A full quota refuses CapacityExceeded without count or pin details.
     -- R76. On a database of shards the hold is certified across every owner before it answers.
-    -- Before it is ordered, every owner the cursor touches is secured at after under the cursor cover (R62), which bounds after by the retained certified cut, takes its time from the version line, and refuses CutRetired where an owner retired it; an owner the cover cannot reach refuses the hold.
+    -- Before it is ordered, after is bounded by the retained certified cut home certifies and takes its time from the version line; no owner's reader is needed, a seated owner's included, since a hold is admitted by every owner's durable floor and never by the cursor read cover (R62 is a cursor read's).
+    -- An owner refuses CutRetired to take a hold below the history it already retired, and a new hold so refused is released again.
     -- Once ordered, every owner the placement covers keeps the whole set of live named holds as a durable floor of its own: home's record is home's floor, and every other owner, co-located or seated on another node, appends what it lacks and releases what the set no longer names in its own stream (home's floor mail, which seats pull) before the hold answers; an owner that does not in time refuses it Busy (rtdb.shard/floor-untaken) and a repeat finishes it.
     -- No owner trims its own log above the lowest cursor of a named hold it keeps, and its compaction horizon and collection read the same register, past any read lease's maximum.
+    -- At a seated owner every such path reads its own durable floor: its trim, the horizon of any job at its catalog, its restorable floor raise, and the root image its flush records, whose pins bound the retirement of its roots; its scoped compaction rewrites only the anchors of purged units, which erasure reaches as it reaches any history.
     -- A receiver keeps the set before its Adopted, so the floor follows the data across a move; a merge gives the places back to home, whose record is the floor.
     -- An unhold frees the floor at every owner before it answers.
     database: DatabaseId

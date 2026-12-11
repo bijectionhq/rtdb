@@ -353,9 +353,11 @@ impl Sharded {
     pub(crate) async fn raise_shard_floors(&mut self, raised_to: Version) -> Result<bool> {
         let mut rose = false;
         for (shard, port) in &self.own_ports {
+            // No owner's floor rises past a frame an admitted named hold it keeps reads (R76): its own durable floor bounds the raise.
+            let keep_from = self.named_floor(*shard).map_or(raised_to, |named| raised_to.min(Version(named.0.saturating_add(1))));
             let log = port.log();
-            let frames = log.stream_end(*shard, Version(raised_to.0.saturating_sub(1))).await?;
-            let Some(first) = frames.iter().find(|frame| frame.version >= raised_to) else { continue };
+            let frames = log.stream_end(*shard, Version(keep_from.0.saturating_sub(1))).await?;
+            let Some(first) = frames.iter().find(|frame| frame.version >= keep_from) else { continue };
             if log.raise_restorable_floor(first.lsn.0).await? {
                 rose = true;
                 self.trimmed.remove(shard);

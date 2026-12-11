@@ -44,7 +44,7 @@ impl Sharded {
     fn owner_horizon(&self, owner: ShardId, horizon: Timestamp) -> Timestamp {
         let head = self.writers.get(&owner).map(|writer| writer.head().clone())
             .or_else(|| self.lanes.get(&owner).and_then(|lane| lane.reader().head()));
-        head.and_then(|head| head.meta.oldest_pin()).map_or(horizon, |pin| horizon.min(pin))
+        head.map_or(horizon, |head| crate::named_floor::owner_horizon(&head.meta, horizon))
     }
 
     /// Decides `record`, a job's output planned at the own root of `owner`, over that shard's catalog at rest, under `horizon`:
@@ -63,7 +63,7 @@ impl Sharded {
         let head = writer.head().make_event_resident(&event).await?;
         let at = Version(writer.applied_through().0.max(head.catalog().at().0).saturating_add(1));
         let last_restore = head.meta.restores().last().map(|restore| Version(restore.at));
-        let horizon = head.meta.oldest_pin().map_or(horizon, |pin| horizon.min(pin));
+        let horizon = crate::named_floor::owner_horizon(&head.meta, horizon);
         let decision = PublicationView { catalog: head.catalog(), compaction_horizon: horizon, last_restore }.decide(at, record)?;
         if decision != Decision::Applied {
             return Ok((decision, None));

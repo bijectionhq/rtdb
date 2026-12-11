@@ -48,6 +48,21 @@ impl ShardReads {
 
     /// Refuses `rtdb.shard/incomplete` (Busy) where a shard that took part in a `Place` after `after` and runs no writer here has
     /// no carried history: a cursor pin at `after` would otherwise hold receivers that never saw those events.
+    /// [`Self::require_history_through`] for a named history hold (R76), which takes no reader: every owner that still holds a stream keeps
+    /// the hold as its own durable floor, so only a giver of a later `Place` that a merge retired must have its history carried. Refused
+    /// `rtdb.shard/incomplete` (Busy) where one has not.
+    pub(crate) fn require_retired_history_through(&self, after: Version) -> Result<()> {
+        let current: BTreeSet<ShardId> = self.placement.own_streams().map(|(shard, _)| shard).collect();
+        for change in self.placement.changes(after.0, u64::MAX) {
+            for giver in change.from {
+                if giver != ShardId::HOME && !current.contains(&giver) && !self.history_carried(giver) {
+                    return Err(not_running(giver));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn require_history_through(&self, after: Version) -> Result<()> {
         for change in self.placement.changes(after.0, u64::MAX) {
             for giver in change.from {

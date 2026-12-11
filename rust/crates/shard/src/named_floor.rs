@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 use rtdb_fold_persisted::{history::DbHead, sections::{HistoryPin, HistoryPinReleased}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::history_pin::HeldPin;
-use rtdb_value::{coord::Version, error::Result, schema::Schema, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Schema, timestamp::Timestamp};
 use rtdb_writer::plane::NamedFloors;
 
 /// Whether `section` is one an owner other than home folds as its named floor.
@@ -41,6 +41,13 @@ pub(crate) fn owner_control_sections(sections: &rtdb_history::Entry, own: ShardI
 /// names no cursor and keeps the whole log while it holds. `None` while the owner keeps no named hold.
 pub(crate) fn named_floor_of(meta: &DbHead) -> Option<Version> {
     meta.pins().filter(|(_, pin)| pin.cursor_started.is_none()).map(|(_, pin)| Version(pin.after.unwrap_or(0))).min()
+}
+
+/// `horizon`, a compaction horizon planned for an owner, held at or below every pin `meta`, the owner's own head, keeps (R76): no job
+/// planned or published at the owner's catalog passes the time of a named hold the owner keeps as its durable floor, whatever horizon
+/// it was handed.
+pub(crate) fn owner_horizon(meta: &DbHead, horizon: Timestamp) -> Timestamp {
+    meta.oldest_pin().map_or(horizon, |pin| horizon.min(pin))
 }
 
 /// Whether the owner's `held` pin is `pin`, the hold home recorded: the same time, cursor and original position.
@@ -66,6 +73,11 @@ pub(crate) fn floor_sections(meta: &DbHead, floors: &NamedFloors, lo: Option<Tim
             .is_some_and(|held| same_hold(held, pin) && held.expires.0 >= pin.expires);
         let live = HeldPin { time: Timestamp(pin.time), expires: Timestamp(pin.expires), at: None, after: None, cursor_started: None }.holds(lo);
         if !kept && live {
+            // An owner never takes a hold below the history it already retired (R76): the admission is refused, never a floor that holds
+            // nothing.
+            if meta.raised_floor().is_some_and(|raised| Timestamp(pin.time) < raised.time) {
+                return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The owner retired the history the named hold names"));
+            }
             sections.push(rtdb_value::schema::Framed::encode(pin)?.into_untyped());
         }
     }

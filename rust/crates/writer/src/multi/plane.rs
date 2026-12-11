@@ -100,6 +100,23 @@ impl NamedFloors {
     }
 }
 
+/// What the shard runtime vouches for before the writer orders a named history hold at `after` (R76): the version line's bounds, and no
+/// read cover. A hold is admitted by every owner's durable floor ([`Plane::named_floors`]), which an owner refuses `CUT_RETIRED` where
+/// it already retired the hold's history, so no owner needs a reader here, a seated one included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HoldBound {
+    /// The newest version the retained certified cut covers: a position above it is no version every owner can vouch for. `None` where
+    /// the writer's own head bounds it (a database of one shard).
+    pub certified: Option<Version>,
+    /// The system time of the version line at `after`, from home's ledger. `None` where the writer's own batch table answers it.
+    pub time: Option<Timestamp>,
+}
+
+impl HoldBound {
+    /// The bound of a database of one shard: the writer's own head and batch table answer (N = 1).
+    pub fn local() -> Self { Self { certified: None, time: None } }
+}
+
 /// What a writer's pipeline asks of the shard runtime. The runtime's state lives in the writer core
 /// ([`WriterCore::plane_state`]) from [`Plane::start`] until a park; every method but [`Plane::start`], [`Plane::call`],
 /// [`Plane::shard_heads_through`] and [`Plane::follower_shard_heads`] is called only while it runs.
@@ -215,6 +232,11 @@ pub trait Plane: Send + Sync + 'static {
     /// the one log's pin register is every owner's floor and it answers at once.
     async fn named_floors(&self, core: &mut WriterCore, floors: NamedFloors) -> Result<()>;
 
+    /// The bounds a named history hold at `after` is ordered under (R76, [`HoldBound`]): the retained certified cut, refusing
+    /// `basis-retired` above it, and the version line's time at `after`. It takes no reader of any owner: the hold is admitted by every
+    /// owner's durable floor, not by a read cover ([`Plane::cursor_cover`] is a cursor read's). At one shard it is [`HoldBound::local`].
+    async fn hold_bound(&self, core: &WriterCore, after: Version) -> Result<HoldBound>;
+
     /// Exposes Home's tenure-bound reservation authority outside the writer task, so lease renewal holds no writer request.
     /// A plane without Home answers its in-process reservation interface.
     async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>>;
@@ -294,6 +316,7 @@ impl Plane for NoPlane {
     async fn cursor_pin(&self, _: &WriterCore, _: &str, _: CursorPinOrder) -> Result<()> { Ok(()) }
     async fn cursor_cover(&self, _: &WriterCore, _: Version) -> Result<CursorCover> { Ok(CursorCover::local()) }
     async fn named_floors(&self, _: &mut WriterCore, _: NamedFloors) -> Result<()> { Ok(()) }
+    async fn hold_bound(&self, _: &WriterCore, _: Version) -> Result<HoldBound> { Ok(HoldBound::local()) }
     async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>> { Ok(core.local_turns()) }
     async fn publication(
         &self, _: &mut WriterCore, _: crate::publication::StagingGround, _: crate::publication::PublicationOp,

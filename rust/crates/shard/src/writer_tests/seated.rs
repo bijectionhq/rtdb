@@ -1898,6 +1898,45 @@ async fn a_cursor_pin_at_a_version_only_a_remote_owner_holds_is_covered_on_every
     assert_eq!(writer.sharded().unwrap().home().cursor_floor(), Some(remote_only), "a refused enrollment held nothing");
 }
 
+/// R76 (unrun; GUESS: shard 1 seated on node B by the split, with no reader of it in this process, and its seat's acknowledgement played by
+/// a task that answers home's floor mail as the seat's `deliver_floors` does once its stream keeps the set): a named hold over a seated owner
+/// is admitted by the owner's durable floor, never by a read cover, so the missing local reader does not refuse it; it answers only once
+/// the seat acknowledged the set that holds it, and home's set, which the seat's trim and collection floor come from, keeps it.
+#[tokio::test]
+async fn a_hold_over_a_seated_owner_with_no_local_reader_is_admitted_by_the_owners_floor() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::{coord::Version, id::Place};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), Some("node-b".to_owned())).await.unwrap();
+    let mid = writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
+    let after = Version(mid.basis.position());
+    assert!(writer.sharded().unwrap().reads().readers.get(&ShardId(1)).is_none(), "no reader of the seated owner runs here");
+
+    let home = Arc::clone(writer.sharded().unwrap().home());
+    let seat = tokio::spawn(async move {
+        loop {
+            let floors = home.named_floors();
+            if floors.floors.iter().any(|pin| pin.name == "feed") {
+                let epoch = home.placement().epoch(ShardId(1)).expect("the seat's epoch");
+                home.floor_done(ShardId(1), epoch, floors.through).unwrap();
+                return floors;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    let held = writer.forks().hold_feed("feed", after.0, Timestamp(60_000_000_000)).await
+        .expect("a hold over a seated owner is admitted without any reader of it");
+    assert!(held.basis.position() > after.0);
+    let taken = seat.await.unwrap();
+    assert!(taken.floors.iter().any(|pin| pin.name == "feed" && pin.after == Some(after)), "the seat took the hold before it answered");
+    assert!(writer.sharded().unwrap().home().named_floors().floors.iter().any(|pin| pin.name == "feed"));
+}
+
 /// SHARD-v2 R62 (unrun): an enrollment at a cut an owner already retired is refused cut-retired, before the writer orders anything.
 #[tokio::test]
 async fn a_cursor_pin_below_a_raised_floor_is_refused_before_it_is_ordered() {

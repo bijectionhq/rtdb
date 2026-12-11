@@ -58,8 +58,67 @@
         "rust/crates/writer/src/multi/backup.rs"
       ],
       "require": {
-        "a named hold covers every owner at its cursor first and answers only once every owner took it (R76)": "let\\s+cover\\s*=\\s*self\\.database\\.plane\\(\\)\\.cursor_cover\\(self\\.database,\\s*rtdb_value::coord::Version\\(after\\)\\)\\.await\\?;[\\s\\S]*?self\\.spread_named_floors\\(\\)\\.await\\?;\\s*drop\\(cover\\);",
-        "a release frees every owner before it answers (R76)": "self\\.spread_named_floors\\(\\)\\.await\\?;\\s*self\\.database\\.flush_read\\(\\)\\.advance_history_floor\\(writer_epoch\\)"
+        "a release frees every owner before it answers (R76)": "self\\.spread_named_floors\\(\\)\\.await\\?;\\s*self\\.database\\.flush_read\\(\\)\\.advance_history_floor\\(writer_epoch\\)",
+        "a named hold is bounded by the certified cut with no read cover, and answers only once every owner took it as its floor (R76)": "let\\s+bound\\s*=\\s*self\\.database\\.plane\\(\\)\\.hold_bound\\(self\\.database,\\s*rtdb_value::coord::Version\\(after\\)\\)\\.await\\?;[\\s\\S]*?if\\s+let\\s+Err\\(refused\\)\\s*=\\s*self\\.spread_named_floors\\(\\)\\.await\\s*\\{",
+        "a new hold an owner refuses as retired is released, so no record outlives a refused admission (R76)": "if\\s+existing\\.is_none\\(\\)\\s*&&\\s*refused\\.code\\s*==\\s*crate::errors::CUT_RETIRED\\s*\\{[^}]*self\\.release_pin\\(name\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "a named hold's bounds take no owner's reader: home certifies the cut and answers the line's time (R76)": "sharded\\.reads\\(\\)\\.require_retired_history_through\\(after\\)\\?;\\s*Ok\\(HoldBound\\s*\\{\\s*certified:\\s*Some\\(certified\\),\\s*time:\\s*home\\.cut_time\\(after\\)\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/named_floor.rs"
+      ],
+      "require": {
+        "an owner never takes a named hold below the history it retired (R76)": "if\\s+meta\\.raised_floor\\(\\)\\.is_some_and\\(\\|raised\\|\\s*Timestamp\\(pin\\.time\\)\\s*<\\s*raised\\.time\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_writer::errors::CUT_RETIRED,",
+        "no compaction at an owner's catalog passes a pin the owner keeps (R76)": "pub\\(crate\\)\\s+fn\\s+owner_horizon\\(meta:\\s*&DbHead,\\s*horizon:\\s*Timestamp\\)\\s*->\\s*Timestamp\\s*\\{\\s*meta\\.oldest_pin\\(\\)\\.map_or\\(horizon,\\s*\\|pin\\|\\s*horizon\\.min\\(pin\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/owner_jobs.rs"
+      ],
+      "require": {
+        "an owner's job is planned and published under its own floor's horizon (R76)": "head\\.map_or\\(horizon,\\s*\\|head\\|\\s*crate::named_floor::owner_horizon\\(&head\\.meta,\\s*horizon\\)\\)",
+        "an owner's job is decided under its own floor's horizon (R76)": "let\\s+horizon\\s*=\\s*crate::named_floor::owner_horizon\\(&head\\.meta,\\s*horizon\\);\\s*let\\s+decision\\s*=\\s*PublicationView"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "no owner's restorable floor rises past a frame a named hold it keeps reads (R76)": "let\\s+keep_from\\s*=\\s*self\\.named_floor\\(\\*shard\\)\\.map_or\\(raised_to,\\s*\\|named\\|\\s*raised_to\\.min\\(Version\\(named\\.0\\.saturating_add\\(1\\)\\)\\)\\);[\\s\\S]*?frames\\.iter\\(\\)\\.find\\(\\|frame\\|\\s*frame\\.version\\s*>=\\s*keep_from\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/catalog_flush.rs"
+      ],
+      "require": {
+        "an owner's root records its head, the pins collection retires its roots against (R76)": "let\\s+catalog\\s*=\\s*head\\.catalog\\(\\)\\.with_head_image\\(head\\.meta\\.as_ref\\(\\)\\)\\?\\.with_frontier\\(frontier,\\s*through\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/root_objects.rs"
+      ],
+      "require": {
+        "collection retires an owner's roots only above the pins its newest root records (R76)": "let\\s+pin_floor\\s*=\\s*meta\\.as_ref\\(\\)\\.and_then\\(\\|meta\\|\\s*meta\\.live_pins\\(witnessed\\)\\.map\\(\\|\\(_,\\s*pin\\)\\|\\s*pin\\.time\\)\\.min\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "a seat's scoped compaction rewrites only the anchors of purged units, never a held row's history (R76, SHARD-v2 §5.1 K11)": "\\.filter\\(\\|\\(at,\\s*_\\)\\|\\s*purged\\.contains\\(at\\)\\)"
       }
     }
   ]

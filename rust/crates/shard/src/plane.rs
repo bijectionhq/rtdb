@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use rtdb_writer::{
     DatabaseOpener, Parked, WriterCore, WriterHandle,
-    plane::{CursorCover, CursorPinOrder, NamedFloors, Plane, PlaneAnswer, PlaneRequest},
+    plane::{CursorCover, CursorPinOrder, HoldBound, NamedFloors, Plane, PlaneAnswer, PlaneRequest},
     reclaim::{ShardEvidence, WriterReclaim},
     turns::TurnAuthority,
     writer::{Origin, Reply, SealJob},
@@ -224,6 +224,21 @@ impl Plane for ShardPlane {
         let Some(sharded) = core.sharded() else { return Ok(CursorCover::local()) };
         let source = SectionSource::new(core.buffers(), Arc::clone(&core.options().memory));
         sharded.cover_cursor(&source, after).await
+    }
+
+    async fn hold_bound(&self, core: &WriterCore, after: Version) -> Result<HoldBound> {
+        let Some(sharded) = core.sharded() else { return Ok(HoldBound::local()) };
+        let home = sharded.home();
+        // The retained certified cut bounds `after`, certified anew by home itself, not through any owner's reader (R49, R76).
+        let mut certified = home.marked_through();
+        if after > certified {
+            certified = home.certified_cut().await?;
+        }
+        if after > certified {
+            return Err(rtdb_fold_persisted::persisted::history::basis_retired());
+        }
+        sharded.reads().require_retired_history_through(after)?;
+        Ok(HoldBound { certified: Some(certified), time: home.cut_time(after) })
     }
 
     async fn named_floors(&self, core: &mut WriterCore, floors: NamedFloors) -> Result<()> {
