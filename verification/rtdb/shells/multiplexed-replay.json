@@ -5,10 +5,10 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a multiplexed frame of another stream is refused, then home's stream index takes the header's version": "if\\s*self\\.sharded\\s*\\{\\s*if\\s*coordinates\\.stream\\s*!=\\s*FrameStream::Home\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::SHARD_FRAME_STALE,[\\s\\S]*?let\\s*version\\s*=\\s*self\\.home\\.push_frame\\(lsn,\\s*coordinates\\)\\?;[\\s\\S]*?return\\s*Ok\\(version\\);\\s*\\}\\s*let\\s*stream\\s*=\\s*coordinates\\.require_aligned\\(\\)\\?;\\s*let\\s*version\\s*=\\s*stream\\.version\\(lsn\\)\\?;",
         "a stream's index reads the frame's version from its own header and pushes it on its own stream": "let\\s*version\\s*=\\s*coordinates\\.version\\(lsn\\)\\?;\\s*self\\.push\\(lsn,\\s*version\\)\\?;\\s*Ok\\(version\\)",
         "a multiplexed frame's version is its header's, an aligned one's the stream's": "if\\s*self\\.sharded\\s*\\{\\s*entry\\.coordinates\\.version\\(lsn\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.stream\\.version\\(lsn\\)\\s*\\}",
-        "the Tx arm applies the record at the frame's own version unless the opened root holds it": "if\\s*!self\\.rooted\\(frame_version\\)\\s*\\{\\s*receipt\\s*=\\s*self\\.transactions\\.apply\\(frame_version\\.0,\\s*record\\)\\?;\\s*\\}"
+        "the Tx arm applies the record at the frame's own version unless the opened root holds it": "if\\s*!self\\.rooted\\(frame_version\\)\\s*\\{\\s*receipt\\s*=\\s*self\\.transactions\\.apply\\(frame_version\\.0,\\s*record\\)\\?;\\s*\\}",
+        "replay indexes Home, folds Control separately and refuses another shard's frames (R87 HC2)": "if\\s*self\\.sharded\\s*\\{\\s*let\\s*version\\s*=\\s*coordinates\\.version\\(lsn\\)\\?;[\\s\\S]*?FrameStream::Home\\s*=>\\s*\\{\\s*self\\.home\\.push_frame\\(lsn,\\s*coordinates\\)\\?;\\s*\\}[\\s\\S]*?FrameStream::Shard\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::SHARD_FRAME_STALE,[\\s\\S]*?return\\s*Ok\\(version\\);\\s*\\}\\s*let\\s*stream\\s*=\\s*coordinates\\.require_aligned\\(\\)\\?;\\s*let\\s*version\\s*=\\s*stream\\.version\\(lsn\\)\\?;"
       }
     },
     {

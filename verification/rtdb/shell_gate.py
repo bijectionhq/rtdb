@@ -19,6 +19,7 @@ from gate import ERRORS, HERE, ROOT
 from terraform_outputs import terraform_output_failures
 
 sys.path.insert(0, str(ROOT / "tools/crate-graph"))
+import cg
 import shard_areas
 
 RULES = HERE / "shells"
@@ -107,20 +108,56 @@ def cargo_aws_https_failures(root, sources, shell, laws):
                         yield f"{path.relative_to(root)}: {shell}: forbidden {law} ({entry})"
 
 
+def frame_stream_matches(root, sources):
+    """Check explicit FrameStream matches at the depth of their arms."""
+    variants = {"Home", "Shard", "Control"}
+    for path, source in sources.items():
+        if "FrameStream::" not in source:
+            continue
+        code = cg.blank(source)
+        for match in re.finditer(r"\bmatch\s+[^{};]+\{", code):
+            depth = 1
+            shape = []
+            for token in code[match.end():]:
+                if token == "{":
+                    if depth == 1:
+                        shape.append("{")
+                    depth += 1
+                elif token == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                    if depth == 1:
+                        shape.append("}")
+                elif depth == 1:
+                    shape.append(token)
+            arms = "".join(shape)
+            named = set(re.findall(r"FrameStream::(Home|Shard|Control)\b(?=[^=,\n]*=>)", arms))
+            if not named:
+                continue
+            # A catch-all may be written as "_" or as a binding.
+            fallback = re.search(r"(?:^|[,}])\s*(?:_|[a-z]\w*)\s*(?:if\b[^=]*)?=>", arms)
+            if named != variants or fallback:
+                line = code.count("\n", 0, match.start()) + 1
+                yield f"{path.relative_to(root)}:{line}: FrameStream arms must name Home, Shard and Control explicitly"
+
+
 def check_shell(root, manifest):
     checks = json.loads(manifest.read_text())["checks"]
     if not checks:
         raise ValueError(f"{manifest.name}: no shell checks")
     failures = []
     for check in checks:
-        allowed = {"paths", "exclude", "require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "note"}
+        allowed = {"paths", "exclude", "require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "frame_stream_matches", "note"}
         if not check.get("paths") or check.keys() - allowed:
             raise ValueError(f"{manifest.name}: invalid shell check {check}")
-        if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas")):
+        if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "frame_stream_matches")):
             raise ValueError(f"{manifest.name}: shell check has no expressions")
         sources = {path: path.read_text() for path in shell_paths(root, check["paths"], check.get("exclude", ()))}
         if law := check.get("cargo_aws_https"):
             failures.extend(cargo_aws_https_failures(root, sources, manifest.stem, law))
+        if check.get("frame_stream_matches"):
+            failures.extend(frame_stream_matches(root, sources))
         if check.get("shard_areas"):
             failures.extend(shard_areas.failures(root, sources))
         if check.get("terraform_outputs"):
@@ -6533,10 +6570,10 @@ class ShellTests(unittest.TestCase):
             ("a frame of home's passes its outstanding holes out of the gate before settling its own",
              "self.settle_home(holes.into_iter().filter(|hole| *hole < version))", "self.settle_home(std::iter::empty())"),
             ("a resumed home ships home's frames that ship, in version order",
-             "            if ships_to_shards(record, sections) {\n                resume.globals.push",
-             "            if true {\n                resume.globals.push"),
+             "if ships_to_shards(&frame.record, &frame.sections) {\n                        resume.globals.push",
+             "if true {\n                        resume.globals.push"),
             ("a resumed home ships home's frames that ship, in version order",
-             "        home_frames.sort_by_key(|(version, ..)| *version);\n", ""),
+             "resume.stream.is_some_and(|previous| version <= previous)", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -6546,7 +6583,7 @@ class ShellTests(unittest.TestCase):
             ("the runtime's home resumes above the newest stream head at its head's time, and not at one shard",
              "HomeResume::after(last, Some(durable.head().cut().system_time))", "HomeResume::after(last, None)"),
             ("the runtime's home resumes above the newest stream head at its head's time, and not at one shard",
-             "let last = match home_stream {", "let last = match None::<Version> {"),
+             "let last = match self.state().stream_top() {", "let last = match None::<Version> {"),
             ("a home resumed below the home epoch its log names is refused",
              "if home_epoch.0 < resume.home_epoch {", "if false {"),
             ("a reseated home runs above the old home's epoch and every epoch the log names",
@@ -6554,11 +6591,11 @@ class ShellTests(unittest.TestCase):
             ("an ask or a batch is answered only under home's current epoch",
              "home_epoch == home && if shard == ShardId::HOME {", "if shard == ShardId::HOME {"),
             ("of_frames folds home's Place records in version order",
-             "        home_frames.sort_by_key(|(version, ..)| *version);\n", ""),
+             "resume.stream.is_some_and(|previous| version <= previous)", ""),
             ("of_frames takes the highest version and time its log names",
              "resume.last = resume.last.max(version);", "resume.last = version;"),
-            ("home's log holds home's stream alone, and a frame of another stream is refused",
-             "if !matches!(frame.coordinates.stream, FrameStream::Home) {", "if false {"),
+            ("home's log folds Home and Control and refuses another shard's frames (R87 HC2)",
+             "FrameStream::Shard { .. } => return Err(Anomaly::from_code(", "FrameStream::Shard { .. } => return Ok((resume, meta)),"),
             ("a resumed home's time covers every adopted frame, a copied tail's included",
              "self.observe(&copied_record, &copied_sections)?;", "let _ = (copied_record, copied_sections);"),
             ("a resumed home's time covers every adopted frame, a copied tail's included",
@@ -11020,7 +11057,7 @@ class ShellTests(unittest.TestCase):
              'let shards: Vec<ShardId> = self.own_ports.keys().copied().take(1).collect();'),
             (law17, 'if shards.get() == 1 {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,',
              'if shards.get() == 0 {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,'),
-            (law18, 'let last = match home_stream {',
+            (law18, 'let last = match self.state().stream_top() {',
              'let last = match None::<Version> {'),
             (law19, 'let submission = if database.is_sharded() {',
              'let submission = if true {'),
@@ -11069,8 +11106,8 @@ class ShellTests(unittest.TestCase):
                      "saturated at the frame's position")
         for law, original, replacement in (
             (hand_back, "                FrameCoordinates::aligned_at(lsn, top)?\n", "                FrameCoordinates::default()\n"),
-            (hand_back, "self.home.last().map_or(version, |(_, held)| held.max(version))",
-             "self.home.last().map_or(version, |(_, held)| held)"),
+            (hand_back, "self.stream_top().map_or(version, |held| held.max(version))",
+             "self.stream_top().map_or(version, |held| held)"),
             ("the hand-back is installed after the frame is pushed on its stream, and a one-stream replay keeps its fixed map",
              "            self.stream = aligned;\n            return Ok(version);",
              "            let _ = aligned;\n            return Ok(version);"),
@@ -11793,7 +11830,7 @@ class ShellTests(unittest.TestCase):
             ("a reader starting at a root needs no scan to genesis: Marks count from the first full one, and the root's vector ends the list",
              "let Some(held) = vector.as_mut() else { continue };", "let held = vector.get_or_insert_with(BTreeMap::new);"),
             ("the follower's merge takes home's Marks from its log and the newest its placement map folded",
-             "Marks::read(&home, MarkVector::of_placement(&placement))", "Marks::default()"),
+             "Marks::read(&mark_frames, MarkVector::of_placement(&placement))", "Marks::default()"),
             ("a follower's read across shards is complete through the frontier home's Mark proves, never through the lowest stream",
              "marks.frontier(&reached, rtdb_value::coord::Version(0)).0", "reached.values().map(|reached| reached.0).min().unwrap_or(0)"),
             ("a Mark is no frame of home's stream: it never stands in for home's own copy",
@@ -12451,8 +12488,8 @@ class ShellTests(unittest.TestCase):
     def test_home_s_multiplexed_log_replays_per_stream(self):
         shell = "multiplexed-replay"
         for law, original, replacement in (
-            ("a multiplexed frame of another stream is refused, then home's stream index takes the header's version",
-             "            if coordinates.stream != FrameStream::Home {", "            if false {"),
+            ("replay indexes Home, folds Control separately and refuses another shard's frames (R87 HC2)",
+             "FrameStream::Shard { .. } => return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_STALE,", "FrameStream::Shard { .. } => return Ok(version),"),
             ("a stream's index reads the frame's version from its own header and pushes it on its own stream",
              "let version = coordinates.version(lsn)?;\n        self.push(", "let version = FrameCoordinates::default().version(lsn)?;\n        self.push("),
             ("a multiplexed frame's version is its header's, an aligned one's the stream's",
@@ -12553,7 +12590,7 @@ class ShellTests(unittest.TestCase):
         masks = "a refused or voided decision masks nothing, and an Xact or a Copy masks as the shares it carries do"
         commits = "a refused or voided decision commits nothing beyond erasure, and an Xact or a Copy commits as the shares it carries do"
         for law, original, replacement in (
-            (guard, "!(self.sharded && (cross_shard(record) || stage_2(record)))",
+            (guard, "!(self.sharded && (cross_shard(record) || stage_2(record) || (control && record.is_control_entry())))",
              "!(cross_shard(record) || (self.sharded && stage_2(record)))"),
             ("the cross-shard records are the Xact and the Copy",
              "ShardRecord::Xact { .. } | ShardRecord::Copy { .. })\n}",
@@ -12818,6 +12855,94 @@ class ShellTests(unittest.TestCase):
              "(0..at).collect::<Vec<_>>()", "(0..at).rev().collect::<Vec<_>>()"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_control_stream_reader_laws(self):
+        for shell, law, original, replacement in (
+            ("control-only-after-prepare", "replay refuses Control before the applied Prepare",
+             "if control && !self.control_prepared {", "if false {"),
+            ("control-only-after-prepare", "an opening checkpoint stands for Prepare only when the earlier prefix was trimmed",
+             "floor > Lsn(1) && head.meta.shard_placement().registers_units()", "head.meta.shard_placement().registers_units()"),
+            ("control-only-after-prepare", "home resume refuses Control before the applied Prepare",
+             "if !prepared {", "if false {"),
+            ("control-only-after-prepare", "placement Control requires registration from Prepare onward",
+             "!self.registers_units() || !record.is_control_entry()", "!record.is_control_entry()"),
+            ("control-stream-sites", "Control reserves its own stream ordinal",
+             "Self::Control => Self::CONTROL_ORDINAL,", "Self::Control => 0,"),
+            ("control-stream-sites", "Control and Shard bits are mutually exclusive",
+             "|| tag & (CONTROL | SHARD) == (CONTROL | SHARD)", ""),
+            ("control-stream-sites", "Control addresses increase independently and only Control folds case by case",
+             "address <= *previous", "address < *previous"),
+            ("control-stream-sites", "Control addresses increase independently and only Control folds case by case",
+             "self.control.push((lsn, address));", "self.home.push_frame(lsn, coordinates)?;"),
+            ("control-stream-sites", "the replay log top covers both streams",
+             ".chain(self.control.last().map(|(_, (version, _))| *version))", ""),
+            ("control-stream-sites", "Control is no shard stream",
+             "FrameStream::Control => None,", "FrameStream::Control => Some(ShardId::HOME),"),
+            ("control-stream-sites", "tail checks the stream before the cut and uses the reserved digest words",
+             "stream_shard(entry.coordinates.stream) != Some(shard)", "false"),
+            ("control-stream-sites", "tail checks the stream before the cut and uses the reserved digest words",
+             "FrameStream::Control => (FrameStream::CONTROL_ORDINAL, 0, 0),", "FrameStream::Control => (0, 0, 0),"),
+            ("control-stream-sites", "an owner treats Control as foreign",
+             "FrameStream::Control => true,", "FrameStream::Control => false,"),
+            ("control-stream-sites", "the follower uses Control Marks without including Control in Home reach",
+             "if mark {\n                    marks.push(frame);", "if mark {\n                    home.push(frame);"),
+            ("control-stream-sites", "only a Control or legacy Home Mark can judge",
+             "FrameStream::Control | FrameStream::Home", "FrameStream::Home"),
+            ("control-stream-sites", "only a Control or legacy Home Mark can judge",
+             "!marks_fold || judge.version != fold.w", "judge.version != fold.w"),
+            ("control-stream-sites", "certificate search tests the frame stream before its version bound",
+             "if !selected(header.coordinates().stream) {", "if false {"),
+            ("control-stream-sites", "lost globals are matched only on Home",
+             "matches!(frame.coordinates.stream, FrameStream::Home)", "true"),
+            ("control-stream-sites", "Control Mark uses the durable lease and checks its fold digest",
+             "next.lease.map_or((0, 0),", "Some(lease).map_or((0, 0),"),
+            ("control-stream-sites", "Lease opens tenure at its explicit first grant",
+             "return self.tenure(epoch, from, lease_before);", "return self.tenure(epoch, lease_before, lease_before);"),
+            ("control-stream-sites", "step 0a leaves Home and Shard as the only production append coordinates",
+             "None => FrameStream::Home,", "None => FrameStream::Control,"),
+            ("control-stream-sites", "the append path refuses new representations throughout the reader rollout",
+             "if coordinates.stream == FrameStream::Control", "if false"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_control_stream_preserves_version_indexed_readers(self):
+        for law, original, replacement in (
+            ('restore chooses its cut from the recorded batch times',
+             'let Some(cut) = line_batch_at(heads, &context.buffers, time).await? else {',
+             'let Some(cut) = self.home.last_global().into() else {'),
+            ('a listed fork resolves the cut on the version line of the heads it composes',
+             'crate::multi::sharded::line_cut(database, from, &listed_heads(home).await?, buffers).await',
+             'crate::multi::sharded::line_cut(database, from, &[], buffers).await'),
+            ('D-prime replays shipped globals only through its cut',
+             '!matches!(frame.record, Record::Shard(_)) && crate::multi::home::ships_to_shards(&frame.record, &frame.sections)',
+             'crate::multi::home::ships_to_shards(&frame.record, &frame.sections)'),
+            ('exact Home evidence compares versions only on the Home stream',
+             'if coordinates.stream == FrameStream::Home {',
+             'if coordinates.stream != FrameStream::Home {'),
+            ('lost globals read back only from the Home stream',
+             'let read = self.log.stream_end(ShardId::HOME, after).await;',
+             'let read = self.log.stream_end(ShardId(FrameStream::CONTROL_ORDINAL), after).await;'),
+            ('a stream round reports only the requested shard frontier',
+             'Ok(StreamRound { head: state.streams.get(&shard).copied() })',
+             'Ok(StreamRound { head: Some(state.sequencer.last()) })'),
+            ('reopen takes its frontier from the requested stream read-back',
+             'let last = landed.last().map_or(after, |frame| frame.version.max(after));',
+             'let last = after.max(state.sequencer.last());'),
+            ('pushed frames are versioned copies of the requested shard',
+             '&& matches!(frame.record, Record::Shard(ShardRecord::Copy { .. })))\n        .cloned().collect()',
+             ')\n        .cloned().collect()'),
+            ('batch-at finds recorded transaction times and ignores untimed Control frames',
+             'let at = Version(rtdb_fold_persisted::persisted::batch_at(head, buffers, time).await?);',
+             'let at = Version(head.meta.shard_placement().mark_w().unwrap_or_default());'),
+        ):
+            self.check_rejected_replacements("control-stream-sites", law, original, (replacement,))
+
+    def test_control_stream_matches_reject_a_fallback_arm(self):
+        source = "match coordinates.stream { FrameStream::Home => 0, FrameStream::Shard { .. } => 1, FrameStream::Control => 2 }"
+        path = ROOT / "rust/crates/tx/src/replay.rs"
+        self.assertEqual(list(frame_stream_matches(ROOT, {path: source})), [])
+        for mutant in (source.replace("FrameStream::Control => 2", "_ => 2"), source.replace("=> 2 }", "=> 2, other => 3 }")):
+            self.assertEqual(len(list(frame_stream_matches(ROOT, {path: mutant}))), 1)
 
     def test_a_frame_payload_opens_only_at_its_version_line_address(self):
         shell = "frame-address"
@@ -17449,9 +17574,9 @@ class ShellTests(unittest.TestCase):
         """R79 §3.1, CR4, CR6: the fold a Mark commits to is a function of home's log, its tenure and its merge fences."""
         for law, original, mutants in (
             ("every replay of home's log recomputes a Mark's fold and refuses a digest it does not compute (R79 §3.1, CR6)",
-             "let opening = next.mark_fold(*w, *lease_v, *lease_t, *home_epoch);\n                if opening.digest() != *fold {",
-             ("let opening = next.mark_fold(*w, *lease_v, *lease_t, *home_epoch);\n                if false {",
-              "let opening = next.mark_fold(*w, *lease_v, *lease_t, 0);\n                if opening.digest() != *fold {")),
+             "let opening = next.mark_fold(*w, fold_lease_v, fold_lease_t, *home_epoch);\n                if opening.digest() != *fold {",
+             ("let opening = next.mark_fold(*w, fold_lease_v, fold_lease_t, *home_epoch);\n                if false {",
+              "let opening = next.mark_fold(*w, fold_lease_v, fold_lease_t, 0);\n                if opening.digest() != *fold {")),
             ("home composes a Mark's fold over the same step a replay folds (R79 §3.1, CR6)",
              "Ok(next.mark_fold(w, lease_v, lease_t, home_epoch).digest())", ("Ok(self.mark_fold(w, lease_v, lease_t, home_epoch).digest())",)),
             ("a merge fences the giver it empties at its final version (R79 §3.1)",
@@ -18473,7 +18598,7 @@ class ShellTests(unittest.TestCase):
              "        Arc::make_mut(&mut next.index).cut.basis = Cut::new(self.index.cut.basis.database_id(), version);\n        Ok(next)",),
         )
         self.check_rejected_replacements(
-            "shard-records", "the placement register folds Prepare, Stream and Mark beside Place and every other shard record folds nothing there",
+            "shard-records", "the placement register folds legacy placement records and a Lease on Control (R87 §2.10.7)",
             "next.stream(*shard, database.into_bytes(), at)?;\n                next.push_trail",
             ("let _ = (shard, database);\n                next.push_trail",),
         )
@@ -22651,7 +22776,7 @@ class ShellTests(unittest.TestCase):
             ("home's live Restored fences its book at its own record (SHARD-v2 R60 §3)",
              "self.reservations.restored(fence);", ("",)),
             ("home's replayed Restored fences its book at its own record (SHARD-v2 R60 §3)",
-             "                meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));", ("",)),
+             "meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));", ("",)),
             ("a home that takes over holds the restore fence its placement map folded (SHARD-v2 R60 §3)",
              "reservations.book.fence(fence);", ("",)),
             ("a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 §3)",

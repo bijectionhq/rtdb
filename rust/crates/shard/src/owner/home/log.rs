@@ -831,7 +831,10 @@ impl HomeLog for SegmentHomeLog {
             for frame in &frames {
                 // The deadlines a frame arms name the shard of its stream as their hint (SHARD-v2 R4). The owner's staged
                 // automatic-expiry delta settles under this append's reservation, with the frame (SHARD-v2 R69).
-                let shard = stream_shard(frame.coordinates.stream);
+                let Some(shard) = stream_shard(frame.coordinates.stream) else {
+                    edited.push(None);
+                    continue;
+                };
                 edited.push(DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &sink.keys, sink.reporter.is_some(), &frame.guarded)?
                     .map(|edits| edits.by_shard(shard)));
             }
@@ -926,7 +929,7 @@ impl StreamTail for SegmentHomeLog {
         let (_, retained) = self.db_log.read_retained(end, |at, bytes| self.db_log.decode(at, bytes)).await?;
         let mut tail = Vec::new();
         for Retained { at, entry, .. } in retained {
-            if stream_shard(entry.coordinates.stream) != shard {
+            if stream_shard(entry.coordinates.stream) != Some(shard) {
                 continue;
             }
             let version = entry.coordinates.version(at)?;
@@ -1167,7 +1170,7 @@ impl HomeLog for MemoryHomeLog {
         // it commits.
         let mut edits = Vec::new();
         for frame in &frames {
-            let shard = stream_shard(frame.coordinates.stream);
+            let Some(shard) = stream_shard(frame.coordinates.stream) else { continue };
             if let Some(edited) = DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &self.keys, true, &frame.guarded)? {
                 edits.push(edited.by_shard(shard));
             }
@@ -1184,6 +1187,7 @@ impl HomeLog for MemoryHomeLog {
             let FrameCoordinates { stream, offset, ordinal } = frame.coordinates;
             let (shard, epoch, home_epoch) = match stream {
                 FrameStream::Home => (0, 0, 0),
+                FrameStream::Control => (FrameStream::CONTROL_ORDINAL, 0, 0),
                 FrameStream::Shard { shard, epoch, home_epoch } => (shard.get(), epoch, home_epoch),
             };
             for word in [at.0, offset.cast_unsigned(), u64::from(ordinal), u64::from(shard), epoch, home_epoch] {

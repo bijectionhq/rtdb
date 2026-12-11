@@ -58,9 +58,9 @@ pub trait ShardDatabases: crate::HeldParts {
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>>;
 
     /// Finds the first continuing frame on the owner's version line at or above `from` and at or below `through`.
-    /// Where `judge` is set, the frame must be the home Mark at exactly `from`.
+    /// Where `judge` supplies a fold digest, finds the Mark at `from` committing to it.
     async fn certificate_frame(
-        &self, database: Uuid, shard: ShardId, from: Version, through: Version, judge: bool,
+        &self, database: Uuid, shard: ShardId, from: Version, through: Version, judge: Option<[u8; 32]>,
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
         let _ = (database, shard, from, through, judge);
         Ok(None)
@@ -1201,7 +1201,7 @@ impl HomeLog for MemorySeat {
         }
         if *current != self.seat || frames.iter().any(|frame| match frame.coordinates.stream {
             rtdb_history::frame_header::FrameStream::Shard { shard, epoch, .. } => *registered != Some((ShardId(shard.get()), epoch)),
-            rtdb_history::frame_header::FrameStream::Home => true,
+            rtdb_history::frame_header::FrameStream::Home | rtdb_history::frame_header::FrameStream::Control => true,
         }) {
             return Err(segment_log_error(SegmentLogError::Fenced));
         }

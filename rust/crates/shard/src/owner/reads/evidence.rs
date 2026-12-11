@@ -7,6 +7,6 @@ use rtdb_value::{coord::Version, error::Result};
 #[async_trait::async_trait]
 pub trait CertificateFrames: Send + Sync {
     async fn certificate_frame(
-        &self, database: uuid::Uuid, shard: ShardId, from: Version, through: Version, judge: bool,
+        &self, database: uuid::Uuid, shard: ShardId, from: Version, through: Version, judge: Option<[u8; 32]>,
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>>;
 }

@@ -119,7 +119,7 @@ mod tests {
     fn owed(shard: u32, version: u64, coordinator: u32) -> MarkGrant { MarkGrant { shard: ShardId(shard), version, owed: Some(ShardId(coordinator)) } }
 
     fn mark(version: u64, w: u64, last_grant: LastGrant) -> CommittedFrame {
-        CommittedFrame::record(Version(version), Lsn(version), Record::Shard(ShardRecord::Mark { time_floor: None, issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, home_epoch: 0, fold: [0; 32] }))
+        CommittedFrame::record(Version(version), Lsn(version), Record::Shard(ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, home_epoch: 0, fold: [0; 32] }))
     }
 
     fn reached(shards: &[(u32, u64)]) -> BTreeMap<ShardId, Version> { shards.iter().map(|(shard, v)| (ShardId(*shard), Version(*v))).collect() }

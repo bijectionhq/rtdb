@@ -50,7 +50,7 @@ impl StreamTail for MemoryHomeLog {
     async fn tail(&self, shard: ShardId, after: Version, through: Version) -> Result<Vec<CommittedFrame>> {
         let mut tail = Vec::new();
         for (lsn, frame) in self.frames() {
-            if stream_shard(frame.coordinates.stream) != shard {
+            if stream_shard(frame.coordinates.stream) != Some(shard) {
                 continue;
             }
             let version = frame.version(lsn)?;
@@ -63,10 +63,11 @@ impl StreamTail for MemoryHomeLog {
 }
 
 /// The shard a frame's stream names.
-pub fn stream_shard(stream: FrameStream) -> ShardId {
+pub fn stream_shard(stream: FrameStream) -> Option<ShardId> {
     match stream {
-        FrameStream::Home => ShardId::HOME,
-        FrameStream::Shard { shard, .. } => ShardId(shard.get()),
+        FrameStream::Home => Some(ShardId::HOME),
+        FrameStream::Shard { shard, .. } => Some(ShardId(shard.get())),
+        FrameStream::Control => None,
     }
 }
 

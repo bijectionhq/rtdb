@@ -102,6 +102,24 @@ async fn a_grant_past_the_lease_waits_for_its_renewal() {
     assert!(database.log.frames().iter().filter(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { lease_v, .. }) if lease_v > 0)).count() >= 2);
 }
 
+#[tokio::test]
+#[ignore = "R87 step 0b puts lease renewal on Control"]
+async fn a_pending_place_cannot_stall_renewal_for_an_unrelated_shard() {
+    let (database, _, ports) = staged(4).await;
+    let (_, lease_t) = database.home.version_lease().unwrap();
+    let place = Record::Shard(ShardRecord::Place {
+        places: vec![tail_of_one()], shard: ShardId(2), epoch: 1, seat: None,
+    });
+    let pending = database.home.begin_global(place).unwrap();
+    let mut ask = ask(ShardId(3), 1, HOME_EPOCH);
+    ask.asks[0].floor = Timestamp(lease_t.0 + 1);
+    ask.asks[0].time = TimeReq::Observed(lease_t.0 + 1);
+    let grant = tokio::time::timeout(std::time::Duration::from_secs(5), ports[&ShardId(3)].grant(ask))
+        .await.unwrap().unwrap();
+    assert!(grant.grants[0].time.unwrap() > lease_t);
+    assert!(grant.grants[0].version > pending.version());
+}
+
 /// Home's log that loses the answer of its first append holding a version lease (a `Mark` with `lease_v` set), which does
 /// not land, and appends every other frame through.
 struct FailsRenewal {

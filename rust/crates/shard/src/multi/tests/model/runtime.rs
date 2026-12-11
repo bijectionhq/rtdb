@@ -223,6 +223,9 @@ pub fn frame_record(
 ) -> Result<LogRecord> {
     let (shard, epoch, home_epoch) = match coordinates.stream {
         FrameStream::Shard { shard, epoch, home_epoch } => (ShardId(shard.get()), epoch, home_epoch),
+        FrameStream::Control => return Err(rtdb_value::error::Anomaly::from_code(
+            rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A reader fixture cannot enter the writer's differential history",
+        )),
         FrameStream::Home => {
             let seated = seals.iter().take_while(|(at, _)| *at <= lsn).last().map_or(0, |(_, epoch)| *epoch);
             (ShardId::HOME, seated, seated)

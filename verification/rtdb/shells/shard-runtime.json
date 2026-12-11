@@ -40,7 +40,7 @@
       ],
       "require": {
         "a database of one shard builds no runtime": "if\\s*shards\\.get\\(\\)\\s*==\\s*1\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED,",
-        "home resumes after the newest version replay found on its stream": "let\\s*last\\s*=\\s*match\\s*home_stream\\s*\\{\\s*Some\\(last\\)\\s*=>\\s*last,\\s*None\\s*=>\\s*stream\\.version\\(head\\)\\?,\\s*\\};"
+        "home resumes after the newest version replay found on its stream": "let\\s*last\\s*=\\s*match\\s*self\\.state\\(\\)\\.stream_top\\(\\)\\s*\\{\\s*Some\\(last\\)\\s*=>\\s*last,\\s*None\\s*=>\\s*stream\\.version\\(head\\)\\?,\\s*\\};"
       }
     },
     {

@@ -339,6 +339,22 @@ async fn a_lost_copy_that_did_not_land_is_appended_again_without_a_reseat() {
     assert!(database.log.frames().iter().any(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Mark { .. }))), "home settled its log's end with a Mark");
 }
 
+#[tokio::test]
+#[ignore = "R87 step 0b enables the Control writer"]
+async fn a_mark_begun_while_home_owes_a_copy_leaves_the_copy_landable() {
+    let (database, grant) = opened().await;
+    let v = grant.version;
+    database.home.xact_ready(v).await.unwrap();
+    let before = database.home.stream_head(ShardId::HOME);
+    database.home.mark_through(v).await.unwrap();
+    assert_eq!(database.home.stream_head(ShardId::HOME), before);
+    assert!(!database.home.completeness(ShardId::HOME, v).await.unwrap());
+
+    commit(&database, grant).await.unwrap().unwrap();
+    copied(&database, v).await;
+    assert!(database.home.completeness(ShardId::HOME, v).await.unwrap());
+}
+
 /// SHARD-v2 §3: home's own stream decides home's completeness. A Mark lists home as owing its copy of a transaction;
 /// once the copy landed and home went idle, the next Mark retracts the entry, so a follower that starts from a trimmed
 /// root, which keeps no frame of home's that is no Mark, is complete without home writing another frame.

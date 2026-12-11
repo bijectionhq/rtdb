@@ -59,7 +59,7 @@
         "rust/crates/shard/src/multi/home/resume.rs"
       ],
       "require": {
-        "a resumed home ships home's frames that ship, in version order": "home_frames\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);[\\s\\S]*?for\\s*\\(version,\\s*record,\\s*sections\\)\\s*in\\s*\\&home_frames\\s*\\{\\s*if\\s*ships_to_shards\\(record,\\s*sections\\)\\s*\\{\\s*resume\\.globals\\.push\\(GlobalRecord\\s*\\{\\s*version:\\s*\\*version,\\s*record:\\s*record\\.clone\\(\\),\\s*sections:\\s*sections\\.clone\\(\\)\\s*\\}\\);\\s*\\}\\s*\\}"
+        "a resumed home ships home's frames that ship, in version order": "FrameStream::Home\\s*=>\\s*\\{\\s*if\\s*frame\\.coordinates\\.ordinal\\s*!=\\s*0\\s*\\|\\|\\s*resume\\.stream\\.is_some_and\\(\\|previous\\|\\s*version\\s*<=\\s*previous\\)\\s*\\{[\\s\\S]*?resume\\.stream\\s*=\\s*Some\\(version\\);[\\s\\S]*?if\\s*ships_to_shards\\(\\&frame\\.record,\\s*\\&frame\\.sections\\)\\s*\\{\\s*resume\\.globals\\.push\\(GlobalRecord\\s*\\{\\s*version,\\s*record:\\s*frame\\.record\\.clone\\(\\),\\s*sections:\\s*frame\\.sections\\.clone\\(\\)\\s*\\}\\);\\s*\\}"
       }
     },
     {

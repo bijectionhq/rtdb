@@ -264,6 +264,7 @@ pub fn v9_epochs(history: &History) -> Checked {
             return Err(Violation::new("V9", format!("a frame at log position {} precedes every home seal", record.lsn.0)));
         };
         let (header_shard, header_epoch, header_home) = match coordinates.stream {
+            FrameStream::Control => return Err(Violation::new("F2", "The writer emitted a Control frame before step 0b".to_owned())),
             FrameStream::Home => (ShardId::HOME, current_home, current_home),
             FrameStream::Shard { shard, epoch, home_epoch } => (ShardId(shard.get()), epoch, home_epoch),
         };

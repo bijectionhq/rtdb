@@ -1,0 +1,205 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/frame_header.rs"
+      ],
+      "require": {
+        "Control reserves its own stream ordinal": "pub\\s*const\\s*CONTROL_ORDINAL:\\s*u32\\s*=\\s*u32::MAX;[\\s\\S]*?Self::Control\\s*=>\\s*Self::CONTROL_ORDINAL,[\\s\\S]*?\\.filter\\(\\|shard\\|\\s*shard\\.get\\(\\)\\s*!=\\s*FrameStream::CONTROL_ORDINAL\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/frame_header.rs"
+      ],
+      "require": {
+        "Control and Shard bits are mutually exclusive": "\\|\\|\\s*tag\\s*\\&\\s*\\(CONTROL\\s*\\|\\s*SHARD\\)\\s*==\\s*\\(CONTROL\\s*\\|\\s*SHARD\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "Control addresses increase independently and only Control folds case by case": "if\\s*self\\.control\\.last\\(\\)\\.is_some_and\\(\\|\\(_,\\s*previous\\)\\|\\s*address\\s*<=\\s*\\*previous\\)\\s*\\{[\\s\\S]*?self\\.control\\.push\\(\\(lsn,\\s*address\\)\\);[\\s\\S]*?if\\s*let\\s*Some\\(record\\)\\s*=\\s*control_record\\s*\\{[\\s\\S]*?self\\.transactions\\.fold_control\\(\\|meta\\|\\s*meta\\.fold_shard_control\\(record,\\s*frame_version\\.0\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "the replay log top covers both streams": "self\\.home\\.last\\(\\)\\.map\\(\\|\\(_,\\s*version\\)\\|\\s*version\\)\\s*\\.into_iter\\(\\)\\.chain\\(self\\.control\\.last\\(\\)\\.map\\(\\|\\(_,\\s*\\(version,\\s*_\\)\\)\\|\\s*\\*version\\)\\)\\.max\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/topology.rs"
+      ],
+      "require": {
+        "Control is no shard stream": "FrameStream::Home\\s*=>\\s*Some\\(ShardId::HOME\\),\\s*FrameStream::Shard\\s*\\{\\s*shard,\\s*\\.\\.\\s*\\}\\s*=>\\s*Some\\(ShardId\\(shard\\.get\\(\\)\\)\\),\\s*FrameStream::Control\\s*=>\\s*None,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/home/log.rs"
+      ],
+      "require": {
+        "tail checks the stream before the cut and uses the reserved digest words": "if\\s*stream_shard\\(entry\\.coordinates\\.stream\\)\\s*!=\\s*Some\\(shard\\)\\s*\\{\\s*continue;\\s*\\}[\\s\\S]*?if\\s*after\\s*<\\s*version\\s*\\&\\&\\s*version\\s*<=\\s*through\\s*\\{[\\s\\S]*?FrameStream::Control\\s*=>\\s*\\(FrameStream::CONTROL_ORDINAL,\\s*0,\\s*0\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs"
+      ],
+      "require": {
+        "an owner treats Control as foreign": "FrameStream::Home\\s*\\|\\s*rtdb_history::frame_header::FrameStream::Control\\s*=>\\s*true,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/stream_merge.rs"
+      ],
+      "require": {
+        "the follower uses Control Marks without including Control in Home reach": "FrameStream::Control\\s*=>\\s*\\{\\s*if\\s*mark\\s*\\{\\s*marks\\.push\\(frame\\);\\s*\\}\\s*\\}\\s*FrameStream::Shard\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "only a Control or legacy Home Mark can judge": "control\\.kind\\s*==\\s*ControlKind::Mark\\s*\\&\\&\\s*control\\.digest\\s*==\\s*fold\\.digest\\(\\)[\\s\\S]*?!matches!\\(judge\\.header\\.coordinates\\(\\)\\.stream,\\s*FrameStream::Control\\s*\\|\\s*FrameStream::Home\\)[\\s\\S]*?!marks_fold\\s*\\|\\|\\s*judge\\.version\\s*!=\\s*fold\\.w"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_db.rs"
+      ],
+      "require": {
+        "certificate search tests the frame stream before its version bound": "if\\s*!selected\\(header\\.coordinates\\(\\)\\.stream\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s*frame\\.version\\(\\)\\?\\s*>\\s*through\\s*\\{\\s*break;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/resume.rs"
+      ],
+      "require": {
+        "lost globals are matched only on Home": "if\\s*matches!\\(frame\\.coordinates\\.stream,\\s*FrameStream::Home\\)\\s*\\{\\s*landed\\.insert\\(frame\\.version\\(\\*lsn\\)\\?\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "Control Mark uses the durable lease and checks its fold digest": "if\\s*\\*w\\s*!=\\s*at\\s*\\{[\\s\\S]*?next\\.mark_grants\\(\\*w,\\s*last_grant\\);[\\s\\S]*?next\\.lease\\.map_or\\(\\(0,\\s*0\\)[\\s\\S]*?if\\s*opening\\.digest\\(\\)\\s*!=\\s*\\*fold\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "Lease opens tenure at its explicit first grant": "if\\s*from\\s*<=\\s*lease_before\\s*\\|\\|\\s*open\\.is_some_and\\(\\|open\\|\\s*epoch\\s*<=\\s*open\\.home_epoch\\)\\s*\\{[\\s\\S]*?return\\s*self\\.tenure\\(epoch,\\s*from,\\s*lease_before\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "step 0a leaves Home and Shard as the only production append coordinates": "None\\s*=>\\s*FrameStream::Home,\\s*Some\\(shard\\)\\s*=>\\s*FrameStream::Shard\\s*\\{\\s*shard,\\s*epoch:\\s*batch\\.epoch,\\s*home_epoch:\\s*batch\\.home_epoch\\.0\\s*\\},"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/history/src/frame_header.rs"
+      ],
+      "frame_stream_matches": true
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "the append path refuses new representations throughout the reader rollout": "if coordinates\\.stream == FrameStream::Control\\s*\\|\\| matches!\\(entry\\.record, Record::Shard\\(ShardRecord::Lease \\{ \\.\\. \\} \\| ShardRecord::Mark \\{ tenure_from: Some\\(_\\), \\.\\. \\}\\)\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_FRAME_UNSUPPORTED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/restore.rs"
+      ],
+      "require": {
+        "restore chooses its cut from the recorded batch times": "let\\s*Some\\(cut\\)\\s*=\\s*line_batch_at\\(heads,\\s*\\&context\\.buffers,\\s*time\\)\\.await\\?\\s*else\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/fork.rs"
+      ],
+      "require": {
+        "a listed fork resolves the cut on the version line of the heads it composes": "crate::multi::sharded::line_cut\\(database,\\s*from,\\s*\\&listed_heads\\(home\\)\\.await\\?,\\s*buffers\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
+      ],
+      "require": {
+        "D-prime replays shipped globals only through its cut": "frame\\.version\\s*<=\\s*cut\\s*&&\\s*!matches!\\(frame\\.record,\\s*Record::Shard\\(_\\)\\)\\s*\\&\\&\\s*crate::multi::home::ships_to_shards\\(\\&frame\\.record,\\s*\\&frame\\.sections\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/sealed_frame.rs"
+      ],
+      "require": {
+        "exact Home evidence compares versions only on the Home stream": "if\\s*coordinates\\.stream\\s*==\\s*FrameStream::Home\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "lost globals read back only from the Home stream": "let\\s*read\\s*=\\s*self\\.log\\.stream_end\\(ShardId::HOME,\\s*after\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "a stream round reports only the requested shard frontier": "Ok\\(StreamRound\\s*\\{\\s*head:\\s*state\\.streams\\.get\\(\\&shard\\)\\.copied\\(\\)\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "reopen takes its frontier from the requested stream read-back": "let\\s*landed\\s*=\\s*self\\.log\\.stream_end\\(shard,\\s*after\\)\\.await\\?;[\\s\\S]*?let\\s*last\\s*=\\s*landed\\.last\\(\\)\\.map_or\\(after,\\s*\\|frame\\|\\s*frame\\.version\\.max\\(after\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "pushed frames are versioned copies of the requested shard": "state\\.forwarded\\.get\\(&shard\\)[\\s\\S]*?frame\\.version\\s*>\\s*after\\s*\\&\\&\\s*matches!\\(frame\\.record,\\s*Record::Shard\\(ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\)\\s*\\.cloned\\(\\)\\.collect\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/restore.rs"
+      ],
+      "require": {
+        "batch-at finds recorded transaction times and ignores untimed Control frames": "let\\s*at\\s*=\\s*Version\\(rtdb_fold_persisted::persisted::batch_at\\(head,\\s*buffers,\\s*time\\)\\.await\\?\\);"
+      }
+    }
+  ]
+}

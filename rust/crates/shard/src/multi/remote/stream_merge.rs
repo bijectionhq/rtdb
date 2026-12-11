@@ -157,19 +157,16 @@ impl MergeCore for rtdb_writer::WriterCore {
         &self, owner: &std::sync::Arc<()>, databases: &dyn crate::ShardDatabases, after: Version,
         scope: Option<&std::collections::BTreeSet<ShardId>>,
     ) -> Result<FollowerMerge> {
-        use crate::StreamTail as _;
+        use rtdb_tx::log_entry::RecordLog as _;
         let state = self.follower_state(owner)?;
         let placement = state.transactions.head().meta.shard_placement().clone();
-        // Home's log read through the follower's seat, which appends nothing.
-        let log = crate::SegmentHomeLog::new(
-            self.segment_log().clone(), rtdb_value::coord::WriterEpoch(0), state.head,
-        )?;
-        let everything = Version(u64::MAX);
-        // Every `Place` of home's stream, so each fence is found whatever `after` is.
-        let home = log.tail(ShardId::HOME, Version(0), everything).await?;
+        let log = self.segment_log();
+        let (_, retained) = log.read_retained(state.head, |at, bytes| log.decode(at, bytes)).await?;
+        let (home, mark_frames) = split_home_streams(retained)?;
         let fenced = fences(&home);
-        // Home's Marks, from the first full one, and the newest the follower folded (home's root checkpoint carries it).
-        let marks = Marks::read(&home, MarkVector::of_placement(&placement));
+        // Marks are read in append order, independently of the stream merged for row changes.
+        let marks = Marks::read(&mark_frames, MarkVector::of_placement(&placement));
+        let everything = Version(u64::MAX);
         let mut reads = vec![StreamRead {
             shard: ShardId::HOME, frames: home.into_iter().filter(|frame| frame.version > after).collect(), fenced_through: Version(0),
         }];
@@ -185,6 +182,34 @@ impl MergeCore for rtdb_writer::WriterCore {
         }
         merge_streams_over(&reads, &marks, after, scope)
     }
+}
+
+fn split_home_streams(
+    retained: impl IntoIterator<Item = rtdb_log::segment_log::Retained<rtdb_log::segment_log::Entry<Record>>>,
+) -> Result<(Vec<CommittedFrame>, Vec<CommittedFrame>)> {
+    use rtdb_history::frame_header::FrameStream;
+    let mut home = Vec::new();
+    let mut marks = Vec::new();
+    for rtdb_log::segment_log::Retained { at, entry, .. } in retained {
+        let version = entry.coordinates.version(at)?;
+        let mark = matches!(entry.record, Record::Shard(ShardRecord::Mark { .. }));
+        let frame = CommittedFrame { version, lsn: at, record: entry.record, sections: entry.sections };
+        match entry.coordinates.stream {
+            FrameStream::Home => {
+                if mark {
+                    marks.push(frame.clone());
+                }
+                home.push(frame);
+            }
+            FrameStream::Control => {
+                if mark {
+                    marks.push(frame);
+                }
+            }
+            FrameStream::Shard { .. } => {}
+        }
+    }
+    Ok((home, marks))
 }
 
 #[cfg(test)]
@@ -227,7 +252,7 @@ mod tests {
     fn a_merge_over_one_shard_s_stream_is_not_held_back_by_a_stalled_other_shard() {
         use rtdb_format::log_record::shard::{LastGrant, MarkGrant};
         let grant = |shard: u32, version: u64| MarkGrant { shard: ShardId(shard), version, owed: None };
-        let home = vec![frame(20, ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 20, lease_v: 0, lease_t: 0, lease_r: 0, last_grant: LastGrant::Full(vec![grant(1, 18), grant(2, 18)]), home_epoch: 0, fold: [0; 32] })];
+        let home = vec![frame(20, ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 20, lease_v: 0, lease_t: 0, lease_r: 0, last_grant: LastGrant::Full(vec![grant(1, 18), grant(2, 18)]), home_epoch: 0, fold: [0; 32] })];
         let marks = Marks::read(&home, None);
         let void = |version: u64| frame(version, ShardRecord::Copy { v: version - 1, kind: CopyKind::Void });
         let reads = [read(0, home), read(1, vec![void(18)]), read(2, vec![])];
@@ -254,7 +279,7 @@ mod tests {
     #[test]
     fn the_frontier_is_what_home_s_marks_prove_and_an_idle_shard_needs_no_frame_of_its_own() {
         use rtdb_format::log_record::shard::{LastGrant, MarkGrant};
-        let mark = |version: u64, w: u64, last_grant: LastGrant| frame(version, ShardRecord::Mark { time_floor: None, issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, home_epoch: 0, fold: [0; 32] });
+        let mark = |version: u64, w: u64, last_grant: LastGrant| frame(version, ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, home_epoch: 0, fold: [0; 32] });
         let grant = |shard: u32, version: u64| MarkGrant { shard: ShardId(shard), version, owed: None };
         let plain = |version: u64| frame(version, ShardRecord::Prepare { shard: ShardId(9), database: uuid::Uuid::nil() });
         // Shard 2 wrote at 5 and is idle; shard 1 wrote at 18. Home's Mark at 20 lists both.

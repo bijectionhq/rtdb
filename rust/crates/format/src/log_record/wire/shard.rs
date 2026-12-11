@@ -1,4 +1,4 @@
-//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56 to 63 of the envelope's oneof.
+//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56 to 65 of the envelope's oneof.
 
 use prost::{Message, Oneof};
 use rtdb_value::{error::Result, reservation::Requirement};
@@ -276,6 +276,24 @@ pub(super) struct Mark {
     fold: Vec<u8>,
     #[prost(int64, optional, tag = "10")]
     time_floor: Option<i64>,
+    #[prost(uint64, optional, tag = "11")]
+    tenure_from: Option<u64>,
+}
+
+#[derive(Message)]
+pub(super) struct Lease {
+    #[prost(uint64, tag = "1")]
+    lease_v: u64,
+    #[prost(int64, tag = "2")]
+    lease_t: i64,
+    #[prost(uint64, tag = "3")]
+    lease_r: u64,
+    #[prost(message, repeated, tag = "4")]
+    issued: Vec<WireMarkIssued>,
+    #[prost(uint64, tag = "5")]
+    home_epoch: u64,
+    #[prost(uint64, optional, tag = "6")]
+    tenure_from: Option<u64>,
 }
 
 #[derive(Message)]
@@ -364,13 +382,17 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
-        ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold, time_floor } => Kind::Mark(Mark {
+        ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold, time_floor, tenure_from } => Kind::Mark(Mark {
             w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, full: last_grant.is_full(),
             last_grant: last_grant.grants().iter().map(|grant| WireMarkGrant {
                 shard: grant.shard.0, version: grant.version, owed: grant.owed.map(|coordinator| coordinator.0),
             }).collect(),
             issued: issued.iter().map(|issued| WireMarkIssued { shard: issued.shard.0, version: issued.version }).collect(),
-            home_epoch: *home_epoch, fold: fold.to_vec(), time_floor: *time_floor,
+            home_epoch: *home_epoch, fold: fold.to_vec(), time_floor: *time_floor, tenure_from: *tenure_from,
+        }),
+        ShardRecord::Lease { lease_v, lease_t, lease_r, issued, home_epoch, tenure_from } => Kind::Lease(Lease {
+            lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, home_epoch: *home_epoch, tenure_from: *tenure_from,
+            issued: issued.iter().map(|issued| WireMarkIssued { shard: issued.shard.0, version: issued.version }).collect(),
         }),
     }
 }
@@ -633,7 +655,25 @@ pub(super) fn mark(mark: Mark) -> Result<ShardRecord> {
     Ok(ShardRecord::Mark {
         w: mark.w, lease_v: mark.lease_v, lease_t: mark.lease_t, lease_r: mark.lease_r,
         last_grant: if mark.full { LastGrant::Full(grants) } else { LastGrant::Delta(grants) },
-        issued, home_epoch: mark.home_epoch, fold, time_floor: mark.time_floor,
+        issued, home_epoch: mark.home_epoch, fold, time_floor: mark.time_floor, tenure_from: mark.tenure_from,
+    })
+}
+
+pub(super) fn lease(lease: Lease) -> Result<ShardRecord> {
+    let issued: Vec<MarkIssued> = lease.issued.into_iter()
+        .map(|bound| MarkIssued { shard: ShardId(bound.shard), version: bound.version }).collect();
+    let named: std::collections::BTreeSet<ShardId> = issued.iter().map(|issued| issued.shard).collect();
+    if named.len() != issued.len() || issued.iter().any(|bound| bound.shard == ShardId::HOME
+        || bound.shard.0 == u32::MAX)
+    {
+        return Err(invalid("A Lease lists each owner's issued bound once"));
+    }
+    if lease.lease_v == 0 || lease.home_epoch == 0 || lease.tenure_from.is_some_and(|from| from == 0 || from > lease.lease_v) {
+        return Err(invalid("A Lease names an epoch and a nonempty version bound covering its tenure start"));
+    }
+    Ok(ShardRecord::Lease {
+        lease_v: lease.lease_v, lease_t: lease.lease_t, lease_r: lease.lease_r, issued,
+        home_epoch: lease.home_epoch, tenure_from: lease.tenure_from,
     })
 }
 
@@ -663,7 +703,7 @@ mod tests {
     }
 
     fn record(issued: Vec<MarkIssued>) -> ShardRecord {
-        ShardRecord::Mark {
+        ShardRecord::Mark { tenure_from: None,
             w: 41, lease_v: 100, lease_t: 150, lease_r: 12,
             last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(1), version: 9, owed: Some(ShardId(2)) }]), issued,
             home_epoch: 3, fold: [5; 32], time_floor: None,
@@ -715,6 +755,21 @@ mod tests {
             let Kind::Mark(mark) = encode(&record(refused)) else { panic!("a Mark encodes as a Mark") };
             assert!(super::mark(Mark::decode(mark.encode_to_vec().as_slice()).unwrap()).is_err());
         }
+    }
+
+    #[test]
+    fn lease_round_trips_its_bounds_without_a_fold() {
+        use crate::log_record::Record;
+        let lease = Record::Shard(ShardRecord::Lease {
+            lease_v: 80, lease_t: 90, lease_r: 10, home_epoch: 3, tenure_from: Some(51),
+            issued: vec![MarkIssued { shard: ShardId(1), version: 52 }],
+        });
+        let bytes = lease.encode().unwrap();
+        assert_eq!(Record::decode(&bytes).unwrap(), lease);
+        let invalid = Lease {
+            lease_v: 50, lease_t: 90, lease_r: 10, home_epoch: 3, tenure_from: Some(51), issued: vec![],
+        };
+        assert!(super::lease(invalid).is_err());
     }
 
     /// R79 §3.2: an owner segment round-trips, and one of home, under no epoch, at position 0, or with a short id or digest is

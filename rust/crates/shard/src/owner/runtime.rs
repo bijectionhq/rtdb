@@ -94,9 +94,8 @@ pub trait RuntimeCore: Send + Sync {
     /// appends nothing more. Called while no group is in flight. A database configured with one shard is refused
     /// [`SHARD_UNSUPPORTED`]: at N = 1 the writer stays today's.
     ///
-    /// A log replayed with home's versions already (the wake of a database that ran shards) resumes home's stream after
-    /// the last version replay found on it. A log that holds the frame of a stream other than home's is refused: no
-    /// shard other than home appends to home's log.
+    /// A log replayed with home's versions already (the wake of a database that ran shards) resumes the sequencer above
+    /// the greatest version replay found on Home and Control. The Home stream resumes from its own head.
     fn shard_runtime(&mut self) -> Result<ShardRuntime>;
 }
 
@@ -110,12 +109,12 @@ impl RuntimeCore for WriterCore {
         let Role::Writer(epoch) = self.role() else { return Err(rtdb_log::no_writer()) };
         let (head, stream) = (self.state().head, self.state().stream);
         let home_stream = if self.state().sharded() {
-            // Replay refuses a frame of another stream (`SHARD_FRAME_STALE`), so the index holds home's stream alone.
+            // The Home index excludes Control positions.
             self.state().home.last().map(|(_, version)| version)
         } else {
             None
         };
-        let last = match home_stream {
+        let last = match self.state().stream_top() {
             Some(last) => last,
             None => stream.version(head)?,
         };
@@ -136,7 +135,9 @@ impl RuntimeCore for WriterCore {
         let erased_through = self.erasure_reader().read_mark()
             .map(|mark| Version(mark.newest(*self.options().database.as_bytes()).unwrap_or(0)));
         let resume = HomeResume {
-            stream: home_stream, erased_through, ..HomeResume::after(last, Some(durable.head().cut().system_time))
+            stream: home_stream, erased_through,
+            home_epoch: meta.shard_placement().mark_fold_state().tenures().last().map_or(0, |row| row.home_epoch),
+            ..HomeResume::after(last, Some(durable.head().cut().system_time))
         };
         let archive = rtdb_writer::cut_evidence::ArchiveSource {
             store: Arc::clone(self.unit_store()), domain: self.options().domain.clone(), units: self.options().units.clone(),

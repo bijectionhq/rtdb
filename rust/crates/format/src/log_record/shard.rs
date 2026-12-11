@@ -250,8 +250,10 @@ pub enum ShardRecord {
     /// R96: `time_floor` is the latest timed grant's time at or below `w`, when the composer knows it.
     Mark {
         w: u64, lease_v: u64, lease_t: i64, lease_r: u64, last_grant: LastGrant,
-        issued: Vec<MarkIssued>, home_epoch: u64, fold: [u8; 32], time_floor: Option<i64>,
+        issued: Vec<MarkIssued>, home_epoch: u64, fold: [u8; 32], time_floor: Option<i64>, tenure_from: Option<u64>,
     },
+    /// R87 §2.10.7: home's durable version, time and reservation bounds with the owner bounds they authorize.
+    Lease { lease_v: u64, lease_t: i64, lease_r: u64, issued: Vec<MarkIssued>, home_epoch: u64, tenure_from: Option<u64> },
     /// SHARD-v2 R63: home's record that `shard`'s durable stream holds the `Adopted` of the `Place` at version `place`.
     /// Home appends it once the receiver's `Adopted` is durable (it learns that as the receiver's batch lands), and the
     /// placement map folds it as the durable adoption evidence a deadline holder is judged by, which no shard's own stream
@@ -300,6 +302,7 @@ impl ShardRecord {
             Self::Prepare { .. } => "Prepare",
             Self::Stream { .. } => "Stream",
             Self::Mark { .. } => "Mark",
+            Self::Lease { .. } => "Lease",
             Self::Adoption { .. } => "Adoption",
             Self::Reservation { .. } => "Reservation",
             Self::ScopedGrant { .. } => "ScopedGrant",
@@ -314,9 +317,14 @@ impl ShardRecord {
     pub fn scope(&self) -> RecordScope {
         match self {
             Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
-            | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } => RecordScope::Global,
+            | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
+    }
+
+    /// The records placement replay may read from the dedicated Control stream.
+    pub fn is_control_entry(&self) -> bool {
+        matches!(self, Self::Mark { .. } | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::OwnerSegment { .. })
     }
 
     /// The share of a cross-shard transaction this record folds on the stream that holds it, and the version it folds at: a

@@ -59,67 +59,78 @@ impl HomeResume {
         }
     }
 
-    /// Where a home over `frames`, every frame of its log at its log position, resumes, and the placement map their
-    /// `Place` records leave over `meta`, applied in version order. Home's log holds home's stream alone (SHARD-v2 §2): a
-    /// frame of another stream is refused.
-    pub fn of_frames(frames: &[(Lsn, LoggedFrame)], meta: DbHead) -> Result<(Self, DbHead)> {
+    /// Replays the two streams of home's log in append order.
+    /// Home's stream supplies the data frontier; both streams contribute to the sequencer's resume point.
+    pub fn of_frames(frames: &[(Lsn, LoggedFrame)], mut meta: DbHead) -> Result<(Self, DbHead)> {
         let mut resume = Self::after(Version(0), None);
-        let mut home_frames = Vec::new();
+        let mut marks = Vec::new();
         let mut cross = Vec::new();
+        let mut prepared = meta.shard_placement().registers_units();
+        resume.home_epoch = meta.shard_placement().mark_fold_state().tenures().last().map_or(0, |row| row.home_epoch);
+        let mut last_control = None;
         for (lsn, frame) in frames {
             let version = frame.version(*lsn)?;
-            if !matches!(frame.coordinates.stream, FrameStream::Home) {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home's log holds home's stream alone: another shard's frame lies in it"));
-            }
             resume.last = resume.last.max(version);
-            resume.stream = Some(resume.stream.map_or(version, |head| head.max(version)));
-            resume.observe(&frame.record, &frame.sections)?;
-            if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. }) = &frame.record {
-                cross.push((version, ShardId::HOME, frame.record.clone()));
+            match frame.coordinates.stream {
+                FrameStream::Control => {
+                    if !prepared {
+                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Control frame precedes the first durable Prepare"));
+                    }
+                    let address = (version, frame.coordinates.ordinal);
+                    if last_control.is_some_and(|previous| address <= previous) {
+                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The Control stream is out of version and ordinal order"));
+                    }
+                    last_control = Some(address);
+                    let Record::Shard(record) = &frame.record else {
+                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Control requires a placement record"));
+                    };
+                    meta = meta.fold_shard_control(record, version.0)?;
+                }
+                FrameStream::Home => {
+                    if frame.coordinates.ordinal != 0 || resume.stream.is_some_and(|previous| version <= previous) {
+                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home's stream is out of version order"));
+                    }
+                    resume.stream = Some(version);
+                    resume.observe(&frame.record, &frame.sections)?;
+                    if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. }) = &frame.record {
+                        cross.push((version, ShardId::HOME, frame.record.clone()));
+                    }
+                    meta = admit_lazy_schemas(meta, &frame.sections)?;
+                    // SHARD-v2 R60 §3: a `Restored` fences the reservation book at its own record.
+                    if let Some(restored) = restored_section(&frame.sections)? {
+                        meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));
+                    }
+                    if let Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
+                        | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScopedGrant { .. }
+                        | ShardRecord::ShardSuccession { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::OwnerSegment { .. }
+                        | ShardRecord::Lease { .. })) = &frame.record
+                    {
+                        meta = meta.fold_shard_record(placement, version.0)?;
+                        prepared |= matches!(placement, ShardRecord::Prepare { .. });
+                    }
+                    if ships_to_shards(&frame.record, &frame.sections) {
+                        resume.globals.push(GlobalRecord { version, record: frame.record.clone(), sections: frame.sections.clone() });
+                    }
+                }
+                FrameStream::Shard { .. } => return Err(Anomaly::from_code(
+                    rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Another shard's frame lies in home's log",
+                )),
             }
-            home_frames.push((version, frame.record.clone(), frame.sections.clone()));
-        }
-        home_frames.sort_by_key(|(version, ..)| *version);
-        let mut meta = meta;
-        for (version, record, sections) in &home_frames {
-            meta = admit_lazy_schemas(meta, sections)?;
-            // SHARD-v2 R60 §3: a `Restored` fences the reservation book at its own record.
-            if let Some(restored) = restored_section(sections)? {
-                meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));
-            }
-            match record {
-                Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
-                    | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) => {
-                    meta = meta.fold_shard_record(placement, version.0)?;
+            match &frame.record {
+                Record::Shard(ShardRecord::Mark { last_grant, home_epoch, .. }) => {
+                    marks.push(last_grant);
+                    resume.home_epoch = *home_epoch;
                 }
-                // A reseated home rebuilds the scoped grants it owes from its log before it raises any mark (SHARD-v2 §5.1 K8).
-                Record::Shard(scope @ ShardRecord::ScopedGrant { .. }) => {
-                    meta = meta.fold_shard_record(scope, version.0)?;
-                }
-                // SHARD-v2 R60 L2: a succession moves the lost shard's stream to its successor under its new epoch.
-                // R79 §3.1: a declared loss is a trail leaf of the fold, folded as every replay of home's log folds it.
-                Record::Shard(succession @ (ShardRecord::ShardSuccession { .. } | ShardRecord::ShardLossDeclared { .. })) => {
-                    meta = meta.fold_shard_record(succession, version.0)?;
-                }
-                // R79 §3.2: a reseated home rebuilds the owner segment index from its log.
-                Record::Shard(segment @ ShardRecord::OwnerSegment { .. }) => {
-                    meta = meta.fold_shard_record(segment, version.0)?;
-                }
+                Record::Shard(ShardRecord::Lease { home_epoch, .. }) => resume.home_epoch = *home_epoch,
                 _ => {}
-            }
-        }
-        for (version, record, sections) in &home_frames {
-            if ships_to_shards(record, sections) {
-                resume.globals.push(GlobalRecord { version: *version, record: record.clone(), sections: sections.clone() });
             }
         }
         cross.sort_by_key(|(version, ..)| *version);
         // The Marks (SHARD-v2 §3) name the participants of a transaction no record of this log names, from the newest
         // full Mark on: it lists every transaction open when it was written, and the deltas after it the ones opened since.
         let mut predicted: BTreeMap<Version, Predicted> = BTreeMap::new();
-        let newest_full = home_frames.iter().rposition(|(_, record, _)| matches!(record, Record::Shard(ShardRecord::Mark { last_grant, .. }) if last_grant.is_full()));
-        for (_, record, _) in home_frames.iter().skip(newest_full.unwrap_or(0)) {
-            let Record::Shard(ShardRecord::Mark { last_grant, .. }) = record else { continue };
+        let newest_full = marks.iter().rposition(|last_grant| last_grant.is_full());
+        for last_grant in marks.into_iter().skip(newest_full.unwrap_or(0)) {
             for grant in last_grant.grants() {
                 if let Some(coordinator) = grant.owed {
                     let prediction = predicted.entry(Version(grant.version))
@@ -172,5 +183,63 @@ pub(super) fn admit_lazy_schemas(meta: DbHead, sections: &rtdb_history::Entry) -
     match sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? {
         Some(admission) => meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::host_inventory()),
         None => Ok(meta),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_format::log_record::shard::{CopyKind, LastGrant, MarkGrant, MarkIssued};
+    use rtdb_history::frame_header::FrameCoordinates;
+    use uuid::Uuid;
+
+    fn logged(lsn: u64, version: u64, ordinal: u32, stream: FrameStream, record: ShardRecord) -> (Lsn, LoggedFrame) {
+        let coordinates = FrameCoordinates { stream, offset: version as i64 - lsn as i64, ordinal };
+        (Lsn(lsn), LoggedFrame::record(coordinates, Record::Shard(record)))
+    }
+
+    fn lease(lease_v: u64, tenure_from: Option<u64>) -> ShardRecord {
+        ShardRecord::Lease { lease_v, lease_t: 90, lease_r: 10, issued: vec![MarkIssued { shard: ShardId(1), version: 18 }],
+            home_epoch: 7, tenure_from }
+    }
+
+    #[tokio::test]
+    async fn home_resume_folds_control_without_advancing_the_home_stream() {
+        let meta = DbHead::genesis([1; 16]);
+        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2) };
+        let prepared = meta.fold_shard_record(&prepare, 2).unwrap();
+        let lease = lease(30, Some(11));
+        let folded = prepared.fold_shard_control(&lease, 10).unwrap();
+        let lease = logged(3, 10, 0, FrameStream::Control, lease);
+        let last_grant = LastGrant::Full(vec![MarkGrant { shard: ShardId::HOME, version: 8, owed: Some(ShardId(1)) }]);
+        let mut mark = ShardRecord::Mark { w: 10, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, issued: vec![], home_epoch: 7,
+            fold: [0; 32], time_floor: Some(65), tenure_from: None };
+        // The authenticated owner row carries the owed copy. Compose it from the same legacy listing for the fixture.
+        let ShardRecord::Mark { last_grant, fold, .. } = &mut mark else { unreachable!() };
+        *fold = folded.shard_placement().compose_mark_fold(10, 30, 90, 10, last_grant, &[], 7, 10).unwrap();
+        let mark = logged(4, 10, 1, FrameStream::Control, mark);
+        let copy = logged(5, 8, 0, FrameStream::Home, ShardRecord::Copy { v: 8, kind: CopyKind::Void });
+        let prepare = logged(2, 2, 0, FrameStream::Home, prepare);
+        let frames = vec![prepare, lease.clone(), mark, copy];
+
+        let (resume, next) = HomeResume::of_frames(&frames, meta.clone()).unwrap();
+        assert_eq!(resume.last, Version(10));
+        assert_eq!(resume.stream, Some(Version(8)));
+        assert_eq!(resume.home_epoch, 7);
+        assert!(resume.globals.iter().all(|global| global.version < Version(10)));
+        assert_eq!(next.shard_placement().lease().unwrap().through_version, 30);
+        assert_eq!(next.shard_placement().mark_w(), Some(10));
+        assert_eq!(next.shard_placement().mark_time_floor(), Some(65));
+        assert_eq!(next.shard_placement().issued(ShardId(1)), Some(18));
+        assert_eq!(next.shard_placement().mark_fold_state().tenures()[0].first_version, 11);
+        assert_eq!(next.shard_placement().stream_of(ShardId(1)), None);
+
+        assert_eq!(HomeResume::of_frames(&frames[1..], meta).err().unwrap().code, rtdb_log::errors::LOG_CORRUPTED);
+        assert!(HomeResume::of_frames(&[lease], prepared).is_ok());
+
+        let log = crate::MemoryHomeLog::starting_at(Lsn(2));
+        crate::HomeLog::append(&log, frames.into_iter().map(|(_, frame)| frame).collect()).await.unwrap();
+        let tail = crate::StreamTail::tail(&log, ShardId::HOME, Version(0), Version(8)).await.unwrap();
+        assert_eq!(tail.iter().map(|frame| frame.version).collect::<Vec<_>>(), vec![Version(2), Version(8)]);
     }
 }

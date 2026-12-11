@@ -3501,3 +3501,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Restore the optional floor only from the extended Mark fold payload at the recorded Mark version.
 - maps-to: R87 §2.3 R96 and §9, `spec/shard.allium` `MarkCarriesItsLineTime`, `verification/tla/MarkTimeFloor.tla`.
 - mutation-controls: Use the extended envelope without a floor, decode time in the original envelope, or discard the floor at replay.
+
+## R87 step 0a Control readers (HC2, CR4 and R79 verifier step 1)
+
+- status: todo
+- files: `rust/crates/history/src/{frame_header,certificate}.rs`, `rust/crates/tx/src/{log_entry,replay}.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/shard/src/multi/{home/resume,remote/stream_merge,topology,own/own_db}.rs`.
+- obligation: A Control frame is admitted only after the durable Prepare, including when its prefix is checkpointed.
+  Show that interleaving Control preserves the projection of versioned Home frames, including a lower owed copy at a bounded cut, and that replay resumes over the maximum header version of the two streams.
+  A Lease folds once by the Control address order and opens tenure at its explicit first grant.
+  A Control Mark and a legacy Home Mark with the same authenticated fold judge the same cut, and neither a Lease nor a Home non-Mark is a judge.
+- maps-to: R87 §2.10.5–§2.10.8 and §11 step 0a, `spec/shard.allium` `ControlPrefix`, `verification/tla/ShardControlReaders.tla`, R79 §3.3 step 1, SHARD-v1 V1 and SHARD-v2 V7/V9′.
+- mutation-controls: `verification/cases/tla-ShardControlReaders.json` and the `control-only-after-prepare` and `control-stream-sites` shell mutants.
+- shell classifications: MOVED — Home-only version routing, Home resume and hand-back, placement fold and tenure, follower Mark inputs, the R79 judge stream, and address and readback bindings now cover the dedicated Control stream. LOST — none.

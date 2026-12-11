@@ -61,7 +61,6 @@ owner/runtime.rs	HomeResume	1
 owner/runtime.rs	OwnDbCore	1
 owner/runtime.rs	ShardPort	3
 owner/runtime.rs	multi	1
-owner/tests/differential.rs	Adoption	1
 owner/writer.rs	Adoption	2
 owner/writer.rs	AppendFolds	1
 owner/writer.rs	JobsReport	1

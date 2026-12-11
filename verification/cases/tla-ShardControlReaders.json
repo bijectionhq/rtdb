@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ShardControlReaders.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-shard-control-readers",
+      "config": "verification/tla/ShardControlReaders.cfg"
+    },
+    {
+      "name": "tlc-shard-control-readers-any-judge",
+      "config": "verification/tla/ShardControlReadersAnyJudge.cfg",
+      "violation": "AuthenticJudge"
+    },
+    {
+      "name": "tlc-shard-control-readers-control-is-home",
+      "config": "verification/tla/ShardControlReadersControlIsHome.cfg",
+      "violation": "SeparatedStreams"
+    },
+    {
+      "name": "tlc-shard-control-readers-duplicate-address",
+      "config": "verification/tla/ShardControlReadersDuplicateAddress.cfg",
+      "violation": "ControlAddressOrder"
+    },
+    {
+      "name": "tlc-shard-control-readers-early-control",
+      "config": "verification/tla/ShardControlReadersEarlyControl.cfg",
+      "violation": "PreparedControl"
+    },
+    {
+      "name": "tlc-shard-control-readers-header-tenure",
+      "config": "verification/tla/ShardControlReadersHeaderTenure.cfg",
+      "violation": "DurableLeaseAndTenure"
+    },
+    {
+      "name": "tlc-shard-control-readers-home-only-top",
+      "config": "verification/tla/ShardControlReadersHomeOnlyTop.cfg",
+      "violation": "LogTop"
+    },
+    {
+      "name": "tlc-shard-control-readers-legacy-judge-only",
+      "config": "verification/tla/ShardControlReadersLegacyJudgeOnly.cfg",
+      "violation": "AuthenticJudge"
+    },
+    {
+      "name": "tlc-shard-control-readers-stop-at-control",
+      "config": "verification/tla/ShardControlReadersStopAtControl.cfg",
+      "violation": "BoundedHomeRead"
+    }
+  ]
+}

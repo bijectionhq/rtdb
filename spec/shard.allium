@@ -81,6 +81,36 @@ entity LeaseUnderCeiling {
     }
 }
 
+-- R87 §2.10.5–§2.10.8, step 0a: readers recognize the reserved Control stream in home's log.
+-- A durable first-split Prepare precedes every Control frame, and the checkpoint preserves that preparation across trim.
+-- Home's data versions increase in their own stream; Control addresses increase by (version, ordinal) independently.
+-- Replay folds Control in append order into placement and takes the sequencer's starting bound over both streams.
+-- A Control Lease records durable version, time and reservation bounds and raises its named issued bounds.
+-- The first Lease or explicit Control Mark of an epoch opens tenure at its stated first grant.
+-- A Control Mark binds its granted top and carries the fold over the latest durable Lease and home's placement prefix.
+-- A certificate may name a signed Control Mark or a legacy Home Mark at its fold's w.
+-- Home data witnesses, timed batch lookup, and per-owner tails select the versioned stream.
+-- A database that has never been prepared for a split keeps the existing one-stream bytes.
+-- The decoder rollout emits the legacy frame format until step 0b.
+
+entity ControlPrefix {
+    durable_prepare: Boolean
+    control_frame_accepted: Boolean
+    last_home_version: Integer
+    last_control_version: Integer
+    replayed_log_top: Integer
+
+    invariant ControlRequiresDurablePrepare {
+        control_frame_accepted implies durable_prepare
+    }
+
+    invariant BothStreamsBoundTheReplayedLogTop {
+        replayed_log_top >= last_home_version
+        replayed_log_top >= last_control_version
+        replayed_log_top == last_home_version or replayed_log_top == last_control_version
+    }
+}
+
 -- R79 §3.1: home folds a table placement change with its durable transaction before composing a later Mark.
 -- The first Place commits to the table placements already declared, and later changes add a Tables trail leaf.
 -- A lost append changes the table projection only when home reads the committed transaction back.

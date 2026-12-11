@@ -445,56 +445,27 @@ impl ShardDatabases for LogShardDatabases {
 
     async fn certificate_frame(
         &self, database: Uuid, shard: rtdb_format::log_record::shard::ShardId,
-        from: rtdb_value::coord::Version, through: rtdb_value::coord::Version, judge: bool,
+        from: rtdb_value::coord::Version, through: rtdb_value::coord::Version, judge: Option<[u8; 32]>,
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
-        use rtdb_history::frame_header::{ControlKind, FrameHeader};
+        use rtdb_history::frame_header::FrameStream;
         let log = if database == self.home.database() { self.home.clone() } else { self.log_of(database).await? };
         let observed = log.head().await.map_err(log_anomaly)?;
         let retained = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed).map_err(log_anomaly)?;
         let probe = rtdb_log::FreshProbe::new(log.clone());
-        let end = probe.cut().await?.position().0;
-        let mut high = end;
-        let mut low = retained.collected_before.max(1);
-        let mut first = None;
-        while low <= high {
-            let at = low + (high - low) / 2;
-            let Some(frame) = self.archive.frame(&log, Lsn(at)).await? else {
-                let Some(next) = at.checked_add(1) else { break };
-                low = next;
-                continue;
-            };
-            let version = frame.version()?;
-            if version < from {
-                let Some(next) = at.checked_add(1) else { break };
-                low = next;
-            } else {
-                high = at - 1;
-                first = Some(frame);
-            }
+        let end = probe.cut().await?.position();
+        let start = Lsn(retained.collected_before.max(1));
+        let on_owner = |stream| crate::multi::topology::stream_shard(stream) == Some(shard);
+        let read = |at| self.archive.frame(&log, at);
+        let mut frame = certificate_in_stream(start, end, from, through, on_owner, judge, read).await?;
+        if frame.is_none() && judge.is_some() && shard == rtdb_format::log_record::shard::ShardId::HOME {
+            frame = certificate_in_stream(start, end, from, through, |stream| stream == FrameStream::Control, judge, read).await?;
         }
-        let Some(mut frame) = first else { return Ok(None) };
-        loop {
-            let at = frame.position()?;
-            let version = frame.version()?;
-            if version > through { return Ok(None); }
-            let header = &frame.frame.opening.header;
-            let mark = header.control().is_some_and(|control| control.kind == ControlKind::Mark);
-            if matches!(header, FrameHeader::Continuing(_)) && mark == judge
-                && (!judge || version == from)
-            {
-                let rtdb_log::sealed_frame::SealedFrame { witness, frame } = frame;
-                let seal = witness.seal.ok_or_else(|| Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
-                    "The committed frame has no Exact seal"))?;
-                return Ok(Some(rtdb_history::certificate::SealedFrame {
-                    genesis: witness.genesis, seal, opening: frame.opening, path: frame.path,
-                }));
-            }
-            if judge || at.0 >= end || shard != rtdb_format::log_record::shard::ShardId::HOME {
-                return Ok(None);
-            }
-            let Some(next) = self.archive.frame(&log, Lsn(at.0 + 1)).await? else { return Ok(None) };
-            frame = next;
-        }
+        frame.map(|frame| {
+            let rtdb_log::sealed_frame::SealedFrame { witness, frame } = frame;
+            let seal = witness.seal.ok_or_else(|| Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
+                "The committed frame has no Exact seal"))?;
+            Ok(rtdb_history::certificate::SealedFrame { genesis: witness.genesis, seal, opening: frame.opening, path: frame.path })
+        }).transpose()
     }
 
     /// Writes `root` as a root object of `database` on the checkpoint the newest writer's seat takes at its `through`,
@@ -549,10 +520,66 @@ impl ShardDatabases for LogShardDatabases {
 impl crate::CertificateFrames for LogShardDatabases {
     async fn certificate_frame(
         &self, database: Uuid, shard: rtdb_format::log_record::shard::ShardId,
-        from: rtdb_value::coord::Version, through: rtdb_value::coord::Version, judge: bool,
+        from: rtdb_value::coord::Version, through: rtdb_value::coord::Version, judge: Option<[u8; 32]>,
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
         ShardDatabases::certificate_frame(self, database, shard, from, through, judge).await
     }
+}
+
+/// Versions are ordered only within the selected stream. Equal Control versions may commit to different folds.
+async fn certificate_in_stream<F, Fut>(
+    start: Lsn, end: Lsn, from: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
+    selected: impl Fn(rtdb_history::frame_header::FrameStream) -> bool, judge: Option<[u8; 32]>, read: F,
+) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>>
+where
+    F: Fn(Lsn) -> Fut,
+    Fut: std::future::Future<Output = Result<Option<rtdb_log::sealed_frame::SealedFrame>>>,
+{
+    use rtdb_history::frame_header::{ControlKind, FrameHeader};
+
+    let (mut low, mut high) = (start.0, end.0);
+    let mut first = None;
+    while low <= high {
+        let middle = low + (high - low) / 2;
+        let mut landed = None;
+        for at in middle..=high {
+            if let Some(frame) = read(Lsn(at)).await?
+                && selected(frame.frame.opening.header.coordinates().stream)
+            {
+                landed = Some((at, frame));
+                break;
+            }
+        }
+        if let Some((at, frame)) = landed {
+            if frame.version()? < from {
+                let Some(next) = at.checked_add(1) else { break };
+                low = next;
+                continue;
+            }
+            first = Some((at, frame));
+        }
+        high = middle - 1;
+    }
+    let Some((first_at, first_frame)) = first else { return Ok(None) };
+    let mut first_frame = Some(first_frame);
+    for at in first_at..=end.0 {
+        let Some(frame) = (if at == first_at { first_frame.take() } else { read(Lsn(at)).await? }) else { continue };
+        let header = &frame.frame.opening.header;
+        if !selected(header.coordinates().stream) {
+            continue;
+        }
+        if frame.version()? > through {
+            break;
+        }
+        if !matches!(header, FrameHeader::Continuing(_)) {
+            continue;
+        }
+        let mark = header.control().filter(|control| control.kind == ControlKind::Mark).map(|control| control.digest);
+        if mark == judge {
+            return Ok(Some(frame));
+        }
+    }
+    Ok(None)
 }
 
 /// The root a shard database's trim just wrote, the one root its drop's checkpoint names.

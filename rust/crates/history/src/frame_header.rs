@@ -198,13 +198,19 @@ pub enum FrameStream {
     Home,
     /// Another shard's stream, with the `(shard, epoch, home epoch)` its grant named.
     Shard { shard: std::num::NonZeroU32, epoch: u64, home_epoch: u64 },
+    /// The placement-control stream of a home prepared for a split.
+    Control,
 }
 
 impl FrameStream {
-    /// The stream's ordinal: 0 for home.
+    /// The reserved stream ordinal of placement control, outside the shard ID space.
+    pub const CONTROL_ORDINAL: u32 = u32::MAX;
+
+    /// The stream's ordinal in a frame address.
     pub fn ordinal(self) -> u32 {
         match self {
             Self::Home => 0,
+            Self::Control => Self::CONTROL_ORDINAL,
             Self::Shard { shard, .. } => shard.get(),
         }
     }
@@ -282,6 +288,9 @@ impl FrameCoordinates {
     /// What the frame at its log position binds besides its database.
     pub fn address(&self, at: Lsn) -> Result<FrameAddress> {
         let version = self.version(at).map_err(|_| malformed())?;
+        if matches!(self.stream, FrameStream::Shard { shard, .. } if shard.get() == FrameStream::CONTROL_ORDINAL) {
+            return Err(malformed());
+        }
         Ok(FrameAddress { stream: self.stream.ordinal(), version, ordinal: self.ordinal })
     }
 }
@@ -333,10 +342,12 @@ const HEADER_CONTROL: u8 = 3;
 const CONTROL_MARK: u8 = 0x10 | HEADER_CONTROL;
 const CONTROL_XACT: u8 = 0x20 | HEADER_CONTROL;
 /// R79 §3.1: bit 0x80 of the variant byte. A continuing frame carries it iff it lies in a placed database's history: a home
-/// frame iff a `Place` precedes it in home's log, and every frame of a non-home owner's own database. A database that never
-/// placed, and every genesis, never carries it.
+/// versioned home frame iff a `Place` precedes it, every Control frame, and every frame of a non-home owner's own database.
+/// A database that never prepares for a split, and every genesis, never carries it.
 const PLACED: u8 = 0x80;
-const TIME: u8 = 0x0f;
+const TIME: u8 = 0x03;
+/// R87 §2.10.6: the stream discriminator in the coordinate tag, separate from the R79 commitment kind.
+const CONTROL: u8 = 0x08;
 const OFFSET: u8 = 0x10;
 const SHARD: u8 = 0x20;
 const ORDINAL: u8 = 0x40;
@@ -414,6 +425,11 @@ pub fn xact_control_digest(v: Version, coordinator: u32, participants: &[u32]) -
 }
 
 impl ContinuingHeader {
+    fn valid_control_stream(&self) -> bool {
+        self.placed && self.time == ContinuingTime::Untimed
+            && matches!(self.commitment, None | Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, .. })))
+    }
+
     /// The restore commitment, where the frame is a `Restored` marker's.
     pub fn restore_digest(&self) -> Option<[u8; 32]> {
         match self.commitment {
@@ -525,7 +541,19 @@ impl FrameHeader {
         };
         if offset != 0 { tag |= OFFSET; }
         if offset < 0 { tag |= NEGATIVE; }
-        if stream != FrameStream::Home { tag |= SHARD; }
+        match stream {
+            FrameStream::Home => {}
+            FrameStream::Shard { shard, .. } => {
+                if shard.get() == FrameStream::CONTROL_ORDINAL { return Err(malformed()); }
+                tag |= SHARD;
+            }
+            FrameStream::Control => {
+                if !matches!(self, Self::Continuing(next) if next.valid_control_stream()) {
+                    return Err(malformed());
+                }
+                tag |= CONTROL;
+            }
+        }
         if ordinal != 0 { tag |= ORDINAL; }
         bytes.push(tag);
         match time {
@@ -581,7 +609,11 @@ impl FrameHeader {
         };
         let digest = take(&mut bytes)?;
         let [tag] = take(&mut bytes)?;
-        if tag & !(TIME | OFFSET | SHARD | ORDINAL | NEGATIVE) != 0 { return Err(malformed()); }
+        if tag & !(TIME | CONTROL | OFFSET | SHARD | ORDINAL | NEGATIVE) != 0
+            || tag & (CONTROL | SHARD) == (CONTROL | SHARD)
+        {
+            return Err(malformed());
+        }
         let time = match tag & TIME {
             0 => ContinuingTime::Untimed,
             1 => ContinuingTime::Committed(Timestamp(i64::from_be_bytes(take(&mut bytes)?))),
@@ -595,8 +627,12 @@ impl FrameHeader {
             (false, true) => return Err(malformed()),
             (true, negative) => signed(nonzero(u64::from_be_bytes(take(&mut bytes)?))?, negative)?,
         };
-        let stream = if tag & SHARD != 0 {
-            let shard = std::num::NonZeroU32::new(u32::from_be_bytes(take(&mut bytes)?)).ok_or_else(malformed)?;
+        let stream = if tag & CONTROL != 0 {
+            FrameStream::Control
+        } else if tag & SHARD != 0 {
+            let shard = std::num::NonZeroU32::new(u32::from_be_bytes(take(&mut bytes)?))
+                .filter(|shard| shard.get() != FrameStream::CONTROL_ORDINAL)
+                .ok_or_else(malformed)?;
             let epoch = u64::from_be_bytes(take(&mut bytes)?);
             FrameStream::Shard { shard, epoch, home_epoch: u64::from_be_bytes(take(&mut bytes)?) }
         } else {
@@ -609,7 +645,7 @@ impl FrameHeader {
         };
         let coordinates = FrameCoordinates { stream, offset, ordinal };
         if !continuing {
-            if time != ContinuingTime::Untimed { return Err(malformed()); }
+            if time != ContinuingTime::Untimed || stream == FrameStream::Control { return Err(malformed()); }
             let birth = Birth::from_canonical_bytes(bytes).map_err(|_| malformed())?;
             if let Birth::Created { database, writer_epoch } = birth
                 && (database == DatabaseId::default() || writer_epoch.0 == 0)
@@ -628,7 +664,9 @@ impl FrameHeader {
                 Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Xact, digest: digest.try_into().map_err(|_| malformed())? })),
             _ => return Err(malformed()),
         };
-        Ok(Self::Continuing(ContinuingHeader { time, coordinates, digest, placed, commitment }))
+        let next = ContinuingHeader { time, coordinates, digest, placed, commitment };
+        if stream == FrameStream::Control && !next.valid_control_stream() { return Err(malformed()); }
+        Ok(Self::Continuing(next))
     }
 
     pub fn decode_genesis(bytes: &[u8]) -> Result<Self> {
@@ -1005,6 +1043,30 @@ mod tests {
         assert_eq!(bytes[FLAGS], 3, "the time flags carry no coordinate");
         assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
         assert_eq!(header.address(Lsn(42)).unwrap(), FrameAddress { stream: 0, version: Version(42), ordinal: 0 });
+    }
+
+    #[test]
+    fn control_has_its_own_tag_and_a_reserved_address() {
+        let coordinates = FrameCoordinates { stream: FrameStream::Control, offset: -2, ordinal: 3 };
+        let header = FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Untimed, coordinates, digest: [1; 32], placed: true, commitment: None,
+        });
+        let bytes = header.encode().unwrap();
+        assert_eq!(bytes[FLAGS], CONTROL | OFFSET | NEGATIVE | ORDINAL);
+        assert_eq!(bytes.len(), FLAGS + 1 + 8 + 4);
+        assert_eq!(FrameHeader::decode(&bytes).unwrap(), header);
+        assert_eq!(header.address(Lsn(10)).unwrap(), FrameAddress { stream: u32::MAX, version: Version(8), ordinal: 3 });
+        assert!(coordinates.require_aligned().is_err());
+
+        let mut both_streams = bytes;
+        both_streams[FLAGS] |= SHARD;
+        assert!(FrameHeader::decode(&both_streams).is_err());
+        let mut reserved_shard = continuing(ContinuingTime::Untimed, FrameCoordinates {
+            stream: shard(1), ..FrameCoordinates::default()
+        }).encode().unwrap();
+        reserved_shard[FLAGS + 1..FLAGS + 5].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(FrameHeader::decode(&reserved_shard).is_err());
+        assert!(FrameCoordinates { stream: shard(u32::MAX), ..coordinates }.address(Lsn(10)).is_err());
     }
 
     #[test]

@@ -186,8 +186,12 @@ pub struct Committed {
     /// version is read from its own header rather than from `stream`'s one offset, since the versions home's stream
     /// holds are not consecutive.
     sharded: bool,
-    /// The map of the frames home's log holds: home's stream alone (SHARD-v2 §2).
+    /// The map of versioned Home frames. Control positions are outside this index (R87 HC2).
     pub home: StreamIndex,
+    /// Physical positions and independently ordered addresses of retained Control frames.
+    control: Vec<(Lsn, (Version, u32))>,
+    /// A Prepare in the applied prefix, or in the authenticated prefix covered by the opening checkpoint.
+    control_prepared: bool,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
     /// The previous and the newest applied `RootPublish`: the two recovery roots (K = 2).
@@ -276,6 +280,7 @@ impl Committed {
             Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
         ));
         let head = crate::typed::derive::TypedProjections.restore_total_clearance(&head, &buffers, &catalogs.memory).await?;
+        let control_prepared = floor > Lsn(1) && head.meta.shard_placement().registers_units();
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
@@ -296,6 +301,8 @@ impl Committed {
             stream_fixed: fixed.is_some(),
             sharded: false,
             home: StreamIndex::default(),
+            control: Vec::new(),
+            control_prepared,
             root,
             root_publishes,
             cut: None,
@@ -578,6 +585,8 @@ impl Committed {
         self.floor = floor;
         self.log_floor = floor;
         self.home.trim_below(floor);
+        let older = self.control.partition_point(|(at, _)| *at < floor).min(self.control.len().saturating_sub(1));
+        self.control.drain(..older);
         let older = std::mem::take(&mut self.archived_frames);
         for (first, mut bytes) in older {
             let records = floor.0.saturating_sub(first.0);
@@ -690,13 +699,20 @@ impl Committed {
         if self.sharded { entry.coordinates.version(lsn) } else { self.stream.version(lsn) }
     }
 
+    /// The greatest header version held by either stream of a sharded home.
+    pub fn stream_top(&self) -> Option<Version> {
+        self.home.last().map(|(_, version)| version)
+            .into_iter().chain(self.control.last().map(|(_, (version, _))| *version)).max()
+    }
+
     /// The version of the applied frame at `lsn`.
     fn version_at(&self, lsn: Lsn) -> Result<Version> {
         if !self.sharded {
             return self.stream.version(lsn);
         }
-        self.home.version(lsn)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position names no applied frame of any stream"))
+        self.home.version(lsn).or_else(|| {
+            self.control.binary_search_by_key(&lsn, |(at, _)| *at).ok().map(|index| self.control[index].1.0)
+        }).ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position names no applied frame of any stream"))
     }
 
     /// Folds an `Adopted` of home's own stream (SHARD-v1 §8 step 2, §9 step 5, V8, SHARD-v2 §2): the giver `from`'s
@@ -802,8 +818,12 @@ impl Committed {
     pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
         // A frame only home's log of a database of shards holds turns an aligned home replay so before anything of it is
         // read ahead or applied ([`Committed::begin_sharded`]).
-        if !self.sharded && only_shards_hold(entry) {
+        let control = entry.coordinates.stream == FrameStream::Control;
+        if !self.sharded && only_shards_hold(entry) && (!control || self.control_prepared) {
             self.begin_sharded()?;
+        }
+        if control {
+            return Ok(());
         }
         if let Some(section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME) {
             let version = self.version_of(lsn, entry)?;
@@ -978,19 +998,28 @@ impl Committed {
     fn read_stream(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<Version> {
         let coordinates = &entry.coordinates;
         if self.sharded {
-            if coordinates.stream != FrameStream::Home {
-                return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_STALE, format!(
-                    "A frame of another stream lies in home's log at log position {}: every shard other than home writes its own database", lsn.0,
-                )));
-            }
             let version = coordinates.version(lsn)?;
-            let top = self.home.last().map_or(version, |(_, held)| held.max(version));
+            let top = self.stream_top().map_or(version, |held| held.max(version));
             let aligned = if top.0 < lsn.0 {
                 FrameCoordinates::default()
             } else {
                 FrameCoordinates::aligned_at(lsn, top)?
             };
-            let version = self.home.push_frame(lsn, coordinates)?;
+            match coordinates.stream {
+                FrameStream::Home => {
+                    self.home.push_frame(lsn, coordinates)?;
+                }
+                FrameStream::Control => {
+                    let address = (version, coordinates.ordinal);
+                    if self.control.last().is_some_and(|(_, previous)| address <= *previous) {
+                        return Err(Anomaly::from_code(crate::errors::STREAM_REGRESSED, "Control frames must advance in version and ordinal order"));
+                    }
+                    self.control.push((lsn, address));
+                }
+                FrameStream::Shard { .. } => return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_STALE, format!(
+                    "A shard frame lies in home's log at log position {}: each other shard writes its own database", lsn.0,
+                ))),
+            }
             self.stream = aligned;
             return Ok(version);
         }
@@ -1009,13 +1038,25 @@ impl Committed {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The log records are out of order"));
         }
+        let control = entry.coordinates.stream == FrameStream::Control;
+        if control && !self.control_prepared {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Control frame precedes the first durable Prepare"));
+        }
+        let control_record = match &entry.record {
+            Record::Shard(record) if control && record.is_control_entry() => Some(record),
+            _ if control => return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control requires a placement-control record")),
+            Record::Shard(ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. }) => {
+                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Lease or explicit Mark tenure requires Control"));
+            }
+            _ => None,
+        };
         // Refused before its header's witness folds, so a refused record leaves the replay as it was. A `Place` folds
         // into the placement map and an `Adopted` carries a copied tail, neither of which a database of one shard ever
         // writes before a topology change (SHARD-v1 §8, §9). A reservation belongs to the ordering authority in either
         // topology. The cross-shard protocol's records (§6) are read only from home's log of a database of shards.
         if let Record::Shard(record) = &entry.record
             && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. })
-            && !(self.sharded && (cross_shard(record) || stage_2(record)))
+            && !(self.sharded && (cross_shard(record) || stage_2(record) || (control && record.is_control_entry())))
         {
             return Err(record.unsupported());
         }
@@ -1033,6 +1074,14 @@ impl Committed {
             let newest = self.witnesses.pop_last();
             self.witnesses.clear();
             self.witnesses.extend(newest);
+        }
+        if let Some(record) = control_record {
+            let covered = self.root.as_ref().is_some_and(|root| lsn.0 <= root.root_publish.through.0);
+            if !covered {
+                self.transactions.fold_control(|meta| meta.fold_shard_control(record, frame_version.0))?;
+            }
+            self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
+            return Ok(None);
         }
         if let Some(fork) = entry.fork {
             let parent = Uuid::from(fork.parent());
@@ -1332,6 +1381,7 @@ impl Committed {
                     self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
                 }
             }
+            Record::Shard(record @ ShardRecord::Lease { .. }) => return Err(record.unsupported()),
             // The adopted frames are copied into the record (SHARD-v1 §9 step 2). A database of one stream never writes
             // one.
             Record::Shard(ShardRecord::Adopted { place, from, root, tail }) => {
@@ -1353,6 +1403,9 @@ impl Committed {
             }
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}
+        }
+        if matches!(entry.record, Record::Shard(ShardRecord::Prepare { .. })) {
+            self.control_prepared = true;
         }
         self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
         Ok(receipt)
@@ -1441,6 +1494,44 @@ mod stage_2_tests {
         assert!(!only_shards_hold(&entry));
     }
 
+    #[tokio::test]
+    async fn control_reads_after_prepare_before_place_and_leaves_home_versions_ordered() {
+        use rtdb_format::log_record::shard::CopyKind;
+
+        let database = Uuid::from_u128(42);
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap();
+        let frame = |at: u64, version: u64, ordinal, stream, record| Entry {
+            record: Record::Shard(record), epoch: WriterEpoch(1), fork: None, sections: Default::default(), witnessed: Vec::new(),
+            coordinates: FrameCoordinates { stream, offset: version as i64 - at as i64, ordinal },
+        };
+        let lease = |at, ordinal| frame(at, 10, ordinal, FrameStream::Control, ShardRecord::Lease {
+            lease_v: 30, lease_t: 90, lease_r: 10, issued: vec![], home_epoch: 7, tenure_from: (ordinal == 0).then_some(11),
+        });
+        let prefix_error = state.apply(Lsn(1), lease(1, 0), 0).await.err().unwrap();
+        assert_eq!(prefix_error.code, rtdb_log::errors::LOG_CORRUPTED);
+        assert_eq!(state.head, Lsn(0));
+        assert!(!state.sharded());
+
+        let prepare = frame(1, 2, 0, FrameStream::Home, ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2) });
+        state.make_resident(Lsn(1), &prepare).await.unwrap();
+        state.apply(Lsn(1), prepare, 0).await.unwrap();
+        state.apply(Lsn(2), lease(2, 0), 0).await.unwrap();
+        state.apply(Lsn(3), lease(3, 1), 0).await.unwrap();
+        let copy = frame(4, 8, 0, FrameStream::Home, ShardRecord::Copy { v: 8, kind: CopyKind::Void });
+        state.apply(Lsn(4), copy, 0).await.unwrap();
+        assert_eq!(state.home.last(), Some((Lsn(4), Version(8))));
+        assert_eq!(state.floor_lsn(Version(10)).unwrap(), Lsn(4));
+        assert_eq!(state.version_at(Lsn(3)).unwrap(), Version(10));
+        assert_eq!(state.stream_top(), Some(Version(10)));
+        assert_eq!(state.stream.version(Lsn(4)).unwrap(), Version(10));
+        assert_eq!(state.transactions.head().meta.shard_placement().lease().unwrap().through_version, 30);
+
+        let repeated = state.apply(Lsn(5), lease(5, 1), 0).await.err().unwrap();
+        assert_eq!(repeated.code, crate::errors::STREAM_REGRESSED);
+    }
+
     #[test]
     fn stage_2_s_records_fold_into_the_placement_map() {
         use rtdb_fold_persisted::history::{OwnStream, VersionLease};
@@ -1448,7 +1539,7 @@ mod stage_2_tests {
         let records = [
             ShardRecord::Prepare { shard: ShardId(1), database },
             ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 90, lease_v: 90, lease_t: 7, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
+            ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 90, lease_v: 90, lease_t: 7, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
         ];
         let mut meta = DbHead::genesis([1; 16]);
         for (offset, record) in records.iter().enumerate() {
@@ -1457,7 +1548,7 @@ mod stage_2_tests {
             // R79 §3.1: a Mark carries the fold the replay computes for it, as home writes one.
             let record = match record {
                 ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, time_floor, .. } => ShardRecord::Mark {
-                    time_floor: *time_floor, w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, last_grant: last_grant.clone(), issued: issued.clone(),
+                    time_floor: *time_floor, tenure_from: None, w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, last_grant: last_grant.clone(), issued: issued.clone(),
                     home_epoch: *home_epoch,
                     fold: meta.shard_placement().compose_mark_fold(*w, *lease_v, *lease_t, *lease_r, last_grant, issued, *home_epoch, at).unwrap(),
                 },

@@ -156,7 +156,7 @@ impl Follower {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use rtdb_budget::memory::MemoryBudget;
@@ -183,7 +183,7 @@ mod tests {
         }
     }
 
-    fn test_catalogs() -> Catalogs {
+    pub(crate) fn test_catalogs() -> Catalogs {
         let memory = MemoryBudget::new(1 << 24);
         Catalogs {
             batch_times: Arc::new(BatchTimes),

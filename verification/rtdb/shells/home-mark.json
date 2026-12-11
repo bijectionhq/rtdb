@@ -13,7 +13,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "forbid": {
-        "no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 \u00a73)": "\\b(?:mark_idle|close_holes|append_idle_marker|idle_marker|is_idle_marker|is_marker_with_data|append_marker|IdleMarker|MarkerMap|MARKERS_KEPT)\\b"
+        "no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 §3)": "\\b(?:mark_idle|close_holes|append_idle_marker|idle_marker|is_idle_marker|is_marker_with_data|append_marker|IdleMarker|MarkerMap|MARKERS_KEPT)\\b"
       }
     },
     {
@@ -24,7 +24,7 @@
         "rust/crates/shard/src/multi/home/own.rs"
       ],
       "forbid": {
-        "no shard lane or writer runs an idle timer: nothing is written while idle (SHARD-v2 \u00a73)": "tokio::time::interval"
+        "no shard lane or writer runs an idle timer: nothing is written while idle (SHARD-v2 §3)": "tokio::time::interval"
       }
     },
     {
@@ -32,7 +32,7 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "forbid": {
-        "a database of one stream writes no Mark (SHARD-v2 \u00a79): only home's own Mark writer builds the record": "ShardRecord::Mark\\s*\\{"
+        "a database of one stream writes no Mark (SHARD-v2 §9): only home's own Mark writer builds the record": "ShardRecord::Mark\\s*\\{"
       }
     },
     {
@@ -72,7 +72,7 @@
         "rust/crates/shard/src/multi/remote/stream_merge.rs"
       ],
       "require": {
-        "the follower's merge takes home's Marks from its log and the newest its placement map folded": "let\\s*marks\\s*=\\s*Marks::read\\(&home,\\s*MarkVector::of_placement\\(&placement\\)\\);"
+        "the follower's merge takes home's Marks from its log and the newest its placement map folded": "let\\s*\\(home,\\s*mark_frames\\)\\s*=\\s*split_home_streams\\(retained\\)\\?;[\\s\\S]*?let\\s*marks\\s*=\\s*Marks::read\\(\\&mark_frames,\\s*MarkVector::of_placement\\(\\&placement\\)\\);"
       }
     },
     {
@@ -296,7 +296,7 @@
         "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
-        "home answers a registration a finite lease of ATTACH_TTL, in process and over the wire (SHARD-v2 \u00a73)": "Registration\\s*\\{\\s*id,\\s*ttl:\\s*ATTACH_TTL\\s*\\}"
+        "home answers a registration a finite lease of ATTACH_TTL, in process and over the wire (SHARD-v2 §3)": "Registration\\s*\\{\\s*id,\\s*ttl:\\s*ATTACH_TTL\\s*\\}"
       }
     },
     {
@@ -308,7 +308,7 @@
         "rust/crates/shard-api/src/client.rs"
       ],
       "forbid": {
-        "a remote Register is never answered an unbounded ttl: Duration::MAX is only the default port's, which writes no Mark (SHARD-v2 \u00a73)": "Duration::MAX"
+        "a remote Register is never answered an unbounded ttl: Duration::MAX is only the default port's, which writes no Mark (SHARD-v2 §3)": "Duration::MAX"
       }
     },
     {

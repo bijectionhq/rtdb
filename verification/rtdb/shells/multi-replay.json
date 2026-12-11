@@ -99,8 +99,8 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a home replay hands back the aligned map at the highest version any stream holds, saturated at the frame's position": "let\\s+version\\s*=\\s*coordinates\\.version\\(lsn\\)\\?;\\s*let\\s+top\\s*=\\s*self\\.home\\.last\\(\\)\\.map_or\\(version,\\s*\\|\\(_,\\s*held\\)\\|\\s*held\\.max\\(version\\)\\);\\s*let\\s+aligned\\s*=\\s*if\\s+top\\.0\\s*<\\s*lsn\\.0\\s*\\{\\s*FrameCoordinates::default\\(\\)\\s*\\}\\s*else\\s*\\{\\s*FrameCoordinates::aligned_at\\(lsn,\\s*top\\)\\?\\s*\\};",
-        "the hand-back is installed after the frame is pushed on its stream, and a one-stream replay keeps its fixed map": "let\\s+version\\s*=\\s*self\\.home\\.push_frame\\(lsn,\\s*coordinates\\)\\?;\\s*self\\.stream\\s*=\\s*aligned;\\s*return\\s+Ok\\(version\\);\\s*\\}\\s*let\\s+stream\\s*=\\s*coordinates\\.require_aligned\\(\\)\\?;"
+        "a home replay hands back the aligned map at the highest version any stream holds, saturated at the frame's position": "let\\s+version\\s*=\\s*coordinates\\.version\\(lsn\\)\\?;\\s*let\\s+top\\s*=\\s*self\\.stream_top\\(\\)\\.map_or\\(version,\\s*\\|held\\|\\s*held\\.max\\(version\\)\\);\\s*let\\s+aligned\\s*=\\s*if\\s+top\\.0\\s*<\\s*lsn\\.0\\s*\\{\\s*FrameCoordinates::default\\(\\)\\s*\\}\\s*else\\s*\\{\\s*FrameCoordinates::aligned_at\\(lsn,\\s*top\\)\\?\\s*\\};",
+        "the hand-back is installed after the frame is pushed on its stream, and a one-stream replay keeps its fixed map": "match\\s*coordinates\\.stream\\s*\\{\\s*FrameStream::Home\\s*=>\\s*\\{\\s*self\\.home\\.push_frame\\(lsn,\\s*coordinates\\)\\?;\\s*\\}[\\s\\S]*?self\\.control\\.push\\(\\(lsn,\\s*address\\)\\);[\\s\\S]*?self\\.stream\\s*=\\s*aligned;\\s*return\\s*Ok\\(version\\);\\s*\\}\\s*let\\s*stream\\s*=\\s*coordinates\\.require_aligned\\(\\)\\?;"
       }
     },
     {

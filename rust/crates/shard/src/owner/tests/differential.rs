@@ -640,7 +640,6 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 ///
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
-    use rtdb_format::log_record::shard::ShardRecord;
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_tx::log_entry::OpenedBody;
     use rtdb_unit_store::record_payload::RecordKeys;
@@ -675,21 +674,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
         let (_, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header)?;
         match body {
             OpenedBody::Shard(shard) => {
-                let kind = match shard {
-                    ShardRecord::Xact { .. } => "Xact",
-                    ShardRecord::Copy { .. } => "Copy",
-                    ShardRecord::Place { .. } => "Place",
-                    ShardRecord::Prepare { .. } => "Prepare",
-                    ShardRecord::Stream { .. } => "Stream",
-                    ShardRecord::Mark { .. } => "Mark",
-                    ShardRecord::Adoption { .. } => "Adoption",
-                    ShardRecord::Reservation { .. } => "Reservation",
-                    ShardRecord::ScopedGrant { .. } => "ScopedGrant",
-                    ShardRecord::ShardLossDeclared { .. } => "ShardLossDeclared",
-                    ShardRecord::ShardSuccession { .. } => "ShardSuccession",
-                    ShardRecord::OwnerSegment { .. } => "OwnerSegment",
-                    ShardRecord::Adopted { .. } => "Adopted",
-                };
+                let kind = shard.name();
                 broken.push(format!("frame at {position}: a {kind} record at N = 1"));
             }
             OpenedBody::Sections(sections) => {

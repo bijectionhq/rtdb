@@ -4,7 +4,7 @@
 use rtdb_format::log_record::{Record, shard::ShardRecord};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
-use rtdb_history::frame_header::{FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput};
+use rtdb_history::frame_header::{FrameStream, FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
 use crate::transact::{Effect, TransactionRecord};
@@ -68,6 +68,11 @@ impl RecordLog for SegmentLog {
     async fn encode_placed(
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
+        if coordinates.stream == FrameStream::Control
+            || matches!(entry.record, Record::Shard(ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. }))
+        {
+            return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "The Control stream is read-only during the decoder rollout"));
+        }
         coordinates.version(lsn)?;
         // A frame of an owner's own database is placed, as is a home frame following a Place.
         let placed = coordinates.stream != rtdb_history::frame_header::FrameStream::Home || self.placed();
@@ -182,6 +187,21 @@ fn decode_body(bytes: &[u8], header: &FrameHeader) -> Result<OpenedBody> {
         }
         None => {
             let (record, sections) = decode_continuing(bytes)?;
+            let on_control = header.coordinates().stream == FrameStream::Control;
+            match &record {
+                Record::Shard(operation) if on_control && operation.is_control_entry() => {
+                    if header.control() != shard_control(operation) {
+                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The Control commitment disagrees with its record"));
+                    }
+                }
+                Record::Shard(ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. }) => {
+                    return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Lease or explicit Mark tenure requires Control"));
+                }
+                _ if on_control => {
+                    return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control requires a placement-control record"));
+                }
+                _ => {}
+            }
             Ok(match record {
                 Record::Shard(operation) => OpenedBody::Shard(operation),
                 Record::Beacon => OpenedBody::Sections(sections),
@@ -329,7 +349,7 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         // cut.
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => false,
         // The scoped erase's control record (SHARD-v2 §5.1): home's write-ahead grant, no row.
-        Record::Shard(ShardRecord::ScopedGrant { .. }) => false,
+        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. }) => false,
         // A declared loss and its succession (SHARD-v2 R60 L1, L2) name who writes a stream from which cut: no row. What they
         // undo is undone by the `Restored` that follows them, which masks as a restore does.
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }) => false,
@@ -576,7 +596,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
         Record::Beacon => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => true,
-        Record::Shard(ShardRecord::ScopedGrant { .. }) => true,
+        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. }) => true,
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. } | ShardRecord::OwnerSegment { .. }) => true,
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
             let mut beyond = false;
@@ -956,7 +976,7 @@ mod tests {
             ).unwrap()
         };
         let mark = Record::Shard(ShardRecord::Mark {
-            time_floor: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: LastGrant::Delta(Vec::new()), home_epoch: 2, fold: [7; 32],
+            time_floor: None, tenure_from: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: LastGrant::Delta(Vec::new()), home_epoch: 2, fold: [7; 32],
         });
         let control = |kind, digest| Some(HeaderCommitment::Control(ControlCommitment { kind, digest }));
         assert_eq!(control_of(&mark), Some(ControlCommitment { kind: ControlKind::Mark, digest: [7; 32] }));
@@ -1012,7 +1032,7 @@ mod tests {
         for retention in [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
             entry_of(Record::Beacon),
-            entry_of(Record::Shard(ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] })),
+            entry_of(Record::Shard(ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] })),
             entry_of(Record::Shard(ShardRecord::Copy { v: 2, kind: rtdb_format::log_record::shard::CopyKind::Void })),
         ] {
             assert!(!gates_shard_grants(&retention).unwrap());
@@ -1045,12 +1065,45 @@ mod tests {
     }
 
     #[test]
+    fn control_body_requires_a_placement_record_and_the_matching_commitment() {
+        use rtdb_format::log_record::shard::{LastGrant, PlaceRange, ShardId};
+        use rtdb_history::frame_header::{ContinuingHeader, HeaderCommitment};
+
+        let header = |stream, commitment| FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
+            digest: [0; 32], placed: true, commitment,
+        });
+        let lease = Record::Shard(ShardRecord::Lease {
+            lease_v: 20, lease_t: 30, lease_r: 0, issued: vec![], home_epoch: 1, tenure_from: Some(5),
+        });
+        let lease_bytes = encode_continuing(&lease, &HistoryEntry::default()).unwrap();
+        assert!(matches!(decode_body(&lease_bytes, &header(FrameStream::Control, None)).unwrap(),
+            OpenedBody::Shard(ShardRecord::Lease { .. })));
+        assert!(decode_body(&lease_bytes, &header(FrameStream::Home, None)).is_err());
+
+        let mark = Record::Shard(ShardRecord::Mark {
+            w: 6, lease_v: 0, lease_t: 0, lease_r: 0, last_grant: LastGrant::Delta(vec![]),
+            issued: vec![], home_epoch: 1, fold: [1; 32], time_floor: None, tenure_from: None,
+        });
+        let commitment = control_of(&mark).map(HeaderCommitment::Control);
+        let mark_bytes = encode_continuing(&mark, &HistoryEntry::default()).unwrap();
+        assert!(decode_body(&mark_bytes, &header(FrameStream::Control, commitment)).is_ok());
+        assert!(decode_body(&mark_bytes, &header(FrameStream::Control, None)).is_err());
+        assert!(decode_body(&lease_bytes, &header(FrameStream::Control, commitment)).is_err());
+
+        let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }],
+            shard: ShardId(1), epoch: 1, seat: None });
+        let place = encode_continuing(&place, &HistoryEntry::default()).unwrap();
+        assert!(decode_body(&place, &header(FrameStream::Control, None)).is_err());
+    }
+
+    #[test]
     fn stage_2_s_records_mask_nothing_and_commit_more_than_an_erase() {
         use rtdb_format::log_record::shard::{ShardId, ShardRecord};
         let database = uuid::Uuid::from_u128(1);
         for record in [
             ShardRecord::Prepare { shard: ShardId(1), database }, ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::Mark { time_floor: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
+            ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
         ] {
             let entry = entry_of(Record::Shard(record));
             assert!(!masking(&entry.record).unwrap());

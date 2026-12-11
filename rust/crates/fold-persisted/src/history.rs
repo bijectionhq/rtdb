@@ -788,6 +788,13 @@ impl Head<HostRegisters> {
         Ok(next)
     }
 
+    /// Folds a prepared home's Control frame at its position in the physical log prefix.
+    pub fn fold_shard_control(&self, record: &ShardRecord, version: u64) -> Result<Self> {
+        let mut next = self.clone();
+        next.rest.2 = self.rest.2.fold_control_frame(record, version)?;
+        Ok(next)
+    }
+
     /// This fold with its placement map's reservation book fenced by the in-place restore whose marker is `marker`, at the cut
     /// `cap` (time `cap_time`) (SHARD-v2 R60 §3): what [`DbHead::restored`] folds into the map, for home's own state, which folds
     /// its records one by one. A database never placed is unchanged.

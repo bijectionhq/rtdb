@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "replay refuses Control before the applied Prepare": "if\\s*control\\s*\\&\\&\\s*!self\\.control_prepared\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,[\\s\\S]*?if\\s*matches!\\(entry\\.record,\\s*Record::Shard\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*self\\.control_prepared\\s*=\\s*true;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "an opening checkpoint stands for Prepare only when the earlier prefix was trimmed": "let\\s*control_prepared\\s*=\\s*floor\\s*>\\s*Lsn\\(1\\)\\s*\\&\\&\\s*head\\.meta\\.shard_placement\\(\\)\\.registers_units\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/resume.rs"
+      ],
+      "require": {
+        "home resume refuses Control before the applied Prepare": "FrameStream::Control\\s*=>\\s*\\{\\s*if\\s*!prepared\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,[\\s\\S]*?prepared\\s*\\|=\\s*matches!\\(placement,\\s*ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "placement Control requires registration from Prepare onward": "if\\s*!self\\.registers_units\\(\\)\\s*\\|\\|\\s*!record\\.is_control_entry\\(\\)\\s*\\{\\s*return\\s*Err\\("
+      }
+    }
+  ]
+}

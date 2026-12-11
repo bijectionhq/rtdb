@@ -21,7 +21,7 @@ pub(crate) struct LogCertificateFrames(pub std::sync::Arc<dyn ShardDatabases>);
 #[async_trait::async_trait]
 impl CertificateFrames for LogCertificateFrames {
     async fn certificate_frame(
-        &self, database: Uuid, shard: ShardId, from: Version, through: Version, judge: bool,
+        &self, database: Uuid, shard: ShardId, from: Version, through: Version, judge: Option<[u8; 32]>,
     ) -> Result<Option<certificate::SealedFrame>> {
         self.0.certificate_frame(database, shard, from, through, judge).await
     }
@@ -137,7 +137,7 @@ pub(crate) async fn build(
     let state = placement.mark_fold_state();
     let judge = state.judge().filter(|judge| judge.fold.w >= version.0).ok_or_else(missing)?;
     let w = Version(judge.fold.w);
-    let judge_frame = databases.certificate_frame(database, ShardId::HOME, w, w, true).await?.ok_or_else(missing)?;
+    let judge_frame = databases.certificate_frame(database, ShardId::HOME, w, w, Some(judge.fold.digest())).await?.ok_or_else(missing)?;
     let (opening, at_version) = trail_at(state, judge, version.0).ok_or_else(missing)?;
     let (tables, placement, selected) = selection_at(opening, selection, kind).ok_or_else(missing)?;
     let mut owners = Vec::new();
@@ -148,13 +148,13 @@ pub(crate) async fn build(
         let owner_db = if shard == 0 { database } else { Uuid::from_bytes(at_v.row.database) };
         let fenced = shard != 0 && at_j.row.fenced_through != 0 && at_j.row.fenced_through >= owed.0;
         let exact = if matches!(kind, ReadKind::Exact) {
-            databases.certificate_frame(owner_db, ShardId(shard), version, version, false).await?
+            databases.certificate_frame(owner_db, ShardId(shard), version, version, None).await?
         } else {
             None
         };
         let frame = match exact {
             Some(frame) => Ok(Some(frame)),
-            None => databases.certificate_frame(owner_db, ShardId(shard), owed, w, false).await,
+            None => databases.certificate_frame(owner_db, ShardId(shard), owed, w, None).await,
         };
         let evidence = match frame {
             Ok(Some(frame)) => OwnerEvidence::Sealed(Box::new(owner_opening(state, judge, at_j.row, frame).ok_or_else(missing)?)),

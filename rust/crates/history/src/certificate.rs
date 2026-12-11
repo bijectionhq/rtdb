@@ -362,7 +362,7 @@ pub fn verify(
     let fold = &certificate.judge.fold;
     let judge = certificate.judge.frame.open()?;
     let marks_fold = judge.header.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == fold.digest());
-    if certificate.version != v || judge.database != database || judge.header.coordinates().stream != FrameStream::Home
+    if certificate.version != v || judge.database != database || !matches!(judge.header.coordinates().stream, FrameStream::Control | FrameStream::Home)
         || !judge.header.placed() || !marks_fold || judge.version != fold.w || v > fold.w
     {
         return Err(Invalid::Judge);

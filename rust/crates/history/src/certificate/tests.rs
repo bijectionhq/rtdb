@@ -361,6 +361,21 @@ fn a_cut_in_another_incarnation_an_undone_interval_or_above_a_known_loss_is_refu
 }
 
 #[test]
+fn a_control_mark_judges_the_same_cut_as_a_legacy_home_mark() {
+    let world = World::new();
+    let mut certificate = world.certificate(58);
+    let kind = ReadKind::Pinned;
+    let legacy = check(&certificate, 58, &kind, &mut ClientState::default()).unwrap();
+    let control = certificate.judge.frame.opening.header.control().map(HeaderCommitment::Control);
+    certificate.judge.frame = sealed(&world.home, HOME, 63, header(60, 63, FrameStream::Control, true, control));
+    assert_eq!(check(&certificate, 58, &kind, &mut ClientState::default()).unwrap(), legacy);
+    assert_eq!(single_log(&certificate.judge.frame, database(HOME), 60), Err(Invalid::SingleLog));
+
+    certificate.judge.frame = sealed(&world.home, HOME, 63, header(61, 63, FrameStream::Control, true, control));
+    assert_eq!(check(&certificate, 58, &kind, &mut ClientState::default()), Err(Invalid::Judge));
+}
+
+#[test]
 fn the_judge_is_a_home_mark_over_its_fold_at_or_above_the_cut() {
     let world = World::new();
     let mut unmarked = world.certificate(58);

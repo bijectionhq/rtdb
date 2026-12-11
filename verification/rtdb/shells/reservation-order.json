@@ -587,7 +587,7 @@
         "rust/crates/shard/src/multi/home/resume.rs"
       ],
       "require": {
-        "home's replayed Restored fences its book at its own record (SHARD-v2 R60 §3)": "if\\s*let\\s*Some\\(restored\\)\\s*=\\s*restored_section\\(sections\\)\\?\\s*\\{\\s*meta\\s*=\\s*meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\);"
+        "home's replayed Restored fences its book at its own record (SHARD-v2 R60 §3)": "if\\s*let\\s*Some\\(restored\\)\\s*=\\s*restored_section\\(&frame\\.sections\\)\\?\\s*\\{\\s*meta\\s*=\\s*meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\);"
       }
     },
     {
