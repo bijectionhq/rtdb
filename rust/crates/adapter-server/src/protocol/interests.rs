@@ -7,13 +7,13 @@
 //! for its request alone, every interest under the request's authority.
 
 use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::{Filter, ValidSelect, WitnessSelection};
+use rtdb_typed::filter::{ValidSelect, WitnessSelection};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
 };
 
-use rtdb_typed::interest::Selection;
+use rtdb_typed::interest::{Selection, WitnessInterest};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::WallTime;
 use rtdb_typed::model::TableName;
@@ -66,36 +66,11 @@ pub enum Target {
     Witnessed(WitnessInterest),
 }
 
-pub struct WitnessInterest {
-    pub evidence: rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
-    rows: Option<Selection>,
-}
-
-impl WitnessInterest {
-    pub fn new(
-        evidence: rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
-        filter: Option<Filter>, positioned: bool,
-    ) -> Self {
-        let selection = evidence.selection();
-        let rows = positioned.then(|| {
-            let (places, families) = match evidence.footprint().membership_destinations() {
-                Some(places) if places.is_empty() => return None,
-                Some(places) => (places, BTreeSet::new()),
-                None => (selection.places.clone(), selection.families.clone()),
-            };
-            Some(Selection { table: selection.table.clone(), places, families, filter, ids_only: false })
-        }).flatten();
-        Self { evidence, rows }
-    }
-
-    pub fn delivers_rows(&self) -> bool { self.rows.is_some() }
-}
-
 impl Target {
     fn selection(&self) -> Option<&Selection> {
         match self {
             Self::Selection(selection) => Some(selection),
-            Self::Witnessed(witness) => witness.rows.as_ref(),
+            Self::Witnessed(witness) => witness.rows(),
         }
     }
 }

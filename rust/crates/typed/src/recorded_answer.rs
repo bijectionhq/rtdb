@@ -511,6 +511,19 @@ impl RecordedAnswer {
         Ok((self.witness, self.query.predicate.filter))
     }
 
+    /// Validates the live dependency after its custody and optional recipe have been authenticated.
+    pub fn open_live_witness(
+        position: u64, body: &[u8], recipe: Option<&[u8]>, check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,
+    ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<crate::filter::Filter>)> {
+        match recipe {
+            Some(recipe) => {
+                let body_handle = AnswerHandle::from_body(position, body);
+                Self::open_held(body_handle, body, recipe)?.into_live_witness(check_erasure)
+            }
+            None => Ok((Self::open_held_membership_witness(position, body, check_erasure)?, None)),
+        }
+    }
+
     /// An indexed PlaceSet can register its committed ranges directly from its handle.
     pub fn open_held_membership_witness(
         position: u64, body: &[u8], check_erasure: impl FnOnce(&AnswerErasure) -> Result<()>,

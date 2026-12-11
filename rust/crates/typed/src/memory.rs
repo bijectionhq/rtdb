@@ -25,7 +25,7 @@ use crate::{
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
-    interest::Selection,
+    interest::{Selection, WitnessInterest},
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, SectionCoverage, TableName, ValidTime, Value, held_table},
     query::{Query, Shape},
@@ -67,7 +67,13 @@ pub struct MemoryRead {
     pub recorded_answers: Vec<Option<AnswerObservation>>,
 }
 
-pub struct RegisteredWitness(WitnessEvidence<WitnessSelection, SummaryWitness>);
+pub struct RegisteredWitness(WitnessInterest);
+
+/// A positioned interest drains its row page through the first invalidating observation before ending.
+pub enum WitnessChanges {
+    Page(Changes),
+    Invalidated(Version),
+}
 
 /// One attempt seen by the embedded ordering port.
 #[derive(Debug)]
@@ -507,6 +513,13 @@ impl MemoryDatabase {
     pub fn changes(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ReaderScope,
     ) -> Result<Changes> {
+        self.change_page(cursor, through, limits, Some(selection), ValidSelect::All, scope)
+    }
+
+    fn change_page(
+        &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits,
+        selection: Option<&Selection>, valid: ValidSelect, scope: &ReaderScope,
+    ) -> Result<Changes> {
         self.require_live()?;
         let after = cursor.version().0;
         if after < self.retention.floor || after > self.head {
@@ -535,6 +548,10 @@ impl MemoryDatabase {
             }
             None => Excluded(after),
         };
+        let Some(selection) = selection else {
+            return Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state),
+                cursor: ChangeCursor::Commit(Version(through)), groups: Vec::new() });
+        };
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
         let group_limit = group_limit(limits.groups);
         let event_limit = limits.event_limit();
@@ -548,7 +565,7 @@ impl MemoryDatabase {
             let time = entry.state.time.expect("a logged change has a system time");
             let skip = if at == after { cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize) } else { 0 };
             for (index, stored) in entry.feed.iter().enumerate().skip(skip) {
-                let Some(change) = stored.select(selection, scope, &erased, time) else { continue };
+                let Some(change) = stored.select(selection, valid, scope, &erased, time) else { continue };
                 let charge = change.charged_bytes();
                 let new_group = groups.last().is_none_or(|group| group.at.0 != at);
                 if event_count >= event_limit
@@ -594,10 +611,35 @@ impl MemoryDatabase {
     }
 
     pub fn register_witness(&self, sealed: &[u8], scope: &ReaderScope) -> Result<RegisteredWitness> {
-        let witness = self.open_witness(sealed)?;
-        witness.check_context(self.id, self.state.incarnation, scope)?;
-        self.retained(witness.cut().basis.position()).map_err(|_| DerivedReadToken::invalid())?;
-        Ok(RegisteredWitness(witness))
+        self.admit_witness_interest(WitnessInterest::new(self.open_witness(sealed)?, None, false), scope)
+    }
+
+    pub fn register_positioned_witness(&self, sealed: &[u8], scope: &ReaderScope) -> Result<RegisteredWitness> {
+        self.admit_witness_interest(WitnessInterest::new(self.open_witness(sealed)?, None, true), scope)
+    }
+
+    pub fn register_held_witness(
+        &self, sealed: &[u8], recipe: Option<&[u8]>, scope: &ReaderScope, positioned: bool,
+    ) -> Result<RegisteredWitness> {
+        let sealer = TokenSealer::new(self.id);
+        let address = sealer.open::<AnswerReadToken>(0, &self.key, sealed)?;
+        let handle = AnswerHandle::from_bytes(&address)?;
+        let recipe = recipe.map(|recipe| sealer.open::<AnswerRecipeToken>(0, &self.key, recipe)).transpose()?;
+        let ledger = self.erasures.lock().expect("memory erase ledger");
+        let erased = ledger.closed_units(DatabaseId(self.id));
+        let answers = self.answers.lock().expect("memory answer holds");
+        let held = answers.get(&handle).ok_or_else(AnswerReadToken::invalid)?;
+        let check_erasure = |erasure: &AnswerErasure| erasure.check(|unit| erased.contains(unit), |_, _| false);
+        let (witness, filter) = RecordedAnswer::open_live_witness(
+            handle.position, &held.body, recipe.as_ref().map(|recipe| recipe.as_slice()), check_erasure,
+        )?;
+        self.admit_witness_interest(WitnessInterest::new(witness, filter, positioned), scope)
+    }
+
+    fn admit_witness_interest(&self, interest: WitnessInterest, scope: &ReaderScope) -> Result<RegisteredWitness> {
+        interest.evidence.check_context(self.id, self.state.incarnation, scope)?;
+        self.retained(interest.evidence.cut().basis.position()).map_err(|_| DerivedReadToken::invalid())?;
+        Ok(RegisteredWitness(interest))
     }
 
     fn open_recorded_answer(&self, sealed: &[u8], recipe: &[u8], erased: &BTreeSet<UnitDigest>) -> Result<RecordedAnswer> {
@@ -614,8 +656,24 @@ impl MemoryDatabase {
 
     /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.
     pub fn witness_changes(&self, registration: &RegisteredWitness, scope: &ReaderScope, now: Timestamp) -> Result<Option<Version>> {
-        registration.0.check_context(self.id, self.state.incarnation, scope)?;
-        self.match_witness(&registration.0, Use::Live, scope, now, false)
+        let witness = &registration.0.evidence;
+        witness.check_context(self.id, self.state.incarnation, scope)?;
+        self.match_witness(witness, Use::Live, scope, now, false)
+    }
+
+    pub fn positioned_witness_changes(
+        &self, registration: &RegisteredWitness, cursor: ChangeCursor, limits: ChangeLimits, scope: &ReaderScope, now: Timestamp,
+    ) -> Result<WitnessChanges> {
+        let invalidated = self.witness_changes(registration, scope, now)?;
+        let interest = &registration.0;
+        if let Some(at) = invalidated
+            && interest.drained(cursor.version().0, cursor.ordinal().is_some(), at.0)
+        {
+            return Ok(WitnessChanges::Invalidated(at));
+        }
+        let page = self.change_page(cursor, invalidated.map(|at| at.0), limits,
+            interest.rows(), interest.evidence.selection().valid, scope)?;
+        Ok(WitnessChanges::Page(page))
     }
 
     fn open_witness(&self, sealed: &[u8]) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
@@ -789,7 +847,7 @@ impl Event {
 }
 
 impl StoredChange {
-    fn select(&self, selection: &Selection, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>, time: Timestamp) -> Option<RowChange> {
+    fn select(&self, selection: &Selection, valid: ValidSelect, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>, time: Timestamp) -> Option<RowChange> {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
         let admitted = |row: &Row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column)));
@@ -803,7 +861,7 @@ impl StoredChange {
             ChangeAction::Touched | ChangeAction::Schema => access == RowAccess::All,
         };
         change.before.retain(admitted);
-        change.select(selection, visible, time.0)
+        change.select_valid(selection, valid, visible, time.0)
     }
 
     fn mask(change: &mut RowChange, erased: &BTreeSet<UnitDigest>) {
@@ -2592,6 +2650,42 @@ mod tests {
     }
 
     #[test]
+    fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
+        use crate::filter::{Column, Compare, Filter};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let scope = ReaderScope::Unrestricted;
+        apply(&mut db, 1, vec![definition()]);
+        let mut query = Query { shape: Shape::Count, ..text() };
+        query.predicate.filter = Some(Filter::Compare {
+            column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("match".into()),
+        });
+        let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(1), None)).unwrap();
+        let answer = read.recorded_answers[0].as_ref().unwrap();
+        assert!(db.register_held_witness(&answer.sealed, Some(&answer.recipe), &ReaderScope::PublicOnly, true)
+            .err().unwrap().is(&AnswerReadToken::invalid().kind));
+
+        apply(&mut db, 2, vec![put(1, "match", b"one"), put(2, "excluded", b"two"), put(3, "match", b"three")]);
+        let watch = db.register_held_witness(&answer.sealed, Some(&answer.recipe), &scope, true).unwrap();
+        let one = ChangeLimits { events: 1, ..ChangeLimits::default() };
+        let page = |cursor| db.positioned_witness_changes(&watch, cursor, one, &scope, Timestamp(2)).unwrap();
+        let WitnessChanges::Page(Changes::Page { cursor, groups, .. }) = page(ChangeCursor::Commit(Version(1)))
+            else { panic!("first selected event") };
+        assert_eq!(groups[0].events[0].change.id, [1]);
+        assert_eq!(cursor, groups[0].events[0].receipt.cursor());
+        let WitnessChanges::Page(Changes::Page { cursor, groups, .. }) = page(cursor)
+            else { panic!("remaining events at the invalidating commit") };
+        assert_eq!(groups[0].events[0].change.id, [3]);
+        assert_eq!(groups[0].events[0].receipt.ordinal.get(), 3);
+        assert_eq!(cursor, ChangeCursor::Commit(Version(2)));
+        assert!(matches!(page(cursor), WitnessChanges::Invalidated(Version(2))));
+
+        db.reclaim(Version(2)).unwrap();
+        assert!(db.register_held_witness(&answer.sealed, Some(&answer.recipe), &scope, true)
+            .err().unwrap().is(&AnswerReadToken::invalid().kind));
+    }
+
+    #[test]
     fn memory_reclaim_stops_at_live_hold_until_release() {
         use rtdb_history::history_pin::FeedHoldRequest;
         use rtdb_value::error::NotFoundKind;
@@ -3161,15 +3255,18 @@ mod tests {
             BTreeSet::from([a.to_vec(), b.to_vec(), exact.to_vec()]));
         let unsigned_seal = observed.witnesses[0].as_ref().unwrap();
         let unsigned_watch = db.register_witness(unsigned_seal, &scope).unwrap();
-        assert_eq!(unsigned_watch.0.footprint().row_scope().unwrap().0.len(), 3);
+        assert_eq!(unsigned_watch.0.evidence.footprint().row_scope().unwrap().0.len(), 3);
         let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
         let initial = read(&db);
         assert_eq!(initial.result.answers[0].answer, Answer::Count(3));
         let seal = initial.witnesses[0].as_ref().unwrap();
         let watch = db.register_witness(seal, &scope).unwrap();
         let recorded = initial.recorded_answers[0].as_ref().unwrap();
-        assert_eq!(watch.0.footprint().memberships().count(), 3);
-        assert!(watch.0.selection().places.contains(exact.as_slice()));
+        let held = db.register_held_witness(&recorded.sealed, None, &scope, true).unwrap();
+        let inline = db.register_positioned_witness(unsigned_seal, &scope).unwrap();
+        assert_eq!(held.0.rows(), inline.0.rows());
+        assert_eq!(watch.0.evidence.footprint().memberships().count(), 3);
+        assert!(watch.0.evidence.selection().places.contains(exact.as_slice()));
 
         apply(&mut db, 3, vec![grant(4, c, 39, 20), grant(5, c, 42, 0)]);
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(3)).unwrap(), None);
@@ -3178,6 +3275,16 @@ mod tests {
         apply(&mut db, 4, vec![grant(6, c, 42, 20)]);
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
         assert_eq!(db.witness_changes(&unsigned_watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
+        for interest in [&held, &inline] {
+            let start = ChangeCursor::Commit(Version(3));
+            let WitnessChanges::Page(Changes::Page { cursor, groups, .. }) = db.positioned_witness_changes(
+                interest, start, ChangeLimits::default(), &scope, Timestamp(4),
+            ).unwrap() else { panic!("registry-only changes drain without data rows") };
+            assert!(groups.is_empty());
+            assert_eq!(cursor, ChangeCursor::Commit(Version(4)));
+            assert!(matches!(db.positioned_witness_changes(interest, cursor, ChangeLimits::default(), &scope, Timestamp(4)).unwrap(),
+                WitnessChanges::Invalidated(Version(4))));
+        }
         assert_eq!(read(&db).result.answers[0].answer, Answer::Count(4));
         for (retry, guard) in [
             (5, Guard::Witnessed { sealed: seal.clone() }),

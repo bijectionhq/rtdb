@@ -226,6 +226,8 @@ Renewal rechecks the held witness context against the fresh authority.
 `Interest.held_answer_with_recipe` accepts a committed answer's handle and matching `Answer.answer_recipe` under `typed.held-answer-interest-recipe`.
 Registration authenticates the recipe against the held answer and opens the retained dependency directly under the feed memory budget.
 The adapter authenticates and redeems the handle under the interest's scope and the current erase certificate, and charges the decoded dependency to the feed's memory.
+The embedded engine registers inline positioned witnesses and held answers through its memory ports.
+Both engines open the same held dependency, project the same captured rows, and defer invalidation until the positioned cursor drains those rows through the observation.
 Embedded answer custody records unit digests from the admitted data destinations and registry ranges at the observed cut.
 Embedded redemption and purge intersect those digests with closed units, so a closure outside the dependency leaves the hold redeemable.
 The interest follows the captured ranges and may conservatively invalidate when a candidate changes.

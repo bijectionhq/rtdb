@@ -7,6 +7,7 @@
 
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
+use rtdb_typed::interest::WitnessInterest;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
@@ -34,7 +35,7 @@ use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 
 use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, RefusalEffect, SubmitAnswer, SubmitOrder, Verb,
-    interests::{Admission, InterestId, InterestIndex, Target, WitnessInterest},
+    interests::{Admission, InterestId, InterestIndex, Target},
     ports::{
         EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
         SubmitResult, Subscription, SuspensionRead, WriterBinding,
@@ -678,7 +679,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         let delivered = pending_invalidations.extract_if(.., |id, invalidated| {
                             let Some(Target::Witnessed(witness)) = interests.target(*id) else { return true; };
                             let observed = invalidated.observed.as_ref().expect("checked witness cut").position;
-                            !witness.delivers_rows() || position > observed || (position == observed && after_event.is_none())
+                            witness.drained(position, after_event.is_some(), observed)
                         }).collect::<Vec<_>>();
                         for (id, invalidated) in delivered {
                             if interests.unregister(id) {

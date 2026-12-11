@@ -2,7 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::{filter::Filter, model::{Row, TableName}};
+use rtdb_index::witness::WitnessEvidence;
+
+use crate::{filter::{Filter, WitnessSelection}, model::{Row, TableName}, summary_witness::SummaryWitness};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selection {
@@ -25,5 +27,33 @@ impl Selection {
 
     pub fn matches(&self, row: &Row) -> bool {
         self.admits_place(&row.place) && self.filter.as_ref().is_none_or(|filter| filter.matches(row))
+    }
+}
+
+/// A live dependency and, for a positioned feed, the rows it can deliver.
+pub struct WitnessInterest {
+    pub evidence: WitnessEvidence<WitnessSelection, SummaryWitness>,
+    rows: Option<Selection>,
+}
+
+impl WitnessInterest {
+    pub fn new(evidence: WitnessEvidence<WitnessSelection, SummaryWitness>, filter: Option<Filter>, positioned: bool) -> Self {
+        let selection = evidence.selection();
+        let rows = positioned.then(|| {
+            let (places, families) = match evidence.footprint().membership_destinations() {
+                Some(places) if places.is_empty() => return None,
+                Some(places) => (places, BTreeSet::new()),
+                None => (selection.places.clone(), selection.families.clone()),
+            };
+            Some(Selection { table: selection.table.clone(), places, families, filter, ids_only: false })
+        }).flatten();
+        Self { evidence, rows }
+    }
+
+    pub fn rows(&self) -> Option<&Selection> { self.rows.as_ref() }
+
+    /// A partial position at the invalidating commit still owes the rest of that commit.
+    pub fn drained(&self, position: u64, partial: bool, observed: u64) -> bool {
+        self.rows.is_none() || position > observed || (position == observed && !partial)
     }
 }

@@ -229,6 +229,7 @@ entity TypedRead {
     -- A Changes interest may also present a committed answer's handle with its authenticated recipe.
     -- The recipe must match the held answer and the registration must charge the opened dependency without encoding an inline witness.
     -- Registration authenticates the handle and current erasure evidence, charges the retained ranges to the feed, and admits the dependency under the interest's own scope.
+    -- Hosted and embedded registration open the same authenticated retained dependency and project the same positioned row selection.
     -- This interest invalidates on the same membership version line as an inline witness and can conservatively invalidate on a candidate range change.
     -- A positioned witness also delivers row events from its data table and captured destinations under the interest's own visibility and the current erasure mask.
     -- Row images match the witnessed valid-time selection and, for recipe-backed answers, the authenticated residual.

@@ -8,6 +8,7 @@
 
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
+use rtdb_typed::interest::WitnessInterest;
 use rtdb_adapter_api::typed as typed_wire;
 use futures::StreamExt;
 use std::fmt::Debug;
@@ -28,7 +29,7 @@ use crate::protocol::{
     RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
-    interests::{Admission, InterestId, InterestIndex, WitnessInterest},
+    interests::{Admission, InterestId, InterestIndex},
     verbs::WitnessAdvances,
 };
 use rtdb_database::{MinCut, ReplicaRead};

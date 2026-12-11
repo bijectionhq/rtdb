@@ -85,14 +85,13 @@ impl ReadTokens {
         let body = self.answers.redeem(handle).await?;
         charge.grow_to(charge.bytes().saturating_add(body.len().saturating_mul(4)))?;
         let check_erasure = |erasure: &AnswerErasure| head.check_answer_erasure(erasure);
-        let (witness, filter) = match recipe {
-            Some(recipe) => {
-                let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?;
-                let body_handle = AnswerHandle::from_body(handle.position, &body);
-                RecordedAnswer::open_held(body_handle, &body, &recipe)?.into_live_witness(check_erasure)?
-            }
-            None => (RecordedAnswer::open_held_membership_witness(handle.position, &body, check_erasure)?, None),
+        let recipe = match recipe {
+            Some(recipe) => Some(tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?),
+            None => None,
         };
+        let (witness, filter) = RecordedAnswer::open_live_witness(
+            handle.position, &body, recipe.as_ref().map(|recipe| recipe.as_slice()), check_erasure,
+        )?;
         witness.check_context(*self.database_id.as_bytes(), head.incarnation(), scope)?;
         Ok((witness, filter))
     }

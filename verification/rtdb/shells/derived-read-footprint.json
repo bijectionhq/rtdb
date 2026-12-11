@@ -178,15 +178,22 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/interests.rs"],
+      "paths": ["rust/crates/typed/src/interest.rs"],
       "require": {
-        "positioned membership events read captured data destinations, never the registry place or an empty whole table": "(?s)let rows = positioned\\.then.*?match evidence\\.footprint\\(\\)\\.membership_destinations\\(\\) \\{\\s*Some\\(places\\) if places\\.is_empty\\(\\) => return None,\\s*Some\\(places\\) => \\(places, BTreeSet::new\\(\\)\\),.*?Some\\(Selection \\{ table: selection\\.table\\.clone\\(\\), places, families, filter, ids_only: false \\}\\)"
+        "positioned membership events read captured data destinations, never the registry place or an empty whole table": "(?s)let rows = positioned\\.then.*?match evidence\\.footprint\\(\\)\\.membership_destinations\\(\\) \\{\\s*Some\\(places\\) if places\\.is_empty\\(\\) => return None,\\s*Some\\(places\\) => \\(places, BTreeSet::new\\(\\)\\),.*?Some\\(Selection \\{ table: selection\\.table\\.clone\\(\\), places, families, filter, ids_only: false \\}\\)",
+        "partial positioned cursors still owe rows at the invalidating commit": "self\\.rows\\.is_none\\(\\) \\|\\| position > observed \\|\\| \\(position == observed && !partial\\)"
       }
     },
     {
       "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
       "require": {
-        "positioned witnesses drain the observation before invalidation ends their row stream": "(?s)let delivered = pending_invalidations\\.extract_if.*?!witness\\.delivers_rows\\(\\) \\|\\| position > observed \\|\\| \\(position == observed && after_event\\.is_none\\(\\)\\).*?if interests\\.unregister\\(id\\) \\{\\s*yield reply\\(Reply::WitnessInvalidated\\(invalidated\\)\\);"
+        "positioned witnesses drain the observation before invalidation ends their row stream": "(?s)let delivered = pending_invalidations\\.extract_if.*?witness\\.drained\\(position, after_event\\.is_some\\(\\), observed\\).*?if interests\\.unregister\\(id\\) \\{\\s*yield reply\\(Reply::WitnessInvalidated\\(invalidated\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/memory.rs"],
+      "require": {
+        "embedded positioned pages judge the witness and drain its selected rows at the observed cut": "(?s)pub fn positioned_witness_changes.*?let invalidated = self\\.witness_changes\\(registration, scope, now\\)\\?;\\s*let interest = &registration\\.0;\\s*if let Some\\(at\\) = invalidated\\s*&& interest\\.drained\\(cursor\\.version\\(\\)\\.0, cursor\\.ordinal\\(\\)\\.is_some\\(\\), at\\.0\\)\\s*\\{\\s*return Ok\\(WitnessChanges::Invalidated\\(at\\)\\);\\s*\\}\\s*let page = self\\.change_page\\(cursor, invalidated\\.map\\(\\|at\\| at\\.0\\), limits,\\s*interest\\.rows\\(\\), interest\\.evidence\\.selection\\(\\)\\.valid, scope\\)\\?;"
       }
     },
     {
