@@ -110,6 +110,7 @@ pub enum StageLease {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PartError {
+    UnitIdTooShort,
     WriterControl,
     InvalidEncoding,
     MixedConditions,
@@ -247,6 +248,7 @@ impl Part {
         if self.carries_erasure() {
             return Err(PartError::WriterControl);
         }
+        rtdb_typed::submit::validate_unit_ids(self.ops(), self.condition_adds()).map_err(|_| PartError::UnitIdTooShort)?;
         self.validate_cell(snapshot, scope)?;
         let placed = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
         let keys = snapshot.lineage_keys();
@@ -470,8 +472,8 @@ mod tests {
         assert_eq!(left.place(), right.place());
         let span = CellRange::new(left.number().unwrap().min(right.number().unwrap()),
             left.number().unwrap().max(right.number().unwrap()).checked_add(1)).unwrap();
-        let common = b"shared".to_vec();
-        let other = b"other".to_vec();
+        let common = b"shared unit".to_vec();
+        let other = b"other unit".to_vec();
         let part = Part::new(Vec::new(), Vec::new(), Some(Alternative {
             condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
                 table: table.clone(), place: place.to_vec(), id: b"left".to_vec(), column: "count".into(),
@@ -490,6 +492,11 @@ mod tests {
             (UnitDigest::of(&common), left), (UnitDigest::of(&common), right), (UnitDigest::of(&other), right),
         ]));
         assert_eq!(units.into_units(), part.new_units());
+
+        let mut malformed = part;
+        let Mutation::Put { row, .. } = &mut malformed.on_false[0] else { unreachable!() };
+        row.units.insert(vec![0; 7]);
+        assert!(matches!(malformed.validate_stage(&snapshot, PartCell::range(span).unwrap()), Err(PartError::UnitIdTooShort)));
     }
 
     fn assert_staged_condition_joined(table: TableName, condition: Condition) {

@@ -291,7 +291,8 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
             }),
         ),
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
-        | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ConstraintAboveWriter | Refusal::Reaction(_) | Refusal::IncarnationChanged => {
+        | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ConstraintAboveWriter | Refusal::Reaction(_) | Refusal::IncarnationChanged
+        | Refusal::UnitIdTooShort => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
         }
         Refusal::At { .. } => return Err(family::invalid("A refusal has more than one submission site")),

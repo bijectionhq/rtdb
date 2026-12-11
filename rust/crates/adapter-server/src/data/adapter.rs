@@ -642,6 +642,7 @@ impl WriteCall {
         let submit = order.transaction.map_err(|error| match error {
             DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
+            DataSubmitError::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?.bind(writer.db_log);
         if basis_generation.is_some() && submit.erases() {

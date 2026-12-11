@@ -192,6 +192,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
         },
         Reason::KeyConflict(_) => Refusal::KeyConflict,
         Reason::KeyExpired(_) => Refusal::KeyExpired,
+        Reason::UnitIdTooShort(_) => Refusal::UnitIdTooShort,
         Reason::GenerationBelowFloor(reason) => Refusal::GenerationBelowFloor {
             mutation: ordinal(reason.mutation_index)?,
             protection: reason.protection.as_ref().try_into().map_err(|_| "invalid wrapping protection")?,

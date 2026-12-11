@@ -5896,6 +5896,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_r97_unit_anchor_and_admission(self):
+        self.check_rejected_replacements(
+            "erased-units",
+            "R97 reads the minter's cell from the unit id prefix and rejects missing bytes",
+            "let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(Cell::At(u64::from_be_bytes(*prefix)))",
+            (
+                "let prefix = unit.last_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(Cell::At(u64::from_be_bytes(*prefix)))",
+                "let prefix = unit.first_chunk::<8>().unwrap_or(&[0; 8]);\n    Ok(Cell::At(u64::from_be_bytes(*prefix)))",
+                "let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(Cell::At(u64::from_le_bytes(*prefix)))",
+            ),
+        )
+        self.check_rejected_replacements(
+            "erased-units",
+            "R97 admission checks attachments and erase selectors in both arms and counter creations in the condition",
+            "validate_unit_ids(self.all_ops(), self.selected_adds(Branch::Primary))",
+            ("validate_unit_ids(&self.ops, &[])",),
+        )
+
     def test_a_write_carrying_an_erased_unit_is_refused_on_every_path(self):
         shell = "erased-units"
         for law, original, replacement in (

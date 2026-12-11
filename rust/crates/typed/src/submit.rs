@@ -646,6 +646,22 @@ pub fn new_units<'a>(
     units
 }
 
+/// Check the unit identifiers of both mutation arms and the condition before ordering.
+pub fn validate_unit_ids<'a>(
+    ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &'a [BoundedAdd],
+) -> rtdb_value::error::Result<()> {
+    let sets = ops.into_iter().filter_map(|op| match op {
+        Mutation::Put { row, .. } => Some(&row.units),
+        Mutation::Add(add) => Some(&add.units_on_create),
+        Mutation::Erase(erase) => Some(&erase.units),
+        _ => None,
+    });
+    for unit in sets.chain(condition_adds.iter().map(|add| &add.units_on_create)).flatten() {
+        rtdb_value::unit_digest::unit_anchor_cell(unit)?;
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Submit {
     pub database_id: [u8; 32],
@@ -780,6 +796,10 @@ impl Submit {
             Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
             _ => None,
         }).flatten().collect()
+    }
+
+    pub fn validate_unit_ids(&self) -> rtdb_value::error::Result<()> {
+        validate_unit_ids(self.all_ops(), self.selected_adds(Branch::Primary))
     }
 
     /// Every unit supplied for a row either branch may write, including the condition's counter creations.
@@ -939,6 +959,8 @@ pub enum Refusal {
     KeyConflict,
     KeyExpired,
     InvalidKey,
+    #[serde(skip)]
+    UnitIdTooShort,
     /// The selected arm's operation `mutation` puts a row whose units include `unit`, which an erase at or before the
     /// batch's position closed, its own erases included ([`crate::erased_units`]).
     Erased { mutation: usize, unit: Vec<u8> },
@@ -1409,6 +1431,20 @@ mod tests {
             units_on_create: BTreeSet::new(),
         };
         Alternative { condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()), on_false }
+    }
+
+    #[test]
+    fn r97_admission_checks_erase_selectors_and_counter_creations() {
+        use rtdb_value::error::{IncorrectKind, Kind};
+
+        assert!(validate_unit_ids([&erase()], &[]).unwrap_err().is(&Kind::Incorrect(IncorrectKind::UnitIdTooShort)));
+        let Condition::Adds(group) = adds(Vec::new()).condition else { unreachable!() };
+        let mut add = group.adds()[0].clone();
+        add.units_on_create.insert(vec![0; 7]);
+        assert!(validate_unit_ids([], &[add.clone()]).is_err());
+        assert!(validate_unit_ids([&Mutation::Add(add.clone())], &[]).is_err());
+        add.units_on_create = [vec![0; 8]].into();
+        assert!(validate_unit_ids([], &[add]).is_ok());
     }
 
     #[test]

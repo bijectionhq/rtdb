@@ -777,6 +777,9 @@ impl GuardedWrite {
 
     /// The bytes the batch is admitted against `U` with: the length of its canonical encoding.
     pub fn admission_bytes(&self) -> Result<u64> {
+        if let Some((_, submit)) = self.adapter_submit() {
+            submit.validate_unit_ids()?;
+        }
         Ok(u64::try_from(self.canonical_request()?.as_bytes().len()).unwrap_or(u64::MAX))
     }
 

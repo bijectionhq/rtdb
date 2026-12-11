@@ -1,8 +1,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::id::EntityId;
+use crate::{cell::Cell, error::{Anomaly, IncorrectKind, Kind, Result}, id::EntityId};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+/// R97 routes an erasure unit by the first eight bytes of its identifier, in R57 cell order.
+pub fn unit_anchor_cell(unit: &[u8]) -> Result<Cell> {
+    let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;
+    Ok(Cell::At(u64::from_be_bytes(*prefix)))
+}
+
+pub fn unit_id_too_short() -> Anomaly {
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnitIdTooShort).code(),
+        "An erasure unit id must contain at least eight bytes")
+}
 
 /// One generation of a caller-assigned protection identity.
 /// The byte representation is injective and travels in the ordinary row unit set.
@@ -102,6 +113,21 @@ impl ProtectedUnits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn r97_unit_anchor_uses_only_the_first_eight_bytes_in_cell_order() {
+        let prefix = [0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0];
+        let another = [prefix.as_slice(), b"independent suffix"].concat();
+        let anchor = Cell::At(0x1234_5678_9abc_def0);
+        assert_eq!(unit_anchor_cell(&prefix).unwrap(), anchor);
+        assert_eq!(unit_anchor_cell(&another).unwrap(), anchor);
+        assert_ne!(UnitDigest::of(&prefix), UnitDigest::of(&another));
+        assert_eq!(unit_anchor_cell(&[0; 8]).unwrap(), Cell::At(0));
+        assert_eq!(unit_anchor_cell(&[0xff; 8]).unwrap(), Cell::At(u64::MAX));
+        for size in 0..8 {
+            assert!(unit_anchor_cell(&prefix[..size]).unwrap_err().is(&Kind::Incorrect(IncorrectKind::UnitIdTooShort)));
+        }
+    }
 
     #[test]
     fn a_generation_unit_keeps_the_protection_identity_and_generation_distinct() {

@@ -22,6 +22,7 @@ pub enum DataSubmitError {
     Malformed(Status),
     EnvelopeExceeded,
     RequiresOrderedControl,
+    UnitIdTooShort,
 }
 
 impl From<Status> for DataSubmitError {
@@ -264,6 +265,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::IncarnationChanged => super::status::reason_for_anomaly(&rtdb_value::error::Anomaly::from_code(
             rtdb_typed::errors::INCARNATION_CHANGED, "The database incarnation changed",
         )),
+        tx::Refusal::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_) => {
             Reason::IncompleteHistory(Empty {})
         }
@@ -536,7 +538,14 @@ fn lower_branches(
             })
         })
         .transpose()?;
-    Ok((lower_mutations(&request.mutations, rows)?, alternative))
+    let ops = lower_mutations(&request.mutations, rows)?;
+    let condition_adds = match alternative.as_ref().map(|arm| &arm.condition) {
+        Some(tx::Condition::Adds(group)) => group.adds(),
+        _ => &[],
+    };
+    tx::validate_unit_ids(ops.iter().chain(alternative.iter().flat_map(|arm| &arm.on_false)), condition_adds)
+        .map_err(|_| DataSubmitError::UnitIdTooShort)?;
+    Ok((ops, alternative))
 }
 
 fn lower_unique(wire: &proto::UniqueCondition) -> Result<tx::UniqueCondition, Status> {
@@ -722,6 +731,28 @@ fn lower_mutations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn r97_native_submit_refuses_a_short_unit_in_the_false_arm() {
+        let database = DatabaseId([7; 16]);
+        let erase = tx::Mutation::Erase(tx::EraseUnits { units: [vec![0; 7]].into(), permit: [9; 32], hold: None });
+        let table = TableName::new("app", "jobs").unwrap();
+        let submit = tx::Submit {
+            database_id: LogId::of(database).bytes(),
+            retry_key: vec![3; 16],
+            guards: vec![],
+            ops: vec![],
+            alternative: Some(tx::Alternative {
+                condition: tx::Condition::RequireUnique(tx::UniqueCondition {
+                    table, index: "by_id".into(), place: vec![1], values: vec![],
+                }),
+                on_false: vec![erase],
+            }),
+            within: None,
+        };
+        let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None, None).unwrap();
+        assert!(matches!(lower_submit_branches(&wire), Err(DataSubmitError::UnitIdTooShort)));
+    }
 
     #[test]
     fn public_generation_floor_raise_and_exact_purge_round_trip() {

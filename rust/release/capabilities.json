@@ -69,6 +69,7 @@
     "typed.shared-answer-recipe-budget",
     "typed.speculative-read",
     "typed.stage-lease",
-    "typed.total-frame"
+    "typed.total-frame",
+    "typed.unit-id-minimum"
   ]
 }

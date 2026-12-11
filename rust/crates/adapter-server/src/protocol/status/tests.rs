@@ -141,6 +141,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::UnknownTable(refusal::UnknownTable { table: None }),
         Reason::NotErasable(Empty {}),
         Reason::InvalidPredicate(Empty {}),
+        Reason::UnitIdTooShort(Empty {}),
         Reason::Forbidden(Empty {}),
         Reason::Unsupported(Unsupported {
             feature: "test.feature".into(),

@@ -1245,6 +1245,7 @@ impl SubmitJudge {
         if !(16..=64).contains(&submit.retry_key.len()) {
             return Err(Refusal::InvalidKey);
         }
+        submit.validate_unit_ids().map_err(|_| Refusal::UnitIdTooShort)?;
         // Only the writer sweeps, and a sweep is its submission's one operation.
         if let Some(mutation) = submit.names_sweep()
             && (principal != SWEEP_PRINCIPAL || submit.sweep_entries().is_none())

@@ -171,6 +171,7 @@ enum ErrorKind {
   ERROR_KIND_INCORRECT_INVALID_RESERVATION_DESCRIPTOR = 141;
   ERROR_KIND_CONFLICT_GENERATION_BELOW_FLOOR = 142;
   ERROR_KIND_CONFLICT_ERASE_RETIRED = 143;
+  ERROR_KIND_INCORRECT_UNIT_ID_TOO_SHORT = 144;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

@@ -15,7 +15,16 @@
         "rust/crates/value/src/unit_digest.rs"
       ],
       "require": {
+        "R97 reads the minter's cell from the unit id prefix and rejects missing bytes": "let prefix = unit\\.first_chunk::<8>\\(\\)\\.ok_or_else\\(unit_id_too_short\\)\\?;\\s*Ok\\(Cell::At\\(u64::from_be_bytes\\(\\*prefix\\)\\)\\)",
         "the unit digest hashes the unit under its dedicated domain": "digest\\.update\\(b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\"\\);\\s*digest\\.update\\(unit\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/submit.rs"
+      ],
+      "require": {
+        "R97 admission checks attachments and erase selectors in both arms and counter creations in the condition": "(?s)pub fn validate_unit_ids<'a>.*?Mutation::Put \\{ row, \\.\\. \\} => Some\\(&row\\.units\\),.*?Mutation::Add\\(add\\) => Some\\(&add\\.units_on_create\\),.*?Mutation::Erase\\(erase\\) => Some\\(&erase\\.units\\),.*?for unit in sets\\.chain\\(condition_adds\\.iter\\(\\)\\.map\\(\\|add\\| &add\\.units_on_create\\)\\)\\.flatten\\(\\) \\{\\s*rtdb_value::unit_digest::unit_anchor_cell\\(unit\\)\\?;.*?validate_unit_ids\\(self\\.all_ops\\(\\), self\\.selected_adds\\(Branch::Primary\\)\\)"
       }
     },
     {

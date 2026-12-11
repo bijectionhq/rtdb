@@ -3714,6 +3714,8 @@ message Refusal {
     GenerationBelowFloor generation_below_floor = 97;
     // NOT_APPLIED: an erase entry needed by the operation has retired. Re-plan at a current basis.
     Empty erase_retired = 98;
+    // NOT_APPLIED: an erasure unit id cannot supply its eight-byte anchor.
+    Empty unit_id_too_short = 99;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

@@ -27,6 +27,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::InvalidEntityId
             | IncorrectKind::UnknownBasis
             | IncorrectKind::InvalidReservationDescriptor
+            | IncorrectKind::UnitIdTooShort
             | IncorrectKind::InvalidPredicate
             | IncorrectKind::InvalidReadWitness
             | IncorrectKind::ErasedAggregateField

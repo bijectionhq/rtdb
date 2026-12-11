@@ -296,10 +296,12 @@ impl WriterCore {
         let head = self.head();
         let snapshot = head.snapshot();
         let staged_units = part.validate_stage(snapshot, key.cell).map_err(|error| {
-            if error == rtdb_tx::publication::PartError::WriterControl {
-                return Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A staged part cannot carry erasure");
+            use rtdb_tx::publication::PartError;
+            match error {
+                PartError::WriterControl => Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A staged part cannot carry erasure"),
+                PartError::UnitIdTooShort => rtdb_value::unit_digest::unit_id_too_short(),
+                _ => Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range"),
             }
-            Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range")
         })?;
         let registrations: Vec<_> = staged_units.registrations().collect();
         let units = staged_units.into_units();

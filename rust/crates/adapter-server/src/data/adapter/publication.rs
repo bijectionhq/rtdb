@@ -79,6 +79,7 @@ fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPa
         ..Default::default()
     }, wire_bytes).map_err(|error| match error {
         DataSubmitError::EnvelopeExceeded => refusal(verb, Reason::AppendEnvelopeExceeded(proto::Empty {}), false),
+        DataSubmitError::UnitIdTooShort => refusal(verb, Reason::UnitIdTooShort(proto::Empty {}), false),
         DataSubmitError::Malformed(status) => status,
         DataSubmitError::RequiresOrderedControl => unsupported_status("ordered-control", "Publication parts must be transactional"),
     })

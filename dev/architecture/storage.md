@@ -19,6 +19,10 @@ Each recovery-region S3 or KMS origin needs its own entry in the grant.
 
 ### Closed units in the erase ledger
 
+R97 unit ids start with the minter's eight-byte R57 cell number in big-endian order.
+Submit and Stage refuse a shorter unit id before ordering, including when a counter creation or alternative arm supplies it.
+The SHA-256 closure digest identifies the entire unit, including its suffix.
+
 The shared erase reader retains the admitted entry positions alongside each merged lineage mask.
 An inherited text correction planner can open only the ledger entries after the previously reflected prefix through its captured upper entry.
 The positions distinguish whole-subject marks and version-exact marks without interpreting the merged mask as a new erase.
