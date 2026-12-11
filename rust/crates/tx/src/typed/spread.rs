@@ -10,8 +10,10 @@
 //!
 //! A submission is decided by one coordinator, the owner of its [`Reach::anchor`], and the owners of the other places it
 //! writes are the participants of the cross-shard transaction it becomes (SHARD-v2 §4). A submission that defines or drops
-//! a table, or erases by unit, writes a global record that gates every shard (V6'), decided at `Home`: it names no place
-//! another shard owns, since a global mixed with placed writes stays refused (§5, [`Reach::anchor`]).
+//! a table writes a global record that gates every shard (V6'), decided at `Home`: it names no place another shard owns,
+//! since a global mixed with placed writes stays refused (§5, [`Reach::anchor`]). An erase by unit is such a global only in
+//! a database that does not scope its erases; in one that does (from its first `Place` on) it is a scoped `Xact` (§5.1 K1)
+//! that may write beside it at any owner, so it anchors as any other submission does (SHARD-v2 R71).
 
 use std::collections::BTreeSet;
 
@@ -36,8 +38,13 @@ pub struct Reach {
     reads: BTreeSet<Place>,
     /// Whether it reads places it cannot name before it reads.
     open: bool,
-    /// Whether it defines or drops a table, or erases by unit: a global record that gates every shard (V6'), decided at `Home`.
+    /// Whether its guards read places they cannot name before they read: a family of places, every place, a sealed witness.
+    guards_open: bool,
+    /// Whether it defines, stages or drops a table: a global record that gates every shard (V6'), decided at `Home`.
     gating: bool,
+    /// Whether it erases by unit: a gating global where the database does not scope its erases, and where it does a scoped
+    /// `Xact` over the unit's family (SHARD-v2 §5.1 K1) that writes beside it on any owner (R71).
+    erasing: bool,
 }
 
 impl Reach {
@@ -53,17 +60,30 @@ impl Reach {
     /// Whether it reads places it cannot name before it reads.
     pub fn is_open(&self) -> bool { self.open }
 
-    /// Whether it writes a global record that gates every shard (V6'): a definition, a drop or an erase by unit.
-    pub fn is_gating(&self) -> bool { self.gating }
+    /// Whether it writes a global record that gates every shard (V6') under `placement`: a definition, a stage or a drop, and
+    /// an erase by unit where the database does not scope its erases (SHARD-v2 §5.1 K1).
+    pub fn is_gating(&self, placement: &ShardPlacement) -> bool { self.gating || (self.erasing && !placement.scopes_erasure()) }
+
+    /// The owners of the places its guards and conditions read (SHARD-v2 §5.1 K5): every owner of each place they name, and
+    /// every owner that holds a range, home included, where its guards read places they cannot name. A plain cross-shard
+    /// transaction never holds them (R56: each is read at `v − 1` on its durable prefix); a scoped erase does (K5, R71). An
+    /// erase's own reach is its family, which the scoped erase reads at its anchors, never this.
+    pub fn read_owners(&self, placement: &ShardPlacement) -> BTreeSet<ShardId> {
+        let mut owners: BTreeSet<ShardId> = self.reads.iter().flat_map(|place| placement.owner_shards(*place)).collect();
+        if self.guards_open {
+            owners.extend(placement.shards().chain([ShardId::HOME]).filter(|shard| *shard == ShardId::HOME || !placement.ranges_of(*shard).is_empty()));
+        }
+        owners
+    }
 
     /// The place its receipt is anchored at, whose owner coordinates it (SHARD-v2 §4): `Home` for a global record, which
     /// only home decides, and otherwise the least place it writes that is not `Home`, or `Home` where it writes none.
     /// A pure function of the submission and the placement, so a retry anchors where the first attempt did.
     ///
     /// `None` for a global record that writes a place another shard owns: a global mixed with placed writes stays refused
-    /// in a cross-shard transaction (SHARD-v2 §5).
+    /// in a cross-shard transaction (SHARD-v2 §5), except the scoped erase (§5.1), which anchors as any submission does.
     pub fn anchor(&self, placement: &ShardPlacement) -> Option<Place> {
-        if self.gating {
+        if self.is_gating(placement) {
             return self.places.iter().all(|place| placement.owner_shards(*place).iter().all(|shard| *shard == ShardId::HOME)).then_some(Place::Home);
         }
         Some(self.places.iter().copied().find(|place| !place.is_home()).unwrap_or(Place::Home))
@@ -104,8 +124,12 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     }
     let keys = snapshot.lineage_keys();
     let gating = submit.all_ops().any(|op| matches!(op,
-        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));
-    let mut reach = Reach { placed: true, places: BTreeSet::new(), cells: BTreeSet::new(), reads: BTreeSet::new(), open: erases || witnessed, gating };
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. }));
+    let erasing = submit.all_ops().any(|op| matches!(op, Mutation::Erase(_)));
+    let mut reach = Reach {
+        placed: true, places: BTreeSet::new(), cells: BTreeSet::new(), reads: BTreeSet::new(), open: erases || witnessed,
+        guards_open: witnessed, gating, erasing,
+    };
     let place_of = |places: &mut BTreeSet<Place>, table: &TableName, place: &[u8]| {
         places.insert(place_in(keys, &class(table), place));
     };
@@ -131,6 +155,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
             reach.reads.insert(Place::Home);
         } else if predicate.every_place() || !predicate.families.is_empty() {
             reach.open = true;
+            reach.guards_open = true;
         } else {
             for place in &predicate.places {
                 place_of(&mut reach.reads, &predicate.table, place);
@@ -184,10 +209,13 @@ mod tests {
 
     fn reaching(places: &[Place], open: bool) -> Reach {
         let cells = places.iter().map(|place| Cell::in_place(*place, 0)).collect();
-        Reach { placed: true, places: places.iter().copied().collect(), cells, reads: BTreeSet::new(), open, gating: false }
+        Reach { placed: true, places: places.iter().copied().collect(), cells, reads: BTreeSet::new(), open, guards_open: open, gating: false, erasing: false }
     }
 
     fn global(places: &[Place]) -> Reach { Reach { gating: true, ..reaching(places, true) } }
+
+    /// An erase by unit writing `places` beside it: open by its erase, not by any guard.
+    fn erasing(places: &[Place]) -> Reach { Reach { erasing: true, guards_open: false, ..reaching(places, true) } }
 
     #[test]
     fn a_submission_naming_no_placed_table_is_home_s_work_and_reaches_no_place() {
@@ -261,6 +289,44 @@ mod tests {
         assert_eq!(global(&[Place::Home, Place::At([0x10, 0, 0, 0])]).anchor(&two), Some(Place::Home));
         assert_eq!(global(&[Place::Home, Place::At([0x50, 0, 0, 0])]).anchor(&two), None, "a global mixed with placed writes stays refused");
         assert_eq!(global(&[Place::At([0x50, 0, 0, 0])]).anchor(&ShardPlacement::default()), Some(Place::Home), "at N = 1 home owns every place");
+    }
+
+    /// SHARD-v2 §5.1 K1, R71: in a placed database, which scopes its erases from its first `Place`, an erase by unit is a scoped
+    /// `Xact`, not a global: beside placed writes on another owner it anchors at the least place it writes, as any submission
+    /// does. Where the database does not scope its erases it stays the gating global, anchored at home. A definition stays a
+    /// global whatever the database scopes.
+    #[test]
+    fn r71_an_erase_by_unit_writes_beside_it_on_any_owner_only_where_the_database_scopes_its_erases() {
+        let two = placement(2, 0x40, 0x80);
+        assert!(two.scopes_erasure(), "a database that folded a Place scopes its erases");
+        let far = Place::At([0x50, 0, 0, 0]);
+        let near = Place::At([0x10, 0, 0, 0]);
+        assert!(!erasing(&[far]).is_gating(&two));
+        assert_eq!(erasing(&[far, near]).anchor(&two), Some(near), "the least place it writes coordinates");
+        assert_eq!(erasing(&[far]).anchor(&two), Some(far), "an erase beside a write on shard 2 is shard 2's to coordinate");
+        assert_eq!(erasing(&[far]).owners(&two), BTreeSet::from([ShardId(2)]));
+        assert_eq!(erasing(&[]).anchor(&two), Some(Place::Home), "an erase alone writes no place of its own");
+        assert!(erasing(&[far]).read_owners(&two).is_empty(), "an erase's own reach is its family, never every owner");
+        let unscoped = ShardPlacement::default();
+        assert!(!unscoped.scopes_erasure());
+        assert!(erasing(&[]).is_gating(&unscoped), "where the database does not scope its erases, an erase is the gating global");
+        assert_eq!(erasing(&[far]).anchor(&unscoped), Some(Place::Home), "at N = 1 home owns every place");
+        assert!(global(&[]).is_gating(&two), "a definition gates whatever the database scopes");
+        assert_eq!(Reach { erasing: true, ..global(&[far]) }.anchor(&two), None, "a definition beside a placed write stays refused");
+    }
+
+    /// SHARD-v2 §5.1 K5, R71: the owners a submission's guards read are every owner of each place they name, and every owner that
+    /// holds a range where they read places they cannot name; its write owners never include them (R56).
+    #[test]
+    fn r71_the_read_owners_are_those_of_the_places_its_guards_read_and_every_owner_where_they_are_open() {
+        let two = placement(2, 0x40, 0x80);
+        let far = Place::At([0x50, 0, 0, 0]);
+        let near = Place::At([0x10, 0, 0, 0]);
+        let reading = Reach { reads: BTreeSet::from([far]), ..reaching(&[near], false) };
+        assert_eq!(reading.read_owners(&two), BTreeSet::from([ShardId(2)]));
+        assert_eq!(reading.owners(&two), BTreeSet::from([ShardId::HOME]), "a guard's owner is no write owner");
+        assert_eq!(reaching(&[near], true).read_owners(&two), BTreeSet::from([ShardId::HOME, ShardId(2)]), "an open guard reads every owner");
+        assert!(reaching(&[near], false).read_owners(&two).is_empty());
     }
 
     #[test]

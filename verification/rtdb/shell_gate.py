@@ -9856,6 +9856,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_r71_a_scoped_erase_carries_every_leg_and_holds_the_owners_its_transaction_guards_reads_or_claims(self):
+        """SHARD-v2 §5.1 K5, R71: a scoped erase's participants include the owners of every cell its transaction guards, reads or
+        claims, so one Xact carries guarded placed legs, guard-only owners and the family erase together."""
+        shell = "scoped-erase"
+        held = "a scoped erase holds every owner of a cell its transaction guards, reads or claims, beside its family, anchors, writes and stages (SHARD-v2 §5.1 K5, R71)"
+        reads = "a scoped erase's read owners are its typed guards' and conditions' places and its claims' footprints (SHARD-v2 §5.1 K5, R71)"
+        guards = "a guard's read owners are every owner of each place it names, and every owner holding a range where it reads places it cannot name (SHARD-v2 §5.1 K5, R71)"
+        claims = "a claim reaches the owner of each row it names, and every owner where it names a placed table, an index range of one, or no region (SHARD-v2 §5.1 K5, R71)"
+        for law, original, replacement in (
+            (held, "participants.extend(self.scoped_read_owners(ready).await);", "drop(self.scoped_read_owners(ready).await);"),
+            (reads, ".read_owners(placement))", ".owners(placement))"),
+            (reads, "owners.extend(super::super::claims::footprint_owners(&*opened, ready.transact.claims(), self.head()));",
+             "owners.extend(super::super::claims::split_owners(&*opened, ready.transact.claims(), self.head()));"),
+            (guards, "self.reads.iter().flat_map(|place| placement.owner_shards(*place)).collect();",
+             "self.reads.iter().filter_map(|place| placement.sole_owner(*place)).map(|owner| owner.shard).collect();"),
+            (guards, "if self.guards_open {\n            owners.extend", "if false {\n            owners.extend"),
+            (guards, ".filter(|shard| *shard == ShardId::HOME || !placement.ranges_of(*shard).is_empty()));\n        }\n        owners",
+             ".filter(|shard| *shard == ShardId::HOME));\n        }\n        owners"),
+            (claims, "else {\n            owners.extend(every.iter().copied());\n            continue;", "else {\n            owners.insert(ShardId::HOME);\n            continue;"),
+            (claims, "owners.insert(placement.owner(cell).shard);", "owners.insert(ShardId::HOME);"),
+            (claims, "if placed(table) {\n                        owners.extend(every.iter().copied());",
+             "if placed(table) {\n                        owners.extend(placement.split_owners());"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_read_only_participant_takes_no_hold_no_copy_and_owes_no_version(self):
         """SHARD-v2 §4, R56: only the shards a transaction writes are held; a share that writes nothing owes no copy."""
         shell = "read-only-participant"
@@ -12897,20 +12922,25 @@ class ShellTests(unittest.TestCase):
              "if rtdb_typed::model::typed_table(&table.schema, &table.table) {", ("if true {", "if false {")),
             ("a row's iid is keyed by the one locality derivation a SQL place key shares (SHARD-v2 one SQL place key)",
              "Ok(match locality_value(table, class, id, document)? {", ("Ok(match None::<EntityId> {",)),
-            ("a global record (a definition, a drop, an erase by unit) anchors at home and is refused where it writes a place any other shard owns a cell of (SHARD-v2 §5)",
-             "if self.gating {", ("if false {",)),
-            ("a global record (a definition, a drop, an erase by unit) anchors at home and is refused where it writes a place any other shard owns a cell of (SHARD-v2 §5)",
+            ("a global record (a definition, a stage, a drop, or an erase by unit the database does not scope) anchors at home and is refused where it writes a place any other shard owns a cell of (SHARD-v2 §5, §5.1 K1)",
+             "if self.is_gating(placement) {", ("if false {", "if self.gating {")),
+            ("a global record (a definition, a stage, a drop, or an erase by unit the database does not scope) anchors at home and is refused where it writes a place any other shard owns a cell of (SHARD-v2 §5, §5.1 K1)",
              "self.places.iter().all(|place| placement.owner_shards(*place).iter().all(|shard| *shard == ShardId::HOME)).then_some(Place::Home)",
              ("self.places.iter().any(|place| placement.owner_shards(*place).iter().all(|shard| *shard == ShardId::HOME)).then_some(Place::Home)",
               "self.places.iter().all(|place| placement.owner_shards(*place).iter().any(|shard| *shard == ShardId::HOME)).then_some(Place::Home)",
               "Some(Place::Home)")),
             ("a submission is anchored at the least place it writes that is not Home, so its owner coordinates it (SHARD-v2 §4)",
              "self.places.iter().copied().find(|place| !place.is_home())", ("self.places.iter().copied().next()", "self.places.iter().copied().last()")),
-            ("a definition, a drop and an erase by unit are the global records (V6') of a typed submission (SHARD-v2 §5)",
-             "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));",
-             ("Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. }));",
-              "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::Erase(_)));",
-              "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));")),
+            ("a definition, a stage and a drop are always the global records (V6') of a typed submission, and an erase by unit is tracked apart (SHARD-v2 §5, §5.1 K1, R71)",
+             "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. }));",
+             ("Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::Stage { .. }));",
+              "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::DropTable { .. }));",
+              "Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. }));")),
+            ("a definition, a stage and a drop are always the global records (V6') of a typed submission, and an erase by unit is tracked apart (SHARD-v2 §5, §5.1 K1, R71)",
+             "let erasing = submit.all_ops().any(|op| matches!(op, Mutation::Erase(_)));", ("let erasing = false;",)),
+            ("an erase by unit gates only where the database does not scope its erases: in one that does it is a scoped Xact that writes beside it on any owner (SHARD-v2 §5.1 K1, R71)",
+             "self.gating || (self.erasing && !placement.scopes_erasure())",
+             ("self.gating || self.erasing", "self.gating || (self.erasing && placement.scopes_erasure())", "self.gating && (self.erasing || !placement.scopes_erasure())")),
             ("a submission reaches beyond a shard by any read of an owner it does not name while another shard holds a range (SHARD-v2 §4)",
              "|| (self.open && placement.shards()", ("|| (false && placement.shards()",)),
             ("a typed submission is coordinated by the owner of its anchor's first cell, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)",

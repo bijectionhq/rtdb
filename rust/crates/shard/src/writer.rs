@@ -1395,12 +1395,13 @@ pub(super) fn erases(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.erases())
 }
 
-/// The refusal of a typed submission that defines or drops a table, or erases by unit, and writes a place another shard
-/// owns: a global record (V6') mixed with placed writes, which stays refused in a cross-shard transaction (SHARD-v2 §5).
+/// The refusal of a typed submission that defines, stages or drops a table, or erases by unit in a database that does not
+/// scope its erases, and writes a place another shard owns: a global record (V6') mixed with placed writes, which stays
+/// refused in a cross-shard transaction (SHARD-v2 §5). A scoped erase is no global and writes beside it anywhere (§5.1, R71).
 /// Definite: nothing of it was granted.
 pub(super) fn typed_global_mixed() -> Anomaly {
     Anomaly::from_code(rtdb_tx::errors::GLOBAL_MIXED,
-        "A definition, a drop or an erase by unit is a global record, which writes no place another shard owns")
+        "A definition, a drop or an unscoped erase by unit is a global record, which writes no place another shard owns")
 }
 
 /// The refusal of a read that reaches the places of more than one shard where only one owner can serve it: a typed read

@@ -415,6 +415,38 @@
       "require": {
         "the K6 removal of a plain scoped erase is prepared per owner over the root it holds and names the closed units, nothing else (SHARD-v2 §5.1 K6, R56)": "if\\s*let\\s*Some\\(removal\\)\\s*=\\s*directory\\.discard_closed_units\\(head\\.meta\\.staging_root\\(\\),\\s*closed\\)\\.await\\?\\s*\\{\\s*edits\\.push\\(\\(\\*shard,\\s*removal\\.edit\\)\\);\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scoped.rs"
+      ],
+      "require": {
+        "a scoped erase holds every owner of a cell its transaction guards, reads or claims, beside its family, anchors, writes and stages (SHARD-v2 §5.1 K5, R71)": "participants\\.extend\\(row_cells\\(&ready\\.transact,\\s*self\\.head\\(\\)\\)\\.into_iter\\(\\)\\.map\\(\\|cell\\|\\s*placement\\.owner\\(cell\\)\\.shard\\)\\);\\s*(?://[^\\n]*\\n\\s*)*participants\\.extend\\(self\\.scoped_read_owners\\(ready\\)\\.await\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scoped.rs"
+      ],
+      "require": {
+        "a scoped erase's read owners are its typed guards' and conditions' places and its claims' footprints (SHARD-v2 §5.1 K5, R71)": "(?s)fn\\s+scoped_read_owners\\(.*?\\.read_owners\\(placement\\)\\).*?owners\\.extend\\(super::super::claims::footprint_owners\\(&\\*opened,\\s*ready\\.transact\\.claims\\(\\),\\s*self\\.head\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/spread.rs"
+      ],
+      "require": {
+        "a guard's read owners are every owner of each place it names, and every owner holding a range where it reads places it cannot name (SHARD-v2 §5.1 K5, R71)": "let\\s+mut\\s+owners:\\s*BTreeSet<ShardId>\\s*=\\s*self\\.reads\\.iter\\(\\)\\.flat_map\\(\\|place\\|\\s*placement\\.owner_shards\\(\\*place\\)\\)\\.collect\\(\\);\\s*if\\s+self\\.guards_open\\s*\\{\\s*owners\\.extend\\(placement\\.shards\\(\\)\\.chain\\(\\[ShardId::HOME\\]\\)\\.filter\\(\\|shard\\|\\s*\\*shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/claims.rs"
+      ],
+      "require": {
+        "a claim reaches the owner of each row it names, and every owner where it names a placed table, an index range of one, or no region (SHARD-v2 §5.1 K5, R71)": "(?s)let\\s+Some\\(regions\\)\\s*=\\s*evidence\\.footprint\\.regions\\(\\)\\s*else\\s*\\{\\s*owners\\.extend\\(every\\.iter\\(\\)\\.copied\\(\\)\\);\\s*continue;\\s*\\};.*?owners\\.insert\\(placement\\.owner\\(cell\\)\\.shard\\);.*?if\\s+placed\\(table\\)\\s*\\{\\s*owners\\.extend\\(every\\.iter\\(\\)\\.copied\\(\\)\\);"
+      }
     }
   ]
 }

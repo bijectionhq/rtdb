@@ -127,6 +127,41 @@ pub(super) fn split_owners<'a>(
     if reaches_places { placement.split_owners() } else { BTreeSet::new() }
 }
 
+/// The owners of every cell `claims` reach, as `opened` verified them (SHARD-v2 §5.1 K5, R71): a claim of one row is the owner's
+/// of its cell, a claim over a whole table or an index range of a placed table, and one that names no regions, every owner's
+/// that holds a range and home's, and anything of a table placed at `Home` home's. A scoped erase holds them all, the R57 §5
+/// split owners ([`split_owners`]) among them. A claim that does not verify reaches nobody: its decision refuses it.
+pub(super) fn footprint_owners<'a>(
+    opened: &dyn ClaimVerifier, claims: impl IntoIterator<Item = &'a Claim>, head: &HeadState,
+) -> BTreeSet<ShardId> {
+    let placement = head.meta.shard_placement();
+    let placed = |table: &TableRef| !head.snapshot().placement(table).is_home();
+    let every = placement.placed_table_owners(ShardId::HOME);
+    let mut owners = BTreeSet::new();
+    for evidence in claims.into_iter().filter_map(|claim| opened.verify(claim).ok()) {
+        let Some(regions) = evidence.footprint.regions() else {
+            owners.extend(every.iter().copied());
+            continue;
+        };
+        for region in regions {
+            match region {
+                ClaimRegion::Row { table, iid } => {
+                    let cell = if placed(table) { RowCell::At(iid.cell()) } else { RowCell::Home };
+                    owners.insert(placement.owner(cell).shard);
+                }
+                ClaimRegion::Table(table) | ClaimRegion::IndexRange { table, .. } => {
+                    if placed(table) {
+                        owners.extend(every.iter().copied());
+                    } else {
+                        owners.insert(ShardId::HOME);
+                    }
+                }
+            }
+        }
+    }
+    owners
+}
+
 /// Whether `shard` owns every cell: home while no other shard holds a range, another shard while its ranges, joined, are the
 /// whole cell space.
 fn owns_every_cell(placement: &ShardPlacement, shard: ShardId) -> bool {
@@ -175,5 +210,33 @@ mod tests {
         assert!(split_owners(&table, [&claim], &head()).is_empty(), "no place is split at N = 1, so the write is as it was");
         let row = evidence([ClaimRegion::Row { table: TableRef::new("app", "placed"), iid: rtdb_value::id::Iid([0; 16]) }]);
         assert!(split_owners(&row, [&claim], &head()).is_empty(), "a claim of one row is its owner's alone");
+    }
+
+    /// SHARD-v2 §5.1 K5, R71 (unrun; guessed fixture: a head whose map folded one `Place` of shard 2, and no table placed): a
+    /// claim over a table placed at `Home`, or of one of its rows, reaches home alone; a claim that names no regions reaches every
+    /// owner holding a range, and home; a claim that does not verify reaches nobody.
+    #[test]
+    fn r71_a_claim_reaches_the_owners_of_its_footprint_and_one_naming_no_regions_reaches_every_owner() {
+        let claim = Claim::from_bytes(vec![1]);
+        let place = rtdb_format::log_record::shard::ShardRecord::Place {
+            places: vec![rtdb_format::log_record::shard::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }],
+            shard: ShardId(2), epoch: 1, seat: None,
+        };
+        let placed_head = {
+            let store: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
+            HeadState::empty(
+                SpaceId([3; 32]), DbHead::genesis([1; 16]).fold_shard_record(&place, 5).unwrap(), &store,
+                PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), rtdb_format::trie::TrieConfig::default(),
+                rtdb_keys::memory::lineage_keys(),
+            )
+        };
+        let table = evidence([ClaimRegion::Table(TableRef::new("app", "home"))]);
+        assert_eq!(footprint_owners(&table, [&claim], &placed_head), BTreeSet::from([ShardId::HOME]), "a Home table is home's");
+        let row = evidence([ClaimRegion::Row { table: TableRef::new("app", "home"), iid: rtdb_value::id::Iid([0x50; 16]) }]);
+        assert_eq!(footprint_owners(&row, [&claim], &placed_head), BTreeSet::from([ShardId::HOME]), "a row of a Home table lies at Home");
+        let whole = Fixed(ClaimEvidence { basis: Cut::new([1; 16], 1), footprint: ClaimFootprint::default(), binding: Default::default() });
+        assert_eq!(footprint_owners(&whole, [&claim], &placed_head), BTreeSet::from([ShardId::HOME, ShardId(2)]), "the whole database is every owner's");
+        assert_eq!(footprint_owners(&whole, [&claim], &head()), BTreeSet::from([ShardId::HOME]), "at N = 1 home owns every cell");
+        assert!(footprint_owners(&whole, [], &placed_head).is_empty(), "no claim reaches nobody");
     }
 }

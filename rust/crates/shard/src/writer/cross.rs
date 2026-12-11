@@ -36,9 +36,11 @@
 //!
 //! A definition, a custody change or any other operation only home runs is a global record (V6), never a cross-shard
 //! transaction, and neither is a scoped write nor a global mixed with placed writes: they stay refused, a typed global
-//! (a definition, a drop, an erase by unit) [`GLOBAL_MIXED`](rtdb_tx::errors::GLOBAL_MIXED), the rest
-//! [`SHARD_CROSS_SHARD`](super::super::SHARD_CROSS_SHARD), where they reach another shard. At N = 1 no writer has peers,
-//! every key is its own, and none of this runs.
+//! (a definition, a drop, an erase by unit in a database that does not scope its erases)
+//! [`GLOBAL_MIXED`](rtdb_tx::errors::GLOBAL_MIXED), the rest [`SHARD_CROSS_SHARD`](super::super::SHARD_CROSS_SHARD), where
+//! they reach another shard. An erase by unit in a database that scopes its erases is no global: it is one scoped `Xact`
+//! carrying every leg beside it (SHARD-v2 §5.1, R71; [`super::scoped`]). At N = 1 no writer has peers, every key is its own,
+//! and none of this runs.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -844,7 +846,8 @@ impl ShardWriter {
         }
         if let Some((_, submit)) = request.adapter_submit().filter(|(_, submit)| submit.sweep_entries().is_none()) {
             // A typed submission is a cross-shard transaction wherever its rows lie, unless it is a global record (a
-            // definition, a drop or an erase by unit), which writes no place another shard owns (SHARD-v2 §5).
+            // definition, a drop, or an erase by unit the database does not scope), which writes no place another shard owns
+            // (SHARD-v2 §5, §5.1 K1, R71).
             let reach = rtdb_tx::typed::spread::reach(self.head().snapshot(), submit);
             if !reach.is_home() {
                 reach.anchor(placement).ok_or_else(super::typed_global_mixed)?;

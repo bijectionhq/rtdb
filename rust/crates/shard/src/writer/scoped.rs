@@ -4,8 +4,11 @@
 //! 1. **Freeze (K4).** The coordinator freezes every unit's anchor under the erase's plan ([`AnchorCommit::Freeze`]): an attach
 //!    at or above the freeze is refused, so the family's registered places (`Fam`) are exact from it on.
 //! 2. **Family.** It reads each anchor at its owner after the freeze: `Fam` is the union of their places.
-//! 3. **Scoped grant (K5).** It asks home a framed grant naming every owner of `Fam` and of the anchors, with the owners of its
-//!    own rows ([`super::super::home::scoped_owners`]); home writes `ScopedGrant` durably before any hold or the reply.
+//! 3. **Scoped grant (K5).** It asks home a framed grant naming every owner of `Fam` and of the anchors
+//!    ([`super::super::home::scoped_owners`]), with the owners of every cell its transaction writes, stages, guards, reads or
+//!    claims; home writes `ScopedGrant` durably before any hold or the reply. A transaction may write beside its erase on any
+//!    owner, each write guarded at its owner at `v − 1` (R71): an owner it only guards, reads or claims takes part too, with a
+//!    share of the closure alone, so the one `Xact` carries every leg and every participant copies it (X3, X7).
 //! 4. **Decision and copies (K6).** It decides over every participant's reads at `v − 1`: each unit's freeze must stand there
 //!    (the decision refuses otherwise, retryably) and closes at its anchor; every participant's share carries the units'
 //!    closure ([`ShardWriter::close_shares`]), which its copy folds at `v` atomically with its writes.
@@ -47,6 +50,9 @@ impl ShardWriter {
         let placement = self.head().meta.shard_placement().clone();
         let mut participants = self.scoped_participants(&scoped);
         participants.extend(row_cells(&ready.transact, self.head()).into_iter().map(|cell| placement.owner(cell).shard));
+        // K5 (R71): every owner of a cell the transaction guards, reads or claims holds too, a split place's every owner among
+        // them (R57 §5), so its guards are judged on held owners and the one `Xact` carries the erase beside every leg.
+        participants.extend(self.scoped_read_owners(ready).await);
         // A Publish that erases by unit settles every owner that holds a part of it or a part its erase discards (R37, K6).
         participants.extend(ready.transact.owner_settlements().into_iter().flat_map(|settlements| settlements.keys().copied()));
         self.transact_cross_from(cross::CrossWork::Scoped { ready, scoped: &scoped }, participants, 0).await
@@ -77,6 +83,20 @@ impl ShardWriter {
         let frozen = self.commit_anchors(AnchorCommit::Freeze { plan, units: units.clone() }).await?;
         let (places, anchors) = self.family_of(&units, Version(frozen.basis.position())).await?;
         Ok(ScopedAsk { scope: ScopedErase { units, plan, resolves }, places, anchors })
+    }
+
+    /// The owners of the cells `ready` guards, reads or claims (K5, R71): its typed guards' and conditions' places, and its
+    /// claims' footprints.
+    async fn scoped_read_owners(&self, ready: &Ready<'_>) -> BTreeSet<ShardId> {
+        let placement = self.head().meta.shard_placement();
+        let mut owners = ready.transact.adapter_submit()
+            .map(|(_, submit)| rtdb_tx::typed::spread::reach(self.head().snapshot(), submit).read_owners(placement))
+            .unwrap_or_default();
+        if ready.transact.claims().next().is_some() {
+            let opened = self.claims.open(ready.transact.claims().cloned().collect()).await;
+            owners.extend(super::super::claims::footprint_owners(&*opened, ready.transact.claims(), self.head()));
+        }
+        owners
     }
 
     /// The owners a scoped erase holds by this writer's placement map, this writer among them (K5).
