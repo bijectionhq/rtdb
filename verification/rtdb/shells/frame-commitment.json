@@ -96,7 +96,7 @@
         "rust/crates/keys/src/keyrings.rs"
       ],
       "require": {
-        "record puncture updates the home before evicting its lease": "self\\.keyrings\\.update\\(home\\(seal\\.lineage\\),\\s+\\&keyring_name\\(seal\\.keyring\\),\\s+\\|keyring\\|\\s+keyring\\.puncture_object\\(u32::from\\(seal\\.object\\)\\)\\)\\s+\\.await\\.map_err\\(\\|error\\|\\s+key_error\\(object,\\s+error\\)\\)\\?;\\s+self\\.leases\\.lock\\(\\)\\.remove\\(\\&\\(seal\\.lineage,\\s+seal\\.keyring\\)\\);"
+        "record puncture updates the home before evicting its lease": "self\\.keyrings\\.update\\(seal\\.lineage,\\s*&keyring_name\\(seal\\.keyring\\),\\s*\\|keyring\\|\\s+keyring\\.puncture_object\\(u32::from\\(seal\\.object\\)\\)\\)\\s*\\.await\\.map_err\\(\\|error\\|\\s+key_error\\(object,\\s*error\\)\\)\\?;\\s*self\\.leases\\.lock\\(\\)\\.remove\\(&\\(seal\\.lineage,\\s*seal\\.keyring\\)\\);"
       }
     },
     {

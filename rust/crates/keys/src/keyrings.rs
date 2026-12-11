@@ -740,14 +740,6 @@ mod tests {
         fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
             self.inner.delete(path)
         }
-
-        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, keyhome::Result<()>> {
-            self.inner.delete(path)
-        }
-
-        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, keyhome::Result<Vec<String>>> {
-            self.inner.list(prefix)
-        }
     }
 
     async fn pausing_keyring_reads(
@@ -882,6 +874,22 @@ mod tests {
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([3; 16]));
         publication.publish().await.unwrap();
         assert_eq!(keyrings.keyrings.read(LineageId([3; 16]), &keyring_name(publication.keyring())).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn puncturing_an_object_replaces_its_still_live_local_keyring() {
+        let clock = Arc::new(ManualLeaseClock::default());
+        let keyrings = memory_keyrings(clock).await.unwrap();
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([2; 16]));
+        let object = ObjectKey::new("~objects/puncture/0").unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
+        publication.publish().await.unwrap();
+        let leaf = Leaf { object: u32::from(seal.object), page: 0 };
+
+        assert!(!keyrings.lease(&object, seal).await.unwrap().0.is_punctured(leaf));
+        keyrings.puncture_object(&object, seal).await.unwrap();
+        assert!(keyrings.lease(&object, seal).await.unwrap().0.is_punctured(leaf));
+        assert!(keyrings.fresh(&object, seal).await.unwrap().is_punctured(leaf));
     }
 
     #[tokio::test]
@@ -1097,14 +1105,6 @@ mod tests {
 
         fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
             self.inner.delete(path)
-        }
-
-        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, keyhome::Result<()>> {
-            self.inner.delete(path)
-        }
-
-        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, keyhome::Result<Vec<String>>> {
-            self.inner.list(prefix)
         }
     }
 

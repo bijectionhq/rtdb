@@ -62,6 +62,7 @@ entity PublicationReceipt {
 -- AWS exchanges for S3 data, registers and key buckets and for KMS keys use the pooled streaming outbound transport.
 -- RTDB supplies Logkeeper's register and object ports and injects its AWS clients into the KMS wrapper used for Logkeeper segment keys.
 -- RTDB owns publication keyrings, page leaves, fork-family lineage secrets and custody group keys.
+-- A fresh keyring lease starts before the key home read and admits the reply only before the lease ends.
 -- The shared two-bucket key home settles revisions and tombstones; Logkeeper owns its segment keys.
 -- Destroying a lineage settles a create-only destruction marker before deleting its key from both buckets under the existing delete-only authority.
 -- Each HTTPS exchange requires an Infrastructure grant for the exact origin and authenticates the server with the grant's pinned trust anchors.

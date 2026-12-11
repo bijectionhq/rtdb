@@ -19304,11 +19304,36 @@ class ShellTests(unittest.TestCase):
             ("match RemovalDecision::Delete {",),
         )
 
+    def test_key_home_lease_and_puncture_use_the_lineage_keyring(self):
+        for shell, law, original, mutants in (
+            ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
+             "let until = started + L_KEY;",
+             ("let until = self.clock.now() + L_KEY;",)),
+            ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
+             "if now >= until {",
+             ("if now > until {", "if false {")),
+            ("keyring-lease", "renewal reads the key home past every lease",
+             "self.keyrings.read(seal.lineage, &keyring_name(seal.keyring)).await",
+             ("Ok(Some(self.lease(object, seal).await?.0.as_ref().clone()))",)),
+            ("frame-commitment", "record puncture updates the home before evicting its lease",
+             "|keyring| keyring.puncture_object(u32::from(seal.object))",
+             ("|_| Ok(())",)),
+            ("frame-commitment", "record puncture updates the home before evicting its lease",
+             "self.leases.lock().remove(&(seal.lineage, seal.keyring));\n        Ok(())",
+             ("Ok(())",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_terminal_disposal_cannot_treat_a_group_destroy_as_a_database_destroy(self):
         proof = "Err(keyhome::Error::Destroyed) => Ok(true),"
         self.check_rejected_replacements(
             "terminal-disposal", "only the key home's whole-lineage destruction witnesses a database destroy",
             proof, ("Err(keyhome::Error::Destroyed | keyhome::Error::Punctured) => Ok(true),",),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "only the key home's whole-lineage destruction witnesses a database destroy",
+            "self.0.keys.lineage_secret(LineageId(founder.into_bytes())).await",
+            ("self.0.keys.lineage_secret(LineageId(database.into_bytes())).await",),
         )
 
     def test_reclaim_wiring_decides_every_removal_in_the_kernel_over_projected_coverage(self):
