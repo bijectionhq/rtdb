@@ -454,7 +454,7 @@ pub(super) fn spend<V: Predecessor>(
         }
     }
     let mut unread = Vec::new();
-    let mut denied: Option<(&BoundKey, Denial)> = None;
+    let mut denied: Option<(&BoundKey, &Held, Denial)> = None;
     for (key, state) in &mut held {
         if fit == Some(key) {
             continue;
@@ -463,8 +463,8 @@ pub(super) fn spend<V: Predecessor>(
             Ok(None) => {}
             Ok(Some(denial)) => {
                 let order = |denial: Denial| (denial.order().is_none(), denial.order());
-                if denied.is_none_or(|(_, previous)| order(denial) < order(previous)) {
-                    denied = Some((key, denial));
+                if denied.is_none_or(|(_, _, previous)| order(denial) < order(previous)) {
+                    denied = Some((key, state, denial));
                 }
             }
             Err(Unread::Keys(keys)) => unread.extend(keys),
@@ -474,8 +474,7 @@ pub(super) fn spend<V: Predecessor>(
     if !unread.is_empty() {
         return Err(Refusal::BoundUnread { keys: unread });
     }
-    if let Some((key, denial)) = denied {
-        let state = &held[key];
+    if let Some((key, state, denial)) = denied {
         let mut contributors = BoundContributors::default();
         for (&owner, sources) in &state.contributors {
             if state.spends[&owner] > 0 {
