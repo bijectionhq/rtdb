@@ -621,6 +621,10 @@ impl KeyedTrie {
         Ok(Self { file, pages: pages.into_values().collect(), _metadata: metadata })
     }
 
+    pub(crate) async fn page_rows(&mut self, page: usize, memory: &Arc<MemoryBudget>) -> Result<usize> {
+        self.file.page_rows(page, memory).await
+    }
+
     /// Every event of `page`, its documents narrowed to `put_columns` where given.
     pub(crate) async fn events(
         &mut self, page: usize, memory: &Arc<MemoryBudget>, put_columns: Option<&[String]>,

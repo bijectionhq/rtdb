@@ -107,6 +107,13 @@ entity ReadSession {
 
 entity TypedRead {
     -- One adapter read of typed tables: every query answered at one cut over its table's visible rows.
+    -- A bounded binary row window walks its exclusive storage-key range at the read's cut and stops at its requested identity count.
+    -- Identities with no surviving version count toward the window's work.
+    -- It takes key nominations from the live key directory and from file blocks whose key bounds meet the range.
+    -- It reads histories for nominated identities from the blocks that can hold their IID.
+    -- It checks the block's row count before decoding its body and may process at most the page limit plus one default trie block of nominations and distinct block rows.
+    -- Its retained versions are bounded independently by the same allowance.
+    -- It refuses with a typed anomaly if the source cannot honor the bound.
     -- A query is sought at its places alone: every row at each place, or the rows named by an ordered index's entries at the cut.
     -- When resolving nominated row histories, a data page can be omitted if its authenticated system-time upper bound is strictly older than every candidate key's settling version that the page could contain.
     -- A key settles at an erase or when the versions already read cover every valid instant.

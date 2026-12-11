@@ -18658,6 +18658,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
 
+    def test_primary_row_page_cannot_decode_or_retain_without_allowance(self):
+        law = "a Rows window cannot materialize beyond the limit plus one block"
+        for original, replacement in (
+            ("Self { unread: rows, unretained: rows }", "Self { unread: usize::MAX, unretained: rows }"),
+            ("allowance.read(1)?;", "let _ = allowance;"),
+            ("allowance.read(keyed[*trie].page_rows(*page, &self.memory).await?)?;", "let _ = allowance;"),
+            ("allowance.read(keyed.page_rows(page, &self.memory).await?)?;", "let _ = allowance;"),
+            ("allowance.retain()?;", "let _ = allowance;"),
+        ):
+            self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
+
     def test_embedded_ranked_answer_uses_the_serving_source_after_the_matcher(self):
         for law, original, replacement in (
             ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",

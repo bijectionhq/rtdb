@@ -763,7 +763,7 @@ pub async fn prefetch(
                 }
                 let ranges = bounds.iter().map(|(lo, hi)| byte_range(lo, hi)).collect::<Result<Vec<_>>>()?;
                 let seeks: Vec<_> = ranges.iter().map(|range| KeySeek { range, reverse: false, wanted: None }).collect();
-                let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, SeekVersions::Retained, &mut |event| charge.event(event)).await?;
+                let sought = reader.seek(table, &seeks, &|_: &[StoredEvent]| true, SeekVersions::Retained, None, &mut |event| charge.event(event)).await?;
                 for ((lo, hi), entries) in bounds.into_iter().zip(sought.entries) {
                     let entries = entries.into_iter().map(|(id, events)| (id_bytes(id), events)).collect();
                     set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
@@ -1046,6 +1046,52 @@ pub async fn seek_ranges(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
     counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
 ) -> Result<RangeSeek> {
+    seek_at(head, storage, table, at, seeks, counts, None, admission).await
+}
+
+/// One forward window of storage keys. Every nominated identity counts against
+/// the window, including those with no surviving version at the cut.
+pub async fn seek_row_window(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut,
+    range: &TypedRange, wanted: std::num::NonZeroUsize, allowance: &mut RowWindowAllowance, admission: &mut Admission,
+) -> Result<RangeSeek> {
+    let seeks = [KeySeek { range, reverse: false, wanted: Some(wanted.get()) }];
+    seek_at(head, storage, table, at, &seeks, &|_| true, Some(allowance), admission).await
+}
+
+/// One page's work across its storage ranges. The default trie block is the
+/// allowance for overfetch; layouts requiring more work refuse before decoding.
+pub struct RowWindowAllowance {
+    unread: usize,
+    unretained: usize,
+}
+
+impl RowWindowAllowance {
+    pub fn new(limit: std::num::NonZeroUsize) -> Self {
+        let rows = limit.get().saturating_add(rtdb_format::trie::TrieConfig::default().page_limit());
+        Self { unread: rows, unretained: rows }
+    }
+
+    fn read(&mut self, rows: usize) -> Result<()> {
+        self.unread = self.unread.checked_sub(rows).ok_or_else(row_window_exhausted)?;
+        Ok(())
+    }
+
+    fn retain(&mut self) -> Result<()> {
+        self.unretained = self.unretained.checked_sub(1).ok_or_else(row_window_exhausted)?;
+        Ok(())
+    }
+}
+
+fn row_window_exhausted() -> Anomaly {
+    Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED, "The row window cannot be resolved within one page's storage allowance")
+}
+
+async fn seek_at(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), allowance: Option<&mut RowWindowAllowance>,
+    admission: &mut Admission,
+) -> Result<RangeSeek> {
     if at != head.cut() {
         head.check_not_undone(at.basis.position())?;
     }
@@ -1054,7 +1100,7 @@ pub async fn seek_ranges(
     }
     let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?;
     let mut charge = Charge { admission, bytes: 0 };
-    reader.seek(table, seeks, counts, SeekVersions::Visible, &mut |event| charge.event(event)).await
+    reader.seek(table, seeks, counts, SeekVersions::Visible, allowance, &mut |event| charge.event(event)).await
 }
 
 /// The snapshot a read at `cut` sees, the cut's position, and whether the cut is the head's.
@@ -1666,7 +1712,7 @@ impl<'a> Reader<'a> {
 
     async fn seek(
         &self, table: &TableRef, seeks: &[KeySeek<'_>], counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync),
-        versions: SeekVersions, charge: &mut ChargeEvent<'_>,
+        versions: SeekVersions, mut allowance: Option<&mut RowWindowAllowance>, charge: &mut ChargeEvent<'_>,
     ) -> Result<RangeSeek> {
         let mut work = OrderedWork::default();
         if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work }); }
@@ -1680,6 +1726,7 @@ impl<'a> Reader<'a> {
         let binary_tag = EntityId::Binary(Vec::new()).handle_parts(&mut [0; 8]).0;
         let ordered_live = seeks.iter().all(|seek| seek.range.start().first() == Some(&binary_tag) && seek.payload().is_some())
             && self.snapshot.iter_segments(table).all(|segment| segment.has_binary_keys());
+        if allowance.is_some() && !ordered_live { return Err(row_window_exhausted()); }
         let mut live = Vec::<(Value, Iid)>::new();
         if !ordered_live {
             for segment in self.snapshot.iter_segments(table) {
@@ -1757,6 +1804,7 @@ impl<'a> Reader<'a> {
                     handle.push(binary_tag);
                     handle.extend_from_slice(key);
                     if !seek.settled(&handle, following) { break; }
+                    if let Some(allowance) = allowance.as_deref_mut() { allowance.read(1)?; }
                     live_runs[run].next();
                     live_advanced = true;
                     work.versions = work.versions.saturating_add(1);
@@ -1769,6 +1817,9 @@ impl<'a> Reader<'a> {
                 if live_advanced { continue; }
                 if settled < room && let Some((trie, page, _)) = pages.get(next) {
                     next += 1;
+                    if let Some(allowance) = allowance.as_deref_mut() && !decoded.contains_key(&(*trie, *page)) {
+                        allowance.read(keyed[*trie].page_rows(*page, &self.memory).await?)?;
+                    }
                     let events = keyed[*trie].events(*page, &self.memory, Some(&identity)).await?;
                     decoded.insert((*trie, *page), events.len() as u64);
                     for event in events {
@@ -1791,7 +1842,9 @@ impl<'a> Reader<'a> {
                 let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
                 iids.sort();
                 iids.dedup();
-                let mut histories = self.seek_histories(table, &tries, &mut keyed, &iids, &mut decoded, versions, charge).await?;
+                let mut histories = self.seek_histories(
+                    table, &tries, &mut keyed, &iids, &mut decoded, versions, allowance.as_deref_mut(), charge,
+                ).await?;
                 for (key, iid) in batch {
                     if !resolved.insert(iid) { continue; }
                     let events = std::mem::take(&mut histories[iids.binary_search(&iid).expect("each nominee's history was read")]);
@@ -1813,11 +1866,16 @@ impl<'a> Reader<'a> {
     /// system-time bound. Retained histories keep their full page footprint.
     async fn seek_histories(
         &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [super::page_reader::KeyedTrie], iids: &[Iid],
-        decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions, charge: &mut ChargeEvent<'_>,
+        decoded: &mut BTreeMap<(usize, usize), u64>, versions: SeekVersions,
+        mut allowance: Option<&mut RowWindowAllowance>, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
         let erased = self.snapshot.lineage_erasures();
         let selected = EventSelection::Selected(iids);
         let mut histories = iids.iter().map(|_| SoughtHistory::of(versions)).collect::<Vec<_>>();
+        let mut retain = |event: &StoredEvent, allowance: &mut Option<&mut RowWindowAllowance>| {
+            if let Some(allowance) = allowance.as_deref_mut() { allowance.retain()?; }
+            charge(event)
+        };
         // A version an erase by unit named exactly is kept as its tombstone, so that what it overlaid stays overlaid.
         let admitted = |event: StoredEvent| masked_stored_event(erased, table, event).filter(|event| self.admits(event));
         for segment in self.snapshot.iter_segments(table) {
@@ -1829,7 +1887,7 @@ impl<'a> Reader<'a> {
                 for (header, row) in located {
                     if !histories[index].wants(&header) { continue; }
                     let Some(event) = admitted(row.batch.view().read_event_with_put_columns(row.row, None)?) else { continue };
-                    histories[index].offer(event, charge)?;
+                    histories[index].offer(event, &mut |event| retain(event, &mut allowance))?;
                 }
             }
         }
@@ -1843,6 +1901,9 @@ impl<'a> Reader<'a> {
             }
             for (page, bounds, newest) in pages {
                 if !needs_history_page(iids, &histories, bounds, newest) { continue; }
+                if let Some(allowance) = allowance.as_deref_mut() && !decoded.contains_key(&(trie, page)) {
+                    allowance.read(keyed.page_rows(page, &self.memory).await?)?;
+                }
                 let events = keyed.events(page, &self.memory, None).await?;
                 decoded.insert((trie, page), events.len() as u64);
                 let mut held = Vec::new();
@@ -1854,7 +1915,9 @@ impl<'a> Reader<'a> {
                 held.sort_by(|(_, left), (_, right)| {
                     visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
                 });
-                for (index, event) in held { histories[index].offer(event, charge)?; }
+                for (index, event) in held {
+                    histories[index].offer(event, &mut |event| retain(event, &mut allowance))?;
+                }
             }
         }
         Ok(histories.into_iter().map(SoughtHistory::into_events).collect())
@@ -2169,16 +2232,40 @@ mod tests {
         let reader = Reader::whole(snapshot, &storage, memory);
         let range = TypedRange::between(&EntityId::Binary(b"target:".to_vec()), Some(&EntityId::Binary(b"target;".to_vec()))).unwrap();
         let seeks = [false, true].map(|reverse| KeySeek { range: &range, reverse, wanted: Some(1) });
-        let seen = reader.seek(&table, &seeks, &|events| !events.is_empty(), SeekVersions::Visible, &mut |_| Ok(())).await.unwrap();
+        let seen = reader.seek(&table, &seeks, &|events| !events.is_empty(), SeekVersions::Visible, None, &mut |_| Ok(())).await.unwrap();
         assert_eq!(seen.entries[0][0].0, EntityId::Binary(b"target:first".to_vec()));
         assert_eq!(seen.entries[1][0].0, EntityId::Binary(b"target:last".to_vec()));
         assert_eq!(seen.work.versions, 2);
 
         let wide = TypedRange::between(&EntityId::Binary(b"wide:".to_vec()), Some(&EntityId::Binary(b"wide;".to_vec()))).unwrap();
         let seek = KeySeek { range: &wide, reverse: false, wanted: None };
-        let seen = reader.seek(&table, &[seek], &|events| !events.is_empty(), SeekVersions::Visible, &mut |_| Ok(())).await.unwrap();
+        let seen = reader.seek(&table, &[seek], &|events| !events.is_empty(), SeekVersions::Visible, None, &mut |_| Ok(())).await.unwrap();
         assert_eq!(seen.entries[0].len(), SEEK_HISTORY_BATCH + 1);
         assert_eq!(seen.work.versions, (SEEK_HISTORY_BATCH + 1) as u64);
+
+        let wanted = std::num::NonZeroUsize::new(4).unwrap();
+        let mut allowance = RowWindowAllowance::new(wanted);
+        let bounded = KeySeek { wanted: Some(wanted.get()), ..seek };
+        let seen = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap();
+        assert_eq!(seen.entries[0].len(), wanted.get());
+        assert_eq!(seen.work.versions, wanted.get() as u64);
+        assert_eq!(seen.work.pages, 0);
+        allowance.unread = 0;
+        let refused = reader.seek(&table, &[bounded], &|_| true, SeekVersions::Visible, Some(&mut allowance), &mut |_| Ok(())).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    }
+
+    #[test]
+    fn a_row_window_refuses_work_above_the_limit_plus_one_block() {
+        let wanted = std::num::NonZeroUsize::new(4).unwrap();
+        let mut allowance = RowWindowAllowance::new(wanted);
+        let maximum = wanted.get() + rtdb_format::trie::TrieConfig::default().page_limit();
+        allowance.read(maximum).unwrap();
+        assert_eq!(allowance.read(1).unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+        for _ in 0..maximum {
+            allowance.retain().unwrap();
+        }
+        assert_eq!(allowance.retain().unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
     }
 
     #[test]

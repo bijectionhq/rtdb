@@ -1499,6 +1499,7 @@
    "rtdb.read/claim",
    "rtdb.read/export",
    "rtdb.read/page",
+   "rtdb.read/row-page-unbounded",
    "rtdb.reclaim/disposal-await",
    "rtdb.reclaim/lost-ending",
    "rtdb.reclaim/successor-unrooted",

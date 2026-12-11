@@ -18,6 +18,11 @@ An ordered binary seek merges its live key ranges with candidate file bounds and
 Unlimited seeks resolve settled histories in bounded batches.
 It omits a history page when its sealed system-time bound is strictly older than the terminating version of every nominated IID the page could contain.
 The IID and temporal bounds apply to key history resolution, and the seek still uses key bounds to determine which pages can nominate an additional row.
+A bounded binary row window uses the snapshot's live key directory and the same authenticated file bounds for forward storage-key seeks.
+Every nominated identity counts against the window, including one with no surviving version at the cut.
+Before decoding a new block body the reader charges its Arrow row count to the allowance shared across the page's ranges.
+Live nominations and distinct block rows share a limit of the page size plus one default trie block.
+The reader also caps retained history versions at that limit and returns `rtdb.read/row-page-unbounded` if a layout or history exceeds the allowance.
 `rtdb-value::id::TableIids` binds table identities from the snapshot to lineage keying supplied by `rtdb-keys`.
 `rtdb-value::id::RowIids` applies the captured table's placement class to derive row identities through that same keying port.
 Index-time resolution reads through `CatalogSnapshot::overlaid`, which resolves tables only within its one database by construction, so no transaction-scope check remains.

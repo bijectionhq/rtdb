@@ -1,0 +1,10 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-persisted/src/persisted/read_set.rs"],
+      "require": {
+        "a Rows window cannot materialize beyond the limit plus one block": "(?s)fn seek_row_window\\(.*?wanted: Some\\(wanted\\.get\\(\\)\\).*?&\\|_\\| true, Some\\(allowance\\).*?let rows = limit\\.get\\(\\)\\.saturating_add\\(rtdb_format::trie::TrieConfig::default\\(\\)\\.page_limit\\(\\)\\);.*?Self \\{ unread: rows, unretained: rows \\}.*?self\\.unread\\.checked_sub\\(rows\\)\\.ok_or_else\\(row_window_exhausted\\)\\?;.*?self\\.unretained\\.checked_sub\\(1\\)\\.ok_or_else\\(row_window_exhausted\\)\\?;.*?if allowance\\.is_some\\(\\) && !ordered_live \\{ return Err\\(row_window_exhausted\\(\\)\\); \\}.*?allowance\\.read\\(1\\)\\?;.*?allowance\\.read\\(keyed\\[\\*trie\\]\\.page_rows\\(\\*page, &self\\.memory\\)\\.await\\?\\)\\?;.*?keyed\\[\\*trie\\]\\.events.*?allowance\\.retain\\(\\)\\?;.*?allowance\\.read\\(keyed\\.page_rows\\(page, &self\\.memory\\)\\.await\\?\\)\\?;.*?keyed\\.events\\(page"
+      }
+    }
+  ]
+}

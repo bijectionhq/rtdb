@@ -41,6 +41,7 @@ pub const NUMBER_FORMAT: Code = Code::new("rtdb.expression/number-format-error",
 pub const ORDER_KEY: Code = Code::new("rtdb/order-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const OVERFLOW_ERROR: Code = Code::new("rtdb.lang/overflow-error", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
 pub const PLACEMENT_INVALID: Code = Code::new(crate::id::PLACEMENT_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
+pub const ROW_PAGE_UNBOUNDED: Code = Code::new("rtdb.read/row-page-unbounded", Kind::Incorrect(IncorrectKind::InvalidPredicate));
 pub const RUN_END_TYPE: Code = Code::new("rtdb.value/unsupported-run-end-type", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const TEMPORAL_TEXT: Code = Code::new("rtdb.format/temporal-text", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TIMED_LOG_CUTOFF: Code = Code::new("rtdb.owned/timed-log-cutoff", Kind::Incorrect(IncorrectKind::Invalid));
