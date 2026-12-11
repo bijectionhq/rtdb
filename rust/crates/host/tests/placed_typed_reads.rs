@@ -532,7 +532,7 @@ async fn a_certified_follower_replays_a_placed_count_page_over_every_pinned_owne
     let writer_driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
     let (position, _) = hold_count(&writer_driver, Shape::CompleteCount).await;
     let reads = writer.shard_reads().await.unwrap().expect("the writer runs the shards");
-    reads.mark(rtdb_value::coord::Version(position)).await.unwrap();
+    reads.mark(rtdb_value::coord::Version(position), None).await.unwrap();
     let home = reads.readers[&ShardId::HOME].port();
     let id = Uuid::from_u128(0x504c_4143_4544_0002);
     let handle = DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap().with_home_port(home);
