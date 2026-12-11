@@ -1214,6 +1214,25 @@ value ReactionSlotTransition {
     owner_append_committed: Boolean
 }
 
+value ReactionSelection {
+    -- The enrolled table and member selector constrain the places seen by the owner at its deciding frame.
+    -- A hash range constrains the changed typed storage keys at each selected place.
+    -- The owner groups its own effects by table and logical place, then sweeps the touched hashes and enrolled range starts in order.
+    -- Each matched interest and place contributes one slot observation, regardless of the number of matching writes.
+    member_matches: Boolean
+    range_matches: Boolean
+    observations: Integer
+}
+
+rule AReactionSelectionContributesAtMostOneObservation {
+    when: ReactionSelectionJudged(selection)
+    ensures:
+        if selection.member_matches and selection.range_matches:
+            selection.observations = 1
+        else:
+            selection.observations = 0
+}
+
 rule AReactionSlotCoalescesMatchingCommits {
     when: ReactionSlotObserved(transition)
     ensures:

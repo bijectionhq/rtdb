@@ -16976,6 +16976,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
+    def test_a_reaction_interest_matches_a_group_of_changes_once(self):
+        law = "a reaction interest is considered once per changed table and member after grouping its rows (R73)"
+        for original, mutants in (
+            ("groups.entry((table, place))", ("groups.entry((table, key))",)),
+            ("if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }", ("",)),
+            ("|key| *key < range.start()", ("|key| *key <= range.start()",)),
+            ("|key| u64::from(*key) >= range.end()", ("|key| u64::from(*key) > range.end()",)),
+            ("decision.observe(address);", ("",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+        self.check_rejected_replacements(
+            "row-deadline-head", "a place-addressed reaction requires the matched place's sole owner (R73)",
+            "head.meta.shard_placement().require_sole_owner(located).map(|_| ())", ("Ok(())",),
+        )
+
     def test_a_custody_duty_keeps_its_wake_separate_from_erasable_payload(self):
         shell = "row-deadline-head"
         placement = "a custody duty's rows use its placed key and have no lifetime (R63)"

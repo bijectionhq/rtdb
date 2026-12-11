@@ -51,6 +51,15 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines/reactions.rs"
+      ],
+      "require": {
+        "a reaction interest is considered once per changed table and member after grouping its rows (R73)": "for effect in effects \\{[\\s\\S]*?groups\\.entry\\(\\(table, place\\)\\)[\\s\\S]*?for \\(\\(table, place\\), \\(interests, mut hashes\\)\\) in groups \\{\\s*hashes\\.sort_unstable\\(\\);[\\s\\S]*?for interest in &interests\\.ordered \\{\\s*if interest\\.members\\.as_ref\\(\\)\\.is_some_and\\(\\|members\\| !members\\.admits\\(place\\)\\) \\{ continue; \\}[\\s\\S]*?while hashes\\.peek\\(\\)\\.is_some_and\\(\\|key\\| \\*key < range\\.start\\(\\)\\) \\{\\s*let _ = hashes\\.next\\(\\);\\s*\\}\\s*if hashes\\.peek\\(\\)\\.is_none_or\\(\\|key\\| u64::from\\(\\*key\\) >= range\\.end\\(\\)\\) \\{ continue; \\}[\\s\\S]*?decision\\.observe\\(address\\)",
+        "a place-addressed reaction requires the matched place's sole owner (R73)": "head\\.meta\\.shard_placement\\(\\)\\.require_sole_owner\\(located\\)\\.map\\(\\|_\\| \\(\\)\\)[\\s\\S]*?if !admitted \\{\\s*admit_place\\(table, place\\)\\?;\\s*admitted = true;\\s*\\}[\\s\\S]*?decision\\.observe\\(address\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/row_deadlines.rs"
       ],
       "require": {

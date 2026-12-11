@@ -1,3 +1,5 @@
+pub mod reactions;
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, Versioned, WriteError};

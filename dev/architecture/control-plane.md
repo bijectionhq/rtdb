@@ -394,6 +394,11 @@ The shared row-deadline indexes project the firing to the pool and carry the ent
 The owner's `ReactionDecision` gives the deadline append at most one observation and one guarded cursor advance per custody key at its deciding frame.
 When both occur, staging includes the frame's changes before consuming the old firing.
 The writer reserves the resulting roots against the same keeper group that ordered the changes or cursor.
+The owner's passive matcher groups the decided typed row effects by table and logical place.
+An enrolled member selector uses explicit places or a place family.
+An optional half-open hash range uses the typed storage key's existing, lineage-keyed placement coordinate.
+The matcher sweeps sorted changed hashes and enrolled range starts, visiting each candidate interest once per affected place and emitting at most one observation.
+The place-addressed port requires one owner of a matched place until the SHARD caller supplies cell-scoped custody.
 
 ## Due queue
 
