@@ -744,17 +744,18 @@ fn answer_changed(
                 selection.with_members(members)
             }
         };
-        // SHARD-v2 R38: a database of shards replays the signed answer on the head its one owner held at the pinned predecessor;
-        // with no one owner of every place the evidence is missing, never unchanged.
-        let owner = match owner_kept {
-            Some(owners) => match owners.answer_owner(&table.table_ref(), &places)? {
-                Some(head) => Some(head),
+        // SHARD-v2 R38: a database of shards replays the signed answer over every owner of its places at the pinned predecessor,
+        // each owner's signed entries merged as a read across them merges; an owner with no head at the pin is missing
+        // evidence, never unchanged.
+        let owners = match owner_kept {
+            Some(owners) => match owners.answer_owners(&table.table_ref(), &places)? {
+                Some(heads) => heads,
                 None => return Ok(WitnessCheck::Invalid),
             },
-            None => None,
+            None => Vec::new(),
         };
         let agrees = replays.request(key, || super::answer_replay::Observation {
-            owner, answer: answer.clone(), defined: defined.clone(),
+            owners, answer: answer.clone(), defined: defined.clone(),
             generation: view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation),
             places,
             scope: scope.clone(), visibility: label.map(str::to_owned), time,

@@ -169,11 +169,12 @@ pub trait OwnerKept: Send + Sync {
         &self, section: &rtdb_index::section::SectionKey, place: &[u8], prefix: &[u8], cut: rtdb_value::coord::TimedCut,
         valid_until: Timestamp, width: usize,
     ) -> rtdb_value::error::Result<rtdb_index::section::WideSummary>;
-    /// The head, at the pinned predecessor, of the one owner that holds every one of `places` of `table` (SHARD-v2 R38): the
-    /// owner evidence a signed section or ranked answer is replayed on. `None` where no one owner holds them all (a place split
-    /// across owners, or places of several owners): the evidence is missing, which judges the answer an invalid witness, never
-    /// unchanged. No places at all is the deciding owner's own.
-    fn answer_owner(&self, table: &TableRef, places: &BTreeSet<Vec<u8>>) -> rtdb_value::error::Result<Option<rtdb_fold_persisted::head::HeadState>>;
+    /// Every owner, at the pinned predecessor, of any one of `places` of `table` (SHARD-v2 R38): the owner evidence a signed
+    /// section or ranked answer is replayed on, merged across the owners as a read across them merges (each owner's signed
+    /// entries kept to the places it owned at the pin, then one union), so a replay across owners answers as at N = 1. `None`
+    /// where an owner of a place has no head collected at the pin: the evidence is missing, which judges the answer an invalid
+    /// witness, never unchanged. No places at all is the deciding owner's own.
+    fn answer_owners(&self, table: &TableRef, places: &BTreeSet<Vec<u8>>) -> rtdb_value::error::Result<Option<Vec<AnswerOwner>>>;
 }
 
 /// The refusal of the ordering owner's reservation `refusal` (SHARD-v2 R40, K1), as a typed error: a lapsed turn ends
@@ -238,6 +239,24 @@ pub fn reservation_succeeded(succession: rtdb_typed::reservation::Succession) ->
 pub fn reservation_deferred(until: Timestamp) -> Anomaly {
     Anomaly::from_code(crate::errors::RESERVATION_DEFERRED, "The submission yields to an earlier reservation's turn")
         .with_context("until-micros", until.0.into())
+}
+
+/// What a signed answer's replay reads of one owner of a placed database at the pinned predecessor (SHARD-v2 R38): the owner's
+/// head as the pin collected it, and which places it answers for there.
+#[derive(Clone)]
+pub struct AnswerOwner {
+    pub shard: rtdb_format::log_record::shard::ShardId,
+    pub head: rtdb_fold_persisted::head::HeadState,
+    /// Whether the owner holds cells of the place at the pin: its signed entries and rows of any other place are kept out of the
+    /// merge (R30, filtered before any union).
+    pub owns: std::sync::Arc<dyn Fn(&[u8]) -> rtdb_value::error::Result<bool> + Send + Sync>,
+    /// Whether the owner holds the place's anchor cell at the pin: the one owner whose head holds the place's published text
+    /// statistics (R57 §3.1), never summed across owners.
+    pub anchors: std::sync::Arc<dyn Fn(&[u8]) -> rtdb_value::error::Result<bool> + Send + Sync>,
+}
+
+impl std::fmt::Debug for AnswerOwner {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(formatter, "AnswerOwner({:?})", self.shard) }
 }
 
 /// A shared [`OwnerKept`].

@@ -10,8 +10,11 @@
         "only the owners of a place at the pinned predecessor contribute its partial, never a giver's remnant": "if !owners\\.contains\\(shard\\) \\{\\s*continue;\\s*\\}",
         "the owners of a place are named at the pinned predecessor, and a place whose owners cannot be named refuses": "let owners = self\\.placement\\.owner_shards_at\\(at, self\\.before\\.0\\)\\?;",
         "every owner's partial of a place is summed, own and absorbed, merged by admission time": "\\*merged\\.entry\\(time\\)\\.or_default\\(\\) \\+= count;",
-        "the one owner of a signed answer's places is named at the pinned predecessor, and places of several owners or an uncollected owner name none (SHARD-v2 R38)": "let owners = self\\.placement\\.owner_shards_at\\(self\\.locator\\.place\\(table, place\\), self\\.before\\.0\\)\\?;\\s*let Some\\(&shard\\) = owners\\.iter\\(\\)\\.next\\(\\)\\.filter\\(\\|_\\| owners\\.len\\(\\) == 1\\) else \\{ return Ok\\(None\\) \\};\\s*if owner\\.replace\\(shard\\)\\.is_some_and\\(\\|previous\\| previous != shard\\) \\{\\s*return Ok\\(None\\);",
-        "a decision with peers serves its signed answer replays between its read rounds (SHARD-v2 R38)": "Decision::NeedReads\\(more\\) => \\{[\\s\\S]*?if let Some\\(replays\\) = answers \\{\\s*replays\\.read_at\\(&head, buffers, admission\\)\\.await\\?;"
+        "a decision with peers serves its signed answer replays between its read rounds (SHARD-v2 R38)": "Decision::NeedReads\\(more\\) => \\{[\\s\\S]*?if let Some\\(replays\\) = answers \\{\\s*replays\\.read_at\\(&head, buffers, admission\\)\\.await\\?;",
+        "every owner of a signed answer's places is named at the pinned predecessor (SHARD-v2 R38)": "shards\\.extend\\(self\\.placement\\.owner_shards_at\\(self\\.locator\\.place\\(table, place\\), self\\.before\\.0\\)\\?\\);",
+        "an owner of a place whose head the pin did not collect names no evidence, never a smaller set (SHARD-v2 R38)": "let Some\\(\\(_, head\\)\\) = self\\.heads\\.iter\\(\\)\\.find\\(\\|\\(held, _\\)\\| \\*held == shard\\) else \\{ return Ok\\(None\\) \\};",
+        "an owner answers for the places it held at the pinned predecessor, never a giver's remnant (SHARD-v2 R38, R30)": "Ok\\(placement\\.owner_shards_at\\(locator\\.place\\(&table, place\\), before\\)\\?\\.contains\\(&shard\\)\\)",
+        "a place's text statistics lie with the owner of its anchor cell at the pin (SHARD-v2 R38, R57 §3.1)": "Ok\\(placement\\.owner_at\\(locator\\.place\\(&table, place\\)\\.anchor_cell\\(\\), before\\)\\?\\.shard == shard\\)"
       }
     },
     {
@@ -22,7 +25,7 @@
         "the decision takes the owners' judgment of an answer guard's witness in place of its own head's": "request\\.owner_judgments\\.get\\(sealed\\)\\.copied\\(\\), request\\.owner_kept\\.as_ref\\(\\)\\.map\\(\\|kept\\| kept\\.0\\.as_ref\\(\\)\\),",
         "a placed database's residue is the sum of every owner's partial, never the deciding head's alone": "if let Some\\(owners\\) = owner_kept \\{",
         "an owner's timeline is refused rather than left out": "owners\\.timeline\\(section, &place, through\\)\\?\\.into_iter\\(\\)",
-        "a flagged signed answer of a placed database replays on the head of the one owner of its places at the pin, and none is missing evidence (SHARD-v2 R38)": "let owner = match owner_kept \\{\\s*Some\\(owners\\) => match owners\\.answer_owner\\(&table\\.table_ref\\(\\), &places\\)\\? \\{\\s*Some\\(head\\) => Some\\(head\\),\\s*None => return Ok\\(WitnessCheck::Invalid\\),\\s*\\},\\s*None => None,\\s*\\};\\s*let agrees = replays\\.request\\(key, \\|\\| super::answer_replay::Observation \\{\\s*owner,"
+        "a flagged signed answer of a placed database replays over every owner of its places at the pin, and an uncollected owner is missing evidence (SHARD-v2 R38)": "let owners = match owner_kept \\{\\s*Some\\(owners\\) => match owners\\.answer_owners\\(&table\\.table_ref\\(\\), &places\\)\\? \\{\\s*Some\\(heads\\) => heads,\\s*None => return Ok\\(WitnessCheck::Invalid\\),\\s*\\},\\s*None => Vec::new\\(\\),\\s*\\};\\s*let agrees = replays\\.request\\(key, \\|\\| super::answer_replay::Observation \\{\\s*owners,"
       }
     },
     {
@@ -30,7 +33,29 @@
         "rust/crates/tx/src/transact/answer_replay.rs"
       ],
       "require": {
-        "a signed answer replay reads the owner head it was pinned to, the decider's own only at a single log (SHARD-v2 R38)": "let owner = observation\\.owner\\.take\\(\\);\\s*let agrees = observation\\.compare\\(owner\\.as_ref\\(\\)\\.unwrap_or\\(head\\), buffers, &self\\.memory, admission\\)\\.await\\?;"
+        "a signed answer replay reads the owner head it was pinned to, the decider's own only at a single log (SHARD-v2 R38)": "let owner = \\(observation\\.owners\\.len\\(\\) == 1\\)\\.then\\(\\|\\| observation\\.owners\\[0\\]\\.head\\.clone\\(\\)\\);\\s*let agrees = observation\\.compare\\(owner\\.as_ref\\(\\)\\.unwrap_or\\(head\\), buffers, &self\\.memory, admission\\)\\.await\\?;",
+        "a signed section replayed across owners keeps each owner's entries to the places it held at the pin before any merge, then reads one union (SHARD-v2 R38, R30)": "parts\\.push\\(held\\.retaining_places\\(\\|place\\| \\(owner\\.owns\\)\\(place\\)\\)\\?\\);[\\s\\S]*?IndexSections::union\\(parts\\)",
+        "every owner's signed sections are read at the one pinned position, never its own head's (SHARD-v2 R38)": "let position = head\\.cut\\(\\)\\.basis\\.position\\(\\);[\\s\\S]*?repaired_sections_at\\(resident\\.snapshot\\(\\), buffers, key, range, position,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/answer_replay/ranked.rs"
+      ],
+      "require": {
+        "a ranked replay across owners reads each owner kept to the places it held at the pin, as one set (SHARD-v2 R38, R30)": "sections\\.retaining_places\\(\\|place\\| part\\.owns\\(place\\)\\)\\?",
+        "a ranked replay's rows come from every owner that holds cells of the place (SHARD-v2 R38)": "Some\\(\\(place, _\\)\\) => part\\.owns\\(place\\)\\?,",
+        "a place's published text statistics are its anchor owner's, never summed (SHARD-v2 R38, R57 §3.1)": "self\\.parts\\.iter\\(\\)\\.find\\(\\|part\\| part\\.anchors\\(place\\)\\.unwrap_or\\(false\\)\\)",
+        "a ranked replay's routers are each owner's own, for the places it held (SHARD-v2 R38, R57 §3)": "if part\\.owns\\(&router\\.generation\\.id\\(\\)\\.scope\\.place\\)\\? \\{ routers\\.push\\(router\\); \\}",
+        "every owner is read at the one pinned position (SHARD-v2 R38)": "repaired_sections_at\\(part\\.head\\.snapshot\\(\\), self\\.buffers, key, range, self\\.position,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "a placed database records a signed-replay answer at issuance, held across the owners the read pinned (SHARD-v2 R38)": "recorded_answers\\.push\\(recorded\\);"
       }
     }
   ]

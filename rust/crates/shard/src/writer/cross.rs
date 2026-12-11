@@ -51,7 +51,7 @@ use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_tx::request::Request;
 use rtdb_tx::time_window::WindowFit;
-use rtdb_tx::transact::{Decision, Effect, Receipt, GuardedWrite, TransactState, TransactionRecord, answer_replay::AnswerReplays};
+use rtdb_tx::transact::{AnswerOwner, Decision, Effect, Receipt, GuardedWrite, TransactState, TransactionRecord, answer_replay::AnswerReplays};
 use rtdb_writer::speculation::SpeculativeHead;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, coord::Cut as Basis, timestamp::Timestamp};
@@ -372,20 +372,29 @@ pub(crate) struct OwnerPartials {
 }
 
 impl rtdb_tx::transact::OwnerKept for OwnerPartials {
-    /// The head of the one owner of every place a signed answer reads, at the pin (SHARD-v2 R38): the owner evidence its signed
-    /// section or ranked replay runs on. Places of several owners, a place split across owners, or an owner whose head was not
-    /// collected at the pin have no such evidence: `None`, which judges the answer an invalid witness. No places is the decider's.
-    fn answer_owner(&self, table: &rtdb_value::id::TableRef, places: &BTreeSet<Vec<u8>>) -> Result<Option<HeadState>> {
-        let mut owner: Option<ShardId> = None;
+    /// Every owner of any place a signed answer reads, at the pin (SHARD-v2 R38): the owner evidence its signed section or ranked
+    /// replay merges, each owner kept to the places it held there. An owner of a place whose head was not collected at the pin
+    /// has no evidence: `None`, which judges the answer an invalid witness. No places is the decider's own.
+    fn answer_owners(&self, table: &rtdb_value::id::TableRef, places: &BTreeSet<Vec<u8>>) -> Result<Option<Vec<AnswerOwner>>> {
+        let mut shards: BTreeSet<ShardId> = BTreeSet::new();
         for place in places {
-            let owners = self.placement.owner_shards_at(self.locator.place(table, place), self.before.0)?;
-            let Some(&shard) = owners.iter().next().filter(|_| owners.len() == 1) else { return Ok(None) };
-            if owner.replace(shard).is_some_and(|previous| previous != shard) {
-                return Ok(None);
-            }
+            shards.extend(self.placement.owner_shards_at(self.locator.place(table, place), self.before.0)?);
         }
-        let Some(shard) = owner.or_else(|| self.heads.first().map(|(own, _)| *own)) else { return Ok(None) };
-        Ok(self.heads.iter().find(|(held, _)| *held == shard).map(|(_, head)| head.clone()))
+        if places.is_empty() {
+            shards.extend(self.heads.first().map(|(own, _)| *own));
+        }
+        let mut owners = Vec::with_capacity(shards.len());
+        for shard in shards {
+            let Some((_, head)) = self.heads.iter().find(|(held, _)| *held == shard) else { return Ok(None) };
+            let (placement, locator, table, before) = (self.placement.clone(), self.locator.clone(), table.clone(), self.before.0);
+            let owns = {
+                let (placement, locator, table) = (placement.clone(), locator.clone(), table.clone());
+                Arc::new(move |place: &[u8]| Ok(placement.owner_shards_at(locator.place(&table, place), before)?.contains(&shard)))
+            };
+            let anchors = Arc::new(move |place: &[u8]| Ok(placement.owner_at(locator.place(&table, place).anchor_cell(), before)?.shard == shard));
+            owners.push(AnswerOwner { shard, head: head.clone(), owns, anchors });
+        }
+        Ok(Some(owners))
     }
 
     fn places(&self, section: &rtdb_index::section::SectionKey, through: Timestamp) -> Vec<Vec<u8>> {

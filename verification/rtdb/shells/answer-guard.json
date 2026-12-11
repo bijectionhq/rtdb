@@ -23,8 +23,8 @@
     {
       "paths": ["rust/crates/tx/src/transact/answer_replay/ranked.rs"],
       "require": {
-        "text replay uses signed predecessor sections and admits the published corpus at the assigned clock": "(?s)let resident = head\\.make_resident\\(std::slice::from_ref\\(&table\\)\\)\\.await\\?;.*?published_text_statistics_at_clock\\(self\\.head, self\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), key, place, terms, access,\\s*cut\\.basis\\.version\\(\\), cut\\.system_time, self\\.clock, limit\\).*?repaired_sections_at\\(self\\.head\\.snapshot\\(\\), self\\.buffers, key, range, cut,",
-        "temporal ranked replay loads all admitted predecessor slices": "(?s)budget\\.0\\)\\.await\\?;.*?access\\.admits_cell\\(self\\.visibility\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\).*?let slices = if def\\.def\\.valid_time \\{ usize::MAX \\} else \\{ 1 \\};.*?cells::visible_versions\\(def, id, history\\.iter\\(\\)\\.take\\(slices\\), admitted\\)\\?"
+        "text replay uses signed predecessor sections and admits the published corpus at the assigned clock": "(?s)vec!\\[Part \\{ head: head\\.make_resident\\(std::slice::from_ref\\(&table\\)\\)\\.await\\?, owns: None, anchors: None \\}\\].*?published_text_statistics_at_clock\\(head, head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), key, place, terms, access,\\s*cut\\.basis\\.version\\(\\), cut\\.system_time, self\\.clock, limit\\).*?repaired_sections_at\\(part\\.head\\.snapshot\\(\\), self\\.buffers, key, range, self\\.position,",
+        "temporal ranked replay loads all admitted predecessor slices": "(?s)access\\.admits_cell\\(self\\.visibility\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\).*?let slices = if def\\.def\\.valid_time \\{ usize::MAX \\} else \\{ 1 \\};.*?budget\\.0\\)\\.await\\?;.*?cells::visible_versions\\(def, id, history\\.iter\\(\\)\\.take\\(slices\\), admitted\\)\\?"
       }
     },
     {
@@ -50,7 +50,8 @@
     {
       "paths": ["rust/crates/tx/src/transact/answer_replay.rs"],
       "require": {
-        "aggregate replay reads predecessor signed sections and uses the assigned expiry clock": "(?s)head\\.make_resident\\(std::slice::from_ref\\(&replay\\.section\\(\\)\\.table\\)\\)\\.await\\?;\\s*Some\\(repaired_sections_at\\(resident\\.snapshot\\(\\), buffers, replay\\.section\\(\\), &range, predecessor\\.basis\\.position\\(\\),\\s*Repair \\{ memory, derivation: &derivation \\}\\)\\.await\\?.*?TimedCut \\{ system_time: self\\.time, \\.\\.predecessor \\};\\s*self\\.answer\\.agrees_signed_answer\\(&replay\\.answer\\(cut, sections\\.as_ref\\(\\)\\.map\\(\\|sections\\| sections\\.read\\(\\)\\)\\)\\?\\)"
+        "aggregate replay reads predecessor signed sections and uses the assigned expiry clock": "(?s)Some\\(self\\.sections\\(head, replay\\.section\\(\\), &range, &derivation, buffers, memory\\)\\.await\\?\\).*?TimedCut \\{ system_time: self\\.time, \\.\\.predecessor \\};\\s*self\\.answer\\.agrees_signed_answer\\(&replay\\.answer\\(cut, sections\\.as_ref\\(\\)\\.map\\(\\|sections\\| sections\\.read\\(\\)\\)\\)\\?\\)",
+        "single-head signed sections are read at the head's own predecessor position": "head\\.make_resident\\(tables\\)\\.await\\?;\\s*return repaired_sections_at\\(resident\\.snapshot\\(\\), buffers, key, range, head\\.cut\\(\\)\\.basis\\.position\\(\\), Repair \\{ memory, derivation \\}\\)\\.await;"
       }
     },
     {

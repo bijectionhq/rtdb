@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
     catalog::Admission,
     head::HeadState,
-    index::{IndexSections, Repair, derive::version_of, repaired_sections_at},
+    index::{IndexSections, Repair, SectionDerivation, derive::version_of, repaired_sections_at},
     persisted::{ReadKey, prefetch},
     read::published_text_statistics_at_clock,
 };
@@ -26,10 +26,24 @@ pub(super) async fn compare(
 ) -> Result<bool> {
     let query = observation.answer.query();
     let table = query.predicate.table.table_ref();
-    let resident = head.make_resident(std::slice::from_ref(&table)).await?;
+    // One head replays as the single log does (the decider's, or its sole owner's). Several owners (SHARD-v2 R38) each hold
+    // the part of the places they owned at the pin, read together as one cut.
+    let parts = if observation.owners.len() > 1 {
+        let mut parts = Vec::with_capacity(observation.owners.len());
+        for owner in &observation.owners {
+            parts.push(Part {
+                head: owner.head.make_resident(std::slice::from_ref(&table)).await?,
+                owns: Some(Arc::clone(&owner.owns)),
+                anchors: Some(Arc::clone(&owner.anchors)),
+            });
+        }
+        parts
+    } else {
+        vec![Part { head: head.make_resident(std::slice::from_ref(&table)).await?, owns: None, anchors: None }]
+    };
     let source = SignedRanks {
-        head: &resident, buffers, memory, scope: &observation.scope, visibility: observation.visibility.as_deref(),
-        clock: observation.time,
+        parts: &parts, position: head.cut().basis.position(), buffers, memory, scope: &observation.scope,
+        visibility: observation.visibility.as_deref(), clock: observation.time,
         derivation: TypedDerivation {
             cut_time: head.cut().system_time,
             definitions: BTreeMap::from([(query.predicate.table.clone(), observation.defined.clone())]),
@@ -41,14 +55,38 @@ pub(super) async fn compare(
     observation.answer.agrees_signed_answer(&answer)
 }
 
+type Authority = Arc<dyn Fn(&[u8]) -> Result<bool> + Send + Sync>;
+
+/// One head a ranked replay reads. `owns` and `anchors` are absent for the single head, which holds every place; across owners
+/// they say which places the head answers for and whose published text statistics it holds.
+struct Part {
+    head: HeadState,
+    owns: Option<Authority>,
+    anchors: Option<Authority>,
+}
+
+impl Part {
+    fn owns(&self, place: &[u8]) -> Result<bool> { self.owns.as_ref().map_or(Ok(true), |owns| owns(place)) }
+
+    fn anchors(&self, place: &[u8]) -> Result<bool> { self.anchors.as_ref().map_or(Ok(true), |anchors| anchors(place)) }
+}
+
 struct SignedRanks<'a> {
-    head: &'a HeadState,
+    parts: &'a [Part],
+    /// The one position every owner is read at: the decision's predecessor, never an owner's own head position.
+    position: u64,
     buffers: &'a Arc<BufferPool>,
     memory: &'a Arc<MemoryBudget>,
     visibility: Option<&'a str>,
     scope: &'a ReaderScope,
     clock: Timestamp,
     derivation: TypedDerivation,
+}
+
+impl SignedRanks<'_> {
+    fn first(&self) -> &HeadState { &self.parts[0].head }
+
+    fn merged(&self) -> bool { self.parts.len() > 1 }
 }
 
 struct Budget<'a>(&'a mut Admission);
@@ -61,26 +99,30 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
     type Budget = Budget<'a>;
     type Sections = LocalRankedSections<IndexSections>;
 
-    fn generation(&self, table: &TableRef) -> u64 { self.head.meta.table(table).map_or(0, |def| def.generation) }
+    fn generation(&self, table: &TableRef) -> u64 { self.first().meta.table(table).map_or(0, |def| def.generation) }
     fn visibility_column(&self, _: &TableRef) -> Option<&str> { self.visibility }
 
+    /// A place's published statistics are its anchor cell's owner's at the pin, which only the anchor advances, from every
+    /// owner's exact partials (SHARD-v2 R57 §3.1): never summed or recounted here. The single head is every place's anchor.
     fn text_statistics(
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit> {
-        let cut = self.head.cut();
-        published_text_statistics_at_clock(self.head, self.head.snapshot().lineage_erasures(), key, place, terms, access,
+        // An owner whose authority cannot be named holds no statistics: the replay then disagrees, which is a fresh read.
+        let Some(part) = self.parts.iter().find(|part| part.anchors(place).unwrap_or(false)) else { return Ok(None) };
+        let head = &part.head;
+        let cut = head.cut();
+        published_text_statistics_at_clock(head, head.snapshot().lineage_erasures(), key, place, terms, access,
             cut.basis.version(), cut.system_time, self.clock, limit)
     }
 
     fn text_statistics_label(&self, label: &[u8]) -> Result<[u8; 32]> {
-        Ok(self.head.snapshot().lineage_keys().text_statistics_label(label))
+        Ok(self.first().snapshot().lineage_keys().text_statistics_label(label))
     }
 
+    /// The rows of each range, from every owner that holds cells of its place at the pin: each owner's own cells of a split
+    /// place, its groups listed after the previous owner's as a read across owners lists them.
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         let table = def.def.table.table_ref();
-        let keys = ranges.iter().map(|(lo, hi)| ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() }).collect();
-        let cut = self.head.cut();
-        let rows = prefetch(self.head, self.buffers, &keys, cut, budget.0).await?;
         let access = self.scope.for_table(self.visibility.is_some());
         let generation = self.generation(&table);
         let admitted = |stored: &rtdb_value::ordered::StructFields<rtdb_value::value::Value>| {
@@ -88,42 +130,65 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
                 && access.admits_cell(self.visibility.and_then(|column| stored.get(column)))
         };
         let slices = if def.def.valid_time { usize::MAX } else { 1 };
-        ranges.into_iter().map(|(lo, hi)| {
-            let mut found = Vec::new();
-            for (id, history) in rows.seek(&table, &lo, &hi)? {
-                for (event, row) in cells::visible_versions(def, id, history.iter().take(slices), admitted)? {
-                    if !row.live_at(self.clock.0) { continue; }
-                    let StoredOperation::Put(stored) = &event.operation else { unreachable!("visible versions hold puts"); };
-                    let position = cells::written_position(stored).or_else(|| event.position.and_then(|at| u64::try_from(at.transaction.0).ok()))
-                        .ok_or_else(crate::transact::invalid_record)?;
-                    budget.0.charge(row.charged_bytes() as u64)?;
-                    found.push((version_of(event), (row, AdapterOrigin::Committed { database: None, position })));
-                }
+        let mut groups = Vec::new();
+        for part in self.parts {
+            let mut mine = Vec::with_capacity(ranges.len());
+            for range in &ranges {
+                let held = match rtdb_value::place::split_key(&range.0) {
+                    Some((place, _)) => part.owns(place)?,
+                    None => true,
+                };
+                if held { mine.push(range.clone()); }
             }
-            Ok(found)
-        }).collect()
+            if mine.is_empty() { continue; }
+            let keys = mine.iter().map(|(lo, hi)| ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() }).collect();
+            let rows = prefetch(&part.head, self.buffers, &keys, part.head.cut(), budget.0).await?;
+            for (lo, hi) in mine {
+                let mut found = Vec::new();
+                for (id, history) in rows.seek(&table, &lo, &hi)? {
+                    for (event, row) in cells::visible_versions(def, id, history.iter().take(slices), admitted)? {
+                        if !row.live_at(self.clock.0) { continue; }
+                        let StoredOperation::Put(stored) = &event.operation else { unreachable!("visible versions hold puts"); };
+                        let position = cells::written_position(stored).or_else(|| event.position.and_then(|at| u64::try_from(at.transaction.0).ok()))
+                            .ok_or_else(crate::transact::invalid_record)?;
+                        budget.0.charge(row.charged_bytes() as u64)?;
+                        found.push((version_of(event), (row, AdapterOrigin::Committed { database: None, position })));
+                    }
+                }
+                groups.push(found);
+            }
+        }
+        Ok(groups)
     }
 
+    /// Across owners, each owner's repaired sections kept to the places it held at the pin before any merge (R30), as one set.
     async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], _: &mut Self::Budget) -> Result<Self::Sections> {
-        let cut = self.head.cut().basis.position();
-        let sections = if routers.is_empty() {
-            repaired_sections_at(self.head.snapshot(), self.buffers, key, range, cut,
-                Repair { memory: self.memory, derivation: &self.derivation }).await?
-        } else {
-            let derivation = RoutedDerivation {
-                base: TypedDerivation { cut_time: self.derivation.cut_time, definitions: self.derivation.definitions.clone() },
-                routers: routers.to_vec(),
-            };
-            repaired_sections_at(self.head.snapshot(), self.buffers, key, range, cut,
-                Repair { memory: self.memory, derivation: &derivation }).await?
+        let routed = RoutedDerivation {
+            base: TypedDerivation { cut_time: self.derivation.cut_time, definitions: self.derivation.definitions.clone() },
+            routers: routers.to_vec(),
         };
-        Ok(LocalRankedSections(sections))
+        let derivation: &dyn SectionDerivation = if routers.is_empty() { &self.derivation } else { &routed };
+        let mut held = Vec::with_capacity(self.parts.len());
+        for part in self.parts {
+            let sections = repaired_sections_at(part.head.snapshot(), self.buffers, key, range, self.position,
+                Repair { memory: self.memory, derivation }).await?;
+            held.push(if self.merged() { sections.retaining_places(|place| part.owns(place))? } else { sections });
+        }
+        Ok(LocalRankedSections(IndexSections::union(held).ok_or_else(crate::transact::invalid_record)?))
     }
 
+    /// Each owner's router of a place is its own (SHARD-v2 R57 §3): the replay routes through every owner's at the pin.
     async fn routers(&self, budget: &mut Self::Budget) -> Result<Vec<CommittedRouter>> {
-        committed_vector_routers(self.head, self.buffers, self.head.cut(), budget.0).await
+        let mut routers = Vec::new();
+        for part in self.parts {
+            let held = committed_vector_routers(&part.head, self.buffers, part.head.cut(), budget.0).await?;
+            for router in held {
+                if part.owns(&router.generation.id().scope.place)? { routers.push(router); }
+            }
+        }
+        Ok(routers)
     }
 
-    fn applied_version(&self) -> Option<Version> { Some(self.head.cut().basis.version()) }
+    fn applied_version(&self) -> Option<Version> { self.parts.iter().map(|part| part.head.cut().basis.version()).max() }
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Calibrated }
 }

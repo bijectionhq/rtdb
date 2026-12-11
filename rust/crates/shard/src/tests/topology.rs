@@ -1806,13 +1806,14 @@ async fn a_declared_loss_pauses_writes_and_its_succession_moves_the_shard_to_its
     assert_eq!(database.home.restoring_cut(), None);
 }
 
-/// SHARD-v2 R38 (wr-order handoff, placed signed replay): a flagged signed section or ranked answer is replayed on the head of the
-/// one owner of every place it reads at the pinned predecessor: shard 1's for `moved`, home's for `other`, the decider's own for no
-/// place. Places of two owners have no one owner's evidence, nor does an owner whose head the pin did not collect: `None`, which
-/// judges the answer an invalid witness rather than unchanged. (Fixture guessed, unrun: shard 1 owns `moved` by `slot_places`,
-/// home owns `other`.)
+/// SHARD-v2 R38 (wr-order handoff, placed signed replay): a flagged signed section or ranked answer is replayed over every owner, at the
+/// pinned predecessor, of the places it reads: shard 1 for `moved`, home for `other`, both for the two together (their entries merged as a
+/// read across owners merges them), the decider's own for no place. Each owner answers only for the places it held at the pin, and the
+/// anchor of each place is exactly one owner's. An owner of a place whose head the pin did not collect is missing evidence: `None`, which
+/// judges the answer an invalid witness rather than unchanged. (Fixture guessed, unrun: shard 1 owns `moved` by `slot_places`, home owns
+/// `other`.)
 #[tokio::test]
-async fn a_signed_answer_replays_on_the_one_owner_of_its_places_at_the_pin() {
+async fn a_signed_answer_replays_over_every_owner_of_its_places_at_the_pin() {
     use std::collections::BTreeSet;
     use rtdb_tx::transact::OwnerKept;
     use crate::writer::OwnerPartials;
@@ -1831,12 +1832,27 @@ async fn a_signed_answer_replays_on_the_one_owner_of_its_places_at_the_pin() {
     };
     let both = pinned(vec![(ShardId::HOME, home.head().clone()), (ShardId(1), one.head().clone())]);
     let places = |names: &[&[u8]]| names.iter().map(|name| name.to_vec()).collect::<BTreeSet<_>>();
-    let owner_of = |partials: &OwnerPartials, names: &[&[u8]]| partials.answer_owner(&table, &places(names)).unwrap().map(|head| head.cut());
+    let shards = |partials: &OwnerPartials, names: &[&[u8]]| {
+        partials.answer_owners(&table, &places(names)).unwrap().map(|owners| owners.into_iter().map(|owner| owner.shard).collect::<Vec<_>>())
+    };
 
-    assert_eq!(owner_of(&both, &[b"moved"]), Some(one.head().cut()), "the owner of the place at the pin answers");
-    assert_eq!(owner_of(&both, &[b"other"]), Some(home.head().cut()));
-    assert_eq!(owner_of(&both, &[]), Some(home.head().cut()), "no place is the decider's own");
-    assert_eq!(owner_of(&both, &[b"moved", b"other"]), None, "places of two owners have no one owner's evidence");
+    assert_eq!(shards(&both, &[b"moved"]), Some(vec![ShardId(1)]), "the owner of the place at the pin answers");
+    assert_eq!(shards(&both, &[b"other"]), Some(vec![ShardId::HOME]));
+    assert_eq!(shards(&both, &[]), Some(vec![ShardId::HOME]), "no place is the decider's own");
+    assert_eq!(shards(&both, &[b"moved", b"other"]), Some(vec![ShardId::HOME, ShardId(1)]), "places of two owners are replayed over both");
+
+    let owners = both.answer_owners(&table, &places(&[b"moved", b"other"])).unwrap().expect("both owners are collected");
+    let [on_home, on_one] = &owners[..] else { panic!("one owner per shard") };
+    assert_eq!(on_home.head.cut(), home.head().cut(), "each owner supplies the head the pin collected for it");
+    assert_eq!(on_one.head.cut(), one.head().cut());
+    assert_eq!(((on_home.owns)(b"other").unwrap(), (on_home.owns)(b"moved").unwrap()), (true, false), "home answers only for its own place");
+    assert_eq!(((on_one.owns)(b"moved").unwrap(), (on_one.owns)(b"other").unwrap()), (true, false), "shard 1 answers only for its own place");
+    for name in [&b"moved"[..], &b"other"[..]] {
+        let anchors = owners.iter().filter(|owner| (owner.anchors)(name).unwrap()).count();
+        assert_eq!(anchors, 1, "the anchor cell of a place lies with exactly one owner");
+    }
+
     let home_only = pinned(vec![(ShardId::HOME, home.head().clone())]);
-    assert_eq!(owner_of(&home_only, &[b"moved"]), None, "an owner the pin did not collect is missing evidence");
+    assert_eq!(shards(&home_only, &[b"moved"]), None, "an owner the pin did not collect is missing evidence");
+    assert_eq!(shards(&home_only, &[b"moved", b"other"]), None, "one uncollected owner of two is missing evidence, never a smaller replay");
 }

@@ -18538,6 +18538,9 @@ class ShellTests(unittest.TestCase):
              "let valid = (!aggregate_page).then_some(predicate.valid);", "let valid = Some(predicate.valid);"),
             ("aggregate replay reads predecessor signed sections and uses the assigned expiry clock",
              "system_time: self.time, ..predecessor", "system_time: predecessor.system_time, ..predecessor"),
+            ("single-head signed sections are read at the head's own predecessor position",
+             "return repaired_sections_at(resident.snapshot(), buffers, key, range, head.cut().basis.position(), Repair { memory, derivation }).await;",
+             "return repaired_sections_at(resident.snapshot(), buffers, key, range, 0, Repair { memory, derivation }).await;"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -18550,7 +18553,8 @@ class ShellTests(unittest.TestCase):
             ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
              "cut.basis.version(), cut.system_time, self.clock, limit)", "cut.basis.version(), cut.system_time, cut.system_time, limit)"),
             ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",
-             "let resident = head.make_resident(std::slice::from_ref(&table)).await?;", "let resident = head.clone();"),
+             "vec![Part { head: head.make_resident(std::slice::from_ref(&table)).await?, owns: None, anchors: None }]",
+             "vec![Part { head: head.clone(), owns: None, anchors: None }]"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -18949,20 +18953,46 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_placed_signed_answers_replay_on_their_one_owner(self):
+    def test_placed_signed_answers_replay_over_every_owner_at_the_pin(self):
+        """SHARD-v2 R38 (needs-batch-b2): a signed answer of a placed database replays over every owner at the pin, merged."""
         shell = "answer-owners"
         for law, original, mutants in (
-            ("a flagged signed answer of a placed database replays on the head of the one owner of its places at the pin, and none is missing evidence (SHARD-v2 R38)",
-             "None => return Ok(WitnessCheck::Invalid),\n            },", ("None => None,\n            },",)),
-            ("the one owner of a signed answer's places is named at the pinned predecessor, and places of several owners or an uncollected owner name none (SHARD-v2 R38)",
-             "owners.iter().next().filter(|_| owners.len() == 1)", ("owners.iter().next()",)),
-            ("the one owner of a signed answer's places is named at the pinned predecessor, and places of several owners or an uncollected owner name none (SHARD-v2 R38)",
-             "if owner.replace(shard).is_some_and(|previous| previous != shard) {", ("if owner.replace(shard).is_some_and(|_| false) {",)),
+            ("a flagged signed answer of a placed database replays over every owner of its places at the pin, and an uncollected owner is missing evidence (SHARD-v2 R38)",
+             "None => return Ok(WitnessCheck::Invalid),\n            },", ("None => Vec::new(),\n            },",)),
+            ("every owner of a signed answer's places is named at the pinned predecessor (SHARD-v2 R38)",
+             "shards.extend(self.placement.owner_shards_at(self.locator.place(table, place), self.before.0)?);",
+             ("shards.extend(self.placement.owner_shards_at(self.locator.place(table, place), self.before.0)?.into_iter().take(1));",)),
+            ("an owner of a place whose head the pin did not collect names no evidence, never a smaller set (SHARD-v2 R38)",
+             "else { return Ok(None) };\n            let (placement,", ("else { continue };\n            let (placement,",)),
+            ("an owner answers for the places it held at the pinned predecessor, never a giver's remnant (SHARD-v2 R38, R30)",
+             "Ok(placement.owner_shards_at(locator.place(&table, place), before)?.contains(&shard))", ("Ok(true)",)),
+            ("a place's text statistics lie with the owner of its anchor cell at the pin (SHARD-v2 R38, R57 \u00a73.1)",
+             "Ok(placement.owner_at(locator.place(&table, place).anchor_cell(), before)?.shard == shard)", ("Ok(true)",)),
             ("a decision with peers serves its signed answer replays between its read rounds (SHARD-v2 R38)",
              "replays.read_at(&head, buffers, admission).await?;", ("drop(replays);",)),
             ("a signed answer replay reads the owner head it was pinned to, the decider's own only at a single log (SHARD-v2 R38)",
              "observation.compare(owner.as_ref().unwrap_or(head), buffers, &self.memory, admission)",
              ("observation.compare(head, buffers, &self.memory, admission)",)),
+            ("a signed section replayed across owners keeps each owner's entries to the places it held at the pin before any merge, then reads one union (SHARD-v2 R38, R30)",
+             "parts.push(held.retaining_places(|place| (owner.owns)(place))?);", ("parts.push(held);",)),
+            ("every owner's signed sections are read at the one pinned position, never its own head's (SHARD-v2 R38)",
+             "let held = repaired_sections_at(resident.snapshot(), buffers, key, range, position,",
+             ("let held = repaired_sections_at(resident.snapshot(), buffers, key, range, owner.head.cut().basis.position(),",)),
+            ("a ranked replay across owners reads each owner kept to the places it held at the pin, as one set (SHARD-v2 R38, R30)",
+             "held.push(if self.merged() { sections.retaining_places(|place| part.owns(place))? } else { sections });",
+             ("held.push(sections);",)),
+            ("a ranked replay's rows come from every owner that holds cells of the place (SHARD-v2 R38)",
+             "Some((place, _)) => part.owns(place)?,", ("Some((place, _)) => true,",)),
+            ("a place's published text statistics are its anchor owner's, never summed (SHARD-v2 R38, R57 \u00a73.1)",
+             "self.parts.iter().find(|part| part.anchors(place).unwrap_or(false))", ("self.parts.first()",)),
+            ("a ranked replay's routers are each owner's own, for the places it held (SHARD-v2 R38, R57 \u00a73)",
+             "if part.owns(&router.generation.id().scope.place)? { routers.push(router); }", ("routers.push(router);",)),
+            ("every owner is read at the one pinned position (SHARD-v2 R38)",
+             "repaired_sections_at(part.head.snapshot(), self.buffers, key, range, self.position,",
+             ("repaired_sections_at(part.head.snapshot(), self.buffers, key, range, part.head.cut().basis.position(),",)),
+            ("a placed database records a signed-replay answer at issuance, held across the owners the read pinned (SHARD-v2 R38)",
+             "recorded_answers.push(recorded);",
+             ("recorded_answers.push(recorded.filter(|answer| local_sections || !answer.requires_local_signed_replay()));",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

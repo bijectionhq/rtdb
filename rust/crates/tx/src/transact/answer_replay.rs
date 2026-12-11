@@ -6,13 +6,16 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
     catalog::Admission,
     head::HeadState,
-    index::{Repair, repaired_sections_at},
+    index::{IndexSections, Repair, SectionDerivation, repaired_sections_at},
 };
+use rtdb_index::section::SectionKey;
 use rtdb_typed::{model::Defined, read::AggregateReplay, recorded_answer::RecordedAnswer};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, hash::Digest, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{error::Result, hash::Digest, index_key::KeyRange, labels::ReaderScope, timestamp::Timestamp};
 
 use crate::typed::derive::TypedDerivation;
+
+use super::AnswerOwner;
 
 mod ranked;
 
@@ -29,9 +32,10 @@ enum Read {
 }
 
 pub(super) struct Observation {
-    /// The head of the one owner holding every place it reads at the pinned predecessor (SHARD-v2 R38), which a database of shards
-    /// collected; `None` replays on the decider's own head, the single log's.
-    pub owner: Option<HeadState>,
+    /// Every owner of the places it reads at the pinned predecessor (SHARD-v2 R38), which a database of shards collected, each
+    /// with the places it answers for. Empty replays on the decider's own head, the single log's; one owner replays on its head;
+    /// several merge their signed entries and rows at the one pin, as a read across them does.
+    pub owners: Vec<AnswerOwner>,
     pub answer: RecordedAnswer,
     pub defined: Defined,
     pub generation: u64,
@@ -61,7 +65,8 @@ impl AnswerReplays {
         };
         for (key, read) in pending {
             let Read::Requested(mut observation) = read else { unreachable!("pending answer read") };
-            let owner = observation.owner.take();
+            // The sole owner's head replaces the decider's, as before; several are merged inside the comparison.
+            let owner = (observation.owners.len() == 1).then(|| observation.owners[0].head.clone());
             let agrees = observation.compare(owner.as_ref().unwrap_or(head), buffers, &self.memory, admission).await?;
             self.reads.lock().expect("decision answer reads").insert(key, Read::Compared(agrees));
         }
@@ -87,13 +92,35 @@ impl Observation {
                     cut_time: predecessor.system_time,
                     definitions: BTreeMap::from([(query.predicate.table.clone(), self.defined.clone())]),
                 };
-                let resident = head.make_resident(std::slice::from_ref(&replay.section().table)).await?;
-                Some(repaired_sections_at(resident.snapshot(), buffers, replay.section(), &range, predecessor.basis.position(),
-                    Repair { memory, derivation: &derivation }).await?)
+                Some(self.sections(head, replay.section(), &range, &derivation, buffers, memory).await?)
             }
             None => None,
         };
         let cut = rtdb_value::coord::TimedCut { system_time: self.time, ..predecessor };
         self.answer.agrees_signed_answer(&replay.answer(cut, sections.as_ref().map(|sections| sections.read()))?)
+    }
+
+    /// The signed sections of `key` over `range` at the pin. At one owner (or none), the head's own. Across owners (SHARD-v2
+    /// R38), each owner's repaired sections at the one pinned position, kept to the places that owner held there before any
+    /// merge (R30), as one set: the read over the union merges their runs in the index's own order, so a split place sums its
+    /// owners' partials exactly as a read across the owners does.
+    async fn sections(
+        &self, head: &HeadState, key: &SectionKey, range: &KeyRange, derivation: &dyn SectionDerivation,
+        buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    ) -> Result<IndexSections> {
+        let tables = std::slice::from_ref(&key.table);
+        if self.owners.len() < 2 {
+            let resident = head.make_resident(tables).await?;
+            return repaired_sections_at(resident.snapshot(), buffers, key, range, head.cut().basis.position(), Repair { memory, derivation }).await;
+        }
+        // One position for every owner: the decision's predecessor, never an owner's own head position.
+        let position = head.cut().basis.position();
+        let mut parts = Vec::with_capacity(self.owners.len());
+        for owner in &self.owners {
+            let resident = owner.head.make_resident(tables).await?;
+            let held = repaired_sections_at(resident.snapshot(), buffers, key, range, position, Repair { memory, derivation }).await?;
+            parts.push(held.retaining_places(|place| (owner.owns)(place))?);
+        }
+        IndexSections::union(parts).ok_or_else(super::invalid_record)
     }
 }

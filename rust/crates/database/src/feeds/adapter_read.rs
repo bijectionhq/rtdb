@@ -179,7 +179,9 @@ pub(crate) async fn read_typed_at(
         recorded_answers.reserve(queries.len());
         for (query, answer) in queries.iter().zip(&result.answers) {
             let recorded = RecordedAnswer::record(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer).await?;
-            recorded_answers.push(recorded.filter(|answer| local_sections || !answer.requires_local_signed_replay()));
+            // A signed-replay answer of a placed database is recorded too (SHARD-v2 R38): its record is divided across the owners
+            // the read pinned ([`AnswerOwners`]), and the guard judge replays it over every owner at its own pin.
+            recorded_answers.push(recorded);
         }
     }
     let certificate = match (&source.placed, source.shard_read) {

@@ -118,4 +118,8 @@ async fn a_placed_typed_table_is_read_by_point_scan_and_rank_across_its_owners()
     let (read, _) = driver.adapter_read(vec![ranked], None, NoEvidence, &scope, &cancel, false).await.unwrap();
     let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected ranked rows") };
     assert_eq!(page.rows.len(), places.len() - 1, "the ranking spans the rows of both owners");
+    // SHARD-v2 R38 (needs-batch-b2, unrun, guessed): the placed text answer is recorded at issuance, its record held across the
+    // owners the read pinned, so a later guard over it finds the answer to replay rather than an invalid witness.
+    assert!(read.recorded_answers[0].is_some(), "a placed signed text answer is recorded at issuance");
+    assert!(!read.local_sections, "the answer's sections still lie at several owners");
 }

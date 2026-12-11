@@ -144,8 +144,9 @@ rule CommitTransaction {
 -- A continuation over several valid slices breaks tied ranks by valid start within the row key and replays after that logical slice.
 -- For an unindexed family, a flagged ranked observation re-enumerates its member places at the predecessor.
 -- Embedded ordering compares the same signed text, flat-vector and fused ranks as its serving reader.
--- In a database of shards, a flagged signed section or ranked observation replays on the head that the one owner of all its places held at the pinned predecessor.
--- Places of several owners, a place split across owners, an owner absent from the pin or an unindexed family across owners are missing evidence: the guard refuses InvalidReadWitness, never unchanged.
+-- In a database of shards, a flagged signed section or ranked observation replays over every owner of its places at the one pinned predecessor, each owner's signed entries and rows kept to the places it held there before any merge, so a replay across owners answers as at one log.
+-- An owner of a place absent from the pin, or an unindexed family across owners, is missing evidence: the guard refuses InvalidReadWitness, never unchanged.
+-- A placed database records a signed-replay answer at issuance, its record divided across the owners the read pinned.
 -- An admitted staged text document may affect the corpus before the residual result filter.
 -- A newer put or delete covers the earlier slice even when the newer payload is outside the reader's scope.
 -- Re-evaluation uses the predecessor and the assigned time, and conflicts only when the logical answer differs.
