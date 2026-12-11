@@ -136,8 +136,7 @@
       "require": {
         "a request that erases is never throttled, whether or not it also writes (K11)": "if\\ request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\ submit\\)\\|\\ submit\\.erases\\(\\)\\)\\ \\{\\ Self::Never\\ \\}\\ else\\ \\{\\ Self::Always\\ \\}",
         "a never-throttled admission reaches the erasing gate (K11)": "Throttle::Never\\ =>\\ self\\.database\\.write_state\\.unpublished\\.admit_erasing\\(bytes,\\ max_l0\\),",
-        "a family erase resolution is never throttled (K11)": "self\\.reserve_unpublished\\(std::iter::empty\\(\\),\\ 0,\\ Throttle::Never\\)",
-        "a source write is throttled like any other write (K11)": "self\\.reserve_unpublished\\(step\\.tables\\(\\),\\ step\\.admission_bytes\\(\\)\\?,\\ Throttle::Always\\)"
+        "a family erase resolution is never throttled (K11)": "self\\.reserve_unpublished\\(std::iter::empty\\(\\),\\ 0,\\ Throttle::Never\\)"
       }
     },
     {

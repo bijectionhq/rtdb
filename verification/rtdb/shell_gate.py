@@ -1484,9 +1484,6 @@ class ShellTests(unittest.TestCase):
             ('a family erase resolution is never throttled (K11)',
              'self.reserve_unpublished(std::iter::empty(), 0, Throttle::Never)',
              ('self.reserve_unpublished(std::iter::empty(), 0, Throttle::Always)',)),
-            ('a source write is throttled like any other write (K11)',
-             'self.reserve_unpublished(step.tables(), step.admission_bytes()?, Throttle::Always)',
-             ('self.reserve_unpublished(step.tables(), step.admission_bytes()?, Throttle::Never)',)),
             ("a database's budget is throttled by its own standing alone (K11)",
              'UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?',
              ('UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(uuid::Uuid::nil()))?', 'UnpublishedBudget::new(options.limits)?')),
@@ -2430,8 +2427,8 @@ class ShellTests(unittest.TestCase):
 
         self.check_rejected_replacements(
             "fold-subfolds", "restore adds its cap while preserving monotone subfolds",
-            "index.definitions.restore(position, head.basis);\n        index.text_epochs.rewind(rtdb_value::coord::Version(position))?;",
-            ("index.definitions.restore(position, head.basis);",),
+            "        index.text_epochs.rewind(rtdb_value::coord::Version(position))?;\n",
+            ("",),
         )
 
         self.check_rejected_replacements(
@@ -4709,6 +4706,8 @@ class ShellTests(unittest.TestCase):
              "for due in crate::due::due_commit(&set) {", "for due in Vec::<crate::due::Due>::new() {"),
             ("a report arms its invitations before the record CAS",
              "DuePurpose::AfterErase(after) => arm_after_erase(registers, pool, db, after, armed_by).await?,", ""),
+            ("a report arms its invitations before the record CAS",
+             "DuePurpose::ScopeJob { due, at_micros } => arm_scope_job(registers, pool, db, due, *at_micros, armed_by).await?,", ""),
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
              "        if !timers.current(work).await? {\n            return Ok(());\n        }\n        let ceiling", "        let ceiling"),
             ("an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews",
@@ -4783,11 +4782,10 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
-            shell, "the due runner never relists the pool's due reports or keeps a pool-wide source-watch projection",
+            shell, "the due runner never relists the pool's due reports",
             "        let rank_key = shard.rank_key(&self.pool);\n",
             ("        let rank_key = shard.rank_key(&self.pool);\n        let _ = self.records().store().list_all(\"due-report\");\n",
-             "        let rank_key = shard.rank_key(&self.pool);\n        let _ = ControlFamily::DueReport.prefix(self.pool.as_str(), &[]);\n",
-             "        let rank_key = shard.rank_key(&self.pool);\n        let _ = self.records().source_watches();\n"))
+             "        let rank_key = shard.rank_key(&self.pool);\n        let _ = ControlFamily::DueReport.prefix(self.pool.as_str(), &[]);\n"))
         forbid_check = next(
             check for check in json.loads((RULES / "due-report.json").read_text())["checks"]
             if "obligations and row deadlines go through Pass C DueReporter instead of the deleted obligation_sink bridge" in check.get("forbid", {})
@@ -4814,7 +4812,7 @@ class ShellTests(unittest.TestCase):
 
     def test_due_tenure_cannot_relist_pool_reports(self):
         self.check_forbidden_replacements(
-            "due-report", "the due runner never relists the pool's due reports or keeps a pool-wide source-watch projection",
+            "due-report", "the due runner never relists the pool's due reports",
             "let mut invitations = notices.subscribe(&self.pool, &shard);",
             ("let _ = crate::records::ControlFamily::DueReport.prefix(self.pool.as_str(), &[]);\n"
              "        let mut invitations = notices.subscribe(&self.pool, &shard);",),
@@ -19478,7 +19476,7 @@ class ShellTests(unittest.TestCase):
             "if inflight.checked_add(rewrite).is_none_or(|total| total > LEGAL_ERASURE_BOUND) {", ("if false {",),
         )
 
-    def test_fold_subfold_source_owner_and_pin_expiry(self):
+    def test_fold_subfolds_preserve_schema_pins_and_history(self):
         shell = "fold-subfolds"
         self.check_rejected_replacements(
             shell, "applying per-family schema admission invokes AdmittedSchemas apply",
@@ -19493,6 +19491,11 @@ class ShellTests(unittest.TestCase):
             shell, "fork visibility names the selected cut while keeping the pinned basis",
             "ForkCap { at, position: cut.basis.position(), system_time: cut.system_time }",
             ("ForkCap { at, position: at, system_time: head.system_time }",),
+        )
+        self.check_rejected_replacements(
+            shell, "fork carries shared state and starts database local subfolds fresh",
+            "            fresh_placement,\n        );",
+            ("            parent.shard_placement().clone(),\n        );",),
         )
         self.check_rejected_replacements(
             shell, "restore adds its cap while preserving monotone subfolds",

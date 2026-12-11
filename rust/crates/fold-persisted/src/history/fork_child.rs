@@ -161,7 +161,7 @@ impl DbHead {
         };
         let fork_caps = fork_caps.iter().copied().chain(cap).collect::<Vec<_>>();
         let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, census_cutoff, parent).with_limits(limits);
-        let Head { index: fresh, rest: (_, fresh_census, fresh_placement) } = fresh;
+        let Head { index: fresh, rest: (fresh_census, fresh_placement) } = fresh;
         let fresh = Arc::unwrap_or_clone(fresh);
         let mut erasure_at_birth = super::Erasure::default();
         let selected = cut.unwrap_or(*head);
