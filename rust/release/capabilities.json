@@ -40,6 +40,7 @@
     "typed.external-escrow-capacity",
     "typed.external-escrow-linked-reservation",
     "typed.external-escrow-reclaim-seal",
+    "typed.external-escrow-recovery-replay",
     "typed.external-escrow-reservation",
     "typed.external-escrow-tenure",
     "typed.family-admission",

@@ -352,6 +352,8 @@ rule CommitTransaction {
 -- Issuance opens the holder derived from that tenure and cannot lend past its attested expiry.
 -- The holder's signed authority supplies the redeeming principal.
 -- A separate recovery authority for the retired account generation uses the stable issuer for reclaim and linked release.
+-- Recovery of a redemption reads the old holder's ordered receipt by its anchored retry key without entering the ordering queue.
+-- An absent retained outcome is distinguishable from an unavailable read and does not run redemption.
 -- Every successful movement returns its durable ordered receipt, including the unspent units a reclaim returned.
 -- Issuance requires the admitted token to clear the bound's scope and the authenticated principal to match its issuer.
 -- A definition cannot delete a bound while it holds external credit or live reservations.

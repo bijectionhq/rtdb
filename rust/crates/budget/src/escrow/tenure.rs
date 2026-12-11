@@ -69,6 +69,7 @@ pub enum Refusal {
     Exhausted,
     Invalid,
     LeaseUnavailable,
+    ReceiptUnknown,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

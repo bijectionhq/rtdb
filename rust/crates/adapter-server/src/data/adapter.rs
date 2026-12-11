@@ -763,7 +763,13 @@ impl WriteCall {
         })?;
         let fences = std::mem::take(&mut transaction.fences);
         let submit = transaction.bind(writer.db_log);
-        let tenure = self.external_tenure(&submit, order.external_tenure.as_ref())?;
+        let tenure = match self.external_tenure(&submit, order.external_tenure.as_ref())? {
+            Some(EscrowAdmission::Order { principal, expires }) => Some((principal, expires)),
+            Some(EscrowAdmission::Replay { principal }) => {
+                return self.replay_external_redemption(writer.database, principal, &submit, order.seal).await;
+            }
+            None => None,
+        };
         if basis_generation.is_some() && submit.erases() {
             self.bound_scope().await?;
         } else if basis_generation.is_some() && submit.explicitly_raises_generation_floor() {
@@ -801,7 +807,7 @@ impl WriteCall {
 
     fn external_tenure(
         &self, submit: &rtdb_typed::submit::Submit, proof: Option<&proto::ExternalTenureAttestation>,
-    ) -> Outcome<Option<([u8; 32], rtdb_value::timestamp::Timestamp)>> {
+    ) -> Outcome<Option<EscrowAdmission>> {
         if submit.names_external_escrow().is_none() && proof.is_none() {
             return Ok(None);
         }
@@ -810,8 +816,47 @@ impl WriteCall {
         let capability = self.principal.capability().ok_or_else(tenure_denied)?;
         let tenure = rtdb_trust::escrow::Tenure::verify(capability, &root, &proof.signatures, self.wall.now())
             .map_err(|_| tenure_denied())?;
-        let principal = escrow_principal(submit, &tenure).ok_or_else(tenure_denied)?;
-        Ok(Some((principal, tenure.expires)))
+        Ok(Some(escrow_admission(submit, &tenure).ok_or_else(tenure_denied)?))
+    }
+
+    async fn replay_external_redemption(
+        &self, database: DatabaseId, principal: [u8; 32], submit: &rtdb_typed::submit::Submit, kind: proto::SealKind,
+    ) -> Outcome<SubmitResult> {
+        use rtdb_typed::submit::AdapterReceipt;
+
+        if kind != proto::SealKind::Covering {
+            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "external-escrow-recovery-exact".into() }));
+        }
+        let attachment = self.attachment();
+        let head = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
+        let placement = head.shard_placement();
+        let anchor = if placement.is_absent() {
+            rtdb_value::id::Place::Home
+        } else {
+            rtdb_tx::typed::spread::reach(head.state().snapshot(), submit).anchor(placement).ok_or_else(tenure_denied)?
+        };
+        let key = rtdb_typed::submit::receipt_key(&principal, &submit.retry_key);
+        let receipt = attachment.tx_status_at(&key, anchor).await.map_err(|error| {
+            if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION {
+                Reason::EscrowDenied(proto::refusal::EscrowDenied {
+                    kind: proto::refusal::escrow_denied::Kind::ReceiptUnknown as i32,
+                })
+            } else {
+                refusal_of(&error)
+            }
+        })?;
+        if receipt.erasure.is_some() {
+            return Err(Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position: receipt.basis.position() }));
+        }
+        head.check_not_undone(receipt.basis.position()).map_err(|error| refusal_of(&error))?;
+        if !matches_redemption_receipt(submit, receipt.adapter.as_ref()) {
+            return Err(Reason::KeyConflict(proto::Empty {}));
+        }
+        self.bound_scope().await?;
+        self.submit_receipt(database, &AdapterReceipt {
+            basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter,
+            reservation_guard: None, xact_opening: None,
+        }, None, kind).await
     }
 
     async fn add_conflict_reservation(
@@ -1015,7 +1060,13 @@ fn tenure_denied() -> Reason {
     })
 }
 
-fn escrow_principal(submit: &rtdb_typed::submit::Submit, tenure: &rtdb_trust::escrow::Tenure) -> Option<[u8; 32]> {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EscrowAdmission {
+    Order { principal: [u8; 32], expires: rtdb_value::timestamp::Timestamp },
+    Replay { principal: [u8; 32] },
+}
+
+fn escrow_admission(submit: &rtdb_typed::submit::Submit, tenure: &rtdb_trust::escrow::Tenure) -> Option<EscrowAdmission> {
     use rtdb_trust::escrow::Access;
     use rtdb_typed::{escrow::{Action, LEASE_MICROS}, submit::HistoryWindow};
 
@@ -1032,14 +1083,34 @@ fn escrow_principal(submit: &rtdb_typed::submit::Submit, tenure: &rtdb_trust::es
         HistoryWindow::Before(before) | HistoryWindow::Between { before, .. } => before.0,
         HistoryWindow::NotBefore(_) => return None,
     };
+    let order = |principal| EscrowAdmission::Order { principal, expires: tenure.expires };
     match (tenure.access, request.action) {
         (Access::Issue, Action::Issue { holder, .. })
-            if holder == tenure.holder() && before <= tenure.expires.0.saturating_sub(LEASE_MICROS) => Some(issuer),
+            if holder == tenure.holder() && before <= tenure.expires.0.saturating_sub(LEASE_MICROS) => Some(order(issuer)),
         (Access::Issue, Action::SettleCapacity { .. }) | (Access::Recover, Action::Reclaim | Action::Release { .. })
-            if before <= tenure.expires.0 => Some(issuer),
+            if before <= tenure.expires.0 => Some(order(issuer)),
         (Access::Hold, Action::Redeem { .. } | Action::Release { .. })
-            if before <= tenure.expires.0 => Some(tenure.holder()),
+            if before <= tenure.expires.0 => Some(order(tenure.holder())),
+        (Access::Recover, Action::Redeem { .. }) if before <= tenure.expires.0 =>
+            Some(EscrowAdmission::Replay { principal: tenure.holder() }),
         _ => None,
+    }
+}
+
+fn matches_redemption_receipt(
+    submit: &rtdb_typed::submit::Submit, evidence: Option<&rtdb_typed::submit::Evidence>,
+) -> bool {
+    use rtdb_typed::{escrow::{Action, Receipt}, submit::{Branch, Evidence}};
+    let Some(order) = submit.external_escrow() else { return false };
+    let Action::Redeem { reservation, units } = order.movement().request.action else { return false };
+    match evidence {
+        Some(Evidence::Applied { branch: Branch::Primary, escrow: Some(Receipt::Redeemed {
+            reservation: actual, units: charged,
+        }), .. }) => *actual == reservation && *charged == units,
+        Some(Evidence::Applied { branch: Branch::Alternative, escrow: None, fit_denials, .. }) =>
+            submit.fit_condition().is_some_and(|fit| fit_denials.as_slice() == std::slice::from_ref(&fit.bound)),
+        Some(Evidence::Refused(_)) => true,
+        _ => false,
     }
 }
 
@@ -1202,17 +1273,32 @@ mod tests {
             })],
             within: Some(HistoryWindow::Before(Timestamp(9 * LEASE_MICROS))),
         };
-        assert_eq!(super::escrow_principal(&submit, &tenure), Some(issuer));
+        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Order { principal: issuer, expires: tenure.expires }));
         submit.within = Some(HistoryWindow::Before(tenure.expires));
-        assert_eq!(super::escrow_principal(&submit, &tenure), None);
+        assert_eq!(escrow_admission(&submit, &tenure), None);
         let Mutation::ExternalEscrow(movement) = &mut submit.ops[0] else { panic!("escrow") };
         movement.request.action = Action::Reclaim;
         tenure.actor = [5; 32];
         tenure.root_version = 2;
         tenure.access = Access::Recover;
-        assert_eq!(super::escrow_principal(&submit, &tenure), Some(issuer));
+        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Order { principal: issuer, expires: tenure.expires }));
+        let Mutation::ExternalEscrow(movement) = &mut submit.ops[0] else { panic!("escrow") };
+        movement.request.action = Action::Redeem { reservation: [6; 32], units: 1 };
+        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Replay { principal: holder }));
+        assert!(!matches_redemption_receipt(&submit, None));
+        let receipt = |units| rtdb_typed::submit::Evidence::Applied {
+            head: rtdb_typed::submit::Head {
+                cut: rtdb_value::coord::LogCut { log: rtdb_value::coord::LogId::from_bytes(tenure.database), through: Version(2) },
+                time: Some(Timestamp(1)),
+            },
+            branch: rtdb_typed::submit::Branch::Primary, batch_digest: [9; 32], adds: Vec::new(), condition_adds: Vec::new(),
+            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(), fences: Vec::new(),
+            escrow: Some(rtdb_typed::escrow::Receipt::Redeemed { reservation: [6; 32], units }),
+        };
+        assert!(matches_redemption_receipt(&submit, Some(&receipt(1))));
+        assert!(!matches_redemption_receipt(&submit, Some(&receipt(2))));
         tenure.generation += 1;
-        assert_eq!(super::escrow_principal(&submit, &tenure), None);
+        assert_eq!(escrow_admission(&submit, &tenure), None);
     }
 
     #[test]
