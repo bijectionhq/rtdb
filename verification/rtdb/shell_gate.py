@@ -17263,11 +17263,16 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_an_inline_custody_seal_must_verify_and_hold_the_cut(self):
-        guard = ("let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;\n"
+        guard = ("let (writer, verified) = verified_exact_seal(sealed)?;\n"
                  "    if !verified.holds(Lsn(at)) {")
         self.check_rejected_replacements(
             "seal-evidence", "a custody seal when present is exact and holds the cut", guard,
-            ("if !seal.holds(Lsn(at)) {", guard.replace("!verified.holds(Lsn(at))", "false")),
+            (guard.replace("!verified.holds(Lsn(at))", "false"),),
+        )
+        self.check_rejected_replacements(
+            "seal-evidence", "a custody seal when present is exact and holds the cut",
+            "let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;",
+            ("let verified = unverified_seal(seal);",),
         )
         self.check_rejected_replacements(
             "seal-evidence", "a custody seal when present is exact and holds the cut",

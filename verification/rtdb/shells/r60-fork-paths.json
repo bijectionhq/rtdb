@@ -22,7 +22,7 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "a filtered fork of a database of shards composes first and selects over the composed head (SHARD-v2 R60 P1 §4)": "let\\s*composed\\s*=\\s*plane\\.compose_fork\\(db,\\s*child,\\s*from\\)\\.await\\?;\\s*return\\s*match\\s*selection\\s*\\{\\s*Some\\(\\(filter,\\s*cut\\)\\)\\s*=>\\s*\\{[\\s\\S]*?db\\.forks\\(\\)\\.filtered_composed\\(child,\\s*composed,"
+        "a filtered fork of a database of shards composes first and selects over the composed head (SHARD-v2 R60 P1 §4)": "let composed = match from \\{[\\s\\S]*?ForkImageCut::Ordinary\\(from\\) if db\\.is_sharded\\(\\) => plane\\.compose_fork\\(db, child, from\\)\\.await\\?,[\\s\\S]*?\\};\\s*match selection \\{\\s*Some\\(\\(filter, cut\\)\\) => \\{\\s*let birth_time = db\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\);\\s*db\\.forks\\(\\)\\.filtered_composed\\(child, composed,"
       }
     },
     {
