@@ -119,6 +119,7 @@ pub struct ReactionAddress(RowAddress);
 
 impl ReactionAddress {
     const PREFIX: [u8; 2] = u16::MAX.to_be_bytes();
+    const LANE_PREFIX: [u8; 2] = (u16::MAX - 1).to_be_bytes();
 
     pub fn new(table: TableRef, place: &[u8], interest: Uuid) -> Option<Self> {
         if place.is_empty() || place.len() > MAX_KEY_BYTES || interest.is_nil() { return None; }
@@ -133,8 +134,34 @@ impl ReactionAddress {
         key
     }
 
+    pub fn lane_prefix(interest: Uuid) -> Vec<u8> {
+        let mut key = Self::LANE_PREFIX.to_vec();
+        key.extend_from_slice(interest.as_bytes());
+        key
+    }
+
+    pub fn lane(&self, start: u32) -> Self {
+        let (place, interest) = Self::parts(&self.0.row_key).expect("a reaction address has a place and interest");
+        let mut row_key = Self::lane_prefix(interest);
+        row_key.extend_from_slice(&start.to_be_bytes());
+        row_key.extend_from_slice(place);
+        Self(RowAddress { table: self.0.table.clone(), row_key })
+    }
+
+    pub fn lane_start(row_key: &[u8]) -> Option<u32> {
+        let (_, tail) = row_key.strip_prefix(Self::LANE_PREFIX.as_slice())?.split_at_checked(16)?;
+        let (start, _) = tail.split_at_checked(4)?;
+        Self::parts(row_key)?;
+        Some(u32::from_be_bytes(start.try_into().ok()?))
+    }
+
     pub fn parts(row_key: &[u8]) -> Option<(&[u8], Uuid)> {
-        let (id, place) = row_key.strip_prefix(Self::PREFIX.as_slice())?.split_at_checked(16)?;
+        let (id, place) = if let Some(key) = row_key.strip_prefix(Self::PREFIX.as_slice()) {
+            key.split_at_checked(16)?
+        } else {
+            let (id, lane) = row_key.strip_prefix(Self::LANE_PREFIX.as_slice())?.split_at_checked(16)?;
+            (id, lane.get(4..)?)
+        };
         let interest = reaction_id(id)?;
         (!place.is_empty() && place.len() <= MAX_KEY_BYTES).then_some((place, interest))
     }

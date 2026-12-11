@@ -66,13 +66,13 @@ impl PartialOrd for ChangeCursor {
 }
 
 /// A hosted lane's exclusive cursor in the writer's signed receipt order.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
 pub struct WriterChangeCursor {
     version: Version,
     end: WriterCommitEnd,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
 enum WriterCommitEnd {
     Receipt([u8; 32]),
     Complete,

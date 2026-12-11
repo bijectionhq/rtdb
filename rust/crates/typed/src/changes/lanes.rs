@@ -20,7 +20,7 @@ pub struct LaneGuard {
 }
 
 /// A lane's cursor preserves per-range progress when two lanes have merged at different cursors.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct Lane<C> {
     range: KeyHashRange,
     revised_at: Version,
@@ -69,7 +69,7 @@ impl<C: Copy + Ord> Lane<C> {
 }
 
 /// The immutable predecessor value an owner uses to prepare one ordered lane edit.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct LanePartition<C>(BTreeMap<u32, Lane<C>>);
 
 /// Each edit names every cursor it replaces at the version the caller observed.
@@ -150,6 +150,26 @@ impl<C: LaneCursor> LanePublication<C> {
             slots.insert(start, LaneSlotReplacement { ended, successor });
         }
         Ok(Self { partition, slots })
+    }
+}
+
+impl<C: LaneCursor> LanePartition<C> {
+    /// Validate a stored partition against its enrollment range and the owner version that published it.
+    pub fn validates(&self, range: KeyHashRange, at: Version) -> bool {
+        let mut next = u64::from(range.start());
+        for (&start, lane) in &self.0 {
+            if u64::from(start) != next || start != lane.range.start() || lane.revised_at > at {
+                return false;
+            }
+            for (window, after) in lane.windows() {
+                if u64::from(window.start()) != next || after.version() > lane.revised_at {
+                    return false;
+                }
+                next = window.end();
+            }
+            if next != lane.range.end() { return false; }
+        }
+        next == range.end()
     }
 }
 

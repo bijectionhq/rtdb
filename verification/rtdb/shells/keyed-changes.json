@@ -64,6 +64,22 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
+      ],
+      "require": {
+        "one reserved deadline checkpoint holds both successor guards and successor dues (R74)": "(?s)let decision = LanePublication::stage\\(&prior, commit, at,.*?rows\\.insert\\(row\\.clone\\(\\), replacement\\.successor\\);.*?let roots = self\\.stage_rows\\(roots, rows\\)\\.await\\?;.*?encode_envelope\\(FORMAT, &decision\\.partition\\)\\?\\)\\),.*?record_reaction_cut\\(RowDeadlineRoots \\{ slots, \\.\\.roots \\}, at\\)\\.await\\?;.*?Ok\\(StagedReactionLanes \\{ roots, armed, ended \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "the append reserves the deadline roots produced by its lane edit (R74)": "(?s)for edits in decisions\\.clone\\(\\) \\{\\s*roots = edits\\.stage\\(&index, roots, &mut timers, &mut ended\\)\\.await.*?let append = bind\\(roots\\).*?reserve_row_deadline_append\\(observed, append\\)\\.await.*?let staged = index\\.stage_reaction_lane\\(next, &lane\\.address,.*?Ok\\(staged\\.roots\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/embedded/src/memory/retention.rs"
       ],
       "require": {

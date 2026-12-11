@@ -1,4 +1,6 @@
 pub mod enrollments;
+mod lanes;
+pub use lanes::StagedReactionLanes;
 mod reaction_cuts;
 pub use reaction_cuts::ReactionBasis;
 

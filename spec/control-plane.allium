@@ -1343,6 +1343,8 @@ value ReactionSlotTransition {
     -- An advance extends a covered prefix and cannot lower the frontier of an already advanced range.
     -- A replacement invalidates the old cursor guards even when a successor retains a predecessor's start hash.
     -- The ordered owner decision stages the successor partition and every replaced due together with the handler's effects.
+    -- One reserved deadline root authenticates the successor partition, slot projection and fired index at the deciding version.
+    -- Rewind selects the partition and its slots from the same checkpoint.
     -- An advance requires the pending firing of the guarded lane even when an older firing named the same range.
     -- Only a successor with a matching event beyond its own constituent frontier gets a new due.
     -- Seeding a due seeks the newest matching receipt at each covered prefix without visiting the receipts before it.

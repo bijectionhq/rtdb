@@ -23464,6 +23464,12 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, owner_page,
             "through = WriterChangeCursor::event(last.position.at, last.position.key);",
             ("through = candidate;",))
+        lane_roots = "one reserved deadline checkpoint holds both successor guards and successor dues (R74)"
+        self.check_rejected_replacements(shell, lane_roots, "let roots = self.stage_rows(roots, rows).await?;", ("",))
+        self.check_rejected_replacements(shell, lane_roots, "record_reaction_cut(RowDeadlineRoots { slots, ..roots }, at)",
+            ("record_reaction_cut(roots, at)",))
+        self.check_rejected_replacements(shell, "the append reserves the deadline roots produced by its lane edit (R74)",
+            "Ok(staged.roots)", ("Ok(next)",))
         immutable = "an ordered put guards the declared key before changing the arm overlay (R74)"
         self.check_rejected_replacements(shell, immutable, "overlay.guard_reaction_keys(&write)?;", ("",))
         self.check_rejected_replacements(shell, immutable, "self.view.view.versions(table, &row_key)?",

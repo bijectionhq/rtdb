@@ -16,8 +16,8 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
-use rtdb_typed::submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionMutation, ReactionRegistry};
-use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, timestamp::Timestamp};
+use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneCommit}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionMutation, ReactionRegistry}};
+use rtdb_value::{cell::KeyHashRange, coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, hash::Digest, id::Iid, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority};
@@ -35,9 +35,22 @@ pub struct DeadlineEdits {
     /// root the append stages over, at the frame's exact record offset.
     owner: Option<OwnerProjection>,
     rewind: Option<ReactionRewind>,
+    lane: Option<OwnerLaneEdit>,
     /// The shard whose frame decided them, which a deadline they arm names as its hint (SHARD-v2 R4); `Unsharded` for a
     /// database of one shard.
     target: DueTarget,
+}
+
+/// A guarded edit of one reaction place's lane partition and the owner's matching receipt evidence at this frame.
+pub struct OwnerLaneEdit {
+    pub address: ReactionAddress,
+    pub principal: Digest,
+    pub range: KeyHashRange,
+    pub baseline: WriterChangeCursor,
+    pub commit: LaneCommit<WriterChangeCursor>,
+    pub at: Version,
+    pub place_digest: Iid,
+    pub receipts: Arc<rtdb_fold_persisted::history::IndexHead>,
 }
 
 impl DeadlineEdits {
@@ -75,7 +88,7 @@ impl DeadlineEdits {
     fn transaction(removals: RowRemovals, edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>) -> Self {
         Self {
             removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), reactions: None,
-            owner: None, rewind: None, target: DueTarget::Unsharded,
+            owner: None, rewind: None, lane: None, target: DueTarget::Unsharded,
         }
     }
 
@@ -87,6 +100,11 @@ impl DeadlineEdits {
             reactions: Some(reactions),
             ..edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()))
         })
+    }
+
+    /// Include the lane edit in the same reservation as the transaction's other effects.
+    pub fn with_reaction_lane(edits: Option<Self>, lane: OwnerLaneEdit) -> Self {
+        Self { lane: Some(lane), ..edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new())) }
     }
 
     /// These edits as `shard`'s frame decided them: the deadlines they arm name it as their hint (SHARD-v2 R4).
@@ -162,7 +180,7 @@ impl DeadlineEdits {
     pub fn without_projection(self) -> Option<Self> {
         let edits = Self { owner: None, ..self };
         (!edits.removals.is_empty() || !edits.edits.is_empty() || !edits.automatic.is_empty() || edits.reactions.is_some()
-            || edits.rewind.is_some()).then_some(edits)
+            || edits.rewind.is_some() || edits.lane.is_some()).then_some(edits)
     }
 
     /// The transaction a frame carries: its own, or the share of a cross-shard transaction it folds.
@@ -913,7 +931,26 @@ impl DeadlineEdits {
         } else {
             next
         };
-        self.automatic.stage(index, next).await
+        let next = self.automatic.stage(index, next).await?;
+        let Some(lane) = &self.lane else { return Ok(next); };
+        let staged = index.stage_reaction_lane(next, &lane.address, lane.principal, lane.range, lane.baseline,
+            lane.commit, lane.at, self.target, |successor| {
+                let windows = successor.windows().map(|(range, after)| (range, after.unconsumed()));
+                Ok(lane.receipts.newest_keyed_lane_row_address(&lane.address.row().table, lane.place_digest, windows, lane.at)
+                    .map(|(at, posting)| (posting.row_hash, WriterChangeCursor::event(at, posting.writer_receipt))))
+            },
+        ).await?;
+        for timer in staged.ended {
+            let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
+            if timers.remove(&(row, timer.role.clone())).is_none() {
+                ended.push(RowDeadlineDue::from(&timer));
+            }
+        }
+        for timer in staged.armed {
+            let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
+            timers.insert((row, timer.role.clone()), RowDeadlineDue::from(&timer));
+        }
+        Ok(staged.roots)
     }
 }
 

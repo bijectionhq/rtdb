@@ -461,7 +461,8 @@ An advance checks the exact pending firing alongside the lane revision and retir
 An owner supplies the latest unconsumed receipt for each successor, including matching changes in the deciding frame.
 Only a successor with work beyond its constituent frontier arms a fresh R73 generation.
 The owner's radix index can seek the greatest receipt in each constituent window directly from the end of each covered prefix.
-The append must install the staged value with the handler effects under one reservation.
+The ordered append reserves a deadline root containing the staged cursor partition, every replacement slot and the corresponding fired index.
+An owner checkpoint names that root at the edit's version, and a rewind restores the partition from the same checkpoint that supplies its slots.
 An active declared-column enrollment supplies its bound column through the ordered predecessor view.
 The typed judge compares each put with every predecessor valid-time slice and remembers the first accepted key in the arm.
 An earlier delete in that arm cannot bypass the check.

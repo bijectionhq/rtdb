@@ -115,6 +115,7 @@ impl RowDeadlineIndex<'_> {
             owner: stock.owner - 1,
             database: stock.database - 1,
         }).await?;
+        let next = self.withdraw_reaction_lanes(next, id).await?;
         Ok((next, Some(enrollment)))
     }
 
@@ -122,25 +123,20 @@ impl RowDeadlineIndex<'_> {
     pub async fn reaction_slots(&self, roots: RowDeadlineRoots, enrollment: &ReactionEnrollment) -> Result<BTreeMap<RowAddress, Slots>> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(BTreeMap::new()); };
         let table = enrollment.interest.table.table_ref();
-        let start = ReactionAddress::prefix(enrollment.interest.id);
-        let mut end = start.clone();
-        let stop = if let Some(pos) = end.iter().rposition(|n| *n < u8::MAX) {
-            end[pos] += 1;
-            end.truncate(pos + 1);
-            Some(end.as_slice())
-        } else {
-            None
-        };
-        let keys = RowRange { table: Some(&table), start: &start, end: stop }.fired_keys();
         let mut slots = BTreeMap::new();
-        cow_tree::visit(&self.pages, &root, keys, &|_| true, self.memory, |row| {
-            let (address, state): (RowAddress, Slots) = decode_envelope(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-            if ReactionAddress::parts(&address.row_key).is_none_or(|(_, id)| id != enrollment.interest.id) {
-                return Err(invalid("The reaction slot differs from its enrollment key"));
-            }
-            slots.insert(address, state);
-            Ok(true)
-        }).await?;
+        for prefix in [ReactionAddress::prefix(enrollment.interest.id), ReactionAddress::lane_prefix(enrollment.interest.id)] {
+            let (start, end) = rtdb_value::index_key::prefix_range(prefix);
+            let stop = (!end.is_empty()).then_some(end.as_slice());
+            let keys = RowRange { table: Some(&table), start: &start, end: stop }.fired_keys();
+            cow_tree::visit(&self.pages, &root, keys, &|_| true, self.memory, |row| {
+                let (address, state): (RowAddress, Slots) = decode_envelope(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
+                if ReactionAddress::parts(&address.row_key).is_none_or(|(_, id)| id != enrollment.interest.id) {
+                    return Err(invalid("The reaction slot differs from its enrollment key"));
+                }
+                slots.insert(address, state);
+                Ok(true)
+            }).await?;
+        }
         Ok(slots)
     }
 
@@ -162,7 +158,7 @@ impl RowDeadlineIndex<'_> {
             }).await?;
         }
         let slots = self.apply(roots.slots, base.as_ref(), edits).await?;
-        Ok(RowDeadlineRoots { slots, ..roots })
+        self.restore_reaction_lanes(RowDeadlineRoots { slots, ..roots }, historical).await
     }
 
     async fn enrollment_at(&self, root: Option<&RootRef>, id: Uuid) -> Result<Option<ReactionEnrollment>> {
