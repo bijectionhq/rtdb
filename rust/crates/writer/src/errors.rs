@@ -83,6 +83,11 @@ pub const RESTORE_CUT_SEAL: Code = Code::new("rtdb/restore-cut-seal", Kind::Faul
 pub const RESTORE_EVIDENCE: Code = Code::new("rtdb/restore-evidence", Kind::Fault(FaultKind::Internal));
 pub const RESTORE_HEAD_MOVED: Code = Code::new("rtdb/restore-head-moved", Kind::Conflict(ConflictKind::Conflict));
 pub const RESTORE_UNFLUSHED: Code = Code::new("rtdb/restore-unflushed", Kind::Busy(BusyKind::Busy));
+/// A fork, restore or declared loss of a database of more than one shard (SHARD-v2 R60): the lifecycle runs home's
+/// `Forks` over home's root of roots alone, which would silently drop the other shards' data and their in-flight
+/// Xacts, so it refuses, finally, until R60 wires the real path.
+pub const RESTORE_UNSUPPORTED_SHARDED: Code =
+    Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const RESTORE_UNROOTED: Code = Code::new("rtdb/restore-unrooted", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const RETAINED_ROOT: Code = Code::new("rtdb/retained-root", Kind::Busy(BusyKind::Busy));
 pub const ROOT_COVERS_UNFLUSHED: Code = Code::new("rtdb/root-covers-unflushed", Kind::Fault(FaultKind::Internal));

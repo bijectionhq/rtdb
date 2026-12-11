@@ -1,0 +1,34 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/errors.rs"
+      ],
+      "require": {
+        "the sharded refusal is the final unsupported code rtdb.shard/restore-unsupported-sharded": "pub\\s+const\\s+RESTORE_UNSUPPORTED_SHARDED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.shard/restore\\-unsupported\\-sharded\",\\s+Kind::Unsupported\\(UnsupportedKind::Unsupported\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "a database of more than one shard, running or loaded with a placement, is refused as unsupported": "if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\|\\|\\s+!self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(\\s+crate::errors::RESTORE_UNSUPPORTED_SHARDED,",
+        "an awake fork root refuses a database of shards before any effect": "pub\\s+async\\s+fn\\s+fork_root\\(\\&mut\\s+self,\\s+child:\\s+Uuid,\\s+from:\\s+ForkFrom\\)\\s+\\->\\s+Result<ChildBasis>\\s+\\{\\s+Box::pin\\(async\\s+move\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+fork\"\\)\\?;",
+        "a fork point refuses a database of shards before any effect": "pub\\s+async\\s+fn\\s+fork_point\\(\\&mut\\s+self,\\s+time:\\s+Timestamp\\)\\s+\\->\\s+Result<PinnedRoot>\\s+\\{\\s+Box::pin\\(async\\s+move\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+fork\\s+point\"\\)\\?;",
+        "a fork pin refuses a database of shards before any effect": "pub\\s+async\\s+fn\\s+fork\\(\\&mut\\s+self,\\s+child:\\s+DatabaseId,\\s+at:\\s+u64\\)\\s+\\->\\s+Result<\\(u64,\\s+\\[u8;\\s+32\\]\\)>\\s+\\{\\s+Box::pin\\(async\\s+move\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+fork\"\\)\\?;",
+        "a declared-loss successor of a running database of shards is refused before any read": "if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+declared\\-loss\\s+successor\"\\)\\?;\\s+\\}",
+        "a parked database's fork and loss successor refuse once its root is loaded and close the opened edge": "if\\s+let\\s+Err\\(refused\\)\\s+=\\s+self\\.refuse_sharded\\(\"A\\s+fork\\s+or\\s+declared\\-loss\\s+successor\"\\)\\s+\\{\\s+rtdb_unit_store::crypt::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\),\\s+parent,\\s+child\\)\\.await\\?;\\s+return\\s+Err\\(refused\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/restore.rs"
+      ],
+      "require": {
+        "an awake restore refuses a database of shards before it reads the head": "pub\\s+async\\s+fn\\s+restore_to\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+self\\.refuse_sharded\\(\"A\\s+restore\"\\)\\?;",
+        "a parked restore refuses a database of shards once its root is loaded, before the restore record": "database\\.install_committed\\(state\\);\\s+self\\.refuse_sharded\\(\"A\\s+restore\"\\)\\?;"
+      }
+    }
+  ]
+}

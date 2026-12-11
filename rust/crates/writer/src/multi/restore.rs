@@ -61,6 +61,7 @@ impl Forks<'_> {
     /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still
     /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
     pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
+        self.refuse_sharded("A restore")?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         Box::pin(async move {
             self.database.refresh().await?;
@@ -569,6 +570,8 @@ impl Forks<'_> {
         let database = &mut self.database;
         let state = Committed::from_cold(database.options.database, &database.catalogs, database.options.adapter_receipt_retention, &cold).await?;
         database.install_committed(state);
+        self.refuse_sharded("A restore")?;
+        let database = &mut self.database;
         let ColdRoot::Root(parked) = cold else { return Ok(None); };
         database.options.parent_roots.remember(log.db.clone(), &head.value, log.verifier.as_ref());
         rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(database.store.as_ref(), log.database(), head.version.0, &image).await?;

@@ -3940,6 +3940,37 @@ class ShellTests(unittest.TestCase):
                         self.assertIn("forbidden obligations and row deadlines go through Pass C DueReporter", failures[0])
                 target.write_text(source)
 
+    def test_no_n_greater_than_one_fork_restore_or_loss_path_runs_the_n_equal_one_code(self):
+        # SHARD-v2 R60 guard: home's `Forks` reads home's root of roots alone, so every entry refuses a database of shards.
+        shell = "shard-lifecycle-guard"
+        sharded = "a database of more than one shard, running or loaded with a placement, is refused as unsupported"
+        for law, original, replacements in (
+            ("the sharded refusal is the final unsupported code rtdb.shard/restore-unsupported-sharded",
+             'Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Unsupported(UnsupportedKind::Unsupported));',
+             ('Code::new("rtdb.shard/restore-unsupported-sharded", Kind::Busy(BusyKind::Busy));',
+              'Code::new("rtdb.shard/restore-unsupported-sharded-renamed", Kind::Unsupported(UnsupportedKind::Unsupported));')),
+            (sharded, "        if self.database.is_sharded()\n            || !self.database.state()",
+             ("        if false\n            || !self.database.state()",
+              "        if self.database.is_sharded()\n            && !self.database.state()")),
+            (sharded, "|| !self.database.state().transactions.head().meta.shard_placement().is_absent()",
+             ("|| false",)),
+            ("an awake fork root refuses a database of shards before any effect",
+             '            self.refuse_sharded("A fork")?;\n            let rolled', ('            let rolled',)),
+            ("a fork point refuses a database of shards before any effect", '            self.refuse_sharded("A fork point")?;\n', ("",)),
+            ("a fork pin refuses a database of shards before any effect",
+             '            self.refuse_sharded("A fork")?;\n            self.database.refresh().await?;\n            let writer_epoch',
+             ('            self.database.refresh().await?;\n            let writer_epoch',)),
+            ("a declared-loss successor of a running database of shards is refused before any read",
+             '            if self.database.is_sharded() { self.refuse_sharded("A declared-loss successor")?; }\n', ("",)),
+            ("a parked database's fork and loss successor refuse once its root is loaded and close the opened edge",
+             "        if let Err(refused) = self.refuse_sharded(", ("        if let Ok(()) = self.refuse_sharded(",)),
+            ("an awake restore refuses a database of shards before it reads the head",
+             '        self.refuse_sharded("A restore")?;\n        self.database.require_admitted', ("        self.database.require_admitted",)),
+            ("a parked restore refuses a database of shards once its root is loaded, before the restore record",
+             '        self.refuse_sharded("A restore")?;\n        let database = &mut self.database;', ("        let database = &mut self.database;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_an_idle_shard_records_home_s_restore(self):
         shell = "shard-restore"
         replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"

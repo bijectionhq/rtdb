@@ -89,6 +89,22 @@ impl WriterCore {
 }
 
 impl Forks<'_> {
+    /// Refuses `rtdb.shard/restore-unsupported-sharded` for a database of more than one shard, awake with the runtime
+    /// or loaded from a root whose placement holds a `Place` (SHARD-v2 R60): every fork, restore and declared-loss
+    /// path here reads home's root of roots alone, so at N > 1 it would drop the other shards' data and in-flight
+    /// Xacts. A parked database's state must be loaded first.
+    pub(super) fn refuse_sharded(&self, operation: &str) -> Result<()> {
+        if self.database.is_sharded()
+            || !self.database.state().transactions.head().meta.shard_placement().is_absent()
+        {
+            return Err(Anomaly::from_code(
+                crate::errors::RESTORE_UNSUPPORTED_SHARDED,
+                format!("{operation} of a database of more than one shard is not supported yet"),
+            ));
+        }
+        Ok(())
+    }
+
     /// Writes a fork's selected rows and catalog before its birth root can point at them.
     pub async fn filtered_birth(
         &mut self, child: Uuid, origin: &ChildBasis, window: Duration, filter: &ForkFilter, cut: Cut,
@@ -246,6 +262,7 @@ impl Forks<'_> {
     /// [`ForkHistory::restorable_range`].
     pub async fn fork_point(&mut self, time: Timestamp) -> Result<PinnedRoot> {
         Box::pin(async move {
+            self.refuse_sharded("A fork point")?;
             let from = self.database.fork_history().restorable_range().await?.from;
             if time < from {
                 return Err(before_history(from));
@@ -290,6 +307,7 @@ impl Forks<'_> {
     /// Pins the root at `at` for `child` and appends `Fork`; a repeat for the same child returns its first pin.
     pub async fn fork(&mut self, child: DatabaseId, at: u64) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
+            self.refuse_sharded("A fork")?;
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
             if rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.database.store.as_ref()).is_disposed(child.uuid()).await? {
@@ -425,6 +443,7 @@ impl Forks<'_> {
     /// uncheckpointed.
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
+            self.refuse_sharded("A fork")?;
             let rolled = match self.database.seat_lifecycle().roll().await? {
                 super::seat::Roll::InPlace(end) => Some(end),
                 super::seat::Roll::NotDue | super::seat::Roll::Fenced => None,
@@ -488,6 +507,8 @@ impl Forks<'_> {
     /// `Fork { durable, cap: durable.through }`.
     pub async fn fork_lost(&mut self, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis)> {
         Box::pin(async move {
+            // A running runtime refuses before any read; a parked database refuses in `fork_over`, once its root is loaded.
+            if self.database.is_sharded() { self.refuse_sharded("A declared-loss successor")?; }
             if Uuid::from_u128(durable.db.db.0) != self.database.options.database {
                 return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor inherits another database's root"));
             }
@@ -539,6 +560,11 @@ impl Forks<'_> {
         }
         let state = rtdb_tx::replay::Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &ColdRoot::Root(root)).await?;
         self.database.install_committed(state);
+        // The edge is open and the parked root is read: a refusal closes the edge, as a disposed parent's does.
+        if let Err(refused) = self.refuse_sharded("A fork or declared-loss successor") {
+            rtdb_unit_store::crypt::lineage::close_edge(self.database.store.as_ref(), parent, child).await?;
+            return Err(refused);
+        }
         let cap = self.fork_cap(from).await?;
         let window = self.database.state().transactions.head().meta.readable_window();
         Ok(PinnedRoot { at: point.0, root: point.1, cap, depth, window })
