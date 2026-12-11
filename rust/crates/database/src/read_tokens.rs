@@ -4,9 +4,10 @@ use std::sync::{Arc, Weak};
 
 use {
     rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::TokenKeyRing},
-    rtdb_index::read_token::{AnswerReadToken, AnswerRecipeToken, DerivedReadToken, SectionCursorToken, TokenPayload},
+    rtdb_index::read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, SectionCursorToken, TokenPayload},
 };
 use rtdb_index::witness::WitnessEvidence;
+use rtdb_tx::transact::AnswerHolds as _;
 use rtdb_typed::{query::SectionCursor, recorded_answer::{AnswerObservation, RecordedAnswer}};
 use rtdb_typed::{reservation::{AfterConflict, DecidingConflict, Footprint, MAX_FOOTPRINT_BYTES}, submit::Guard};
 use rtdb_unit_store::{crypt::tokens::{self, TokenIssuer}, held_answers::HeldAnswers, unit_store::UnitStore};
@@ -71,6 +72,19 @@ impl ReadTokens {
         &self, token: &[u8], incarnation: u64, scope: &ReaderScope,
     ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
         let witness = tokens::open_derived_witness(self.database_id, self.keys.as_ref(), token).await?;
+        witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;
+        Ok(witness)
+    }
+
+    pub async fn open_held_answer_witness(
+        &self, token: &[u8], incarnation: u64, erasures: [u8; 32], scope: &ReaderScope,
+        charge: &mut rtdb_budget::memory::MemoryReservation,
+    ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
+        let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), token).await?;
+        let handle = AnswerHandle::from_bytes(&address)?;
+        let body = self.answers.redeem(handle).await?;
+        charge.grow_to(charge.bytes().saturating_add(body.len().saturating_mul(4)))?;
+        let witness = RecordedAnswer::open_held_membership_witness(handle.position, &body, erasures)?;
         witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;
         Ok(witness)
     }

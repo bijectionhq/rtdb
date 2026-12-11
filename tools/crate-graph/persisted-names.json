@@ -3417,6 +3417,7 @@
    "rtdb.data.v1.IndexDef.vector_model=10",
    "rtdb.data.v1.IndexDef.vector_recall=9",
    "rtdb.data.v1.IndexDef.vector_router=11",
+   "rtdb.data.v1.Interest.held_answer=4",
    "rtdb.data.v1.Interest.id=1",
    "rtdb.data.v1.Interest.selection=2",
    "rtdb.data.v1.Interest.witnessed=3",

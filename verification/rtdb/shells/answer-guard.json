@@ -98,6 +98,24 @@
       }
     },
     {
+      "paths": ["rust/crates/database/src/read_tokens.rs"],
+      "require": {
+        "a held membership interest authenticates and charges the redeemed dependency before decoding under its scope": "(?s)pub async fn open_held_answer_witness.*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;\\s*charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(body\\.len\\(\\)\\.saturating_mul\\(4\\)\\)\\)\\?;\\s*let witness = RecordedAnswer::open_held_membership_witness\\(handle\\.position, &body, erasures\\)\\?;\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), incarnation, scope\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/recorded_answer.rs"],
+      "require": {
+        "the held interest dependency matches the presented cut and admitted erase fingerprint and carries indexed membership": "(?s)pub fn open_held_membership_witness.*?let \\(held, _, _\\) = decode_held\\(body\\)\\?;\\s*if held\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\) != position \\|\\| held\\.erasures != erasures\\s*\\|\\| held\\.witness\\.footprint\\(\\)\\.memberships\\(\\)\\.next\\(\\)\\.is_none\\(\\).*?Ok\\(held\\.witness\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "require": {
+        "a held answer enters the same positioned Changes witness index under its own authority": "(?s)proto::interest::Target::HeldAnswer\\(sealed\\) => \\{\\s*let reservation = Arc::get_mut\\(&mut charge\\).*?let \\(admission, witness\\) = port\\.admit_held_witness\\(&authority, sealed, reservation\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\).*?interests\\.register_target\\(interest\\.id, target, admission, Some\\(charge\\)\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
         "an answer handle from before the admitted erase mask is invalid": "if answer\\.erasure_fingerprint\\(\\) != view\\.head\\.erasure_fingerprint\\(\\) \\{\\s*return Ok\\(WitnessCheck::Invalid\\);"

@@ -1224,6 +1224,12 @@ impl verbs::ChangeFeedPort for FeedBackend {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
 
+    async fn admit_held_witness(
+        &self, _: &proto::InterestAuthority, _: &[u8], _: &mut rtdb_budget::memory::MemoryReservation,
+    ) -> Outcome<(Admission<Vec<u8>>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)> {
+        Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
+    }
+
     async fn renew_witness(
         &self, _: &proto::InterestAuthority, _: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
     ) -> Outcome<Admission<Vec<u8>>> {
@@ -1452,6 +1458,24 @@ async fn an_interest_registers_at_the_feed_position_and_its_page_names_it() {
     assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [11]);
     assert!(poll!(replies.next()).is_pending());
     assert_eq!(backend.reads(), [(2, 1), (4, 1)], "the feed reads again from its new position and finds nothing more");
+}
+
+#[tokio::test]
+async fn a_held_answer_interest_gets_a_typed_refusal_for_an_unredeemable_handle() {
+    use proto::{changes_command::Command, changes_reply::Outcome, interest::Target, refusal::Reason};
+
+    let backend = FeedBackend::at(0);
+    let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
+    let interest = proto::Interest { id: 21, target: Some(Target::HeldAnswer(Bytes::from_static(b"lapsed"))) };
+    assert!(SealedInterests::decode(std::slice::from_ref(&interest)).is_err());
+    commands.unbounded_send(Ok(proto::ChangesCommand {
+        command: Some(Command::RegisterInterest(proto::RegisterInterest { interest: Some(interest), authority: None })),
+    })).unwrap();
+    let Outcome::InterestRefused(proto::InterestRefused { id: 21, refusal }) = next_outcome(&mut replies).await else {
+        panic!("expected a refusal for the held answer");
+    };
+    assert!(matches!(refusal_of(refusal), Reason::InvalidReadWitness(_)));
+    assert!(backend.reads().is_empty());
 }
 
 #[tokio::test]

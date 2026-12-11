@@ -315,6 +315,10 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
         &self, authority: &proto::InterestAuthority, sealed: &[u8],
     ) -> Outcome<(Admission<Self::Authority>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)>;
 
+    async fn admit_held_witness(
+        &self, authority: &proto::InterestAuthority, sealed: &[u8], charge: &mut rtdb_budget::memory::MemoryReservation,
+    ) -> Outcome<(Admission<Self::Authority>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)>;
+
     async fn renew_witness(
         &self, authority: &proto::InterestAuthority, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
     ) -> Outcome<Admission<Self::Authority>>;
@@ -732,7 +736,7 @@ async fn register<P: ChangeFeedPort>(
         return Err(invalid());
     }
     let authority = interest_authority(registration.authority.as_ref())?;
-    let charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + registration.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;
+    let mut charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + registration.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;
     let (target, admission) = match interest.target.as_ref().ok_or_else(invalid)? {
         proto::interest::Target::Selection(_) => {
             let selection = fields::interest(interest).and_then(typed_wire::selection).map_err(|_| invalid())?;
@@ -741,6 +745,11 @@ async fn register<P: ChangeFeedPort>(
         }
         proto::interest::Target::Witnessed(sealed) => {
             let (admission, witness) = port.admit_witness(&authority, sealed).await?;
+            (Target::Witnessed(witness), admission)
+        }
+        proto::interest::Target::HeldAnswer(sealed) => {
+            let reservation = Arc::get_mut(&mut charge).expect("the registration owns its new reservation");
+            let (admission, witness) = port.admit_held_witness(&authority, sealed, reservation).await?;
             (Target::Witnessed(witness), admission)
         }
     };

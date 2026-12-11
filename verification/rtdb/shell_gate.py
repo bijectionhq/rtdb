@@ -1400,8 +1400,8 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "derived-read-footprint",
             "read witness redemption authenticates the envelope before opening its evidence and checks its context",
-            "witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;",
-            ("let _ = (incarnation, scope);",),
+            "let witness = tokens::open_derived_witness(self.database_id, self.keys.as_ref(), token).await?;\n        witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;",
+            ("let witness = tokens::open_derived_witness(self.database_id, self.keys.as_ref(), token).await?;\n        let _ = (incarnation, scope);",),
         )
 
     def test_compact_witnesses_keep_the_same_evidence_on_both_paths(self):
@@ -17509,6 +17509,21 @@ class ShellTests(unittest.TestCase):
              "projection.sections = Arc::new(Sections::OrderedRanges(section.clone()));"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, ("",))
+
+    def test_held_answer_changes_uses_authenticated_and_charged_membership_evidence(self):
+        for law, original, replacement in (
+            ("a held membership interest authenticates and charges the redeemed dependency before decoding under its scope",
+             "charge.grow_to(charge.bytes().saturating_add(body.len().saturating_mul(4)))?;", ""),
+            ("a held membership interest authenticates and charges the redeemed dependency before decoding under its scope",
+             "let body = self.answers.redeem(handle).await?;", "let body = address;"),
+            ("the held interest dependency matches the presented cut and admitted erase fingerprint and carries indexed membership",
+             "|| held.erasures != erasures", ""),
+            ("the held interest dependency matches the presented cut and admitted erase fingerprint and carries indexed membership",
+             "|| held.witness.footprint().memberships().next().is_none()", ""),
+            ("a held answer enters the same positioned Changes witness index under its own authority",
+             "port.admit_held_witness(&authority, sealed, reservation).await?", "port.admit_witness(&authority, sealed).await?"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
     def test_answer_guard_replays_signed_aggregate_page_boundaries(self):
         for law, original, replacement in (

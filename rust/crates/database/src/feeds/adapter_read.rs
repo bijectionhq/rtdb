@@ -167,11 +167,9 @@ pub(crate) async fn read_typed_at(
         (Some(placed), Some((reads, _))) => reads.certificate(&placed.pin).await.ok().flatten(),
         _ => None,
     };
-    let answer_owners = if let Some(placed) = &source.placed {
-        Some(crate::read_tokens::AnswerOwners::at(placed.heads.iter().map(|(shard, head)| (*shard, head.fold()))))
-    } else {
-        placed_database.then(|| crate::read_tokens::AnswerOwners::at(std::iter::once((ShardId::HOME, head.fold()))))
-    };
+    let answer_owners = source.placed.as_ref().map(|placed| {
+        crate::read_tokens::AnswerOwners::at(placed.heads.iter().map(|(shard, head)| (*shard, head.fold())))
+    });
     Ok(AdapterRows {
         erasure_fingerprint,
         cut, incarnation: head.incarnation_at(cut.basis.position()), local_sections: head.shard_placement().is_absent(),

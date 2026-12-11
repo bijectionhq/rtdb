@@ -146,6 +146,7 @@ The recipe carries the residual, shape, cursor and staged operands under its own
 Place selectors and registry intervals are represented once in held evidence.
 Ordered redemption authenticates the handle and recipe and checks the held cut before accepting the guard.
 For a placed read, home holds a manifest that binds every participating owner's extent at the captured cut.
+Only reads that open an owner pin need placed custody, so a read served by home's log alone can issue its handle from a followed replica.
 Each extent is stored in its owner's database and the manifest binds the erase certificate of the heads that answered the read.
 Both ordinary guards and failed-guard conflict evidence open the same authenticated handle through database custody.
 A missing extent, a retired cut or a superseded erase certificate is refused as `InvalidReadWitness`.
@@ -217,6 +218,10 @@ The same principal can reopen the enrollment at its acknowledged commit before e
 `Interest.target.witnessed` redeems the same `ReadFootprint.derived` used by typed guards under the interest's own effective read scope.
 The witness cut must be retained at registration and for each evaluation.
 Renewal rechecks the held witness context against the fresh authority.
+`Interest.held_answer` accepts `Answer.recorded_answer` from a committed indexed PlaceSet read under `typed.held-answer-interest`.
+The adapter authenticates and redeems the handle under the interest's scope and the current erase certificate, and charges the decoded dependency to the feed's memory.
+The interest follows the captured ranges and may conservatively invalidate when a candidate changes.
+The membership witness advances independently of the row cursor, including while a row event page is partially consumed.
 The unsharded evaluator starts from the witness cut, so registration includes changes that preceded the feed cursor.
 It evaluates admitted signed commits with the shared matcher in live mode and arms the feed for the next relevant row expiry.
 `Answer.summary_footprint` seals complete section-served counts, groups and totals under the same dependency envelope.

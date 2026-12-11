@@ -188,6 +188,7 @@ entity TypedRead {
     -- Membership replay reads the held registry ranges under their original valid window and effective authority.
     -- The held record stores no query operands, grouped values, row images or key material.
     -- Across owners, home holds the authenticated manifest and each pinned owner holds an extent of the dependency record at the same cut.
+    -- A read served entirely by home's log uses that log's custody even when other tables in the database have been placed.
     -- The manifest binds the erase certificate computed from the owner heads that answered the read.
     -- Redemption requires every named extent under the current certificate and the authoritative floor.
     -- A missing extent or a superseded erase certificate refuses the entire handle as InvalidReadWitness.
@@ -219,6 +220,10 @@ entity TypedRead {
     -- When a row-backed shape uses no signed data section, its data dependency is the exact set of destinations admitted at the cut.
     -- The row-backed evaluator and its dependency exclude a row from an unadmitted destination even when another query in the batch read that row.
     -- A positioned Changes interest judges the same membership dependency at the witnessed owner cut independently of its row event position.
+    -- A Changes interest may present the held answer of a committed indexed PlaceSet read.
+    -- Registration authenticates the handle and current erasure evidence, charges the retained ranges to the feed, and admits the dependency under the interest's own scope.
+    -- This interest invalidates on the same membership version line as an inline witness and can conservatively invalidate on a candidate range change.
+    -- A lapsed or erased held answer refuses registration as InvalidReadWitness.
     -- For each owner part, the data places and each registry place are admitted under their respective table routes at the common judging cut.
     -- If the registry place spans several owners, each part attributes a changed member row to the owner of its cell.
     -- The ordered guard judges those owner parts together at its predecessor, with the signed changes grouped by version before the unchanged matcher runs.

@@ -378,12 +378,7 @@ impl RecordedAnswer {
         if AnswerHandle::from_body(handle.position, body) != handle || recipe.len() > AnswerRecipeToken::MAX_BYTES {
             return Err(AnswerReadToken::invalid());
         }
-        let (body, aggregate_page, signed_vector) = if let Some(body) = body.strip_prefix(AGGREGATE_PAGE_ENCODING) { (body, true, false) }
-            else if let Some(body) = body.strip_prefix(SIGNED_VECTOR_ENCODING) { (body, false, true) }
-            else { (body.strip_prefix(HELD_ENCODING).ok_or_else(AnswerReadToken::invalid)?, false, false) };
-        let held: HeldAnswer = witness_encoding().with_limit(body.len() as u64)
-            .deserialize(body)
-            .map_err(|_| AnswerReadToken::invalid())?;
+        let (held, aggregate_page, signed_vector) = decode_held(body)?;
         if held.witness.cut().basis.position() != handle.position || held.recipe != recipe_digest(recipe) {
             return Err(AnswerReadToken::invalid());
         }
@@ -404,6 +399,27 @@ impl RecordedAnswer {
             query, witness: held.witness, digest: held.digest, spans_places: held.spans_places, erasures: held.erasures, aggregate_page, signed_vector,
         })
     }
+
+    /// An indexed PlaceSet is committed-only. Its captured ranges suffice for change detection without replaying the answer.
+    pub fn open_held_membership_witness(
+        position: u64, body: &[u8], erasures: Digest,
+    ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
+        let (held, _, _) = decode_held(body)?;
+        if held.witness.cut().basis.position() != position || held.erasures != erasures
+            || held.witness.footprint().memberships().next().is_none()
+        {
+            return Err(AnswerReadToken::invalid());
+        }
+        Ok(held.witness)
+    }
+}
+
+fn decode_held(body: &[u8]) -> Result<(HeldAnswer, bool, bool)> {
+    let (body, aggregate_page, signed_vector) = if let Some(body) = body.strip_prefix(AGGREGATE_PAGE_ENCODING) { (body, true, false) }
+        else if let Some(body) = body.strip_prefix(SIGNED_VECTOR_ENCODING) { (body, false, true) }
+        else { (body.strip_prefix(HELD_ENCODING).ok_or_else(AnswerReadToken::invalid)?, false, false) };
+    let held = witness_encoding().with_limit(body.len() as u64).deserialize(body).map_err(|_| AnswerReadToken::invalid())?;
+    Ok((held, aggregate_page, signed_vector))
 }
 
 fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {

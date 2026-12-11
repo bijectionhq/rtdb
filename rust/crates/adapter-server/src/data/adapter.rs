@@ -780,6 +780,28 @@ impl ChangeFeedPort for FeedPort {
         Ok((admission, witness))
     }
 
+    async fn admit_held_witness(
+        &self, authority: &proto::InterestAuthority, sealed: &[u8], charge: &mut rtdb_budget::memory::MemoryReservation,
+    ) -> Outcome<(Admission<ReadCall>, WitnessEvidence<WitnessSelection, SummaryWitness>)> {
+        let admission = self.admit_authority(authority).await?;
+        let attachment = self.opened.attachment();
+        let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
+        let now = Timestamp(self.opened.wall.now().as_micros());
+        let witness = attachment.read_tokens().open_held_answer_witness(
+            sealed, head.incarnation(), head.erasure_fingerprint(), &admission.scope, charge,
+        ).await.map_err(|error| {
+            if error.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED {
+                crate::protocol::verbs::change_feed_bytes_refusal()
+            } else {
+                refusal_of(&error)
+            }
+        })?;
+        attachment.adapter_live_witness(&head, &witness, &admission.scope, now).await
+            .map_err(|error| refusal_of(&error))?;
+        admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
+        Ok((admission, witness))
+    }
+
     async fn renew_witness(
         &self, authority: &proto::InterestAuthority, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     ) -> Outcome<Admission<ReadCall>> {
@@ -1460,6 +1482,15 @@ mod tests {
 
         #[tokio::test]
         async fn placed_membership_seal_wakes_on_a_registry_owner_commit_without_data_writes() {
+            membership_interests_wake_on_a_registry_commit(true).await;
+        }
+
+        #[tokio::test]
+        async fn unsharded_held_membership_interest_wakes_on_a_registry_commit() {
+            membership_interests_wake_on_a_registry_commit(false).await;
+        }
+
+        async fn membership_interests_wake_on_a_registry_commit(placed_database: bool) {
             use crate::protocol::{ChangeFeedPort, interests::Target};
             use rtdb_database::DatabaseHandle;
             use rtdb_format::log_record::shard::{PlaceRange, ShardId};
@@ -1477,10 +1508,12 @@ mod tests {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
             }));
             let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
-            raw.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
-            raw.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
-                start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
-            }]).await.unwrap();
+            if placed_database {
+                raw.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+                raw.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+                    start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+                }]).await.unwrap();
+            }
             let epoch = raw.adapter_writer().await.unwrap().epoch;
             let send = |retry, ops, guards| raw.adapter_submit(
                 epoch, [7; 32],
@@ -1520,7 +1553,8 @@ mod tests {
                 selector: MembershipSelector::Group(vec![Value::Binary(member.to_vec())]),
             };
             let home = membership(ShardId::HOME, b"other\0empty");
-            let remote = membership(ShardId(1), b"team\0empty");
+            let registry_owner = if placed_database { ShardId(1) } else { ShardId::HOME };
+            let remote = membership(registry_owner, b"team\0empty");
             let base = Query {
                 predicate: Predicate {
                     table, places: Default::default(), families: [b"other".to_vec()].into(), valid: ValidSelect::All,
@@ -1566,6 +1600,7 @@ mod tests {
             };
             let home_seal = seal(0);
             let sealed = seal(1);
+            let held_answer = page.answers[1].recorded_answer.clone();
             let before = page.cut.unwrap().position;
             let port = feed(&writer).await;
             let (admission, witness) = port.admit_witness(&proto::InterestAuthority::default(), &sealed).await.unwrap();
@@ -1573,6 +1608,16 @@ mod tests {
             interests.register_target(10, Target::Witnessed(witness), admission, None).unwrap();
             let (admission, witness) = port.admit_witness(&proto::InterestAuthority::default(), &home_seal).await.unwrap();
             interests.register_target(9, Target::Witnessed(witness), admission, None).unwrap();
+            let mut charge = cell.memory.try_reserve(0).unwrap();
+            let (admission, witness) = port.admit_held_witness(
+                &proto::InterestAuthority::default(), &held_answer, Arc::get_mut(&mut charge).unwrap(),
+            ).await.unwrap();
+            assert!(charge.bytes() > held_answer.len());
+            interests.register_target(11, Target::Witnessed(witness), admission, Some(charge)).unwrap();
+            let mut exhausted = rtdb_budget::memory::MemoryBudget::new(0).try_reserve(0).unwrap();
+            assert_eq!(port.admit_held_witness(
+                &proto::InterestAuthority::default(), &held_answer, Arc::get_mut(&mut exhausted).unwrap(),
+            ).await.err().unwrap(), crate::protocol::verbs::change_feed_bytes_refusal());
             let grant = typed::Mutation::Put {
                 table: registry,
                 row: typed::PutRow {
@@ -1598,11 +1643,14 @@ mod tests {
             assert!(progress.groups.is_empty());
             assert_eq!(progress.after_event, open.starting.event);
             assert!(progress.through_event.is_none());
-            assert_eq!(advances.invalidated.len(), 1);
-            assert_eq!(advances.invalidated[0].id, 10);
-            assert!(advances.invalidated[0].observed.as_ref().unwrap().position >= grant.basis.position());
+            assert_eq!(advances.invalidated.iter().map(|event| event.id).collect::<Vec<_>>(), vec![10, 11]);
+            assert!(advances.invalidated.iter().all(|event| event.observed.as_ref().unwrap().position >= grant.basis.position()));
             let (guarded, _) = send(3, Vec::new(), vec![typed::Guard::Witnessed { sealed: sealed.to_vec() }]).await.unwrap();
             assert!(matches!(guarded.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
+            rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(cell.store()), DATABASE).purge().await.unwrap();
+            assert!(matches!(port.admit_held_witness(
+                &proto::InterestAuthority::default(), &held_answer, Arc::get_mut(&mut exhausted).unwrap(),
+            ).await, Err(Reason::InvalidReadWitness(_))));
         }
 
         #[tokio::test]

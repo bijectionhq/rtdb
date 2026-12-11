@@ -153,6 +153,8 @@ impl AdapterWitnessHead {
 
     pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
 
+    pub fn erasure_fingerprint(&self) -> [u8; 32] { self.head.erasure_fingerprint() }
+
     /// The deciding predecessor must be visible and in this incarnation before it can authorize a reservation.
     pub fn reservation_incarnation(&self, basis: Basis) -> Option<u64> {
         if basis.database_id() != self.cut.basis.database_id() || basis.position() > self.cut.basis.position() {
