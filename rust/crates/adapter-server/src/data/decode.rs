@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::LazyLock, time::Duration};
 
 use bytes::{Buf, Bytes};
-use prost::Message;
+use prost::{Message, encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field}};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedPinRequest;
@@ -122,6 +122,107 @@ impl ReadFrame for proto::SealedReadRequest {
 }
 
 impl ReadFrame for proto::SealedChangesRequest {}
+
+/// Inspect puts before Prost can discard their retired singular generation attachment.
+pub(crate) struct WriteCodec<Reply, Request>(ProstCodec<Reply, Request>);
+
+impl<Reply, Request> Default for WriteCodec<Reply, Request> {
+    fn default() -> Self { Self(ProstCodec::new()) }
+}
+
+impl<Reply: Message + Send + 'static, Request: WriteFrame + Send + 'static> Codec for WriteCodec<Reply, Request> {
+    type Encode = Reply;
+    type Decode = Request;
+    type Encoder = ProstEncoder<Reply>;
+    type Decoder = WriteDecoder<Request>;
+
+    fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
+
+    fn decoder(&mut self) -> Self::Decoder { WriteDecoder(PhantomData) }
+}
+
+pub(crate) struct WriteDecoder<Request>(PhantomData<Request>);
+
+impl<Request: WriteFrame> Decoder for WriteDecoder<Request> {
+    type Item = Request;
+    type Error = Status;
+
+    fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
+        decode_write_frame(frame.copy_to_bytes(frame.remaining())).map(Some)
+    }
+}
+
+pub(crate) trait WriteFrame: Message + Default {
+    const MESSAGE: WriteMessage;
+}
+
+impl WriteFrame for proto::SubmitRequest {
+    const MESSAGE: WriteMessage = WriteMessage::Submit;
+}
+
+impl WriteFrame for proto::AdmitPublicationPartRequest {
+    const MESSAGE: WriteMessage = WriteMessage::AdmitPart;
+}
+
+impl WriteFrame for proto::PublishRequest {
+    const MESSAGE: WriteMessage = WriteMessage::Publish;
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum WriteMessage {
+    Submit,
+    AdmitPart,
+    Publish,
+    Part,
+    Alternative,
+    Mutation,
+    PutBound,
+    Put,
+}
+
+impl WriteMessage {
+    /// Only descend through fields that can contain a Put.
+    fn nested(self, tag: u32) -> Option<Self> {
+        use WriteMessage::*;
+        match (self, tag) {
+            (Submit, 5) | (Part, 2) | (Alternative, 3) => Some(Mutation),
+            (Submit, 6) | (Part, 3) => Some(Alternative),
+            (AdmitPart, 5) | (Publish, 6) => Some(Part),
+            (Mutation, 3) | (PutBound, 1) => Some(Put),
+            (Mutation, 22) => Some(PutBound),
+            _ => None,
+        }
+    }
+}
+
+fn decode_write_frame<M: WriteFrame>(frame: Bytes) -> std::result::Result<M, Status> {
+    require_current_puts(&frame, M::MESSAGE)?;
+    M::decode(frame).map_err(malformed_write_frame)
+}
+
+fn malformed_write_frame(error: impl std::fmt::Display) -> Status {
+    invalid_request_status(format!("Malformed write request: {error}"))
+}
+
+fn require_current_puts(mut frame: &[u8], message: WriteMessage) -> std::result::Result<(), Status> {
+    while frame.has_remaining() {
+        let (tag, wire) = decode_key(&mut frame).map_err(malformed_write_frame)?;
+        if matches!((message, tag), (WriteMessage::Put, 4)) {
+            return Err(invalid_request_status("Put.generation_unit is retired; use Put.generation_units"));
+        }
+        if wire == WireType::LengthDelimited && let Some(nested) = message.nested(tag) {
+            let length = usize::try_from(decode_varint(&mut frame).map_err(malformed_write_frame)?)
+                .map_err(malformed_write_frame)?;
+            let (body, rest) = frame.split_at_checked(length)
+                .ok_or_else(|| malformed_write_frame("truncated message"))?;
+            require_current_puts(body, nested)?;
+            frame = rest;
+        } else {
+            skip_field(wire, tag, &mut frame, DecodeContext::default()).map_err(malformed_write_frame)?;
+        }
+    }
+    Ok(())
+}
 
 const INVALID_DATA_REQUEST: Code = Code::new(
     "rtdb.data-api/invalid-request",
@@ -645,6 +746,54 @@ pub(crate) fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn nested_fields(tags: &[u32], body: &[u8]) -> Bytes {
+        use prost::encoding::{encode_key, encode_varint};
+
+        tags.iter().rev().fold(Bytes::copy_from_slice(body), |body, &tag| {
+            let mut field = Vec::new();
+            encode_key(tag, WireType::LengthDelimited, &mut field);
+            encode_varint(body.len() as u64, &mut field);
+            field.extend_from_slice(&body);
+            field.into()
+        })
+    }
+
+    fn assert_retired_generation_attachment_is_refused<M: WriteFrame>(tags: &[u32]) {
+        let unit = proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation: 9 };
+        let old_field = nested_fields(&[4], &unit.encode_to_vec());
+        let frame = nested_fields(tags, &old_field);
+        assert!(M::decode(frame.clone()).is_ok());
+        let status = decode_write_frame::<M>(frame).err().unwrap();
+        let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+        assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+    }
+
+    #[test]
+    fn retired_generation_attachment_refuses_all_write_carriers() {
+        for tags in [&[5, 3][..], &[5, 22, 1], &[6, 3, 3], &[6, 3, 22, 1]] {
+            assert_retired_generation_attachment_is_refused::<proto::SubmitRequest>(tags);
+        }
+        for tags in [&[5, 2, 3][..], &[5, 3, 3, 22, 1]] {
+            assert_retired_generation_attachment_is_refused::<proto::AdmitPublicationPartRequest>(tags);
+        }
+        for tags in [&[6, 2, 22, 1][..], &[6, 3, 3, 3]] {
+            assert_retired_generation_attachment_is_refused::<proto::PublishRequest>(tags);
+        }
+    }
+
+    #[test]
+    fn repeated_generation_attachment_survives_write_frame_admission() {
+        let unit = proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation: 9 };
+        let put = proto::Put { generation_units: vec![unit], ..Default::default() };
+        let mut frame = nested_fields(&[5, 3], &put.encode_to_vec()).to_vec();
+        let old_field = nested_fields(&[4], &put.generation_units[0].encode_to_vec());
+        frame.extend_from_slice(&nested_fields(&[10, 2], &old_field));
+        let decoded = decode_write_frame::<proto::SubmitRequest>(frame.into()).unwrap();
+        assert_eq!(decoded.mutations[0].op.as_ref(), Some(&proto::mutation::Op::Put(put)));
+        assert_eq!(decoded.rows[0].arrow_ipc, old_field);
+    }
 
     #[test]
     fn read_index_binds_an_optional_database_and_round_trips_the_admitted_ask() {

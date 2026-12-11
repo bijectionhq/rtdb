@@ -66,6 +66,7 @@ The mutation columns stay in their original order when the resolver projects off
 `rtdb-adapter-server` serves `rtdb.data.v1` and `rtdb.cell.v1` over a shared protocol module.
 `rtdb-adapter-api` publishes both message families.
 `rtdb.data.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
+Submit and publication ingress admit exact put attachments in `Put.generation_units` and refuse the retired `Put.generation_unit` field before Protobuf decoding discards it.
 A typed table is an ordinary table keyed by `_id`; its definition is a row of `sys._tables`, and a replacing definition drops the table to a new generation.
 `rtdb_typed::judge::SubmitJudge` judges a typed submission at one ordered predecessor: predicate guards, puts with commit terms, deletes, bounded adds that refuse or clamp, and erases by unit.
 `typed.arm-observations` adds `Mutation.observe` to the primary operations or `Alternative.on_false`, including in staged parts.

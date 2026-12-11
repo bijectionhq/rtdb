@@ -20818,6 +20818,49 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
+    def test_a_retired_put_attachment_is_refused_before_any_write_loses_it(self):
+        for law, original, mutants in (
+            ("Put reserves the singular attachment and carries generations only in the repeated field",
+             'reserved 4;\n  reserved "generation_unit";',
+             ('GenerationUnit generation_unit = 4;', 'reserved 4;')),
+            ("write frames reject the retired Put attachment before Prost discards it",
+             "require_current_puts(&frame, M::MESSAGE)?;",
+             ("",)),
+            ("write frames reject the retired Put attachment before Prost discards it",
+             "(WriteMessage::Put, 4)",
+             ("(WriteMessage::Put, 5)",)),
+            ("the retired attachment check reaches both arms and bound carriers in submits and publication parts",
+             "(Submit, 6) | (Part, 3) => Some(Alternative),",
+             ("(Submit, 6) => Some(Alternative),", "(Part, 3) => Some(Alternative),", "")),
+            ("the retired attachment check reaches both arms and bound carriers in submits and publication parts",
+             "(Mutation, 3) | (PutBound, 1) => Some(Put),",
+             ("(Mutation, 3) => Some(Put),",)),
+            ("submit ingress uses the write frame codec",
+             "let mut grpc = Grpc::new(WriteCodec::default())\n"
+             "                        .max_decoding_message_size(MAX_MESSAGE_BYTES)\n"
+             "                        .max_encoding_message_size(MAX_MESSAGE_BYTES);\n"
+             "                    Ok(grpc.streaming(Method(service), request).await)",
+             ("let mut grpc = Grpc::new(ProstCodec::default());\n"
+              "                    Ok(grpc.streaming(Method(service), request).await)",)),
+            ("publication ingress uses the write frame codec for stage and both publish forms",
+             "proto::AdmitPublicationPartReply, WriteCodec::default())",
+             ("proto::AdmitPublicationPartReply, ProstCodec::default())",)),
+            ("publication ingress uses the write frame codec for stage and both publish forms",
+             "proto::SubmitReply, WriteCodec::default())",
+             ("proto::SubmitReply, ProstCodec::default())",)),
+            ("publication ingress uses the write frame codec for stage and both publish forms",
+             "let mut grpc = Grpc::new(WriteCodec::default())\n"
+             "                        .max_decoding_message_size(MAX_MESSAGE_BYTES)\n"
+             "                        .max_encoding_message_size(MAX_MESSAGE_BYTES);\n"
+             "                    Ok(grpc.server_streaming(Method(service), request).await)",
+             ("let mut grpc = Grpc::new(ProstCodec::default());\n"
+              "                    Ok(grpc.server_streaming(Method(service), request).await)",)),
+            ("the relay surfaces the rejected input after the preceding admitted replies",
+             "if let Ok(error) = failed_input.try_recv() {\n                Err(error)?;",
+             ("if let Ok(error) = failed_input.try_recv() {\n                let _ = error;",)),
+        ):
+            self.check_rejected_replacements("generation-floor", law, original, mutants)
+
     def test_every_held_put_requires_its_hold_and_accepts_only_image_generations(self):
         shell = "held-copy-subject-erase"
         self.check_rejected_replacements(

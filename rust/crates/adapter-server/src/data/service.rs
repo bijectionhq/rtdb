@@ -60,7 +60,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use super::decode::{DecodedChangesOpen, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, require_read_request_budget};
+use super::decode::{DecodedChangesOpen, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, WriteCodec, require_read_request_budget};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -1136,17 +1136,31 @@ impl DataService {
         mut requests: Streaming<SubmitRequest>,
     ) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
         let mut client = relay(peer).await?;
+        let (input_failure, mut failed_input) = tokio::sync::oneshot::channel();
         let forwarded = async_stream::stream! {
             yield first;
-            while let Ok(Some(request)) = requests.message().await {
-                yield request;
+            loop {
+                match requests.message().await {
+                    Ok(Some(request)) => yield request,
+                    Ok(None) => break,
+                    Err(error) => {
+                        let _ = input_failure.send(status_from_external(error, RefusalEffect::NotApplied));
+                        break;
+                    }
+                }
             }
         };
         let replies = relayed_reply(run(&admitted, client.submit(relayed(&metadata, forwarded)), RefusalEffect::MayHaveApplied).await)?;
-        let replies: Replies<proto::SubmitReply> = Box::pin(replies.into_inner().map(move |reply| {
-            let _admitted = &admitted;
-            reply.map_err(|error| status_from_external(error, RefusalEffect::MayHaveApplied))
-        }));
+        let mut peer_replies = replies.into_inner();
+        let replies: Replies<proto::SubmitReply> = Box::pin(async_stream::try_stream! {
+            let _admitted = admitted;
+            while let Some(reply) = peer_replies.next().await {
+                yield reply.map_err(|error| status_from_external(error, RefusalEffect::MayHaveApplied))?;
+            }
+            if let Ok(error) = failed_input.try_recv() {
+                Err(error)?;
+            }
+        });
         Ok(Response::new(replies))
     }
 
@@ -1293,7 +1307,7 @@ impl Service<http::Request<Body>> for DataService {
                     }
                 }
                 Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default())
+                    let mut grpc = Grpc::new(WriteCodec::default())
                         .max_decoding_message_size(MAX_MESSAGE_BYTES)
                         .max_encoding_message_size(MAX_MESSAGE_BYTES);
                     Ok(grpc.streaming(Method(service), request).await)
@@ -1320,8 +1334,13 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::SEALED_CHANGES => {
                 unary!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply, ReadCodec::default())
             }
-            data_paths::ADMIT_PUBLICATION_PART => unary!(service, request, admit_publication_part, proto::AdmitPublicationPartRequest, proto::AdmitPublicationPartReply),
-            data_paths::PUBLISH => unary!(service, request, publish, proto::PublishRequest, proto::SubmitReply),
+            data_paths::ADMIT_PUBLICATION_PART => {
+                unary!(service, request, admit_publication_part, proto::AdmitPublicationPartRequest,
+                    proto::AdmitPublicationPartReply, WriteCodec::default())
+            }
+            data_paths::PUBLISH => {
+                unary!(service, request, publish, proto::PublishRequest, proto::SubmitReply, WriteCodec::default())
+            }
             data_paths::PUBLISH_PAGES => {
                 struct Method(DataService);
                 impl ServerStreamingService<proto::PublishRequest> for Method {
@@ -1334,7 +1353,7 @@ impl Service<http::Request<Body>> for DataService {
                     }
                 }
                 Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default())
+                    let mut grpc = Grpc::new(WriteCodec::default())
                         .max_decoding_message_size(MAX_MESSAGE_BYTES)
                         .max_encoding_message_size(MAX_MESSAGE_BYTES);
                     Ok(grpc.server_streaming(Method(service), request).await)

@@ -58,6 +58,33 @@
       "require": {
         "merging family purges keeps the highest generation closed for each protection": "let closed = self\\.0\\.entry\\(protection\\)\\.or_insert\\(generation\\);\\s*\\*closed = \\(\\*closed\\)\\.max\\(generation\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.data.v1.proto"
+      ],
+      "require": {
+        "Put reserves the singular attachment and carries generations only in the repeated field": "message Put \\{[^}]*?reserved 4;\\s*reserved \"generation_unit\";[^}]*?repeated GenerationUnit generation_units = 5;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/decode.rs"
+      ],
+      "require": {
+        "write frames reject the retired Put attachment before Prost discards it": "require_current_puts\\(&frame, M::MESSAGE\\)\\?;\\s*M::decode\\(frame\\)\\.map_err\\(malformed_write_frame\\)[\\s\\S]*?if matches!\\(\\(message, tag\\), \\(WriteMessage::Put, 4\\)\\) \\{\\s*return Err\\(invalid_request_status\\(",
+        "the retired attachment check reaches both arms and bound carriers in submits and publication parts": "\\(Submit, 5\\) \\| \\(Part, 2\\) \\| \\(Alternative, 3\\) => Some\\(Mutation\\),\\s*\\(Submit, 6\\) \\| \\(Part, 3\\) => Some\\(Alternative\\),\\s*\\(AdmitPart, 5\\) \\| \\(Publish, 6\\) => Some\\(Part\\),\\s*\\(Mutation, 3\\) \\| \\(PutBound, 1\\) => Some\\(Put\\),\\s*\\(Mutation, 22\\) => Some\\(PutBound\\),[\\s\\S]*?require_current_puts\\(body, nested\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "submit ingress uses the write frame codec": "data_paths::SUBMIT => \\{(?:(?!data_paths::)[\\s\\S])*?Grpc::new\\(WriteCodec::default\\(\\)\\)(?:(?!data_paths::)[\\s\\S])*?grpc\\.streaming\\(",
+        "publication ingress uses the write frame codec for stage and both publish forms": "data_paths::ADMIT_PUBLICATION_PART => \\{\\s*unary!\\(service, request, admit_publication_part, proto::AdmitPublicationPartRequest,\\s*proto::AdmitPublicationPartReply, WriteCodec::default\\(\\)\\)\\s*\\}\\s*data_paths::PUBLISH => \\{\\s*unary!\\(service, request, publish, proto::PublishRequest, proto::SubmitReply, WriteCodec::default\\(\\)\\)\\s*\\}\\s*data_paths::PUBLISH_PAGES => \\{(?:(?!data_paths::)[\\s\\S])*?Grpc::new\\(WriteCodec::default\\(\\)\\)(?:(?!data_paths::)[\\s\\S])*?grpc\\.server_streaming\\(",
+        "the relay surfaces the rejected input after the preceding admitted replies": "let _ = input_failure\\.send\\(status_from_external\\(error, RefusalEffect::NotApplied\\)\\);\\s*break;[\\s\\S]*?while let Some\\(reply\\) = peer_replies\\.next\\(\\)\\.await \\{\\s*yield reply\\.map_err\\([^\\n]*\\)\\?;\\s*\\}\\s*if let Ok\\(error\\) = failed_input\\.try_recv\\(\\) \\{\\s*Err\\(error\\)\\?;"
+      }
     }
   ]
 }

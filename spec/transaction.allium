@@ -532,6 +532,8 @@ rule FailSessionTransaction {
 -- A typed submit encodes both mutation arms with one Arrow stream per table and gives every put an ordinal in that stream.
 -- A put's unresolved commit terms accompany its ordinal and take their values at ordering.
 -- A put carries all exact generation attachments in one repeated wire field at every cardinality.
+-- Submit and publication ingress refuse the retired singular field as InvalidRequest before decoding can discard it.
+-- The refusal applies to both mutation arms and to a bound put's carrier.
 -- An absent lower valid-time bound is resolved by the judge, while an explicit minimum timestamp is a literal bound.
 -- An expiry sweep is writer-internal and has no client submit encoding.
 
