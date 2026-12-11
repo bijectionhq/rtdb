@@ -1,0 +1,96 @@
+//! The non-rewindable generation floor register (R80).
+
+use prost::Message;
+use rtdb_typed::generation_floor::{GenerationFloor, GenerationFloors};
+use rtdb_value::{error::Result, schema::{Schema, SchemaId}};
+
+use super::snapshots::{id32, invalid, malformed};
+use crate::{proto, schemas::{GENERATION_FLOORS_ID, GENERATION_FLOORS_NAME}};
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct GenerationFloorSection(pub GenerationFloors);
+
+impl Schema for GenerationFloorSection {
+    const NAME: &'static str = GENERATION_FLOORS_NAME;
+    const ID: SchemaId = GENERATION_FLOORS_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        if self.0.is_empty() { return Err(invalid("A generation floor section names no protection")); }
+        Ok(proto::GenerationFloors {
+            floors: self.0.entries().iter().map(|(protection, floor)| proto::generation_floors::Floor {
+                protection: Some(protection.to_vec()),
+                minimum: match floor {
+                    GenerationFloor::AtLeast(minimum) => Some(*minimum),
+                    GenerationFloor::Exhausted => None,
+                },
+            }).collect(),
+        }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let wire = proto::GenerationFloors::decode(bytes).map_err(malformed)?;
+        let mut floors = GenerationFloors::default();
+        let mut previous = None;
+        for entry in wire.floors {
+            let protection = id32(entry.protection, "a generation floor's protection")?;
+            if previous.is_some_and(|last| last >= protection) || entry.minimum == Some(0) {
+                return Err(invalid("Generation floors must be non-initial and sorted by distinct protection"));
+            }
+            previous = Some(protection);
+            floors.raise(protection, entry.minimum.map_or(GenerationFloor::Exhausted, GenerationFloor::AtLeast));
+        }
+        if floors.is_empty() { return Err(invalid("A generation floor section names no protection")); }
+        Ok(Self(floors))
+    }
+}
+
+impl super::DbHead {
+    pub fn generation_floors(&self) -> &GenerationFloors { &self.index.generation_floors.0 }
+
+    /// Join the floors from an ordered decision or another listing of this owner's birth.
+    pub fn with_generation_floors(&self, raised: &GenerationFloors) -> Self {
+        let mut next = self.clone();
+        next.index_mut().generation_floors.0.join(raised);
+        next
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_value::{coord::{Cut, SpaceId, TimedCut, Version}, schema::Framed, timestamp::Timestamp};
+
+    use super::*;
+    use crate::{catalog::{publish::ForkEdge, roots::host_inventory}, history::{DbHead, restore::Restore}, meta::HeadLimits};
+
+    #[test]
+    fn generation_floors_survive_checkpoint_restore_and_capped_fork() -> Result<()> {
+        let parent = [1; 16];
+        let child = [2; 16];
+        let protection = [7; 32];
+        let cut = |position, time| TimedCut { basis: Cut::new(parent, position), system_time: Timestamp(time) };
+        let inventory = host_inventory();
+        let mut raised = GenerationFloors::default();
+        raised.raise(protection, GenerationFloor::AtLeast(8));
+        raised.raise([8; 32], GenerationFloor::Exhausted);
+        let entry = rtdb_history::Entry::new(vec![Framed::encode(&GenerationFloorSection(raised))?.into_untyped()])?;
+        let predecessor = DbHead::genesis(parent).advance(cut(1, 100))?;
+        let head = predecessor.fold(cut(2, 200).basis, Some(Timestamp(200)), None, &entry, &inventory)?;
+        let mut lower = GenerationFloors::default();
+        lower.raise(protection, GenerationFloor::AtLeast(5));
+        let head = head.with_generation_floors(&lower);
+        let checkpoint = DbHead::restore(&head.snapshots()?, &inventory)?;
+        let restored = checkpoint.restored(Restore {
+            position: 1, cap: Timestamp(100), at: 3, through: 2, root: [4; 32],
+            kept: None, scope_change: None, previous_marker: None,
+        })?;
+        let fork = DbHead::fork_child(&checkpoint, parent, child, 2, Some(cut(1, 100)), ForkEdge {
+            predecessor: SpaceId(parent), through: Version(2), evidence: [4; 32],
+        }, HeadLimits::default())?;
+        for current in [head, checkpoint, restored, fork] {
+            assert_eq!(current.generation_floors().get(&protection), GenerationFloor::AtLeast(8));
+            assert_eq!(current.generation_floors().get(&[8; 32]), GenerationFloor::Exhausted);
+            assert_eq!(current.generation_floors().get(&[9; 32]), GenerationFloor::INITIAL);
+        }
+        Ok(())
+    }
+}

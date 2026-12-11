@@ -1,0 +1,16 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/typed/src/generation_floor.rs"],
+      "require": {
+        "an owner's generation floor never decreases": "let current = self\\.get\\(&protection\\);\\s*let raised = current\\.max\\(minimum\\);\\s*if raised != current \\{\\s*Arc::make_mut\\(&mut self\\.0\\)\\.insert\\(protection, raised\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/fork_child.rs"],
+      "require": {
+        "a fork starts with the birth root's generation floors": "meta\\.advance\\(Cut \\{ basis: Basis::new\\(child, at\\), system_time: head\\.system_time \\}\\)\\s*\\.map\\(\\|child\\| child\\.with_generation_floors\\(&generation_floors\\.0\\)"
+      }
+    }
+  ]
+}

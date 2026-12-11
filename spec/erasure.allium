@@ -109,6 +109,22 @@ entity UnitErase {
     }
 }
 
+entity WrappingGenerationFloor {
+    protection: Bytes
+    minimum: Integer
+
+    invariant FloorWithinGenerationSpace {
+        -- The successor of the largest generation denotes exhaustion.
+        minimum >= 0 and minimum <= 18446744073709551616
+    }
+}
+
+-- A protection's initial floor is zero.
+-- An owner's generation floor register joins raises by the maximum for each wrapping protection.
+-- Checkpointing carries every non-initial floor.
+-- A fork inherits the floor at its birth root even when it selects an older row cut.
+-- Restore and compaction preserve the current floor of each wrapping protection.
+
 entity ClosedUnitWrite {
     -- A write decided after an erase by unit, one of whose rows carries a unit.
     -- An erase by unit closes each of its units at its own decision: no write ordered after it lands a row carrying one.

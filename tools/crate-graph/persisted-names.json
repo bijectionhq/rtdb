@@ -65,6 +65,13 @@
    "ancestors": [],
    "proto_scope": "rtdb.fold.FlushCut"
   },
+  "rtdb.fold.GenerationFloors": {
+   "crate": "rtdb-fold-persisted",
+   "type": "GenerationFloorSection",
+   "schema_id": "proto:45a6301c79edc69c18fa087c1f2597e83f76fff117b92c2400fab629f1c0a0da",
+   "ancestors": [],
+   "proto_scope": "rtdb.fold.GenerationFloors"
+  },
   "rtdb.fold.GroupedExpiryCarries": {
    "crate": "rtdb-fold-persisted",
    "type": "GroupedExpiryCarries",
@@ -4489,6 +4496,9 @@
    "rtdb.fold.ForkEdgeEntry.evidence=3",
    "rtdb.fold.ForkEdgeEntry.predecessor=1",
    "rtdb.fold.ForkEdgeEntry.through=2",
+   "rtdb.fold.GenerationFloors.Floor.minimum=2",
+   "rtdb.fold.GenerationFloors.Floor.protection=1",
+   "rtdb.fold.GenerationFloors.floors=1",
    "rtdb.fold.GroupEqualsEntry.column=1",
    "rtdb.fold.GroupEqualsEntry.value=2",
    "rtdb.fold.GroupedCountEntry.column=2",
@@ -6916,6 +6926,8 @@
    "rtdb.fold.FlushCut",
    "rtdb.fold.ForkCapEntry",
    "rtdb.fold.ForkEdgeEntry",
+   "rtdb.fold.GenerationFloors",
+   "rtdb.fold.GenerationFloors.Floor",
    "rtdb.fold.GroupEqualsEntry",
    "rtdb.fold.GroupedCountEntry",
    "rtdb.fold.GroupedExpiryCarries",
@@ -8771,6 +8783,8 @@
    "ForkStagingPhase::Writing",
    "ForkUploadFence::Intent",
    "ForkUploadFence::LocalLock",
+   "GenerationFloor::AtLeast",
+   "GenerationFloor::Exhausted",
    "GeneratorRequest::chart",
    "GeneratorRequest::direct",
    "GeneratorRequest::inverse",

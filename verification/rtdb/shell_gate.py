@@ -20493,6 +20493,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_generation_floor_mutants(self):
+        shell = "generation-floor"
+        self.check_rejected_replacements(
+            shell, "an owner's generation floor never decreases",
+            "let raised = current.max(minimum);",
+            ("let raised = minimum;", "let raised = current.min(minimum);"),
+        )
+        self.check_rejected_replacements(
+            shell, "a fork starts with the birth root's generation floors",
+            ".with_generation_floors(&generation_floors.0)",
+            (".with_generation_floors(&Default::default())",),
+        )
+
     def test_versioned_kept_carries_keep_every_partial_exact_as_of_a_version(self):
         """SHARD-v2 R60 P1 K2: versioned replace carries, the as-of view, the holder filter, the fold at P2′ and K-c."""
         shell = "kept-versioned"

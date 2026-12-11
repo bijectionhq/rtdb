@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// The non-initial floors of the wrapping protections an owner has fenced.
+// A transaction carries just its raises; a checkpoint carries the entire register.
+message GenerationFloors {
+  message Floor {
+    optional bytes protection = 1;
+    // Absent if the largest representable generation was closed.
+    optional uint64 minimum = 2;
+  }
+  repeated Floor floors = 1;
+}

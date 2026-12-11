@@ -53,11 +53,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("STAGING_ROOT", "staging.proto", "StagingRoot"),
         ("STAGING_ROOT_EDIT", "staging.proto", "StagingRootEdit"),
         ("TEXT_SAMPLE_PUBLISHED", "text_sample.proto", "TextSamplePublished"),
+        ("GENERATION_FLOORS", "generation_floors.proto", "GenerationFloors"),
         ("PURGE_LOGGED", "purge.proto", "PurgeLogged"),
         ("PURGE_FRONTIERS", "purge.proto", "PurgeFrontiers"),
         ("VERSIONED_CARRIES", "kept_versions.proto", "VersionedCarries"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "purge.proto", "kept_versions.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "purge.proto", "kept_versions.proto", "generation_floors.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto"])?;
     let mut schemas = String::new();

@@ -54,6 +54,13 @@ The register digest binds the canonical typed form under the domain `rtdb/census
 For every exact census quantity `S`, RTDB maintains its first moment `M = sum(delta_S * commit_ts) mod 2^128` using keeper-witnessed `commit_ts` (never bitemporal system time), continuous across erase, restore, mask, park, move, and suspend, with `as_of` fencing later commits.
 Under SHARD-v1, each shard tracks its owned places, splits keep historical moments on the giver while starting the receiver at zero, and merges sum both quantities and moments modulo `2^128`.
 
+## Wrapping generation floors
+
+An owner's fold keeps a durable admission floor per wrapping protection (Bijection R80).
+Each update joins by the maximum for that protection, including an exhausted floor after the last representable generation.
+A checkpoint records every non-initial floor, and a fork inherits the floor at its birth root even if it reads an older cut of that root.
+Restoring rows to an earlier cut and compacting their history preserve this register.
+
 ## Purge exactness across regions
 
 Physical erasure is exact only across every region: the erase job settles every keyring it punctures through the key home (`Keyrings::settle`), which answers only once the recovery region's copy holds the serving region's revision, and records the set it confirmed; the erase status stays pending until it has (spec/erasure.allium, `PunctureReachesEveryRegion`).

@@ -100,6 +100,7 @@ impl DbHead {
             erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
             grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
             catalog: _, // (2): the child's catalog folds its own records
+            generation_floors, // (1): an older data cut cannot lower the parent's admission floor
             purge_frontiers: _, // (2): the child's owners log the K11 completions of its own database
             versioned_carries: _, // (2): the child's kept counts are the parent's partial as of the cut, its carries folded in
             live, // (1)
@@ -177,6 +178,7 @@ impl DbHead {
         );
         let meta = Head { index: Arc::new(index), rest };
         meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
+            .map(|child| child.with_generation_floors(&generation_floors.0))
     }
 }
 

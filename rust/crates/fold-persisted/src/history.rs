@@ -10,6 +10,7 @@ mod edits;
 mod erasure;
 mod expiry_carries;
 mod fork_child;
+mod generation_floors;
 mod group_counts;
 mod kept_versions;
 mod lineage;
@@ -38,6 +39,7 @@ pub use text_epochs::{
 };
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use purge::PurgeLogged;
+pub use generation_floors::GenerationFloorSection;
 pub(crate) use purge::PurgeFrontiers;
 pub(crate) use kept_versions::VersionedCarries;
 pub use unit_scope::{
@@ -113,6 +115,7 @@ pub struct IndexHead {
     pub(crate) catalog: CatalogHead,
     /// The purge frontier of each closed unit this owner logged a K11 completion of (R60 RE5(a)); empty at N = 1.
     pub(crate) purge_frontiers: PurgeFrontiers,
+    pub(crate) generation_floors: GenerationFloorSection,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) versioned_carries: VersionedCarries,
     pub(crate) live: LiveRows,
@@ -149,6 +152,7 @@ enum IndexFamily {
     StagingRootEdit(StagingRootEdit),
     TextSamplePublished(TextSamplePublished),
     PurgeLogged(PurgeLogged),
+    GenerationFloors(GenerationFloorSection),
 }
 
 impl IndexFamily {
@@ -177,6 +181,7 @@ impl IndexFamily {
             StagingRootEdit::NAME => Ok(Some(Self::StagingRootEdit(section.decode()?))),
             TextSamplePublished::NAME => Ok(Some(Self::TextSamplePublished(section.decode()?))),
             PurgeLogged::NAME => Ok(Some(Self::PurgeLogged(section.decode()?))),
+            GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
             _ => Ok(None),
         }
     }
@@ -207,6 +212,7 @@ impl IndexHead {
         StagingRootEdit::NAME,
         TextSamplePublished::NAME,
         PurgeLogged::NAME,
+        GenerationFloorSection::NAME,
     ];
     /// The section families the index folds from a log entry.
     pub fn families() -> &'static [&'static str] { Self::FAMILIES }
@@ -244,6 +250,7 @@ impl IndexHead {
         LiveRows::NAME,
         StagingRoot::NAME,
         PurgeFrontiers::NAME,
+        GenerationFloorSection::NAME,
         VersionedCarries::NAME,
     ];
 
@@ -271,6 +278,7 @@ impl IndexHead {
             staging: StagingRoot::EMPTY,
             catalog: CatalogHead::default(),
             purge_frontiers: PurgeFrontiers::default(),
+            generation_floors: GenerationFloorSection::default(),
             versioned_carries: VersionedCarries::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
@@ -484,6 +492,7 @@ impl IndexHead {
             IndexFamily::RootPublish(root) => self.catalog.root_published(root),
             // An owner's log of a K11 completion (R60 RE5(a)): each unit it names is purged through the version it landed at.
             IndexFamily::PurgeLogged(logged) => self.purge_frontiers.log(&logged, self.cut.basis.position()),
+            IndexFamily::GenerationFloors(raised) => self.generation_floors.0.join(&raised.0),
         }
         Ok(())
     }
@@ -540,6 +549,9 @@ impl IndexHead {
         }
         if !self.grouped_expiry_carries.is_empty() {
             sections.push(Framed::encode(&self.grouped_expiry_carries)?.into_untyped());
+        }
+        if !self.generation_floors.0.is_empty() {
+            sections.push(Framed::encode(&self.generation_floors)?.into_untyped());
         }
         // Only where an owner logged a K11 completion (R60 RE5(a)): a database that never splits writes what it always wrote.
         if !self.purge_frontiers.is_empty() {
@@ -614,6 +626,7 @@ impl IndexHead {
             staging,
             catalog: snapshot(snapshots)?,
             purge_frontiers,
+            generation_floors: snapshots.decode_section()?.unwrap_or_default(),
             versioned_carries,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
