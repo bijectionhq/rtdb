@@ -786,9 +786,8 @@ entity OwnerCensusAppend {
 
 -- R87 §2.3 R96: the Mark records the line time at w when Home holds a timed grant at or below it.
 -- The placement snapshot keeps the optional time floor in the Mark fold payload at the same w as its folded last-grant vector.
--- The coverage envelope retains that same optional floor while it records which first-split cells have durable registrations.
--- A checkpoint without a floor retains its original Mark fold encoding and the placement schema identity stays fixed at every N.
--- A reader of an older Mark or a Mark lacking a known line time has no time evidence from it.
+-- The current payload carries the same scan coverage and a floor-presence bit for every Mark, including a Mark with no floor.
+-- A Mark lacking a known line time supplies no time evidence.
 -- MOVED (mark-fold-replay, shard-records): the fold and record admission binding includes the extra field and still verifies the same R79 digest.
 entity DurableMarkTime {
     recorded_time: Integer?
