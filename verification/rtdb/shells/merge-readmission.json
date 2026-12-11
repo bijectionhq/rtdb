@@ -18,10 +18,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages.rs"
+        "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
       ],
       "require": {
-        "catalog pages retain the original publication catalog through checkpoint and install": "(?s)struct WireLife \\{.*?source_catalog: Digest,.*?first: life\\.first\\.0, producer: life\\.producer\\.0, source_catalog: life\\.source_catalog\\.0,.*?producer: SpaceId\\(life\\.producer\\), source_catalog: SpaceId\\(life\\.source_catalog\\)"
+        "catalog pages retain the original publication catalog through checkpoint and install": "(?s)struct WireLife \\{.*?pub\\(super\\) source_catalog: Digest,.*?first: life\\.first\\.0, producer: life\\.producer\\.0, source_catalog: life\\.source_catalog\\.0,.*?producer: SpaceId\\(life\\.producer\\), source_catalog: SpaceId\\(life\\.source_catalog\\)"
       }
     },
     {

@@ -28,8 +28,15 @@
         "rust/crates/fold-persisted/src/catalog/pages/read.rs"
       ],
       "require": {
-        "a top page writes its anchor-table reference last and only where it names one, so a database never placed writes the bytes it wrote before (SHARD-v2 §5.1 §2, N = 1)": "if\\s+let\\s+Some\\(anchors\\)\\s*=\\s*&page\\.anchors\\s*\\{\\s*bincode::serialize_into\\(&mut\\s+bytes,\\s*anchors\\)",
         "a root reaches its anchor-table page, which is collected only once no retained root names it (SHARD-v2 §5.1 §2)": "self\\.ready\\.extend\\(top\\.anchors\\.map\\(WireRef::into_ref\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
+      ],
+      "require": {
+        "a top page writes its anchor-table reference last and only where it names one, so a database never placed writes the bytes it wrote before (SHARD-v2 §5.1 §2, N = 1)": "if\\s+let\\s+Some\\(anchors\\)\\s*=\\s*&page\\.anchors\\s*\\{\\s*bincode::serialize_into\\(&mut\\s+bytes,\\s*anchors\\)"
       }
     },
     {

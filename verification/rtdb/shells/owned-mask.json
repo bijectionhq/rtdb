@@ -21,7 +21,14 @@
       "require": {
         "the catalog routes its pending merges into every table's decide and fold, none for a table placed at Home (SHARD-v2 R60 P1 R1)": "if\\s+self\\.schema\\.placement\\(table\\)\\.is_home\\(\\)\\s*\\{\\s*MergeFence::NONE\\s*\\}\\s*else\\s*\\{\\s*MergeFence::of\\(&self\\.root\\.merges\\.pending\\)\\s*\\}",
         "a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)": "if\\s+self\\.merge_composed\\(place\\)\\s*\\{\\s*return\\s+Ok\\(self\\.clone\\(\\)\\);\\s*\\}\\s*let\\s+moved\\s*=\\s*self\\.root\\.merges\\.pending\\.get\\(&place\\)\\.cloned\\(\\)\\.ok_or\\(CatalogRefusal\\(Decision::MergeNotPending\\(place\\)\\)\\)\\?;",
-        "the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)": "next\\.root\\.merges\\.pending\\.remove\\(&place\\);\\s*next\\.root\\.merges\\.composed\\.insert\\(place,\\s*at\\);",
+        "the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)": "next\\.root\\.merges\\.pending\\.remove\\(&place\\);\\s*next\\.root\\.merges\\.composed\\.insert\\(place,\\s*at\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
+      ],
+      "require": {
         "a top page holding a mask or a merge is written in the masked format (SHARD-v2 R60 P1 §5)": "if\\s+let\\s+Some\\(masked\\)\\s*=\\s*&page\\.masked\\s*\\{[\\s\\S]*?bincode::serialize_into\\(&mut\\s+bytes,\\s*masked\\)"
       }
     },
@@ -48,7 +55,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)": "\\.with_fork_cap\\(meta\\.lineage\\(\\)\\.inherited_cap\\(\\*capped_at\\)\\)\\s*\\.with_owned\\(owned\\.clone\\(\\)\\)"
+        "every scanned trie carries its catalog mask (SHARD-v2 R60 P1 §5)": "tries\\.files\\(\\)\\.iter\\(\\)\\.map\\(\\|file\\| \\{\\s*Ok\\(CatalogTrie::published\\(&file\\.descriptor\\)\\?\\.with_first\\(file\\.first\\)\\s*\\.with_fork_cap\\(meta\\.lineage\\(\\)\\.inherited_cap\\(file\\.capped_at\\)\\)\\s*\\.with_owned\\(file\\.serving_cells\\.clone\\(\\)\\)"
       }
     },
     {
