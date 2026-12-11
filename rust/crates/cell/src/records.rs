@@ -904,6 +904,16 @@ pub struct PoolDomainRecord {
     pub domain: Domain,
 }
 
+impl PoolDomainRecord {
+    pub fn key(pool: &str) -> Result<RegisterKey> {
+        ControlFamily::PoolDomain.key(pool, &["domain"])
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        rtdb_store::register::decode_envelope(ControlFamily::PoolDomain.declaration().format(), bytes)
+    }
+}
+
 /// Passive typed facade over all `rtdb-cell` control-plane families.
 #[derive(Clone)]
 pub struct ControlRecords {
@@ -1575,7 +1585,7 @@ impl ControlRecords {
 
     /// Reads the storage domain bound to `pool`, if any.
     pub async fn pool_domain(&self, pool: &Pool) -> Result<Option<Domain>> {
-        let key = ControlFamily::PoolDomain.key(pool.as_str(), &["domain"])?;
+        let key = PoolDomainRecord::key(pool.as_str())?;
         Ok(self.pool_domains().read(&key).await?.map(|tagged| tagged.value.domain))
     }
 
@@ -1597,7 +1607,7 @@ impl ControlRecords {
 
     /// Create-only pool -> storage domain binding.
     pub async fn bind_pool_domain(&self, pool: &Pool, domain: &Domain) -> Result<()> {
-        let key = ControlFamily::PoolDomain.key(pool.as_str(), &["domain"])?;
+        let key = PoolDomainRecord::key(pool.as_str())?;
         let reg = self.pool_domains();
         let confirm = |value: PoolDomainRecord| {
             if value.domain == *domain {

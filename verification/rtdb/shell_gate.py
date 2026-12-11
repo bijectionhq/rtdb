@@ -3234,6 +3234,23 @@ class ShellTests(unittest.TestCase):
             "cell_paths::GRANT_ROOTS => Some(Route::Public)",
             ("cell_paths::GRANT_ROOTS | cell_paths::SET_RESERVATION_LIMITS => Some(Route::Public)",))
 
+    def test_logkeeper_issuance_uses_only_the_bound_data_pool_domain(self):
+        shell = "logkeeper-domain-issuance"
+        for law, original, mutant in (
+            ("only a data pool can receive the domain SAN",
+             'let data_pool = !subject.scope.is_control() && subject.scope.pool() != KEEPERS_POOL;',
+             'let data_pool = true;'),
+            ("admission checks the current pool binding against the deployed storage domain",
+             '.filter(|bound| bound == expected)', '.filter(|_| true)'),
+            ("the domain SAN uses the admitted binding",
+             'format!("{DOMAIN_SAN_PREFIX}{bound}")', 'format!("{DOMAIN_SAN_PREFIX}other")'),
+            ("the pool source reads the attested pools exact PoolDomain key",
+             'PoolDomainRecord::key(pool.pool())?', 'PoolDomainRecord::key("other")?'),
+            ("the issuer checks the deployment storage domain",
+             'RTDB_ISSUER_STORAGE_DOMAIN   = local.domain', 'RTDB_ISSUER_STORAGE_DOMAIN   = "other"'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_logkeeper_head_writes_stay_within_the_nodes_storage_domain(self):
         shell = "logkeeper-head-domains"
         for law, original, mutant in (

@@ -322,7 +322,7 @@ run "the_cell_rejects_a_replica_outside_the_recovery_region" {
   expect_failures = [aws_kms_replica_key.domain]
 }
 
-run "the_issuer_reads_the_home_member_register_without_write_access" {
+run "the_issuer_reads_home_membership_and_pool_domain_without_write_access" {
   command = apply
 
   assert {
@@ -330,14 +330,17 @@ run "the_issuer_reads_the_home_member_register_without_write_access" {
       one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_CLIENT_DOMAIN == "cell-a.example.com" &&
       one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_ACCOUNT == local.account &&
       one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_REGISTERS_BUCKET == aws_s3_bucket.registers.bucket &&
+      one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_STORAGE_DOMAIN == var.storage.domain &&
       alltrue([
         for grant in jsondecode(one(aws_iam_role_policy.issuer).policy).Statement :
         alltrue([for action in flatten([grant.Action]) : contains(["s3:GetObject", "s3:ListBucket"], action)])
         if anytrue([for action in flatten([grant.Action]) : startswith(action, "s3:")])
       ]) &&
-      contains([for grant in jsondecode(one(aws_iam_role_policy.issuer).policy).Statement : grant.Sid], "ReadMemberAccount")
+      alltrue([for sid in ["ReadMemberAccount", "ReadIssuerPoolDomain", "FindIssuerPoolDomain"] :
+        contains([for grant in jsondecode(one(aws_iam_role_policy.issuer).policy).Statement : grant.Sid], sid)
+      ])
     )
-    error_message = "The Lambda bootstrap uses the home bucket through a read-only membership grant."
+    error_message = "The Lambda bootstrap uses the home bucket through read-only grants for its admission records."
   }
 }
 

@@ -147,7 +147,7 @@ It also owns the Logkeeper subject codec and reserved keeper pool.
 - `rtdb-outbound -> rtdb-tls` for verified rustls certificate path validation.
 - `rtdb-identity -> rtdb-tls` validates certificate chains and supplies TLS verifiers.
 - `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
-- The AWS issuer uses the physical register namespace from `rtdb-blob` to open a read-only membership view.
+- The AWS issuer uses the physical register namespace from `rtdb-blob` for read-only membership and pool-domain views.
 - `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.
 - `rtdb-azure`, `rtdb-gcs` and `rtdb-s3` use `rtdb-outbound` for the process-provided Infrastructure client and may use `rtdb-net` in transport contract tests.
 - `rtdb-unit-store -> rtdb-trust` uses pool signer values for due-signing custody over the storage domain's wrapped key generations.
@@ -359,7 +359,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the ephemeral node settings over its own memory media.
 - `rtdb-host` decodes a process's engine settings, connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
-- `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers.
+- `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers and reads `rtdb-cell`'s create-only PoolDomain record for data-pool certificates.
 - `rtdb-metrics` installs concrete observers and exposes their measurements to process exporters.
 - `rtdb-cli` (the `rtdb` binary) runs the process its configuration document names (`rtdb run --config FILE`) and the operator verbs.
 - `rtdb-source-import` is the offline compatibility tool translating legacy Java properties, JAAS, keystores (into typed DER credentials and PEM files via `rtdb-source-import keystore`), Connect converters/SMTs, and `SimpleDateFormat` patterns into typed RTDB source bindings and credentials.

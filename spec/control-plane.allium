@@ -462,6 +462,8 @@ entity PoolFeedShardHorizon {
 -- The home bucket checks both the member node's pool and the target head's pool against the same domain.
 -- The home issuer derives a member's pool from the IAM task role in that account's namespace.
 -- A member issuance or renewal gets one current account view and may proceed only if the account is Open.
+-- AWS data-pool issuance and renewal also require the pool's permanent PoolDomain to match the issuer's deployment.
+-- That read supplies the certificate's storage-domain SAN.
 -- Failed reads cannot authorize signing, and no earlier account observation authorizes a later invocation.
 -- A member IAM task role cannot obtain the control identity or a pool identity in a different account.
 

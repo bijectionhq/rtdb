@@ -162,7 +162,7 @@ fn the_bucket_denies_every_unconditional_register_or_head_put() {
 }
 
 #[test]
-fn the_issuer_reads_only_the_cell_account_family_and_control_cannot_delete_it() {
+fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
     use rtdb_identity::accounts::{AccountId, CellAccount};
 
     let key = CellAccount::key("c1", &AccountId::parse("000011112222").unwrap()).unwrap();
@@ -190,6 +190,27 @@ fn the_issuer_reads_only_the_cell_account_family_and_control_cannot_delete_it() 
     assert_eq!(strings(&delete["Action"]), ["s3:DeleteObject", "s3:DeleteObjectVersion"]);
     let control = section(None, "control");
     assert!(strings(&statement(&control, "ControlCellAdminWrite")["Resource"]).iter().any(|grant| covers(grant, &resource)));
+}
+
+#[test]
+fn the_issuer_can_only_read_and_confirm_absence_of_pool_domain_records() {
+    use rtdb_cell::records::PoolDomainRecord;
+
+    let issuer = section(None, "issuer");
+    let read = statement(&issuer, "ReadIssuerPoolDomain");
+    let list = statement(&issuer, "FindIssuerPoolDomain");
+    assert_eq!(strings(&read["Action"]), ["s3:GetObject"]);
+    assert_eq!(strings(&list["Action"]), ["s3:ListBucket"]);
+    let [resource] = <[String; 1]>::try_from(strings(&read["Resource"])).unwrap();
+    let bucket_prefix = format!("{REGISTERS}/");
+    let prefix = resource.strip_prefix(bucket_prefix.as_str()).unwrap();
+    assert_eq!(list["Condition"]["StringLike"]["s3:prefix"], json!([prefix]));
+    let key = PoolDomainRecord::key("p1").unwrap();
+    assert!(covers(&resource, &format!("{REGISTERS}/registers/{key}")));
+    assert!(!covers(&resource, &format!("{REGISTERS}/registers/{key}-other")));
+    for statement in issuer {
+        assert!(strings(&statement["Action"]).iter().all(|action| action == "s3:GetObject" || action == "s3:ListBucket"));
+    }
 }
 
 #[test]

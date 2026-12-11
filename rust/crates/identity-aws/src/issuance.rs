@@ -5,6 +5,7 @@ use rtdb_identity::{
     CONTROL_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
     accounts::{AccountId, CellAccountSource, CellAccountState},
     issuance::{CertificateAuthority, Issuance, PlatformAttestation},
+    subject::logkeeper::KEEPERS_POOL,
 };
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, names::NodeId};
 use uuid::Uuid;
@@ -13,12 +14,11 @@ pub struct AwsAttestation {
     account: AccountId,
     members: Arc<dyn CellAccountSource>,
     cell: String,
-    reserved_pool: Option<&'static str>,
 }
 
 impl AwsAttestation {
-    pub fn new(account: AccountId, members: Arc<dyn CellAccountSource>, cell: impl Into<String>, reserved_pool: Option<&'static str>) -> Self {
-        Self { account, members, cell: cell.into(), reserved_pool }
+    pub fn new(account: AccountId, members: Arc<dyn CellAccountSource>, cell: impl Into<String>) -> Self {
+        Self { account, members, cell: cell.into() }
     }
 }
 
@@ -44,7 +44,7 @@ impl PlatformAttestation for AwsAttestation {
         let (cell, pool, role) = match parts.as_slice() {
             ["rtdb", cell, "control"] if home => (*cell, CONTROL_POOL, PoolRole::Member),
             ["rtdb", cell, pool, kind @ ("node" | "worker" | "follower")]
-                if *pool != CONTROL_POOL && Some(*pool) != self.reserved_pool =>
+                if *pool != CONTROL_POOL && *pool != KEEPERS_POOL =>
             {
                 (*cell, *pool, if *kind == "follower" { PoolRole::Follower } else { PoolRole::Member })
             }
@@ -191,7 +191,7 @@ mod tests {
 
     fn attestation() -> (Arc<AccountRecords>, AwsAttestation) {
         let records = Arc::new(AccountRecords::new(Cell::new("cell-a"), RegisterStore::in_memory()));
-        let issuer = AwsAttestation::new(AccountId::parse("111122223333").unwrap(), records.clone(), "cell-a", Some("keepers"));
+        let issuer = AwsAttestation::new(AccountId::parse("111122223333").unwrap(), records.clone(), "cell-a");
         (records, issuer)
     }
 
@@ -335,7 +335,7 @@ mod tests {
         }
 
         let issuance = AwsAttestation::new(
-            AccountId::parse("111122223333").unwrap(), Arc::new(Unavailable), "cell-a", Some("keepers"),
+            AccountId::parse("111122223333").unwrap(), Arc::new(Unavailable), "cell-a",
         );
         let arn = caller_in("222233334444", "rtdb.cell-a.m-222233334444-app.follower");
         assert_eq!(issuance.subject(&arn).await.unwrap_err().category(), AnomalyCategory::Unavailable);

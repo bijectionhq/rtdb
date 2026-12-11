@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/identity-aws/src/lib.rs"
+      ],
+      "require": {
+        "only a data pool can receive the domain SAN": "let\\ data_pool\\ =\\ !subject\\.scope\\.is_control\\(\\)\\ \\&\\&\\ subject\\.scope\\.pool\\(\\)\\ !=\\ KEEPERS_POOL;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity-aws/src/lib.rs"
+      ],
+      "require": {
+        "admission checks the current pool binding against the deployed storage domain": "let\\ bound\\ =\\ bindings\\.current\\(\\&subject\\.scope\\)\\.await\\?\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\.filter\\(\\|bound\\|\\ bound\\ ==\\ expected\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity-aws/src/lib.rs"
+      ],
+      "require": {
+        "the domain SAN uses the admitted binding": "uniform_resource_identifier\\(format!\\(\"\\{DOMAIN_SAN_PREFIX\\}\\{bound\\}\"\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity-issuer/src/pool_domains.rs"
+      ],
+      "require": {
+        "the pool source reads the attested pools exact PoolDomain key": "let\\ key\\ =\\ PoolDomainRecord::key\\(pool\\.pool\\(\\)\\)\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ self\\.0\\.read\\(key\\.as_str\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/identity.tf"
+      ],
+      "require": {
+        "the issuer checks the deployment storage domain": "RTDB_ISSUER_STORAGE_DOMAIN\\ \\ \\ =\\ local\\.domain"
+      }
+    }
+  ]
+}

@@ -14,19 +14,23 @@
 //!
 //! Configuration, from the environment:
 //! - `RTDB_ISSUER_ACCOUNT`: the home account;
-//! - `RTDB_ISSUER_REGISTERS_BUCKET`: the home bucket holding Control's cell account records;
+//! - `RTDB_ISSUER_REGISTERS_BUCKET`: the home bucket holding Control's cell account and pool-domain records;
 //! - `RTDB_ISSUER_CELL`: the cell this instance serves;
+//! - `RTDB_ISSUER_STORAGE_DOMAIN`: the storage domain of this deployment. A data-pool binding must agree.
 //! - `RTDB_ISSUER_CA_ARN`: the cell's private CA.
 //! - `RTDB_ISSUER_SUBJECT_CODEC`: `rtdb` by default, or `logkeeper` for a cell backed by Logkeeper.
 //! - `RTDB_ISSUER_CLIENT_DOMAIN`: optional, the domain the cell's pools serve clients under. Every certificate of a
 //!   data pool `p` then also names `p.<domain>`, which its nodes present to clients; the control pool's names none.
 //!
-//! It reads the caller's current account membership on member issuance and retains no membership between invocations.
+//! Each issuance reads current membership for a member-account caller and the create-only binding for a data pool.
 
 use std::{process::ExitCode, time::SystemTime};
 
 use rtdb_identity::{PoolAddress, accounts::AccountId, issuance::Issuance};
 use rtdb_identity_aws::{PrivateCa, accounts::S3CellAccounts, issuance::{AwsAttestation, handle}, registers::S3IssuerRegisters};
+use rtdb_value::names::DomainName;
+
+mod pool_domains;
 
 const RUNTIME_API_VERSION: &str = "2018-06-01";
 const REQUEST_ID: &str = "lambda-runtime-aws-request-id";
@@ -98,11 +102,13 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let bucket = variable("RTDB_ISSUER_REGISTERS_BUCKET")?;
     let cell = variable("RTDB_ISSUER_CELL")?;
     let authority = variable("RTDB_ISSUER_CA_ARN")?;
+    let domain = DomainName::try_from(variable("RTDB_ISSUER_STORAGE_DOMAIN")?)
+        .map_err(|error| format!("RTDB_ISSUER_STORAGE_DOMAIN: {error}"))?;
     if PoolAddress::control(&cell).is_err() {
         return Err("RTDB_ISSUER_CELL is not a cell name".into());
     }
     use rtdb_identity::{SubjectCodec, UrnSubjectCodec};
-    use rtdb_identity::subject::logkeeper::{KEEPERS_POOL, LogkeeperSubjectCodec};
+    use rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec;
     use std::{env::VarError, sync::Arc};
 
     let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
@@ -110,9 +116,9 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let http = rtdb_outbound::AwsHttpClient::from_environment(network, memory).map_err(|error| error.to_string())?;
     let config = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http).load().await;
 
-    let (codec, reserved_pool): (Arc<dyn SubjectCodec>, _) = match std::env::var("RTDB_ISSUER_SUBJECT_CODEC").as_deref() {
-        Ok("rtdb") | Err(VarError::NotPresent) => (Arc::new(UrnSubjectCodec::rtdb()), None),
-        Ok("logkeeper") => (Arc::new(LogkeeperSubjectCodec), Some(KEEPERS_POOL)),
+    let codec: Arc<dyn SubjectCodec> = match std::env::var("RTDB_ISSUER_SUBJECT_CODEC").as_deref() {
+        Ok("rtdb") | Err(VarError::NotPresent) => Arc::new(UrnSubjectCodec::rtdb()),
+        Ok("logkeeper") => Arc::new(LogkeeperSubjectCodec),
         _ => return Err("RTDB_ISSUER_SUBJECT_CODEC must be rtdb or logkeeper".into()),
     };
     let clients = match std::env::var("RTDB_ISSUER_CLIENT_DOMAIN") {
@@ -120,8 +126,9 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
         Err(VarError::NotPresent) => None,
         Err(VarError::NotUnicode(_)) => return Err("RTDB_ISSUER_CLIENT_DOMAIN is not a DNS domain".into()),
     };
-    let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority, codec, clients);
     let registers = Arc::new(S3IssuerRegisters::new(aws_sdk_s3::Client::new(&config), bucket, account.clone()));
-    let members = Arc::new(S3CellAccounts::new(registers, cell.clone()));
-    Ok((Issuance::new(AwsAttestation::new(account, members, cell, reserved_pool)), ca))
+    let members = Arc::new(S3CellAccounts::new(Arc::clone(&registers), cell.clone()));
+    let bindings = Arc::new(pool_domains::S3PoolDomains(registers));
+    let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority, codec, clients, domain, bindings);
+    Ok((Issuance::new(AwsAttestation::new(account, members, cell)), ca))
 }

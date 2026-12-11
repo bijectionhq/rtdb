@@ -26,13 +26,13 @@ use aws_sigv4::{
     sign::v4,
 };
 use aws_smithy_runtime_api::client::identity::Identity;
-use rtdb_value::error::{Anomaly, Code, Result};
+use rtdb_value::{error::{Anomaly, Code, Result}, names::DomainName};
 use rustls::pki_types::CertificateDer;
 
 use rtdb_effects::WallClock;
 use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, NonZeroTimeout};
-use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
-    issuance::CertificateAuthority};
+use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, PoolAddress, SubjectCodec, Trust, Usage,
+    issuance::CertificateAuthority, subject::logkeeper::{DOMAIN_SAN_PREFIX, KEEPERS_POOL}};
 
 pub mod accounts;
 pub mod issuance;
@@ -46,6 +46,12 @@ fn unavailable(code: Code, error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(code, error.to_string())
 }
 
+/// Reads the pool's current create-only storage-domain binding at issuance time.
+#[async_trait]
+pub trait PoolDomainSource: Send + Sync {
+    async fn current(&self, pool: &PoolAddress) -> Result<Option<DomainName>>;
+}
+
 /// One cell's AWS Private CA, called by the issuance function.
 pub struct PrivateCa {
     client: aws_sdk_acmpca::Client,
@@ -54,31 +60,48 @@ pub struct PrivateCa {
     /// The domain a data pool's certificates also name their pool's client hostname under, when the cell serves
     /// clients: a node presents its own identity to its clients.
     clients: Option<ClientDomain>,
+    domain: DomainName,
+    bindings: Arc<dyn PoolDomainSource>,
 }
 
 impl PrivateCa {
     pub fn new(
         client: aws_sdk_acmpca::Client, authority_arn: impl Into<String>, codec: Arc<dyn SubjectCodec>,
-        clients: Option<ClientDomain>,
+        clients: Option<ClientDomain>, domain: DomainName, bindings: Arc<dyn PoolDomainSource>,
     ) -> Self {
         Self {
             client,
             authority_arn: authority_arn.into(),
             codec,
             clients,
+            domain,
+            bindings,
         }
     }
 }
 
-/// The names a certificate for `subject` carries: the codec's URIs, and the pool's client hostname when the cell
-/// serves clients under `clients`.
-fn alternative_names(codec: &dyn SubjectCodec, clients: Option<&ClientDomain>, subject: &NodeSubject) -> Vec<GeneralName> {
-    codec
+/// The names a certificate carries after the issuer has checked the data pool's durable binding.
+async fn alternative_names(
+    codec: &dyn SubjectCodec, clients: Option<&ClientDomain>, expected: &DomainName,
+    bindings: &dyn PoolDomainSource, subject: &NodeSubject,
+) -> Result<Vec<GeneralName>> {
+    let data_pool = !subject.scope.is_control() && subject.scope.pool() != KEEPERS_POOL;
+    let domain = if data_pool {
+        let bound = bindings.current(&subject.scope).await?
+            .filter(|bound| bound == expected)
+            .ok_or_else(|| Anomaly::from_code(rtdb_identity::errors::ISSUANCE_REFUSED, "The data pool is not bound to the issuer's storage domain"))?;
+        Some(GeneralName::builder().uniform_resource_identifier(format!("{DOMAIN_SAN_PREFIX}{bound}")).build())
+    } else {
+        None
+    };
+    Ok(codec
         .encode(subject)
         .into_iter()
         .map(|uri| GeneralName::builder().uniform_resource_identifier(uri).build())
-        .chain(clients.and_then(|clients| clients.hostname(&subject.scope)).map(|host| GeneralName::builder().dns_name(host).build()))
-        .collect()
+        .chain(domain)
+        .chain(clients.filter(|_| data_pool).and_then(|clients| clients.hostname(&subject.scope))
+            .map(|host| GeneralName::builder().dns_name(host).build()))
+        .collect())
 }
 
 #[async_trait]
@@ -105,7 +128,7 @@ impl CertificateAuthority for PrivateCa {
                     .build(),
             )
             .key_usage(KeyUsage::builder().digital_signature(true).build());
-        for name in alternative_names(self.codec.as_ref(), self.clients.as_ref(), subject) {
+        for name in alternative_names(self.codec.as_ref(), self.clients.as_ref(), &self.domain, self.bindings.as_ref(), subject).await? {
             extensions = extensions.subject_alternative_names(name);
         }
         let passthrough = ApiPassthrough::builder()
@@ -334,17 +357,72 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_data_pool_certificate_names_its_client_hostname_and_a_control_certificate_none() {
-        let codec = rtdb_identity::UrnSubjectCodec::rtdb();
+    struct TestPoolDomains(std::sync::Mutex<Result<Option<DomainName>>>);
+
+    #[async_trait]
+    impl PoolDomainSource for TestPoolDomains {
+        async fn current(&self, pool: &PoolAddress) -> Result<Option<DomainName>> {
+            assert_eq!(pool.pool(), "orders");
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn data_pool_names_include_the_bound_storage_domain_and_optional_client_hostname() {
+        let codec = rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec;
         let clients = ClientDomain::new("cell.example.com").unwrap();
         let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
-        let data = NodeSubject::member(node, rtdb_identity::PoolAddress::new("cell", "orders").unwrap());
-        let names = alternative_names(&codec, Some(&clients), &data);
+        let scope = PoolAddress::new("cell", "orders").unwrap();
+        let member = NodeSubject::member(node, scope.clone());
+        let follower = NodeSubject::follower(node, scope).unwrap();
+        let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
+        let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(Some(domain.clone()))));
+
+        let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &member).await.unwrap();
         assert_eq!(names.iter().filter_map(GeneralName::dns_name).collect::<Vec<_>>(), ["orders.cell.example.com"]);
-        assert_eq!(names.iter().filter_map(GeneralName::uniform_resource_identifier).count(), 3);
-        let control = NodeSubject::member(node, rtdb_identity::PoolAddress::control("cell").unwrap());
-        assert!(alternative_names(&codec, Some(&clients), &control).iter().all(|name| name.dns_name().is_none()));
-        assert!(alternative_names(&codec, None, &data).iter().all(|name| name.dns_name().is_none()));
+        for (subject, names) in [
+            (member, names),
+            (follower.clone(), alternative_names(&codec, None, &domain, &bindings, &follower).await.unwrap()),
+        ] {
+            let uris = names.iter().filter_map(GeneralName::uniform_resource_identifier).collect::<Vec<_>>();
+            assert_eq!(uris.iter().filter(|uri| uri.starts_with(DOMAIN_SAN_PREFIX)).copied().collect::<Vec<_>>(),
+                ["urn:logkeeper:domain:storage-main"]);
+            assert_eq!(codec.decode(&mut uris.into_iter()).unwrap(), subject);
+        }
+    }
+
+    #[tokio::test]
+    async fn issuance_rechecks_the_domain_and_refuses_missing_foreign_or_unavailable_bindings() {
+        let codec = rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec;
+        let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let subject = NodeSubject::member(node, PoolAddress::new("cell", "orders").unwrap());
+        let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
+        let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(Some(domain.clone()))));
+        assert!(alternative_names(&codec, None, &domain, &bindings, &subject).await.is_ok());
+        for bound in [None, Some(DomainName::try_from("another-domain".to_owned()).unwrap())] {
+            *bindings.0.lock().unwrap() = Ok(bound);
+            let error = alternative_names(&codec, None, &domain, &bindings, &subject).await.unwrap_err();
+            assert_eq!(error.code, rtdb_identity::errors::ISSUANCE_REFUSED);
+        }
+        let error = unavailable(crate::errors::ISSUANCE, "binding unavailable");
+        *bindings.0.lock().unwrap() = Err(error.clone());
+        assert_eq!(alternative_names(&codec, None, &domain, &bindings, &subject).await.unwrap_err(), error);
+    }
+
+    #[tokio::test]
+    async fn reserved_pool_names_need_no_binding_and_carry_no_storage_domain() {
+        let codec = rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec;
+        let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
+        let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(None)));
+        let clients = ClientDomain::new("cell.example.com").unwrap();
+        let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        for pool in ["control", KEEPERS_POOL] {
+            let subject = NodeSubject::member(node, PoolAddress::new("cell", pool).unwrap());
+            let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &subject).await.unwrap();
+            assert!(names.iter().all(|name| name.dns_name().is_none()));
+            let uris = names.iter().filter_map(GeneralName::uniform_resource_identifier).collect::<Vec<_>>();
+            assert_eq!(uris.len(), 3);
+            assert_eq!(codec.decode(&mut uris.into_iter()).unwrap(), subject);
+        }
     }
 }

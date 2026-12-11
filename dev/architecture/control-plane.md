@@ -513,6 +513,8 @@ Control recovers a lost reply through `rtdb.cell.v1.Cell/GetCellAccount` on the 
 Each returned state and revision comes from its own live register read, with no shared snapshot across entries or pages.
 The issuer's IAM-authenticated function URL delegates to the organization, and the issuer restricts signing to an Open account and that account's `m-<account>-` pool namespace.
 The issuer follows the account register on demand for each eligible member request, including renewal, by a fresh account-key read from home storage.
+Each issue or renewal of a data-pool certificate also reads that pool's create-only `PoolDomain` in home storage.
+The [trust subsystem](trust.md) defines the signed domain name and the refusal on disagreement with the deployment.
 Membership performs constant work for each account edit or issuance and has no whole-cell materialization or restart dependency.
 An unreadable member record fails admission closed.
 The cell CA and issuer, the control identity and the KMS administration authority stay in home.

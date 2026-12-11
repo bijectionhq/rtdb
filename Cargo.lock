@@ -5009,16 +5009,19 @@ dependencies = [
 name = "rtdb-identity-issuer"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "aws-config",
  "aws-sdk-acmpca",
  "aws-sdk-s3",
  "reqwest",
  "rtdb-budget",
+ "rtdb-cell",
  "rtdb-effects",
  "rtdb-identity",
  "rtdb-identity-aws",
  "rtdb-net",
  "rtdb-outbound",
+ "rtdb-value",
  "serde_json",
  "tokio",
 ]

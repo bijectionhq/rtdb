@@ -1,7 +1,8 @@
 use super::{NodeSubject, SubjectCodec, UrnSubjectCodec};
-use rtdb_value::error::Result;
+use rtdb_value::{error::Result, names::DomainName};
 
 pub const KEEPERS_POOL: &str = "keepers";
+pub const DOMAIN_SAN_PREFIX: &str = "urn:logkeeper:domain:";
 const CODEC: UrnSubjectCodec = UrnSubjectCodec::new("urn:logkeeper:");
 
 pub struct LogkeeperSubjectCodec;
@@ -15,9 +16,24 @@ impl SubjectCodec for LogkeeperSubjectCodec {
         CODEC.encode(subject)
     }
 
-    /// Logkeeper's retired role names are ignored; RTDB's follower role is read.
+    /// RTDB reads the node subject and validates the shape of the separate Logkeeper domain SAN when present.
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
-        CODEC.decode(&mut names.filter(|name| *name == FOLLOWER_ROLE || !name.starts_with("urn:logkeeper:role:")))
+        let mut domains = Vec::new();
+        let subject = CODEC.decode(&mut names.filter(|name| {
+            if let Some(domain) = name.strip_prefix(DOMAIN_SAN_PREFIX) {
+                domains.push(domain);
+                return false;
+            }
+            *name == FOLLOWER_ROLE || !name.starts_with("urn:logkeeper:role:")
+        }))?;
+        match domains.as_slice() {
+            [] => Ok(subject),
+            [domain] if !subject.scope.is_control() && subject.scope.pool() != KEEPERS_POOL => {
+                DomainName::try_from((*domain).to_owned()).map_err(|_| super::invalid("The certificate names an invalid storage domain"))?;
+                Ok(subject)
+            }
+            _ => Err(super::invalid("The certificate repeats a storage domain or names one for a reserved pool")),
+        }
     }
 }
 
@@ -46,5 +62,28 @@ mod tests {
         assert!(names.contains(&FOLLOWER_ROLE.to_owned()));
         names.push("urn:logkeeper:role:worker".into());
         assert_eq!(LogkeeperSubjectCodec.decode(&mut names.iter().map(String::as_str)).unwrap(), follower);
+    }
+
+    #[test]
+    fn a_logkeeper_domain_san_is_read_only_on_a_data_pool_subject() {
+        let node = NodeId::new(Uuid::from_u128(1)).unwrap();
+        for (pool, valid) in [("orders", true), ("control", false), (KEEPERS_POOL, false)] {
+            let subject = NodeSubject::member(node, PoolAddress::new("cell-a", pool).unwrap());
+            let mut names = LogkeeperSubjectCodec.encode(&subject);
+            names.push(format!("{DOMAIN_SAN_PREFIX}blue"));
+            let decoded = LogkeeperSubjectCodec.decode(&mut names.iter().map(String::as_str));
+            if valid {
+                assert_eq!(decoded.unwrap(), subject);
+            } else {
+                assert!(decoded.is_err(), "{pool}");
+            }
+        }
+        let subject = NodeSubject::member(node, PoolAddress::new("cell-a", "orders").unwrap());
+        let mut names = LogkeeperSubjectCodec.encode(&subject);
+        names.push(format!("{DOMAIN_SAN_PREFIX}invalid/domain"));
+        assert!(LogkeeperSubjectCodec.decode(&mut names.iter().map(String::as_str)).is_err());
+        names.pop();
+        names.extend([format!("{DOMAIN_SAN_PREFIX}blue"), format!("{DOMAIN_SAN_PREFIX}green")]);
+        assert!(LogkeeperSubjectCodec.decode(&mut names.iter().map(String::as_str)).is_err());
     }
 }

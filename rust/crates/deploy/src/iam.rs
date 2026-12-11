@@ -354,6 +354,9 @@ fn issuer_statements() -> Vec<Statement> {
         Statement::allow("ReadMemberAccount".into(), vec!["s3:GetObject"], vec![cell_accounts()], None),
         Statement::allow("FindMemberAccount".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
             Some(Condition::Prefixes(vec![cell_accounts()]))),
+        Statement::allow("ReadIssuerPoolDomain".into(), vec!["s3:GetObject"], vec![pool_domain()], None),
+        Statement::allow("FindIssuerPoolDomain".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
+            Some(Condition::Prefixes(vec![pool_domain()]))),
     ]
 }
 

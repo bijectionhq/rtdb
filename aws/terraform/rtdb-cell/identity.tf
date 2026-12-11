@@ -6,8 +6,9 @@
 #                                                   └─► acm-pca:IssueCertificate, GetCertificate on this CA only
 #
 # The function maps the caller's assumed-role ARN to `{cell, pool}` (`rtdb.<cell>.<pool>.node` and `.worker` name
-# `<pool>`, `rtdb.<cell>.control` names the reserved pool `control`); a certificate names no role. It takes the node
-# id from the ECS task id, and issues for T_cert = 24 h with the BlankEndEntityCertificate_APIPassthrough template. Processes
+# `<pool>`, `rtdb.<cell>.control` names the reserved pool `control`).
+# It reads a data pool's storage-domain SAN from the create-only PoolDomain binding.
+# It takes the node id from the ECS task id, and issues for T_cert = 24 h with the BlankEndEntityCertificate_APIPassthrough template. Processes
 # renew every T_cert/3 = 8 h over the same key.
 #
 # `var.ca.type` selects the CA: ROOT (the default, for preview cells) is self-signed; SUBORDINATE is signed by
@@ -62,7 +63,7 @@ resource "aws_acmpca_certificate_authority_certificate" "cell" {
   certificate_chain         = local.ca_root ? null : aws_acmpca_certificate.cell[0].certificate_chain
 }
 
-# The function can read the home account registers for admission, sign with this CA and write to its own log group.
+# The function can read membership and pool-domain records, sign with this CA and write to its own log group.
 resource "aws_iam_role" "issuer" {
   count = local.own_identity ? 1 : 0
   name  = "${var.name}-issuer"
@@ -133,6 +134,7 @@ resource "aws_lambda_function" "issuer" {
       RTDB_ISSUER_ACCOUNT          = local.account
       RTDB_ISSUER_REGISTERS_BUCKET = aws_s3_bucket.registers.bucket
       RTDB_ISSUER_CELL             = var.cell
+      RTDB_ISSUER_STORAGE_DOMAIN   = local.domain
       RTDB_ISSUER_CA_ARN           = aws_acmpca_certificate_authority.cell[0].arn
       RTDB_ISSUER_SUBJECT_CODEC    = "logkeeper"
       RTDB_AWS_HTTPS_CA_PEM        = var.aws_https_ca_pem

@@ -321,6 +321,11 @@ rule LeafLivesAtMostFiveMinutes {
 -- A TLS-configured PostgreSQL listener refuses plaintext startup and derives its proof from the presented client chain.
 -- Development Flight TLS binds only to loopback addresses.
 
+-- A data-pool certificate issued by the cell's AWS issuer carries the URI SAN `urn:logkeeper:domain:<d>`.
+-- The issuer reads the create-only PoolDomain of the pool named by the authenticated task role before signing each issue or renewal.
+-- It refuses signing on a missing or unreadable binding or when the bound domain differs from the deployment's storage domain.
+-- Certificates of the reserved control and keepers pools carry no storage-domain SAN.
+
 rule ListenerKeyMaterialIsPem {
     -- The runtime reads TLS key material as PEM only: a certificate chain, leaf first, and its unencrypted private key, which no group or other user can read.
     -- No JKS or PKCS#12 keystore is decoded at runtime; the offline import tool converts one to PEM once.
