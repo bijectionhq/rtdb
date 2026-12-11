@@ -3660,6 +3660,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: The verifier exposes only committed Mark header time after opening the Exact seal and rejects a timed Mark below any owner's committed time before raising client state. Equality is permitted by V11. Untimed Marks yield no judge time.
 - maps-to: R87 §2.13.1 R96-E (m-v), R79 §3.3, SHARD-v2 §6 V11.
 - mutation-controls: skip the owner-time check, reject a valid tied time, refuse every timed Control Mark.
+- shell classifications: MOVED — cut-verifier step 1 follows the shared Mark authentication that opens the timestamp. LOST — none.
 
 ## Ordered erasure unit bindings
 
