@@ -9,7 +9,8 @@ use rtdb_fold_persisted::{
 };
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{
-    allocation::ObjectAllocator, reclaim_ledger::{CollectionRecords, StagedPayloadKey}, unit_name::UnitName, unit_store::UnitStore,
+    allocation::ObjectAllocator, keyrings::KeyringRegions,
+    reclaim_ledger::{CollectionRecords, StagedPayloadKey}, unit_name::UnitName, unit_store::UnitStore,
 };
 use rtdb_value::{error::Result, object::PhysicalObjectName, unit_digest::ProtectedUnits};
 use uuid::Uuid;
