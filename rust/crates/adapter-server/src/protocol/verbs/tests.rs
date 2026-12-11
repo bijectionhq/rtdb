@@ -1292,6 +1292,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
         Ok(verbs::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
             after: read.after, through: Some(cut(head)), groups, sealed: None,
             after_event: None, through_event: None,
+            range_completeness: Vec::new(),
         }), Default::default()))
     }
 
@@ -1863,6 +1864,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         groups: vec![],
         sealed: None,
         after_event: None, through_event: None,
+        range_completeness: Vec::new(),
     };
     assert!(data::change_page(&page, &open, 4, None, &interests).is_ok());
     assert!(data::change_page(&page, &open, 3, None, &interests).is_err(), "a page starts at the feed's position");
@@ -3344,6 +3346,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         groups: Vec::new(),
         sealed,
         after_event: None, through_event: None,
+        range_completeness: Vec::new(),
     };
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
@@ -3365,6 +3368,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
         groups: Vec::new(), sealed: None,
         after_event: None, through_event: None,
+        range_completeness: Vec::new(),
     };
     assert!(directory::sealed_change_page(&zero_page, zero_request, &interests()).is_ok());
     let zero_with_seal = proto::RowChangePage { sealed: Some(seal(1, proto::SealKind::Exact)), ..zero_page };

@@ -514,6 +514,8 @@ entity EmbeddedTypedFeedPage {
     -- Erasure removes images from the event in place; a reader with address authority can still read its address.
     -- A page obeys the group, event and charged-byte limits, including when its last group is a prefix of one commit.
     -- A partial page resumes immediately after its last event receipt.
+    -- A page marks complete-through for each named place's storage-key range.
+    -- A partial page marks at most the version strictly before its final partial commit.
     -- Each receipt names the writer's database, commit and event ordinal and can be stored in the same append as consumer effects.
     -- Scoped SQL Changes uses the batch's version to select the declaration governing its images.
     after_version: Integer
@@ -563,6 +565,9 @@ entity TypedFeedPage {
     -- A sealed (paged) read names 1 to 64 interests; a live feed's interests are bounded by its memory alone.
     -- A page reads of each interested table only the storage keys of its interests' explicit places, one key range
     -- per place (the place's length and bytes as the key prefix).
+    -- A delivered page reports inclusive whole-version completeness for each named range under its interest's own selection and authority.
+    -- A range can advance with no selected events, but never into a partly delivered commit.
+    -- A feed of a single named range can advance once the owners of that range have completed the interval.
     -- It reads the whole table only when an interest on it follows every place or a place family, whose places hold
     -- no single key range.
     -- Ledger erases become feed events at their version on the receiving history, including a recorded local reflection of an ancestor erase.

@@ -146,6 +146,11 @@ pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &Interest
 
     let invalid = || internal("invalid adapter changes page");
     let database = &page.through.as_ref().ok_or_else(invalid)?.database_id;
+    if !page.range_completeness.is_empty() && !interests.range_completeness(through, page.through_event.is_some())
+        .eq(page.range_completeness.iter().cloned())
+    {
+        return Err(invalid());
+    }
     let mut previous = None;
     let mut last_position = None;
     for group in &page.groups {

@@ -23,7 +23,7 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, ReceiptedChange, RowChange, feed_window, group_limit, prior_images, retain_latest_rows},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, ReceiptedChange, RowChange, feed_window, group_limit, prior_images, range_completeness, retain_latest_rows},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -720,7 +720,7 @@ impl MemoryDatabase {
         };
         let Some(selection) = selection else {
             return Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state),
-                cursor: ChangeCursor::Commit(Version(through)), groups: Vec::new() });
+                cursor: ChangeCursor::Commit(Version(through)), groups: Vec::new(), range_completeness: Vec::new() });
         };
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
         let group_limit = group_limit(limits.groups);
@@ -763,7 +763,8 @@ impl MemoryDatabase {
             }
         }
         let through = next.version().0;
-        Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups })
+        let range_completeness = range_completeness(selection, next.version(), next.ordinal().is_some()).collect();
+        Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups, range_completeness })
     }
 
     /// One bounded page of the live expiry index at a retained cut, ordered by expiry, table and storage key.
@@ -3573,6 +3574,27 @@ mod tests {
     }
 
     #[test]
+    fn archive_range_completeness_resumes_at_whole_commits_in_memory() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "first", b"unit"), put(2, "second", b"unit")]);
+        let selection = Selection { table: table(), places: [b"one".to_vec(), b"idle".to_vec()].into(),
+            families: BTreeSet::new(), filter: None, ids_only: false };
+        let scope = ReaderScope::Unrestricted;
+        let limits = ChangeLimits { events: 1, ..Default::default() };
+        let read = |cursor| db.changes(cursor, None, limits, &selection, &scope).unwrap();
+        let Changes::Page { cursor, range_completeness, .. } = read(ChangeCursor::Commit(Version(1)))
+            else { panic!("expected a partial page") };
+        assert!(cursor.ordinal().is_some());
+        assert_eq!(range_completeness.len(), 2);
+        assert!(range_completeness.iter().all(|range| range.complete_through == Version(1)));
+        let Changes::Page { cursor, range_completeness, .. } = read(cursor) else { panic!("expected a complete page") };
+        assert_eq!(cursor, ChangeCursor::Commit(Version(2)));
+        assert_eq!(range_completeness.len(), 2);
+        assert!(range_completeness.iter().all(|range| range.complete_through == Version(2)));
+    }
+
+    #[test]
     fn memory_changes_resume_inside_a_commit_after_erasure() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -3583,7 +3605,7 @@ mod tests {
         let scope = ReaderScope::Unrestricted;
         let start = ChangeCursor::Commit(Version(1));
         let one = ChangeLimits { events: 1, ..ChangeLimits::default() };
-        let Changes::Page { cursor, through, groups } = db.changes(start, Some(2), one, &selection, &scope).unwrap()
+        let Changes::Page { cursor, through, groups, .. } = db.changes(start, Some(2), one, &selection, &scope).unwrap()
             else { panic!("first event") };
         let first = &groups[0].events[0];
         assert_eq!(first.receipt.commit, through.basis);

@@ -137,7 +137,7 @@ impl MemoryDatabase {
         let window = indexed_change_window(after, through, expected, &mut history).await?;
         let page = self.change_page(ChangeCursor::Commit(Version(after)), Some(window.through.basis.position()),
             limits, window.opening.rows(interest.0), ValidSelect::All, scope)?;
-        let Changes::Page { mut through, cursor, mut groups } = page else {
+        let Changes::Page { mut through, cursor, mut groups, range_completeness } = page else {
             return Err(DerivedReadToken::invalid());
         };
         if cursor.ordinal().is_some() {
@@ -154,7 +154,7 @@ impl MemoryDatabase {
             return Err(DerivedReadToken::invalid());
         }
         let (registry_frontier, changed) = window.frontier(through).ok_or_else(DerivedReadToken::invalid)?;
-        let changes = Changes::Page { through, cursor: ChangeCursor::Commit(through.basis.version()), groups };
+        let changes = Changes::Page { through, cursor: ChangeCursor::Commit(through.basis.version()), groups, range_completeness };
         Ok(match changed {
             Some(registry_pin) => IndexedSealedChanges::RegistryChanged { prefix: changes, registry_frontier, registry_pin },
             None => IndexedSealedChanges::Page { changes, registry_frontier },

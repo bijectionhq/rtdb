@@ -301,6 +301,18 @@ impl<A> InterestIndex<A> {
         self.tables.get(table).into_iter().flat_map(|interests| interests.scopes.iter().map(|(scope, _)| scope))
     }
 
+    pub fn range_completeness(&self, through: u64, partial: bool) -> impl Iterator<Item = proto::ChangeRangeCompleteness> + '_ {
+        self.interests.iter().filter_map(|(&interest, registered)| Some((interest, registered.target.selection()?)))
+            .flat_map(move |(interest, selection)| {
+                rtdb_typed::changes::range_completeness(selection, rtdb_value::coord::Version(through), partial)
+                    .map(move |bound| proto::ChangeRangeCompleteness {
+                        interest,
+                        range: Some(proto::ByteRange { start: bound.start.into(), end: bound.end.map(Into::into) }),
+                        complete_through: bound.complete_through.0,
+                    })
+            })
+    }
+
     /// An address alone proves only table membership.
     pub fn reading_markers<'a>(&'a self, table: &TableName)
         -> impl Iterator<Item = (InterestId, &'a ReaderScope)> + 'a

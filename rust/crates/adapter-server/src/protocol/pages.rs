@@ -258,6 +258,7 @@ async fn project_change_window<A>(
         wire_groups = covered.into_iter().map(|group| encode_group(group.at.0, group.events, &tables)).collect::<Outcome<_>>()?;
     }
     let time = times.get(&last).ok_or_else(incomplete)?;
+    let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
     let page = proto::RowChangePage {
         after: read.after,
         through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
@@ -265,6 +266,7 @@ async fn project_change_window<A>(
         sealed: None,
         after_event: read.after_event.cloned(),
         through_event,
+        range_completeness,
     };
     Ok(ProjectedChanges::Answer(RowChangeResponse::Page(page)))
 }
@@ -658,6 +660,32 @@ mod tests {
         assert_eq!(next.groups[0].events[0].interest, 2);
         assert_eq!(next.groups[0].events[0].writer_receipt, first_event.writer_receipt);
         assert_eq!(next.through_event.as_ref().unwrap().interest, 2);
+    }
+
+    #[tokio::test]
+    async fn archive_range_completeness_excludes_the_partial_commit_and_advances_on_empty_ranges() {
+        let mut interests = InterestIndex::default();
+        interests.register(1, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        interests.register(2, selection("items", &[b"idle"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        let touches = (1..=2).map(|key| rtdb_database::feeds::AdapterTouch {
+            at: 9, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]),
+            change: AdapterChange::Delete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
+        }).collect();
+        let source = Recording(Mutex::default(), touches, Vec::new());
+        let database = DatabaseId([1; 16]);
+        let limits = ChangeLimits { events: 1, ..Default::default() };
+        let read = TypedChangesRead { interests: &interests, after: 8, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
+        let RowChangeResponse::Page(first) = project_typed_changes(&source, database, read).await.unwrap() else { panic!("expected a page") };
+        let event = first.through_event.as_ref().unwrap();
+        let decoded = |page: &proto::RowChangePage| page.range_completeness.iter().map(|mark| {
+            let range = mark.range.as_ref().unwrap();
+            (mark.interest, (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec())), mark.complete_through)
+        }).collect::<Vec<_>>();
+        assert_eq!(decoded(&first), [(1, place_range(b"home"), 8), (2, place_range(b"idle"), 8)]);
+        let resume = TypedChangesRead { interests: &interests, after: 9, through: None, limit_groups: 0, after_event: Some(event), event_pages: Some(limits) };
+        let RowChangeResponse::Page(second) = project_typed_changes(&source, database, resume).await.unwrap() else { panic!("expected a page") };
+        assert!(second.through_event.is_none());
+        assert_eq!(decoded(&second), [(1, place_range(b"home"), 9), (2, place_range(b"idle"), 9)]);
     }
 
     #[tokio::test]

@@ -2360,6 +2360,17 @@ message RowChangePage {
   ChangeEventPosition after_event = 5;
   // If present, the commit at through.position is only partly covered.
   ChangeEventPosition through_event = 6;
+  // Whole-version delivery coverage of each explicit place range selected by an interest.
+  // An empty range of events still advances. A partial commit is excluded.
+  repeated ChangeRangeCompleteness range_completeness = 7;
+}
+
+message ChangeRangeCompleteness {
+  uint64 interest = 1;
+  // The half-open storage-key range of the named place in that interest's table.
+  ByteRange range = 2;
+  // Inclusive version in the page's database, under the interest's selection and authority.
+  uint64 complete_through = 3;
 }
 
 message ChangesReply {

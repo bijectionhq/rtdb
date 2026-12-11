@@ -61,6 +61,7 @@
     "typed.positioned-witness-events",
     "typed.primary-rows",
     "typed.purge-family-mask",
+    "typed.range-completeness",
     "typed.reaction-dues",
     "typed.read-request-bytes",
     "typed.refusal-query-work",

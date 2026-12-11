@@ -85,8 +85,33 @@ fn bounded(requested: u32, max: usize) -> usize {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Changes {
-    Page { through: TimedCut, cursor: ChangeCursor, groups: Vec<ChangeGroup<ReceiptedChange>> },
+    Page {
+        through: TimedCut,
+        cursor: ChangeCursor,
+        groups: Vec<ChangeGroup<ReceiptedChange>>,
+        range_completeness: Vec<RangeCompleteness>,
+    },
     Restored { cap: Version, at: Version, cap_time: Option<Timestamp> },
+}
+
+/// A storage-key range covered by the admitted selection through a whole version.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RangeCompleteness {
+    pub start: Vec<u8>,
+    pub end: Option<Vec<u8>>,
+    pub complete_through: Version,
+}
+
+/// The delivery cursor caps each named range, even when its source finished reading further.
+pub fn range_completeness(
+    selection: &Selection, through: Version, partial: bool,
+) -> impl Iterator<Item = RangeCompleteness> + '_ {
+    let complete = through.0.checked_sub(u64::from(partial)).map(Version);
+    selection.places.iter().filter_map(move |place| {
+        let complete_through = complete?;
+        let (start, end) = rtdb_value::place::place_key_range(place)?;
+        Some(RangeCompleteness { start, end, complete_through })
+    })
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

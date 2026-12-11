@@ -579,6 +579,7 @@ impl ReadCall {
                     }),
                     groups: Vec::new(), sealed: None,
                     after_event: request.after_event.cloned(), through_event: None,
+                    range_completeness: Vec::new(),
                 }),
             }
         } else {
