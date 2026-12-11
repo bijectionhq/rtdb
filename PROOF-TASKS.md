@@ -3961,6 +3961,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.3 and C.11 D2 SJ5; `ScopeDueAdvance`, `scope-rearm-on-settlement-input`, `spec/shard.allium`.
 - mutation-controls: recheck only in the purge pass, check before publishing the keys, omit the indexed predecessor keys, or re-arm only the erase-time owners.
 - shell classifications: MOVED — none. LOST — none.
+- D2 shell rebind classifications: MOVED — `owner-mask-fence` retains durable claim and swept records before a rewrite and audit, `terminal-disposal` retains the qualified ledger deadline, and `erase-retirement` retains archive and frontier ordering. All three follow the post-publication callback. LOST — none.
 
 ## R87 X1-D participant batch settlement
 

@@ -156,7 +156,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "erasure rewrites and judges punctures against the ledger deadline even on held roots": "let mut outcome = swap\\.rebuild\\(&erased, &family, writer_epoch, &members, &covered, entry\\.erase_by, &mut content, &intent\\)\\.await\\?;\\s*if outcome\\.punctured > 0 \\{\\s*erase_ledger::record_punctured\\(marking\\.as_ref\\(\\), &domain, issuer, position\\)\\.await\\?;\\s*\\}\\s*//[^\\n]*\\s*if let Some\\(swept\\) = outcome\\.swept\\(pass, has_claim\\) \\{[^}]*\\}\\s*swap\\.judge_punctures\\(marking\\.as_ref\\(\\), &domain, issuer, position, entry\\.erase_by, &mut outcome\\)\\.await\\?;"
+        "erasure rewrites and judges punctures against the ledger deadline even on held roots": "let mut outcome = swap\\.rebuild\\(&erased, &family, writer_epoch, &members, &covered, entry\\.erase_by, &mut content, &intent\\)\\.await\\?;\\s*if outcome\\.punctured > 0 \\{\\s*erase_ledger::record_punctured\\(marking\\.as_ref\\(\\), &domain, issuer, position\\)\\.await\\?;\\s*\\}\\s*//[^\\n]*\\s*if let Some\\(swept\\) = outcome\\.swept\\(pass, has_claim\\) \\{[^}]*?marks\\.publish\\(\\)\\.await\\?;\\s*if placed_settlement \\{ self\\.storage\\.after_settlement_input\\(issuer, position, None\\)\\.await\\?; \\}\\s*\\}\\s*swap\\.judge_punctures\\(marking\\.as_ref\\(\\), &domain, issuer, position, entry\\.erase_by, &mut outcome\\)\\.await\\?;"
       }
     },
     {

@@ -1446,7 +1446,7 @@ class ShellTests(unittest.TestCase):
             ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
              "let archived = archive.read(issuer, position).await?;", "let archived = None;"),
             ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
-             "let record = retirement::publish(store, domain, eligible).await?;\n            retirement::remove(store, objects, domain, issuer, position).await?;",
+             "let record = retirement::publish(store, domain, eligible).await?;\n            self.storage.after_settlement_input(issuer, position, Some(&entry.anchors)).await?;\n            retirement::remove(store, objects, domain, issuer, position).await?;",
              "retirement::remove(store, objects, domain, issuer, position).await?;\n            let record = retirement::publish(store, domain, eligible).await?;"),
             ("the hosted archive precedes arming collection on every settled status retry",
              "archive.archive(site.database, position, receipt).await?;\n                site.arm_erase_collection().await?;",
@@ -15020,7 +15020,7 @@ class ShellTests(unittest.TestCase):
             ("a retired database's settled disposal is recorded with its coverage, discharging its files in the receipt (SHARD-v2 R53)",
              "progress.write(erased.issuer, erased.position, &EraseProgress::Disposed { db: *database.as_bytes(), end: *through }).await?;", ("",)),
             ("the pass claims its whole family window, holding, clear and retired, durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
-             "                marks.publish().await?;\n            }\n            let mut outcome", ("            }\n            let mut outcome",)),
+             "records.write(issuer, position, &claim).await?;\n                marks.publish().await?;", ("records.write(issuer, position, &claim).await?;",)),
             ("the pass's work record names the pass that claimed (SHARD-v2 R53)",
              "if let Some(swept) = outcome.swept(pass, has_claim) {",
              ("if let Some(swept) = outcome.swept(Uuid::new_v4().into_bytes(), has_claim) {",)),
@@ -25176,7 +25176,8 @@ class ShellTests(unittest.TestCase):
              "self.storage.after_settlement_input(issuer, position, Some(&entry.anchors)).await?;",
              ("self.storage.after_settlement_input(issuer, position, None).await?;",)),
         ):
-            self.check_rejected_replacements(shell, law, original, mutants)
+            self.check_rejected_replacements(shell, law, original, mutants,
+                occurrences=3 if law == "SJ5 every published shard input rechecks the receipt" else 1)
 
     def test_r87_scope_reseat_compactions_follow_folded_owner_work(self):
         shell = "scope-due-reseat"
