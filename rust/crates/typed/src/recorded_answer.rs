@@ -71,7 +71,7 @@ impl AnswerErasure {
         Ok(())
     }
 
-    fn add_units(&mut self, row: &Row, budget: &mut impl Admission) -> Result<()> {
+    pub(crate) fn add_units(&mut self, row: &Row, budget: &mut impl Admission) -> Result<()> {
         for unit in &row.units {
             if self.units.insert(UnitDigest::of(unit)) {
                 budget.charge(std::mem::size_of::<UnitDigest>() as u64)?;
@@ -80,7 +80,7 @@ impl AnswerErasure {
         Ok(())
     }
 
-    fn add_version(&mut self, table: &TableRef, version: VersionId, row: &Row, budget: &mut impl Admission) -> Result<()> {
+    pub(crate) fn add_version(&mut self, table: &TableRef, version: VersionId, row: &Row, budget: &mut impl Admission) -> Result<()> {
         if self.versions.entry(table.clone()).or_default().insert(version) {
             budget.charge(std::mem::size_of::<VersionId>() as u64)?;
         }
@@ -197,7 +197,12 @@ impl RecordedAnswer {
         let witness = WitnessEvidence::new(cut, incarnation, scope, selection, footprint.into_answer_ranges(), cut.system_time);
         let spans_places = query.predicate.spans_places();
         let query = Query { predicate, ..query.clone() };
-        Ok(Some(Self { witness, query, digest, spans_places, erasure: AnswerErasure::default(), aggregate_page, signed_vector }))
+        let erasure = if matches!(query.shape, Shape::Rows { .. }) {
+            answer.row_erasure.clone().ok_or_else(AnswerReadToken::invalid)?
+        } else {
+            AnswerErasure::default()
+        };
+        Ok(Some(Self { witness, query, digest, spans_places, erasure, aggregate_page, signed_vector }))
     }
 
     pub fn witness(&self) -> &WitnessEvidence<WitnessSelection, SummaryWitness> { &self.witness }
@@ -211,11 +216,11 @@ impl RecordedAnswer {
     ) -> Result<AnswerErasure> {
         let cut = self.witness.cut();
         let predicate = &self.query.predicate;
-        let mut erasure = AnswerErasure::default();
+        let mut erasure = self.erasure.clone();
         let table = predicate.table.table_ref();
         let visibility = source.visibility_column(&table);
         let access = scope.for_table(visibility.is_some());
-        if access != RowAccess::Hidden {
+        if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::Rows { .. }) {
             let defined = &definitions[&predicate.table];
             let destinations = self.witness.footprint().membership_destinations();
             let rows = if let Some(unit) = crate::read::query_unit(&self.query) {

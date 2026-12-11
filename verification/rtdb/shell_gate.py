@@ -18924,11 +18924,13 @@ class ShellTests(unittest.TestCase):
     def test_primary_row_page_cannot_decode_or_retain_without_allowance(self):
         law = "a Rows window cannot materialize beyond the limit plus one block"
         for original, replacement in (
-            ("Self { unread: rows, unretained: rows }", "Self { unread: usize::MAX, unretained: rows }"),
+            ("Self { unread: rows, unretained: rows, unexamined_history: rows }",
+             "Self { unread: usize::MAX, unretained: rows, unexamined_history: rows }"),
             ("allowance.read(1)?;", "let _ = allowance;"),
             ("allowance.read(keyed[*trie].page_rows(*page, &self.memory).await?)?;", "let _ = allowance;"),
             ("allowance.read(keyed.page_rows(page, &self.memory).await?)?;", "let _ = allowance;"),
             ("allowance.retain()?;", "let _ = allowance;"),
+            ("allowance.examine_history_header()?;", "let _ = allowance;"),
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 
@@ -18940,6 +18942,12 @@ class ShellTests(unittest.TestCase):
              "NonZeroUsize::new(wanted - window.keys_examined)", "NonZeroUsize::new(wanted)"),
             ("embedded primary Rows hydrate only the bounded ordered prefix",
              ".take(remaining) {", ".take(usize::MAX) {"),
+            ("ordinary Rows selects a bounded row plan before the scalar read ranges",
+             "if is_row_page(query) && !ordered_queries.contains_key(&number) {", "if false {"),
+            ("ordinary Rows selects a bounded row plan before the scalar read ranges",
+             "!is_section_query(query) && !is_row_page(query)", "!is_section_query(query)"),
+            ("recorded Rows carry their bounded erasure evidence without a second data seek",
+             "if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::Rows { .. }) {", "if access != RowAccess::Hidden {"),
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 

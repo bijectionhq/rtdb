@@ -48,10 +48,10 @@ impl<'a> OrderedRanges<'a> {
     }
 
     pub(crate) async fn seek_row_window(
-        &self, table: &TableRef, range: &TypedRange, wanted: std::num::NonZeroUsize,
+        &self, table: &TableRef, range: &TypedRange, reverse: bool, wanted: std::num::NonZeroUsize,
         allowance: &mut RowWindowAllowance, budget: &mut ReadBudget,
     ) -> Result<Vec<(EntityId, Vec<StoredEvent>)>> {
-        let seek = self.storage.seek_row_window(&self.head, table, self.cut, range, wanted, allowance, &mut budget.0).await?;
+        let seek = self.storage.seek_row_window(&self.head, table, self.cut, range, reverse, wanted, allowance, &mut budget.0).await?;
         tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
         Ok(seek.entries.into_iter().next().expect("one storage-key range"))
     }

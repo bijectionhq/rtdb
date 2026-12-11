@@ -19,10 +19,9 @@ use rtdb_fold_persisted::persisted::RowWindowAllowance;
 use rtdb_index::{projection::VersionId, ranked_sections::RankedSectionsAtPlace, router::CommittedRouter, section::{ScanDirection, SectionKey}};
 use rtdb_typed::{
     model::{Defined, SectionCoverage, TableName, held_table},
-    query::{Query, Shape},
-    read::{self, AdapterOrigin, AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, RowRange, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
+    query::Query,
+    read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, RowRange, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
-    seek::Index,
 };
 use rtdb_value::{
     cell::Cell,
@@ -139,13 +138,6 @@ pub(crate) async fn read_typed_at(
         scope.for_table(visibility_at_cut(head, &name.table_ref(), cut.basis).is_some()) != RowAccess::Hidden
     };
     let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
-    opened.extend(queries.iter()
-        .filter(|query| visible_table(&query.predicate.table)
-            && read::query_unit(query).is_none()
-            && !query.predicate.has_membership()
-            && (!query.predicate.families.is_empty() || (query.predicate.every_place()
-                && (read::is_section_query(query) || matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })))))
-        .map(|query| Index::Places.of(&query.predicate.table)));
     opened.insert(registry.clone());
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
     let definitions = registered(&captured, &mut admission).await?;
@@ -677,8 +669,12 @@ impl SectionSource for DurableSections<'_> {
             }
             return Ok(found);
         }
+        let place_range;
         let captured = match index {
-            KeyIndex::Places => &self.range,
+            KeyIndex::Places => {
+                place_range = OrderedRanges::open(self.head, self.storage, self.cut, &BTreeSet::from([table.clone()])).await?;
+                &place_range
+            }
             KeyIndex::Units => self.units.as_ref().expect("the typed reader opens the unit indexes it seeks"),
         };
         let found = seek_limited_ranges(captured, &table, ranges, wanted, budget).await?;
@@ -781,13 +777,15 @@ impl SectionSource for DurableSections<'_> {
                 }
             };
             let keys = byte_range(range.keys.clone())?;
-            let found = captured.seek_row_window(&table, &keys, remaining, &mut allowance, budget).await?;
+            let found = captured.seek_row_window(&table, &keys, range.reverse, remaining, &mut allowance, budget).await?;
             window.keys_examined += found.len();
             for (id, events) in found {
+                let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
+                window.set_frontier(key.clone());
                 visit_row_versions(captured, self.cut, self.cut.system_time, def, &id, &events, visible, |version, row| {
                     if let Some(owner) = owner && !self.owns_version(owner, &table, &row.0.place, version)? { return Ok(()); }
                     budget.charge(row.0.charged_bytes() as u64)?;
-                    window.push(row)
+                    window.push(version, row)
                 }).await?;
             }
         }

@@ -3,25 +3,37 @@
     {
       "paths": ["rust/crates/fold-persisted/src/persisted/read_set.rs"],
       "require": {
-        "a Rows window cannot materialize beyond the limit plus one block": "(?s)fn seek_row_window\\(.*?wanted: Some\\(wanted\\.get\\(\\)\\).*?&\\|_\\| true, Some\\(allowance\\).*?let rows = limit\\.get\\(\\)\\.saturating_add\\(rtdb_format::trie::TrieConfig::default\\(\\)\\.page_limit\\(\\)\\);.*?Self \\{ unread: rows, unretained: rows \\}.*?self\\.unread\\.checked_sub\\(rows\\)\\.ok_or_else\\(row_window_exhausted\\)\\?;.*?self\\.unretained\\.checked_sub\\(1\\)\\.ok_or_else\\(row_window_exhausted\\)\\?;.*?if allowance\\.is_some\\(\\) && !ordered_live \\{ return Err\\(row_window_exhausted\\(\\)\\); \\}.*?allowance\\.read\\(1\\)\\?;.*?allowance\\.read\\(keyed\\[\\*trie\\]\\.page_rows\\(\\*page, &self\\.memory\\)\\.await\\?\\)\\?;.*?keyed\\[\\*trie\\]\\.events.*?allowance\\.retain\\(\\)\\?;.*?allowance\\.read\\(keyed\\.page_rows\\(page, &self\\.memory\\)\\.await\\?\\)\\?;.*?keyed\\.events\\(page"
+        "a Rows window cannot materialize beyond the limit plus one block": "(?s)fn seek_row_window\\(.*?wanted: Some\\(wanted\\.get\\(\\)\\).*?&\\|_\\| true, Some\\(allowance\\).*?let rows = limit\\.get\\(\\)\\.saturating_add\\(rtdb_format::trie::TrieConfig::default\\(\\)\\.page_limit\\(\\)\\);.*?Self \\{ unread: rows, unretained: rows, unexamined_history: rows \\}.*?self\\.unread\\.checked_sub\\(rows\\)\\.ok_or_else\\(row_window_exhausted\\)\\?;.*?self\\.unretained\\.checked_sub\\(1\\)\\.ok_or_else\\(row_window_exhausted\\)\\?;.*?if allowance\\.is_some\\(\\) && !ordered_live \\{ return Err\\(row_window_exhausted\\(\\)\\); \\}.*?allowance\\.read\\(1\\)\\?;.*?allowance\\.read\\(keyed\\[\\*trie\\]\\.page_rows\\(\\*page, &self\\.memory\\)\\.await\\?\\)\\?;.*?keyed\\[\\*trie\\]\\.events.*?allowance\\.retain\\(\\)\\?;.*?allowance\\.examine_history_header\\(\\)\\?;.*?located\\.push\\(source\\?\\);.*?allowance\\.read\\(keyed\\.page_rows\\(page, &self\\.memory\\)\\.await\\?\\)\\?;.*?keyed\\.events\\(page"
       }
     },
     {
       "paths": ["rust/crates/typed/src/read/primary.rs"],
       "require": {
-        "primary Rows seek a bounded window after the storage key": "(?s)if let Some\\(\\(key, valid_start\\)\\) = after \\{.*?else \\{ seek::row_point\\(key\\)\\.1 \\}.*?let window = source\\.primary_rows\\(defined, &ranges\\(&query\\.predicate, after\\), rows, budget\\)\\.await\\?;.*?if page\\.len\\(\\) == limit \\{ return Ok\\(Answer::Rows \\{ rows: page, resume: last \\}\\); \\}"
+        "primary Rows seek a bounded window after the storage key": "(?s)if let Some\\(\\(key, valid_start\\)\\) = after \\{.*?else \\{ seek::row_point\\(key\\)\\.1 \\}.*?let takes = ranges\\(&query\\.predicate, destinations, after, reverse\\);.*?let window = source\\.primary_rows\\(defined, &takes, rows, budget\\)\\.await\\?;.*?if page\\.len\\(\\) == limit \\{ return Ok\\(\\(Answer::Rows \\{ rows: page, resume: last \\}, expiry\\)\\); \\}"
       }
     },
     {
       "paths": ["rust/crates/database/src/feeds/adapter_read.rs"],
       "require": {
-        "hosted primary Rows share one allowance across ranges and stop after one lookahead": "(?s)async fn primary_rows\\(.*?let mut allowance = RowWindowAllowance::new\\(limit\\);.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let Some\\(remaining\\) = NonZeroUsize::new\\(wanted - window\\.keys_examined\\) else \\{ break; \\};.*?captured\\.seek_row_window\\(&table, &keys, remaining, &mut allowance, budget\\)\\.await\\?;.*?window\\.keys_examined \\+= found\\.len\\(\\);"
+        "hosted primary Rows share one allowance across ranges and stop after one lookahead": "(?s)async fn primary_rows\\(.*?let mut allowance = RowWindowAllowance::new\\(limit\\);.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let Some\\(remaining\\) = NonZeroUsize::new\\(wanted - window\\.keys_examined\\) else \\{ break; \\};.*?captured\\.seek_row_window\\(&table, &keys, range.reverse, remaining, &mut allowance, budget\\)\\.await\\?;.*?window\\.keys_examined \\+= found\\.len\\(\\);"
       }
     },
     {
       "paths": ["rust/crates/typed/src/memory/source.rs"],
       "require": {
-        "embedded primary Rows hydrate only the bounded ordered prefix": "(?s)async fn primary_rows\\(.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let remaining = wanted - window\\.keys_examined;.*?table\\.rows\\.range\\(range\\.keys\\.0\\.clone\\(\\)\\.\\.\\).*?\\.take\\(remaining\\) \\{.*?window\\.keys_examined \\+= 1;.*?window\\.admit_history\\(history\\.len\\(\\), def\\.def\\.valid_time\\)\\?;"
+        "embedded primary Rows hydrate only the bounded ordered prefix": "(?s)async fn primary_rows\\(.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let remaining = wanted - window\\.keys_examined;.*?table\\.rows\\.range::<Vec<u8>, _>\\(\\(lower, upper\\)\\).*?if range\\.reverse \\{ keys\\.next_back\\(\\) \\} else \\{ keys\\.next\\(\\) \\}.*?in ordered\\.take\\(remaining\\) \\{.*?window\\.keys_examined \\+= 1;.*?window\\.admit_history\\(history\\.len\\(\\), def\\.def\\.valid_time\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/read.rs"],
+      "require": {
+        "ordinary Rows selects a bounded row plan before the scalar read ranges": "(?s)if is_row_page\\(query\\) && !ordered_queries\\.contains_key\\(&number\\) \\{.*?primary::answer\\(.*?continue;\\s*\\}.*?let selected = selected\\.into_iter\\(\\)\\.filter\\(\\|\\(number, query\\)\\| \\{\\s*!units\\.contains_key\\(number\\) && !ordered_queries\\.contains_key\\(number\\) && !is_section_query\\(query\\) && !is_row_page\\(query\\).*?let seek = captured\\.rows"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/recorded_answer.rs"],
+      "require": {
+        "recorded Rows carry their bounded erasure evidence without a second data seek": "(?s)let erasure = if matches!\\(query\\.shape, Shape::Rows \\{ \\.\\. \\}\\) \\{\\s*answer\\.row_erasure\\.clone\\(\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?.*?let mut erasure = self\\.erasure\\.clone\\(\\);.*?if access != RowAccess::Hidden && !matches!\\(self\\.query\\.shape, Shape::Rows \\{ \\.\\. \\}\\) \\{.*?source\\.rows"
       }
     }
   ]

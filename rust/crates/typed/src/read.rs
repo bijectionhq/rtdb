@@ -36,6 +36,7 @@ use sha2::{Digest, Sha256};
 
 use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace, text::epochs::{self, PartitionLimit, PublishedStatistics}, witness::{DerivedFootprint, MembershipRange, TotalTime}};
 use crate::summary_witness::{CoveredInputs, GroupInputs, SummaryWitness};
+use crate::recorded_answer::AnswerErasure;
 use crate::{index_projection::{ordered_slices, section_key}, filter::{Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
 
 mod primary;
@@ -119,6 +120,8 @@ pub struct TypedAnswer {
     pub answer: Answer<AdapterRow>,
     /// The signed ranges used by an ordered page or an index-served aggregate.
     pub section_footprint: Option<ReadFootprint>,
+    /// Dependencies for a row page, gathered from its bounded input window.
+    pub row_erasure: Option<AnswerErasure>,
 }
 
 impl TypedAnswer {
@@ -594,7 +597,7 @@ async fn answer_at<S: SectionSource>(
     let visible_table = |name: &TableName| scope.for_table(captured.visibility_column(&name.table_ref()).is_some()) != RowAccess::Hidden;
     let remaining = queries.iter().enumerate().filter(|(number, query)| {
         !query.is_describe() && !units.contains_key(number) && !ordered_queries.contains_key(number) && !query.predicate.has_membership()
-            && !matches!(query.shape, Shape::PrimaryRows { .. }) && visible_table(&query.predicate.table)
+            && !is_row_page(query) && visible_table(&query.predicate.table)
     });
     let seeks = ordered_seeks(captured, remaining, definitions);
     let entry_tables = units.keys().map(|&number| &queries[number].predicate.table)
@@ -602,6 +605,7 @@ async fn answer_at<S: SectionSource>(
     captured.prepare_units(&entry_tables).await?;
     let mut rows: BTreeMap<TableName, Vec<AdapterRow>> = BTreeMap::new();
     let mut section_answers = BTreeMap::new();
+    let mut row_erasures = BTreeMap::new();
     let mut unit_expiries = BTreeMap::new();
     for name in &names {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
@@ -611,8 +615,11 @@ async fn answer_at<S: SectionSource>(
         if access == RowAccess::Hidden {
             for &(number, query) in &selected {
                 match &query.shape {
-                    Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
+                    Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
                         section_answers.insert(number, (Answer::Rows { rows: Vec::new(), resume: None }, None));
+                        if matches!(query.shape, Shape::Rows { .. }) {
+                            row_erasures.insert(number, AnswerErasure::default());
+                        }
                     }
                     Shape::Text { .. } => {
                         let window = query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32]).map_err(invalid_predicate)?;
@@ -649,6 +656,7 @@ async fn answer_at<S: SectionSource>(
         }
         let families: BTreeSet<Vec<u8>> = selected.iter()
             .filter(|(number, _)| !units.contains_key(number) && indexed[*number].is_none())
+            .filter(|(number, query)| !is_row_page(query) || ordered_queries.contains_key(number))
             .flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
         let all_section_places = selected.iter().any(|(number, query)| {
             query.predicate.every_place() && (is_section_query(query) || match ordered_queries.get(number) {
@@ -669,14 +677,21 @@ async fn answer_at<S: SectionSource>(
             }
         }
         for &(number, query) in &selected {
-            if matches!(query.shape, Shape::PrimaryRows { .. }) {
+            if is_row_page(query) && !ordered_queries.contains_key(&number) {
                 let mut telemetry = work.get_mut(number);
                 let started = clock.map(|now| now());
-                let result = primary::answer(captured, defined, query, admission, telemetry.as_deref_mut()).await;
+                let mut erasure = AnswerErasure::default();
+                let destinations = indexed[number].as_ref().map(|(places, _)| places);
+                let result = primary::answer(
+                    captured, defined, query, destinations, &staged_additions[number], &mut erasure, admission, telemetry.as_deref_mut(),
+                ).await;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                     telemetry.elapsed(clock, started);
                 }
-                section_answers.insert(number, (result?, None));
+                let (answer, expiry) = result?;
+                section_answers.insert(number, (answer, None));
+                if destinations.is_some() { unit_expiries.insert(number, expiry); }
+                if matches!(query.shape, Shape::Rows { .. }) { row_erasures.insert(number, erasure); }
                 continue;
             }
             if let Some(unit) = units.get(&number) {
@@ -726,8 +741,14 @@ async fn answer_at<S: SectionSource>(
                 Ok::<_, Anomaly>(if let Some(plan) = ordered_queries.get(&number) {
                     let places = section_places(&query.predicate, members);
                     let (answer, footprint) = match plan {
-                        OrderedQuery::Rows(plan) =>
-                            ordered_answer(captured, &page_cut, defined, query, plan, &places, admission, telemetry.as_deref_mut()).await?,
+                        OrderedQuery::Rows(plan) => {
+                            let mut erasure = AnswerErasure::default();
+                            let answer = ordered_answer(
+                                captured, &page_cut, defined, query, plan, &places, &mut erasure, admission, telemetry.as_deref_mut(),
+                            ).await?;
+                            row_erasures.insert(number, erasure);
+                            answer
+                        }
                         OrderedQuery::Aggregate(plan) =>
                             aggregate_answer(captured, &page_cut, defined, query, plan, &places, admission, telemetry.as_deref_mut()).await?,
                     };
@@ -779,8 +800,7 @@ async fn answer_at<S: SectionSource>(
             section_answers.insert(number, result?);
         }
         let selected = selected.into_iter().filter(|(number, query)| {
-            !units.contains_key(number) && !ordered_queries.contains_key(number) && !is_section_query(query)
-                && !matches!(query.shape, Shape::PrimaryRows { .. })
+            !units.contains_key(number) && !ordered_queries.contains_key(number) && !is_section_query(query) && !is_row_page(query)
         });
         if selected.clone().next().is_none() {
             rows.insert(name.clone(), Vec::new());
@@ -887,7 +907,8 @@ async fn answer_at<S: SectionSource>(
         if let Some(telemetry) = work.get_mut(number) { telemetry.returned(&answer); }
         let visibility_column = captured.visibility_column(&def.table.table_ref()).map(str::to_owned);
         let uncovered_fields = definitions[&query.predicate.table].uncovered_fields.clone();
-        let mut answer = TypedAnswer { def: def.clone(), visibility_column, uncovered_fields, answer, section_footprint };
+        let row_erasure = row_erasures.remove(&number);
+        let mut answer = TypedAnswer { def: def.clone(), visibility_column, uncovered_fields, answer, section_footprint, row_erasure };
         if let Some((places, dependencies)) = membership {
             let expiry = unit_expiries.remove(&number).unwrap_or_else(|| rows.get(&query.predicate.table).into_iter().flatten()
                 .filter(|(row, _)| places.contains(&row.place) && query.predicate.valid.admits(&row.valid))
@@ -903,6 +924,10 @@ async fn answer_at<S: SectionSource>(
 pub fn unknown_table(table: &TableName) -> Anomaly {
     Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("No typed table {table} is defined"))
         .with_context("table", table.to_string().into())
+}
+
+fn is_row_page(query: &Query) -> bool {
+    matches!(query.shape, Shape::Rows { .. } | Shape::PrimaryRows { .. })
 }
 
 pub fn is_ranked_query(query: &Query) -> bool {
@@ -1242,7 +1267,7 @@ impl PartialOrd for OrderedEntry<'_> {
 
 async fn ordered_answer<S: SectionSource>(
     captured: &S, at: &SectionPageCut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
-    places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
+    places: &BTreeSet<Vec<u8>>, erasure: &mut AnswerErasure, budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let Shape::Rows { project, order, limit, after } = &query.shape else { unreachable!() };
     let cut = at.cut;
@@ -1319,8 +1344,11 @@ async fn ordered_answer<S: SectionSource>(
             {
                 let mut versions = histories;
                 if defined.def.valid_time { versions.sort_by_key(|(_, (row, _))| row.valid.from); }
-                for (_, (row, origin)) in versions {
+                for (version, (row, origin)) in versions {
                     if temporal.is_some() && !keys.iter().any(|key| plan.matches_entry(key, &row)) { continue; }
+                    if query.predicate.valid.admits(&row.valid) {
+                        erasure.add_version(&table, version, &row, budget)?;
+                    }
                     if let Some(work) = &mut work && query.predicate.valid.admits(&row.valid) {
                         work.examined(1, true);
                     }
@@ -1999,36 +2027,64 @@ pub(crate) fn rows_with_staged<'r, R: 'r>(
     committed.chain(additions.map(move |row| (row, staged_origin)))
 }
 
-/// Answers rows, counts and aggregates over visible row versions at one cut.
+struct ReplayRow<'row, 'order, R> {
+    key: Keyset,
+    order: &'order [crate::filter::OrderKey],
+    row: &'row Row,
+    extra: &'row R,
+}
+
+impl<R> PartialEq for ReplayRow<'_, '_, R> {
+    fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
+}
+
+impl<R> Eq for ReplayRow<'_, '_, R> {}
+
+impl<R> PartialOrd for ReplayRow<'_, '_, R> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+}
+
+impl<R> Ord for ReplayRow<'_, '_, R> {
+    fn cmp(&self, other: &Self) -> Ordering { Keyset::compare(self.order, &self.key, &other.key) }
+}
+
+/// Replays rows, counts and aggregates over the visible inputs supplied by a judge.
 pub(crate) fn row_answer<'r, R: Clone + 'r>(
     query: &Query, def: &TableDef, include_place: bool, visible: impl Iterator<Item = (&'r Row, &'r R)>,
 ) -> Answer<(Row, R)> {
-    let float_sum = query.has_float_sum(def);
-    let mut selected = Vec::with_capacity(if float_sum { visible.size_hint().1.unwrap_or(0) } else { 0 });
-    selected.extend(visible.filter(|(row, _)| query.predicate.matches(row)));
+    let selected = visible.filter(|(row, _)| query.predicate.matches(row));
     match &query.shape {
         Shape::Rows { project, order, limit, after } => {
-            let key = |row| Keyset::of_page(order, row, include_place, def.valid_time);
-            if let Some(after) = after {
-                selected.retain(|(row, _)| after.precedes_row(order, row));
-            }
-            selected.sort_by(|(left, _), (right, _)| Keyset::compare(order, &key(left), &key(right)));
             let limit = effective_limit(*limit);
-            let resume = (selected.len() > limit).then(|| key(selected[limit - 1].0));
-            let rows = selected.into_iter().take(limit).map(|(row, extra)| (project.apply(row.clone()), extra.clone())).collect();
+            let mut first = BinaryHeap::new();
+            for (row, extra) in selected.filter(|(row, _)| after.as_ref().is_none_or(|after| after.precedes_row(order, row))) {
+                let key = Keyset::of_page(order, row, include_place, def.valid_time);
+                let candidate = ReplayRow { key, order, row, extra };
+                if first.len() < limit + 1 {
+                    first.push(candidate);
+                } else if let Some(mut worst) = first.peek_mut() && candidate < *worst {
+                    *worst = candidate;
+                }
+            }
+            let more = first.len() > limit;
+            if more { first.pop(); }
+            let first = first.into_sorted_vec();
+            let resume = more.then(|| first.last().expect("a full page").key.clone());
+            let rows = first.into_iter().map(|entry| (project.apply(entry.row.clone()), entry.extra.clone())).collect();
             Answer::Rows { rows, resume }
         }
-        Shape::Count => Answer::Count(selected.len() as u64),
+        Shape::Count => Answer::Count(selected.count() as u64),
         Shape::Aggregate { group_by, measures } => {
-            if float_sum {
+            let mut groups = AggregateFold::new(def, group_by, measures);
+            if query.has_float_sum(def) {
+                let mut selected = selected.collect::<Vec<_>>();
                 selected.sort_unstable_by(|(left, _), (right, _)| {
                     (left.place.len(), &left.place, &left.id, left.valid.from)
                         .cmp(&(right.place.len(), &right.place, &right.id, right.valid.from))
                 });
-            }
-            let mut groups = AggregateFold::new(def, group_by, measures);
-            for (row, _) in &selected {
-                groups.push(row);
+                for (row, _) in selected { groups.push(row); }
+            } else {
+                for (row, _) in selected { groups.push(row); }
             }
             Answer::Groups(groups.finish())
         }

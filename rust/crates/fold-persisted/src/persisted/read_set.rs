@@ -1052,13 +1052,14 @@ pub async fn seek_ranges(
     seek_at(head, storage, table, at, seeks, counts, None, admission).await
 }
 
-/// One forward window of storage keys. Every nominated identity counts against
+/// One ordered window of storage keys. Every nominated identity counts against
 /// the window, including those with no surviving version at the cut.
 pub async fn seek_row_window(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut,
-    range: &TypedRange, wanted: std::num::NonZeroUsize, allowance: &mut RowWindowAllowance, admission: &mut Admission,
+    range: &TypedRange, reverse: bool, wanted: std::num::NonZeroUsize, allowance: &mut RowWindowAllowance,
+    admission: &mut Admission,
 ) -> Result<RangeSeek> {
-    let seeks = [KeySeek { range, reverse: false, wanted: Some(wanted.get()) }];
+    let seeks = [KeySeek { range, reverse, wanted: Some(wanted.get()) }];
     seek_at(head, storage, table, at, &seeks, &|_| true, Some(allowance), admission).await
 }
 
@@ -1067,12 +1068,13 @@ pub async fn seek_row_window(
 pub struct RowWindowAllowance {
     unread: usize,
     unretained: usize,
+    unexamined_history: usize,
 }
 
 impl RowWindowAllowance {
     pub fn new(limit: std::num::NonZeroUsize) -> Self {
         let rows = limit.get().saturating_add(rtdb_format::trie::TrieConfig::default().page_limit());
-        Self { unread: rows, unretained: rows }
+        Self { unread: rows, unretained: rows, unexamined_history: rows }
     }
 
     fn read(&mut self, rows: usize) -> Result<()> {
@@ -1082,6 +1084,11 @@ impl RowWindowAllowance {
 
     fn retain(&mut self) -> Result<()> {
         self.unretained = self.unretained.checked_sub(1).ok_or_else(row_window_exhausted)?;
+        Ok(())
+    }
+
+    fn examine_history_header(&mut self) -> Result<()> {
+        self.unexamined_history = self.unexamined_history.checked_sub(1).ok_or_else(row_window_exhausted)?;
         Ok(())
     }
 }
@@ -1883,7 +1890,11 @@ impl<'a> Reader<'a> {
         let admitted = |event: StoredEvent| masked_stored_event(erased, table, event).filter(|event| self.admits(event));
         for segment in self.snapshot.iter_segments(table) {
             for (index, &iid) in iids.iter().enumerate() {
-                let mut located = segment.iid_sources(iid, &self.memory)?.collect::<Result<Vec<_>>>()?;
+                let mut located = Vec::new();
+                for source in segment.iid_sources(iid, &self.memory)? {
+                    if let Some(allowance) = allowance.as_deref_mut() { allowance.examine_history_header()?; }
+                    located.push(source?);
+                }
                 located.sort_by(|(left, _), (right, _)| {
                     visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
                 });
@@ -2274,8 +2285,10 @@ mod tests {
         assert_eq!(allowance.read(1).unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
         for _ in 0..maximum {
             allowance.retain().unwrap();
+            allowance.examine_history_header().unwrap();
         }
         assert_eq!(allowance.retain().unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+        assert_eq!(allowance.examine_history_header().unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
     }
 
     #[test]

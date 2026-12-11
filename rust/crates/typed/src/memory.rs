@@ -1686,6 +1686,24 @@ mod tests {
     }
 
     #[test]
+    fn unindexed_rows_refuse_an_order_that_needs_a_full_sort() {
+        use crate::filter::{Column, OrderKey};
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "z", b"subject"), put(2, "a", b"subject")]);
+        let query = Query {
+            shape: Shape::Rows {
+                project: Projection::All, order: vec![OrderKey { column: Column::Field("body".into()), descending: false }],
+                limit: 1, after: None,
+            },
+            ..text()
+        };
+        let refused = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None))
+            .err().expect("unindexed order refuses");
+        assert_eq!(refused.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    }
+
+    #[test]
     fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
         use crate::submit::UniqueCondition;
 
@@ -2383,7 +2401,9 @@ mod tests {
             residual: None,
         });
         let Mutation::Define(def) = definition() else { unreachable!() };
-        let answer = read::TypedAnswer { def, visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(0), section_footprint: None };
+        let answer = read::TypedAnswer {
+            def, visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(0), section_footprint: None, row_erasure: None,
+        };
         let db = MemoryDatabase::create([1; 16], [9; 32]);
         assert!(RecordedAnswer::capture(db.cut(), 0, &ReaderScope::Unrestricted, &query, &answer).unwrap().is_none());
     }

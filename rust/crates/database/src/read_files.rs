@@ -131,9 +131,9 @@ impl DatabaseFiles {
 
     pub(crate) async fn seek_row_window(
         &self, head: &HeadState, table: &TableRef, cut: Cut, range: &rtdb_value::id::TypedRange,
-        wanted: std::num::NonZeroUsize, allowance: &mut RowWindowAllowance, admission: &mut Admission,
+        reverse: bool, wanted: std::num::NonZeroUsize, allowance: &mut RowWindowAllowance, admission: &mut Admission,
     ) -> Result<RangeSeek> {
-        persisted::seek_row_window(head, &self.0, table, cut, range, wanted, allowance, admission).await
+        persisted::seek_row_window(head, &self.0, table, cut, range, reverse, wanted, allowance, admission).await
     }
 
     pub(crate) async fn visit_full_trie_events(

@@ -1356,7 +1356,7 @@ async fn a_typed_read_is_served_from_a_placed_database_without_a_sql_session() {
 
 #[tokio::test]
 async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
-    use rtdb_typed::{model::Value, query::{Projection, Shape}, read::AccessPath};
+    use rtdb_typed::{filter::Keyset, model::Value, query::{Projection, Shape}, read::AccessPath};
     use rtdb_value::place::row_key;
 
     let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
@@ -1388,6 +1388,18 @@ async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
         assert_eq!((work.rows_examined, work.rows_returned), (5, 4));
         after = resume;
     }
+    let (page, _) = driver.adapter_read(
+        vec![notes_rows(4, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::None, &scope, &cancel, true,
+    ).await.unwrap();
+    let (rows, resume) = answered_rows(&page);
+    let ids = (0..4u16).map(|id| id.to_be_bytes().to_vec()).collect::<Vec<_>>();
+    assert_eq!(rows.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>(), ids);
+    let last = Value::Id(3u16.to_be_bytes().to_vec());
+    assert_eq!(resume, Some(Keyset(vec![last.clone(), last])));
+    assert!(page.recorded_answers[0].is_some());
+    let [work] = page.work.as_slice() else { panic!("expected one query work report") };
+    assert_eq!(work.access, AccessPath::PlaceSeek);
+    assert_eq!((work.rows_examined, work.rows_returned), (5, 4));
 }
 
 #[tokio::test]
@@ -2450,7 +2462,7 @@ async fn covered_aggregate_work_reports_only_admitted_index_entries() {
 #[tokio::test]
 async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}};
+    use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter, OrderKey}, model::{IndexDef, IndexKind, Value}, query::Shape};
 
     let mut definition = notes_definition();
     let Mutation::Define(def) = &mut definition else { unreachable!() };
@@ -2478,6 +2490,10 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
         let expected = answered_rows(&scan).0.into_iter().filter(|(row, _)| filter.matches(row)).collect::<Vec<_>>();
         let mut query = notes_rows(0, false, None);
         query.predicate.filter = Some(filter);
+        if op == Compare::Ge {
+            let Shape::Rows { order, .. } = &mut query.shape else { unreachable!() };
+            order.insert(0, OrderKey { column: Column::Field("text".into()), descending: false });
+        }
         let (seek, _) = driver.adapter_read(
             vec![query], Some(scan.cut.basis.position()), NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel,
             true,

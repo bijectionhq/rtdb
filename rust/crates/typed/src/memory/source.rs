@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, num::NonZeroUsize, sync::{Arc, OnceLock}};
+use std::{collections::BTreeSet, num::NonZeroUsize, ops::Bound::{Excluded, Included, Unbounded}, sync::{Arc, OnceLock}};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{
@@ -173,13 +173,18 @@ impl SectionSource for MemorySections<'_> {
         for range in ranges {
             let remaining = wanted - window.keys_examined;
             if remaining == 0 { break; }
-            for (_, history) in table.rows.range(range.keys.0.clone()..).take_while(|(key, _)| inside(&range.keys, key)).take(remaining) {
+            let lower = Included(&range.keys.0);
+            let upper = if range.keys.1.is_empty() { Unbounded } else { Excluded(&range.keys.1) };
+            let mut keys = table.rows.range::<Vec<u8>, _>((lower, upper));
+            let ordered = std::iter::from_fn(|| if range.reverse { keys.next_back() } else { keys.next() });
+            for (key, history) in ordered.take(remaining) {
                 window.keys_examined += 1;
+                window.set_frontier(key.clone());
                 window.admit_history(history.len(), def.def.valid_time)?;
                 for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
                     if row.live_at(self.cut.system_time.0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
                         budget.charge(row.charged_bytes() as u64)?;
-                        window.push((row, event.origin(self.database)))?;
+                        window.push(event.version, (row, event.origin(self.database)))?;
                     }
                 }
             }

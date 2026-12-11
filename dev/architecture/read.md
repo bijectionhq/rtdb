@@ -42,7 +42,15 @@ The resume is exclusive and independent of the retained cut, so an exact read ca
 The evaluator considers at most the requested number of identities and one lookahead; when a sparse read cannot return an admitted continuation it refuses.
 A placed range uses the sole owner admitted at the cut, including on an independently seated replica.
 A range shared by several owners needs the SHARD bounded read port before the reader can serve it.
-`QueryWork.PRIMARY_KEY_SEEK` counts admitted row slices examined in the window.
+`QueryWork.AccessPath.PRIMARY_KEY_SEEK` reports admitted row slices examined in the window.
+Ordinary `Rows` uses its compatible declared projection or the bounded primary storage window.
+For single-place id order in either direction it seeks from the existing id cursor, with an inclusive key boundary only when the cursor can continue within that row's valid slices.
+Across places an id order that differs from storage order requires a complete bounded window; a larger sweep can use `PrimaryRows`.
+An order without a compatible plan, or a sparse ordinary page whose continuation cannot be decided within the window, receives the typed refusal.
+A unit cursor uses `UnitRows`.
+The row page records the erasure subjects of its admitted inputs for answer custody.
+Capturing the witness uses these dependencies without opening the whole primary range again.
+Counts and aggregates retain their separate row reduction route.
 `rtdb-value::id::TableIids` binds table identities from the snapshot to lineage keying supplied by `rtdb-keys`.
 `rtdb-value::id::RowIids` applies the captured table's placement class to derive row identities through that same keying port.
 Index-time resolution reads through `CatalogSnapshot::overlaid`, which resolves tables only within its one database by construction, so no transaction-scope check remains.

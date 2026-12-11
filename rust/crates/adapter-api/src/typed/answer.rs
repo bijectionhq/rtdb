@@ -568,6 +568,7 @@ mod tests {
                 },
             },
             section_footprint: None,
+            row_erasure: None,
         };
         let Some(proto::answer::Answer::Nearest(wire)) =
             sealed_answer_to_wire(&answer, None, None).unwrap().answer
