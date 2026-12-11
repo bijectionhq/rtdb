@@ -1,0 +1,323 @@
+//! Register values for pool membership, lease standing, and placement capacity.
+
+use super::*;
+
+/// Sealed member role derived from the process's certificate (Pass C §2, §3.3, T24a, I13-02).
+/// Writer keys exist ONLY on `Node` — workers carry no empty `key_digest` string.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum MemberRole {
+    Node {
+        writer_key: [u8; 32],
+        addr: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        peer_cache: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cache: Option<String>,
+        #[serde(default)]
+        schemas: rtdb_history::admission::AdvertisedSchemas,
+        draining: bool,
+    },
+    Worker {
+        addr: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        peer_cache: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cache: Option<String>,
+        #[serde(default)]
+        schemas: rtdb_history::admission::AdvertisedSchemas,
+        draining: bool,
+    },
+    Control {
+        addr: String,
+    },
+    /// A read follower: it writes no database and holds no writer key. The pool's nodes relay the reads of a database
+    /// to its followers by rendezvous over them (`PoolView::followers`), and it answers at an admitted cut at or above
+    /// the read's min cut. Change feeds and writes stay on the database's writer.
+    Follower {
+        addr: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cache: Option<String>,
+        #[serde(default)]
+        schemas: rtdb_history::admission::AdvertisedSchemas,
+        draining: bool,
+    },
+}
+
+/// Self-owned member record keyed at `member/<node>` (`ControlFamily::Member`, no `alias/`).
+///
+/// `node`, `instance`, `zone` and `role` are what the member advertises, and change rarely; `expires_at_millis` and
+/// `utilization` and `writer_append_capacity` are its lease and load, and can change with every renewal.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberRecord {
+    pub node: NodeId,
+    pub instance: Uuid,
+    pub zone: String,
+    pub role: MemberRole,
+    pub expires_at_millis: i64,
+    /// The member's admission load in `[0, 1]`; placement weighs a node by its headroom `1 - utilization`.
+    pub utilization: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer_append_capacity: Option<WriterAppendCapacity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement_load: Option<MemberPlacementLoad>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DatabaseLoadCounts {
+    pub total: u64,
+    pub heaviest: Vec<(Db, u64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadPlacementLoad {
+    pub reads: DatabaseLoadCounts,
+    pub follower_target_per_minute: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberPlacementLoad {
+    pub sampled_at_millis: i64,
+    pub appends: Option<DatabaseLoadCounts>,
+    pub reads: Option<ReadPlacementLoad>,
+}
+
+/// A writer node's observation, valid while both the sample and its member lease are current.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriterAppendCapacity {
+    pub appends_per_second: u64,
+    pub valid_until_millis: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grouping: Option<WriterSubmitGrouping>,
+}
+
+/// A writer node's grouping observation expires independently of batches that carry no submits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriterSubmitGrouping {
+    pub submits_per_batch_milli: u64,
+    pub valid_until_millis: i64,
+}
+
+impl MemberRecord {
+    pub fn rank_id(&self) -> &str {
+        match &self.role {
+            MemberRole::Node { cache, .. } | MemberRole::Worker { cache, .. } | MemberRole::Follower { cache, .. } => {
+                cache.as_deref().unwrap_or(self.node.as_str())
+            }
+            MemberRole::Control { .. } => self.node.as_str(),
+        }
+    }
+
+    pub fn schemas(&self) -> Option<&rtdb_history::admission::AdvertisedSchemas> {
+        match &self.role {
+            MemberRole::Node { schemas, .. } | MemberRole::Worker { schemas, .. } | MemberRole::Follower { schemas, .. } => {
+                Some(schemas)
+            }
+            MemberRole::Control { .. } => None,
+        }
+    }
+
+    pub fn is_candidate(
+        &self,
+        now_millis: i64,
+        required_schemas: Option<&rtdb_history::admission::AdmittedSchemas>,
+    ) -> bool {
+        matches!(
+            &self.role,
+            MemberRole::Node { schemas, draining: false, .. }
+                if self.expires_at_millis > now_millis
+                    && required_schemas.is_none_or(|admitted| schemas.reads_admitted(admitted))
+        )
+    }
+
+    pub fn is_worker(&self, now_millis: i64) -> bool {
+        matches!(&self.role, MemberRole::Worker { draining: false, .. } if self.expires_at_millis > now_millis)
+    }
+
+    /// Whether this member is a live, undrained follower that reads `required_schemas`: a read may be relayed to it.
+    pub fn is_follower(
+        &self,
+        now_millis: i64,
+        required_schemas: Option<&rtdb_history::admission::AdmittedSchemas>,
+    ) -> bool {
+        matches!(
+            &self.role,
+            MemberRole::Follower { schemas, draining: false, .. }
+                if self.expires_at_millis > now_millis
+                    && required_schemas.is_none_or(|admitted| schemas.reads_admitted(admitted))
+        )
+    }
+
+    pub fn writer_key(&self) -> Option<[u8; 32]> {
+        match &self.role {
+            MemberRole::Node { writer_key, .. } => Some(*writer_key),
+            _ => None,
+        }
+    }
+
+    pub fn addr(&self) -> &str {
+        match &self.role {
+            MemberRole::Node { addr, .. }
+            | MemberRole::Worker { addr, .. }
+            | MemberRole::Follower { addr, .. }
+            | MemberRole::Control { addr } => addr,
+        }
+    }
+
+    pub fn draining(&self) -> bool {
+        match &self.role {
+            MemberRole::Node { draining, .. } | MemberRole::Worker { draining, .. } | MemberRole::Follower { draining, .. } => {
+                *draining
+            }
+            MemberRole::Control { .. } => false,
+        }
+    }
+
+    /// The load placement weighs: a node's or a follower's advertised utilization; a worker or control member takes no
+    /// placement.
+    pub fn utilization(&self) -> f64 {
+        match &self.role {
+            MemberRole::Node { .. } | MemberRole::Follower { .. } => self.utilization,
+            MemberRole::Worker { .. } | MemberRole::Control { .. } => 0.0,
+        }
+    }
+
+    pub fn peer_cache(&self) -> Option<&str> {
+        match &self.role {
+            MemberRole::Node { peer_cache, .. } | MemberRole::Worker { peer_cache, .. } => peer_cache.as_deref(),
+            MemberRole::Control { .. } | MemberRole::Follower { .. } => None,
+        }
+    }
+
+    pub fn is_node(&self) -> bool {
+        matches!(self.role, MemberRole::Node { .. })
+    }
+
+    pub fn is_control(&self) -> bool {
+        matches!(self.role, MemberRole::Control { .. })
+    }
+}
+
+impl MemberRecord {
+    /// What this member advertises, as the membership log carries it.
+    pub fn advert(&self) -> MemberAdvert {
+        MemberAdvert { node: self.node.clone(), instance: self.instance, zone: self.zone.clone(), role: self.role.clone() }
+    }
+
+    /// This member's lease and load, as the membership summary carries it.
+    pub fn lease(&self) -> MemberLease {
+        MemberLease {
+            node: self.node.clone(),
+            expires_at_millis: self.expires_at_millis,
+            utilization: self.utilization,
+            writer_append_capacity: self.writer_append_capacity,
+            placement_load: self.placement_load.clone(),
+        }
+    }
+
+    /// The record an advertisement and its lease describe together.
+    pub fn joined(advert: &MemberAdvert, lease: &MemberLease) -> Self {
+        Self {
+            node: advert.node.clone(),
+            instance: advert.instance,
+            zone: advert.zone.clone(),
+            role: advert.role.clone(),
+            expires_at_millis: lease.expires_at_millis,
+            utilization: lease.utilization,
+            writer_append_capacity: lease.writer_append_capacity,
+            placement_load: lease.placement_load.clone(),
+        }
+    }
+}
+
+/// What a member advertises: its identity, zone and role. Changes rarely; the membership log carries it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberAdvert {
+    pub node: NodeId,
+    pub instance: Uuid,
+    pub zone: String,
+    pub role: MemberRole,
+}
+
+/// A member's lease and load. Changes with every renewal; the membership summary carries it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberLease {
+    pub node: NodeId,
+    pub expires_at_millis: i64,
+    pub utilization: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer_append_capacity: Option<WriterAppendCapacity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement_load: Option<MemberPlacementLoad>,
+}
+
+/// One change to a pool's advertised membership.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum MemberChange {
+    /// The member joined, or its advertisement changed.
+    Advertised(MemberAdvert),
+    /// The member left: its record expired or was withdrawn.
+    Withdrawn(NodeId),
+}
+
+impl MemberChange {
+    pub fn node(&self) -> &NodeId {
+        match self {
+            Self::Advertised(advert) => &advert.node,
+            Self::Withdrawn(node) => node,
+        }
+    }
+}
+
+/// Entry `version` of a pool's membership log (`ControlFamily::MembershipLog`): the changes that take the advertised
+/// membership from log version `version - 1` to `version`. Created once, by the refresher that wins its key.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MembershipDelta {
+    pub version: u64,
+    pub changes: Vec<MemberChange>,
+}
+
+/// Number of shards a membership checkpoint is split into; a member's shard is fixed by its node id.
+pub const MEMBERSHIP_VIEW_SHARDS: u16 = 16;
+
+/// The checkpoint shard a member's advertisement belongs to.
+pub fn membership_view_shard(node: &NodeId) -> u16 {
+    let digest = Sha256::digest(node.as_str().as_bytes());
+    u16::from(digest[0]) % MEMBERSHIP_VIEW_SHARDS
+}
+
+/// One shard of a pool's advertised membership at log version `version` (`ControlFamily::MembershipView`).
+/// A checkpoint is every shard `0..MEMBERSHIP_VIEW_SHARDS` at one version; each is created once and never changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MembershipViewShard {
+    pub version: u64,
+    pub shard: u16,
+    pub members: Vec<MemberAdvert>,
+}
+
+/// A pool's membership summary (`ControlFamily::MembershipSummary`), rewritten by CAS at every refresher publish.
+///
+/// `version` counts publishes. The advertised membership is checkpoint `checkpoint` (no shards when it is 0, the
+/// empty membership) followed by log entries `checkpoint + 1 ..= through`; log entries above `log_floor` are retained,
+/// so a reader at a log version in `log_floor ..= through` catches up from the log alone.
+/// `leases` holds every live member's lease and load, the pool's headroom, sorted by node.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MembershipSummaryRecord {
+    pub version: u64,
+    pub through: u64,
+    pub checkpoint: u64,
+    pub log_floor: u64,
+    pub updated_at_millis: i64,
+    pub refresh_by_millis: i64,
+    pub leases: Vec<MemberLease>,
+}
