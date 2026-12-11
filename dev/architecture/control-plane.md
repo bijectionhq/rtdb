@@ -457,6 +457,10 @@ An advance checks the exact pending firing alongside the lane revision and retir
 An owner supplies the latest unconsumed receipt for each successor, including matching changes in the deciding frame.
 Only a successor with work beyond its constituent frontier arms a fresh R73 generation.
 The append must install the staged value with the handler effects under one reservation.
+An active declared-column enrollment supplies its bound column through the ordered predecessor view.
+The typed judge compares each put with every predecessor valid-time slice and remembers the first accepted key in the arm.
+An earlier delete in that arm cannot bypass the check.
+The lineage coordinate uses the canonical typed value with separate table and column domains.
 HotKeySerialHandlerBound is one committing handler per reaction, logical place and key, because one key always lies wholly in one lane.
 There is no handler order across lanes.
 A reaction decision records its immutable slot root at its exact version as part of the same append reservation.

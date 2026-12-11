@@ -10,6 +10,8 @@ use crate::{filter::ValidSelect, interest::Selection, model::{Row, TableName, Va
 
 mod hash_range;
 pub use hash_range::KeyedSelection;
+mod declared_key;
+pub use declared_key::DeclaredReactionKey;
 pub mod lanes;
 
 pub const CHANGE_WINDOW: u64 = 1 << 16;

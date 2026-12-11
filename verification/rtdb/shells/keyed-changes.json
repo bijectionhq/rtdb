@@ -54,6 +54,14 @@
     },
     {
       "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "an ordered put guards the declared key before changing the arm overlay (R74)": "(?s)let keys = self\\.view\\.view\\.declared_reaction_keys\\(table\\);.*?if let Some\\(first\\) = self\\.reaction_keys\\.get.*?key\\.encode_row\\(row\\)\\.map_err\\(refused\\)\\? != \\*original.*?let previous = self\\.view\\.view\\.versions\\(table, &row_key\\)\\?;.*?key\\.guard_put\\(previous\\.iter\\(\\), row\\).*?overlay\\.guard_reaction_keys\\(&write\\)\\?;\\s*overlay\\.record\\(&write\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/embedded/src/memory/retention.rs"
       ],
       "require": {

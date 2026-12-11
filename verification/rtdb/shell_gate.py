@@ -23303,6 +23303,10 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "the hosted owner projects only routed receipts from point histories (R74)",
             "let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });",
             ("let selected_receipt = |_, _| true;",))
+        immutable = "an ordered put guards the declared key before changing the arm overlay (R74)"
+        self.check_rejected_replacements(shell, immutable, "overlay.guard_reaction_keys(&write)?;", ("",))
+        self.check_rejected_replacements(shell, immutable, "self.view.view.versions(table, &row_key)?",
+            ("self.slices(table, &row_key)?",))
         pin = "a keyed lane must read under a live pin covering its least advanced frontier (R74)"
         self.check_rejected_replacements(shell, pin, "self.held_changes(pin, lane.retained_after(),",
             ("self.held_changes(pin, pin.cursor,",))

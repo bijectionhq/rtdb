@@ -1,0 +1,91 @@
+use bincode::Options;
+use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
+
+use crate::model::{ColumnDef, Row, TableDef, TableName, Value};
+
+/// A column bound by a keyed reaction to the table declaration it reads.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeclaredReactionKey {
+    table: TableName,
+    column: ColumnDef,
+}
+
+impl DeclaredReactionKey {
+    pub fn bind(definition: &TableDef, name: &str) -> Result<Self> {
+        let column = definition.column(name).ok_or_else(|| Anomaly::from_code(
+            Kind::Incorrect(IncorrectKind::Invalid).code(), "The reaction key is not a declared column",
+        ))?;
+        Ok(Self { table: definition.table.clone(), column: column.clone() })
+    }
+
+    pub fn table(&self) -> &TableName { &self.table }
+
+    pub fn column(&self) -> &str { &self.column.name }
+
+    /// Validate a put against the ordered predecessor's retained key evidence.
+    /// For valid-time rows the caller supplies the key evidence of every predecessor slice, including untouched slices.
+    /// Deletes and erases use that same evidence to route changes before any images are removed.
+    pub fn guard_put<'a>(&self, previous: impl IntoIterator<Item = &'a Row>, proposed: &Row) -> Result<Vec<u8>> {
+        let value = self.value(proposed)?;
+        for row in previous {
+            if self.value(row)? != value {
+                return Err(self.changed());
+            }
+        }
+        self.encode(value)
+    }
+
+    /// The canonical input to the lineage's declared-column coordinate.
+    pub fn encode_row(&self, row: &Row) -> Result<Vec<u8>> {
+        self.encode(self.value(row)?)
+    }
+
+    pub(crate) fn changed(&self) -> Anomaly {
+        Anomaly::from_code(Kind::Conflict(ConflictKind::KeyConflict).code(), "An enrolled reaction key column is immutable")
+            .with_context("table", self.table.to_string().into())
+            .with_context("column", self.column.name.clone().into())
+    }
+
+    fn value<'a>(&self, row: &'a Row) -> Result<&'a Value> {
+        let value = row.columns.get(&self.column.name).unwrap_or(&Value::Null);
+        if self.column.ty.admits(value) || (value.is_null() && self.column.nullable) {
+            Ok(value)
+        } else {
+            Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The reaction key does not fit its declared column"))
+        }
+    }
+
+    fn encode(&self, value: &Value) -> Result<Vec<u8>> {
+        bincode::DefaultOptions::new().with_fixint_encoding().with_big_endian().serialize(value)
+            .map_err(|_| Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                "The declared reaction key could not be encoded"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::*;
+    use crate::model::{ColumnType, ValidTime};
+
+    #[test]
+    fn a_declared_reaction_key_compares_every_predecessor_slice_before_hashing() {
+        let table = TableName::new("app", "jobs").unwrap();
+        let definition = TableDef {
+            table, columns: vec![ColumnDef { name: "queue".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+            indexes: Vec::new(), valid_time: true, expires: false, place_by: None,
+        };
+        let key = DeclaredReactionKey::bind(&definition, "queue").unwrap();
+        let row = |queue: &str, body: &str| Row {
+            id: b"one".to_vec(), place: b"input".to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None,
+            columns: BTreeMap::from([("queue".into(), Value::Utf8(queue.into())), ("body".into(), Value::Utf8(body.into()))]),
+        };
+        let prior = row("east", "old body");
+        let next = row("east", "new body");
+        let other_slice = row("west", "old body");
+        assert_eq!(key.guard_put([&prior], &next).unwrap(), key.encode_row(&prior).unwrap());
+        assert_eq!(key.guard_put([&prior, &other_slice], &next).unwrap_err().kind, Kind::Conflict(ConflictKind::KeyConflict));
+        assert_ne!(key.guard_put([], &other_slice).unwrap(), key.encode_row(&prior).unwrap());
+    }
+}

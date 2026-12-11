@@ -521,11 +521,39 @@ struct Overlay<'v, V> {
     /// Tables this batch put a row version of.
     put: BTreeSet<TableName>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
+    reaction_keys: BTreeMap<(TableName, Vec<u8>), Vec<Vec<u8>>>,
 }
 
 impl<'v, V: Predecessor> Overlay<'v, V> {
     fn new(view: &'v AtCommit<'v, V>) -> Self {
-        Self { view, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() }
+        Self { view, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(),
+            rows: BTreeMap::new(), reaction_keys: BTreeMap::new() }
+    }
+
+    fn guard_reaction_keys(&mut self, write: &Write) -> Result<(), Refusal> {
+        let Write::Put { table, row } = write else { return Ok(()); };
+        let keys = self.view.view.declared_reaction_keys(table);
+        if keys.is_empty() { return Ok(()); }
+        let label_column = self.label_column(table);
+        self.view.require_label(label_column, row)?;
+        let refused = |error| Refusal::Reaction(Box::new(error));
+        let row_key = row.key();
+        if let Some(first) = self.reaction_keys.get(&(table.clone(), row_key.clone())) {
+            for (key, original) in keys.iter().zip(first) {
+                if key.encode_row(row).map_err(refused)? != *original {
+                    return Err(refused(key.changed()));
+                }
+            }
+        } else {
+            let previous = self.view.view.versions(table, &row_key)?;
+            for prior in previous.iter() {
+                self.view.require_visible(table, prior)?;
+            }
+            let values = keys.iter().map(|key| key.guard_put(previous.iter(), row)).collect::<rtdb_value::error::Result<_>>()
+                .map_err(refused)?;
+            self.reaction_keys.insert((table.clone(), row_key), values);
+        }
+        Ok(())
     }
 
     fn definition(&self, table: &TableName) -> Result<Option<TableDef>, Refusal> {
@@ -737,6 +765,7 @@ fn unique_schema_ops(submit: &Submit) -> Result<(), Refusal> {
 /// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
 /// is staged ([`crate::index_projection`]), never written.
 fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>, write: Write) -> Result<(), Refusal> {
+    overlay.guard_reaction_keys(&write)?;
     overlay.record(&write)?;
     writes.push(write);
     Ok(())

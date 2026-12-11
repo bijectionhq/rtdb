@@ -23,6 +23,7 @@ const PRINCIPAL: Digest = [8; 32];
 struct View {
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     definitions: BTreeMap<TableName, Defined>,
+    reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
     changes: BTreeMap<TableName, TableChanges>,
     unit_versions: Vec<UnitVersion>,
@@ -65,6 +66,10 @@ impl Predecessor for View {
     fn receipt(&self, _: &Digest, _: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> { Ok(None) }
 
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.definitions.get(table)) }
+
+    fn declared_reaction_keys(&self, table: &TableName) -> &[rtdb_typed::changes::DeclaredReactionKey] {
+        self.reaction_keys.get(table).map_or(&[], Vec::as_slice)
+    }
 
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> { Ok(self.versions(table, id)?.first().cloned()) }
 
@@ -198,6 +203,25 @@ fn outcome(view: &View, submit: &Submit) -> BatchOutcome {
     match decide(view, submit) {
         Ok(Resolution::Append(batch)) => batch.into_outcome(),
         other => panic!("an appended batch: {other:?}"),
+    }
+}
+
+#[test]
+fn a_declared_reaction_key_refuses_a_put_even_after_an_earlier_delete_in_the_arm() {
+    use rtdb_typed::changes::DeclaredReactionKey;
+    use rtdb_value::error::{ConflictKind, Kind};
+
+    let mut view = defined();
+    let old = row(b"a", "east", &[]);
+    view.rows.insert((table(), old.key()), vec![old]);
+    assert!(matches!(outcome(&view, &submit(vec![put(b"a", "west")])), BatchOutcome::Writes { .. }));
+
+    view.reaction_keys.insert(table(), vec![DeclaredReactionKey::bind(&def(), "owner").unwrap()]);
+    assert!(matches!(outcome(&view, &submit(vec![put(b"a", "east")])), BatchOutcome::Writes { .. }));
+    let delete = |id: &[u8]| Mutation::Delete { table: table(), place: b"home".to_vec(), id: id.to_vec() };
+    for arm in [vec![delete(b"a"), put(b"a", "west")], vec![put(b"b", "east"), delete(b"b"), put(b"b", "west")]] {
+        let Err(Refusal::Reaction(error)) = decide(&view, &submit(arm)) else { panic!("the declared key changed"); };
+        assert_eq!(error.kind, Kind::Conflict(ConflictKind::KeyConflict));
     }
 }
 

@@ -29,6 +29,17 @@ impl RowIidKey {
         self.derive_iid(b"rtdb/change-place/v1\0", table, 0, place)
     }
 
+    /// The reaction coordinate of a canonical typed value, separated by table and column.
+    pub fn change_column_coordinate(&self, table: &TableRef, column: &str, value: &[u8]) -> u32 {
+        let mut context = self.hmac.context();
+        context.update(b"rtdb/change-column/v1\0");
+        for part in [table.schema.as_bytes(), table.table.as_bytes(), column.as_bytes(), value] {
+            context.update(&(part.len() as u64).to_be_bytes());
+            context.update(part);
+        }
+        u32::from_be_bytes(context.sign()[..4].try_into().expect("an HMAC digest contains four bytes"))
+    }
+
     fn derive_iid(&self, domain: &[u8], table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
         let mut context = self.hmac.context();
         context.update(domain);

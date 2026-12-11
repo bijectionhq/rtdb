@@ -1325,6 +1325,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal>;
+    /// The declared column keys from the ordered predecessor's active keyed enrollments.
+    fn declared_reaction_keys(&self, _table: &TableName) -> &[crate::changes::DeclaredReactionKey] { &[] }
     /// The version of a row visible at the head, at the head's time in valid time.
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal>;
     /// Every visible version of a row at the head, one per valid-time segment.

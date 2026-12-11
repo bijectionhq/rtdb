@@ -87,6 +87,10 @@ impl LineageKeys {
 
     pub fn change_place(&self, table: &TableRef, place: &[u8]) -> Iid { self.0.ids.iid.change_place(table, place) }
 
+    pub fn change_column_coordinate(&self, table: &TableRef, column: &str, value: &[u8]) -> u32 {
+        self.0.ids.iid.change_column_coordinate(table, column, value)
+    }
+
     /// The place of a locality value in a group (SHARD-v1 §7):
     /// `HMAC-SHA256(K_place, domain ‖ len(group) ‖ group ‖ len(handle) ‖ typed handle)[..4]`, every length a big-endian
     /// `u64`, with `K_place = HKDF(lineage secret, "rtdb/place/v1")` and the empty group for an ungrouped `PLACE BY`.
