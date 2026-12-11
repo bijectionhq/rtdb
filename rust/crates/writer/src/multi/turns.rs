@@ -9,6 +9,7 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use rtdb_fold_persisted::history::RestoreCoverage;
 use rtdb_typed::reservation::{AfterConflict, Book, Check, ClassToken, Grant, Limits, Refusal, Ticket, Turn};
 use rtdb_value::{error::Result, hash::Digest, timestamp::Timestamp};
 
@@ -135,18 +136,18 @@ impl super::WriterCore {
 
         let limits = self.options.reservation_limits.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
         let now = self.reservation_now();
-        let mut book = placement.reservation_book(now)?;
+        let mut book = placement.reservation_book(now, incarnation)?;
         book.resume_above(basis.position());
         let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx::transact::reservation_refused)?)
             .map_err(rtdb_tx::transact::reservation_refused)?;
         let principal = conflict.principal();
         let grant = book.reserve(basis.database_id(), incarnation, conflict, class, now, deadline, limits.turn_limits())
             .map_err(rtdb_tx::transact::reservation_refused)?;
-        limits.require_stock(LiveCharge { principal, class, lease_micros: grant.lease_micros }, placement.reservation_charges(now))
+        limits.require_stock(LiveCharge { principal, class, lease_micros: grant.lease_micros }, placement.reservation_charges(now, incarnation))
             .map_err(rtdb_tx::transact::reservation_refused)?;
 
         let mut records = Vec::new();
-        if let Some((sequence, _)) = placement.reservations().find(|(_, turn)| turn.lapse <= now.0) {
+        if let Some((sequence, _)) = placement.reservations().find(|(sequence, turn)| *sequence <= incarnation || turn.lapse <= now.0) {
             records.push(Record::Shard(ShardRecord::Reservation { sequence, event: ReservationEvent::Lapsed }));
         }
         records.push(Record::Shard(ShardRecord::Reservation {
@@ -165,9 +166,25 @@ impl super::WriterCore {
         let (Some(turn), Some((principal, _))) = (request.turn(), request.adapter_submit()) else { return Ok(None); };
         let head = self.head();
         let basis = head.cut().basis;
-        let mut book = head.meta.shard_placement().reservation_book(now)?;
+        let incarnation = head.meta.incarnation_at(basis.position());
+        let mut book = head.meta.shard_placement().reservation_book(now, incarnation)?;
         let own = book.admit(basis.database_id(), *principal, turn.attempt.as_ref(), now).map_err(rtdb_tx::transact::reservation_refused)?;
         Ok(Some(book.check(own, &turn.yields_to)))
+    }
+
+    /// Single-log issuance reserves a sequence above the current head. A restore's marker therefore separates
+    /// every earlier ticket from every ticket issued in the restored incarnation, including settled tickets.
+    pub(super) fn require_local_turn_incarnation(&self, turn: &Turn) -> Result<()> {
+        let Some(ticket) = turn.attempt.as_ref() else { return Ok(()); };
+        let head = self.head();
+        let basis = head.cut().basis;
+        if !self.is_sharded() && ticket.database() == basis.database_id()
+            && let RestoreCoverage::Last(mark) = head.meta.restore_coverage(basis.position())
+            && ticket.sequence() <= mark.at
+        {
+            return Err(rtdb_value::error::Anomaly::cut_undone(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));
+        }
+        Ok(())
     }
 
     pub(super) fn reservation_now(&self) -> Timestamp {

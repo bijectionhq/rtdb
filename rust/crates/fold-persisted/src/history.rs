@@ -1221,16 +1221,16 @@ mod tests {
         let placement = reopened.shard_placement();
         assert!(placement.is_absent());
         let ticket = Ticket::new([1; 16], 12, Timestamp(90));
-        assert_eq!(placement.reservation_book(Timestamp(20)).unwrap().admit([1; 16], [1; 32], Some(&ticket), Timestamp(20)), Ok(Some(12)));
+        assert_eq!(placement.reservation_book(Timestamp(20), 0).unwrap().admit([1; 16], [1; 32], Some(&ticket), Timestamp(20)), Ok(Some(12)));
         let forged = Ticket::new([1; 16], 12, Timestamp(91));
-        assert!(placement.reservation_book(Timestamp(20)).unwrap().admit([1; 16], [1; 32], Some(&forged), Timestamp(20)).is_err());
+        assert!(placement.reservation_book(Timestamp(20), 0).unwrap().admit([1; 16], [1; 32], Some(&forged), Timestamp(20)).is_err());
 
         let ended = reopened.fold_shard_record(
             &ShardRecord::Reservation { sequence: 12, event: ReservationEvent::Ended }, 10,
         ).unwrap();
         let restored = DbHead::restore(&ended.snapshots().unwrap(), &inventory).unwrap();
         let placement = restored.shard_placement();
-        let book = placement.reservation_book(Timestamp(90)).unwrap();
+        let book = placement.reservation_book(Timestamp(90), 0).unwrap();
         assert_eq!(book.sequence(), 12);
         assert!(book.is_empty());
         assert_eq!(placement.reservation_redemption(ConflictId { predecessor: 8, attempt: [3; 32] }).unwrap().lease_micros, 80);

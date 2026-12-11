@@ -371,7 +371,7 @@ impl WriterCore {
 
     /// [`Self::publish_publication`] under the caller's reservation `turn` (SHARD-v2 R40): the assembled decision, at the single
     /// log or at the owner or coordinator of a database of shards, is ordered by the database's one book like a submission, and
-    /// settles the turn with its receipt. A retry of a settled publication answers its receipt without asking the book.
+    /// settles the turn with its receipt. A retry within the same incarnation answers a settled receipt without asking the book.
     pub(super) async fn publish_publication_ordered(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
@@ -380,6 +380,7 @@ impl WriterCore {
         use rtdb_tx::publication::{publish_intent, receipt_key};
 
         let order = self.begin_publication(admission, id).await?;
+        self.require_local_turn_incarnation(&turn)?;
         let key = receipt_key(&id.principal, &id.key);
         let intent = visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within));
         let read = TransactState::receipt_read_key(&key, None);
@@ -3033,6 +3034,9 @@ impl Writes<'_> {
         prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
     ) -> Result<Planned> {
         self.database.require_speculative_basis(basis)?;
+        if let Some(turn) = request.turn() {
+            self.database.require_local_turn_incarnation(turn)?;
+        }
         if basis.is_none() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
             return Ok(Planned::Answer(receipt));
         }

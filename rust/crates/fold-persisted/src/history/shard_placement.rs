@@ -668,16 +668,16 @@ impl ShardPlacement {
     }
 
     /// Charges live redemptions for their original lease. An older Reserved record has only its remaining lease.
-    pub fn reservation_charges(&self, now: Timestamp) -> impl Iterator<Item = rtdb_typed::reservation::LiveCharge> + '_ {
+    pub fn reservation_charges(&self, now: Timestamp, incarnation: u64) -> impl Iterator<Item = rtdb_typed::reservation::LiveCharge> + '_ {
         use rtdb_typed::reservation::{ClassToken, LiveCharge};
 
-        self.reservations.values().filter(move |turn| turn.lapse > now.0).map(move |turn| LiveCharge {
+        self.reservations().filter(move |(sequence, turn)| *sequence > incarnation && turn.lapse > now.0).map(move |(_, turn)| LiveCharge {
             principal: turn.principal, class: ClassToken(turn.class), lease_micros: turn.lease_micros.unwrap_or(turn.lapse.abs_diff(now.0)),
         })
     }
 
     /// Reopens the durable reservation book independently of the placement topology.
-    pub fn reservation_book(&self, now: Timestamp) -> Result<rtdb_typed::reservation::Book> {
+    pub fn reservation_book(&self, now: Timestamp, incarnation: u64) -> Result<rtdb_typed::reservation::Book> {
         use rtdb_typed::reservation::{Book, ClassToken, Footprint, Reservation};
 
         let mut book = Book::default();
@@ -689,7 +689,7 @@ impl ShardPlacement {
         }
         for (sequence, live) in self.reservations() {
             book.resume_above(sequence);
-            if live.lapse > now.0 {
+            if sequence > incarnation && live.lapse > now.0 {
                 let footprint = Footprint::decode_all(&live.footprint).map_err(|_| {
                     Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A live reservation has an invalid footprint")
                 })?;
@@ -2310,15 +2310,15 @@ mod tests {
         assert!(ShardPlacement::reads(PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID));
         assert_eq!(held.reservations().count(), 1);
         assert!(held.fold_record(&reserve(4), 13).is_err());
-        assert_eq!(held.reservation_charges(Timestamp(850)).collect::<Vec<_>>(), reopened.reservation_charges(Timestamp(850)).collect::<Vec<_>>());
-        assert_eq!(reopened.reservation_charges(Timestamp(899)).next().unwrap().lease_micros, 300);
-        assert!(reopened.reservation_charges(Timestamp(900)).next().is_none());
+        assert_eq!(held.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>(), reopened.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>());
+        assert_eq!(reopened.reservation_charges(Timestamp(899), 0).next().unwrap().lease_micros, 300);
+        assert!(reopened.reservation_charges(Timestamp(900), 0).next().is_none());
 
         for event in [ReservationEvent::Ended, ReservationEvent::Lapsed] {
             let ended = held.fold_record(&ShardRecord::Reservation { sequence: 3, event }, 14).unwrap();
             let reopened = ShardPlacement::try_decode(&ended.encode().unwrap()).unwrap();
             assert_eq!(reopened.reservation_redemption(conflict), Some(ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300, principal: Some([1; 32]) }));
-            assert!(reopened.reservation_charges(Timestamp(899)).next().is_none());
+            assert!(reopened.reservation_charges(Timestamp(899), 0).next().is_none());
             let receipt = ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300, principal: Some([1; 32]) };
             assert_eq!(reopened.redemption_state(conflict, [1; 32]), RedemptionState::Replay(receipt), "the same caller replays, ended or lapsed");
             assert_eq!(reopened.redemption_state(conflict, [2; 32]), RedemptionState::Refused, "another caller is refused");

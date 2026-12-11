@@ -1220,6 +1220,45 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
 }
 
 #[tokio::test]
+async fn a_restore_fences_a_live_ticket_before_the_same_attempt_can_replay() {
+    use std::num::{NonZeroU32, NonZeroU64};
+    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, ClassToken, DecidingConflict, Footprint, StockLimit, Turn};
+    use rtdb_value::error::{ConflictKind, Kind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
+    writer.options.reservation_limits = Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, holder: stock, tier: stock });
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"kept")]);
+    let kept = submit(&mut writer, epoch, write.clone()).await;
+    let class = ClassToken([5; 32]);
+    let basis = writer.head().cut().basis;
+    let conflict = AfterConflict::admitted(DecidingConflict {
+        database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
+        incarnation: writer.head().meta.incarnation_at(basis.position()), position: basis.position(),
+        attempt: [4; 32], guard: 0,
+    }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
+    let grant = writer.redeem_local_conflict(epoch, conflict, class, Timestamp(kept.system_time.0 + 100_000)).await.unwrap();
+    cell.reach(kept.system_time.0 + 1_000);
+    let undone = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"undone")]);
+    submit(&mut writer, epoch, undone).await;
+    cell.reach(kept.system_time.0 + 2_000);
+    writer.forks().restore_to(kept.system_time, None).await.unwrap();
+    let before = writer.head().cut();
+    assert!(before.system_time < grant.lapse);
+
+    let request = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write.clone())
+        .with_turn(Turn { attempt: Some(grant.ticket), yields_to: [class].into() });
+    let refused = writer.apply_transaction(&request).await.unwrap_err();
+    assert!(refused.is(&Kind::Conflict(ConflictKind::CutUndone)));
+    assert_eq!(writer.head().cut(), before);
+    let without_ticket = writer.apply_transaction(&rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write)).await.unwrap();
+    assert!(without_ticket.replayed);
+    assert_eq!(without_ticket.basis, kept.basis);
+}
+
+#[tokio::test]
 async fn a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

@@ -125,7 +125,9 @@ use "./read.allium" as read
 -- A retry of the same authenticated conflict returns its original sequence, lapse and lease charge.
 -- A grant is disclosed only after its redemption record is durable.
 -- At the single-log authority, an appending attempt ends the turn in the same frame as the transaction.
--- A recorded retry returns its original receipt even after its turn has ended or lapsed.
+-- Within the same incarnation a recorded retry returns its original receipt even after its turn has ended or lapsed.
+-- A single-log restore ends earlier turns and releases their stock at the restore marker.
+-- The single-log writer refuses a prior incarnation's ticket with CutUndone before looking up an attempt's receipt.
 -- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
 -- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
 -- A submission that would invalidate an earlier intersecting turn defers only if it yields to that turn's opaque class token.

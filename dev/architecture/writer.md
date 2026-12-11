@@ -20,11 +20,13 @@ The grant reports the reservation count and admitted lease duration for charging
 A deployment enables single-log issuance with `DatabaseOpener::with_reservation_limits`.
 The policy caps the attempt lease and gives each holder-label stock and the ordering authority's tier stock absolute limits for live count and total admitted lease duration.
 The holder key combines the authenticated principal with the opaque class token the application supplies.
-The original lease duration occupies stock until settlement or lapse, including after a checkpoint or take-over.
+The original lease duration occupies stock until settlement, lapse or an incarnation change, including after a checkpoint or take-over.
 An over-limit offer returns `CapacityExceeded` before issuing a turn or consuming the conflict.
 A repeated redemption returns its original grant without another charge.
 The single-log authority appends a conflict redemption before returning a grant.
 Its checkpoint holds the live turns and original grant identities without turning the log into a multiplexed stream.
+Each new single-log ticket has a sequence above the current head, so the restore marker fences all tickets from earlier incarnations.
+The writer returns `CutUndone` for those tickets before replaying a receipt, and excludes those turns from both ordering and stock.
 On a sharded database the writer dispatches redemption to Home through the tenure-bound reservation authority.
 On a single log the writer checks the admitted turn and the candidate's signed changes before consuming the position.
 It stores the end of an appending attempt in the same frame as the transaction and its receipt.
