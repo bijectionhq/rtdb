@@ -85,9 +85,9 @@
       ],
       "require": {
         "a grouped residue checks original expiry and its admitted projection and place before it settles once": "(?s)if ended_at > at \\|\\| event\\.version\\.0 >= ended_at\\.0 \\|\\| event\\.unexpired_at\\(ended_at\\.0\\).*?!carry\\.expiry_folded\\(\\).*?self\\.settle_grouped_contribution\\(event, carry, floor, false\\).*?if carry\\.projection\\(\\) != event\\.projection.*?!split_ordered_place\\(carry\\.group\\(\\)\\)\\.is_some_and\\(\\|\\(place, _\\)\\| place == event\\.place\\).*?self\\.settle_kept\\(event, floor, \\|section\\|",
-        "a grouped history compacts a whole ordered group strictly below the floor": "(?s)let start = \\(section\\.clone\\(\\), group\\.clone\\(\\), Timestamp::MIN, false\\);\\s*let end = \\(section, group, floor, false\\);\\s*let mut admissions = self\\.0\\.range\\(start\\.\\.end\\)\\.filter\\(\\|\\(\\(_, _, _, live_erase\\), _\\)\\| !live_erase\\);.*?total\\.add_expiry\\(next\\).*?self\\.0\\.insert\\(newest, summary\\);",
+        "a grouped history compacts a whole ordered group strictly below the floor": "(?s)let start = \\(section\\.clone\\(\\), group\\.clone\\(\\), \\(Timestamp::MIN, Version\\(0\\)\\), false\\);\\s*let end = \\(section, group, \\(floor, Version\\(0\\)\\), false\\);\\s*let mut admissions = self\\.0\\.range\\(start\\.\\.end\\)\\.filter\\(\\|\\(\\(_, _, _, live_erase\\), _\\)\\| !live_erase\\);.*?total\\.add_expiry\\(next\\).*?self\\.0\\.insert\\(newest, summary\\);",
         "grouped expiry checkpoints preserve signed wide coefficients": "(?s)sums: summary\\.sums\\.iter\\(\\)\\.map\\(\\|sum\\| sum\\.to_be_bytes\\(\\)\\.to_vec\\(\\)\\).*?i256::from_be_bytes\\(sum\\.try_into\\(\\)",
-        "a grouped prefix reads admissions only through its pinned cut": "(?s)group\\.starts_with\\(prefix\\)\\)\\s*\\.filter\\(\\|\\(\\(_, _, at, _\\), _\\)\\| \\*at <= through\\)\\s*\\.try_fold.*?if \\*at < valid_until"
+        "a grouped prefix reads admissions only through its pinned cut": "(?s)let through = \\(cut\\.system_time, cut\\.basis\\.version\\(\\)\\);.*?group\\.starts_with\\(prefix\\)\\)\\s*\\.filter\\(\\|\\(\\(_, _, at, _\\), _\\)\\| \\*at <= through\\)\\s*\\.try_fold.*?if at\\.0 < valid_until"
       }
     },
     {
@@ -95,7 +95,7 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "a fork inherits the grouped residues only through its parent's selected cut": "(?s)let through = cut\\.map_or\\(head\\.system_time, \\|cut\\| cut\\.system_time\\);.*?grouped_expiry_carries: grouped_expiry_carries\\.through\\(through\\),"
+        "a fork inherits the grouped residues only through its parent's selected cut": "grouped_expiry_carries: grouped_expiry_carries\\.through\\(cut\\.unwrap_or\\(\\*head\\)\\),"
       }
     }
   ]

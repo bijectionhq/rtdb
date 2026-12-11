@@ -218,3 +218,11 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | Law | Disposition | Binding and mutant |
 | --- | --- | --- |
 | A child carries inherited state and starts its database-local registers fresh. | MOVED | `fold-subfolds` still binds the entire birth assembly and also requires the raised floor in inherited retention. The mutant drops the inherited raised floor while keeping the rest of the initializer. |
+
+## Grouped residue coordinate (R70)
+
+| Law | Disposition | Binding and mutants |
+| --- | --- | --- |
+| A grouped history compacts only groups below the floor. | MOVED | `expiry-folded-total` ends the compaction range before the first version at the floor and retains the inclusive-end mutant. |
+| A grouped prefix reads admissions only through its pinned cut. | MOVED | `expiry-folded-total` binds the time and version comparison and the independent valid-time boundary. Mutants remove the cut, compare only its time, and make the valid end inclusive. |
+| A fork inherits only the grouped residues through its selected cut and starts its local registers fresh. | MOVED | `expiry-folded-total` and `fold-subfolds` bind the exact cut passed into the birth fold. The unconditional inheritance mutant still fails. |

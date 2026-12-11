@@ -147,7 +147,7 @@ impl DbHead {
             admitted: admitted.clone(),
             retention: Retention { window_micros: *history_window_micros, raised: *raised, ..Retention::default() },
             erasure: erasure_at_birth,
-            grouped_expiry_carries: grouped_expiry_carries.through(through),
+            grouped_expiry_carries: grouped_expiry_carries.through(cut.unwrap_or(*head)),
             live,
             ..fresh
         };

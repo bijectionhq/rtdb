@@ -793,7 +793,7 @@ fn answer_changed(
             places.into_iter().filter(|place| admits_carry(place)).try_fold(
                 rtdb_index::section::WideSummary::zero(width), |total, place| {
                     let (prefix, _) = index::ordered_prefix(&place, group).ok_or_else(invalid_record)?;
-                    let (carry, _) = view.meta().grouped_carries_at(section, &prefix, through, valid_until, width)?;
+                    let (carry, _) = view.meta().grouped_carries_at(section, &prefix, view.cut, valid_until, width)?;
                     total.add_expiry(&carry)
                 },
             )

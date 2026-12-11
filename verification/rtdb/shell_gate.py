@@ -18597,9 +18597,12 @@ class ShellTests(unittest.TestCase):
             ("a grouped prefix reads admissions only through its pinned cut",
              ".filter(|((_, _, at, _), _)| *at <= through)\n            .try_fold", ".try_fold"),
             ("a grouped prefix reads admissions only through its pinned cut",
-             "if *at < valid_until {", "if *at <= valid_until {"),
+             "if at.0 < valid_until {", "if at.0 <= valid_until {"),
+            ("a grouped prefix reads admissions only through its pinned cut",
+             ".filter(|((_, _, at, _), _)| *at <= through)\n            .try_fold",
+             ".filter(|((_, _, at, _), _)| at.0 <= through.0)\n            .try_fold"),
             ("a fork inherits the grouped residues only through its parent's selected cut",
-             "grouped_expiry_carries: grouped_expiry_carries.through(through),", "grouped_expiry_carries: grouped_expiry_carries.clone(),"),
+             "grouped_expiry_carries: grouped_expiry_carries.through(cut.unwrap_or(*head)),", "grouped_expiry_carries: grouped_expiry_carries.clone(),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

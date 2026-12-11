@@ -546,7 +546,7 @@ impl SectionSource for DurableSections<'_> {
         let mut next = None;
         for owner in self.owners_of(&key.table, &place)? {
             let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;
-            let (summary, boundary) = head.fold().meta.grouped_carries_at(key, prefix, self.cut.system_time, valid_until, width)?;
+            let (summary, boundary) = head.fold().meta.grouped_carries_at(key, prefix, self.cut, valid_until, width)?;
             total = total.add_expiry(&summary)?;
             next = next.into_iter().chain(boundary).min();
         }

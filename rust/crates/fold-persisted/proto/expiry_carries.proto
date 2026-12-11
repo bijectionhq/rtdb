@@ -16,6 +16,7 @@ message GroupedExpiryCarries {
     repeated bytes sums = 8;
     // Live erase admissions retain their valid-time boundary across compaction.
     bool live_erase = 9;
+    optional uint64 admitted_version = 10;
   }
   repeated Admission admissions = 1;
 }

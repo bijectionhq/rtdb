@@ -263,6 +263,7 @@ rule ReadTotal {
 -- At ordering, an ending operation derives the residue from the exact selected predecessor event under the committed coverage.
 -- The signed removal and the authenticated carry take effect at one cut.
 -- Expiry residues combine only within the same group, strictly below the retained floor.
+-- A grouped residue belongs to its settlement version, so an exact read or fork excludes later residues at the same system time.
 -- Live erasure residues preserve their valid admission boundaries across compaction.
 -- Reads of a prefix at a retained cut admit only residues settled through that cut.
 -- Signed reads combine a prefix's residue with the signed row partials before applying overflow.

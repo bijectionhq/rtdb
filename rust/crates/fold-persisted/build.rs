@@ -239,9 +239,6 @@ fn before_grouped_live_erase(canonical: &FileDescriptorSet) -> FileDescriptorSet
                 .and_then(|effect| effect.nested_type.iter_mut().find(|ty| ty.name() == "EraseVersions"))
                 .and_then(|erase| erase.nested_type.iter_mut().find(|ty| ty.name() == "KeptCount"))
                 .map(|ty| (ty, "group")),
-            "expiry_carries.proto" => file.message_type.iter_mut().find(|ty| ty.name() == "GroupedExpiryCarries")
-                .and_then(|carry| carry.nested_type.iter_mut().find(|ty| ty.name() == "Admission"))
-                .map(|ty| (ty, "live_erase")),
             _ => None,
         };
         if let Some((message, name)) = admission {

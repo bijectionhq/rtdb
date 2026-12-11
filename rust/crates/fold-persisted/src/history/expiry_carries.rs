@@ -8,6 +8,7 @@ use rtdb_index::{
     section::{SectionKey, WideSummary},
 };
 use rtdb_value::{
+    coord::{TimedCut, Version},
     error::{Anomaly, Result},
     id::TableRef,
     index_key::{split_ordered_field, split_ordered_place},
@@ -21,17 +22,17 @@ use crate::{
     schemas::{GROUPED_EXPIRY_CARRIES_ID, GROUPED_EXPIRY_CARRIES_NAME},
 };
 
-type Admission = (SectionKey, Vec<u8>, Timestamp, bool);
+type Admission = (SectionKey, Vec<u8>, (Timestamp, Version), bool);
 
-/// Payload-free residues, indexed by section, ordered place-and-group, and settlement time.
+/// Payload-free residues, indexed by section, ordered place-and-group, and settlement coordinate.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct GroupedExpiryCarries(Map<Admission, WideSummary>);
 
 impl GroupedExpiryCarries {
     pub(crate) fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    fn admit(&mut self, section: SectionKey, carry: &KeptContribution, at: Timestamp, live_erase: bool) -> Result<()> {
-        let key = (section, carry.group().to_vec(), at, live_erase);
+    fn admit(&mut self, section: SectionKey, carry: &KeptContribution, at: TimedCut, live_erase: bool) -> Result<()> {
+        let key = (section, carry.group().to_vec(), (at.system_time, at.basis.version()), live_erase);
         let sum = carry.summary();
         let added = WideSummary { rows: sum.rows, length: 0, sums: sum.sums.iter().copied().map(i256::from_i128).collect() };
         let summary = match self.0.get(&key) {
@@ -42,17 +43,18 @@ impl GroupedExpiryCarries {
         Ok(())
     }
 
-    pub(crate) fn through(&self, through: Timestamp) -> Self {
+    pub(crate) fn through(&self, cut: TimedCut) -> Self {
+        let through = (cut.system_time, cut.basis.version());
         Self(self.0.iter().filter(|((_, _, at, _), _)| *at <= through)
             .map(|(key, summary)| (key.clone(), summary.clone())).collect())
     }
 
     pub(crate) fn compact_below(&mut self, floor: Timestamp) {
-        let groups: BTreeSet<_> = self.0.iter().filter(|((_, _, at, live_erase), _)| !live_erase && *at < floor)
+        let groups: BTreeSet<_> = self.0.iter().filter(|((_, _, at, live_erase), _)| !live_erase && at.0 < floor)
             .map(|((section, group, _, _), _)| (section.clone(), group.clone())).collect();
         for (section, group) in groups {
-            let start = (section.clone(), group.clone(), Timestamp::MIN, false);
-            let end = (section, group, floor, false);
+            let start = (section.clone(), group.clone(), (Timestamp::MIN, Version(0)), false);
+            let end = (section, group, (floor, Version(0)), false);
             let mut admissions = self.0.range(start..end).filter(|((_, _, _, live_erase), _)| !live_erase);
             let Some((first_key, first)) = admissions.next() else { continue; };
             let mut keys = vec![first_key.clone()];
@@ -68,7 +70,8 @@ impl GroupedExpiryCarries {
         }
     }
 
-    pub(crate) fn validate(&self, through: Timestamp) -> Result<()> {
+    pub(crate) fn validate(&self, cut: TimedCut) -> Result<()> {
+        let through = (cut.system_time, cut.basis.version());
         if self.is_empty() || self.0.iter().any(|((_, _, at, _), _)| *at > through) {
             return Err(invalid("Grouped expiry carry admissions must belong to the checkpoint's cut"));
         }
@@ -83,18 +86,16 @@ fn invalid(message: &'static str) -> Anomaly {
 impl Schema for GroupedExpiryCarries {
     const NAME: &'static str = GROUPED_EXPIRY_CARRIES_NAME;
     const ID: SchemaId = GROUPED_EXPIRY_CARRIES_ID;
-    const ANCESTORS: &'static [rtdb_value::schema::Ancestor<Self>] = &[
-        rtdb_value::schema::Ancestor { id: crate::schemas::EXPIRY_ONLY_GROUPED_EXPIRY_CARRIES_ID, decode_and_upgrade: Self::try_decode },
-    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let admissions = self.0.iter().map(|((section, group, at, live_erase), summary)| proto::grouped_expiry_carries::Admission {
+        let admissions = self.0.iter().map(|((section, group, (time, version), live_erase), summary)| proto::grouped_expiry_carries::Admission {
             schema: section.table.schema.clone(),
             table: section.table.table.clone(),
             projection: section.identity.to_vec(),
             generation: section.generation,
             ordered_group: group.clone(),
-            admitted_micros: at.0,
+            admitted_micros: time.0,
+            admitted_version: Some(version.0),
             rows: summary.rows as u64,
             sums: summary.sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
             live_erase: *live_erase,
@@ -129,9 +130,10 @@ impl Schema for GroupedExpiryCarries {
             if widths.insert(section.clone(), sums.len()).is_some_and(|width| width != sums.len()) {
                 return Err(invalid("A grouped expiry checkpoint changes a section's measure width"));
             }
-            let key = (section, admission.ordered_group, Timestamp(admission.admitted_micros), admission.live_erase);
+            let version = Version(admission.admitted_version.ok_or_else(|| invalid("A grouped expiry admission must name its version"))?);
+            let key = (section, admission.ordered_group, (Timestamp(admission.admitted_micros), version), admission.live_erase);
             if carries.0.insert(key, WideSummary { rows, length: 0, sums }).is_some() {
-                return Err(invalid("A grouped expiry checkpoint admits the same group and time twice"));
+                return Err(invalid("A grouped expiry checkpoint admits the same group and coordinate twice"));
             }
         }
         Ok(carries)
@@ -170,7 +172,7 @@ impl DbHead {
         {
             return Err(invalid("A grouped carry does not match its event's admitted section and place"));
         }
-        let at = self.head().system_time;
+        let at = self.head();
         self.settle_kept(event, floor, |section| {
             let mut next = self.clone();
             next.index_mut().grouped_expiry_carries.admit(section.clone(), carry, at, live_erase)?;
@@ -180,17 +182,18 @@ impl DbHead {
 
     /// This owner's visible residue in one section and ordered prefix at a retained cut.
     pub fn grouped_carries_at(
-        &self, section: &SectionKey, prefix: &[u8], through: Timestamp, valid_until: Timestamp, measure_count: usize,
+        &self, section: &SectionKey, prefix: &[u8], cut: TimedCut, valid_until: Timestamp, measure_count: usize,
     ) -> Result<(WideSummary, Option<Timestamp>)> {
-        let start = (section.clone(), prefix.to_vec(), Timestamp::MIN, false);
+        let through = (cut.system_time, cut.basis.version());
+        let start = (section.clone(), prefix.to_vec(), (Timestamp::MIN, Version(0)), false);
         self.index.grouped_expiry_carries.0.range(start..)
             .take_while(|((held, group, _, _), _)| held == section && group.starts_with(prefix))
             .filter(|((_, _, at, _), _)| *at <= through)
             .try_fold((WideSummary::zero(measure_count), None), |(total, boundary), ((_, _, at, _), next)| {
-                if *at < valid_until {
+                if at.0 < valid_until {
                     Ok((total.add_expiry(next)?, boundary))
                 } else {
-                    Ok((total, boundary.into_iter().chain([*at]).min()))
+                    Ok((total, boundary.into_iter().chain([at.0]).min()))
                 }
             })
     }
@@ -204,7 +207,7 @@ mod tests {
         projection::{Kind, Ordered, Projection, RowImage, SumColumn, VersionId},
     };
     use rtdb_value::{
-        coord::{Cut, TimedCut},
+        coord::Cut,
         index_key::{FieldValue, ordered_field, ordered_place},
     };
 
@@ -252,9 +255,9 @@ mod tests {
         }
         let checkpoint = head.compact_expiry_carries(Timestamp(30)).snapshots().unwrap();
         let reopened = DbHead::restore(&checkpoint, &crate::catalog::roots::host_inventory()).unwrap();
-        let (total, boundary) = reopened.grouped_carries_at(&section, carry.group(), Timestamp(30), Timestamp(15), 0).unwrap();
+        let (total, boundary) = reopened.grouped_carries_at(&section, carry.group(), reopened.head(), Timestamp(15), 0).unwrap();
         assert_eq!((total.rows, boundary), (1, Some(Timestamp(20))));
-        assert_eq!(reopened.grouped_carries_at(&section, carry.group(), Timestamp(30), Timestamp::MAX, 0).unwrap().0.rows, 3);
+        assert_eq!(reopened.grouped_carries_at(&section, carry.group(), reopened.head(), Timestamp::MAX, 0).unwrap().0.rows, 3);
     }
 
     #[test]
@@ -283,7 +286,7 @@ mod tests {
         let other_place = admitted.contribution(&EventRow { place: b"away", group: 7, amount: max }).unwrap();
         let other_group = admitted.contribution(&EventRow { place: b"home", group: 8, amount: max }).unwrap();
         let advance = |head: &DbHead, pos, time| head.advance(TimedCut { basis: Cut::new(database, pos), system_time: Timestamp(time) }).unwrap();
-        head = advance(&head, 1, 10).settle_expiry_contribution(&event(1, 1), &old, Timestamp(10), Timestamp::MIN).unwrap();
+        head = advance(&head, 1, 20).settle_expiry_contribution(&event(1, 1), &old, Timestamp(10), Timestamp::MIN).unwrap();
         assert!(head.settle_expiry_contribution(&event(1, 2), &other_place, Timestamp(10), Timestamp::MIN).is_err());
         let future = KeptEvent { deadline: Some(11), ..event(1, 2) };
         assert!(head.settle_expiry_contribution(&future, &old, Timestamp(10), Timestamp::MIN).is_err());
@@ -297,22 +300,29 @@ mod tests {
             assert!(ordered_field(&FieldValue::Int64(group), &mut prefix));
             prefix
         };
-        let read = |head: &DbHead, group, at| head.grouped_carries_at(&section, &prefix(group), Timestamp(at), Timestamp::MAX, 1).unwrap().0;
-        let wide = read(&head, 7, 20);
+        let cut = |position, time| TimedCut { basis: Cut::new(database, position), system_time: Timestamp(time) };
+        let read = |head: &DbHead, group, cut| head.grouped_carries_at(&section, &prefix(group), cut, Timestamp::MAX, 1).unwrap().0;
+        assert_eq!(read(&head, 7, cut(1, 20)).sums, vec![i256::from_i128(max)]);
+        let wide = read(&head, 7, cut(2, 20));
         assert_eq!(wide.rows, 2);
         assert_eq!(wide.sums, vec![i256::from_i128(max) + i256::from_i128(max)]);
-        assert_eq!(read(&head, 7, 30).sums, vec![i256::from_i128(max)]);
-        assert_eq!(read(&head, 8, 29).rows, 0);
+        assert_eq!(read(&head, 7, cut(3, 30)).sums, vec![i256::from_i128(max)]);
+        assert_eq!(read(&head, 8, cut(2, 29)).rows, 0);
 
-        let capped = head.index.grouped_expiry_carries.through(Timestamp(20));
-        assert_eq!(capped.0.len(), 2);
+        let child_id = [5; 16];
+        let child = DbHead::fork_child(&head, database, child_id, 3, Some(cut(1, 20)), crate::catalog::publish::ForkEdge {
+            predecessor: rtdb_value::coord::SpaceId([6; 32]), through: Version(3), evidence: [7; 32],
+        }, crate::meta::HeadLimits::default()).unwrap();
+        let inherited_cut = TimedCut { basis: Cut::new(child_id, 1), system_time: Timestamp(20) };
+        assert_eq!(read(&child, 7, inherited_cut).rows, 1);
+        assert_eq!(read(&child, 7, child.head()).sums, vec![i256::from_i128(max)]);
         let compacted = head.compact_expiry_carries(Timestamp(30));
         assert_eq!(compacted.index.grouped_expiry_carries.0.len(), 3);
-        assert_eq!(read(&compacted, 7, 20), wide);
+        assert_eq!(read(&compacted, 7, cut(2, 20)), wide);
         let checkpoint = compacted.snapshots().unwrap();
         let reopened = DbHead::restore(&checkpoint, &crate::catalog::roots::host_inventory()).unwrap();
         let replayed = reopened.settle_expiry_contribution(&event(4, 3), &refund, Timestamp(30), Timestamp(30)).unwrap();
-        assert_eq!(read(&replayed, 7, 30), read(&head, 7, 30));
-        assert_eq!(read(&replayed, 8, 30).rows, 1);
+        assert_eq!(read(&replayed, 7, cut(3, 30)), read(&head, 7, cut(3, 30)));
+        assert_eq!(read(&replayed, 8, cut(3, 30)).rows, 1);
     }
 }

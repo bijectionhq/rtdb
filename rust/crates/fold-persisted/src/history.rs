@@ -548,7 +548,7 @@ impl IndexHead {
         };
         let grouped_expiry_carries = match snapshots.decode_section::<GroupedExpiryCarries>()? {
             Some(carries) => {
-                carries.validate(cut.system_time)?;
+                carries.validate(cut)?;
                 carries
             }
             None => GroupedExpiryCarries::default(),

@@ -80,7 +80,7 @@ impl<'a> OrderedRanges<'a> {
     pub fn grouped_carries(
         &self, key: &SectionKey, prefix: &[u8], valid_until: Timestamp, width: usize,
     ) -> Result<(rtdb_index::section::WideSummary, Option<Timestamp>)> {
-        self.head.meta.grouped_carries_at(key, prefix, self.cut.system_time, valid_until, width)
+        self.head.meta.grouped_carries_at(key, prefix, self.cut, valid_until, width)
     }
 
     pub fn kept_erased_places<'b>(&'b self, key: &'b SectionKey) -> impl Iterator<Item = &'b [u8]> {

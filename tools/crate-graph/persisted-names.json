@@ -68,7 +68,7 @@
   "rtdb.fold.GroupedExpiryCarries": {
    "crate": "rtdb-fold-persisted",
    "type": "GroupedExpiryCarries",
-   "schema_id": "proto:361e2e5ed995fbfc1703e07aef354f78f1f568b7f0ae0f4e3cb2f9dd80ca56be",
+   "schema_id": "proto:0daf8196f05c3ed1ab82d4770f60445746326fb37c8a1548024a6127c24e8350",
    "ancestors": [],
    "proto_scope": "rtdb.fold.GroupedExpiryCarries"
   },
@@ -4364,6 +4364,7 @@
    "rtdb.fold.GroupedCountEntry.prefix_bytes=3",
    "rtdb.fold.GroupedCountEntry.valid_at=5",
    "rtdb.fold.GroupedExpiryCarries.Admission.admitted_micros=6",
+   "rtdb.fold.GroupedExpiryCarries.Admission.admitted_version=10",
    "rtdb.fold.GroupedExpiryCarries.Admission.generation=4",
    "rtdb.fold.GroupedExpiryCarries.Admission.live_erase=9",
    "rtdb.fold.GroupedExpiryCarries.Admission.ordered_group=5",
