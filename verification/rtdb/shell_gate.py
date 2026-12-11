@@ -17936,12 +17936,18 @@ class ShellTests(unittest.TestCase):
 
     def test_r79_cut_certificate_decodes_only_authenticated_wire_fields(self):
         for law, original, mutants in (
-            ("wire decoding refuses the unauthenticated slots and binds every frame to both of its rows (R79 §3.3)",
-             "wire.mark_w != 0 || !wire.mark_grants.is_empty() || !wire.seals.is_empty() || wire.rows.len() != wire.owners.len()",
-             ("wire.rows.len() != wire.owners.len()",)),
-            ("wire decoding refuses the unauthenticated slots and binds every frame to both of its rows (R79 §3.3)",
+            ("wire decoding requires the judge, trail and paired owner evidence (R79 §3.3)",
+             "wire.rows.len() != wire.owners.len()", ("false",)),
+            ("wire decoding requires the judge, trail and paired owner evidence (R79 §3.3)",
+             "let judge = decode_home_proof(required(&wire.judge)?)?;", ("let judge = unchecked;",)),
+            ("wire decoding requires the judge, trail and paired owner evidence (R79 §3.3)",
+             "let at_version = trail(required(&wire.at_version)?)?;", ("let at_version = unchecked;",)),
+            ("wire decoding requires the judge, trail and paired owner evidence (R79 §3.3)",
              "frame.shard != at_v.row.shard || frame.shard != at_j.row.shard",
              ("frame.shard != at_v.row.shard", "frame.shard != at_j.row.shard")),
+            ("the retired R58 cut certificate fields reserve their tags and names",
+             '  reserved 2 to 4;\n  reserved "mark_w", "mark_grants", "seals";',
+             ('  reserved 2 to 4;', '  reserved "mark_w", "mark_grants", "seals";')),
             ("wire verification passes the decoded R79 message to the shared verifier (R79 §3.3)",
              "verify(&decode(wire)?, database, v, selection, kind, state)",
              ("verify(&decode(wire)?, database, wire.version, selection, kind, state)",)),

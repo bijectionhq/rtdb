@@ -52,6 +52,8 @@ The sequencer resume bound covers both streams.
 Per-owner tails, deadline hints, and Home data witnesses select the versioned stream.
 The cut verifier accepts a signed Control Mark whose header version equals its fold's `w`, as well as a legacy Home Mark with the same commitment.
 The pinned verifier decodes Control before the writer emits it.
+Cut certificates require the R79 judge and trail, with each owner frame bound to its rows at the cut and at the judge.
+The R58 field numbers and names are reserved, and a certificate carrying only that evidence refuses as certificate-invalid.
 Home serializes Lease, ScopedGrant, OwnerSegment and Mark in one Control slot without taking sequencer versions.
 The slot skips a Mark while a begun or lost global blocks its fold.
 A durable Lease supplies version, time, reservation and issued bounds independently of Marks.

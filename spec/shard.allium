@@ -790,6 +790,8 @@ entity DurableMarkTime {
 }
 
 -- R87 §2.13.1 R96-E: a CutCertificate verifier opens the Mark's committed time from its signed header.
+-- The wire certificate requires the R79 judge, trail and paired owner proofs.
+-- A certificate with only the retired R58 proof fields refuses as CertificateInvalid.
 -- An untimed Mark supplies no judge time.
 -- A timed Mark covers the committed time in every sealed owner header in the certificate, permitting equality under V11.
 -- Failure refuses the judge before the verifier raises any client floor.

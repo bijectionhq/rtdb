@@ -494,10 +494,23 @@ mod tests {
     }
 
     #[test]
-        fn unauthenticated_wire_fields_cannot_advance_client_state() {
+    fn retired_cut_certificate_wire_is_refused_without_advancing_client_state() {
+        let r58 = [
+            0x08, 7, 0x10, 8,
+            0x1a, 4, 0x08, 1, 0x10, 8,
+            0x22, 6, 0x08, 1, 0x10, 1, 0x18, 8,
+        ];
+        let message = <proto::CutCertificate as prost::Message>::decode(r58.as_slice()).unwrap();
+        let mut state = ClientState::default();
+        let error = verify_wire(&message, [1; 16], 7, &Selection::default(), &ReadKind::Head, &mut state).unwrap_err();
+        assert_eq!(error.code, CERTIFICATE_INVALID);
+        assert_eq!(state, ClientState::default());
+    }
+
+    #[test]
+    fn incomplete_r79_wire_cannot_advance_client_state() {
         let mut state = ClientState::default();
         for message in [
-            <proto::CutCertificate as prost::Message>::decode(&[0x08, 7, 0x10, 8][..]).unwrap(),
             proto::CutCertificate { version: 7, judge: Some(proto::HomeProof::default()), ..Default::default() },
             proto::CutCertificate { version: 7, rows: vec![proto::OwnerRow::default()], ..Default::default() },
         ] {

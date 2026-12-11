@@ -23,8 +23,14 @@
       ],
       "require": {
         "the wire verifier is the one verifier (R79 §3.3)": "core::verify\\(certificate,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)\\.map_err\\(Invalid::anomaly\\)[\\s\\S]*?core::judge\\(evidence,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)\\.map_err\\(Invalid::anomaly\\)",
-        "wire decoding refuses the unauthenticated slots and binds every frame to both of its rows (R79 §3.3)": "if wire\\.mark_w != 0 \\|\\| !wire\\.mark_grants\\.is_empty\\(\\) \\|\\| !wire\\.seals\\.is_empty\\(\\) \\|\\| wire\\.rows\\.len\\(\\) != wire\\.owners\\.len\\(\\)[\\s\\S]*?if frame\\.shard != at_v\\.row\\.shard \\|\\| frame\\.shard != at_j\\.row\\.shard",
+        "wire decoding requires the judge, trail and paired owner evidence (R79 §3.3)": "if wire\\.rows\\.len\\(\\) != wire\\.owners\\.len\\(\\) \\{\\s*return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);\\s*\\}\\s*let judge = decode_home_proof\\(required\\(&wire\\.judge\\)\\?\\)\\?;\\s*let at_version = trail\\(required\\(&wire\\.at_version\\)\\?\\)\\?;\\s*let owners = wire\\.rows\\.iter\\(\\)\\.zip\\(&wire\\.owners\\)\\.map\\(\\|\\(rows, frame\\)\\| \\{\\s*let at_v = row\\(required\\(&rows\\.at_version\\)\\?\\)\\?;\\s*let at_j = row\\(required\\(&rows\\.at_judge\\)\\?\\)\\?;\\s*if frame\\.shard != at_v\\.row\\.shard \\|\\| frame\\.shard != at_j\\.row\\.shard \\{\\s*return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);",
         "wire verification passes the decoded R79 message to the shared verifier (R79 §3.3)": "verify\\(&decode\\(wire\\)\\?, database, v, selection, kind, state\\)"
+      }
+    },
+    {
+      "paths": ["rust/proto/rtdb.data.v1.proto"],
+      "require": {
+        "the retired R58 cut certificate fields reserve their tags and names": "message CutCertificate \\{\\s*reserved 2 to 4;\\s*reserved \"mark_w\", \"mark_grants\", \"seals\";"
       }
     },
     {
