@@ -6,7 +6,7 @@
       ],
       "require": {
         "PLACED comes from home's log prefix, or marks an owner database's frame (R79 §3.1)": "let\\s+placed\\s+=\\s+coordinates\\.stream\\s+!=\\s+rtdb_history::frame_header::FrameStream::Home\\s+\\|\\|\\s+self\\.placed\\(\\);[\\s\\S]*?if\\s+coordinates\\.stream\\s+==\\s+rtdb_history::frame_header::FrameStream::Home\\s+\\&\\&\\s+matches!\\(entry\\.record,\\s+Record::Shard\\(rtdb_format::log_record::shard::ShardRecord::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s*self\\.mark_placed\\(\\);",
-        "CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)": "Record::Shard\\(ShardRecord::Mark\\s+\\{\\s+fold,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Some\\(ControlCommitment\\s+\\{\\s+kind:\\s+ControlKind::Mark,\\s+digest:\\s+\\*fold\\s+\\}\\),[\\s\\S]*?_\\s+=>\\s+None,[\\s\\S]*?next\\.time\\s+==\\s+ContinuingTime::Untimed\\s+\\&\\&\\s+next\\.commitment\\s+==\\s+control_of\\(record\\)\\.map\\(rtdb_history::frame_header::HeaderCommitment::Control\\),"
+        "CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)": "ShardRecord::Mark\\s+\\{\\s+fold,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(ControlCommitment\\s+\\{\\s+kind:\\s+ControlKind::Mark,\\s+digest:\\s+\\*fold\\s+\\}\\),[\\s\\S]*?_\\s+=>\\s+None,[\\s\\S]*?next\\.time\\s+==\\s+ContinuingTime::Untimed\\s+\\&\\&\\s+next\\.commitment\\s+==\\s+shard_control\\(operation\\)\\.map\\(rtdb_history::frame_header::HeaderCommitment::Control\\),"
       }
     },
     {

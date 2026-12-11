@@ -16992,7 +16992,7 @@ class ShellTests(unittest.TestCase):
             ("PLACED comes from home's log prefix, or marks an owner database's frame (R79 §3.1)",
              "            self.mark_placed();\n        }", ("        }",)),
             ("CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)",
-             "&& next.commitment == control_of(record).map(rtdb_history::frame_header::HeaderCommitment::Control),",
+             "&& next.commitment == shard_control(operation).map(rtdb_history::frame_header::HeaderCommitment::Control),",
              ("&& true,",)),
             ("a writer whose replay folded a Place seals every later home frame PLACED (R79 §3.1)",
              "self.db_log.mark_placed();", ("",)),
