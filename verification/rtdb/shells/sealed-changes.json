@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/memory/retention.rs"
+        "rust/crates/embedded/src/memory/retention.rs"
       ],
       "require": {
         "embedded indexed sealed changes share the window and project only its affirmative prefix": "let window = indexed_change_window\\(after, through, expected, &mut history\\)\\.await\\?;\\s*let page = self\\.change_page\\(ChangeCursor::Commit\\(Version\\(after\\)\\), Some\\(window\\.through\\.basis\\.position\\(\\)\\),"

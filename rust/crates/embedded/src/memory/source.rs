@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
-use crate::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, RowRange, RowWindow, SectionSource, VectorRouting}, seek::places_key};
+use rtdb_typed::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, RowRange, RowWindow, SectionSource, VectorRouting}, seek::places_key};
 
 use super::{CarryBook, State};
 
@@ -85,12 +85,12 @@ impl SectionSource for MemorySections<'_> {
 
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Exact }
 
-    async fn stage_progress(&self, key: &SectionKey) -> Result<crate::read::StageProgress> {
+    async fn stage_progress(&self, key: &SectionKey) -> Result<rtdb_typed::read::StageProgress> {
         let table = TableName::new(&key.table.schema, &key.table.table).ok_or_else(|| {
             Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A staged section names an invalid typed table")
         })?;
-        let table = self.state.tables.get(&table).ok_or_else(|| crate::read::unknown_table(&table))?;
-        Ok(crate::read::StageProgress { coverage: table.coverage(&key.identity, self.cut.system_time.0), stall_code: None })
+        let table = self.state.tables.get(&table).ok_or_else(|| rtdb_typed::read::unknown_table(&table))?;
+        Ok(rtdb_typed::read::StageProgress { coverage: table.coverage(&key.identity, self.cut.system_time.0), stall_code: None })
     }
 
     fn generation(&self, table: &TableRef) -> u64 {

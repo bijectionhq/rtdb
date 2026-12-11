@@ -28,14 +28,14 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/memory.rs"
+        "rust/crates/embedded/src/memory.rs"
       ],
       "require": {
         "embedded count redemption uses the same page and checks the family before delivery": "(?s)let observation = self\\.open_recorded_answer\\(&request\\.handle, &request\\.answer_recipe, &erased\\)\\?;.*?count_contributors::query_at\\(.*?count_contributors::page\\(\\s*&source, defined, &mut budget, scope, query, cut, answer, observation, request,.*?let current = family\\.closed_units\\(DatabaseId\\(self\\.id\\)\\);\\s*observation\\.erasure\\(\\)\\.check\\(\\|unit\\| current\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;"
       }
     },
-    {"paths": ["rust/crates/typed/src/memory/source.rs"], "require": {"embedded signed section replay applies the captured version mask": "(?s)let mask = EraseMask::for_sections\\(&sections, \\|version\\| \\{.*?self\\.section_mask\\.get_or_init\\(\\|\\| \\{.*?self\\.state\\.erased_events\\(self\\.erased\\)\\.map\\(\\|event\\| event\\.version\\)\\.collect\\(\\).*?\\}\\)\\.contains\\(version\\)"}},
-    {"paths": ["rust/crates/typed/src/memory.rs"], "require": {"embedded ranked replay uses admitted sections and the assigned clock only after a possible change": "(?s)fn compare_ranked_answer.*?TimedCut \\{ system_time: time, \\.\\.self\\.db\\.cut\\(\\) \\}.*?let source = source::MemorySections::new\\(self\\.db\\.id, cut, self\\.scope, state, self\\.reflected, self\\.erased\\);.*?let ranked = read::ServingRanked\\(&source\\);.*?read::replay_ranked\\(&ranked, cut, defined, answer\\.query\\(\\), &places, &mut budget, access\\).*?answer\\.agrees_signed_answer\\(&current\\).*?if !possible \\{ return Ok\\(None\\); \\}.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?PlaceSeeks::of\\(&query\\.predicate\\)\\.with_members\\(.*?self\\.compare_ranked_answer\\(&answer, &table\\.def, places, time, access\\)"}},
+    {"paths": ["rust/crates/embedded/src/memory/source.rs"], "require": {"embedded signed section replay applies the captured version mask": "(?s)let mask = EraseMask::for_sections\\(&sections, \\|version\\| \\{.*?self\\.section_mask\\.get_or_init\\(\\|\\| \\{.*?self\\.state\\.erased_events\\(self\\.erased\\)\\.map\\(\\|event\\| event\\.version\\)\\.collect\\(\\).*?\\}\\)\\.contains\\(version\\)"}},
+    {"paths": ["rust/crates/embedded/src/memory.rs"], "require": {"embedded ranked replay uses admitted sections and the assigned clock only after a possible change": "(?s)fn compare_ranked_answer.*?TimedCut \\{ system_time: time, \\.\\.self\\.db\\.cut\\(\\) \\}.*?let source = source::MemorySections::new\\(self\\.db\\.id, cut, self\\.scope, state, self\\.reflected, self\\.erased\\);.*?let ranked = read::ServingRanked\\(&source\\);.*?read::replay_ranked\\(&ranked, cut, defined, answer\\.query\\(\\), &places, &mut budget, access\\).*?answer\\.agrees_signed_answer\\(&current\\).*?if !possible \\{ return Ok\\(None\\); \\}.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?PlaceSeeks::of\\(&query\\.predicate\\)\\.with_members\\(.*?self\\.compare_ranked_answer\\(&answer, &table\\.def, places, time, access\\)"}},
     {
       "paths": ["rust/crates/typed/src/read.rs"],
       "require": {
@@ -149,7 +149,7 @@
       }
     },
     {
-      "paths": ["rust/crates/typed/src/memory.rs"],
+      "paths": ["rust/crates/embedded/src/memory.rs"],
       "require": {
         "embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener": "(?s)pub fn register_held_witness.*?sealer\\.open::<AnswerReadToken>\\(0, &self\\.key, sealed\\)\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let recipe = recipe\\.map\\(\\|recipe\\| sealer\\.open::<AnswerRecipeToken>\\(0, &self\\.key, recipe\\)\\)\\.transpose\\(\\)\\?;.*?let held = answers\\.get\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*let check_erasure = \\|erasure: &AnswerErasure\\| erasure\\.check\\(\\|unit\\| erased\\.contains\\(unit\\), \\|_, _\\| false\\);\\s*let \\(witness, filter\\) = RecordedAnswer::open_live_witness\\(.*?self\\.admit_witness_interest\\(WitnessInterest::new\\(witness, filter, positioned\\), scope\\).*?interest\\.evidence\\.check_context\\(self\\.id, self\\.state\\.incarnation, scope\\)\\?;\\s*self\\.retained\\(interest\\.evidence\\.cut\\(\\)\\.basis\\.position\\(\\)\\)"
       }
@@ -257,20 +257,20 @@
       }
     },
     {
-      "paths": ["rust/crates/typed/src/memory.rs"],
+      "paths": ["rust/crates/embedded/src/memory.rs"],
       "require": {
-        "embedded total replay admits carries only from current cleared members": "(?s)key == section && query\\.predicate\\.admits_place\\(place\\) && members\\.as_ref\\(\\)\\.is_none_or\\(\\|members\\| members\\.contains\\(place\\)\\)\\s*&& \\*at <= through\\s*&& rtdb_index::total::admits_carry\\(access, label == Some\\(crate::model::PLACE\\), place\\).*?kept_total\\(carries, until\\)\\?"
+        "embedded total replay admits carries only from current cleared members": "(?s)key == section && query\\.predicate\\.admits_place\\(place\\) && members\\.as_ref\\(\\)\\.is_none_or\\(\\|members\\| members\\.contains\\(place\\)\\)\\s*&& \\*at <= through\\s*&& rtdb_index::total::admits_carry\\(access, label == Some\\(rtdb_typed::model::PLACE\\), place\\).*?kept_total\\(carries, until\\)\\?"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/memory.rs"],
+      "paths": ["rust/crates/embedded/src/memory.rs"],
       "require": {
         "embedded held answers refuse a closure intersecting the admitted digests": "(?s)fn open_recorded_answer.*?let held = answers\\.get\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?;\\s*held\\.erasure\\.check\\(\\|unit\\| erased\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;\\s*RecordedAnswer::open_held",
         "embedded held custody binds its address to its own unit dependencies": "(?s)let Some\\(answer\\) = RecordedAnswer::record\\(&source, &mut budget, &definitions, cut, self\\.state\\.incarnation, scope, query, answer\\)\\.await\\? else \\{.*?continue;\\s*\\};\\s*let \\(handle, body, recipe\\) = answer\\.hold\\(\\)\\?;.*?let erasure = answer\\.erasure\\(\\)\\.clone\\(\\);\\s*self\\.answers.*?insert\\(handle, HeldAnswer \\{ body, erasure \\}\\)"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/memory/purge.rs"],
+      "paths": ["rust/crates/embedded/src/memory/purge.rs"],
       "require": {
         "embedded purge retires exactly the intersecting held answers": "self\\.answers\\.get_mut\\(\\)\\.expect\\(\"memory answer holds\"\\)\\.retain\\(\\|_, held\\| !held\\.erasure\\.intersects\\(\\|unit\\| units\\.contains\\(unit\\), \\|_, _\\| false\\)\\);"
       }

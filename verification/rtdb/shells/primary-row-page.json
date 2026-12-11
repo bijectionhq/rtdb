@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/memory/source.rs"
+        "rust/crates/embedded/src/memory/source.rs"
       ],
       "require": {
         "embedded primary Rows hydrate only the bounded ordered prefix": "(?s)async fn primary_rows\\(.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let remaining = wanted - window\\.keys_examined;.*?table\\.rows\\.range::<Vec<u8>, _>\\(\\(lower, upper\\)\\).*?if range\\.reverse \\{ keys\\.next_back\\(\\) \\} else \\{ keys\\.next\\(\\) \\}.*?in ordered\\.take\\(remaining\\) \\{.*?window\\.keys_examined \\+= 1;.*?window\\.admit_history\\(history\\.len\\(\\), def\\.def\\.valid_time\\)\\?;"

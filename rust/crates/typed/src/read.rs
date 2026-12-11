@@ -266,7 +266,8 @@ pub trait RankedPageSource: Sync {
     fn vector_routing(&self) -> VectorRouting;
 }
 
-pub(crate) struct ServingRanked<'a, S>(pub(crate) &'a S);
+/// Adapts a captured section source to the signed ranked replay port.
+pub struct ServingRanked<'a, S>(pub &'a S);
 
 impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
     type Budget = S::Budget;
@@ -1026,7 +1027,8 @@ impl SectionPageCut {
     }
 }
 
-pub(crate) const SECTION_PAGE_WORK: usize = 1 << 12;
+/// Maximum candidate work for a bounded section page.
+pub const SECTION_PAGE_WORK: usize = 1 << 12;
 
 pub(crate) fn ordered_row_plan(
     def: &TableDef, query: &Query, order: &[crate::filter::OrderKey], after: Option<&Keyset>,

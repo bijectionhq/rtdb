@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/memory.rs"
+        "rust/crates/embedded/src/memory.rs"
       ],
       "require": {
         "embedded indexed guards capture the same retained registry basis and judge its ordered dependency": "(?s)fn indexed_guard\\(.*?let at = since\\.map_or\\(db\\.head, \\|version\\| version\\.0\\);.*?db\\.retained\\(at\\).*?IndexedGuardBasis::capture\\(predicate, cut, db\\.state\\.incarnation, scope,.*?table\\.visible\\(events, \\|event\\| event\\.erased\\(erased\\)\\).*?read::replay_members\\(&table\\.def\\.def, table\\.generation, &dependency, rows\\.iter\\(\\), access, label\\)\\?;.*?db\\.match_witness\\(&basis\\.registry, Use::Unchanged, scope, cut\\.system_time, false\\)"

@@ -16,7 +16,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-format`, `rtdb-fold-core`, `rtdb-fold-persisted` |
 | `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-tx`, `rtdb-resolve` |
 | `shard` | [shard.allium](../../spec/shard.allium) | `RTDB.Shard` | [shard.md](shard.md) | `rtdb-shard`, `rtdb-shard-api` |
-| `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-database`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
+| `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-database`, `rtdb-embedded`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure` |
@@ -24,7 +24,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-tls` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-gcs`, `rtdb-azure` |
-| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-tx`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
+| `transaction` | [transaction.allium](../../spec/transaction.allium) | `RTDB.Transaction` | [transaction.md](transaction.md) | `rtdb-typed`, `rtdb-tx`, `rtdb-embedded`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire` |
 | `source` | [source.allium](../../spec/source.allium) | `RTDB.Source` | [source.md](source.md) | `rtdb-source-state`, `rtdb-record-decode`, `rtdb-pg-codec`, `rtdb-outbound`, `rtdb-source`, `rtdb-source-postgres`, `rtdb-source-kafka` |
 | `search` | [search.allium](../../spec/search.allium) | `RTDB.Search` | [search.md](search.md) | `rtdb-text`, `rtdb-search` |
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-ordered-index` |
@@ -74,7 +74,8 @@ It also owns the page and chunk descriptors consumed by the unit sealer.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 
 `rtdb-index` owns projections, signed version-exact entries, exact additive summaries, index generations, text statistics epochs, derived-read witnesses and the passive AES-SIV read-token envelope.
-`rtdb-typed` owns the portable typed table and query models, adapts typed declarations and row images to the index model, and executes cut-pinned queries through its section source.
+`rtdb-typed` owns the portable typed table and query models and the shared typed commit judge.
+It adapts typed declarations and row images to the index model and executes cut-pinned queries through its section source.
 
 **Forbidden knowledge.** Keep database operation, provider clients and database scheduling outside Foundation.
 Foundation's value and decision code receives time as data or through a port, and `rtdb-effects` supplies the clock and runtime implementations.
@@ -258,14 +259,17 @@ Roots supply the concrete services (`Monotonic`, `WallClock`, `Entropy`, `Incide
 
 ## 7. Database serving
 
-**Crates.** `rtdb-database`.
+**Crates.** `rtdb-database`, `rtdb-embedded`.
 
-The database layer owns serving handles, followed replicas, captured reads and file access, typed reads and change pages, recorded erase status, and the node-local attachment catalog and its placement identities.
+**Owns.** `rtdb-database` owns serving handles, followed replicas, captured reads and file access, typed reads and change pages, recorded erase status, and the node-local attachment catalog and its placement identities.
 The cell supplies a scope checker when it opens a pool reader.
 The serving handle keeps its writer private and cancels bound work when its last owner drops.
+`rtdb-embedded` owns the passive in-process typed database, including its retained history, forks, family erase ledger and restores.
 
-The database layer uses Foundation, non-leaf Storage and log, Index, and the Write path, including `rtdb-shard` for sharded reads.
-The cell, session and protocols use its serving and placement contracts.
+**Allowed dependencies.** `rtdb-database` uses Foundation, non-leaf Storage and log, Index, and the Write path, including `rtdb-shard` for sharded reads.
+The cell, session and protocols use `rtdb-database` for its serving and placement contracts.
+`rtdb-embedded` uses Foundation, including the shared judge and read models in `rtdb-typed` and the signed sections in `rtdb-index`.
+Conformance drives `rtdb-embedded` through its typed entry points, and Adapter API and Host use it in tests.
 
 ## 8. Control plane
 

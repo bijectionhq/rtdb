@@ -13,6 +13,7 @@ adapter = ["dep:futures", "dep:prost", "dep:rtdb-adapter-api", "dep:tokio", "dep
 
 [dependencies]
 bytes.workspace = true
+rtdb-embedded.workspace = true
 rtdb-history.workspace = true
 rtdb-index.workspace = true
 rtdb-typed.workspace = true

@@ -11,7 +11,6 @@ rtdb-index.workspace = true
 bincode = "1"
 bytes.workspace = true
 rtdb-budget.workspace = true
-rtdb-crypto.workspace = true
 rtdb-text.workspace = true
 rtdb-geometry.workspace = true
 rtdb-history.workspace = true

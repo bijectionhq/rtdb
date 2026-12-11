@@ -195,8 +195,8 @@ mod tests {
     #[test]
     fn embedded_purge_evidence_round_trips_through_the_adapter_codec() {
         use prost::Message;
+        use rtdb_embedded::memory::MemoryDatabase;
         use rtdb_typed::{
-            memory::MemoryDatabase,
             model::{TableDef, TableName},
             purge::ErasureState,
             submit::{EraseUnits, Evidence, Mutation, PutRow, Submit},

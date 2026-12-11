@@ -14,7 +14,7 @@ use rtdb_value::{
     unit_digest::UnitDigest,
 };
 
-use crate::{
+use rtdb_typed::{
     changes::{ChangeAction, RowChange},
     index_projection::{keeps_on_erase, kept_group, maintained_keys},
     purge::{ErasureState, PurgeFacts},
@@ -22,7 +22,7 @@ use crate::{
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
-use super::{CarryBook, Effects, Event, MemoryDatabase, Result, State, StoredChange, Table, row_erased};
+use super::{CarryBook, Effects, Event, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
 
 #[derive(Default)]
 pub(super) struct Family {
@@ -176,7 +176,7 @@ impl Family {
                     {
                         let Some(row) = event.stored_row(&table.def) else { continue };
                         copies.push(FamilyHoldVersion {
-                            source: UnitVersion { table: name.clone(), version: UnitVersion::at(event.version), row, origin: event.at },
+                            source: UnitVersion { table: name.clone(), version: version_at(event.version), row, origin: event.at },
                             database: DatabaseId(event.owner),
                             label_column: table.visibility.as_ref().map(|visibility| visibility.column.clone()),
                         });
@@ -217,7 +217,7 @@ impl Table {
     fn unit_events<'a>(&'a self, units: &BTreeSet<UnitDigest>) -> impl Iterator<Item = &'a Event> {
         let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
             self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
-                .filter_map(|key| crate::seek::unit_row(key))
+                .filter_map(|key| rtdb_typed::seek::unit_row(key))
         }).collect();
         keys.into_iter().filter_map(move |key| self.rows.get(&key)).flatten()
     }
@@ -235,7 +235,7 @@ impl State {
             if projections.is_empty() { continue; }
             let keys: BTreeSet<_> = units.iter().flat_map(|unit| {
                 table.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
-                    .filter_map(|key| crate::seek::unit_row(key))
+                    .filter_map(|key| rtdb_typed::seek::unit_row(key))
             }).collect();
             for history in keys.into_iter().filter_map(|key| table.rows.get(&key)) {
                 let source = history.iter().rev().find(|event| event.version.system_from < time.0 && event.valid.contains(time.0));
@@ -343,7 +343,7 @@ impl MemoryDatabase {
         erase.members.insert(own, MemberPurge::Settled { observed, work });
     }
 
-    fn purge_changes(&self, units: &BTreeSet<UnitDigest>, position: Version) -> (BTreeMap<crate::model::TableName, TableChanges>, Vec<StoredChange>) {
+    fn purge_changes(&self, units: &BTreeSet<UnitDigest>, position: Version) -> (BTreeMap<rtdb_typed::model::TableName, TableChanges>, Vec<StoredChange>) {
         let mut changes = BTreeMap::new();
         let mut rows = BTreeMap::new();
         for entry in self.history.values() {

@@ -1,12 +1,12 @@
 # Read subsystem
 
-Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
+Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-embedded`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
 ## Retained place census
 
 `Data.PlaceCensus` selects one typed table under the current writer epoch and requires complete row-read authority for that table.
 The hosted and embedded Data service uses the captured `PlacedDatabase` and its custody delivery gate.
-The in-process `MemoryDatabase::place_census` uses its retained state and the caller's admitted read scope.
+The in-process `rtdb_embedded::memory::MemoryDatabase::place_census` uses its retained state and the caller's admitted read scope.
 Both pass their indexed occupancy to `rtdb_typed::place_census` for keyset pagination, continuation validation and terminal witness construction.
 A fork contributes retained puts inherited through its birth cut under its filter, plus its own retained puts through the census cut.
 Each page reads the occupancy index at the opening page's cut and resumes strictly above the last place key.
@@ -560,7 +560,7 @@ The placement of the copy determines routing.
 R42 and R66 answer records bind the stored attachments so a closure of any attachment invalidates an answer that used the copy.
 Answer handles issued under the earlier attachment and visibility rules require a fresh read.
 
-The embedded database supplies in-memory row histories and signed sections through the same typed section source.
+`rtdb-embedded` supplies in-memory row histories and signed sections through the section source defined by `rtdb-typed`.
 Each retained table generation maintains an ordered unit-digest to row-key index alongside its histories.
 A unit lookup seeks the digest range and resolves the erasure mask on the named rows at that cut.
 It searches vectors exactly because it has no learned router.

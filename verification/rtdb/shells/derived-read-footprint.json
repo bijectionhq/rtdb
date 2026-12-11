@@ -253,7 +253,7 @@
       }
     },
     {
-      "paths": ["rust/crates/typed/src/memory.rs"],
+      "paths": ["rust/crates/embedded/src/memory.rs"],
       "require": {
         "embedded positioned pages judge the witness and drain its selected rows at the observed cut": "(?s)pub fn positioned_witness_changes.*?let invalidated = self\\.witness_changes\\(registration, scope, now\\)\\?;\\s*let interest = &registration\\.0;\\s*if let Some\\(at\\) = invalidated\\s*&& interest\\.drained\\(cursor\\.version\\(\\)\\.0, cursor\\.ordinal\\(\\)\\.is_some\\(\\), at\\.0\\)\\s*\\{\\s*return Ok\\(WitnessChanges::Invalidated\\(at\\)\\);\\s*\\}\\s*let page = self\\.change_page\\(cursor, invalidated\\.map\\(\\|at\\| at\\.0\\), limits,\\s*interest\\.rows\\(\\), interest\\.evidence\\.selection\\(\\)\\.valid, scope\\)\\?;"
       }

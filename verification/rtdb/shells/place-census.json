@@ -45,16 +45,16 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/memory.rs"
+        "rust/crates/embedded/src/memory.rs"
       ],
       "require": {
-        "every embedded retained put contributes an occupancy posting inside the commit delta (R77)": "(?s)if let Some\\(row\\) = &event\\.row \\{\\s*let table = &self\\.def\\.def\\.table;\\s*let units = &row\\.units;\\s*self\\.unit_keys\\.extend\\(units\\.iter\\(\\)\\.map\\(\\|unit\\| crate::seek::units_key\\(unit, &key\\)\\)\\);\\s*let posting = rtdb_index::occupancy::posting\\(&row\\.place, event\\.version, event\\.at, units\\.iter\\(\\)\\.map\\(\\|unit\\| UnitDigest::of\\(unit\\)\\)\\);\\s*delta\\.entry\\(rtdb_index::occupancy::key\\(table\\.table_ref\\(\\)\\)\\)\\.or_default\\(\\)\\.push\\(posting\\);",
+        "every embedded retained put contributes an occupancy posting inside the commit delta (R77)": "(?s)if let Some\\(row\\) = &event\\.row \\{\\s*let table = &self\\.def\\.def\\.table;\\s*let units = &row\\.units;\\s*self\\.unit_keys\\.extend\\(units\\.iter\\(\\)\\.map\\(\\|unit\\| rtdb_typed::seek::units_key\\(unit, &key\\)\\)\\);\\s*let posting = rtdb_index::occupancy::posting\\(&row\\.place, event\\.version, event\\.at, units\\.iter\\(\\)\\.map\\(\\|unit\\| UnitDigest::of\\(unit\\)\\)\\);\\s*delta\\.entry\\(rtdb_index::occupancy::key\\(table\\.table_ref\\(\\)\\)\\)\\.or_default\\(\\)\\.push\\(posting\\);",
         "the embedded Submit judge recognizes the authenticated place census premise (R77)": "(?s)fn witness_conflict\\(&self, sealed: &\\[u8\\], time: Timestamp\\).*?self\\.db\\.open_witness\\(sealed\\).*?witness\\.check_context\\(self\\.db\\.id, self\\.db\\.state\\.incarnation, self\\.scope\\).*?if let Some\\(premise\\) = witness\\.footprint\\(\\)\\.place_census_premise\\(\\) \\{\\s*return self\\.judge_place_census\\(&witness, premise\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/typed/src/memory/place_census.rs"
+        "rust/crates/embedded/src/memory/place_census.rs"
       ],
       "require": {
         "the embedded page uses the shared census at the retained cut (R77)": "(?s)let state = self\\.retained\\(at\\)\\?;.*?let window = census\\.window\\(resume\\.as_ref\\(\\), self\\.retention\\.floor\\.to_be_bytes\\(\\), \\[0; 32\\], request\\.limit\\)\\?;\\s*let occupancy = state\\.occupancy_at\\(&request\\.table\\.table_ref\\(\\), window\\.range\\(\\), at, &erased\\)\\?;\\s*window\\.page\\(&occupancy\\.read\\(\\)\\)\\?\\s*\\};\\s*page\\.seal\\(",
@@ -203,7 +203,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/memory/place_census.rs"
+        "rust/crates/embedded/src/memory/place_census.rs"
       ],
       "require": {
         "embedded held pages scan admitted versions at the fresh head (R81)": "(?s)if hold\\.is_some\\(\\) \\{ self\\.head \\} else \\{ cursor\\.cut\\.basis\\.position\\(\\) \\}.*?let state = self\\.retained\\(at\\)\\?;.*?let window = census\\.held_window\\(resume\\.as_ref\\(\\), hold, request\\.limit\\)\\?;.*?state\\.census_frontier\\(&request\\.table\\.table_ref\\(\\), window\\.range\\(\\), at, table\\.generation, &erased, &mut frontier\\)\\?;",
@@ -352,7 +352,7 @@
       }
     },
     {
-      "paths": ["rust/crates/typed/src/memory.rs"],
+      "paths": ["rust/crates/embedded/src/memory.rs"],
       "require": {
         "embedded ordering checks retained occupancy in the predecessor before publishing the candidate (R81)": "(?s)for probe in check\\.occupancy_probes\\(&effects\\.delta\\) \\{\\s*if self\\.state\\.retains_occupancy\\(probe, self\\.head, &erased\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\? \\{\\s*occupied\\.insert\\(probe\\);\\s*\\}\\s*\\}\\s*if let Some\\(until\\) = check\\.defer_with_occupancy\\(&effects\\.changes, &effects\\.delta, &occupied\\)"
       }

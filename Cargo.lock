@@ -4114,6 +4114,7 @@ dependencies = [
  "prost-build",
  "protoc-bin-vendored",
  "rtdb-crypto",
+ "rtdb-embedded",
  "rtdb-history",
  "rtdb-index",
  "rtdb-trust",
@@ -4393,6 +4394,7 @@ dependencies = [
  "prost",
  "rtdb-adapter-api",
  "rtdb-adapter-server",
+ "rtdb-embedded",
  "rtdb-history",
  "rtdb-index",
  "rtdb-typed",
@@ -4521,6 +4523,22 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-value",
  "tokio",
+]
+
+[[package]]
+name = "rtdb-embedded"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "bytes",
+ "rtdb-budget",
+ "rtdb-crypto",
+ "rtdb-history",
+ "rtdb-index",
+ "rtdb-typed",
+ "rtdb-value",
+ "sha2 0.10.9",
+ "uuid",
 ]
 
 [[package]]
@@ -4863,6 +4881,7 @@ dependencies = [
  "rtdb-database",
  "rtdb-edge",
  "rtdb-effects",
+ "rtdb-embedded",
  "rtdb-erasure",
  "rtdb-eval",
  "rtdb-flight-sql",
@@ -5993,7 +6012,6 @@ dependencies = [
  "bincode",
  "bytes",
  "rtdb-budget",
- "rtdb-crypto",
  "rtdb-geometry",
  "rtdb-history",
  "rtdb-index",

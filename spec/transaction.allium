@@ -1,6 +1,6 @@
 -- allium: 3
 -- R77 Submit and Publish judge a retained place census witness at the ordered predecessor.
--- MemoryDatabase Submit uses the same publication premise over its retained occupancy at the ordered predecessor.
+-- MemoryDatabase Submit in rtdb-embedded uses rtdb-typed's publication premise over retained occupancy at the ordered predecessor.
 -- A place whose first surviving put is above the census cut fails the assertion, while another put at an already occupied place leaves it true.
 -- If the census evidence no longer names a retained incarnation, table generation or erase state, the writer refuses the witness as invalid.
 -- At a placed database the deciding writer holds every owner at the ordered predecessor, owners that could create an absent place included, certifies that their cells tile the whole cell space there, and judges the premise once over their postings merged by cell custody.

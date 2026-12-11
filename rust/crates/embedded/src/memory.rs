@@ -1,6 +1,6 @@
 //! An in-memory log and section source for the typed data plane.
 
-use crate::summary_witness::SummaryWitness;
+use rtdb_typed::summary_witness::SummaryWitness;
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU64,
@@ -21,7 +21,7 @@ use rtdb_value::{
 };
 use sha2::{Digest as _, Sha256};
 
-use crate::{
+use rtdb_typed::{
     changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, ReceiptedChange, RowChange, feed_window, group_limit, prior_images, retain_latest_rows},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
@@ -125,7 +125,7 @@ struct HeldAnswer {
 
 #[derive(Clone, Default)]
 struct State {
-    generation_floors: crate::generation_floor::GenerationFloors,
+    generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     time: Option<Timestamp>,
     incarnation: u64,
     tables: BTreeMap<TableName, Table>,
@@ -205,7 +205,7 @@ impl MemoryDatabase {
             generation: 0, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
         });
         // The escrowed bounds' rows (SHARD-v2 R59): the commit judge writes them, readable by no label.
-        for def in [crate::bound::bounds_table(), crate::bound::bound_blocks_table()] {
+        for def in [rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()] {
             state.tables.insert(def.table.clone(), Table {
                 def: Defined::fresh(def), visibility: None, generation: 0, rows: BTreeMap::new(), unit_keys: BTreeSet::new(),
             });
@@ -357,7 +357,7 @@ impl MemoryDatabase {
     async fn read_at(
         &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, now: Timestamp, clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead> {
-        use crate::count_contributors;
+        use rtdb_typed::count_contributors;
 
         let held = match queries {
             [query @ Query { shape: Shape::CountContributors(request), .. }] => Some((query, request)),
@@ -454,7 +454,7 @@ impl MemoryDatabase {
     ) -> Result<reservation::Grant, reservation::Refusal> {
         if self.member.is_none() { return Err(reservation::Refusal::InvalidTicket); }
         let limits = self.reservation_limits.ok_or(reservation::Refusal::Disabled)?;
-        let footprint = previous.footprint.as_ref().map_err(|refusal| *refusal)?;
+        let footprint = previous.footprint()?;
         if footprint.iter().any(|entry| {
             let predicate = entry.predicate();
             self.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err())
@@ -467,7 +467,7 @@ impl MemoryDatabase {
     fn reservation_footprint(&self, submit: &Submit, scope: &ReaderScope) -> Result<Vec<reservation::Footprint>, reservation::Refusal> {
         use reservation::{Footprint, Refusal::InvalidFootprint};
         let invalid = |_| InvalidFootprint;
-        if submit.guards.len() > crate::submit::SUBMIT_ENVELOPE.max_guards as usize {
+        if submit.guards.len() > rtdb_typed::submit::SUBMIT_ENVELOPE.max_guards as usize {
             return Err(InvalidFootprint);
         }
         submit.guards.iter().map(|guard| match guard {
@@ -587,7 +587,7 @@ impl MemoryDatabase {
         }
         if let Evidence::Applied { branch, .. } = &evidence {
             let ops = request.selected_ops(*branch).expect("a judged branch was submitted");
-            state.generation_floors.join(&crate::generation_floor::GenerationFloors::of_arm(ops));
+            state.generation_floors.join(&rtdb_typed::generation_floor::GenerationFloors::of_arm(ops));
         }
         if (reaction_edits || !state.reactions.is_empty())
             && let BatchOutcome::Writes { branch, writes, .. } = prepared.outcome()
@@ -606,7 +606,7 @@ impl MemoryDatabase {
             }
             self.masked_armings.extend(self.state.erased_armings(&effects.closed));
             family.record(self.timed_cut(position, &state), erasures, std::mem::take(&mut effects.closed), effects.held,
-                std::mem::take(&mut effects.kept_totals), crate::generation_floor::purged_generations(selected));
+                std::mem::take(&mut effects.kept_totals), rtdb_typed::generation_floor::purged_generations(selected));
             true
         } else {
             false
@@ -654,8 +654,8 @@ impl MemoryDatabase {
     pub fn changes(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ReaderScope,
     ) -> Result<Changes> {
-        let normalized = if selection.filter.as_ref().is_some_and(crate::filter::Filter::contains_place_set) {
-            Some(selection.literal_union().ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PREDICATE,
+        let normalized = if selection.filter.as_ref().is_some_and(rtdb_typed::filter::Filter::contains_place_set) {
+            Some(selection.literal_union().ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE,
                 "An indexed place set is followed through a witnessed interest"))?)
         } else { None };
         let selection = normalized.as_ref().unwrap_or(selection);
@@ -728,7 +728,7 @@ impl MemoryDatabase {
             let skip = if at == after { cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize) } else { 0 };
             for (index, stored) in entry.feed.iter().enumerate().skip(skip) {
                 let Some(change) = stored.select(selection, valid, scope, &erased, time) else { continue };
-                let charge = change.charged_bytes();
+                let charge = change_bytes(&change);
                 let new_group = groups.last().is_none_or(|group| group.at.0 != at);
                 if event_count >= event_limit
                     || bytes.saturating_add(charge) > byte_limit
@@ -766,7 +766,7 @@ impl MemoryDatabase {
         let state = self.retained(at)?;
         let from = after.map_or(Unbounded, |entry| Excluded((entry.expires, entry.table.clone(), entry.key.clone())));
         Ok(state.expiries.range((from, Unbounded))
-            .take_while(|(expires, _, _)| !crate::model::expiry_live_at(Some(*expires), through.0))
+            .take_while(|(expires, _, _)| !rtdb_typed::model::expiry_live_at(Some(*expires), through.0))
             .take(SWEEP_PAGE_SIZE)
             .map(|(expires, table, key)| ExpiryEntry { table: table.clone(), key: key.clone(), expires: *expires })
             .collect())
@@ -928,7 +928,7 @@ impl MemoryDatabase {
                     entries.extend(transfers);
                 }
                 let writes = witness.footprint().with_kept_counts(&writes, selection.valid.section_window(), |section, place, time, _| {
-                    if !rtdb_index::total::admits_carry(access, label.is_some_and(|label| label.column == crate::model::PLACE), place) { return None; }
+                    if !rtdb_index::total::admits_carry(access, label.is_some_and(|label| label.column == rtdb_typed::model::PLACE), place) { return None; }
                     entry.state.carries.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
                 })?.into_owned();
                 clock.commit(self.timed_cut(at, &entry.state).system_time, writes, invalidated, &mut matcher)
@@ -945,7 +945,7 @@ impl MemoryDatabase {
                 && basis.tables.get(&selection.table).is_some_and(|table| {
                     maintained_keys(&table.def, table.generation, witness.cut().system_time.0).any(|(_, projection, _, key)| {
                         witness.footprint().summary_section() == Some(&key)
-                            && crate::index_projection::groups_kept_erasures(&projection)
+                            && rtdb_typed::index_projection::groups_kept_erasures(&projection)
                     })
                 });
             return Ok((clock.advance(now, &mut matcher) == Effect::Recheck || grouped_admission).then_some(Version(self.head)));
@@ -970,7 +970,7 @@ impl MemoryDatabase {
         let mut slices = Vec::new();
         let keys: BTreeSet<_> = if moving {
             footprint.summary_places().flat_map(|place| {
-                let (from, to) = crate::seek::place_rows(&place);
+                let (from, to) = rtdb_typed::seek::place_rows(&place);
                 table.rows.range(from..to).map(|(key, _)| key)
             }).collect()
         } else {
@@ -982,13 +982,13 @@ impl MemoryDatabase {
             let Some(events) = table.rows.get(key) else { continue; };
             for (row, event) in table.visible(events, |event| event.erased(&erased)) {
                 if row.live_at(start.0) && access.admits(label.and_then(|column| row.visibility_label(column))) {
-                    crate::index_projection::summary_slice(&target, row, event.version, cut, &mut slices);
+                    rtdb_typed::index_projection::summary_slice(&target, row, event.version, cut, &mut slices);
                 }
             }
         }
         if moving {
             let places: BTreeSet<_> = footprint.summary_places().collect();
-            for place in places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(crate::model::PLACE), place)) {
+            for place in places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)) {
                 let lo = (section.clone(), place.clone(), Timestamp::MIN);
                 let hi = (section.clone(), place.clone(), cut.system_time);
                 for ((_, _, time), count) in basis.carries.kept_counts.range(lo..=hi) {
@@ -1019,7 +1019,7 @@ impl Event {
     fn image(&self, def: &Defined) -> Option<Image> {
         let mut row = self.stored_row(def)?;
         if let Ok(written) = i64::try_from(self.at) {
-            row.columns.insert(crate::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
+            row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
         }
         Some(Image { row, version: self.version })
     }
@@ -1027,7 +1027,7 @@ impl Event {
     fn stored_row(&self, def: &Defined) -> Option<Row> {
         let mut row = self.row.clone()?;
         if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {
-            row.columns.insert(crate::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
+            row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
         }
         for column in &def.def.columns {
             if def.predates(&column.name, Some(self.at)) && let Some(backfill) = &column.backfill {
@@ -1036,6 +1036,18 @@ impl Event {
         }
         Some(row)
     }
+}
+
+fn change_bytes(change: &RowChange) -> usize {
+    let address = change.table.schema.len().saturating_add(change.table.name.len())
+        .saturating_add(change.place.len()).saturating_add(change.id.len());
+    let mut bytes = change.before.iter().fold(48usize.saturating_add(address), |bytes, row| {
+        bytes.saturating_add(row.charged_bytes())
+    });
+    if let ChangeAction::Put(after) = &change.action {
+        bytes = bytes.saturating_add(after.charged_bytes());
+    }
+    bytes
 }
 
 impl StoredChange {
@@ -1048,7 +1060,7 @@ impl StoredChange {
         let visible = match &change.action {
             ChangeAction::Put(row) => admitted(row),
             ChangeAction::Delete | ChangeAction::Erased => access == RowAccess::All
-                || visibility.is_some_and(|label| label.column == crate::model::PLACE && access.admits(Some(&change.place)))
+                || visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place)))
                 || change.before.iter().any(admitted),
             ChangeAction::Touched | ChangeAction::Schema => access == RowAccess::All,
         };
@@ -1104,7 +1116,7 @@ impl Table {
         if let Some(row) = &event.row {
             let table = &self.def.def.table;
             let units = &row.units;
-            self.unit_keys.extend(units.iter().map(|unit| crate::seek::units_key(unit, &key)));
+            self.unit_keys.extend(units.iter().map(|unit| rtdb_typed::seek::units_key(unit, &key)));
             let posting = rtdb_index::occupancy::posting(&row.place, event.version, event.at, units.iter().map(|unit| UnitDigest::of(unit)));
             delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);
         }
@@ -1190,7 +1202,7 @@ impl State {
         for (name, table) in &mut self.tables {
             let table_ref = name.table_ref();
             table.rows.retain(|key, _| filter.contains(&table_ref, key));
-            table.unit_keys.retain(|entry| crate::seek::unit_row(entry).is_some_and(|key| filter.contains(&table_ref, &key)));
+            table.unit_keys.retain(|entry| rtdb_typed::seek::unit_row(entry).is_some_and(|key| filter.contains(&table_ref, &key)));
         }
         let versions: BTreeSet<_> = self.events().map(|event| event.version).collect();
         self.sections.retain(|_, section| {
@@ -1198,7 +1210,7 @@ impl State {
             !section.is_empty()
         });
         self.clearance.retain_versions(|version| versions.contains(&version))?;
-        self.deadlines.retain(|row, _| crate::submit::reaction::ReactionAddress::parts(&row.row_key).is_some()
+        self.deadlines.retain(|row, _| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some()
             || filter.contains(&row.table, &row.row_key));
         self.expiries.retain(|(_, table, key)| filter.contains(&table.table_ref(), key));
         Arc::make_mut(&mut self.carries).inherit(filter);
@@ -1306,7 +1318,7 @@ impl State {
                     if let Some((table_state, events)) = stored {
                         let changed = changes.entry(table.clone()).or_default();
                         changed.wholesale = Some(Version(at));
-                        changed.images.extend(events.iter().filter(|event| versions.contains(&UnitVersion::at(event.version)))
+                        changed.images.extend(events.iter().filter(|event| versions.contains(&version_at(event.version)))
                             .filter_map(|event| event.row.clone()).map(|row| (Version(at), row)));
                         if let Some((place, id)) = rtdb_value::place::split_key(key) {
                             feed.push(StoredChange { visibility: table_state.visibility.clone(), change: RowChange {
@@ -1314,13 +1326,13 @@ impl State {
                             } });
                         }
                         let source = table_state.visible(events, |event| event.erased(erased)).into_iter()
-                            .find(|(row, event)| row.valid.contains(time) && row.live_at(time) && versions.contains(&UnitVersion::at(event.version)));
+                            .find(|(row, event)| row.valid.contains(time) && row.live_at(time) && versions.contains(&version_at(event.version)));
                         if *ends_visible && let Some((row, event)) = source {
                             let mut carries = Vec::new();
                             let image = Image { row, version: event.version };
                             for (index, projection, added, section) in maintained_keys(&table_state.def, table_state.generation, time) {
-                                if !crate::index_projection::keeps_on_erase(&projection) { continue; }
-                                let group = crate::index_projection::kept_group(&table_state.def, &projection, &image.project(added))
+                                if !rtdb_typed::index_projection::keeps_on_erase(&projection) { continue; }
+                                let group = rtdb_typed::index_projection::kept_group(&table_state.def, &projection, &image.project(added))
                                     .map_err(|_| Refusal::EvidenceUnavailable)?;
                                 kept_totals.insert(KeptTotalIdentity {
                                     database, table: section.table.clone(), index: index.into(),
@@ -1403,10 +1415,8 @@ impl State {
     }
 }
 
-impl UnitVersion {
-    fn at(version: VersionId) -> crate::submit::VersionAt {
-        crate::submit::VersionAt { system_from: Timestamp(version.system_from), version: version.version, ordinal: version.ordinal }
-    }
+fn version_at(version: VersionId) -> rtdb_typed::submit::VersionAt {
+    rtdb_typed::submit::VersionAt { system_from: Timestamp(version.system_from), version: version.version, ordinal: version.ordinal }
 }
 
 struct PredecessorView<'a> {
@@ -1441,7 +1451,7 @@ impl<'a> PredecessorView<'a> {
             let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
             if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
             let rows = registry_rows.entry((registry.table.clone(), registry.place.clone())).or_insert_with(|| {
-                let (lo, hi) = crate::seek::place_rows(&registry.place);
+                let (lo, hi) = rtdb_typed::seek::place_rows(&registry.place);
                 table.rows.range(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))
                     .map(|(row, _)| row).collect::<Vec<_>>()
             });
@@ -1485,7 +1495,7 @@ impl<'a> PredecessorView<'a> {
                 rows.insert((table.clone(), key.clone()), data.visible(events, |event| event.erased(erased)).into_iter().map(|(row, _)| row).collect());
                 units.extend(events.iter().filter(|event| !event.erased(erased)).filter_map(|event| {
                     let row = event.stored_row(&data.def)?;
-                    (!row.units.is_disjoint(&requested)).then(|| UnitVersion { table: table.clone(), version: UnitVersion::at(event.version), row, origin: event.at })
+                    (!row.units.is_disjoint(&requested)).then(|| UnitVersion { table: table.clone(), version: version_at(event.version), row, origin: event.at })
                 }));
             }
         }
@@ -1522,7 +1532,7 @@ impl ErasedUnits for PredecessorView<'_> {
 }
 
 impl Predecessor for PredecessorView<'_> {
-    fn generation_floor(&self, protection: &[u8; 32]) -> crate::generation_floor::GenerationFloor {
+    fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor {
         self.db.state.generation_floors.get(protection)
             .including_purge(self.family.purged_generation(DatabaseId(self.db.id), protection))
     }
@@ -1548,7 +1558,7 @@ impl Predecessor for PredecessorView<'_> {
             .find_map(|(row, event)| row.valid.contains(time).then_some(event.version))
             .ok_or(Refusal::EvidenceUnavailable)
     }
-    fn unique_holders(&self, request: &crate::submit::UniqueRead) -> Result<u64, Refusal> {
+    fn unique_holders(&self, request: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> {
         use rtdb_index::section::{EraseMask, IndexRead, ScanDirection, ValidSlice};
 
         let data = self.db.state.tables.get(&request.table).ok_or(Refusal::EvidenceUnavailable)?;
@@ -1566,10 +1576,10 @@ impl Predecessor for PredecessorView<'_> {
             .filter(|row| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid)).collect())
     }
     fn bound_group_clears(
-        &self, group: &crate::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp,
+        &self, group: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp,
     ) -> Result<bool, Refusal> {
         let data = self.db.state.tables.get(&group.table).ok_or(Refusal::EvidenceUnavailable)?;
-        let identity = crate::index_projection::clearance_identity(&data.def.def, &group.index)
+        let identity = rtdb_typed::index_projection::clearance_identity(&data.def.def, &group.index)
             .ok_or(Refusal::EvidenceUnavailable)?;
         let key = SectionKey { table: group.table.table_ref(), identity, generation: data.generation };
         Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&group.scope, token, at).clears()))
@@ -1667,7 +1677,7 @@ impl Predecessor for PredecessorView<'_> {
             None
         };
         if answer.requires_local_signed_replay() {
-            let places = members.unwrap_or_else(|| crate::seek::PlaceSeeks::of(&query.predicate).with_members(
+            let places = members.unwrap_or_else(|| rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(
                 table.rows.keys().filter_map(|key| rtdb_value::place::split_key(key).map(|(place, _)| place.to_vec())),
             ));
             return self.compare_ranked_answer(&answer, &table.def, places, time, access)
@@ -1682,7 +1692,7 @@ impl Predecessor for PredecessorView<'_> {
                 let carries = self.reflected.kept_counts.iter().filter_map(|((key, place, at), count)| {
                     (key == section && query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
                         && *at <= through
-                        && rtdb_index::total::admits_carry(access, label == Some(crate::model::PLACE), place))
+                        && rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place))
                         .then_some((*at, *count))
                 });
                 Ok(rtdb_index::total::kept_total(carries, until)?.count)
@@ -1690,12 +1700,12 @@ impl Predecessor for PredecessorView<'_> {
                 let places = if let Some(members) = &members {
                     members.clone()
                 } else {
-                    crate::seek::PlaceSeeks::of(&query.predicate).with_members(table.rows.keys()
+                    rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(table.rows.keys()
                         .filter_map(|key| rtdb_value::place::split_key(key).map(|(place, _)| place.to_vec())))
                 };
-                places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(crate::model::PLACE), place)).try_fold(
+                places.into_iter().filter(|place| rtdb_index::total::admits_carry(access, label == Some(rtdb_typed::model::PLACE), place)).try_fold(
                     rtdb_index::section::WideSummary::zero(width), |total, place| {
-                        let (prefix, _) = crate::seek::ordered_prefix(&place, group).ok_or_else(AnswerReadToken::invalid)?;
+                        let (prefix, _) = rtdb_typed::seek::ordered_prefix(&place, group).ok_or_else(AnswerReadToken::invalid)?;
                         let through = self.db.cut().system_time;
                         let (carry, _) = self.reflected.grouped_carries_at(section, &prefix, through, until, width)?;
                         total.add_expiry(&carry)
@@ -1730,7 +1740,7 @@ impl Predecessor for PredecessorView<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
+    use rtdb_typed::{
         filter::ValidSelect,
         model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef},
         query::{AggregateFragment, Answer, Projection, Shape},
@@ -1767,7 +1777,7 @@ mod tests {
 
     #[test]
     fn embedded_bound_clearance_follows_the_committed_total_entry_after_replacement_and_expiry() {
-        use crate::model::TotalBound;
+        use rtdb_typed::model::TotalBound;
         use rtdb_value::labels::ReaderScopeToken;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -1809,7 +1819,7 @@ mod tests {
 
         apply(&mut db, 2, vec![charge(1, 0, old, None)]);
         assert!(matches!(debit(&mut db, 3, old), Evidence::Refused(cause) if cause.bound_denial().is_some()));
-        apply(&mut db, 4, vec![charge(1, 0, new, Some(crate::submit::Instant::At(8)))]);
+        apply(&mut db, 4, vec![charge(1, 0, new, Some(rtdb_typed::submit::Instant::At(8)))]);
         assert!(matches!(debit(&mut db, 5, new), Evidence::Refused(cause) if cause.bound_denial().is_some()));
         assert!(matches!(debit(&mut db, 6, old), Evidence::Applied { .. }));
         assert!(matches!(debit(&mut db, 8, old), Evidence::Refused(cause) if cause.bound_denial().is_some()));
@@ -1852,7 +1862,7 @@ mod tests {
 
     #[test]
     fn an_exact_destination_union_guards_only_its_named_places() {
-        use crate::filter::{Filter, PlaceSetSelector, PlaceSetUnion};
+        use rtdb_typed::filter::{Filter, PlaceSetSelector, PlaceSetUnion};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -1880,9 +1890,9 @@ mod tests {
     }
 
     fn census_page(
-        db: &MemoryDatabase, start: crate::place_census::Start, limit: usize,
-    ) -> Result<crate::place_census::Page> {
-        complete(db.place_census(crate::place_census::Request {
+        db: &MemoryDatabase, start: rtdb_typed::place_census::Start, limit: usize,
+    ) -> Result<rtdb_typed::place_census::Page> {
+        complete(db.place_census(rtdb_typed::place_census::Request {
             table: table(), limit: limit.try_into().unwrap(), start, hold: None,
         }, &ReaderScope::Unrestricted))
     }
@@ -1897,7 +1907,7 @@ mod tests {
 
     #[test]
     fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed_range() {
-        use crate::place_census::{Next, Request, Start};
+        use rtdb_typed::place_census::{Next, Request, Start};
         use rtdb_history::history_pin::{FeedHoldRequest, feed_pin_name};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -1936,7 +1946,7 @@ mod tests {
 
     #[test]
     fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table() {
-        use crate::place_census::{Next, Request, Start};
+        use rtdb_typed::place_census::{Next, Request, Start};
         use rtdb_history::history_pin::{FeedHoldRequest, feed_pin_name};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]).with_reservation_limits(reservation::Limits {
@@ -1987,7 +1997,7 @@ mod tests {
 
     #[test]
     fn embedded_place_census_pages_retained_history_and_guards_the_ordered_predecessor() {
-        use crate::place_census::{Next, Start};
+        use rtdb_typed::place_census::{Next, Start};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -2021,7 +2031,7 @@ mod tests {
 
     #[test]
     fn embedded_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() {
-        use crate::place_census::Start;
+        use rtdb_typed::place_census::Start;
         use rtdb_history::fork_filter::ForkFilterEntry;
         use rtdb_value::place::Selector;
 
@@ -2041,9 +2051,9 @@ mod tests {
         assert_eq!(census_page(&child, Start::Head, 8).unwrap().places, vec![b"a".to_vec(), b"c".to_vec()]);
 
         let first = census_page(&child, Start::Head, 1).unwrap();
-        let crate::place_census::Next::Continuation(cursor) = first.next else { panic!("expected a continuation") };
+        let rtdb_typed::place_census::Next::Continuation(cursor) = first.next else { panic!("expected a continuation") };
         let last = census_page(&child, Start::Resume(cursor.clone()), 1).unwrap();
-        let crate::place_census::Next::Witness(sealed) = last.next else { panic!("expected a witness") };
+        let rtdb_typed::place_census::Next::Witness(sealed) = last.next else { panic!("expected a witness") };
 
         apply(&mut parent, 6, vec![Mutation::Erase(EraseUnits {
             units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None,
@@ -2056,7 +2066,7 @@ mod tests {
 
     #[test]
     fn embedded_place_census_authenticates_the_cursor_and_binds_the_read_scope() {
-        use crate::place_census::{Next, Request, Start};
+        use rtdb_typed::place_census::{Next, Request, Start};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -2082,7 +2092,7 @@ mod tests {
 
     #[test]
     fn a_unit_read_seeks_retained_members_and_masks_only_its_candidate_rows() {
-        use crate::filter::{Column, Filter};
+        use rtdb_typed::filter::{Column, Filter};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -2102,19 +2112,19 @@ mod tests {
         let erased = BTreeSet::from([UnitDigest::of(b"subject")]);
         let source = source::MemorySections::new(db.id, db.timed_cut(basis, state), &ReaderScope::Unrestricted, state, &state.carries, &erased);
         let mut budget = source::Budget::new(1024);
-        let range = crate::seek::unit_entries(b"subject");
+        let range = rtdb_typed::seek::unit_entries(b"subject");
         let keys = complete(read::SectionSource::keys(&source, read::KeyIndex::Units, &table(), vec![range], None, &mut budget)).unwrap();
-        assert_eq!(keys, vec![crate::seek::units_key(b"subject", &rtdb_value::place::row_key(b"one", &[1]))]);
+        assert_eq!(keys, vec![rtdb_typed::seek::units_key(b"subject", &rtdb_value::place::row_key(b"one", &[1]))]);
         let rows = complete(read::SectionSource::rows(
             &source, &state.tables[&table()].def,
-            vec![crate::seek::row_point(&rtdb_value::place::row_key(b"one", &[1]))], None, &mut budget,
+            vec![rtdb_typed::seek::row_point(&rtdb_value::place::row_key(b"one", &[1]))], None, &mut budget,
         )).unwrap();
         assert!(rows.into_iter().flatten().next().is_none());
     }
 
     #[test]
     fn a_unit_read_keeps_its_seek_in_a_mixed_batch_and_when_recording_the_answer() {
-        use crate::filter::{Column, Filter};
+        use rtdb_typed::filter::{Column, Filter};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -2140,20 +2150,20 @@ mod tests {
 
     #[test]
     fn closing_a_protection_generation_preserves_its_resealed_successor_at_the_unit_cap() {
-        use crate::filter::{Column, Filter};
+        use rtdb_typed::filter::{Column, Filter};
         use rtdb_value::unit_digest::GenerationUnit;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let old = GenerationUnit { protection: [3; 32], generation: 8 };
         let successor = GenerationUnit { generation: 9, ..old };
-        let other_protections = (0..crate::model::MAX_ROW_UNITS - 1).map(|id| {
+        let other_protections = (0..rtdb_typed::model::MAX_ROW_UNITS - 1).map(|id| {
             let mut protection = [4; 32];
             protection[0] = id as u8;
             GenerationUnit { protection, generation: 12 }.to_unit()
         }).collect::<Vec<_>>();
         let put_generation = |generation: GenerationUnit| {
             let Mutation::Put { table, mut row } = put(1, "protected", b"subject") else { unreachable!() };
-            row.units = (0..crate::model::MAX_ROW_UNITS).map(|id| vec![id as u8]).collect();
+            row.units = (0..rtdb_typed::model::MAX_ROW_UNITS).map(|id| vec![id as u8]).collect();
             row.units.extend(other_protections.iter().cloned());
             row.units.insert(generation.to_unit());
             Mutation::Put { table, row }
@@ -2176,7 +2186,7 @@ mod tests {
 
     #[test]
     fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_successor() {
-        use crate::submit::{Hold, HoldAt};
+        use rtdb_typed::submit::{Hold, HoldAt};
         use rtdb_value::unit_digest::GenerationUnit;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2210,12 +2220,12 @@ mod tests {
         assert!(remaining[0].units.contains(&next.to_unit()));
     }
 
-    fn held_count(db: &MemoryDatabase) -> Answer<crate::read::AdapterRow> {
-        use crate::filter::{Column, Filter};
+    fn held_count(db: &MemoryDatabase) -> Answer<rtdb_typed::read::AdapterRow> {
+        use rtdb_typed::filter::{Column, Filter};
         let mut query = Query { shape: Shape::Count, ..text() };
         query.predicate.table = held_table().table;
         query.predicate.filter = Some(Filter::Contains {
-            column: Column::Units, value: Value::Binary(crate::erase::hold_unit(b"legal")),
+            column: Column::Units, value: Value::Binary(rtdb_typed::erase::hold_unit(b"legal")),
         });
         complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None))
             .unwrap().result.answers.remove(0).answer
@@ -2223,8 +2233,8 @@ mod tests {
 
     #[test]
     fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_version() {
-        use crate::filter::{Column, Filter};
-        use crate::submit::{Hold, HoldAt};
+        use rtdb_typed::filter::{Column, Filter};
+        use rtdb_typed::submit::{Hold, HoldAt};
         use rtdb_value::labels::LabelScope;
 
         let mut issuer = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2240,7 +2250,7 @@ mod tests {
         let images = [&issuer, &left, &right].into_iter().zip([issuer.head, before_drop, right.head])
             .flat_map(|(db, at)| db.history[&at].state.tables[&table()].rows.values().flatten())
             .filter_map(|event| event.row.as_ref())
-            .map(|row| Value::Binary(crate::erase::held_image(row)))
+            .map(|row| Value::Binary(rtdb_typed::erase::held_image(row)))
             .collect::<BTreeSet<_>>();
         assert_eq!(images.len(), 4);
         apply(&mut left, 5, vec![Mutation::DropTable { table: table(), permit: [1; 32] }]);
@@ -2257,7 +2267,7 @@ mod tests {
             assert_eq!(answer, Answer::Count(0));
         }
 
-        let hold_unit = crate::erase::hold_unit(b"legal");
+        let hold_unit = rtdb_typed::erase::hold_unit(b"legal");
         let mut held = Query { shape: Shape::UnitRows { project: Projection::All, limit: 10, after: None }, ..text() };
         held.predicate.table = held_table().table;
         held.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(hold_unit.clone()) });
@@ -2271,7 +2281,7 @@ mod tests {
         let scope = ReaderScope::scoped(LabelScope { read: [b"legal".to_vec()].into(), ..Default::default() });
         let rows = read(&scope);
         assert_eq!(rows.len(), 4);
-        assert_eq!(rows.iter().map(|(row, _)| row.columns[crate::erase::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
+        assert_eq!(rows.iter().map(|(row, _)| row.columns[rtdb_typed::erase::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
         for (row, _) in rows {
             assert_eq!(row.place.as_slice(), b"one");
             assert_eq!(row.units, BTreeSet::from([hold_unit.clone()]));
@@ -2280,14 +2290,14 @@ mod tests {
 
     #[test]
     fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
-        use crate::submit::{Hold, HoldAt};
+        use rtdb_typed::submit::{Hold, HoldAt};
         use rtdb_value::labels::LabelScope;
 
         let mut issuer = MemoryDatabase::create([1; 16], [9; 32]);
         let mut child = issuer.fork([2; 16], issuer.head, [8; 32], None).unwrap();
         let Mutation::Define(def) = definition() else { unreachable!() };
         apply(&mut child, 1, vec![
-            Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } },
+            Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } },
             put(1, "fork", b"subject"),
         ]);
         let request = Submit {
@@ -2314,7 +2324,7 @@ mod tests {
 
     #[test]
     fn generation_purge_exhausts_protection_in_a_live_fork() {
-        use crate::generation_floor::GenerationFloor;
+        use rtdb_typed::generation_floor::GenerationFloor;
         use rtdb_value::unit_digest::GenerationUnit;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2330,7 +2340,7 @@ mod tests {
 
     #[test]
     fn standalone_generation_floor_raises_apply_and_retry_at_their_original_cut() {
-        use crate::generation_floor::GenerationFloor;
+        use rtdb_typed::generation_floor::GenerationFloor;
         use rtdb_value::unit_digest::GenerationUnit;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2366,7 +2376,7 @@ mod tests {
 
     #[test]
     fn generation_floor_joins_selected_raises_and_spares_held_images() {
-        use crate::{generation_floor::GenerationFloor, submit::{Hold, HoldAt}};
+        use rtdb_typed::{generation_floor::GenerationFloor, submit::{Hold, HoldAt}};
         use rtdb_value::unit_digest::GenerationUnit;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2407,7 +2417,7 @@ mod tests {
 
     #[test]
     fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold_erase() {
-        use crate::submit::{Hold, HoldAt};
+        use rtdb_typed::submit::{Hold, HoldAt};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -2421,7 +2431,7 @@ mod tests {
         db.purge(Timestamp(4)).unwrap();
         assert_eq!(held_count(&db), Answer::Count(1));
         apply(&mut db, 5, vec![Mutation::Erase(EraseUnits {
-            units: [crate::erase::hold_unit(b"legal")].into(), permit: [2; 32], hold: None,
+            units: [rtdb_typed::erase::hold_unit(b"legal")].into(), permit: [2; 32], hold: None,
         })]);
         assert_eq!(held_count(&db), Answer::Count(0));
         assert_eq!(held_count(&child), Answer::Count(0));
@@ -2431,8 +2441,8 @@ mod tests {
 
     #[test]
     fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold() {
-        use crate::filter::{Column, Filter};
-        use crate::submit::{Hold, HoldAt};
+        use rtdb_typed::filter::{Column, Filter};
+        use rtdb_typed::submit::{Hold, HoldAt};
         use rtdb_value::{labels::LabelScope, unit_digest::GenerationUnit};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2454,9 +2464,9 @@ mod tests {
         let source = &db.state.tables[&table()];
         let images = source.rows[&rtdb_value::place::row_key(b"one", &[1])].iter()
             .filter_map(|event| event.stored_row(&source.def))
-            .map(|row| Value::Binary(crate::erase::held_image(&row))).collect::<BTreeSet<_>>();
+            .map(|row| Value::Binary(rtdb_typed::erase::held_image(&row))).collect::<BTreeSet<_>>();
 
-        let hold_unit = crate::erase::hold_unit(b"legal");
+        let hold_unit = rtdb_typed::erase::hold_unit(b"legal");
         let mut held = Query { shape: Shape::UnitRows { project: Projection::All, limit: 10, after: None }, ..text() };
         held.predicate.table = held_table().table;
         held.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(hold_unit.clone()) });
@@ -2470,7 +2480,7 @@ mod tests {
         };
         let mut previous = held.clone();
         previous.predicate.filter = Some(Filter::Contains {
-            column: Column::Units, value: Value::Binary(crate::erase::hold_unit(b"other-hold")),
+            column: Column::Units, value: Value::Binary(rtdb_typed::erase::hold_unit(b"other-hold")),
         });
 
         let before = db.cut().basis.position();
@@ -2490,7 +2500,7 @@ mod tests {
         db.purge(Timestamp(6)).unwrap();
         let rows = held_rows(&db, &scope(b"legal"));
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows.iter().map(|(row, _)| row.columns[crate::erase::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
+        assert_eq!(rows.iter().map(|(row, _)| row.columns[rtdb_typed::erase::HELD_IMAGE].clone()).collect::<BTreeSet<_>>(), images);
         for (row, _) in rows {
             assert_eq!(row.units, BTreeSet::from([hold_unit.clone(), open.clone()]));
         }
@@ -2503,7 +2513,7 @@ mod tests {
 
     #[test]
     fn a_unit_page_resumes_exclusively_at_a_new_cut() {
-        use crate::filter::{Column, Filter};
+        use rtdb_typed::filter::{Column, Filter};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -2531,7 +2541,7 @@ mod tests {
 
     #[test]
     fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
-        use crate::filter::Keyset;
+        use rtdb_typed::filter::Keyset;
         use rtdb_value::place::row_key;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2565,7 +2575,7 @@ mod tests {
 
     #[test]
     fn unindexed_rows_refuse_an_order_that_needs_a_full_sort() {
-        use crate::filter::{Column, OrderKey};
+        use rtdb_typed::filter::{Column, OrderKey};
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
         apply(&mut db, 2, vec![put(1, "z", b"subject"), put(2, "a", b"subject")]);
@@ -2583,12 +2593,12 @@ mod tests {
 
     #[test]
     fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
-        use crate::submit::UniqueCondition;
+        use rtdb_typed::submit::UniqueCondition;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
-        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } }]);
+        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
         let condition = Mutation::RequireUnique(UniqueCondition {
             table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8("fox".into())],
         });
@@ -2615,12 +2625,12 @@ mod tests {
 
     #[test]
     fn uniqueness_selects_and_replays_the_receipt_arm_at_ordering() {
-        use crate::submit::{Alternative, Branch, Condition, SubmitSite, UniqueCondition};
+        use rtdb_typed::submit::{Alternative, Branch, Condition, SubmitSite, UniqueCondition};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
-        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } }]);
+        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
         let unique = UniqueCondition {
             table: table(), index: "by_body".into(), place: b"one".to_vec(), values: vec![Value::Utf8("fox".into())],
         };
@@ -2653,13 +2663,13 @@ mod tests {
 
     #[test]
     fn a_uniqueness_group_checks_every_tuple_before_selecting_and_recording_an_arm() {
-        use crate::submit::{Alternative, Branch, Condition, SubmitSite, UniqueCondition, UniqueGroup};
+        use rtdb_typed::submit::{Alternative, Branch, Condition, SubmitSite, UniqueCondition, UniqueGroup};
         use rtdb_value::labels::LabelScope;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
-        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } }]);
+        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
         apply(&mut db, 2, vec![put(1, "fox", b"u1")]);
         let tuple = |place: &[u8], body: &str| UniqueCondition {
             table: table(), index: "by_body".into(), place: place.to_vec(), values: vec![Value::Utf8(body.into())],
@@ -2698,7 +2708,7 @@ mod tests {
         current.indexes.clear();
         apply(&mut db, 1, vec![Mutation::Define(current.clone()), put(1, "fox", b"subject")]);
         let stage = Mutation::Stage {
-            table: table(), def: target.clone(), lease: crate::model::StageLease { owner: b"builder".to_vec(), expires_at_micros: 4 },
+            table: table(), def: target.clone(), lease: rtdb_typed::model::StageLease { owner: b"builder".to_vec(), expires_at_micros: 4 },
         };
         assert!(matches!(apply(&mut db, 2, vec![stage]), Evidence::Applied { .. }));
         apply(&mut db, 4, vec![put(2, "fox", b"subject")]);
@@ -2714,7 +2724,7 @@ mod tests {
         assert_eq!(historical.def, current);
         assert!(historical.added.is_empty());
         assert_eq!(historical.staged, vec![read::DescribedStage {
-            name: "body".into(), identity: crate::index_projection::projection(&target, &target.indexes[0], &[]).unwrap().identity(),
+            name: "body".into(), identity: rtdb_typed::index_projection::projection(&target, &target.indexes[0], &[]).unwrap().identity(),
             owner: b"builder".to_vec(), expires_at_micros: 4, coverage: SectionCoverage { held: 1, missing: 0, owners: 1 },
             stall_code: None,
         }]);
@@ -2731,7 +2741,7 @@ mod tests {
         }
     }
 
-    fn hits(db: &MemoryDatabase, at: Option<u64>) -> Vec<(Vec<u8>, crate::model::F64)> {
+    fn hits(db: &MemoryDatabase, at: Option<u64>) -> Vec<(Vec<u8>, rtdb_typed::model::F64)> {
         let read = complete(db.read(&[text()], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None)).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
         page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
@@ -2776,8 +2786,8 @@ mod tests {
 
     #[test]
     fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() {
-        use crate::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
-        use crate::submit::Instant;
+        use rtdb_typed::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
+        use rtdb_typed::submit::Instant;
         use rtdb_value::labels::{LabelScope, Visibility};
 
         let mut root = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2877,7 +2887,7 @@ mod tests {
     // and the ordinal a request records within its commit order the requests of two commits.
     #[test]
     fn a_version_and_ordinal_index_orders_the_requests_of_two_commits() {
-        use crate::{filter::{Column, OrderKey}, model::WRITTEN_COLUMN};
+        use rtdb_typed::{filter::{Column, OrderKey}, model::WRITTEN_COLUMN};
         let request = |id: u8, ordinal: i64| {
             let Mutation::Put { table, mut row } = put(id, "request", b"subject") else { unreachable!() };
             row.columns.insert("ordinal".into(), Term::Value(Value::Int64(ordinal)));
@@ -2902,7 +2912,7 @@ mod tests {
 
     #[test]
     fn held_answer_handles_stay_fixed_width_and_lapse_at_the_floor() {
-        use crate::filter::{Filter, PlaceSetSelector, PlaceSetUnion};
+        use rtdb_typed::filter::{Filter, PlaceSetSelector, PlaceSetUnion};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let visibility = DecisionVisibility::unrestricted();
@@ -2937,7 +2947,7 @@ mod tests {
         };
         assert!(matches!(submit(&mut db, 2, broad.clone()), Ok(Evidence::Validated { .. })));
         let staged = Query {
-            shape: Shape::Rows { project: crate::query::Projection::All, order: Vec::new(), limit: 1, after: None },
+            shape: Shape::Rows { project: rtdb_typed::query::Projection::All, order: Vec::new(), limit: 1, after: None },
             ..text()
         };
         let unrelated = capture(&db, staged);
@@ -2952,7 +2962,7 @@ mod tests {
 
     #[test]
     fn a_wide_read_recipe_round_trips_into_an_ordered_memory_guard() {
-        use crate::filter::{Column, Compare, Filter};
+        use rtdb_typed::filter::{Column, Compare, Filter};
         use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -2963,7 +2973,7 @@ mod tests {
         });
         let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 24, Timestamp(1), None)).unwrap();
         let answer = read.recorded_answers.into_iter().next().flatten().unwrap();
-        assert!(answer.recipe.len() > crate::submit::SUBMIT_ENVELOPE.max_bytes_per_operation as usize);
+        assert!(answer.recipe.len() > rtdb_typed::submit::SUBMIT_ENVELOPE.max_bytes_per_operation as usize);
         assert!(answer.recipe.len() <= READ_ENVELOPE_BYTES);
         let request = Submit {
             database_id: LogId::of(DatabaseId(db.id)).bytes(),
@@ -3029,7 +3039,7 @@ mod tests {
 
     #[test]
     fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
-        use crate::{model::F64, query::SpatialArea};
+        use rtdb_typed::{model::F64, query::SpatialArea};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -3128,7 +3138,7 @@ mod tests {
 
     #[test]
     fn an_exact_vector_answer_guard_compares_the_ranked_continuation() {
-        vector_answer_guard(crate::query::Nearness::Exact, ReaderScope::Unrestricted);
+        vector_answer_guard(rtdb_typed::query::Nearness::Exact, ReaderScope::Unrestricted);
     }
 
     #[test]
@@ -3136,13 +3146,13 @@ mod tests {
         use rtdb_value::labels::LabelScope;
 
         vector_answer_guard(
-            crate::query::Nearness::Approximate { recall: crate::model::F64(0.9) },
+            rtdb_typed::query::Nearness::Approximate { recall: rtdb_typed::model::F64(0.9) },
             ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), write: BTreeSet::new() }),
         );
     }
 
-    fn vector_answer_guard(mode: crate::query::Nearness, scope: ReaderScope) {
-        use crate::{model::F32, query::Nearness};
+    fn vector_answer_guard(mode: rtdb_typed::query::Nearness, scope: ReaderScope) {
+        use rtdb_typed::{model::F32, query::Nearness};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -3154,7 +3164,7 @@ mod tests {
         let definition = if mode == Nearness::Exact {
             Mutation::Define(def)
         } else {
-            Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } }
+            Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }
         };
         apply(&mut db, 1, vec![definition]);
         let vector = |id, x, y| {
@@ -3204,7 +3214,7 @@ mod tests {
 
     #[test]
     fn ordered_section_guards_track_each_page_at_its_captured_cursor() {
-        use crate::filter::{Column, Compare, Filter, OrderKey};
+        use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -3264,7 +3274,7 @@ mod tests {
 
     #[test]
     fn answer_guards_require_a_signed_membership_dependency() {
-        use crate::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
+        use rtdb_typed::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
 
         let mut query = Query { shape: Shape::Count, ..text() };
         assert!(RecordedAnswer::can_record(&query));
@@ -3285,18 +3295,24 @@ mod tests {
             def, visibility_column: None, uncovered_fields: BTreeSet::new(), answer: Answer::Count(0), section_footprint: None, row_erasure: None, count_contributors: None,
         };
         let db = MemoryDatabase::create([1; 16], [9; 32]);
-        assert!(RecordedAnswer::capture(db.cut(), 0, &ReaderScope::Unrestricted, &query, &answer).unwrap().is_none());
+        let scope = ReaderScope::Unrestricted;
+        let cut = db.cut();
+        let erased = BTreeSet::new();
+        let source = source::MemorySections::new(db.id, cut, &scope, &db.state, &db.state.carries, &erased);
+        let mut budget = source::Budget::new(usize::MAX);
+        assert!(complete(RecordedAnswer::record(&source, &mut budget, &BTreeMap::new(), cut, 0, &scope, &query, &answer))
+            .unwrap().is_none());
     }
 
     #[test]
     fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
-        use crate::count_contributors::Request;
-        use crate::query::Staged;
+        use rtdb_typed::count_contributors::Request;
+        use rtdb_typed::query::Staged;
         use rtdb_value::labels::LabelScope;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(def) = definition() else { unreachable!() };
-        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } }]);
+        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
         apply(&mut db, 2, vec![put(1, "release", b"subject"), put(2, "replaced", b"superseded"), census_put(b"other", 3, b"secret")]);
         let staged = Staged::new(vec![Row {
             id: vec![2], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
@@ -3346,7 +3362,7 @@ mod tests {
 
     #[test]
     fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor() {
-        use crate::filter::{Column, Compare, Filter};
+        use rtdb_typed::filter::{Column, Compare, Filter};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -3374,7 +3390,7 @@ mod tests {
         let scope = ReaderScope::Unrestricted;
         let read = |db: &MemoryDatabase, query| complete(db.read(&[query], None, &scope, 1 << 26, Timestamp(90), None)).unwrap();
         let project = |mut query: Query, held: &AnswerObservation, offset| {
-            query.shape = Shape::CountContributors(crate::count_contributors::Request {
+            query.shape = Shape::CountContributors(rtdb_typed::count_contributors::Request {
                 handle: held.sealed.clone(), answer_recipe: held.recipe.clone(), columns: BTreeSet::from(["body".into()]), offset,
             });
             complete(db.read(&[query], Some(db.cut().basis.position()), &scope, 1 << 26, Timestamp(90), None))
@@ -3385,8 +3401,8 @@ mod tests {
             else { panic!("expected a Count fragment") };
         assert_eq!(*count, limit as u64);
         let first = project(query.clone(), fragment.recorded_answers[0].as_ref().unwrap(), 0);
-        assert_eq!(first.contributors.len(), crate::count_contributors::PAGE_OCCURRENCES);
-        assert_eq!(first.next_offset, Some(crate::count_contributors::PAGE_OCCURRENCES as u64));
+        assert_eq!(first.contributors.len(), rtdb_typed::count_contributors::PAGE_OCCURRENCES);
+        assert_eq!(first.next_offset, Some(rtdb_typed::count_contributors::PAGE_OCCURRENCES as u64));
         let last = project(query.clone(), fragment.recorded_answers[0].as_ref().unwrap(), limit as u64 - 1);
         assert_eq!(last.contributors[0].id, ((limit - 1) as u32).to_be_bytes());
         assert_eq!(last.next_offset, None);
@@ -3409,7 +3425,7 @@ mod tests {
 
     #[test]
     fn complete_groups_redeem_a_value_witness_beyond_the_inline_cap() {
-        use crate::query::Measure;
+        use rtdb_typed::query::Measure;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -3447,7 +3463,7 @@ mod tests {
 
     #[test]
     fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() {
-        use crate::query::{Measure, MeasureFragment};
+        use rtdb_typed::query::{Measure, MeasureFragment};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -3502,7 +3518,7 @@ mod tests {
 
     #[test]
     fn answer_guard_replays_the_staged_overlay_and_its_expiry() {
-        use crate::query::Staged;
+        use rtdb_typed::query::Staged;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -3596,7 +3612,7 @@ mod tests {
 
     #[test]
     fn a_reservation_uses_the_signed_group_of_the_conflicting_answer() {
-        use crate::filter::{Column, Compare, Filter};
+        use rtdb_typed::filter::{Column, Compare, Filter};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]).with_reservation_limits(reservation::Limits {
             outstanding: std::num::NonZeroU32::new(1).unwrap(), attempt_lease_micros: std::num::NonZeroU64::new(10).unwrap(),
@@ -3635,7 +3651,7 @@ mod tests {
 
     #[test]
     fn a_retract_preserves_both_outer_slices_and_earlier_system_cuts() {
-        use crate::submit::Instant;
+        use rtdb_typed::submit::Instant;
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.valid_time = true;
@@ -3664,7 +3680,7 @@ mod tests {
 
     #[test]
     fn answer_guard_compares_complete_groups_with_or_without_a_section() {
-        use crate::query::Measure;
+        use rtdb_typed::query::Measure;
         for indexed in [false, true] {
             let mut db = MemoryDatabase::create([1; 16], [9; 32]);
             let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -3697,7 +3713,7 @@ mod tests {
 
     #[test]
     fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_erases() {
-        use crate::duty::{self, DutyAddress};
+        use rtdb_typed::duty::{self, DutyAddress};
         use rtdb_history::row_deadline::RowRange;
 
         for fire_before_erase in [false, true] {
@@ -3765,7 +3781,7 @@ mod tests {
     fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore() {
         use bytes::Bytes;
         use rtdb_history::row_deadline::{Edit, RowRange, restored_deadline_event_id};
-        use crate::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
+        use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -3823,7 +3839,7 @@ mod tests {
 
     #[test]
     fn memory_reaction_edits_share_the_decision_and_deadline_slots() {
-        use crate::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+        use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
         use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
         use rtdb_value::error::{ConflictKind, ForbiddenKind};
         use uuid::Uuid;
@@ -3914,8 +3930,8 @@ mod tests {
         let ctx = DecisionVisibility::unrestricted();
         let mut child = child;
         let mut predicate = text().predicate;
-        predicate.filter = Some(crate::filter::Filter::Compare {
-            column: crate::filter::Column::Id, op: crate::filter::Compare::Eq, value: Value::Id(vec![2]),
+        predicate.filter = Some(rtdb_typed::filter::Filter::Compare {
+            column: rtdb_typed::filter::Column::Id, op: rtdb_typed::filter::Compare::Eq, value: Value::Id(vec![2]),
         });
         let submit = Submit {
             database_id: LogId::of(DatabaseId(child.id)).bytes(), retry_key: vec![4; 16],
@@ -3933,7 +3949,7 @@ mod tests {
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let expiring = |id, expires| {
             let Mutation::Put { table, mut row } = put(id, "fox", b"one") else { unreachable!() };
-            row.expires = Some(crate::submit::Instant::At(expires));
+            row.expires = Some(rtdb_typed::submit::Instant::At(expires));
             Mutation::Put { table, row }
         };
         apply(&mut db, 2, (0..=SWEEP_PAGE_SIZE as u8).map(|id| expiring(id, 10)).collect());
@@ -3948,7 +3964,7 @@ mod tests {
         assert!(db.expired_keys(basis, Timestamp(10), last.last()).unwrap().is_empty());
 
         let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), basis, first.clone());
-        db.submit(&sweep, crate::submit::SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(10)).unwrap();
+        db.submit(&sweep, rtdb_typed::submit::SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(10)).unwrap();
         let now = db.cut().basis.position();
         assert_eq!(db.expired_keys(now, Timestamp(10), None).unwrap(), last);
         assert_eq!(db.expired_keys(basis, Timestamp(10), None).unwrap(), first);
@@ -4073,7 +4089,7 @@ mod tests {
         assert_eq!(cursor, first.receipt.cursor());
         assert_eq!(first.change.id, [1]);
 
-        let bytes = first.change.charged_bytes() as u32;
+        let bytes = change_bytes(&first.change) as u32;
         let limit = ChangeLimits { bytes, ..ChangeLimits::default() };
         let Changes::Page { cursor: byte_cursor, .. } = db.changes(start, Some(2), limit, &selection, &scope).unwrap()
             else { panic!("byte-bounded event") };
@@ -4103,7 +4119,7 @@ mod tests {
 
     #[test]
     fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
-        use crate::filter::{Column, Compare, Filter};
+        use rtdb_typed::filter::{Column, Compare, Filter};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let scope = ReaderScope::Unrestricted;
@@ -4256,10 +4272,10 @@ mod tests {
 
         let Evidence::Applied { erasures: other, .. } = apply(&mut sibling, 4, vec![erase]) else { panic!("sibling's erase applies") };
         assert_eq!(erasures, other);
-        assert!(matches!(promoted.erase_status(&erasures[0]).unwrap(), crate::purge::ErasureState::Pending { .. }));
-        assert!(matches!(sibling.erase_status(&other[0]).unwrap(), crate::purge::ErasureState::Purged { .. }));
+        assert!(matches!(promoted.erase_status(&erasures[0]).unwrap(), rtdb_typed::purge::ErasureState::Pending { .. }));
+        assert!(matches!(sibling.erase_status(&other[0]).unwrap(), rtdb_typed::purge::ErasureState::Purged { .. }));
         descendant.purge(Timestamp(5)).unwrap();
-        let crate::purge::ErasureState::Purged { evidence, .. } = promoted.erase_status(&erasures[0]).unwrap()
+        let rtdb_typed::purge::ErasureState::Purged { evidence, .. } = promoted.erase_status(&erasures[0]).unwrap()
             else { panic!("promoted lineage settles") };
         assert_eq!(evidence.databases, [DatabaseId(promoted.id), DatabaseId(descendant.id)]);
     }
@@ -4303,7 +4319,7 @@ mod tests {
 
     #[test]
     fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
-        use crate::purge::ErasureState;
+        use rtdb_typed::purge::ErasureState;
 
         let mut root = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut root, 1, vec![definition()]);
@@ -4349,7 +4365,7 @@ mod tests {
         let Evidence::Applied { erasures, .. } = apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
             units: BTreeSet::from([b"removed".to_vec()]), permit: [9; 32], hold: None,
         })]) else { panic!("applied erase") };
-        let crate::purge::ErasureState::Purged { erased, .. } = db.erase_status(&erasures[0]).unwrap()
+        let rtdb_typed::purge::ErasureState::Purged { erased, .. } = db.erase_status(&erasures[0]).unwrap()
             else { panic!("purged erase") };
         let at = erased.basis.position();
         let mut comparison = MemoryDatabase::create([2; 16], [9; 32]);
@@ -4379,10 +4395,10 @@ mod tests {
             apply(&mut db, 1, vec![Mutation::Define(def)]);
             let Mutation::Put { table, mut row } = put(1, "fox", b"subject") else { unreachable!() };
             if moving {
-                row.valid_from = Some(crate::submit::Instant::At(2));
-                row.valid_to = Some(crate::submit::Instant::At(8));
+                row.valid_from = Some(rtdb_typed::submit::Instant::At(2));
+                row.valid_to = Some(rtdb_typed::submit::Instant::At(8));
             } else {
-                row.expires = Some(crate::submit::Instant::At(10));
+                row.expires = Some(rtdb_typed::submit::Instant::At(10));
             }
             apply(&mut db, 2, vec![Mutation::Put { table, row }]);
             let cut = db.cut();
@@ -4420,8 +4436,8 @@ mod tests {
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let slice = |id, from, to| {
             let Mutation::Put { table, mut row } = put(id, "fox", b"subject") else { unreachable!() };
-            row.valid_from = Some(crate::submit::Instant::At(from));
-            row.valid_to = Some(crate::submit::Instant::At(to));
+            row.valid_from = Some(rtdb_typed::submit::Instant::At(from));
+            row.valid_to = Some(rtdb_typed::submit::Instant::At(to));
             Mutation::Put { table, row }
         };
         apply(&mut db, 2, vec![slice(1, 2, 8), slice(2, 8, 12)]);
@@ -4459,7 +4475,7 @@ mod tests {
 
     #[test]
     fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
-        use crate::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
+        use rtdb_typed::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let scope = ReaderScope::Unrestricted;
@@ -4542,8 +4558,8 @@ mod tests {
 
     #[test]
     fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
-        use crate::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
-        use crate::submit::Instant;
+        use rtdb_typed::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
+        use rtdb_typed::submit::Instant;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let scope = ReaderScope::Unrestricted;
@@ -4625,13 +4641,13 @@ mod tests {
             let Some(Filter::PlaceSet { membership, .. }) = &mut group.predicate.filter else { unreachable!() };
             membership.registry.member_column = invalid_column.into();
             let refused = complete(db.read(&[group.clone()], None, &scope, 1 << 20, db.cut().system_time, None));
-            assert_eq!(refused.err().unwrap().code, crate::errors::INVALID_PREDICATE);
+            assert_eq!(refused.err().unwrap().code, rtdb_typed::errors::INVALID_PREDICATE);
         }
     }
 
     #[test]
     fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
-        use crate::filter::{Filter, MembershipInterval, MembershipIntervalSet, MembershipRegistry, PlaceSetSelector, PlaceSetUnion};
+        use rtdb_typed::filter::{Filter, MembershipInterval, MembershipIntervalSet, MembershipRegistry, PlaceSetSelector, PlaceSetUnion};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let scope = ReaderScope::Unrestricted;
@@ -4698,7 +4714,7 @@ mod tests {
             shape: Shape::Count, staged: Default::default(), section_after: None,
         };
         let unsigned = Query {
-            shape: Shape::Rows { project: crate::query::Projection::All, order: Vec::new(), limit: 10, after: None },
+            shape: Shape::Rows { project: rtdb_typed::query::Projection::All, order: Vec::new(), limit: 10, after: None },
             ..query.clone()
         };
         let observed = complete(db.read(&[unsigned, query.clone()], None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
@@ -4801,7 +4817,7 @@ mod tests {
 
     #[test]
     fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
-        use crate::{filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector}, model::OnExpire};
+        use rtdb_typed::{filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector}, model::OnExpire};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut data) = definition() else { unreachable!() };
@@ -4831,7 +4847,7 @@ mod tests {
         let empty = b"tenant\0empty";
         let Mutation::Put { table: event_table, mut row } = put(1, "event", b"subject") else { unreachable!() };
         row.place = member.to_vec();
-        row.expires = Some(crate::submit::Instant::At(3));
+        row.expires = Some(rtdb_typed::submit::Instant::At(3));
         apply(&mut db, 2, vec![Mutation::Put { table: event_table, row }, grant(member, "cleared")]);
         let basis = db.cut().basis.position();
         let entries = db.expired_keys(basis, Timestamp(3), None).unwrap();
@@ -4874,7 +4890,7 @@ mod tests {
 
     #[test]
     fn complete_summaries_keep_quiet_until_values_or_contributors_change() {
-        use crate::query::Measure;
+        use rtdb_typed::query::Measure;
 
         let scope = ReaderScope::Unrestricted;
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -4935,8 +4951,8 @@ mod tests {
 
     #[test]
     fn a_group_witness_folds_all_expirations_and_same_time_writes_before_waking() {
-        use crate::query::Measure;
-        use crate::submit::Instant;
+        use rtdb_typed::query::Measure;
+        use rtdb_typed::submit::Instant;
 
         let scope = ReaderScope::Unrestricted;
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -4981,7 +4997,7 @@ mod tests {
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let event = |id, amount, expires| {
             let Mutation::Put { table, mut row } = put(id, "group", b"subject") else { unreachable!() };
-            row.expires = Some(crate::submit::Instant::At(expires));
+            row.expires = Some(rtdb_typed::submit::Instant::At(expires));
             row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
             Mutation::Put { table, row }
         };
@@ -5011,7 +5027,7 @@ mod tests {
 
     #[test]
     fn a_folding_total_is_constant_through_expiry_sweep_and_retry() {
-        use crate::model::OnExpire;
+        use rtdb_typed::model::OnExpire;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let Mutation::Define(mut def) = definition() else { unreachable!() };
@@ -5021,7 +5037,7 @@ mod tests {
         } }];
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let Mutation::Put { table, mut row } = put(1, "event", b"subject") else { unreachable!() };
-        row.expires = Some(crate::submit::Instant::At(10));
+        row.expires = Some(rtdb_typed::submit::Instant::At(10));
         let Mutation::Put { row: mut sibling, .. } = put(2, "another event", b"subject") else { unreachable!() };
         sibling.expires = row.expires;
         apply(&mut db, 2, vec![Mutation::Put { table: table.clone(), row }, Mutation::Put { table, row: sibling }]);
@@ -5064,7 +5080,7 @@ mod tests {
         let read = complete(db.read(&[rows], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(11), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Count(0));
         let Mutation::Put { table, mut row } = put(3, "new event", b"subject") else { unreachable!() };
-        row.expires = Some(crate::submit::Instant::At(20));
+        row.expires = Some(rtdb_typed::submit::Instant::At(20));
         apply(&mut db, 12, vec![Mutation::Put { table, row }]);
         assert_eq!(db.witness_changes(&witness, &scope, Timestamp(12)).unwrap(), Some(db.cut().basis.version()));
     }
@@ -5076,9 +5092,9 @@ mod tests {
         def.expires = true;
         def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
         def.indexes = [
-            ("live", true, crate::model::OnExpire::Drop),
-            ("expiry", false, crate::model::OnExpire::Fold),
-            ("both", true, crate::model::OnExpire::Fold),
+            ("live", true, rtdb_typed::model::OnExpire::Drop),
+            ("expiry", false, rtdb_typed::model::OnExpire::Fold),
+            ("both", true, rtdb_typed::model::OnExpire::Fold),
         ].into_iter().map(|(name, keeps_erased, on_expire)| IndexDef { name: name.into(), kind: IndexKind::Total {
             group_by: vec!["body".into()], sums: vec!["amount".into()], keeps_erased, on_expire, overflow: Default::default(), bound: None,
         } }).collect();
@@ -5144,7 +5160,7 @@ mod tests {
         let Mutation::Define(mut def) = definition() else { unreachable!() };
         def.expires = true;
         def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
-            group_by: vec!["body".into()], sums: vec![], keeps_erased: false, on_expire: crate::model::OnExpire::Fold,
+            group_by: vec!["body".into()], sums: vec![], keeps_erased: false, on_expire: rtdb_typed::model::OnExpire::Fold,
             overflow: Default::default(), bound: None,
         } }];
         apply(&mut root, 1, vec![Mutation::DefineWithCoverage { def, visibility: None, uncovered_fields: ["body".into()].into() }]);
@@ -5211,7 +5227,7 @@ mod tests {
         def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
         def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
             group_by: vec!["body".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(),
-            on_expire: crate::model::OnExpire::Fold, bound: None,
+            on_expire: rtdb_typed::model::OnExpire::Fold, bound: None,
         } }];
         let submit = |db: &mut MemoryDatabase, time: u8, ops| {
             let request = Submit {

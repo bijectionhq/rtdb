@@ -17,7 +17,7 @@ use rtdb_value::{
     unit_digest::UnitDigest,
 };
 
-use crate::{
+use rtdb_typed::{
     filter::WitnessSelection,
     place_census::{Census, Cursor, Judgment, Page, PageToken, Predecessor, Request, Start, named_hold},
     summary_witness::SummaryWitness,
@@ -41,7 +41,7 @@ impl MemoryDatabase {
             }
         };
         let state = self.retained(at)?;
-        let table = state.tables.get(&request.table).ok_or_else(|| crate::read::unknown_table(&request.table))?;
+        let table = state.tables.get(&request.table).ok_or_else(|| rtdb_typed::read::unknown_table(&request.table))?;
         if scope.for_table(table.visibility.is_some()) != RowAccess::All {
             return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
                 "A complete place census needs authority over every row of the table"));
@@ -145,7 +145,7 @@ impl Occupancy<'_> {
 
 impl State {
     pub(super) fn retains_occupancy(
-        &self, probe: crate::reservation::OccupancyProbe<'_>, cut: u64, erased: &BTreeSet<UnitDigest>,
+        &self, probe: rtdb_typed::reservation::OccupancyProbe<'_>, cut: u64, erased: &BTreeSet<UnitDigest>,
     ) -> Result<bool> {
         let Some(section) = self.sections.get(&occupancy::key(probe.table.clone())) else { return Ok(false); };
         let entries = section.in_range(&probe.range()).iter().filter(|entry| entry.at <= cut).filter_map(|entry| {

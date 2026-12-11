@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/memory/purge.rs"
+        "rust/crates/embedded/src/memory/purge.rs"
       ],
       "require": {
         "embedded retained hold capture seeks only the selected unit posting prefixes": "(?s)for state in member\\.newest_first\\(\\) \\{.*?for event in table\\.unit_events\\(&digests\\).*?impl Table \\{\\s*fn unit_events[^\\n]*\\n\\s*let keys: BTreeSet<_> = units\\.iter\\(\\)\\.flat_map\\(\\|unit\\| \\{\\s*self\\.unit_keys\\.range\\(unit\\.0\\.to_vec\\(\\)\\.\\.\\)\\.take_while\\(move \\|key\\| key\\.starts_with\\(&unit\\.0\\)\\)"

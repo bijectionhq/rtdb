@@ -14,7 +14,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use crate::{model::TableName, submit::{Mutation, Write, reaction::{EnrollmentEdit, ReactionAddress, ReactionRegistry}}};
+use rtdb_typed::{model::TableName, submit::{Mutation, Write, reaction::{EnrollmentEdit, ReactionAddress, ReactionRegistry}}};
 
 use super::{MemoryDatabase, Result, State};
 

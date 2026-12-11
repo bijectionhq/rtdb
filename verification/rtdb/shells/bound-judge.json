@@ -208,7 +208,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/memory.rs"
+        "rust/crates/embedded/src/memory.rs"
       ],
       "require": {
         "embedded clearance judges one committed Total group entry (R85)": "Ok\\(self\\.clearance\\.section\\(&key\\)\\.is_some_and\\(\\|entry\\| entry\\.support\\(&group\\.scope, token, at\\)\\.clears\\(\\)\\)\\)",

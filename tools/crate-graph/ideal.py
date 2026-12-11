@@ -23,11 +23,11 @@ BANDS = {
     'Query engine': 'eval lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
     'Ingestion': 'source source-kafka source-postgres',
-    'Database serving': 'database',
+    'Database serving': 'database embedded',
     'Control plane': 'cell edge',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire xtdb-wire',
-    'Roots': 'acceptance cloud-identity deploy ffi host identity-issuer metrics cli source-import xtdb-import',
+    'Roots': 'acceptance cloud-identity conformance deploy ffi host identity-issuer metrics cli source-import xtdb-import',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
@@ -134,6 +134,8 @@ def permits(src_crate, dst_crate, kind):
         return kind == 'dev'
     if points_upward(src_crate, dst_crate):
         return kind == 'dev' and (src_crate, dst_crate) in UPWARD_TEST_USES
+    if src == 'embedded':
+        return target == 'Foundation'
     if dst in BACKENDS:
         return source == 'Roots' and src != 'metrics'
     if target == 'Roots':

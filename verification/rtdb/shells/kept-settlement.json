@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/memory/purge.rs"
+        "rust/crates/embedded/src/memory/purge.rs"
       ],
       "require": {
         "embedded reflection admits each ancestor's mask at the original erase time in family order": "(?s)let lineage: BTreeSet<_> = self\\.lineage\\(id\\).*?filter\\(\\|\\(\\(issuer, _\\), _\\)\\| lineage\\.contains\\(issuer\\)\\).*?masks\\.sort_unstable_by_key\\(\\|\\(_, erase\\)\\| erase\\.sequence\\);.*?if \\*issuer != id && erase\\.sequence > state\\.carries\\.reflected_erases \\{\\s*state\\.admit_inherited_carries\\(&mut reflected, erase\\.erased\\.system_time, &erase\\.units, &previous\\)\\?;",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/memory.rs"
+        "rust/crates/embedded/src/memory.rs"
       ],
       "require": {
         "embedded read capture takes the mask and grouped residue from the same family view": "(?s)async fn read_at.*?let \\(erased, carries\\) = \\{\\s*let family = self\\.erasures\\.lock\\(\\).*?\\(family\\.closed_units\\(id\\), family\\.reflect\\(id, state\\)\\?\\)\\s*\\};\\s*let definitions: BTreeMap<_, _> = [^;]*;\\s*let mut source = source::MemorySections::new\\(self\\.id, cut, scope, state, &carries, &erased\\);",

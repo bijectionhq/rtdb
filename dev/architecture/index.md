@@ -8,7 +8,7 @@ R77 uses an intrinsic section of every typed table to index retained occupancy.
 The ordered place key groups postings for retained puts, with an original event identity, commit coordinate and opaque attachment digests per posting.
 The reader folds each place's eligible postings into its earliest and latest surviving commit at the cut.
 The section carries no application cells and receives no live-row retractions.
-MemoryDatabase adds the same posting in its commit's section delta and reads the resulting retained section under the family erase mask.
+`rtdb_embedded::memory::MemoryDatabase` adds the same posting in its commit's section delta and reads the resulting retained section under the family erase mask.
 Flush and replay use the ordinary signed-section path, while compaction rebuilds occupancy from its retained outputs and erasure masks exact versions and closed units.
 An inherited section applies its fork cap, while a filtered fork materializes occupancy from its inherited rows during birth.
 Old files enter coverage through index maintenance.

@@ -46,11 +46,11 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/memory.rs"
+        "rust/crates/embedded/src/memory.rs"
       ],
       "require": {
-        "the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)": "if\\s+def\\.def\\.reads_written\\(\\)\\s+&&\\s+let\\s+Ok\\(written\\)\\s+=\\s+i64::try_from\\(self\\.at\\)\\s+\\{\\s+row\\.columns\\.insert\\(crate::model::WRITTEN_COLUMN\\.to_owned\\(\\),\\s+Value::Int64\\(written\\)\\);",
-        "memory index images include the commit version during apply and staged backfill (SHARD-v2 R60)": "(?s)fn image\\(&self, def: &Defined\\).*?let mut row = self\\.stored_row\\(def\\)\\?;\\s*if let Ok\\(written\\) = i64::try_from\\(self\\.at\\) \\{\\s*row\\.columns\\.insert\\(crate::model::WRITTEN_COLUMN\\.to_owned\\(\\), Value::Int64\\(written\\)\\);.*?let targets = index_targets\\(&self\\.def, self\\.generation, stamp\\.1\\)\\.collect::<Vec<_>>\\(\\);\\s*let image = event\\.image\\(&self\\.def\\);\\s*derive_event\\(.*?let missing = index_targets\\(&table\\.def, table\\.generation, time\\).*?event\\.image\\(&table\\.def\\)\\)\\.flatten\\(\\);\\s*derive_event\\("
+        "the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)": "if\\s+def\\.def\\.reads_written\\(\\)\\s+&&\\s+let\\s+Ok\\(written\\)\\s+=\\s+i64::try_from\\(self\\.at\\)\\s+\\{\\s+row\\.columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.to_owned\\(\\),\\s+Value::Int64\\(written\\)\\);",
+        "memory index images include the commit version during apply and staged backfill (SHARD-v2 R60)": "(?s)fn image\\(&self, def: &Defined\\).*?let mut row = self\\.stored_row\\(def\\)\\?;\\s*if let Ok\\(written\\) = i64::try_from\\(self\\.at\\) \\{\\s*row\\.columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.to_owned\\(\\), Value::Int64\\(written\\)\\);.*?let targets = index_targets\\(&self\\.def, self\\.generation, stamp\\.1\\)\\.collect::<Vec<_>>\\(\\);\\s*let image = event\\.image\\(&self\\.def\\);\\s*derive_event\\(.*?let missing = index_targets\\(&table\\.def, table\\.generation, time\\).*?event\\.image\\(&table\\.def\\)\\)\\.flatten\\(\\);\\s*derive_event\\("
       }
     }
   ]

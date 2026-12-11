@@ -20,7 +20,6 @@ pub mod judge;
 pub mod submit;
 pub mod summary_witness;
 pub mod interest;
-pub mod memory;
 pub mod reservation;
 
 pub mod purge;

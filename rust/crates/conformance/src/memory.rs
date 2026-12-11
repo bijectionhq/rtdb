@@ -1,9 +1,9 @@
+use rtdb_embedded::memory::MemoryDatabase;
 use rtdb_history::row_deadline::RowRange;
 use rtdb_typed::{
     changes::{ChangeAction, ChangeCursor, ChangeLimits, Changes},
     errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
     interest::Selection,
-    memory::MemoryDatabase,
     model::TableName,
     query::{Answer, Query},
     submit::{Evidence, Submit},

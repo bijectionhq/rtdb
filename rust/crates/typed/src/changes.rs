@@ -176,18 +176,6 @@ impl RowChange {
         }
     }
 
-    pub(crate) fn charged_bytes(&self) -> usize {
-        let address = self.table.schema.len().saturating_add(self.table.name.len())
-            .saturating_add(self.place.len()).saturating_add(self.id.len());
-        let mut bytes = self.before.iter().fold(48usize.saturating_add(address), |bytes, row| {
-            bytes.saturating_add(row.charged_bytes())
-        });
-        if let ChangeAction::Put(after) = &self.action {
-            bytes = bytes.saturating_add(after.charged_bytes());
-        }
-        bytes
-    }
-
     /// Match the interest after storage has masked erased rows and determined which images its authority reads.
     pub fn select(self, selection: &Selection, visible: bool, at: i64) -> Option<Self> {
         self.select_valid(selection, ValidSelect::All, visible, at)
