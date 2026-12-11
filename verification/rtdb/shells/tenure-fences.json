@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route.rs"
+      ],
+      "require": {
+        "the enrollment directory lists only the authenticated namespace (R84 Section 3.1)": "let namespace = rtdb_typed::fence::FenceNamespace\\(crate::data::adapter::submit_principal\\(&self\\.principal\\)\\);\\s*self\\.heads\\.access\\.fence_enrollments\\(namespace, after, limit\\)\\.await"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/database/src/serving.rs"
       ],
       "require": {

@@ -13,6 +13,8 @@
 -- A stale revision cannot overwrite a later policy.
 -- Nodes have read access to this register and the owning control plane can write it.
 -- Fence enrollment conditionally creates a cell directory entry for the authenticated namespace, ledger and data database before a first fence append.
+-- Listing enrollments uses the authenticated principal's fence namespace, in ledger and database order after the last returned pair.
+-- A dropped database is identified by its terminal evidence until disposal removes its directory entries.
 -- The directory is ordered by ledger and database within the namespace, and terminal database disposal removes its entries.
 -- The cell lineage register changes by tagged CAS on a dominant lineage or an authorized operator switch.
 -- Every successful non-idempotent swap advances generation once and retains the sealed ledger identities and any applicable sealed-prefix floor.

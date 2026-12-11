@@ -207,6 +207,37 @@ impl HeadAccess {
 
     pub fn cell(&self) -> &str { self.cell.as_str() }
 
+    pub async fn fence_enrollments(
+        &self, namespace: rtdb_typed::fence::FenceNamespace, after: Option<crate::fences::FenceEnrollment>, limit: usize,
+    ) -> Result<Vec<crate::fences::FenceEnrollmentStatus>> {
+        use crate::fences::{FenceEnrollmentStatus, FenceEnrollments};
+        use rtdb_log::ended::LogEnded;
+        use rtdb_value::error::{IncorrectKind, Kind};
+
+        let records = self.registers.control_records();
+        let directory = FenceEnrollments::new(records.store().clone(), self.cell.clone());
+        let entries = directory.list(namespace, after, limit).await?;
+        let mut statuses = Vec::with_capacity(entries.len());
+        for enrollment in entries {
+            let db = Db(enrollment.database.uuid());
+            let name = records.binding(&self.cell, db).await?.and_then(|binding| binding.birth.name);
+            let disposed = match records.read_route(&self.cell, db).await? {
+                Some(route) => match self.logs.of(&route.value.pool)?.database(db.0).head().await {
+                    Ok(head) => match LogEnded::read(self.registers.shared(), &self.cell, db.0, &head.value).await {
+                        Ok(_) => true,
+                        Err(error) if error.is(&Kind::Incorrect(IncorrectKind::NotEnded)) => false,
+                        Err(error) => return Err(error),
+                    },
+                    Err(Refusal::NotFound) => false,
+                    Err(error) => return Err(keeper_refusal(error)),
+                },
+                None => self.registers.shared().terminals().terminal_dropped(&self.cell, db).await?.is_some(),
+            };
+            statuses.push(FenceEnrollmentStatus { enrollment, name, disposed });
+        }
+        Ok(statuses)
+    }
+
     pub async fn binding(
         &self, database: Uuid, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> bool,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {

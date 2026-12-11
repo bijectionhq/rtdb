@@ -26,6 +26,7 @@ pub mod data_paths {
     pub const READ: &str = "/rtdb.data.v1.Data/Read";
     pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
     pub const READ_FENCES: &str = "/rtdb.data.v1.Data/ReadFences";
+    pub const LIST_FENCE_ENROLLMENTS: &str = "/rtdb.data.v1.Data/ListFenceEnrollments";
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const ADMIT_PUBLICATION_PART: &str = "/rtdb.data.v1.Data/AdmitPublicationPart";
     pub const PUBLISH: &str = "/rtdb.data.v1.Data/Publish";
@@ -190,6 +191,7 @@ where
 
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
     unary!(read_fences, data_paths::READ_FENCES, data::ReadFencesRequest, data::FencePage);
+    unary!(list_fence_enrollments, data_paths::LIST_FENCE_ENROLLMENTS, data::ListFenceEnrollmentsRequest, data::ListFenceEnrollmentsReply);
     unary!(sealed_changes, data_paths::SEALED_CHANGES, data::SealedChangesRequest, data::SealedChangesReply);
     unary!(
         /// Typed queries at an exact cut of a terminally sealed database, a split's sealed parent included, within its hold.

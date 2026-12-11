@@ -995,6 +995,23 @@ message FencePage {
   LineageStamp highest_stamp = 8;
 }
 
+message ListFenceEnrollmentsRequest {
+  optional bytes after = 1;
+  uint32 limit = 2;
+}
+
+message Enrollment {
+  bytes ledger_id = 1;
+  bytes database_id = 2;
+  optional string name = 3;
+  bool disposed = 4;
+}
+
+message ListFenceEnrollmentsReply {
+  repeated Enrollment enrollments = 1;
+  optional bytes next = 2;
+}
+
 message Mutation {
   oneof op {
     TableDef define = 1;
@@ -3966,6 +3983,7 @@ message Refusal {
 
 service Data {
   rpc ReadFences(ReadFencesRequest) returns (FencePage);
+  rpc ListFenceEnrollments(ListFenceEnrollmentsRequest) returns (ListFenceEnrollmentsReply);
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);

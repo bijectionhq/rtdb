@@ -19417,6 +19417,13 @@ class ShellTests(unittest.TestCase):
             occurrences = 2 if original.startswith("fence_enrollment:") else 1
             self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,), occurrences=occurrences)
 
+    def test_fence_enrollment_listing_is_bound_to_the_authenticated_namespace(self):
+        self.check_rejected_replacements(
+            "tenure-fences", "the enrollment directory lists only the authenticated namespace (R84 Section 3.1)",
+            "let namespace = rtdb_typed::fence::FenceNamespace(crate::data::adapter::submit_principal(&self.principal));",
+            ("let namespace = rtdb_typed::fence::FenceNamespace([0; 32]);",),
+        )
+
     def test_a_fence_read_captures_the_committed_head_and_current_incarnation(self):
         for law, original, mutant in (
             ("the fence page captures one committed home head (R84 Section 3.1)",

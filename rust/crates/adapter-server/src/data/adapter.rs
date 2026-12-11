@@ -844,10 +844,7 @@ impl WriteCall {
     }
 
     fn receipt_principal(&self) -> [u8; 32] {
-        match self.principal.user_id() {
-            Some(user) => rtdb_typed::submit::principal_digest(user),
-            None => self.principal.receipt_namespace().into_bytes(),
-        }
+        submit_principal(&self.principal)
     }
 
     async fn submit_receipt(
@@ -970,6 +967,13 @@ impl WriteCall {
             epoch: next,
             last_writer: Some(bytes::Bytes::copy_from_slice(&handed.last_writer)),
         }))
+    }
+}
+
+pub(crate) fn submit_principal(principal: &Principal) -> [u8; 32] {
+    match principal.user_id() {
+        Some(user) => rtdb_typed::submit::principal_digest(user),
+        None => principal.receipt_namespace().into_bytes(),
     }
 }
 

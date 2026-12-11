@@ -551,6 +551,8 @@ Clearing the policy disables new grants and leaves already admitted leases and t
 ## Tenure fences
 
 The cell keeps a conditional enrollment directory keyed by installation namespace, ledger identity and database identity.
+`Data.ListFenceEnrollments` uses the same authenticated namespace as native Submit.
+The cursor resumes after the last returned ledger and database pair, with the current name and drop evidence obtained from cell registers.
 Home enrolls before admitting a first fence mutation, and a fork or loss birth enrolls the ledger scopes it inherits before adopting its cold head.
 Terminal disposal removes the database's entries after checking that no other pool still owns it.
 An enrolled database stays in its cell when moved.

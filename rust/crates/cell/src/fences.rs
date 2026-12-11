@@ -45,6 +45,13 @@ pub struct FenceEnrollment {
     pub database: DatabaseId,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub struct FenceEnrollmentStatus {
+    pub enrollment: FenceEnrollment,
+    pub name: Option<String>,
+    pub disposed: bool,
+}
+
 impl FenceEnrollment {
     fn parse(suffix: &str) -> Option<Self> {
         let (ledger, database) = suffix.split_once('/')?;

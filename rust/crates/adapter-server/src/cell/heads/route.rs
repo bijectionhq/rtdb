@@ -169,6 +169,13 @@ pub struct BoundHeads {
 }
 
 impl BoundHeads {
+    pub(crate) async fn fence_enrollments(
+        &self, after: Option<rtdb_cell::fences::FenceEnrollment>, limit: usize,
+    ) -> Result<Vec<rtdb_cell::fences::FenceEnrollmentStatus>> {
+        let namespace = rtdb_typed::fence::FenceNamespace(crate::data::adapter::submit_principal(&self.principal));
+        self.heads.access.fence_enrollments(namespace, after, limit).await
+    }
+
     async fn fork_filter_pool(&self, id: uuid::Uuid) -> Reply<String> {
         if self.principal.is_capability() {
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;

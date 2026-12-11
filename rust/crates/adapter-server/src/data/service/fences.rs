@@ -2,14 +2,36 @@
 
 use bytes::Bytes;
 use rtdb_adapter_api::typed::fences::state_to_wire;
+use rtdb_cell::fences::{FenceEnrollment, FenceEnrollmentStatus};
 use rtdb_typed::fence::{FenceIncarnation, FenceKey, FenceNamespace, FenceRange, FenceRegister, FenceUpper};
 use rtdb_value::coord::{DatabaseId, TimedCut};
 
 use super::*;
 
 const MAX_FENCE_PAGE: usize = 1024;
+const MAX_ENROLLMENT_PAGE: usize = 256;
 
 impl DataService {
+    pub(super) async fn list_fence_enrollments(
+        &self, request: Request<proto::ListFenceEnrollmentsRequest>,
+    ) -> Result<Response<proto::ListFenceEnrollmentsReply>, Status> {
+        require_features(request.metadata())?;
+        let admitted = Admitted::of(&request)?;
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
+        let after = body.after.as_deref().map(enrollment_cursor).transpose()?;
+        let limit = body.limit as usize;
+        if !(1..=MAX_ENROLLMENT_PAGE).contains(&limit) {
+            return Err(invalid_request_status("An enrollment page limit must be from 1 to 256"));
+        }
+        let heads = self.heads(&admitted, None)?;
+        let entries = run(&admitted, heads.fence_enrollments(after, limit + 1), RefusalEffect::NotApplied)
+            .await?.map_err(pre)?;
+        let now = rtdb_value::timestamp::Timestamp(self.0.wall.now().as_micros());
+        run(&admitted, admitted.principal().revalidate(now), RefusalEffect::NotApplied).await?.map_err(pre)?;
+        Ok(Response::new(enrollment_page(entries, limit)))
+    }
+
     pub(super) async fn read_fences(
         &self, request: Request<proto::ReadFencesRequest>,
     ) -> Result<Response<proto::FencePage>, Status> {
@@ -51,6 +73,36 @@ impl DataService {
         }
         self.check_read(&admitted, call.database())?;
         Ok(Response::new(page))
+    }
+}
+
+fn enrollment_cursor(wire: &[u8]) -> Result<FenceEnrollment, Status> {
+    let bytes: &[u8; 32] = wire.try_into()
+        .map_err(|_| invalid_request_status("An enrollment cursor is 32 bytes"))?;
+    let (ledger, database) = bytes.split_at(16);
+    Ok(FenceEnrollment {
+        ledger: DatabaseId(ledger.try_into().expect("16 ledger bytes")),
+        database: DatabaseId(database.try_into().expect("16 database bytes")),
+    })
+}
+
+fn enrollment_page(mut entries: Vec<FenceEnrollmentStatus>, limit: usize) -> proto::ListFenceEnrollmentsReply {
+    let has_more = entries.len() > limit;
+    entries.truncate(limit);
+    let next = entries.last().filter(|_| has_more).map(|last| {
+        let mut cursor = [0; 32];
+        cursor[..16].copy_from_slice(&last.enrollment.ledger.0);
+        cursor[16..].copy_from_slice(&last.enrollment.database.0);
+        Bytes::copy_from_slice(&cursor)
+    });
+    proto::ListFenceEnrollmentsReply {
+        enrollments: entries.into_iter().map(|status| proto::Enrollment {
+            ledger_id: to_wire(status.enrollment.ledger),
+            database_id: to_wire(status.enrollment.database),
+            name: status.name,
+            disposed: status.disposed,
+        }).collect(),
+        next,
     }
 }
 
@@ -102,6 +154,21 @@ mod tests {
     use rtdb_value::{coord::{Cut, Version}, timestamp::Timestamp};
 
     use super::*;
+
+    #[test]
+    fn fence_enrollment_list_resumes_after_the_last_returned_pair() {
+        let first = FenceEnrollment { ledger: DatabaseId([3; 16]), database: DatabaseId([4; 16]) };
+        let second = FenceEnrollment { database: DatabaseId([5; 16]), ..first };
+        let listed = enrollment_page(vec![
+            FenceEnrollmentStatus { enrollment: first, name: Some("first".into()), disposed: true },
+            FenceEnrollmentStatus { enrollment: second, name: None, disposed: false },
+        ], 1);
+        assert_eq!(enrollment_cursor(listed.next.as_deref().unwrap()).unwrap(), first);
+        assert_eq!(listed.enrollments.len(), 1);
+        assert_eq!(listed.enrollments[0].name.as_deref(), Some("first"));
+        assert!(listed.enrollments[0].disposed);
+        assert!(enrollment_cursor(&[0; 31]).is_err());
+    }
 
     #[test]
     fn read_fences_pages_committed_values_and_only_the_current_confirmations() {
