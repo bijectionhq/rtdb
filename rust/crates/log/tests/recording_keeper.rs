@@ -112,7 +112,8 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
         };
         let secret = b"TOP-SECRET-PLAINTEXT-PAYLOAD-12345";
         let _ = writer
-            .append(Lsn(1), vec![Record::plain(Bytes::from_static(secret), [0; 32])])
+            .send(Lsn(1), vec![Record::plain(Bytes::from_static(secret), [0; 32])])
+            .unwrap()
             .await
             .unwrap();
         let append_requests = recorder.take_requests();

@@ -1349,7 +1349,7 @@ mod tests {
         let Sealed::Hot { head: cp_hot, writer: cp_writer } = cp_lost_log.seal(cp_born.version, Next::Hot { checkpoint: None }).await.unwrap() else {
             panic!("expected hot");
         };
-        cp_writer.append(Lsn(1), record()).await.unwrap();
+        cp_writer.send(Lsn(1), record()).unwrap().await.unwrap();
         let root_bytes = Bytes::from_static(b"cp-root");
         let cp = cp_writer.checkpoint(Lsn(1), root_digest(&root_bytes), Lsn(0)).unwrap();
         *lock(&roots.0) = Some(FetchedRoot {

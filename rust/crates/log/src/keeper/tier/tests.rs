@@ -342,7 +342,7 @@ fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
         assert!(matches!(log.compare_row_deadline_roots(reserved.clone(), before).await,
             Err(WriteError::Definite(Refusal::Busy))));
 
-        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"row write"), actual)]).await.unwrap();
+        writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"row write"), actual)]).unwrap().await.unwrap();
         drop(writer);
         let sealed = log.seal(reserved.version, Next::End(Ending::Terminal {
             expected_end: Lsn(1), memo: Bytes::new(),
@@ -385,7 +385,7 @@ fn a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group() {
             let reserved = log.reserve_row_deadline_append(head, RowDeadlineAppend::for_group(&records, after).unwrap()).await.unwrap();
             let mut actual = vec![Record::plain(Bytes::from_static(b"ordinary write"), first_commit)];
             if !cuts { actual.push(records[1].1.clone()); }
-            let acknowledged = writer.append(Lsn(1), actual).await.unwrap();
+            let acknowledged = writer.send(Lsn(1), actual).unwrap().await.unwrap();
             drop(writer);
             let sealed = log.seal(reserved.version, Next::End(Ending::Terminal {
                 expected_end: acknowledged.end, memo: Bytes::new(),

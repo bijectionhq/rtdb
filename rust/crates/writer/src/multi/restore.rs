@@ -647,7 +647,8 @@ impl Forks<'_> {
             .await.map_err(write_anomaly)? else { return Err(invalid_restore()) };
         let segment = writer.segment().clone();
         if segment.genesis.base != at { return Err(invalid_restore()); }
-        let appended = writer.append(at, vec![frame]).await.map_err(write_anomaly)?;
+        let pending = writer.send(at, vec![frame]).map_err(write_anomaly)?;
+        let appended = pending.await.map_err(write_anomaly)?;
         let (end, chain) = fenced_end(log.verifier.as_ref(), &segment,
             log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?;
         if appended.end != at || end != at || appended.chain != chain { return Err(invalid_restore()); }

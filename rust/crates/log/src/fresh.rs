@@ -253,7 +253,8 @@ mod tests {
         run(FaultPlan::empty(), |keepers| async move {
             let log = log_of(&keepers, None);
             let (writer, _) = awake(&log).await;
-            writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32]), Record::masking(Bytes::from_static(b"b"), [0; 32])])
+            writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"), [0; 32]), Record::masking(Bytes::from_static(b"b"), [0; 32])])
+                .unwrap()
                 .await.unwrap();
             let probe = FreshProbe::new(log);
             assert_eq!(probe.cut().await.unwrap(), FreshCut::Hot { segment: writer.segment().id, target: Lsn(2), last_masking: Lsn(2) });
@@ -266,7 +267,7 @@ mod tests {
             let log = log_of(&keepers, None);
             let (writer, _) = awake(&log).await;
             assert!(
-                writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"timed out"), [0; 32])]).await.is_err(),
+                writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"timed out"), [0; 32])]).unwrap().await.is_err(),
                 "an append one keeper of three accepts commits nothing",
             );
             let probe = FreshProbe::new(log);
@@ -332,7 +333,7 @@ mod tests {
             settle().await;
             assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1);
             // Invoked after the first round was sent: neither may answer from it.
-            writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"after"), [0; 32])]).await.unwrap();
+            writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"after"), [0; 32])]).unwrap().await.unwrap();
             let later: Vec<_> = (0..8).map(|_| tokio::spawn({ let probe = probe.clone(); async move { probe.cut().await } })).collect();
             settle().await;
             assert_eq!(gated.rounds.load(std::sync::atomic::Ordering::SeqCst), 1, "the later reads wait for the round in flight to finish");

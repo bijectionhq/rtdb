@@ -192,7 +192,7 @@ mod tests {
         crate::placed_roots::put_birth_root(store.as_ref(), db, &birth).await.unwrap();
         let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
-        writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).await.unwrap();
+        writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();
         let prior = previous.value.segment().unwrap();
         let (next, _writer) = wake_as(&log, previous.version).await;
         let successor = next.value.segment().unwrap();
