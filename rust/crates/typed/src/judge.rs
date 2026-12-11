@@ -341,10 +341,13 @@ fn conditional_assertions<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, as
     Ok(passed.then(Vec::new))
 }
 
-fn require_guards<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guards: &[Guard]) -> Result<(), Refusal> {
-    let mut checks = Vec::with_capacity(guards.len());
-    for (index, guard) in guards.iter().enumerate() {
-        match guard_conflict(view, head, guard, index) {
+fn require_guards<'guard, V: Predecessor>(
+    view: &AtCommit<'_, V>, head: Head, first_index: usize, guards: impl IntoIterator<Item = &'guard Guard>,
+) -> Result<(), Refusal> {
+    let guards = guards.into_iter();
+    let mut checks = Vec::with_capacity(guards.size_hint().0);
+    for (index, guard) in guards.enumerate() {
+        match guard_conflict(view, head, guard, first_index + index) {
             Ok(None) => checks.push(judge_step::GuardCheck::Passed),
             Ok(Some(at)) => checks.push(judge_step::GuardCheck::Conflict { at: at.0 }),
             Err(Refusal::BasisAfterPredecessor { predecessor, .. }) => {
@@ -364,16 +367,37 @@ fn require_guards<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guards: &[
     }
     judge_step::fold_guards(&checks).map_err(|refusal| match refusal {
         judge_step::GuardRefusal::BasisAfterPredecessor { guard, predecessor } => {
-            Refusal::BasisAfterPredecessor { guard, predecessor: Version(predecessor) }
+            Refusal::BasisAfterPredecessor { guard: first_index + guard, predecessor: Version(predecessor) }
         }
-        judge_step::GuardRefusal::BasisRetired { guard, floor } => Refusal::BasisRetired { guard, floor: Version(floor) },
+        judge_step::GuardRefusal::BasisRetired { guard, floor } => Refusal::BasisRetired { guard: first_index + guard, floor: Version(floor) },
         judge_step::GuardRefusal::EvidenceUnavailable => Refusal::EvidenceUnavailable,
-        judge_step::GuardRefusal::AssertFailed { guard } => Refusal::AssertFailed { guard },
+        judge_step::GuardRefusal::AssertFailed { guard } => Refusal::AssertFailed { guard: first_index + guard },
     })
 }
 
+fn require_arm_observations<V: Predecessor>(
+    judged: &AtCommit<'_, V>, head: Head, submit: &Submit, outcome: &BatchOutcome,
+) -> Result<(), Refusal> {
+    let selected = match outcome {
+        BatchOutcome::Writes { branch, .. } => *branch,
+        BatchOutcome::Refused(cause) => match cause.site_and_cause().0 {
+            Some(SubmitSite::Primary) => Branch::Primary,
+            Some(SubmitSite::Alternative) => Branch::Alternative,
+            _ => return Err(Refusal::EvidenceUnavailable),
+        },
+    };
+    let mut observations = submit.arm_observations(selected).peekable();
+    if observations.peek().is_some() {
+        if !judged.view.arm_observations_loaded(selected) {
+            return Err(Refusal::ArmObservationsUnread(selected));
+        }
+        require_guards(judged, head, submit.observation_offset(selected), observations)?;
+    }
+    Ok(())
+}
+
 fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a Submit) -> Result<(Branch, Vec<Write>, &'a [Mutation]), Refusal> {
-    require_guards(view, head, &submit.guards)?;
+    require_guards(view, head, 0, &submit.guards)?;
     if let Some(entries) = submit.sweep_entries() {
         return Ok((Branch::Primary, sweep_expired(view, entries)?, &[]));
     }
@@ -678,7 +702,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => &def.table,
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
         | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } => return false,
     };
     crate::bound::is_bound_table(table)
@@ -1017,7 +1041,7 @@ fn materialize<'v, V: Predecessor>(
                 }
                 emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });
             }
-            Mutation::RequireUnique(_) | Mutation::Fence(_) => {}
+            Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Fence(_) => {}
             Mutation::RaiseGenerationFloor { .. } => {
                 if *judged.visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
                     return Err(Refusal::InvalidMutation { mutation });
@@ -1386,7 +1410,7 @@ impl SubmitJudge {
             | Mutation::Retract { .. }
             | Mutation::MoveBounds(_)
             | Mutation::ExternalEscrow(_)
-            | Mutation::RequireUnique(_) => true,
+            | Mutation::RequireUnique(_) | Mutation::Observe(_) => true,
             Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } => false,
         };
         if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {
@@ -1395,6 +1419,7 @@ impl SubmitJudge {
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
         let mut reclaims = bounds::Reclaims::default();
         let outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;
+        require_arm_observations(&judged, head, submit, &outcome)?;
         if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, .. } = &outcome
             && ops.iter().all(may_validate_without_append)
             && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()

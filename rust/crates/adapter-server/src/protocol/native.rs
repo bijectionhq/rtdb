@@ -306,7 +306,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::GlobalChanged => Reason::GlobalChanged(Empty {}),
         tx::Refusal::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
         tx::Refusal::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
-        tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_) => {
+        tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_) | tx::Refusal::ArmObservationsUnread(_) => {
             Reason::IncompleteHistory(Empty {})
         }
         tx::Refusal::HistoryRegressed { head } => {
@@ -751,6 +751,7 @@ fn lower_mutations(
             }
             Some(Op::PrepareIndex(wire)) => Ok(typed_wire::prepare_index(wire)?),
             Some(Op::RequireUnique(wire)) => Ok(tx::Mutation::RequireUnique(lower_unique(wire)?)),
+            Some(Op::Observe(wire)) => Ok(tx::Mutation::Observe(typed_wire::guard(wire)?)),
             Some(Op::DropTable(drop)) => Ok(tx::Mutation::DropTable {
                 table: typed_wire::table(drop.table.as_ref())?,
                 permit: permit(&drop.permit_digest)?,
@@ -817,6 +818,25 @@ mod tests {
         assert_eq!(submit_refusal(DatabaseId([1; 16]), &tx::Refusal::GlobalChanged), Reason::GlobalChanged(Empty {}));
     }
 
+
+    #[test]
+    fn arm_observations_round_trip_on_both_wire_arms() {
+        let database = DatabaseId([6; 16]);
+        let log = LogId::of(database);
+        let observed = |byte| tx::Guard::Witnessed { sealed: vec![byte; 32] };
+        let request = tx::Submit {
+            database_id: log.bytes(), retry_key: vec![7; 16], guards: vec![observed(1)], within: None,
+            ops: vec![tx::Mutation::Observe(observed(2))],
+            alternative: Some(tx::Alternative {
+                condition: tx::Condition::Guards(tx::AssertionGroup::new(vec![observed(3)]).unwrap()),
+                on_false: vec![tx::Mutation::Observe(observed(4))],
+            }),
+        };
+        let wire = typed_wire::submit_to_wire(&request, database, "ledger-data", None, proto::SealKind::Exact, None, None).unwrap();
+        let lower = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap().order.unwrap().transaction.unwrap();
+        assert_eq!(lower.bind(log), request);
+        assert!(super::super::verbs::data_features().iter().any(|name| name == "typed.arm-observations"));
+    }
 
     #[test]
     fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {

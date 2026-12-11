@@ -12,6 +12,7 @@ pub(super) struct PredecessorView<'a> {
     changes: Vec<(Predicate, Version, TableChanges)>,
     indexed_guards: BTreeMap<(Predicate, Option<Version>), Result<IndexedGuardSelection, IndexedGuardError>>,
     units: Vec<UnitVersion>,
+    observed_arm: Option<rtdb_typed::submit::Branch>,
 }
 
 impl<'a> PredecessorView<'a> {
@@ -86,12 +87,28 @@ impl<'a> PredecessorView<'a> {
                 }
             }
         }
-        let mut indexed_guards = BTreeMap::new();
-        for (predicate, since) in submit.all_guards().filter_map(Guard::indexed_basis) {
+        let mut view = Self {
+            db, reflected, clearance, family, erased, scope, changes: Vec::new(), indexed_guards: BTreeMap::new(),
+            units, observed_arm: None,
+        };
+        view.read_guards(submit.selection_guards());
+        view
+    }
+
+    pub(super) fn observe_arm(&mut self, submit: &Submit, branch: rtdb_typed::submit::Branch) {
+        self.read_guards(submit.arm_observations(branch));
+        self.observed_arm = Some(branch);
+    }
+
+    fn read_guards<'guard>(&mut self, guards: impl Iterator<Item = &'guard Guard>) {
+        let Self { db, erased, scope, .. } = *self;
+        let guards: Vec<_> = guards.collect();
+        for (predicate, since) in guards.iter().filter_map(|guard| guard.indexed_basis()) {
             if db.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err()) { continue; }
-            indexed_guards.entry((predicate.clone(), since)).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope));
+            self.indexed_guards.entry((predicate.clone(), since)).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope));
         }
-        let changes = submit.all_guards().filter_map(|guard| {
+        let indexed_guards = &self.indexed_guards;
+        self.changes.extend(guards.into_iter().filter_map(|guard| {
             let Guard::Unchanged { predicate, since } = guard else { return None };
             let predicate = if predicate.has_membership() {
                 indexed_guards.get(&(predicate.clone(), Some(Version(*since))))?.as_ref().ok()?.data.as_ref()?
@@ -109,8 +126,7 @@ impl<'a> PredecessorView<'a> {
                     .filter(|(row, _)| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(time)).map(|(row, _)| row));
             }
             Some((predicate.clone(), Version(*since), changes))
-        }).collect();
-        Self { db, reflected, clearance, family, erased, scope, changes, indexed_guards, units }
+        }));
     }
 }
 
@@ -119,6 +135,8 @@ impl ErasedUnits for PredecessorView<'_> {
 }
 
 impl Predecessor for PredecessorView<'_> {
+    fn arm_observations_loaded(&self, branch: rtdb_typed::submit::Branch) -> bool { self.observed_arm == Some(branch) }
+
     fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
         use rtdb_typed::submit::GlobalRef;
         match record {

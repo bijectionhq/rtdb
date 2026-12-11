@@ -55,6 +55,10 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
                 require(stage.expires_at_micros.is_some(), "missing stage lease expiry")?;
             }
             Some(Op::RequireUnique(condition)) => unique(condition)?,
+            Some(Op::Observe(observation)) => {
+                guard(observation, budget)?;
+                continue;
+            }
             Some(Op::DropTable(drop)) => {
                 table(drop.table.as_ref())?;
                 permit(&drop.permit_digest)?;
@@ -198,13 +202,21 @@ fn answer_recipe_bytes(guard: &proto::Guard) -> usize {
     }
 }
 
+fn arm_observations(request: &proto::SubmitRequest) -> impl Iterator<Item = &proto::Guard> {
+    let on_false = request.alternative.as_ref().into_iter().flat_map(|alt| &alt.on_false);
+    request.mutations.iter().chain(on_false).filter_map(|mutation| match &mutation.op {
+        Some(proto::mutation::Op::Observe(guard)) => Some(guard),
+        _ => None,
+    })
+}
+
 /// Submit funds answer recipe bytes under the read envelope and all framing under the append envelope.
 pub(crate) fn submit_append_bytes(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<usize, SubmitError> {
     let condition_guards = match request.alternative.as_ref().and_then(|alternative| alternative.condition.as_ref()) {
         Some(proto::alternative::Condition::Guards(group)) => group.guards.as_slice(),
         _ => &[],
     };
-    let recipe_bytes = request.guards.iter().chain(condition_guards).fold(0usize, |bytes, guard| {
+    let recipe_bytes = request.guards.iter().chain(condition_guards).chain(arm_observations(request)).fold(0usize, |bytes, guard| {
         bytes.saturating_add(answer_recipe_bytes(guard))
     });
     if recipe_bytes > READ_ENVELOPE_BYTES {
@@ -225,10 +237,13 @@ fn transaction_envelope(request: &proto::SubmitRequest, wire_bytes: usize, sourc
         Some(Condition::FitsBound(fit)) => (0, fit.additional_bounds.len().saturating_add(1)),
         None => (0, 0),
     };
-    let guard_count = request.guards.len().saturating_add(condition_guards).saturating_add(request.fence_claims.len()).saturating_add(request.expect_global.len());
+    let observed = arm_observations(request).count();
+    let guard_count = request.guards.len().saturating_add(condition_guards).saturating_add(observed)
+        .saturating_add(request.fence_claims.len()).saturating_add(request.expect_global.len());
     let mutation_count = request.mutations.len()
         .saturating_add(condition_mutations)
-        .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()));
+        .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()))
+        .saturating_sub(observed);
     if guard_count > APPEND_ENVELOPE.max_guards as usize
         || mutation_count > APPEND_ENVELOPE.max_mutations as usize
     {

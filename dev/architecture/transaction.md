@@ -68,6 +68,16 @@ The mutation columns stay in their original order when the resolver projects off
 `rtdb.data.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
 A typed table is an ordinary table keyed by `_id`; its definition is a row of `sys._tables`, and a replacing definition drops the table to a new generation.
 `rtdb_typed::judge::SubmitJudge` judges a typed submission at one ordered predecessor: predicate guards, puts with commit terms, deletes, bounded adds that refuse or clamp, and erases by unit.
+`typed.arm-observations` adds `Mutation.observe` to the primary operations or `Alternative.on_false`, including in staged parts.
+The shared judge first checks the common guards and determines the arm, then requires that arm's observations at the same predecessor and assigned time.
+A conflict or missing evidence in a selected observation refuses the attempt.
+The condition's reads remain dependencies even when the condition chooses the false arm.
+The hosted resolver adds only the selected observations to the ordered read rounds, including predicate, witnessed and recorded-answer dependencies.
+The selected dependency set is available as `Submit::decision_guards` for footprint construction.
+A conflict in an observation points to the exact failed guard for hosted reservation redemption.
+Embedded reservation overlap includes the common guards, the condition's guards and the selected arm's observations when an observation conflicts.
+The guard index numbers the existing common and condition guards first, followed by the primary observations and then the false-arm observations.
+
 A declared total bound can clear opaque 32-byte tokens for every group with `cleared_reader_scopes`, or for each group with `cleared_reader_scope_column`.
 The designated Binary column is outside both the total grouping key and the bound scope key.
 Its value holds a sequence of concatenated 32-byte tokens.
@@ -155,7 +165,6 @@ The comparison includes scores, projected rows and any logical resume position.
 Exact vector observations on the same table shape replay the flat cosine scorer and record its scored candidate count.
 An ordered row section guard compares the projected rows and the scan continuation after applying the original range and work bound.
 Its witness includes the tail of a truncated scan because a continuation also observes that the scan has work left.
-The embedded ordering port derives reservation footprints from the common guards of a conflicting attempt.
 For a sealed guard, it checks the observed cut and reader scope and reuses the authenticated dependency against candidate writes.
 The serving reservation boundary maps a lapsed turn to the existing terminal `Expired` refusal without a mutation index.
 Hosted Submit, Stage and Publish carry `standing`, one opaque token set per writer clause.

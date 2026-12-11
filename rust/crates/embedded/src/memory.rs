@@ -540,13 +540,13 @@ impl MemoryDatabase {
         self.reservations.reserve(self.id, self.state.incarnation, previous, requirement, now, deadline, limits)
     }
 
-    fn reservation_footprint(&self, submit: &Submit, scope: &ReaderScope) -> Result<Vec<reservation::Footprint>, reservation::Refusal> {
+    fn reservation_footprint(&self, submit: &Submit, failed: usize, scope: &ReaderScope) -> Result<Vec<reservation::Footprint>, reservation::Refusal> {
         use reservation::{Footprint, Refusal::InvalidFootprint};
         let invalid = |_| InvalidFootprint;
-        if submit.guards.len() > rtdb_typed::submit::SUBMIT_ENVELOPE.max_guards as usize {
+        if submit.all_guards().count() > rtdb_typed::submit::SUBMIT_ENVELOPE.max_guards as usize {
             return Err(InvalidFootprint);
         }
-        submit.guards.iter().map(|guard| match guard {
+        submit.conflict_guards(failed).map(|guard| match guard {
             Guard::Unchanged { predicate, .. } | Guard::Absent { predicate } => {
                 if let Some(resolved) = predicate.literal_union() { return Ok(Footprint::Predicate(resolved)); }
                 if predicate.has_membership() { return Err(InvalidFootprint); }
@@ -591,12 +591,12 @@ impl MemoryDatabase {
                 SubmitOrder::Settled(evidence)
             }
             Ok(OrderedDecision::Deferred { until }) => SubmitOrder::Deferred { until },
-            Err(refusal @ Refusal::AssertFailed { .. }) => SubmitOrder::Conflict {
+            Err(refusal @ Refusal::AssertFailed { guard }) => SubmitOrder::Conflict {
                 refusal, previous: {
                     self.reservations.finish(turn);
                     AfterConflict::new(
                         self.id, principal, self.state.incarnation,
-                        self.reservation_footprint(request, visibility.read_scope()),
+                        self.reservation_footprint(request, guard, visibility.read_scope()),
                     )
                 },
             },
@@ -629,13 +629,19 @@ impl MemoryDatabase {
         let erased = family.closed_units(id);
         let reflected = family.reflect(id, &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
         let clearance = self.state.reflected_clearance(&erased, family.erase_epoch()).map_err(|_| Refusal::EvidenceUnavailable)?;
-        let view = PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility.read_scope());
-        let resolution = SubmitJudge::judge_at(&view, visibility, principal, request, time, fingerprint, |previous| {
-            if let Some(previous) = previous && time.0 <= previous {
-                return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
+        let mut view = PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility.read_scope());
+        let resolution = loop {
+            let verdict = SubmitJudge::judge_at(&view, visibility, principal, request, time, fingerprint, |previous| {
+                if let Some(previous) = previous && time.0 <= previous {
+                    return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
+                }
+                Ok(time)
+            });
+            match verdict {
+                Err(Refusal::ArmObservationsUnread(branch)) => view.observe_arm(request, branch),
+                verdict => break verdict?,
             }
-            Ok(time)
-        })?;
+        };
         let reaction_edits = request.has_reaction_edits();
         if reaction_edits && !matches!(&resolution, Resolution::Replay(_)) {
             require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
@@ -2253,6 +2259,82 @@ mod tests {
         let refused = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None))
             .err().expect("unindexed order refuses");
         assert_eq!(refused.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    }
+
+    #[test]
+    fn arm_observations_preserve_the_condition_in_the_reservation_footprint() {
+        use rtdb_typed::{filter::{Column, Compare, Filter}, submit::{Alternative, AssertionGroup, Branch, Condition}};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(2, "taken", b"fixture/selected")]);
+        let absent = |id| Guard::Absent {
+            predicate: Predicate {
+                table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All,
+                filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Binary(vec![id]) }),
+            }
+        };
+        let condition = absent(1);
+        let occupied = absent(2);
+        let request = |retry, primary: Guard, fallback: Guard| Submit {
+            database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+            retry_key: vec![retry; 16],
+            guards: vec![],
+            ops: vec![Mutation::Observe(primary), put(5, "primary", b"fixture/primary")],
+            alternative: Some(Alternative {
+                condition: Condition::Guards(AssertionGroup::new(vec![condition.clone()]).unwrap()),
+                on_false: vec![Mutation::Observe(fallback), put(6, "fallback", b"fixture/fallback")],
+            }),
+            within: None,
+        };
+        let visibility = DecisionVisibility::unrestricted();
+        assert!(matches!(
+            db.submit(&request(3, absent(3), occupied.clone()), [4; 32], &visibility, Timestamp(3)),
+            Ok(Evidence::Applied { branch: Branch::Primary, .. }),
+        ));
+
+        apply(&mut db, 4, vec![put(1, "choose fallback", b"fixture/condition")]);
+        let candidate = request(5, Guard::Witnessed { sealed: vec![0] }, occupied.clone());
+        let order = reservation::Order::default();
+        let SubmitOrder::Conflict { refusal, previous } = db.submit_ordered(&candidate, [4; 32], &visibility, Timestamp(5), &order)
+            else { panic!("the selected observation conflicts") };
+        assert_eq!(refusal, Refusal::AssertFailed { guard: 2 });
+        assert_eq!(
+            previous.footprint().unwrap().iter().map(reservation::Footprint::predicate).collect::<Vec<_>>(),
+            vec![condition.predicate().unwrap(), occupied.predicate().unwrap()],
+        );
+        assert!(matches!(
+            db.submit(&request(6, Guard::Witnessed { sealed: vec![0] }, absent(3)), [4; 32], &visibility, Timestamp(6)),
+            Ok(Evidence::Applied { branch: Branch::Alternative, .. }),
+        ));
+    }
+
+    #[test]
+    fn arm_observations_follow_the_late_unique_selection() {
+        use rtdb_typed::submit::{Alternative, Branch, Condition, UniqueCondition};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        apply(&mut db, 2, vec![put(1, "taken", b"fixture/holder")]);
+
+        let request = Submit {
+            database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+            retry_key: vec![3; 16], guards: vec![], within: None,
+            ops: vec![Mutation::Observe(Guard::Witnessed { sealed: vec![0] }), put(2, "taken", b"fixture/unused")],
+            alternative: Some(Alternative {
+                condition: Condition::RequireUnique(UniqueCondition {
+                    table: table(), index: "by_body".into(), place: b"one".to_vec(),
+                    values: vec![Value::Utf8("taken".into())],
+                }),
+                on_false: vec![put(3, "fallback", b"fixture/selected")],
+            }),
+        };
+        assert!(matches!(
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3)),
+            Ok(Evidence::Applied { branch: Branch::Alternative, .. }),
+        ));
     }
 
     #[test]

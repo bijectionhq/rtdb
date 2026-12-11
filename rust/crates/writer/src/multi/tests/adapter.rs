@@ -1252,6 +1252,41 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
 }
 
 #[tokio::test]
+async fn arm_observations_only_read_the_selected_arm_at_the_ordered_cut() {
+    use adapter::{Alternative, AssertionGroup, Condition, Mutation};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let alternative = || Alternative {
+        condition: Condition::Guards(AssertionGroup::new(vec![absent(b"choose")]).unwrap()),
+        on_false: vec![Mutation::Observe(absent(b"other")), put_value(b"false", b"v")],
+    };
+    let seed = submission(&cell, &writer, 1, vec![], vec![put_value(b"other", b"v")]);
+    submit(&mut writer, epoch, seed).await;
+
+    let mut request = submission(&cell, &writer, 2, vec![], vec![
+        Mutation::Observe(absent(b"selected")), put_value(b"true", b"v"),
+    ]);
+    request.alternative = Some(alternative());
+    let first = submit(&mut writer, epoch, request.clone()).await;
+    assert!(matches!(first.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
+
+    let choose = submission(&cell, &writer, 3, vec![], vec![put_value(b"choose", b"v")]);
+    submit(&mut writer, epoch, choose).await;
+    request.retry_key = vec![4; 16];
+    let conflict = submit(&mut writer, epoch, request.clone()).await;
+    assert_eq!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 2 })));
+    assert_eq!(conflict.reservation_guard, Some(absent(b"other")));
+
+    request.retry_key = vec![5; 16];
+    request.ops[0] = Mutation::Observe(adapter::Guard::Witnessed { sealed: vec![0] });
+    request.alternative.as_mut().unwrap().on_false[0] = Mutation::Observe(absent(b"free"));
+    let fallback = submit(&mut writer, epoch, request).await;
+    assert!(matches!(fallback.adapter, Some(Evidence::Applied { branch: Branch::Alternative, .. })));
+}
+
+#[tokio::test]
 async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
     use rtdb_typed::model::{IndexDef, IndexKind, Value as CellValue};
 

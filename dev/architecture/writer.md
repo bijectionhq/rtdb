@@ -10,6 +10,8 @@ Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer`
 ## Ordered queue and group commit
 
 The embedded typed ordering port admits a one-attempt reservation after a caller guard conflict.
+An arm observation conflict uses the guard dependencies of the selected arm, including the condition's guards.
+Hosted conflict redemption uses the failed observation's exact guard footprint.
 Its footprint is a bounded set of guard predicates and its class is an opaque token.
 The embedded port accepts explicit places and ordinary families whose predicate can be evaluated directly against the candidate's images.
 The submitting caller provides standing as a list of opaque token sets.

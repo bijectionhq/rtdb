@@ -1204,6 +1204,7 @@ message Mutation {
     rtdb.fold.FenceEdits.Operation fence = 15;
     EscrowTenure escrow_tenure = 16;
     SetGlobal set_global = 17;
+    TypedGuard observe = 18;
   }
 }
 

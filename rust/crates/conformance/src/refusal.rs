@@ -81,7 +81,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::Erased { .. } => Self::Erased,
             Refusal::GenerationBelowFloor { .. } => Self::GenerationBelowFloor,
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
-            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) => Self::EvidenceUnavailable,
+            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ArmObservationsUnread(_) => Self::EvidenceUnavailable,
             Refusal::ReservationDeferred { .. } => Self::ReservationDeferred,
             Refusal::CapacityExceeded(_) => Self::CapacityExceeded,
             Refusal::ExternalEscrow(_) => Self::ExternalEscrow,

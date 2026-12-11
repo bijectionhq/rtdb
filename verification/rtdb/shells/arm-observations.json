@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "only the selected arm contributes observation dependencies": "(?s)let\\ selected\\ =\\ match\\ outcome\\ \\{\\s*BatchOutcome::Writes\\ \\{\\ branch,\\ \\.\\.\\ \\}\\ =>\\ \\*branch,\\s*BatchOutcome::Refused\\(cause\\)\\ =>\\ match\\ cause\\.site_and_cause\\(\\)\\.0\\ \\{\\s*Some\\(SubmitSite::Primary\\)\\ =>\\ Branch::Primary,\\s*Some\\(SubmitSite::Alternative\\)\\ =>\\ Branch::Alternative,\\s*_\\ =>\\ return\\ Err\\(Refusal::EvidenceUnavailable\\),\\s*\\},\\s*\\};\\s*let\\ mut\\ observations\\ =\\ submit\\.arm_observations\\(selected\\)\\.peekable\\(\\);\\s*if\\ observations\\.peek\\(\\)\\.is_some\\(\\)\\ \\{\\s*if\\ !judged\\.view\\.arm_observations_loaded\\(selected\\)\\ \\{\\s*return\\ Err\\(Refusal::ArmObservationsUnread\\(selected\\)\\);\\s*\\}\\s*require_guards\\(judged,\\ head,\\ submit\\.observation_offset\\(selected\\),\\ observations\\)\\?;\\s*\\}",
+        "the shared judge requires the selected observations before settling its outcome": "let outcome = judge_arm\\(&judged, submit, branch, writes, ops, identity, &mut reclaims\\)\\?;\\s*require_arm_observations\\(\\&judged,\\ head,\\ submit,\\ \\&outcome\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "hosted first-round guard reads contain only common and selection premises": "(?s)pub\\(super\\) fn read_keys\\(.*?for guard in submit\\.selection_guards\\(\\) \\{.*?predecessor\\.read_guards\\(request, submit\\.selection_guards\\(\\), assigned, answer_replays, submit\\.rows\\(\\)\\)\\?;",
+        "hosted resolution loads only the arm whose observations the judge requests": "Err\\(Refusal::ArmObservationsUnread\\(branch\\)\\) => \\{\\s*predecessor\\.read_guards\\(adapter, submit\\.arm_observations\\(branch\\), assigned, answer_replays, BTreeSet::new\\(\\)\\)\\?;\\s*predecessor\\.observed_arm = Some\\(branch\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/submit.rs"
+      ],
+      "require": {
+        "a decision keeps the condition reads along with only its selected observations": "(?s)fn selection_guards\\(&self\\) -> impl Iterator<Item = &Guard> \\{\\s*self\\.guards\\.iter\\(\\)\\.chain\\(self\\.conditional_guards\\(\\)\\)\\s*\\}.*?fn arm_observations\\(&self, branch: Branch\\) -> impl Iterator<Item = &Guard> \\{\\s*self\\.selected_ops\\(branch\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.filter_map\\(Mutation::observation\\)\\s*\\}.*?fn decision_guards\\(&self, branch: Branch\\) -> impl Iterator<Item = &Guard> \\{\\s*self\\.selection_guards\\(\\)\\.chain\\(self\\.arm_observations\\(branch\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory.rs"
+      ],
+      "require": {
+        "embedded conflict overlap uses the deciding guard scope": "submit\\.conflict_guards\\(failed\\)\\.map\\(\\|guard\\| match guard"
+      }
+    }
+  ]
+}

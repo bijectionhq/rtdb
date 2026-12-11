@@ -932,6 +932,7 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
         Mutation::ExternalEscrow(movement) => Kind::EscrowTenure(escrow_movement_to_wire(movement)),
         Mutation::MoveBounds(origin) => Kind::MoveBounds(move_bounds(origin)),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
+        Mutation::Observe(observation) => Kind::Observe(guard(observation)),
     };
     proto::Mutation { kind: Some(kind) }
 }
@@ -1001,6 +1002,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         Kind::EscrowTenure(movement) => Mutation::ExternalEscrow(escrow_movement_from_wire(&movement)?),
         Kind::MoveBounds(moved) => Mutation::MoveBounds(move_bounds_of(moved)?),
         Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
+        Kind::Observe(observation) => Mutation::Observe(guard_of(observation)?),
         Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
             Ok(rtdb_typed::submit::ExpiryEntry {
                 table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,

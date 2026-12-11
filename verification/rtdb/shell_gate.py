@@ -1098,6 +1098,31 @@ class ShellTests(unittest.TestCase):
             ('if hold.is_some() { return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "held")); }\n'
              '        let reads = owners.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,',))
 
+    def test_arm_observations_only_join_the_selected_read_set(self):
+        for law, original, mutants in (
+            ("the shared judge requires the selected observations before settling its outcome",
+             "require_arm_observations(&judged, head, submit, &outcome)?;",
+             ("let _ = &outcome;",)),
+            ("only the selected arm contributes observation dependencies",
+             "let mut observations = submit.arm_observations(selected).peekable();",
+             ("let mut observations = submit.all_guards().peekable();",
+              "let mut observations = submit.arm_observations(Branch::Primary).peekable();")),
+            ("hosted first-round guard reads contain only common and selection premises",
+             "for guard in submit.selection_guards() {",
+             ("for guard in submit.all_guards() {",)),
+            ("hosted resolution loads only the arm whose observations the judge requests",
+             "predecessor.read_guards(adapter, submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;",
+             ("predecessor.read_guards(adapter, submit.all_guards(), assigned, answer_replays, BTreeSet::new())?;",)),
+            ("a decision keeps the condition reads along with only its selected observations",
+             "self.selection_guards().chain(self.arm_observations(branch))",
+             ("self.guards.iter().chain(self.arm_observations(branch))",
+              "self.selection_guards().chain(self.all_ops().filter_map(Mutation::observation))")),
+            ("embedded conflict overlap uses the deciding guard scope",
+             "submit.conflict_guards(failed).map(|guard| match guard",
+             ("submit.all_guards().map(|guard| match guard",)),
+        ):
+            self.check_rejected_replacements("arm-observations", law, original, mutants)
+
     def test_pending_dues_scope(self):
         """R78: an owner-scoped, coordinate-windowed pending-dues read resumes from a watermark at any cut."""
         for law, original, mutants in (
@@ -1957,7 +1982,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the ordered decision routes authenticated witness evidence to its complete-commit judge",
-            "Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope(), false)?,",
+            "Some(Ok(witness)) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), false)?,",
             ("Some(Ok(_)) => WitnessCheck::Checked { first: None, expiry: None },",),
         )
 
@@ -21817,7 +21842,8 @@ class ShellTests(unittest.TestCase):
              "if recipe_bytes > READ_ENVELOPE_BYTES {",
              ("if recipe_bytes > APPEND_ENVELOPE.max_bytes_per_operation as usize {", "if false {")),
             ("Submit admits total answer recipes from both guard arms under the read envelope and charges the rest to append",
-             "request.guards.iter().chain(condition_guards)", ("request.guards.iter()",)),
+             "request.guards.iter().chain(condition_guards).chain(arm_observations(request))",
+             ("request.guards.iter().chain(arm_observations(request))", "request.guards.iter().chain(condition_guards)")),
             ("only a Submit answer guard deducts its recipe contents from the operation charge",
              "guard.encoded_len().saturating_sub(answer_recipe_bytes(guard))",
              ("guard.encoded_len()", "0")),
@@ -22690,9 +22716,9 @@ class ShellTests(unittest.TestCase):
              "&& self.reservation_redemptions.is_empty()", ""),
             ("a ticket must carry the authority issued lapse",
              "&& turn.lapse == ticket.lapse", ""),
-            ("the deciding frame supplies only the failed common guard of its exact submission",
-             "submit.guards.get(*guard).cloned()", "submit.guards.first().cloned()"),
-            ("the deciding frame supplies only the failed common guard of its exact submission",
+            ("the deciding frame supplies only the exact failed guard of its submission",
+             "submit.all_guards().nth(*guard).cloned()", "submit.all_guards().next().cloned()"),
+            ("the deciding frame supplies only the exact failed guard of its submission",
              "Decision::Answer(Receipt { reservation_guard, ..receipt })", "Decision::Answer(receipt)"),
             ("Publish redeems the assembled conflict through the same path as Submit",
              "let reserve_on_conflict = request.reserve_on_conflict.as_ref().map(|offer| ConflictReservation::decode(offer, Verb::Publish)).transpose()?;", "let reserve_on_conflict = None;"),
@@ -23665,13 +23691,13 @@ class ShellTests(unittest.TestCase):
             ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
              "dependency.matcher(Use::Unchanged).commit(delta, invalidated || row_changed, |_, _| true, |_| true) == Effect::Recheck", "true"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
-             "self.reservation_footprint(request, visibility.read_scope()),", "Ok(Vec::new()),"),
+             "self.reservation_footprint(request, guard, visibility.read_scope()),", "Ok(Vec::new()),"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "let answer = self.open_recorded_answer(sealed, recipe, &erased).map_err(invalid)?;",
              "let answer = self.decode_recorded_answer(sealed, recipe).map_err(invalid)?;"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
-             "self.id, principal, self.state.incarnation,\n                        self.reservation_footprint(request, visibility.read_scope()),",
-             "self.id, principal, 0,\n                        self.reservation_footprint(request, visibility.read_scope()),"),
+             "self.id, principal, self.state.incarnation,\n                        self.reservation_footprint(request, guard, visibility.read_scope()),",
+             "self.id, principal, 0,\n                        self.reservation_footprint(request, guard, visibility.read_scope()),"),
             ("the embedded conflict constructor keeps the deciding attempt identity and its guard footprint",
              "Self { database, principal, incarnation, footprint, deciding: None }",
              "Self { database, principal, incarnation, footprint: Ok(Vec::new()), deciding: None }"),

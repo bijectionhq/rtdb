@@ -111,7 +111,7 @@ pub(super) fn read_keys(
             table: rtdb_fold_persisted::row_deadlines::row_deadlines_table(), lo: range.0, hi: range.1,
         }));
     }
-    for guard in submit.all_guards() {
+    for guard in submit.selection_guards() {
         if guard.indexed_basis().is_some() { continue; }
         match guard {
             adapter::Guard::Absent { predicate } => match predicate.pinned_keys() {
@@ -212,6 +212,7 @@ struct ViewPredecessor<'view, 'reads> {
     view: &'view View<'reads>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     global_through: Version,
+    observed_arm: Option<adapter::Branch>,
     family_erasures: std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     head: Head,
     key: Vec<u8>,
@@ -265,7 +266,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let mut predecessor = Self {
             view,
             generation_floors: view.meta().generation_floors().clone(),
-            global_through: head.cut.through,
+            global_through: head.cut.through, observed_arm: None,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key, publication_manifest: request.publication_manifest, receipt,
             definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
@@ -294,7 +295,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             Some((table.clone(), visibility.column.clone()))
         }).collect();
         predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
-        predecessor.read_guards(request, submit.all_guards(), assigned, answer_replays, submit.rows())?;
+        predecessor.read_guards(request, submit.selection_guards(), assigned, answer_replays, submit.rows())?;
         // The parents of every bound of a table a definition names, read whole: the judge deletes those the definition ends, and every
         // block they list, in the same commit (SHARD-v2 R59).
         let parents = predecessor.definitions.get(&rtdb_typed::bound::bounds_table().table).ok_or_else(invalid_record)?;
@@ -384,7 +385,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 self.witnesses.insert(sealed.clone(), result);
                 continue;
             }
-            let Some(predicate) = guard.predicate() else { unreachable!("witness handled above") };
+            let Some(predicate) = guard.predicate() else { continue; };
             let Some(def) = self.definitions.get(&predicate.table) else { continue };
             let predicate = if let Some((predicate, since)) = guard.indexed_basis() {
                 if assigned.is_none() || predicate.check_read(&def.def).is_err() { continue; }
@@ -422,6 +423,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             }
         }
         for (table, id) in ids {
+            if self.rows.contains_key(&(table.clone(), id.clone())) { continue; }
             let Some(def) = self.definitions.get(&table) else { continue };
             let rows = entity_rows(view, def, &id)?;
             if let Some(time) = assigned
@@ -534,6 +536,8 @@ impl super::TransactState {
 }
 
 impl Predecessor for ViewPredecessor<'_, '_> {
+    fn arm_observations_loaded(&self, branch: adapter::Branch) -> bool { self.observed_arm == Some(branch) }
+
     fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
         use rtdb_typed::submit::GlobalRef;
         let meta = self.view.meta();
@@ -1365,6 +1369,10 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let resolved = loop {
         match SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,
             adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
+            Err(Refusal::ArmObservationsUnread(branch)) => {
+                predecessor.read_guards(adapter, submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;
+                predecessor.observed_arm = Some(branch);
+            }
             Err(Refusal::BoundUnread { keys }) => {
                 if !predecessor.read_bound_rows(view, keys)? {
                     return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound needs a row another shard holds"));
@@ -1395,7 +1403,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
         Err(refusal) => {
             let reservation_guard = match &refusal {
-                Refusal::AssertFailed { guard } => submit.guards.get(*guard).cloned(),
+                Refusal::AssertFailed { guard } => submit.all_guards().nth(*guard).cloned(),
                 _ => None,
             };
             let receipt = answer(&request.key, view.cut, Evidence::Unrecorded(refusal));
@@ -2552,6 +2560,37 @@ mod tests {
         read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
             request.adapter.as_ref().unwrap(), &mut keys);
         keys
+    }
+
+    #[test]
+    fn arm_observations_are_absent_from_the_initial_read_set() {
+        use adapter::{Alternative, AssertionGroup, Condition, Guard, Mutation};
+
+        let unchanged = |place: &[u8], since| Guard::Unchanged {
+            predicate: Predicate { places: [place.to_vec()].into(), ..every_place(None) },
+            since,
+        };
+        let selection = unchanged(b"select", 1);
+        let primary = unchanged(b"primary", 2);
+        let fallback = unchanged(b"fallback", 3);
+        let submit = adapter::Submit {
+            database_id: [0; 32], retry_key: vec![1; 16], guards: vec![], within: None,
+            ops: vec![Mutation::Observe(primary.clone())],
+            alternative: Some(Alternative {
+                condition: Condition::Guards(AssertionGroup::new(vec![selection.clone()]).unwrap()),
+                on_false: vec![Mutation::Observe(fallback.clone())],
+            }),
+        };
+        let request = GuardedWrite::adapter([1; 32], submit);
+        let mut keys = BTreeSet::new();
+        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
+            request.adapter.as_ref().unwrap(), &mut keys);
+        assert!(keys.contains(&ReadKey::BatchTime { pos: 1 }));
+        assert!(change_keys(selection.predicate().unwrap(), 1).iter().all(|key| keys.contains(key)));
+        for (observation, since) in [(&primary, 2), (&fallback, 3)] {
+            assert!(!keys.contains(&ReadKey::BatchTime { pos: since }));
+            assert!(change_keys(observation.predicate().unwrap(), since).iter().all(|key| !keys.contains(key)));
+        }
     }
 
     #[test]

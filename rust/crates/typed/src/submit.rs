@@ -384,6 +384,21 @@ pub enum Mutation {
     DefineWithCoverage { def: TableDef, visibility: Option<rtdb_value::labels::Visibility>, uncovered_fields: BTreeSet<String> },
     Fence(crate::fence::FenceWrite),
     SetGlobal { key: Vec<u8>, value_digest: Digest },
+    /// A predecessor guard required only if this operation's arm is selected.
+    Observe(Guard),
+}
+
+impl Mutation {
+    pub fn observation(&self) -> Option<&Guard> {
+        match self {
+            Self::Observe(guard) => Some(guard),
+            _ => None,
+        }
+    }
+
+    pub fn resolve_observation(&mut self) {
+        if let Self::Observe(guard) = self { guard.resolve_literal_union(); }
+    }
 }
 
 /// An exact ordered-index tuple at one logical place, judged at commit.
@@ -632,7 +647,7 @@ pub fn row_addresses<'a>(
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)
             | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. }
-            | Mutation::Fence(_) | Mutation::SetGlobal { .. } => {}
+            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => {}
         }
     }
     rows
@@ -685,7 +700,11 @@ pub struct Submit {
 impl Submit {
     pub fn resolve_literal_unions(&mut self) {
         for guard in &mut self.guards { guard.resolve_literal_union(); }
-        if let Some(arm) = &mut self.alternative { arm.condition.resolve_literal_unions(); }
+        for op in &mut self.ops { op.resolve_observation(); }
+        if let Some(arm) = &mut self.alternative {
+            arm.condition.resolve_literal_unions();
+            for op in &mut arm.on_false { op.resolve_observation(); }
+        }
     }
 
     fn conditional_guards(&self) -> &[Guard] {
@@ -706,8 +725,45 @@ impl Submit {
         }
     }
 
-    /// Every guard of either branch, the common guards first.
-    pub fn all_guards(&self) -> impl Iterator<Item = &Guard> { self.guards.iter().chain(self.conditional_guards()) }
+    /// Common guards and the guard reads that determine the selected arm.
+    pub fn selection_guards(&self) -> impl Iterator<Item = &Guard> {
+        self.guards.iter().chain(self.conditional_guards())
+    }
+
+    pub fn arm_observations(&self, branch: Branch) -> impl Iterator<Item = &Guard> {
+        self.selected_ops(branch).into_iter().flatten().filter_map(Mutation::observation)
+    }
+
+    /// The guard dependencies of a decision at the selected branch.
+    pub fn decision_guards(&self, branch: Branch) -> impl Iterator<Item = &Guard> {
+        self.selection_guards().chain(self.arm_observations(branch))
+    }
+
+    /// The submitted guards for envelope and authority checks, in refusal-index order.
+    pub fn all_guards(&self) -> impl Iterator<Item = &Guard> {
+        self.decision_guards(Branch::Primary).chain(self.arm_observations(Branch::Alternative))
+    }
+
+    pub(crate) fn observation_offset(&self, branch: Branch) -> usize {
+        let selection = self.guards.len() + self.conditional_guards().len();
+        match branch {
+            Branch::Primary => selection,
+            Branch::Alternative => selection + self.arm_observations(Branch::Primary).count(),
+        }
+    }
+
+    /// The guard dependencies reached on the way to an assertion conflict.
+    pub fn conflict_guards(&self, index: usize) -> impl Iterator<Item = &Guard> {
+        let branch = if index < self.observation_offset(Branch::Primary) {
+            None
+        } else if index < self.observation_offset(Branch::Alternative) {
+            Some(Branch::Primary)
+        } else {
+            Some(Branch::Alternative)
+        };
+        let condition = branch.is_some().then_some(self.conditional_guards()).into_iter().flatten();
+        self.guards.iter().chain(condition).chain(branch.into_iter().flat_map(move |branch| self.arm_observations(branch)))
+    }
 
     /// The submitted operations of the selected branch, in mutation ordinal order.
     pub fn selected_ops(&self, branch: Branch) -> Option<&[Mutation]> {
@@ -766,7 +822,7 @@ impl Submit {
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
                 Mutation::ExternalEscrow(movement) => tables.extend([movement.bound.table.clone(), crate::bound::bounds_table().table]),
-                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } => {}
+                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => {}
             }
         }
         tables
@@ -838,7 +894,7 @@ impl Submit {
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
-            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } => None,
+            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
     }
@@ -1026,6 +1082,9 @@ pub enum Refusal {
     /// The judge needs this exact signed-prefix count at the same predecessor.
     #[serde(skip)]
     UniqueUnread(BTreeSet<UniqueRead>),
+    /// The selected arm's predecessor guard evidence is needed before the decision can settle.
+    #[serde(skip)]
+    ArmObservationsUnread(Branch),
     /// An embedded reaction was refused before its rows or receipt were published.
     #[serde(skip)]
     Reaction(Box<rtdb_value::error::Anomaly>),
@@ -1038,7 +1097,7 @@ pub enum Refusal {
 
 impl Refusal {
     pub fn at(self, site: SubmitSite) -> Self {
-        if matches!(self, Self::UniqueUnread(_)) { return self; }
+        if matches!(self, Self::UniqueUnread(_) | Self::ArmObservationsUnread(_)) { return self; }
         match self {
             Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,
             cause => Self::At { site, cause: Box::new(cause) },
@@ -1233,6 +1292,9 @@ pub enum ChangeError {
 /// Its rows are the stored versions, whatever their `_expires`: the judge reads them only through its view at the
 /// commit's time, which applies [`Row::live_at`](crate::model::Row::live_at) to every one.
 pub trait Predecessor: crate::erase::ErasedUnits {
+    /// A prefetched predecessor names the arm whose observations it loaded at this cut.
+    fn arm_observations_loaded(&self, _branch: Branch) -> bool { true }
+
     fn head(&self) -> Head;
     fn escrow_incarnation(&self) -> Option<Digest> { None }
     fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }

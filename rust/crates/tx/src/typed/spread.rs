@@ -185,7 +185,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
             Mutation::RequireUnique(condition) => place_of(&mut reach.reads, &condition.table, &condition.place),
             Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::Retract { .. } | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_)
-            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) => {}
+            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::Observe(_) => {}
         }
     }
     for add in submit.all_adds() { written.insert(add.table.clone()); }

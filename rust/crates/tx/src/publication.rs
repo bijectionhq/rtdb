@@ -146,13 +146,14 @@ impl Part {
 
     /// Contributes operations to either arm and optionally part of the joint condition.
     pub fn fragment(
-        mut guards: Vec<Guard>, primary: Vec<Mutation>, mut condition: Option<Condition>, on_false: Vec<Mutation>,
+        mut guards: Vec<Guard>, mut primary: Vec<Mutation>, mut condition: Option<Condition>, mut on_false: Vec<Mutation>,
     ) -> Result<Self, PartError> {
         let mutations = primary.iter().chain(&on_false);
         if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. })) {
             return Err(PartError::WriterControl);
         }
         for guard in &mut guards { guard.resolve_literal_union(); }
+        for op in primary.iter_mut().chain(&mut on_false) { op.resolve_observation(); }
         if let Some(condition) = &mut condition { condition.resolve_literal_unions(); }
         Ok(Self { guards, primary, condition, on_false, fence_claims: Vec::new(), reader_scope_token: None, standing: Default::default(), stage_lease: None })
     }
@@ -193,6 +194,11 @@ impl Part {
             Some(Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::FitsBound(_)) | None => &[],
         };
         self.guards.iter().chain(condition)
+    }
+
+    /// Guards named on either arm, for admission only. Stage never checks their evidence.
+    pub fn all_guards(&self) -> impl Iterator<Item = &Guard> {
+        self.guards().chain(self.ops().filter_map(Mutation::observation))
     }
 
     /// The canonical typed payload for durable part storage. Its enclosing stage record binds the publication and name.
@@ -442,6 +448,22 @@ mod tests {
     use super::*;
     use rtdb_index::total::Overflow;
     use rtdb_typed::model::TableName;
+
+    #[test]
+    fn arm_observations_keep_their_scope_through_staging_and_join() {
+        let guard = |byte| Guard::Witnessed { sealed: vec![byte; 32] };
+        let condition = Condition::Guards(AssertionGroup::new(vec![guard(1)]).unwrap());
+        let primary = Part::fragment(vec![], vec![Mutation::Observe(guard(2))], Some(condition), vec![]).unwrap();
+        let fallback = Part::fragment(vec![], vec![], None, vec![Mutation::Observe(guard(3))]).unwrap();
+        let primary = Part::decode(&primary.encode()).unwrap();
+        let fallback = Part::decode(&fallback.encode()).unwrap();
+
+        assert_eq!(primary.guards().cloned().collect::<Vec<_>>(), vec![guard(1)]);
+        assert_eq!(fallback.guards().count(), 0);
+        let submit = join(LogId::from_bytes([1; 32]), vec![1; 16], None, [&primary, &fallback]).unwrap();
+        assert_eq!(submit.decision_guards(Branch::Primary).cloned().collect::<Vec<_>>(), vec![guard(1), guard(2)]);
+        assert_eq!(submit.decision_guards(Branch::Alternative).cloned().collect::<Vec<_>>(), vec![guard(1), guard(3)]);
+    }
 
     #[test]
     fn staged_standing_is_bound_to_the_canonical_part() {

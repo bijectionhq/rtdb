@@ -78,7 +78,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "the deciding frame supplies only the failed common guard of its exact submission": "(?s)let reservation_guard = match &refusal \\{\\s*Refusal::AssertFailed \\{ guard \\} => submit\\.guards\\.get\\(\\*guard\\)\\.cloned\\(\\),\\s*_ => None,\\s*\\};\\s*let receipt = answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\);\\s*return Ok\\(Decision::Answer\\(Receipt \\{ reservation_guard, \\.\\.receipt \\}\\)\\);"
+        "the deciding frame supplies only the exact failed guard of its submission": "(?s)let reservation_guard = match &refusal \\{\\s*Refusal::AssertFailed \\{ guard \\} => submit\\.all_guards\\(\\)\\.nth\\(\\*guard\\)\\.cloned\\(\\),\\s*_ => None,\\s*\\};\\s*let receipt = answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\);\\s*return Ok\\(Decision::Answer\\(Receipt \\{ reservation_guard, \\.\\.receipt \\}\\)\\);"
       }
     },
     {
