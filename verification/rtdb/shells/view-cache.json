@@ -271,7 +271,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private": "pub struct AdapterLifecyclePort<'a>\\(&'a PlacedDatabase\\);[\\s\\S]*?\\n    async fn hold_feed\\(&self,[\\s\\S]*?\\n    async fn release_pin\\(&self,[\\s\\S]*?\\n    async fn erase_status\\(&self,"
+        "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private": "pub struct AdapterLifecyclePort<'a>\\(&'a PlacedDatabase\\);[\\s\\S]*?\\n    async fn pin_feed\\(&self,[\\s\\S]*?\\n    async fn release_pin\\(&self,[\\s\\S]*?\\n    async fn erase_status\\(&self,"
       }
     },
     {

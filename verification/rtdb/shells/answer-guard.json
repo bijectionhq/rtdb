@@ -15,7 +15,7 @@
         "rust/crates/database/src/read_tokens.rs"
       ],
       "require": {
-        "hosted count redemption authenticates both tokens charges custody and checks their binding": "(?s)async fn open_count_answer.*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), &request\\.handle\\)\\.await\\?;.*?open_read_token::<AnswerRecipeToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), &request\\.answer_recipe\\)\\.await\\?;.*?let retained = self\\.answers\\.redeem\\(handle\\)\\.await\\?;.*?budget\\.charge\\(retained\\.len\\(\\)\\.saturating_mul\\(4\\) as u64\\)\\?;.*?RecordedAnswer::open_held\\(AnswerHandle::from_body\\(handle\\.position, &retained\\), &retained, &recipe\\)"
+        "hosted count redemption authenticates both tokens charges custody and checks their binding": "(?s)async fn open_count_answer.*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), &request\\.handle\\)\\.await\\?;.*?open_read_token::<AnswerRecipeToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), &request\\.answer_recipe\\)\\.await\\?;.*?let retained = self\\.answers\\.redeem\\(handle\\)\\.await\\?;.*?budget\\.charge\\(retained\\.len\\(\\)\\.saturating_mul\\(4\\) as u64\\)\\?;.*?RecordedAnswer::open_recorded\\(AnswerHandle::from_body\\(handle\\.position, &retained\\), &retained, &recipe\\)"
       }
     },
     {
@@ -117,7 +117,7 @@
     {
       "paths": ["rust/crates/database/src/read_tokens.rs"],
       "require": {
-        "the database publishes the held ranges and seals only their authenticated address": "(?s)let \\(handle, body, recipe\\) = evidence\\.hold\\(\\)\\?;.*?issuer\\.seal_read_token::<AnswerRecipeToken>\\(&recipe\\)\\?;\\s*let handle = self\\.answers\\.hold\\(handle, body, evidence\\.erasure\\(\\), owners\\)\\.await\\?;\\s*let sealed = issuer\\.seal_read_token::<AnswerReadToken>\\(&handle\\.to_bytes\\(\\)\\)\\?;\\s*issuer\\.check_readable\\(\\)\\.await\\?;"
+        "the database publishes the held ranges and seals only their authenticated address": "(?s)let \\(handle, body, recipe\\) = evidence\\.record_parts\\(\\)\\?;.*?issuer\\.seal_read_token::<AnswerRecipeToken>\\(&recipe\\)\\?;\\s*let handle = self\\.answers\\.hold\\(handle, body, evidence\\.erasure\\(\\), owners\\)\\.await\\?;\\s*let sealed = issuer\\.seal_read_token::<AnswerReadToken>\\(&handle\\.to_bytes\\(\\)\\)\\?;\\s*issuer\\.check_readable\\(\\)\\.await\\?;"
       }
     },
     {
@@ -131,7 +131,7 @@
       "paths": ["rust/crates/database/src/read_tokens/custody.rs"],
       "require": {
         "placed issuance holds the captured owner set and checks its own dependencies before returning the address": "(?s)let pin = placed\\.reads\\.pin_cut\\(&owners\\.owners, at\\)\\.await\\.map_err\\(retired_as_invalid\\)\\?;.*?for part in pin\\.parts\\(\\) \\{\\s*part\\.head\\(\\)\\.check_answer_erasure\\(erasure\\)\\?;\\s*\\}.*?let handle = placed\\.custody\\.hold\\(handle\\.position, parts\\)\\.await\\?;\\s*pin\\.require_held\\(\\)\\.map_err\\(retired_as_invalid\\)\\?;\\s*placed\\.check_erasure_at\\(at, erasure\\)\\.await\\?;",
-        "placed redemption uses the authoritative floor and the dependency-scoped certificate of every current owner (SHARD-v2 R52)": "(?s)let \\(manifest, record\\) = placed\\.custody\\.redeem\\(handle\\)\\.await\\?;.*?placed\\.check_erasure_at\\(Version\\(manifest\\.position\\(\\)\\), &RecordedAnswer::held_erasure\\(&record\\)\\?\\)\\.await\\?;.*?self\\.reads\\.require_not_retired\\(at\\)\\.map_err\\(retired_as_invalid\\)\\?;\\s*let fresh = self\\.reads\\.fresh\\(&self\\.reads\\.every_shard\\(\\), Some\\(at\\)\\)\\.await\\.map_err\\(retired_as_invalid\\)\\?;\\s*for part in &fresh\\.heads \\{\\s*part\\.head\\.check_not_undone\\(at\\.0\\)\\.map_err\\(\\|_\\| AnswerReadToken::invalid\\(\\)\\)\\?;\\s*part\\.head\\.check_answer_erasure\\(erasure\\)\\?;"
+        "placed redemption uses the authoritative floor and the dependency-scoped certificate of every current owner (SHARD-v2 R52)": "(?s)let \\(manifest, record\\) = placed\\.custody\\.redeem\\(handle\\)\\.await\\?;.*?placed\\.check_erasure_at\\(Version\\(manifest\\.position\\(\\)\\), &RecordedAnswer::recorded_erasure\\(&record\\)\\?\\.1\\)\\.await\\?;.*?self\\.reads\\.require_not_retired\\(at\\)\\.map_err\\(retired_as_invalid\\)\\?;\\s*let fresh = self\\.reads\\.fresh\\(&self\\.reads\\.every_shard\\(\\), Some\\(at\\)\\)\\.await\\.map_err\\(retired_as_invalid\\)\\?;\\s*for part in &fresh\\.heads \\{\\s*part\\.head\\.check_not_undone\\(at\\.0\\)\\.map_err\\(\\|_\\| AnswerReadToken::invalid\\(\\)\\)\\?;\\s*part\\.head\\.check_answer_erasure\\(erasure\\)\\?;"
       }
     },
     {

@@ -17555,6 +17555,11 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
+            "    async fn pin_feed(&self,",
+            ("    pub async fn pin_feed(&self,",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "the database crate constructs the adapter lifecycle port, and the underlying lifecycle verbs stay private",
             "    async fn erase_status(&self,",
             ("    pub async fn erase_status(&self,",),
         )
@@ -21040,7 +21045,7 @@ class ShellTests(unittest.TestCase):
             ("placed issuance holds the captured owner set and checks its own dependencies before returning the address",
              "        placed.check_erasure_at(at, erasure).await?;\n        Ok(handle)", ("        Ok(handle)",)),
             ("placed redemption uses the authoritative floor and the dependency-scoped certificate of every current owner (SHARD-v2 R52)",
-             "placed.check_erasure_at(Version(manifest.position()), &RecordedAnswer::held_erasure(&record)?).await?;", ("let _ = manifest;",)),
+             "placed.check_erasure_at(Version(manifest.position()), &RecordedAnswer::recorded_erasure(&record)?.1).await?;", ("let _ = manifest;",)),
             ("placed redemption uses the authoritative floor and the dependency-scoped certificate of every current owner (SHARD-v2 R52)",
              "            part.head.check_answer_erasure(erasure)?;\n", ("",)),
             ("placed redemption uses the authoritative floor and the dependency-scoped certificate of every current owner (SHARD-v2 R52)",
