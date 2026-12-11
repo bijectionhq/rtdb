@@ -81,6 +81,14 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/protocol/native.rs"
+      ],
+      "require": {
+        "public reaction edits lower into the selected Submit mutation (R73)": "Some\\(Op::Reaction\\(edit\\)\\) => Ok\\(tx::Mutation::Reaction\\(typed_wire::reaction_from_wire\\(edit\\)\\?\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/pool_feed.rs"
       ],
       "require": {

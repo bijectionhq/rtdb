@@ -17130,6 +17130,13 @@ class ShellTests(unittest.TestCase):
             ("self.fork_row_deadlines_for(&next.db, [0; 32])", "None"),
         )
 
+    def test_a_reaction_has_one_public_submit_path(self):
+        self.check_rejected_replacements(
+            "row-deadline-head", "public reaction edits lower into the selected Submit mutation (R73)",
+            "Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),",
+            ("Some(Op::Reaction(_)) => Err(DataSubmitError::RequiresOrderedControl),",),
+        )
+
     def test_a_reaction_interest_matches_a_group_of_changes_once(self):
         law = "a reaction interest is considered once per changed table and member after grouping its rows (R73)"
         for original, mutants in (

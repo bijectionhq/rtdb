@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
@@ -7,7 +7,8 @@ use rtdb_typed::{
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
     submit::{BoundedAdd, Condition, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
-use rtdb_value::coord::{DatabaseId, LogId};
+use rtdb_typed::submit::reaction::{KeyHashRange, ReactionInterest, ReactionMutation, reaction_id};
+use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector};
 use tonic::Status;
 
 use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, stage_to_wire, table_to_wire};
@@ -19,6 +20,60 @@ pub fn reservation_ticket_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> p
         sequence: ticket.sequence(),
         lapse_micros: Some(ticket.lapse().0),
     }
+}
+
+fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Status> {
+    use proto::reaction_edit::{Advance, Edit, Enroll, KeyHashRange, Places, Withdraw, enroll::Members};
+
+    edit.check().map_err(|_| invalid("invalid reaction edit"))?;
+    let edit = match edit {
+        ReactionMutation::Enroll(interest) => Edit::Enroll(Enroll {
+            id: Bytes::copy_from_slice(interest.id.as_bytes()), table: Some(table_to_wire(&interest.table)),
+            members: interest.members.as_ref().map(|members| match members {
+                Selector::Places(places) => Members::Places(Places {
+                    place: places.iter().map(|place| Bytes::copy_from_slice(place)).collect(),
+                }),
+                Selector::Family(family) => Members::Family(Bytes::copy_from_slice(family)),
+            }),
+            range: interest.range.map(|range| KeyHashRange { start: range.start(), end: range.end() }),
+        }),
+        ReactionMutation::Withdraw(interest) => Edit::Withdraw(Withdraw { id: Bytes::copy_from_slice(interest.as_bytes()) }),
+        ReactionMutation::Advance { interest, place, event, through } => Edit::Advance(Advance {
+            id: Bytes::copy_from_slice(interest.as_bytes()), place: Bytes::copy_from_slice(place),
+            event_id: Bytes::copy_from_slice(event.as_bytes()), through: Some(through.0),
+        }),
+    };
+    Ok(proto::ReactionEdit { edit: Some(edit) })
+}
+
+pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation, Status> {
+    use proto::reaction_edit::{Edit, enroll::Members};
+
+    let id = |bytes: &[u8]| reaction_id(bytes).ok_or_else(|| invalid("a reaction id must be a nonzero UUID"));
+    let edit = match wire.edit.as_ref().ok_or_else(|| invalid("missing reaction edit"))? {
+        Edit::Enroll(enroll) => {
+            let members = match &enroll.members {
+                Some(Members::Places(places)) => {
+                    let unique: BTreeSet<_> = places.place.iter().map(|place| place.to_vec()).collect();
+                    if unique.len() != places.place.len() { return Err(invalid("reaction member places must be distinct")); }
+                    Some(Selector::Places(unique))
+                }
+                Some(Members::Family(family)) => Some(Selector::Family(family.to_vec())),
+                None => None,
+            };
+            let range = enroll.range.as_ref().map(|range| KeyHashRange::new(range.start, range.end)
+                .ok_or_else(|| invalid("invalid reaction hash range"))).transpose()?;
+            ReactionMutation::Enroll(ReactionInterest::new(id(&enroll.id)?, super::table(enroll.table.as_ref())?, members, range)
+                .map_err(|_| invalid("invalid reaction enrollment"))?)
+        }
+        Edit::Withdraw(withdraw) => ReactionMutation::Withdraw(id(&withdraw.id)?),
+        Edit::Advance(advance) => ReactionMutation::Advance {
+            interest: id(&advance.id)?, place: advance.place.to_vec(), event: id(&advance.event_id)?,
+            through: Version(advance.through.ok_or_else(|| invalid("missing consumed reaction position"))?),
+        },
+    };
+    edit.check().map_err(|_| invalid("invalid reaction edit"))?;
+    Ok(edit)
 }
 
 /// Encode a typed submission as one complete Data Submit request.
@@ -136,7 +191,7 @@ fn mutations_to_wire<'a>(
                 }),
             }),
             Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
-            Mutation::Reaction(_) => return Err(invalid("reaction submission is unavailable on this wire")),
+            Mutation::Reaction(edit) => Op::Reaction(reaction_to_wire(edit)?),
             Mutation::Retract { table, place, id, from, to } => {
                 use proto::valid_time_bound::Bound;
 

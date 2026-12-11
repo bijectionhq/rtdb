@@ -73,6 +73,11 @@ impl ReactionInterest {
     }
 }
 
+/// Decodes the nonzero UUID shared by reaction enrollment and custody addresses.
+pub fn reaction_id(bytes: &[u8]) -> Option<Uuid> {
+    Uuid::from_slice(bytes).ok().filter(|id| !id.is_nil())
+}
+
 /// The R63 row address reserved for a reaction wake.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ReactionAddress(RowAddress);
@@ -95,8 +100,8 @@ impl ReactionAddress {
 
     pub fn parts(row_key: &[u8]) -> Option<(&[u8], Uuid)> {
         let (id, place) = row_key.strip_prefix(Self::PREFIX.as_slice())?.split_at_checked(16)?;
-        let interest = Uuid::from_slice(id).ok()?;
-        (!place.is_empty() && place.len() <= MAX_KEY_BYTES && !interest.is_nil()).then_some((place, interest))
+        let interest = reaction_id(id)?;
+        (!place.is_empty() && place.len() <= MAX_KEY_BYTES).then_some((place, interest))
     }
 
     pub fn row(&self) -> &RowAddress { &self.0 }

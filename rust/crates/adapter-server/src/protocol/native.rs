@@ -649,6 +649,7 @@ fn lower_mutations(
                 hold: erase.hold.as_ref().map(lower_hold).transpose()?,
             })),
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
+            Some(Op::Reaction(edit)) => Ok(tx::Mutation::Reaction(typed_wire::reaction_from_wire(edit)?)),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
         })
@@ -659,6 +660,36 @@ fn lower_mutations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_reaction_edits_round_trip_through_submit_admission() {
+        use rtdb_typed::submit::reaction::{KeyHashRange, ReactionInterest, ReactionMutation};
+        use rtdb_value::{coord::Version, place::Selector};
+        use uuid::Uuid;
+
+        let database = DatabaseId([7; 16]);
+        let id = Uuid::from_u128(73);
+        let event = Uuid::from_u128(74);
+        let table = TableName::new("app", "jobs").unwrap();
+        let enroll = ReactionInterest::new(id, table,
+            Some(Selector::Places([b"member".to_vec()].into())), KeyHashRange::new(0, 1 << 32)).unwrap();
+        let ops = vec![
+            tx::Mutation::Reaction(ReactionMutation::Enroll(enroll)),
+            tx::Mutation::Reaction(ReactionMutation::Advance { interest: id, place: b"member".to_vec(), event, through: Version(9) }),
+            tx::Mutation::Reaction(ReactionMutation::Withdraw(id)),
+        ];
+        let submit = tx::Submit {
+            database_id: LogId::of(database).bytes(), retry_key: vec![3; 16], guards: vec![],
+            ops: ops.clone(), alternative: None, within: None,
+        };
+        let mut wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None, None).unwrap();
+        assert_eq!(lower_submit_branches(&wire).unwrap().0, ops);
+        let Some(proto::mutation::Op::Reaction(advance)) = &mut wire.mutations[1].op else { panic!("expected a reaction mutation"); };
+        let Some(proto::reaction_edit::Edit::Advance(advance)) = &mut advance.edit else { panic!("expected a cursor advance"); };
+        advance.through = None;
+        assert!(matches!(lower_submit_branches(&wire), Err(DataSubmitError::Malformed(_))));
+    }
+
 
     #[test]
     fn a_submit_requests_a_bounded_reservation_on_conflict() {

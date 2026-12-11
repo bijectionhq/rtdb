@@ -70,6 +70,9 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
                 permit(&floor.permit_digest)?;
             }
             Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
+            Some(Op::Reaction(edit)) => {
+                let _ = rtdb_adapter_api::typed::reaction_from_wire(edit)?;
+            }
             None => return Err(invalid_request_status("missing adapter mutation").into()),
         }
         budget.operation(mutation)?;

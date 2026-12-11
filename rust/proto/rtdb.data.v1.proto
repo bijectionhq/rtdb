@@ -580,7 +580,8 @@ message TableRows {
 
 message RowDeadlineAddress {
   Table table = 1;
-  // The row's place length (two bytes, big-endian), its place, then its id.
+  // Ordinary deadlines use the row's place length (two bytes, big-endian), place and id.
+  // Reaction events use 0xffff, the 16-byte enrollment id and the member place, with purpose "reaction".
   bytes row_key = 2;
   string purpose = 3;
 }
@@ -740,6 +741,41 @@ message UniqueGroup {
   repeated UniqueCondition tuples = 1;
 }
 
+// An ordered reaction enrollment or cursor mutation. The Submit principal owns and pays for the enrollment.
+message ReactionEdit {
+  message Places { repeated bytes place = 1; }
+  message KeyHashRange {
+    uint32 start = 1;
+    // Exclusive upper bound, at most 2^32, in the lineage-keyed placement coordinate.
+    uint64 end = 2;
+  }
+  message Enroll {
+    // A nonzero 16-byte UUID, unique within this database.
+    bytes id = 1;
+    Table table = 2;
+    // Omit to observe every place of the table.
+    oneof members {
+      Places places = 3;
+      bytes family = 4;
+    }
+    KeyHashRange range = 5;
+  }
+  message Withdraw { bytes id = 1; }
+  message Advance {
+    bytes id = 1;
+    bytes place = 2;
+    // The exact pending event id returned by Cell.FiredDeadlines.
+    bytes event_id = 3;
+    // The consumed database version, at or after enrollment and below the cursor commit.
+    optional uint64 through = 4;
+  }
+  oneof edit {
+    Enroll enroll = 1;
+    Withdraw withdraw = 2;
+    Advance advance = 3;
+  }
+}
+
 message Mutation {
   oneof op {
     TableDef define = 1;
@@ -753,6 +789,7 @@ message Mutation {
     Retract retract = 9;
     Stage stage = 10;
     UniqueCondition require_unique = 11;
+    ReactionEdit reaction = 12;
   }
 }
 

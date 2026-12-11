@@ -800,3 +800,8 @@ rule RefuseIncompatibleDefinition {
 
 -- Durable and embedded submissions use the same passive transaction judge at a confirmed predecessor.
 -- The embedded log publishes its row histories and signed index entries together at the decided cut.
+
+
+-- R73: Data Submit carries enrollment, withdrawal and a guarded cursor advance as selected-branch reaction edits.
+-- The enrollment receipt names the baseline version for future matching commits.
+-- The cursor's event and consumed version settle with the handler's guarded writes.

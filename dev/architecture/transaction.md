@@ -262,3 +262,13 @@ An effect-free successful publication also receives an applied receipt at its ow
 The fingerprint covers the complete ordered submission and a terminal commitment to the manifest, optional terminal part and time window.
 The applied receipt retains this terminal commitment for exact retries after the staging release.
 The normal typed receipt-retention bound and key-conflict outcomes apply.
+
+
+## Reaction interest edits (R73)
+
+The hosted and embedded Data Submit routes admit the additive reaction mutation under the release capability `typed.reaction-dues`.
+The applied receipt of an enrollment supplies its starting version.
+A consumer discovers pending wakes using Cell FiredDeadlines with its source table, purpose `reaction` and the row-key prefix `0xffff` followed by its 16-byte interest id.
+The remainder of the row key is the member place, and the due event carries the exact generation.
+The handler advances the cursor in the guarded Submit that records its own writes, naming the event and the consumed version.
+The enroller can withdraw its interest through the same Submit route.
