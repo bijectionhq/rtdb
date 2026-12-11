@@ -216,22 +216,29 @@ impl RecordedAnswer {
         let visibility = source.visibility_column(&table);
         let access = scope.for_table(visibility.is_some());
         if access != RowAccess::Hidden {
-            let places = match self.witness.footprint().membership_destinations() {
-                Some(places) => places,
-                None => {
-                    let mut places = predicate.places.clone();
-                    if !predicate.families.is_empty() {
-                        let ranges = predicate.families.iter().map(|family| seek::family_entries(family)).collect();
-                        let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, budget).await?;
-                        places.extend(keys.iter().filter_map(|key| rtdb_value::index_key::split_ordered_place(key)
-                            .map(|(place, _)| place)).filter(|place| predicate.admits_place(place)));
+            let defined = &definitions[&predicate.table];
+            let destinations = self.witness.footprint().membership_destinations();
+            let rows = if let Some(unit) = crate::read::query_unit(&self.query) {
+                crate::read::unit_rows(source, defined, predicate, &unit, destinations.as_ref(), budget).await?
+                    .into_iter().filter(|(_, (row, _))| row.units.contains(&unit)).collect()
+            } else {
+                let places = match destinations {
+                    Some(places) => places,
+                    None => {
+                        let mut places = predicate.places.clone();
+                        if !predicate.families.is_empty() {
+                            let ranges = predicate.families.iter().map(|family| seek::family_entries(family)).collect();
+                            let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, budget).await?;
+                            places.extend(keys.iter().filter_map(|key| rtdb_value::index_key::split_ordered_place(key)
+                                .map(|(place, _)| place)).filter(|place| predicate.admits_place(place)));
+                        }
+                        places
                     }
-                    places
-                }
+                };
+                let ranges = places.iter().map(|place| seek::place_rows(place)).collect();
+                source.rows(defined, ranges, None, budget).await?.into_iter().flatten().collect::<Vec<_>>()
             };
-            let ranges = places.iter().map(|place| seek::place_rows(place)).collect();
-            let rows = source.rows(&definitions[&predicate.table], ranges, None, budget).await?;
-            for (version, (row, _)) in rows.into_iter().flatten().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
+            for (version, (row, _)) in rows.into_iter().filter(|(_, (row, _))| predicate.valid.admits(&row.valid)) {
                 erasure.add_version(&table, version, &row, budget)?;
             }
             for row in admitted_staged_rows(&self.query, cut.system_time, access, visibility).filter(|row| predicate.matches(row)) {

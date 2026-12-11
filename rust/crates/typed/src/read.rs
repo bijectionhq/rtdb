@@ -284,6 +284,30 @@ pub struct ReadResult {
     pub work: Vec<QueryWork>,
 }
 
+/// The required unit of a row query, including counts and aggregates over rows.
+pub fn query_unit(query: &Query) -> Option<Vec<u8>> {
+    match query.shape {
+        Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } =>
+            query.predicate.row_filter().and_then(index::sought_unit),
+        _ => None,
+    }
+}
+
+/// Seek the member's unit postings, then hydrate only the row keys they name.
+pub(crate) async fn unit_rows<S: SectionSource>(
+    source: &S, defined: &Defined, predicate: &Predicate, unit: &[u8], destinations: Option<&BTreeSet<Vec<u8>>>,
+    budget: &mut S::Budget,
+) -> Result<Vec<(VersionId, AdapterRow)>> {
+    let entries = source.keys(KeyIndex::Units, &predicate.table, vec![index::unit_entries(unit)], budget).await?;
+    let keys: BTreeSet<_> = entries.iter().filter_map(|entry| index::unit_row(entry)).filter(|key| {
+        split_key(key).is_some_and(|(place, _)| {
+            destinations.map_or_else(|| predicate.admits_place(place), |places| places.contains(place))
+        })
+    }).collect();
+    let ranges = keys.iter().map(|key| index::row_point(key)).collect();
+    Ok(source.rows(defined, ranges, None, budget).await?.into_iter().flatten().collect())
+}
+
 async fn index_entries<S: SectionSource>(
     source: &S, key: &SectionKey, ranges: Vec<KeyRange>, budget: &mut S::Budget, temporal: Option<(ValidSelect, i64)>,
 ) -> Result<Vec<Vec<u8>>> {
@@ -448,6 +472,8 @@ async fn answer_at<S: SectionSource>(
         let access = scope.for_table(visibility.is_some());
         Ok(admitted_staged_rows(query, cut.system_time, access, visibility).collect::<Vec<_>>())
     }).collect::<Result<Vec<_>>>()?;
+    let units: BTreeMap<_, _> = queries.iter().enumerate()
+        .filter_map(|(number, query)| query_unit(query).map(|unit| (number, unit))).collect();
     let mut indexed = Vec::with_capacity(queries.len());
     for (number, query) in queries.iter().enumerate() {
         let selection = if query.predicate.has_membership() {
@@ -471,7 +497,7 @@ async fn answer_at<S: SectionSource>(
         indexed.push(selection);
     }
     let ordered_queries: BTreeMap<_, _> = queries.iter().enumerate().filter_map(|(number, query)| {
-        if !query.staged.is_empty() { return None; }
+        if units.contains_key(&number) || !query.staged.is_empty() { return None; }
         let def = &definitions.get(&query.predicate.table)?.def;
         let visibility = captured.visibility_column(&query.predicate.table.table_ref());
         let access = scope.for_table(visibility.is_some());
@@ -500,15 +526,16 @@ async fn answer_at<S: SectionSource>(
     let page_cut = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
     let visible_table = |name: &TableName| scope.for_table(captured.visibility_column(&name.table_ref()).is_some()) != RowAccess::Hidden;
     let remaining = queries.iter().enumerate().filter(|(number, query)| {
-        !query.is_describe() && !ordered_queries.contains_key(number) && !query.predicate.has_membership()
+        !query.is_describe() && !units.contains_key(number) && !ordered_queries.contains_key(number) && !query.predicate.has_membership()
             && visible_table(&query.predicate.table)
     });
     let seeks = ordered_seeks(captured, remaining, definitions);
-    let entry_tables: BTreeSet<TableRef> = seeks.values()
-        .filter_map(|seek| match &seek.key { EntryKey::Units { .. } => Some(seek.table.clone()), EntryKey::Ordered { .. } => None }).collect();
+    let entry_tables = units.keys().map(|&number| &queries[number].predicate.table)
+        .filter(|name| visible_table(name)).map(|name| Index::Units.of(name)).collect();
     captured.prepare_units(&entry_tables).await?;
     let mut rows: BTreeMap<TableName, Vec<AdapterRow>> = BTreeMap::new();
     let mut section_answers = BTreeMap::new();
+    let mut unit_expiries = BTreeMap::new();
     for name in &names {
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
         let table = name.table_ref();
@@ -550,7 +577,8 @@ async fn answer_at<S: SectionSource>(
             rows.insert(name.clone(), Vec::new());
             continue;
         }
-        let families: BTreeSet<Vec<u8>> = selected.iter().filter(|(number, _)| indexed[*number].is_none())
+        let families: BTreeSet<Vec<u8>> = selected.iter()
+            .filter(|(number, _)| !units.contains_key(number) && indexed[*number].is_none())
             .flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
         let all_section_places = selected.iter().any(|(number, query)| {
             query.predicate.every_place() && (is_section_query(query) || match ordered_queries.get(number) {
@@ -571,6 +599,35 @@ async fn answer_at<S: SectionSource>(
             }
         }
         for &(number, query) in &selected {
+            if let Some(unit) = units.get(&number) {
+                let started = clock.map(|now| now());
+                let destinations = indexed[number].as_ref().map(|(places, _)| places);
+                let candidates = unit_rows(captured, defined, &query.predicate, unit, destinations, admission).await?;
+                let admitted = candidates.iter().filter(|(_, (row, _))| {
+                    row.units.contains(unit) && query.predicate.valid.admits(&row.valid)
+                });
+                if destinations.is_some() {
+                    let expiry = admitted.clone().filter_map(|(_, (row, _))| row.expires.map(Timestamp)).min();
+                    unit_expiries.insert(number, expiry);
+                }
+                if let Some(telemetry) = work.get_mut(number) {
+                    telemetry.path(AccessPath::UnitsSeek, None);
+                    telemetry.examined(admitted.clone().count() as u64, true);
+                }
+                let committed = admitted.map(|(_, (row, origin))| (row, origin));
+                let additions = &staged_additions[number];
+                if query.has_float_sum(&defined.def) {
+                    let count = committed.clone().count().saturating_add(additions.len());
+                    admission.charge(count.saturating_mul(std::mem::size_of::<(&Row, &AdapterOrigin)>()) as u64)?;
+                }
+                let answer = row_answer_with_staged(query, &defined.def, committed, additions.iter().copied(),
+                    &AdapterOrigin::Staged, query.predicate.spans_places());
+                if let Some(((clock, started), telemetry)) = clock.zip(started).zip(work.get_mut(number)) {
+                    telemetry.elapsed(clock, started);
+                }
+                section_answers.insert(number, (answer, None));
+                continue;
+            }
             if !ordered_queries.contains_key(&number) && !is_section_query(query) { continue; }
             let members = indexed[number].as_ref().map_or(&members, |(places, _)| places);
             let mut telemetry = work.get_mut(number);
@@ -631,14 +688,19 @@ async fn answer_at<S: SectionSource>(
             }
             section_answers.insert(number, result?);
         }
-        let selected = selected.into_iter().filter(|(number, query)| !ordered_queries.contains_key(number) && !is_section_query(query));
+        let selected = selected.into_iter().filter(|(number, query)| {
+            !units.contains_key(number) && !ordered_queries.contains_key(number) && !is_section_query(query)
+        });
+        if selected.clone().next().is_none() {
+            rows.insert(name.clone(), Vec::new());
+            continue;
+        }
         let seek_started = clock.filter(|_| selected.clone().next().is_some()).map(|now| now());
         // A query no index serves reads every row at its places, or the whole table where it selects every place; one
         // an index serves reads, at the places no such query reads whole, the rows its entries name.
         let mut places = BTreeSet::new();
         let mut every = false;
         let mut entry_ranges = BTreeMap::<_, (EntryKey, BTreeSet<KeyRange>)>::new();
-        let mut unit_places: Vec<&crate::filter::Predicate> = Vec::new();
         for (number, query) in selected.clone() {
             if let Some((members, _)) = &indexed[number] {
                 places.extend(members.iter().cloned());
@@ -654,14 +716,8 @@ async fn answer_at<S: SectionSource>(
                 Some(seek) => {
                     let (_, ranges) = entry_ranges.entry((seek.table.clone(), seek.key.section()))
                         .or_insert_with(|| (seek.key.clone(), BTreeSet::new()));
-                    match &seek.key {
-                        EntryKey::Ordered { window, .. } => for place in at {
-                            ranges.extend(window.ranges(&place));
-                        },
-                        EntryKey::Units { unit } => {
-                            ranges.insert(index::unit_entries(unit));
-                            unit_places.push(predicate);
-                        }
+                    for place in at {
+                        ranges.extend(seek.key.window.ranges(&place));
                     }
                 }
             }
@@ -670,21 +726,10 @@ async fn answer_at<S: SectionSource>(
         let mut named = BTreeSet::new();
         // A table read whole holds every row an entry could name.
         for (_, (key, ranges)) in entry_ranges.into_iter().filter(|_| !every) {
-            let entries: Vec<Vec<u8>> = match &key {
-                EntryKey::Ordered { section, valid, .. } => {
-                    index_entries(captured, section, ranges.into_iter().collect(), admission, valid.map(|valid| (valid, cut.system_time.0))).await?
-                }
-                EntryKey::Units { .. } => {
-                    captured.keys(KeyIndex::Units, name, ranges.into_iter().collect(), admission).await?
-                }
-            };
+            let entries = index_entries(captured, &key.section, ranges.into_iter().collect(), admission,
+                key.valid.map(|valid| (valid, cut.system_time.0))).await?;
             for entry in entries {
-                let row = match &key {
-                    EntryKey::Ordered { arity, .. } => rtdb_index::derive::entry_row(&entry, *arity),
-                    // A unit's entries span every place: only the rows at a place some unit query selects are read.
-                    EntryKey::Units { .. } => index::unit_row(&entry).filter(|row| split_key(row)
-                        .is_some_and(|(place, _)| unit_places.iter().any(|predicate| predicate.admits_place(place)))),
-                };
+                let row = rtdb_index::derive::entry_row(&entry, key.arity);
                 if let Some(row) = row && split_key(&row).is_some_and(|(place, _)| !read_whole(place)) {
                     named.insert(row);
                 }
@@ -698,8 +743,7 @@ async fn answer_at<S: SectionSource>(
             for (number, _) in selected {
                 let (access, index) = match seeks.get(&number).map(|seek| &seek.key) {
                     _ if every => (AccessPath::WholeTable, None),
-                    Some(EntryKey::Ordered { name, .. }) => (AccessPath::OrderedIndexSeek, Some(name.as_str())),
-                    Some(EntryKey::Units { .. }) => (AccessPath::UnitsSeek, None),
+                    Some(key) => (AccessPath::OrderedIndexSeek, Some(key.name.as_str())),
                     None => (AccessPath::PlaceSeek, None),
                 };
                 work[number].path(access, index);
@@ -730,7 +774,7 @@ async fn answer_at<S: SectionSource>(
             let answer = if let Some((clock, telemetry)) = clock.zip(work.get_mut(number)) {
                 let started = clock();
                 let seek = match telemetry.access {
-                    AccessPath::OrderedIndexSeek | AccessPath::UnitsSeek => seeks.get(&number),
+                    AccessPath::OrderedIndexSeek => seeks.get(&number),
                     _ => None,
                 };
                 let inputs = rows_with_staged(query, committed, additions.iter().copied(), &AdapterOrigin::Staged);
@@ -754,10 +798,10 @@ async fn answer_at<S: SectionSource>(
         let uncovered_fields = definitions[&query.predicate.table].uncovered_fields.clone();
         let mut answer = TypedAnswer { def: def.clone(), visibility_column, uncovered_fields, answer, section_footprint };
         if let Some((places, dependencies)) = membership {
-            let expiry = rows.get(&query.predicate.table).into_iter().flatten()
+            let expiry = unit_expiries.remove(&number).unwrap_or_else(|| rows.get(&query.predicate.table).into_iter().flatten()
                 .filter(|(row, _)| places.contains(&row.place) && query.predicate.valid.admits(&row.valid))
                 .filter_map(|(row, _)| row.expires.map(Timestamp).filter(|expiry| *expiry > cut.system_time))
-                .min();
+                .min());
             answer.attach_memberships(&query.predicate, places, dependencies, expiry);
         }
         answers.push(answer);
@@ -1800,37 +1844,30 @@ struct IndexSeek {
     key: EntryKey,
 }
 
-/// What a query seeks in an index, and so how an entry names its row.
+/// The ordered window on the index over `arity` columns, at each of the query's places.
 #[derive(Clone)]
-enum EntryKey {
-    /// The ordered window on the index over `arity` columns whose sections `section` names, at each of the query's places.
-    Ordered { name: String, section: SectionKey, arity: usize, window: index::OrderedWindow, valid: Option<ValidSelect> },
-    /// The `units` entries of `unit`, at every place.
-    Units { unit: Vec<u8> },
+struct EntryKey {
+    name: String,
+    section: SectionKey,
+    arity: usize,
+    window: index::OrderedWindow,
+    valid: Option<ValidSelect>,
 }
 
 impl EntryKey {
     fn admits_row(&self, def: &TableDef, row: &Row) -> bool {
-        match self {
-            Self::Ordered { name, window, .. } => match def.index(name).map(|index| &index.kind) {
-                Some(IndexKind::Ordered { columns }) => window.admits_row(columns, row),
-                _ => unreachable!("an ordered seek names a declared index"),
-            },
-            Self::Units { unit } => row.units.contains(unit),
+        match def.index(&self.name).map(|index| &index.kind) {
+            Some(IndexKind::Ordered { columns }) => self.window.admits_row(columns, row),
+            _ => unreachable!("an ordered seek names a declared index"),
         }
     }
 
-    fn section(&self) -> Option<(SectionKey, Option<ValidSelect>)> {
-        match self {
-            Self::Ordered { section, valid, .. } => Some((section.clone(), *valid)),
-            Self::Units { .. } => None,
-        }
+    fn section(&self) -> (SectionKey, Option<ValidSelect>) {
+        (self.section.clone(), self.valid)
     }
 }
 
-/// How each query of each table is sought, in query order ([`index::predicate_seek`]): `None` at every row of its
-/// places (of the table, where it selects every place), through the `units` index for the unit its filter requires, or
-/// through the sections of the ordered index its filter pins, under the table's generation at the cut.
+/// The ordered index each remaining query pins, under the table's generation at the cut.
 fn ordered_seeks<'q, S: SectionSource>(
     captured: &S, queries: impl Iterator<Item = (usize, &'q Query)>, definitions: &BTreeMap<TableName, Defined>,
 ) -> BTreeMap<usize, IndexSeek> {
@@ -1838,13 +1875,12 @@ fn ordered_seeks<'q, S: SectionSource>(
         let name = &query.predicate.table;
         let Defined { def, .. } = definitions.get(name)?;
         let seek = match index::predicate_seek(def, &query.predicate) {
-            ReadSeek::Places => return None,
-            ReadSeek::Units { unit } => IndexSeek { table: Index::Units.of(name), key: EntryKey::Units { unit } },
+            ReadSeek::Places | ReadSeek::Units { .. } => return None,
             ReadSeek::Ordered { index, arity, window } => {
                 let table = name.table_ref();
                 let section = section_key(def, &index, captured.generation(&table))?;
                 let valid = ordered_slices(def).then_some(query.predicate.valid);
-                IndexSeek { table, key: EntryKey::Ordered { name: index, section, arity, window, valid } }
+                IndexSeek { table, key: EntryKey { name: index, section, arity, window, valid } }
             }
         };
         Some((number, seek))

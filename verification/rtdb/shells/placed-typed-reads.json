@@ -1,5 +1,8 @@
 {
   "checks": [
+    {"paths": ["rust/crates/typed/src/read.rs"], "require": {"typed Contains Units is answered by index postings and row points outside the general row seek (R75)": "(?s)fn unit_rows<.*?source\\.keys\\(KeyIndex::Units, &predicate\\.table, vec!\\[index::unit_entries\\(unit\\)\\], budget\\)\\.await\\?;.*?let ranges = keys\\.iter\\(\\)\\.map\\(\\|key\\| index::row_point\\(key\\)\\)\\.collect\\(\\);.*?source\\.rows\\(defined, ranges, None, budget\\).*?if let Some\\(unit\\) = units\\.get\\(&number\\) \\{.*?let candidates = unit_rows\\(captured, defined, &query\\.predicate, unit, destinations, admission\\)\\.await\\?;.*?section_answers\\.insert\\(number, \\(answer, None\\)\\);\\s*continue;.*?let selected = selected\\.into_iter\\(\\)\\.filter\\(\\|\\(number, query\\)\\| \\{\\s*!units\\.contains_key\\(number\\)"}},
+    {"paths": ["rust/crates/typed/src/memory/source.rs"], "require": {"embedded unit postings seek the retained unit index without enumerating rows (R75)": "KeyIndex::Units => \\{\\s*for range in &ranges \\{\\s*entries\\.extend\\(table\\.unit_keys\\.range\\(range\\.0\\.clone\\(\\)\\.\\.\\)"}},
+    {"paths": ["rust/crates/typed/src/recorded_answer.rs"], "require": {"recorded unit answers gather their erasure dependencies by the same unit seek (R75)": "if let Some\\(unit\\) = crate::read::query_unit\\(&self\\.query\\) \\{\\s*crate::read::unit_rows\\(source, defined, predicate, &unit, destinations\\.as_ref\\(\\), budget\\)\\.await\\?"}},
     {
       "paths": [
         "rust/crates/database/src/feeds/adapter_read.rs"

@@ -403,6 +403,8 @@ Filtering preserves the existing wire shapes and cut evidence.
 The typed reader executes through `rtdb_typed::read::answer` over one pinned section source.
 The session admits the durable cut and supplies row and section access.
 The typed engine owns query planning, scoring, and continuations.
+Rows, counts, and row aggregates whose predicate requires a unit seek the member unit index and hydrate only the named row keys.
+This plan also supplies the erasure dependencies of a recorded answer, including in a batch with a broader query of the same table.
 
 The embedded database supplies in-memory row histories and signed sections through the same typed section source.
 Each retained table generation maintains an ordered unit-digest to row-key index alongside its histories.

@@ -1492,6 +1492,32 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_read_keeps_its_seek_in_a_mixed_batch_and_when_recording_the_answer() {
+        use crate::filter::{Column, Filter};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "kept", b"subject"), put(2, &"unrelated".repeat(1024), b"other")]);
+        let mut named = Query { shape: Shape::Count, ..text() };
+        named.predicate.filter = Some(Filter::Contains { column: Column::Units, value: Value::Binary(b"subject".to_vec()) });
+        let mut broad = named.clone();
+        broad.predicate.places.clear();
+        broad.predicate.filter = None;
+        let now = std::time::Instant::now();
+        let clock = || now;
+        let read = |queries: &[Query], bytes| {
+            complete(db.read(queries, None, &ReaderScope::Unrestricted, bytes, Timestamp(2), Some(&clock))).unwrap()
+        };
+        let single = read(std::slice::from_ref(&named), 4096);
+        assert!(single.recorded_answers[0].is_some());
+        assert_eq!(single.result.answers[0].answer, Answer::Count(1));
+        let mixed = read(&[named, broad], 1 << 20);
+        assert_eq!(mixed.result.answers[1].answer, Answer::Count(2));
+        assert_eq!(mixed.result.work[0].access, read::AccessPath::UnitsSeek);
+        assert_eq!(mixed.result.work[0].rows_examined, 1);
+    }
+
+    #[test]
     fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
         use crate::submit::UniqueCondition;
 

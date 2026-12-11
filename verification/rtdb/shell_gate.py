@@ -17917,6 +17917,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
+    def test_unit_reads_never_fall_back_to_table_rows(self):
+        for law, original, replacement in (
+            ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
+             "let ranges = keys.iter().map(|key| index::row_point(key)).collect();", "let ranges = vec![index::whole_range()];"),
+            ("typed Contains Units is answered by index postings and row points outside the general row seek (R75)",
+             "!units.contains_key(number) && !ordered_queries.contains_key(number) && !is_section_query(query)",
+             "!ordered_queries.contains_key(number) && !is_section_query(query)"),
+            ("embedded unit postings seek the retained unit index without enumerating rows (R75)",
+             "entries.extend(table.unit_keys.range(range.0.clone()..)", "entries.extend(table.rows.keys()"),
+            ("recorded unit answers gather their erasure dependencies by the same unit seek (R75)",
+             "if let Some(unit) = crate::read::query_unit(&self.query)", "if let Some(unit) = None"),
+        ):
+            self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
+
     def test_embedded_ranked_answer_uses_the_serving_source_after_the_matcher(self):
         for law, original, replacement in (
             ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",

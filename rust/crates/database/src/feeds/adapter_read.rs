@@ -133,6 +133,7 @@ pub(crate) async fn read_typed_at(
     let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
     opened.extend(queries.iter()
         .filter(|query| visible_table(&query.predicate.table)
+            && read::query_unit(query).is_none()
             && !query.predicate.has_membership()
             && (!query.predicate.families.is_empty() || (query.predicate.every_place()
                 && (read::is_section_query(query) || matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })))))
