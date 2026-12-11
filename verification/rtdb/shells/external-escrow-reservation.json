@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/typed/src/judge.rs"],
       "require": {
-        "external debit is staged after the common point guard and appended only with the successful primary arm": "(?s)selected\\(&judged, head, submit\\)\\?;.*?let movement = escrow_order\\.map\\(\\|order\\| bounds::external\\(&judged, principal, order\\.movement\\(\\)\\)\\)\\.transpose\\(\\)\\?;.*?let mut outcome = judge_arm\\(&judged, submit, branch, writes, ops, identity, &mut reclaims\\)\\?;.*?\\(Some\\(\\(write, receipt\\)\\), BatchOutcome::Writes \\{ branch: Branch::Primary, writes, \\.\\. \\}\\) => \\{\\s*writes\\.push\\(write\\);\\s*Some\\(receipt\\)"
+        "external debit is staged after the common point guard and appended only with the successful primary arm": "(?s)selected\\(&judged, head, submit\\)\\?;.*?let movement = escrow_order\\.map\\(\\|order\\| bounds::external\\(&judged, principal, order\\.movement\\(\\)\\)\\)\\.transpose\\(\\)\\?;.*?let mut outcome = judge_arm\\(&judged, submit, branch, writes, ops, identity, &mut reclaims\\)\\?;.*?\\(Some\\(\\(escrow_writes, receipt\\)\\), BatchOutcome::Writes \\{ branch: Branch::Primary, writes, \\.\\. \\}\\) => \\{\\s*writes\\.extend\\(escrow_writes\\);\\s*Some\\(receipt\\)"
       }
     },
     {

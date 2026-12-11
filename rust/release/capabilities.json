@@ -36,6 +36,7 @@
     "typed.count-contributor-witness",
     "typed.describe",
     "typed.empty-range-witness",
+    "typed.external-escrow-capacity",
     "typed.external-escrow-reservation",
     "typed.external-escrow-tenure",
     "typed.family-admission",

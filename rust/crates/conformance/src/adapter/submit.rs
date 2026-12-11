@@ -266,6 +266,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
                 Kind::Fenced => Denied::Fenced,
                 Kind::Exhausted => Denied::Exhausted,
                 Kind::Invalid => Denied::Invalid,
+                Kind::LeaseUnavailable => Denied::LeaseUnavailable,
                 Kind::Unspecified => return Err("missing escrow refusal kind".into()),
             })
         }

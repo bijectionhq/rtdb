@@ -904,11 +904,14 @@ message EscrowTenure {
   }
   message Reclaim {}
   message Release { bytes reservation = 1; }
+  // Requires typed.external-escrow-capacity. Units is the actual demand.
+  message SettleCapacity { uint64 units = 1; }
   oneof action {
     Issue issue = 5;
     Redeem redeem = 6;
     Reclaim reclaim = 7;
     Release release = 8;
+    SettleCapacity settle_capacity = 9;
   }
 }
 
@@ -926,11 +929,14 @@ message EscrowReceipt {
     bytes reservation = 1;
     uint64 returned = 2;
   }
+  // One fit decision at the exact settled predecessor.
+  message CapacitySettled { bool fits = 1; }
   oneof outcome {
     Issued issued = 1;
     Redeemed redeemed = 2;
     Reclaimed reclaimed = 3;
     Released released = 4;
+    CapacitySettled capacity_settled = 5;
   }
 }
 
@@ -3502,6 +3508,7 @@ message Refusal {
       KIND_FENCED = 2;
       KIND_EXHAUSTED = 3;
       KIND_INVALID = 4;
+      KIND_LEASE_UNAVAILABLE = 5;
     }
     Kind kind = 1;
   }

@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/typed/src/judge/bounds.rs"],
+      "require": {
+        "only settled headroom can decide whether actual demand fits": "(?s)Action::SettleCapacity \\{ units \\} => \\{.*?if was_lending \\{\\s*let before = state\\.read_blocks\\(view, &key, parent\\.owners\\(\\)\\)\\.map_err\\(refusal\\)\\?;\\s*let mut blocks = before\\.clone\\(\\);\\s*parent\\.enter_exact\\(&mut blocks\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;\\s*writes = moved_blocks\\(&key, &before, &blocks\\);\\s*\\}\\s*let fits = units <= parent\\.free;"
+      }
+    },
+    {
+      "paths": ["rust/crates/budget/src/escrow/tenure.rs"],
+      "require": {
+        "a refill or redemption shortfall reports lease unavailability": "(?s)if self\\.mode != Mode::Lending \\|\\| units > available \\{\\s*return Err\\(Refusal::LeaseUnavailable\\);.*?if units > lease\\.remaining \\{\\s*return Err\\(Refusal::LeaseUnavailable\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "replay binds the fit bit to a parent with its external leases sealed": "issuer && units != 0 && fits == \\(units <= parent\\.free\\) && !parent\\.external\\.has_leases\\(\\)"
+      }
+    }
+  ]
+}

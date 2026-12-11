@@ -1087,11 +1087,13 @@ message EscrowTenure {
   }
   message Reclaim {}
   message Release { bytes reservation = 1; }
+  message SettleCapacity { uint64 units = 1; }
   oneof action {
     Issue issue = 5;
     Redeem redeem = 6;
     Reclaim reclaim = 7;
     Release release = 8;
+    SettleCapacity settle_capacity = 9;
   }
 }
 
@@ -1109,11 +1111,13 @@ message EscrowReceipt {
     bytes reservation = 1;
     uint64 returned = 2;
   }
+  message CapacitySettled { bool fits = 1; }
   oneof outcome {
     Issued issued = 1;
     Redeemed redeemed = 2;
     Reclaimed reclaimed = 3;
     Released released = 4;
+    CapacitySettled capacity_settled = 5;
   }
 }
 

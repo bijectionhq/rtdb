@@ -820,6 +820,43 @@ fn external_redemption_and_installation_fit_share_the_create_once_decision() {
 }
 
 #[test]
+fn escrow_capacity_decides_after_settling_all_headroom() {
+    use rtdb_typed::escrow::{AccountId, Action, Movement, Receipt, Refusal as Denied, Request};
+    let mut predecessor = two_owners();
+    let bound = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
+    let request = |action| submit(vec![Mutation::ExternalEscrow(Movement {
+        bound: bound.clone(),
+        request: Request { account: AccountId { issuer: super::PRINCIPAL, account: [6; 32] }, generation: 1, action },
+    })]);
+    assert_eq!(
+        decide(&predecessor, &request(Action::Issue { holder: [7; 32], units: 1 })),
+        Err(Refusal::ExternalEscrow(Denied::LeaseUnavailable)),
+    );
+    let unread = bound.bound_key().block_key(7);
+    predecessor.bounds_unread.insert(unread.clone());
+    assert_eq!(
+        decide(&predecessor, &request(Action::SettleCapacity { units: 5 })),
+        Err(Refusal::BoundUnread { keys: vec![(bound::bound_blocks_table().table, unread)] }),
+    );
+    predecessor.bounds_unread.clear();
+
+    for (units, fits, mode) in [(4, true, Mode::Lending), (5, false, Mode::Exact)] {
+        let Resolution::Append(batch) = decide(&predecessor, &request(Action::SettleCapacity { units })).unwrap()
+            else { panic!("ordered settlement") };
+        let frame = crate::adapter::SubmitFrame::from_batch(batch);
+        let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
+        assert_eq!(frame.escrow(), Some(Receipt::CapacitySettled { fits }));
+        let BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("settled rows") };
+        let (parent, blocks) = moved(writes);
+        let parent = parent.unwrap();
+        assert_eq!((parent.mode, parent.free, parent.debt), (mode, 4, 0));
+        assert!(parent.accounts().conserved());
+        assert_eq!((blocks[&0].spent, blocks[&7].spent), (4, 2));
+        assert!(blocks.values().all(|block| block.headroom == 0 && block.lease_until == i64::MIN));
+    }
+}
+
+#[test]
 fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
     let empty = view(2, "amount", &[]);
     let condition = FitCondition {

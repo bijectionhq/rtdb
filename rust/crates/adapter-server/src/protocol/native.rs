@@ -286,6 +286,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
                 Refusal::Fenced => Kind::Fenced,
                 Refusal::Exhausted => Kind::Exhausted,
                 Refusal::Invalid => Kind::Invalid,
+                Refusal::LeaseUnavailable => Kind::LeaseUnavailable,
             };
             Reason::EscrowDenied(proto::refusal::EscrowDenied { kind: kind as i32 })
         }

@@ -223,9 +223,15 @@ impl Held {
 
     /// Every block `parent` lists but `owner`'s: the reclaim at one cut reads all of them, or none is judged.
     fn others<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey, parent: &BoundRow, owner: u64) -> Result<BTreeMap<u64, BlockRow>, Unread> {
+        self.read_blocks(view, key, parent.owners().filter(|other| *other != owner))
+    }
+
+    fn read_blocks<V: Predecessor>(
+        &mut self, view: &AtCommit<'_, V>, key: &BoundKey, owners: impl Iterator<Item = u64>,
+    ) -> Result<BTreeMap<u64, BlockRow>, Unread> {
         let mut others = BTreeMap::new();
         let mut unread = Vec::new();
-        for other in parent.owners().filter(|other| *other != owner) {
+        for other in owners {
             match self.block(view, key, other, true) {
                 Ok(block) => { others.insert(other, block); }
                 Err(Unread::Keys(keys)) => unread.extend(keys),
@@ -451,18 +457,7 @@ impl Reclaims {
         if parent.mode == Mode::Exact {
             return Ok(true);
         }
-        let mut before = BTreeMap::new();
-        let mut unread = Vec::new();
-        for owner in parent.owners() {
-            match predecessor.block(view, key, owner, true) {
-                Ok(block) => { before.insert(owner, block); }
-                Err(Unread::Keys(keys)) => unread.extend(keys),
-                Err(refused) => return Err(refused),
-            }
-        }
-        if !unread.is_empty() {
-            return Err(Unread::Keys(unread));
-        }
+        let before = predecessor.read_blocks(view, key, parent.owners())?;
         let mut blocks = before.clone();
         parent.enter_exact(&mut blocks).map_err(|_| Refusal::EvidenceUnavailable)?;
         let writes = moved_rows(key, &parent, &before, &blocks);
@@ -797,25 +792,50 @@ pub(super) fn require_reservation_fit<V: Predecessor>(
 
 pub(super) fn external<V: Predecessor>(
     view: &AtCommit<'_, V>, principal: [u8; 32], movement: &crate::escrow::Movement,
-) -> Result<(Write, crate::escrow::Receipt), Refusal> {
-    use crate::escrow::{Action, Refusal as Denied};
+) -> Result<(Vec<Write>, crate::escrow::Receipt), Refusal> {
+    use crate::escrow::{Action, Receipt, Refusal as Denied};
     let key = movement.bound.bound_key();
     let invalid = || Refusal::ExternalEscrow(Denied::Invalid);
     let defined = view.definition(&key.table)?.ok_or_else(invalid)?;
     let (_, total) = bound::bounded(&defined.def)
         .find(|(index, total)| *index == key.index.as_str() && total.scope.len() == movement.bound.scope.len())
         .ok_or_else(invalid)?;
-    if matches!(movement.request.action, Action::Issue { .. })
+    if matches!(movement.request.action, Action::Issue { .. } | Action::SettleCapacity { .. })
         && (principal != movement.request.account.issuer
             || !bound::clears_group(view.view, &key, total, view.visibility.reader_scope_token(), view.time)?)
     {
         return Err(Refusal::ExternalEscrow(Denied::Unauthorized));
     }
-    let incarnation = view.view.escrow_incarnation().ok_or(Refusal::EvidenceUnavailable)?;
-    let mut parent = Held::new(total.max, Vec::new(), true, false).parent(view, &key).map_err(refusal)?;
+    let mut state = Held::new(total.max, Vec::new(), true, false);
+    let mut parent = state.parent(view, &key).map_err(refusal)?;
     parent.set_max(total.max);
-    let receipt = parent.move_external(principal, incarnation, movement.request, view.time).map_err(Refusal::ExternalEscrow)?;
-    Ok((Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, &parent) }, receipt))
+    let (mut writes, receipt) = match movement.request.action {
+        Action::SettleCapacity { units } => {
+            if units == 0 || movement.request.generation == 0 || parent.mode == Mode::Closed {
+                return Err(invalid());
+            }
+            let mut writes = Vec::new();
+            let was_lending = parent.mode == Mode::Lending;
+            if was_lending {
+                let before = state.read_blocks(view, &key, parent.owners()).map_err(refusal)?;
+                let mut blocks = before.clone();
+                parent.enter_exact(&mut blocks).map_err(|_| Refusal::EvidenceUnavailable)?;
+                writes = moved_blocks(&key, &before, &blocks);
+            }
+            let fits = units <= parent.free;
+            if fits && was_lending {
+                parent.mode = Mode::Lending;
+            }
+            (writes, Receipt::CapacitySettled { fits })
+        }
+        _ => {
+            let incarnation = view.view.escrow_incarnation().ok_or(Refusal::EvidenceUnavailable)?;
+            let receipt = parent.move_external(principal, incarnation, movement.request, view.time).map_err(Refusal::ExternalEscrow)?;
+            (Vec::new(), receipt)
+        }
+    };
+    writes.push(Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, &parent) });
+    Ok((writes, receipt))
 }
 
 /// The rows a system `Xact` moves (SHARD-v2 R59): the runtime's own movement of escrowed bounds, decided alone in its submission and
@@ -845,6 +865,12 @@ pub(super) fn system<V: Predecessor>(view: &AtCommit<'_, V>, origin: &SystemOrig
 /// emptied one deleted, so a parent lists every block row there is.
 fn moved_rows(key: &BoundKey, parent: &BoundRow, read: &BTreeMap<u64, BlockRow>, moved: &BTreeMap<u64, BlockRow>) -> Vec<Write> {
     let mut writes = vec![Write::Put { table: bound::bounds_table().table, row: bound::parent_row(key, parent) }];
+    writes.extend(moved_blocks(key, read, moved));
+    writes
+}
+
+fn moved_blocks(key: &BoundKey, read: &BTreeMap<u64, BlockRow>, moved: &BTreeMap<u64, BlockRow>) -> Vec<Write> {
+    let mut writes = Vec::new();
     for (owner, block) in moved.iter().filter(|(owner, block)| read.get(owner) != Some(block)) {
         if block.granted() == 0 {
             writes.push(delete(bound::bound_blocks_table().table, key.block_key(*owner)));

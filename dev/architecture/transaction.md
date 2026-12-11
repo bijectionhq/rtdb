@@ -130,6 +130,11 @@ The common guard tests the exact reservation address for absence, and the reserv
 A successful decision includes both the reservation and the debit.
 The empty alternative can record the installation fit denial and its bound maintenance.
 Recovery checks the parent and reservation images against the effects committed by the outcome.
+Refill and redemption shortfalls return lease unavailability.
+A cleared issuer can use `typed.external-escrow-capacity` to order a capacity settlement for its actual demand.
+The settlement fences external leases and reclaims all native headroom before recording whether the requested quantity fits.
+An already Exact parent can decide directly.
+A settlement that started lending and found room can still lend that room on a subsequent issue.
 An issuing principal must clear the declared bound group and name itself as the account issuer.
 The recipient redeems as its authenticated RTDB principal and can release its own reservations after tenure loss.
 The issuer receives the number of unspent units returned in `Applied.escrow`, including on a retained retry.

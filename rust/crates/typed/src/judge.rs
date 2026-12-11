@@ -1542,8 +1542,8 @@ impl SubmitJudge {
         let mut outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;
         require_arm_observations(&judged, head, submit, &outcome)?;
         let escrow = match (movement, &mut outcome) {
-            (Some((write, receipt)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {
-                writes.push(write);
+            (Some((escrow_writes, receipt)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {
+                writes.extend(escrow_writes);
                 Some(receipt)
             }
             _ => None,

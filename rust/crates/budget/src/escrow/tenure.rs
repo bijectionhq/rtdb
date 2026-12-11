@@ -27,6 +27,7 @@ pub enum Action {
     Redeem { reservation: Identity, units: u64 },
     Reclaim,
     Release { reservation: Identity },
+    SettleCapacity { units: u64 },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -35,6 +36,7 @@ pub enum Receipt {
     Redeemed { reservation: Identity, units: u64 },
     Reclaimed { returned: u64 },
     Released { reservation: Identity, returned: u64 },
+    CapacitySettled { fits: bool },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -43,6 +45,7 @@ pub enum Refusal {
     Fenced,
     Exhausted,
     Invalid,
+    LeaseUnavailable,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -190,7 +193,7 @@ impl BoundRow {
             let returned = current.and_then(|account| account.lease).map_or(0, |lease| lease.remaining);
             let available = self.free.saturating_add(returned.saturating_sub(self.debt));
             if self.mode != Mode::Lending || units > available {
-                return Err(Refusal::Exhausted);
+                return Err(Refusal::LeaseUnavailable);
             }
             let expires = now.saturating_add(LEASE_MICROS);
             if expires <= now {
@@ -219,7 +222,7 @@ impl BoundRow {
                     return Err(Refusal::Invalid);
                 }
                 if units > lease.remaining {
-                    return Err(Refusal::Exhausted);
+                    return Err(Refusal::LeaseUnavailable);
                 }
                 lease.remaining -= units;
                 account.charges.insert(reservation, Charge { generation, holder: principal, units, released: false });
@@ -254,6 +257,7 @@ impl BoundRow {
                 Ok(Receipt::Released { reservation, returned })
             }
             Action::Issue { .. } => unreachable!("issuance was handled before opening an account"),
+            Action::SettleCapacity { .. } => Err(Refusal::Invalid),
         }
     }
 }

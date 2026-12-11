@@ -334,6 +334,10 @@ rule CommitTransaction {
 -- The reservation is a new non-temporal row that increases exactly the installation bound, and the alternative has no application mutations.
 -- A failed guard, fenced redemption, or installation fit denial writes neither the reservation nor the external debit.
 -- A successful receipt reopens only with the same redemption, exact reservation image, and conserved bound rows.
+-- An issuance or redemption that cannot lend or draw from its lease reports lease unavailability without a bound fit verdict.
+-- Only a cleared issuer can order a capacity settlement for positive actual demand.
+-- The capacity settlement judges fit from an Exact parent, reclaiming every native block and external lease at the same predecessor if it was lending.
+-- The record binds the fit bit to the settled parent and preserves every charge already spent.
 -- Every successful movement returns its durable ordered receipt, including the unspent units a reclaim returned.
 -- Issuance requires the admitted token to clear the bound's scope and the authenticated principal to match its issuer.
 -- A definition cannot delete a bound while it holds external credit or live reservations.

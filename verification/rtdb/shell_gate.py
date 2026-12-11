@@ -16009,8 +16009,8 @@ class ShellTests(unittest.TestCase):
     def test_external_escrow_reservation_orders_and_replays_both_effects(self):
         for law, original, mutants in (
             ("external debit is staged after the common point guard and appended only with the successful primary arm",
-             "(Some((write, receipt)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {",
-             ("(Some((write, receipt)), BatchOutcome::Writes { writes, .. }) => {",)),
+             "(Some((escrow_writes, receipt)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {",
+             ("(Some((escrow_writes, receipt)), BatchOutcome::Writes { writes, .. }) => {",)),
             ("the create-once row spends against its independent installation bound only",
              "contributes |= key == expected && units > 0;",
              ("contributes |= key == expected;", "contributes |= units > 0;")),
@@ -16019,6 +16019,26 @@ class ShellTests(unittest.TestCase):
              ("", "|| !escrow_put_matches(table, &expected, effects, cut)")),
         ):
             self.check_rejected_replacements("external-escrow-reservation", law, original, mutants)
+
+    def test_external_escrow_exhaustion_requires_settlement(self):
+        for law, original, mutants in (
+            ("only settled headroom can decide whether actual demand fits",
+             "let before = state.read_blocks(view, &key, parent.owners()).map_err(refusal)?;",
+             ("let before = state.read_blocks(view, &key, parent.owners().take(1)).map_err(refusal)?;",)),
+            ("only settled headroom can decide whether actual demand fits",
+             "parent.enter_exact(&mut blocks).map_err(|_| Refusal::EvidenceUnavailable)?;\n                writes = moved_blocks",
+             ("let _ = &mut blocks;\n                writes = moved_blocks",)),
+            ("a refill or redemption shortfall reports lease unavailability",
+             "if units > lease.remaining {\n                    return Err(Refusal::LeaseUnavailable);",
+             ("if units > lease.remaining {\n                    return Err(Refusal::Exhausted);",)),
+            ("a refill or redemption shortfall reports lease unavailability",
+             "if self.mode != Mode::Lending || units > available {\n                return Err(Refusal::LeaseUnavailable);",
+             ("if self.mode != Mode::Lending || units > available {\n                return Err(Refusal::Exhausted);",)),
+            ("replay binds the fit bit to a parent with its external leases sealed",
+             "fits == (units <= parent.free) && !parent.external.has_leases()",
+             ("fits == (units <= parent.free)", "!parent.external.has_leases()",)),
+        ):
+            self.check_rejected_replacements("external-escrow-capacity", law, original, mutants)
 
     def test_escrow_lease_time_never_decides_an_ordering(self):
         # SHARD-v2 R59: the in-memory parent of U is retired; every bound is held in the escrow's rows, whose laws the row test binds.

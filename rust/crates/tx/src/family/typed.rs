@@ -1032,12 +1032,13 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
 
 
 pub(crate) fn escrow_movement_to_wire(movement: &escrow::Movement) -> proto::EscrowTenure {
-    use proto::escrow_tenure::{Action, Issue, Reclaim, Redeem, Release};
+    use proto::escrow_tenure::{Action, Issue, Reclaim, Redeem, Release, SettleCapacity};
     let request = movement.request;
     let action = match request.action {
         escrow::Action::Issue { holder, units } => Action::Issue(Issue { holder: Vec::from(holder), units }),
         escrow::Action::Redeem { reservation, units } => Action::Redeem(Redeem { reservation: Vec::from(reservation), units }),
         escrow::Action::Reclaim => Action::Reclaim(Reclaim {}),
+        escrow::Action::SettleCapacity { units } => Action::SettleCapacity(SettleCapacity { units }),
         escrow::Action::Release { reservation } => Action::Release(Release { reservation: Vec::from(reservation) }),
     };
     proto::EscrowTenure {
@@ -1053,8 +1054,9 @@ pub(crate) fn escrow_movement_from_wire(wire: &proto::EscrowTenure) -> Result<es
         Action::Issue(issue) if issue.units != 0 => escrow::Action::Issue { holder: identity(&issue.holder)?, units: issue.units },
         Action::Redeem(redeem) if redeem.units != 0 => escrow::Action::Redeem { reservation: identity(&redeem.reservation)?, units: redeem.units },
         Action::Reclaim(_) => escrow::Action::Reclaim,
+        Action::SettleCapacity(settle) if settle.units != 0 => escrow::Action::SettleCapacity { units: settle.units },
         Action::Release(release) => escrow::Action::Release { reservation: identity(&release.reservation)? },
-        Action::Issue(_) | Action::Redeem(_) => return Err(invalid("An escrow charge or issuance must be positive")),
+        Action::Issue(_) | Action::Redeem(_) | Action::SettleCapacity(_) => return Err(invalid("An escrow charge or issuance must be positive")),
     };
     if wire.generation == 0 {
         return Err(invalid("An escrow tenure must be positive"));
@@ -1069,11 +1071,12 @@ pub(crate) fn escrow_movement_from_wire(wire: &proto::EscrowTenure) -> Result<es
 }
 
 pub(crate) fn escrow_receipt_to_wire(receipt: escrow::Receipt) -> proto::EscrowReceipt {
-    use proto::escrow_receipt::{Issued, Outcome, Reclaimed, Redeemed, Released};
+    use proto::escrow_receipt::{CapacitySettled, Issued, Outcome, Reclaimed, Redeemed, Released};
     let outcome = match receipt {
         escrow::Receipt::Issued { units, expires } => Outcome::Issued(Issued { units, expires_micros: expires }),
         escrow::Receipt::Redeemed { reservation, units } => Outcome::Redeemed(Redeemed { reservation: Vec::from(reservation), units }),
         escrow::Receipt::Reclaimed { returned } => Outcome::Reclaimed(Reclaimed { returned }),
+        escrow::Receipt::CapacitySettled { fits } => Outcome::CapacitySettled(CapacitySettled { fits }),
         escrow::Receipt::Released { reservation, returned } => Outcome::Released(Released { reservation: Vec::from(reservation), returned }),
     };
     proto::EscrowReceipt { outcome: Some(outcome) }
@@ -1088,6 +1091,7 @@ pub(crate) fn escrow_receipt_from_wire(wire: &proto::EscrowReceipt) -> Result<es
             reservation: identity(&redeemed.reservation)?, units: redeemed.units,
         }),
         Outcome::Reclaimed(reclaimed) => Ok(escrow::Receipt::Reclaimed { returned: reclaimed.returned }),
+        Outcome::CapacitySettled(settled) => Ok(escrow::Receipt::CapacitySettled { fits: settled.fits }),
         Outcome::Released(released) => Ok(escrow::Receipt::Released {
             reservation: identity(&released.reservation)?, returned: released.returned,
         }),

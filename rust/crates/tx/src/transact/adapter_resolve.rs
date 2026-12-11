@@ -2143,14 +2143,27 @@ fn escrow_matches(
     let movement = order.movement();
     let Some((adapter::Write::Put { table, row }, other)) = writes.split_last() else { return false };
     let key = movement.bound.bound_key();
+    let Some(parent) = bound::read_parent(row) else { return false };
     if *table != bound::bounds_table().table || row.key() != key.parent_key()
         || bound::read_parent_key(row).as_ref() != Some(&key)
-        || bound::read_parent(row).is_none_or(|parent| !parent.accounts().conserved())
+        || !parent.accounts().conserved()
         || !escrow_put_matches(table, row, effects, cut)
     {
         return false;
     }
     match order {
+        Order::Standalone(movement) if matches!(movement.request.action, Action::SettleCapacity { .. }) => {
+            if !other.iter().all(|write| match write {
+                adapter::Write::Put { table, row } => *table == bound::bound_blocks_table().table
+                    && fit_write(write, &key)
+                    && bound::read_block(row).is_some_and(|block| block.headroom == 0 && block.lease_until == i64::MIN)
+                    && escrow_put_matches(table, row, effects, cut),
+                adapter::Write::Delete { .. } => fit_write(write, &key),
+                _ => false,
+            }) {
+                return false;
+            }
+        }
         Order::Standalone(_) if !other.is_empty() => return false,
         Order::Standalone(_) => {}
         Order::Reservation { table, row, fit, .. } => {
@@ -2174,6 +2187,11 @@ fn escrow_matches(
             reservation == redeemed && units == charged,
         (Action::Reclaim, Receipt::Reclaimed { .. }) => issuer,
         (Action::Release { reservation }, Receipt::Released { reservation: released, .. }) => reservation == released,
+        (Action::SettleCapacity { units }, Receipt::CapacitySettled { fits }) => {
+            use rtdb_budget::escrow::bound::Mode;
+            issuer && units != 0 && fits == (units <= parent.free) && !parent.external.has_leases()
+                && (parent.mode == Mode::Exact || fits && parent.mode == Mode::Lending)
+        }
         _ => false,
     }
 }
