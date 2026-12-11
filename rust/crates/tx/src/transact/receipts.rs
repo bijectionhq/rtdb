@@ -162,6 +162,13 @@ pub(crate) fn lookup_view<T>(
 }
 
 impl TransactState {
+    /// A retry still goes through the typed judge, but its decision needs no new family cut.
+    pub fn has_adapter_receipt(&self, set: &ReadSet, request: &GuardedWrite) -> Result<Lookup<bool>> {
+        lookup(set, self.head(), |reads| {
+            Ok(find_receipt_at(reads, request.anchor, &request.key, None)?.is_some())
+        })
+    }
+
     /// An applied or capacity-denied Publish consumes its key, so another Stage cannot change its manifest.
     pub fn require_open_publication(&self, set: &ReadSet, key: &[u8]) -> Result<Lookup<()>> {
         lookup(set, self.head(), |reads| {

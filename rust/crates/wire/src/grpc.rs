@@ -30,7 +30,7 @@ pub fn grpc_code(kind: &Kind) -> Code {
         Kind::Conflict(ConflictKind::Duplicate | ConflictKind::CapacityExceeded | ConflictKind::GenerationEnded | ConflictKind::GenerationBelowFloor) => Code::FailedPrecondition,
         Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => Code::ResourceExhausted,
         Kind::Conflict(_) => Code::Aborted,
-        Kind::Busy(BusyKind::EraseStagingHeld) => Code::FailedPrecondition,
+        Kind::Busy(BusyKind::EraseStagingHeld | BusyKind::ErasureFenced) => Code::FailedPrecondition,
         Kind::Busy(BusyKind::FencesUnenrolled | BusyKind::FenceRegistersUnavailable
             | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt) => Code::Unavailable,
         Kind::Busy(_) => Code::ResourceExhausted,

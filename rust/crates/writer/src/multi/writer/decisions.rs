@@ -230,7 +230,10 @@ impl Writes<'_> {
         let features = self.database.write_view().write_features();
         let buffers = Arc::clone(&self.database.buffers);
         let mut decisions = Vec::with_capacity(requests.len());
-        let closure = self.database.erasure_work().hold_family_closure().await;
+        let closure = match self.database.require_family_hold_admission().await {
+            Ok(()) => self.database.erasure_work().hold_family_closure().await,
+            Err(error) => Err(error),
+        };
         let mut group_commit_time = None;
         for (request, prefetched, visibility, basis) in requests {
             let request = &request;

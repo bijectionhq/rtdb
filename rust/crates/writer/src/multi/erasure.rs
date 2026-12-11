@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::{HeadState, WriterCore};
 
 pub mod scoped;
+mod hold;
 
 pub struct ErasureView<'a> {
     pub(super) database: &'a WriterCore,

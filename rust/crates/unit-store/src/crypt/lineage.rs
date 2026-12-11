@@ -20,6 +20,8 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod hold_fence;
+
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
 /// successor that never wakes beside the one a later declaration made.
 pub type LossLinks = BTreeSet<(Uuid, Uuid)>;
@@ -84,6 +86,8 @@ impl Lineage {
     pub fn parent(&self) -> Option<Uuid> { self.born_of.map(|parent| parent.database) }
 
     pub fn has_live_children(&self) -> bool { self.live_children != 0 }
+
+    pub fn has_pending_child_edit(&self) -> bool { self.child_edit.is_some() }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

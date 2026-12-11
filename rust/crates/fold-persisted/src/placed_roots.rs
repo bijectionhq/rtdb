@@ -796,6 +796,7 @@ pub async fn put_birth_root(store: &UnitStore, child: Uuid, cold: &ColdImage) ->
         return Err(Anomaly::from_code(crate::errors::BIRTH_ROOT, "Only a birth root, a fork child's or an empty database's, is written before its head"));
     };
     record_birth(store, child, &root).await?;
+    let founder = rtdb_unit_store::crypt::lineage_secrets::lineage_of(store, child).await?;
     if let ColdRoot::Fork(fork) = &root && fork.shared.is_some() && fork.catalog_owner() == child {
         rtdb_unit_store::crypt::lineage::reference_birth_root(store, fork.parent, child, fork.at, fork.root).await?;
     }
@@ -821,6 +822,11 @@ pub async fn put_birth_root(store: &UnitStore, child: Uuid, cold: &ColdImage) ->
         ).await?;
     }
     root_object(child, Lsn(0))?.write(store, cold.object().encode()?).await?;
+    // The family scan sees the registered child, or sealing the fence sees this obligation.
+    // The caller can publish the cold head only once both records have landed.
+    if founder != child {
+        rtdb_unit_store::crypt::lineage::hold_fence::admit_birth(store, founder, child).await?;
+    }
     Ok(())
 }
 

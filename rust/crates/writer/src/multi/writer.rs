@@ -600,6 +600,25 @@ impl WriterCore {
         self.require_speculative_basis(basis)?;
         refreshed?;
         self.require_transaction_order(request, order).await?;
+        if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
+            let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, basis)).await;
+            if result.is_ok() {
+                self.close_family_hold(&fence).await.map_err(interrupted)?;
+            }
+            return result;
+        }
+        if !request.validates_only() {
+            self.require_family_hold_admission().await?;
+        }
+        self.resolve_admitted_serial_transaction(request, order, basis).await
+    }
+
+    async fn resolve_admitted_serial_transaction(
+        &mut self,
+        request: &GuardedWrite,
+        order: TransactionOrder<'_>,
+        basis: Option<SpeculativeGeneration>,
+    ) -> Result<SerialReceipt> {
         let scope = order.scope();
         let claims = verify_claims_in(
             self.options.database,
@@ -2484,7 +2503,7 @@ impl WriterCore {
 
 impl WriteView<'_> {
     /// A read-only query at the durable head, its prefetched rows reserved from the read budget.
-    pub(super) async fn durable_lookup<T>(
+    pub(in crate::multi) async fn durable_lookup<T>(
         &self, first: BTreeSet<ReadKey>, mut query: impl FnMut(&TransactState, &ReadSet) -> Result<Lookup<T>>,
     ) -> Result<(T, ReadSet)> {
         let state = self.database.durable_transactions().clone();

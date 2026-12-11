@@ -186,6 +186,7 @@ enum ErrorKind {
   ERROR_KIND_BUSY_SPAN = 154;
   ERROR_KIND_CONFLICT_RANKED_CONTINUATION_STALE = 155;
   ERROR_KIND_UNSUPPORTED_RESERVATION_DISABLED = 156;
+  ERROR_KIND_BUSY_ERASURE_FENCED = 157;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

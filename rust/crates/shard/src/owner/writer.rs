@@ -574,6 +574,7 @@ impl ShardWriter {
     /// acknowledged anywhere in the family carries no closed unit, whether or not this owner folded the erase and whether or
     /// not any member resolved it. Nothing was submitted, so a failure here leaves no outcome unknown.
     pub(crate) async fn hold_committed(&mut self) -> Result<()> {
+        self.family.require_hold_admission().await?;
         let ancestors = self.pipeline.durable().head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         let erasures = self.family.fence(ancestors).await?.for_write();

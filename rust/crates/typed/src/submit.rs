@@ -1311,6 +1311,7 @@ pub struct UnitVersion {
 }
 
 /// A version reached by the family mask outside the issuer's current rows.
+#[derive(Clone, Debug)]
 pub struct FamilyHoldVersion {
     pub source: UnitVersion,
     /// The writer of this version, which stays the same when its image is inherited.

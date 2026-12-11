@@ -663,6 +663,9 @@ pub(crate) async fn shard_ordinary(database: &mut WriterCore, request: ShardRequ
 /// own task and answering for itself (SHARD-v1 §3): a scoped write is refused, a serving write is checked against its
 /// grant at home's writer epoch, and a typed submit runs under its epoch with the seal it asked for.
 pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {
+    if !request.validates_only() && let Err(error) = database.require_family_hold_admission().await {
+        return origin.refuse(error);
+    }
     match origin {
         Origin::Scoped(_, reply) => {
             let _ = reply.send(Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,

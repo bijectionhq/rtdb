@@ -3774,6 +3774,93 @@ async fn a_parked_member_resolves_the_family_erase_when_it_wakes() {
 }
 
 #[tokio::test]
+async fn a_legal_hold_captures_a_parked_forks_own_version_before_masking_it() {
+    use rtdb_fold_persisted::persisted::{ReadKey, history::ForkFrom, read_with_limit};
+    use rtdb_format::event::StoredOperation;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
+    child.flush_writer().park().await.unwrap();
+    drop(child);
+
+    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
+    let applied = submit(&mut root, epoch, erase.clone()).await;
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    let child = cell.writer(CHILD, 2).await;
+    assert!(!adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
+    let replayed = submit(&mut root, epoch, erase).await;
+    assert!(replayed.replayed);
+    assert_eq!(applied.basis, replayed.basis);
+
+    let table = rtdb_typed::model::legal_hold_definition().table.table_ref();
+    let head = root.head();
+    let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
+    let read = read_with_limit(&head, &root.buffers, &[range].into_iter().collect(), head.cut(), 1 << 20).await.unwrap();
+    let rows = read.range(&table, &[], &[]).unwrap();
+    let sources: Vec<_> = rows.iter().flat_map(|(_, events)| events).filter_map(|event| {
+        let StoredOperation::Put(cells) = &event.operation else { return None };
+        cells.get("source_id")
+    }).collect();
+    assert_eq!(sources, [&Value::Binary(b"child-only".to_vec())]);
+}
+
+#[tokio::test]
+async fn a_legal_hold_refuses_an_awake_member_without_a_protected_cut() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_value::error::{BusyKind, Kind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
+    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
+    let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
+    assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
+    assert!(rtdb_fold_persisted::ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap().is_empty());
+    assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
+    assert!(!put_refused(&cell, &mut child, child_epoch, 2, b"after-refusal", UNIT).await);
+}
+
+fn hold_unit_erase() -> adapter::Mutation {
+    adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [UNIT.to_vec()].into(),
+        permit: [1; 32],
+        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source }),
+    })
+}
+
+#[tokio::test]
+async fn an_open_legal_hold_fence_checks_descendant_writes_and_enrolls_a_fork_birth() {
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::put_birth_root};
+    use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
+    use rtdb_value::{error::{BusyKind, Kind}, unit_digest::UnitDigest};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let point = root.forks().fork_root(OTHER, ForkFrom::Head).await.unwrap();
+    let birth = root.forks().shared_birth(OTHER, &point, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
+    let fence = HoldFence::new([1; 32], epoch, [(b"legal-hold".to_vec(), [UnitDigest::of(UNIT).0].into())].into());
+    fence.open(cell.store.as_ref(), DATABASE).await.unwrap();
+
+    let put = submission(&cell, &child, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
+    let write = child.writes().adapter_submit(child_epoch, PRINCIPAL, put.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await;
+    assert_eq!(write.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced));
+    put_birth_root(cell.store.as_ref(), OTHER, &birth).await.unwrap();
+    let incomplete = fence.seal_capture(cell.store.as_ref(), DATABASE, &[DATABASE, CHILD].into_iter().collect()).await;
+    assert_eq!(incomplete.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced));
+    fence.seal_capture(cell.store.as_ref(), DATABASE, &[DATABASE, CHILD, OTHER].into_iter().collect()).await.unwrap();
+
+    fence.close(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert!(matches!(submit(&mut child, child_epoch, put).await.adapter, Some(Evidence::Applied { .. })));
+}
+
+#[tokio::test]
 async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     let cell = Cell::new();

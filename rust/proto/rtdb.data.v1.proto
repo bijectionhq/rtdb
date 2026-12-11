@@ -4203,6 +4203,8 @@ message Refusal {
     Empty ranked_continuation_stale = 121;
     Empty reservation_disabled = 122;
     BindingConflict binding_conflict = 123;
+    // NOT_APPLIED: an open family legal-hold fence prevents the commit.
+    Empty erasure_fenced = 124;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

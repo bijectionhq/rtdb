@@ -123,6 +123,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::EraseRetired(Empty {}),
         Reason::ErasureBehind(Empty {}),
         Reason::EraseStagingHeld(Empty {}),
+        Reason::ErasureFenced(Empty {}),
         Reason::Redirect(refusal::Redirect {
             node: Some("n1".into()),
             addr: None,
@@ -269,6 +270,8 @@ fn erasure_refusals_keep_their_reason_effect_and_error_kind_through_hosted_statu
             Reason::ErasureBehind(Empty {}), Code::ResourceExhausted),
         (Kind::Busy(BusyKind::EraseStagingHeld), ErrorKind::BusyEraseStagingHeld,
             Reason::EraseStagingHeld(Empty {}), Code::FailedPrecondition),
+        (Kind::Busy(BusyKind::ErasureFenced), ErrorKind::BusyErasureFenced,
+            Reason::ErasureFenced(Empty {}), Code::FailedPrecondition),
     ] {
         let error = Anomaly::from_code(kind.code(), "erasure refusal");
         assert_eq!(encode_anomaly(&error).kind, error_kind as i32);

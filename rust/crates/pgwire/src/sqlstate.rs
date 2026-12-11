@@ -133,6 +133,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             BusyKind::Busy
             | BusyKind::BasisAhead
             | BusyKind::EraseStagingHeld
+            | BusyKind::ErasureFenced
             | BusyKind::FencesUnenrolled
             | BusyKind::FenceRegistersUnavailable
             | BusyKind::FenceRegisterBehind

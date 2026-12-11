@@ -231,6 +231,7 @@ struct ViewPredecessor<'view, 'reads> {
     witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
     answers: BTreeMap<(Vec<u8>, [u8; 32]), WitnessCheck>,
     unit_versions: Vec<UnitVersion>,
+    hold_family: Option<std::sync::Arc<[adapter::FamilyHoldVersion]>>,
     /// Each unit read, with whether an erase at or before the head closed it.
     erased: BTreeMap<Vec<u8>, bool>,
     /// Coverage at the decision basis for each new projection a define names.
@@ -278,6 +279,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             bindings: BTreeMap::new(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
+            hold_family: request.hold_family.clone(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
             bound_owners: view.meta().shard_placement().has_placed_owners().then(|| BoundOwners {
@@ -351,7 +353,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         }))?;
         predecessor.deadlines.extend(held);
         let read_units = predecessor.rows.values().flatten().flat_map(|row| row.units.iter().cloned());
-        let held_generations = predecessor.unit_versions.iter().filter(|version| !version.table.is_legal_hold())
+        let held_generations = predecessor.unit_versions.iter()
+            .chain(predecessor.hold_family.iter().flat_map(|versions| versions.iter().map(|version| &version.source)))
+            .filter(|version| !version.table.is_legal_hold())
             .flat_map(|version| version.row.units.iter())
             .filter(|unit| rtdb_value::unit_digest::GenerationUnit::from_unit(unit).is_some()).cloned();
         for unit in submit.put_units().into_iter().chain(read_units).chain(held_generations) {
@@ -785,8 +789,33 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         Ok(&self.unit_versions)
     }
 
-    fn family_hold_versions(&self, _: &BTreeSet<Vec<u8>>) -> std::result::Result<Vec<adapter::FamilyHoldVersion>, Refusal> {
-        Err(Refusal::EvidenceUnavailable)
+    fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> std::result::Result<Vec<adapter::FamilyHoldVersion>, Refusal> {
+        let versions = self.hold_family.as_deref().ok_or(Refusal::EvidenceUnavailable)?;
+        if !self.view.meta().hold_covered_by_current_definitions() {
+            return Err(Refusal::EvidenceUnavailable);
+        }
+        let issuer = self.view.cut.basis.database_id();
+        let local: BTreeMap<_, _> = self.unit_versions.iter().map(|version| {
+            ((version.table.clone(), version.row.key(), version.version), &version.row)
+        }).collect();
+        let mut seen = BTreeMap::new();
+        let mut selected = Vec::new();
+        for version in versions.iter().filter(|version| !version.source.row.units.is_disjoint(units)) {
+            let key = (version.source.table.clone(), version.source.row.key(), version.source.version);
+            let image = (&version.source.row, version.label_column.as_deref());
+            if version.database.0 == issuer && let Some(local) = local.get(&key) {
+                if (*local, self.label_column(&version.source.table)) != image {
+                    return Err(Refusal::EvidenceUnavailable);
+                }
+                continue;
+            }
+            if let Some(prior) = seen.insert((version.database.0, key), image) {
+                if prior != image { return Err(Refusal::EvidenceUnavailable); }
+            } else {
+                selected.push(version.clone());
+            }
+        }
+        Ok(selected)
     }
 
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }

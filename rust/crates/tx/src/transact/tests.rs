@@ -203,7 +203,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             owner_settlements: None, staged_unchanged: Default::default(),
             staged_absent: Default::default(),
-            guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None, turn: Default::default(), unique_claims: None, closed_ancestors: false, submit: Submit {
+            guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None, turn: Default::default(), unique_claims: None, closed_ancestors: false, hold_family: None, submit: Submit {
             database_id: [3; 32], retry_key: vec![5; 16], guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec() }],
             alternative: None, within: None,

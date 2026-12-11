@@ -451,6 +451,18 @@ impl IndexHead {
 
     pub fn changed_catalog(&self) -> Option<Cut> { self.definitions.changed_catalog() }
 
+    /// A hold can use the current typed indexes only when they cover every retained table generation
+    /// under the same visibility rule.
+    pub fn hold_covered_by_current_definitions(&self) -> bool {
+        self.restores().is_empty() && self.definitions.tables.values().all(|history| {
+            let Some(current) = history.last().map(|record| &record.definition) else { return true };
+            history.iter().all(|record| {
+                let definition = &record.definition;
+                !definition.dropped && definition.generation == current.generation && definition.visibility == current.visibility
+            })
+        })
+    }
+
     pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {
         self.definitions.group_count_epoch(table, constraint)
     }

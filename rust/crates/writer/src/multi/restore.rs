@@ -99,6 +99,7 @@ impl Forks<'_> {
     /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still
     /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
     pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
+        self.database.require_family_hold_admission().await?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         // SHARD-v2 R60 §4: a database of more than one shard restores across every owner, through its shard runtime. One woken at
         // N = 1 after merging every owner back keeps only the trail of its `Place`s and the masks of its merges, and restores its own
@@ -251,6 +252,7 @@ impl Forks<'_> {
     pub async fn restore_cold_cut(
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
+        self.database.require_family_hold_admission().await?;
         let log = log.for_restore(RestoreTurn {
             db: log.db.clone(), retry: scope.retry_digest, predecessor_epoch: scope.predecessor_epoch, parking: false,
         });

@@ -333,6 +333,7 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
         Reason::StagingExhausted(_) => busy(BusyKind::StagingExhausted),
         Reason::ErasureBehind(_) => busy(BusyKind::ErasureBehind),
         Reason::EraseStagingHeld(_) => busy(BusyKind::EraseStagingHeld),
+        Reason::ErasureFenced(_) => busy(BusyKind::ErasureFenced),
         _ => Anomaly::from_code(crate::errors::ADMIN_UNAVAILABLE, "The pool did not decide the request; retry"),
     }
 }

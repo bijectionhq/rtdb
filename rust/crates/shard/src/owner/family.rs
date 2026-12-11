@@ -68,6 +68,12 @@ impl FamilyClosure {
         self.read.as_ref().map_or_else(LineageErasures::none, |read| read.reader.current())
     }
 
+    pub(crate) async fn require_hold_admission(&self) -> Result<()> {
+        let Some(read) = &self.read else { return Ok(()) };
+        let root = rtdb_unit_store::crypt::lineage_secrets::lineage_of(read.store.as_ref(), read.database).await?;
+        rtdb_unit_store::crypt::lineage::hold_fence::require_unfenced(read.store.as_ref(), root).await
+    }
+
     /// The chain's erasures held before a decision: a database whose chain holds another ledger re-reads every other
     /// ledger's masking mark afresh, and the ledgers where a mark moved, so the decision reads every erase by unit the
     /// family root acknowledged before it (its entry is written and its mark raised ahead of the acknowledgement). A

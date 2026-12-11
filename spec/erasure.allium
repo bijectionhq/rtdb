@@ -310,6 +310,15 @@ rule EraseByUnit {
     -- The hold also captures every non-held version newly hidden in an admitted retained cut of the issuer or a descendant.
     -- An erase with a hold requires a complete family cut protected through the mask decision; the judge refuses when that evidence is unavailable.
     -- The embedded decision holds the family lock from reading those cuts through publishing the held rows and closing the units.
+    -- The single-log durable writer publishes a family-root fence carrying the request digest, writer epoch, subject digests and hold identifiers before reading member cuts.
+    -- Descendant write admission reads the fence afresh and refuses ErasureFenced while capture is open.
+    -- A fork joins the registry before publishing its head and adds its capture obligation to any open fence.
+    -- Sealing the fence requires every admitted birth to be in the protected family cut.
+    -- The sealed fence refuses further births until the mask is published.
+    -- The durable writer requires parked heads and current typed indexes that cover all retained table generations under their source visibility rules.
+    -- It refuses before masking if any member's cut, registry membership or retained definition coverage cannot be established.
+    -- The writer closes the fence after publishing the committed mask, or after a definite refusal.
+    -- The same request can resume at the same writer epoch, and a successor settles any owed mask from the committed prefix before releasing the predecessor's fence.
     -- An inherited version shared across several cuts or forks contributes one copy, and versions written independently on sibling forks retain distinct identities.
     -- Capture requires read authority under the version's source table visibility rule.
     -- The canonical image preserves the original row, including all its units.

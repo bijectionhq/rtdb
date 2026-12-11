@@ -40,6 +40,7 @@ pub(super) fn busy_refusal(kind: BusyKind, code: &str) -> Reason {
         BusyKind::StagingExhausted => Reason::StagingExhausted(Empty {}),
         BusyKind::ErasureBehind => Reason::ErasureBehind(Empty {}),
         BusyKind::EraseStagingHeld => Reason::EraseStagingHeld(Empty {}),
+        BusyKind::ErasureFenced => Reason::ErasureFenced(Empty {}),
         BusyKind::Busy
         | BusyKind::ResourceExhausted
         | BusyKind::BasisAhead

@@ -573,7 +573,8 @@ impl WriterCore {
             }
             self.writes().admit_schemas(writer_epoch).await?;
             self.retire_staged_payload_keys().await?;
-            self.erasure_work().finish_owed_erasure().await
+            self.erasure_work().finish_owed_erasure().await?;
+            self.settle_previous_family_hold(writer_epoch).await
         }.await;
         if started.is_err() {
             self.writes().withdraw_writer();

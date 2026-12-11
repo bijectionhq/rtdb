@@ -311,6 +311,8 @@ pub enum BusyKind {
     ErasureBehind,
     /// Staging or its payload key custody still holds the purge receipt. Retry the receipt read.
     EraseStagingHeld,
+    /// An open family legal-hold fence prevents the operation from committing.
+    ErasureFenced,
     /// The writer's unflushed log bytes are at its flush threshold: it flushes before it admits more.
     FlushPressure,
     /// The log refused an append because the database's log quota is full.
@@ -547,6 +549,7 @@ impl Kind {
                 | BusyKind::ErasurePending
                 | BusyKind::ErasureBehind
                 | BusyKind::EraseStagingHeld
+                | BusyKind::ErasureFenced
                 | BusyKind::FlushPressure
                 | BusyKind::LogFull
                 | BusyKind::NeedReads
@@ -720,6 +723,7 @@ impl Kind {
             Self::Busy(BusyKind::ErasurePending) => "rtdb.error/busy-erasure-pending",
             Self::Busy(BusyKind::ErasureBehind) => "rtdb.error/busy-erasure-behind",
             Self::Busy(BusyKind::EraseStagingHeld) => "rtdb.error/busy-erase-staging-held",
+            Self::Busy(BusyKind::ErasureFenced) => "rtdb.error/busy-erasure-fenced",
             Self::Busy(BusyKind::FlushPressure) => "rtdb.error/busy-flush-pressure",
             Self::Busy(BusyKind::LogFull) => "rtdb.error/busy-log-full",
             Self::Busy(BusyKind::NeedReads) => "rtdb.error/busy-need-reads",
