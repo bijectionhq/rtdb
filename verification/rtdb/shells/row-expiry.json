@@ -58,7 +58,7 @@
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
-        "the hosted change projection takes its batch time from the touch position": "let\\s+time\\s*=\\s*times\\.get\\(&touch\\.at\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*let selected = match &change \\{\\s*HostedChange::Row\\(change\\) => change\\.clone\\(\\)\\.select\\(selection, touch\\.visible, time\\.0\\)\\.map\\(HostedChange::Row\\),"
+        "the hosted change projection takes its batch time from the touch position": "let\\s+time\\s*=\\s*times\\.get\\(&touch\\.at\\)\\.ok_or_else\\(incomplete\\)\\?;\\s*let selected = match &change \\{\\s*HostedChange::Row\\(change\\) => change\\.clone\\(\\)\\s*\\.select_valid\\(selection, read\\.interests\\.valid\\(interest\\), touch\\.visible, time\\.0\\)\\.map\\(HostedChange::Row\\),"
       }
     },
     {
@@ -66,8 +66,8 @@
         "rust/crates/typed/src/changes.rs"
       ],
       "require": {
-        "a typed change read drops a row expired at its batch's time": "if visible && after\\.live_at\\(at\\) && selection\\.matches\\(after\\) \\{",
-        "a before image must also be live at the batch's time": "self\\.before\\.retain\\(\\|row\\| row\\.live_at\\(at\\) && selection\\.matches\\(row\\)\\);"
+        "a typed change read drops a row expired at its batch's time": "let matches = \\|row: &Row\\| valid\\.admits\\(&row\\.valid\\) && row\\.live_at\\(at\\) && selection\\.matches\\(row\\);[\\s\\S]*?if visible && matches\\(after\\) \\{",
+        "a before image must also be live at the batch's time": "let matches = \\|row: &Row\\| valid\\.admits\\(&row\\.valid\\) && row\\.live_at\\(at\\) && selection\\.matches\\(row\\);\\s*self\\.before\\.retain\\(matches\\);"
       }
     },
     {

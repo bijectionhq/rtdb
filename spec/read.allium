@@ -225,6 +225,9 @@ entity TypedRead {
     -- The recipe must match the held answer and the registration must charge the opened dependency without encoding an inline witness.
     -- Registration authenticates the handle and current erasure evidence, charges the retained ranges to the feed, and admits the dependency under the interest's own scope.
     -- This interest invalidates on the same membership version line as an inline witness and can conservatively invalidate on a candidate range change.
+    -- A positioned witness also delivers row events from its data table and captured destinations under the interest's own visibility and the current erasure mask.
+    -- Row images match the witnessed valid-time selection and, for recipe-backed answers, the authenticated residual.
+    -- The positioned row cursor drains the invalidating observation before the interest ends.
     -- A lapsed or erased held answer refuses registration as InvalidReadWitness.
     -- For each owner part, the data places and each registry place are admitted under their respective table routes at the common judging cut.
     -- If the registry place spans several owners, each part attributes a changed member row to the owner of its cell.

@@ -177,7 +177,8 @@ async fn project_change_window<A>(
                 }
                 let time = times.get(&touch.at).ok_or_else(incomplete)?;
                 let selected = match &change {
-                    HostedChange::Row(change) => change.clone().select(selection, touch.visible, time.0).map(HostedChange::Row),
+                    HostedChange::Row(change) => change.clone()
+                        .select_valid(selection, read.interests.valid(interest), touch.visible, time.0).map(HostedChange::Row),
                     HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } => touch.visible.then(|| change.clone()),
                 };
                 if let Some(selected) = selected {

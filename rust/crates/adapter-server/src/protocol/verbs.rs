@@ -10,7 +10,7 @@ use rtdb_typed::filter::WitnessSelection;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
-use std::{collections::HashMap, future::Future, sync::Arc};
+use std::{collections::{BTreeMap, HashMap}, future::Future, sync::Arc};
 
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
@@ -34,7 +34,7 @@ use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}};
 
 use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, RefusalEffect, SubmitOrder, Verb,
-    interests::{Admission, InterestId, InterestIndex, Target},
+    interests::{Admission, InterestId, InterestIndex, Target, WitnessInterest},
     ports::{
         EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
         SubmitResult, Subscription, SuspensionRead, WriterBinding,
@@ -316,9 +316,9 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     ) -> Outcome<(Admission<Self::Authority>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)>;
 
     async fn admit_held_witness(
-        &self, authority: &proto::InterestAuthority, sealed: &[u8], recipe: Option<&[u8]>,
+        &self, authority: &proto::InterestAuthority, sealed: &[u8], recipe: Option<&[u8]>, positioned: bool,
         charge: &mut rtdb_budget::memory::MemoryReservation,
-    ) -> Outcome<(Admission<Self::Authority>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)>;
+    ) -> Outcome<(Admission<Self::Authority>, WitnessInterest)>;
 
     async fn renew_witness(
         &self, authority: &proto::InterestAuthority, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
@@ -497,6 +497,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut owed = false;
         let mut witness_expiry = None;
         let mut witness_position = position;
+        let mut pending_invalidations = BTreeMap::<InterestId, proto::WitnessInvalidated>::new();
         loop {
             let reading = !interests.is_empty();
             let lapse = interests.next_lapse();
@@ -519,7 +520,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         let interest = registration.interest.as_ref()
                             .ok_or_else(|| invalid_request_status("A registration names its interest"))?;
                         let id = interest.id;
-                        match register(port.as_ref(), &mut interests, &memory, &registration, interest).await {
+                        match register(port.as_ref(), &mut interests, &memory, &registration, interest, open.event_limits.is_some()).await {
                             Ok(lapses_at) => {
                                 owed = true;
                                 yield reply(Reply::Registered(proto::InterestRegistered {
@@ -549,6 +550,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                     }
                     Some(Command::Unregister(id)) => {
                         interests.unregister(id);
+                        pending_invalidations.remove(&id);
                         yield reply(Reply::Unregistered(id));
                     }
                     Some(Command::AcknowledgeCursor(cursor)) => {
@@ -583,6 +585,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 Step::Lapsed(at) => {
                     for id in interests.lapsed(at) {
                         interests.unregister(id);
+                        pending_invalidations.remove(&id);
                         yield reply(ended(id, proto::refusal::Reason::Unauthorized(Default::default())));
                     }
                 }
@@ -633,6 +636,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         let mut live = 0;
                         for (id, reason) in lapsed {
                             if interests.unregister(id) {
+                                pending_invalidations.remove(&id);
                                 live += 1;
                                 yield reply(ended(id, reason));
                             }
@@ -657,8 +661,17 @@ pub fn change_feed<P: ChangeFeedPort>(
                             if !matches!(interests.target(invalidated.id), Some(Target::Witnessed(_))) {
                                 Err(internal_status("a witness advance names no live witnessed interest", RefusalEffect::NotApplied))?;
                             }
-                            interests.unregister(invalidated.id);
-                            yield reply(Reply::WitnessInvalidated(invalidated));
+                            pending_invalidations.entry(invalidated.id).or_insert(invalidated);
+                        }
+                        let delivered = pending_invalidations.extract_if(.., |id, invalidated| {
+                            let Some(Target::Witnessed(witness)) = interests.target(*id) else { return true; };
+                            let observed = invalidated.observed.as_ref().expect("checked witness cut").position;
+                            !witness.delivers_rows() || position > observed || (position == observed && after_event.is_none())
+                        }).collect::<Vec<_>>();
+                        for (id, invalidated) in delivered {
+                            if interests.unregister(id) {
+                                yield reply(Reply::WitnessInvalidated(invalidated));
+                            }
                         }
                     }
                     Ok(FeedPage::Read(RowChangeResponse::Restored { cap, at, cap_time_micros }, _)) => {
@@ -730,6 +743,7 @@ async fn register<P: ChangeFeedPort>(
     memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     registration: &proto::RegisterInterest,
     interest: &proto::Interest,
+    positioned: bool,
 ) -> Outcome<Option<WallTime>> {
     use prost::Message as _;
     let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
@@ -747,15 +761,15 @@ async fn register<P: ChangeFeedPort>(
         }
         proto::interest::Target::Witnessed(sealed) => {
             let (admission, witness) = port.admit_witness(&authority, sealed).await?;
-            (Target::Witnessed(witness), admission)
+            (Target::Witnessed(WitnessInterest::new(witness, None, positioned)), admission)
         }
         proto::interest::Target::HeldAnswer(sealed) => {
-            let (admission, witness) = port.admit_held_witness(&authority, sealed, None, reservation).await?;
+            let (admission, witness) = port.admit_held_witness(&authority, sealed, None, positioned, reservation).await?;
             (Target::Witnessed(witness), admission)
         }
         proto::interest::Target::HeldAnswerWithRecipe(answer) => {
             let (admission, witness) = port.admit_held_witness(
-                &authority, &answer.handle, Some(&answer.answer_recipe), reservation,
+                &authority, &answer.handle, Some(&answer.answer_recipe), positioned, reservation,
             ).await?;
             (Target::Witnessed(witness), admission)
         }
@@ -781,7 +795,7 @@ async fn renew<P: ChangeFeedPort>(
     let charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + renewal.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;
     let admission = match target {
         Target::Selection(selection) => port.admit(&authority, selection).await?,
-        Target::Witnessed(witness) => port.renew_witness(&authority, witness).await?,
+        Target::Witnessed(witness) => port.renew_witness(&authority, &witness.evidence).await?,
     };
     let lapses_at = admission.lapses_at;
     interests.renew(renewal.id, admission, Some(charge));

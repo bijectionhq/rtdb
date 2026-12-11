@@ -1736,12 +1736,14 @@ message Interest {
     Selection selection = 2;
     // The opaque bytes in ReadFootprint.derived, redeemed under InterestAuthority.
     // Witness advancement is independent of the row cursor, including partial commit positions.
+    // Positioned Changes also deliver data-table events at the witnessed destinations.
     bytes witnessed = 3;
     // The opaque Answer.recorded_answer of a committed indexed PlaceSet read.
     // Redeemed under InterestAuthority as a witnessed dependency at its retained cut.
     bytes held_answer = 4;
     // A held answer of a committed read, including reads with dependencies too
     // large to carry in a ReadFootprint.derived.
+    // Positioned Changes also apply the recipe's row predicate to those events.
     HeldAnswerWithRecipe held_answer_with_recipe = 5;
   }
 }

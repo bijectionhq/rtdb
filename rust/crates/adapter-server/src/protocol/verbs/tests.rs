@@ -1229,8 +1229,8 @@ impl verbs::ChangeFeedPort for FeedBackend {
     }
 
     async fn admit_held_witness(
-        &self, _: &proto::InterestAuthority, _: &[u8], _: Option<&[u8]>, _: &mut rtdb_budget::memory::MemoryReservation,
-    ) -> Outcome<(Admission<Vec<u8>>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)> {
+        &self, _: &proto::InterestAuthority, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
+    ) -> Outcome<(Admission<Vec<u8>>, WitnessInterest)> {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
 

@@ -277,6 +277,23 @@ impl<A: Clone> DerivedFootprint<A> {
         })
     }
 
+    /// The captured destinations of a membership read. Registry ranges select grants, not data rows.
+    pub fn membership_destinations(&self) -> Option<BTreeSet<Vec<u8>>> {
+        self.memberships().next()?;
+        let mut places = BTreeSet::new();
+        for projection in &self.projections {
+            match projection.sections.as_ref() {
+                Sections::OrderedRanges(_) | Sections::Summary(..) => places.extend(
+                    projection.keys.ranges().filter_map(|(lo, _)| split_ordered_place(lo).map(|(place, _)| place)),
+                ),
+                Sections::Rows { places: rows, .. } => places.extend(rows.iter().cloned()),
+                Sections::Partitioned(partitions) => places.extend(partitions.values().flatten().cloned()),
+                Sections::Membership(_) => {}
+            }
+        }
+        Some(places)
+    }
+
     pub fn merge_neighbours(&mut self) -> bool {
         self.projections.iter_mut().fold(false, |changed, projection| {
             if matches!(projection.sections.as_ref(), Sections::Summary(..) | Sections::Membership(_) | Sections::Rows { .. }) { return changed; }
@@ -665,6 +682,30 @@ mod tests {
         assert_eq!(ranges, vec![(section, interval)]);
         let encoded = witness_encoding().serialize(&held).unwrap();
         assert!(!encoded.windows(b"private input".len()).any(|bytes| bytes == b"private input"));
+    }
+
+    #[test]
+    fn membership_event_destinations_exclude_registry_and_deduplicate_data_ranges() {
+        let data = SectionKey { table: TableRef::new("app", "data"), identity: [8; 32], generation: 3 };
+        let registry = SectionKey { table: TableRef::new("app", "registry"), ..data.clone() };
+        let membership = MembershipRange {
+            section: registry,
+            range: prefix_range(ordered_place(b"registry")),
+            place: b"registry".to_vec(),
+            family: b"scope".to_vec(),
+            arity: 1,
+            member_column: 0,
+            valid: None,
+        };
+        let held = DerivedFootprint::<()>::rows(BTreeSet::from([b"scope\0one".to_vec()]), None)
+            .combine(DerivedFootprint::ranges(data, vec![
+                prefix_range(ordered_place(b"scope\0one")),
+                prefix_range(ordered_place(b"exact")),
+            ]))
+            .with_membership(membership.clone());
+        assert_eq!(held.membership_destinations().unwrap(), BTreeSet::from([b"exact".to_vec(), b"scope\0one".to_vec()]));
+        assert_eq!(DerivedFootprint::<()>::rows(BTreeSet::new(), None)
+            .with_membership(membership).membership_destinations(), Some(BTreeSet::new()));
     }
 
     #[test]

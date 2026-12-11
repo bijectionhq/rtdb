@@ -401,11 +401,13 @@ impl RecordedAnswer {
     }
 
     /// An authenticated recipe can register the dependency of a committed answer for live matching.
-    pub fn into_live_witness(self, erasures: Digest) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
+    pub fn into_live_witness(
+        self, erasures: Digest,
+    ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<crate::filter::Filter>)> {
         if self.erasures != erasures || !self.query.staged.is_empty() {
             return Err(AnswerReadToken::invalid());
         }
-        Ok(self.witness)
+        Ok((self.witness, self.query.predicate.filter))
     }
 
     /// An indexed PlaceSet can register its committed ranges directly from its handle.

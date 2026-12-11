@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
 use rtdb_index::derive::{cover, uncovered};
-use crate::{interest::Selection, model::{Row, TableName, ValidTime}};
+use crate::{filter::ValidSelect, interest::Selection, model::{Row, TableName, ValidTime}};
 
 pub const CHANGE_WINDOW: u64 = 1 << 16;
 const MAX_GROUPS: usize = 1024;
@@ -166,22 +166,29 @@ impl RowChange {
     }
 
     /// Match the interest after storage has masked erased rows and determined which images its authority reads.
-    pub fn select(mut self, selection: &Selection, visible: bool, at: i64) -> Option<Self> {
+    pub fn select(self, selection: &Selection, visible: bool, at: i64) -> Option<Self> {
+        self.select_valid(selection, ValidSelect::All, visible, at)
+    }
+
+    pub fn select_valid(mut self, selection: &Selection, valid: ValidSelect, visible: bool, at: i64) -> Option<Self> {
         if selection.table != self.table
             || (!matches!(self.action, ChangeAction::Schema) && !selection.admits_place(&self.place))
         {
             return None;
         }
-        self.before.retain(|row| row.live_at(at) && selection.matches(row));
+        let matches = |row: &Row| valid.admits(&row.valid) && row.live_at(at) && selection.matches(row);
+        self.before.retain(matches);
         if let ChangeAction::Put(after) = &self.action {
-            if visible && after.live_at(at) && selection.matches(after) {
+            if visible && matches(after) {
                 if selection.ids_only { self.action = ChangeAction::Touched; }
             } else if !self.before.is_empty() {
                 self.action = ChangeAction::Delete;
             } else {
                 return None;
             }
-        } else if !visible && self.before.is_empty() {
+        } else if self.before.is_empty()
+            && (!visible || (valid != ValidSelect::All && matches!(self.action, ChangeAction::Delete)))
+        {
             return None;
         }
         if selection.ids_only || matches!(self.action, ChangeAction::Erased | ChangeAction::Schema) {

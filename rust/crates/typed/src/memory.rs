@@ -1616,7 +1616,7 @@ mod tests {
         assert!(db.answers.lock().unwrap()[&AnswerHandle::from_bytes(&handle).unwrap()].len() > 16 * 1024);
         let live = db.open_recorded_answer(&broad.sealed, &broad.recipe).unwrap();
         let erasures = live.erasure_fingerprint();
-        assert_eq!(live.into_live_witness(erasures).unwrap().selection().places.len(), 2048);
+        assert_eq!(live.into_live_witness(erasures).unwrap().0.selection().places.len(), 2048);
 
         let submit = |db: &mut MemoryDatabase, retry, observation: AnswerObservation| {
             let request = Submit {

@@ -28,7 +28,7 @@ use crate::protocol::{
     RowChangeResponse, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
-    interests::{Admission, InterestId, InterestIndex},
+    interests::{Admission, InterestId, InterestIndex, WitnessInterest},
     verbs::WitnessAdvances,
 };
 use rtdb_database::{MinCut, ReplicaRead};
@@ -774,6 +774,9 @@ impl ChangeFeedPort for FeedPort {
         let witness = attachment.read_tokens().open_witness(
             sealed, head.incarnation(), &admission.scope,
         ).await.map_err(|error| refusal_of(&error))?;
+        admission.authority.admit_every_place(
+            witness.selection().places.is_empty() && witness.selection().families.is_empty(),
+        )?;
         attachment.adapter_live_witness(&head, &witness, &admission.scope, now).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
@@ -781,14 +784,14 @@ impl ChangeFeedPort for FeedPort {
     }
 
     async fn admit_held_witness(
-        &self, authority: &proto::InterestAuthority, sealed: &[u8], recipe: Option<&[u8]>,
+        &self, authority: &proto::InterestAuthority, sealed: &[u8], recipe: Option<&[u8]>, positioned: bool,
         charge: &mut rtdb_budget::memory::MemoryReservation,
-    ) -> Outcome<(Admission<ReadCall>, WitnessEvidence<WitnessSelection, SummaryWitness>)> {
+    ) -> Outcome<(Admission<ReadCall>, WitnessInterest)> {
         let admission = self.admit_authority(authority).await?;
         let attachment = self.opened.attachment();
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = Timestamp(self.opened.wall.now().as_micros());
-        let witness = attachment.read_tokens().open_held_answer_witness(
+        let (witness, filter) = attachment.read_tokens().open_held_answer_witness(
             sealed, recipe, head.incarnation(), head.erasure_fingerprint(), &admission.scope, charge,
         ).await.map_err(|error| {
             if error.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED {
@@ -800,13 +803,16 @@ impl ChangeFeedPort for FeedPort {
         attachment.adapter_live_witness(&head, &witness, &admission.scope, now).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
-        Ok((admission, witness))
+        Ok((admission, WitnessInterest::new(witness, filter, positioned)))
     }
 
     async fn renew_witness(
         &self, authority: &proto::InterestAuthority, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
     ) -> Outcome<Admission<ReadCall>> {
         let admission = self.admit_authority(authority).await?;
+        admission.authority.admit_every_place(
+            witness.selection().places.is_empty() && witness.selection().families.is_empty(),
+        )?;
         let attachment = self.opened.attachment();
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = Timestamp(self.opened.wall.now().as_micros());
@@ -1558,7 +1564,7 @@ mod tests {
             let remote = membership(registry_owner, b"team\0empty");
             let base = Query {
                 predicate: Predicate {
-                    table, places: Default::default(), families: [b"other".to_vec()].into(), valid: ValidSelect::All,
+                    table: table.clone(), places: Default::default(), families: [b"other".to_vec()].into(), valid: ValidSelect::All,
                     filter: Some(Filter::PlaceSet { membership: home.clone(), residual: None }),
                 },
                 shape: Shape::Total { frame: None, index: "by_category".into(), group: vec![Value::Utf8("chosen".into())] },
@@ -1607,23 +1613,23 @@ mod tests {
             let port = feed(&writer).await;
             let (admission, witness) = port.admit_witness(&proto::InterestAuthority::default(), &sealed).await.unwrap();
             let mut interests = InterestIndex::default();
-            interests.register_target(10, Target::Witnessed(witness), admission, None).unwrap();
+            interests.register_target(10, Target::Witnessed(WitnessInterest::new(witness, None, true)), admission, None).unwrap();
             let (admission, witness) = port.admit_witness(&proto::InterestAuthority::default(), &home_seal).await.unwrap();
-            interests.register_target(9, Target::Witnessed(witness), admission, None).unwrap();
+            interests.register_target(9, Target::Witnessed(WitnessInterest::new(witness, None, true)), admission, None).unwrap();
             let mut charge = cell.memory.try_reserve(0).unwrap();
             let (admission, witness) = port.admit_held_witness(
-                &proto::InterestAuthority::default(), &held_answer, Some(recipe), Arc::get_mut(&mut charge).unwrap(),
+                &proto::InterestAuthority::default(), &held_answer, Some(recipe), true, Arc::get_mut(&mut charge).unwrap(),
             ).await.unwrap();
             assert!(charge.bytes() > held_answer.len());
             interests.register_target(11, Target::Witnessed(witness), admission, Some(charge)).unwrap();
             let mut mismatch = cell.memory.try_reserve(0).unwrap();
             assert!(matches!(port.admit_held_witness(
-                &proto::InterestAuthority::default(), &held_answer, Some(&page.answers[0].answer_recipe),
+                &proto::InterestAuthority::default(), &held_answer, Some(&page.answers[0].answer_recipe), true,
                 Arc::get_mut(&mut mismatch).unwrap(),
             ).await, Err(Reason::InvalidReadWitness(_))));
             let mut exhausted = rtdb_budget::memory::MemoryBudget::new(0).try_reserve(0).unwrap();
             assert_eq!(port.admit_held_witness(
-                &proto::InterestAuthority::default(), &held_answer, Some(recipe), Arc::get_mut(&mut exhausted).unwrap(),
+                &proto::InterestAuthority::default(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(),
             ).await.err().unwrap(), crate::protocol::verbs::change_feed_bytes_refusal());
             let grant = typed::Mutation::Put {
                 table: registry,
@@ -1654,9 +1660,33 @@ mod tests {
             assert!(advances.invalidated.iter().all(|event| event.observed.as_ref().unwrap().position >= grant.basis.position()));
             let (guarded, _) = send(3, Vec::new(), vec![typed::Guard::Witnessed { sealed: sealed.to_vec() }]).await.unwrap();
             assert!(matches!(guarded.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
+            let put = |id: u8, place: &[u8]| typed::Mutation::Put {
+                table: table.clone(),
+                row: typed::PutRow {
+                    id: vec![id], place: place.to_vec(), units: Default::default(),
+                    valid_from: None, valid_to: None, expires: None,
+                    columns: [("category".into(), typed::Term::Value(Value::Utf8("chosen".into())))].into(),
+                },
+            };
+            let (rows, _) = send(4, vec![put(1, b"direct\0compound"), put(2, b"team\0empty")], Vec::new()).await.unwrap();
+            let after = grant.basis.position();
+            let FeedPage::Read(RowChangeResponse::Page(first), _) = port.change_page(
+                FeedRead { interests: &interests, after, after_event: None, open: &open },
+            ).await.unwrap() else { panic!("expected the first witnessed event"); };
+            assert_eq!(first.through.as_ref().unwrap().position, rows.basis.position());
+            assert_eq!(first.groups[0].events.len(), 1);
+            assert_eq!(first.groups[0].events[0].interest, 10);
+            assert_eq!(first.groups[0].events[0].id.as_ref(), &[1]);
+            assert!(first.through_event.is_some());
+            let FeedPage::Read(RowChangeResponse::Page(second), _) = port.change_page(
+                FeedRead { interests: &interests, after: rows.basis.position(), after_event: first.through_event.as_ref(), open: &open },
+            ).await.unwrap() else { panic!("expected the resumed witnessed event"); };
+            assert_eq!(second.groups[0].events.len(), 1);
+            assert_eq!(second.groups[0].events[0].interest, 11);
+            assert_eq!(second.groups[0].events[0].id.as_ref(), &[1]);
             rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(cell.store()), DATABASE).purge().await.unwrap();
             assert!(matches!(port.admit_held_witness(
-                &proto::InterestAuthority::default(), &held_answer, Some(recipe), Arc::get_mut(&mut exhausted).unwrap(),
+                &proto::InterestAuthority::default(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(),
             ).await, Err(Reason::InvalidReadWitness(_))));
         }
 
@@ -1722,7 +1752,7 @@ mod tests {
             let authority = proto::InterestAuthority::default();
             let (admission, witness) = port.admit_witness(&authority, &sealed).await.unwrap();
             let mut interests = InterestIndex::default();
-            interests.register_target(10, Target::Witnessed(witness), admission, None).unwrap();
+            interests.register_target(10, Target::Witnessed(WitnessInterest::new(witness, None, false)), admission, None).unwrap();
             let open = typed_changes();
             let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position, after_event: None, open: &open };
 

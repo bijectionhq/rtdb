@@ -224,6 +224,10 @@ Registration authenticates the recipe against the held answer and opens the reta
 The adapter authenticates and redeems the handle under the interest's scope and the current erase certificate, and charges the decoded dependency to the feed's memory.
 The interest follows the captured ranges and may conservatively invalidate when a candidate changes.
 The membership witness advances independently of the row cursor, including while a row event page is partially consumed.
+A positioned feed additionally delivers data-table events at the captured destinations and valid window under the interest's own R18 scope and the R52 mask.
+For a recipe-backed interest the authenticated residual also selects the row images.
+An observed invalidation ends its positioned interest after delivery through that observation, including the rest of a partial commit.
+The capability is `typed.positioned-witness-events`.
 The unsharded evaluator starts from the witness cut, so registration includes changes that preceded the feed cursor.
 It evaluates admitted signed commits with the shared matcher in live mode and arms the feed for the next relevant row expiry.
 `Answer.summary_footprint` seals complete section-served counts, groups and totals under the same dependency envelope.

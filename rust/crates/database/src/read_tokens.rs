@@ -1,5 +1,5 @@
 use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::WitnessSelection;
+use rtdb_typed::filter::{Filter, WitnessSelection};
 use std::sync::{Arc, Weak};
 
 use {
@@ -79,21 +79,21 @@ impl ReadTokens {
     pub async fn open_held_answer_witness(
         &self, token: &[u8], recipe: Option<&[u8]>, incarnation: u64, erasures: [u8; 32], scope: &ReaderScope,
         charge: &mut rtdb_budget::memory::MemoryReservation,
-    ) -> Result<WitnessEvidence<WitnessSelection, SummaryWitness>> {
+    ) -> Result<(WitnessEvidence<WitnessSelection, SummaryWitness>, Option<Filter>)> {
         let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), token).await?;
         let handle = AnswerHandle::from_bytes(&address)?;
         let body = self.answers.redeem(handle).await?;
         charge.grow_to(charge.bytes().saturating_add(body.len().saturating_mul(4)))?;
-        let witness = match recipe {
+        let (witness, filter) = match recipe {
             Some(recipe) => {
                 let recipe = tokens::open_read_token::<AnswerRecipeToken>(self.database_id, self.keys.as_ref(), recipe).await?;
                 let body_handle = AnswerHandle::from_body(handle.position, &body);
                 RecordedAnswer::open_held(body_handle, &body, &recipe)?.into_live_witness(erasures)?
             }
-            None => RecordedAnswer::open_held_membership_witness(handle.position, &body, erasures)?,
+            None => (RecordedAnswer::open_held_membership_witness(handle.position, &body, erasures)?, None),
         };
         witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;
-        Ok(witness)
+        Ok((witness, filter))
     }
 
     pub async fn seal_answer(&self, evidence: &RecordedAnswer) -> Result<AnswerObservation> {

@@ -7,7 +7,7 @@
 //! for its request alone, every interest under the request's authority.
 
 use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::WitnessSelection;
+use rtdb_typed::filter::{Filter, ValidSelect, WitnessSelection};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
@@ -63,14 +63,39 @@ struct Registered<A> {
 
 pub enum Target {
     Selection(Selection),
-    Witnessed(rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>),
+    Witnessed(WitnessInterest),
+}
+
+pub struct WitnessInterest {
+    pub evidence: rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
+    rows: Option<Selection>,
+}
+
+impl WitnessInterest {
+    pub fn new(
+        evidence: rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
+        filter: Option<Filter>, positioned: bool,
+    ) -> Self {
+        let selection = evidence.selection();
+        let rows = positioned.then(|| {
+            let (places, families) = match evidence.footprint().membership_destinations() {
+                Some(places) if places.is_empty() => return None,
+                Some(places) => (places, BTreeSet::new()),
+                None => (selection.places.clone(), selection.families.clone()),
+            };
+            Some(Selection { table: selection.table.clone(), places, families, filter, ids_only: false })
+        }).flatten();
+        Self { evidence, rows }
+    }
+
+    pub fn delivers_rows(&self) -> bool { self.rows.is_some() }
 }
 
 impl Target {
     fn selection(&self) -> Option<&Selection> {
         match self {
             Self::Selection(selection) => Some(selection),
-            Self::Witnessed(_) => None,
+            Self::Witnessed(witness) => witness.rows.as_ref(),
         }
     }
 }
@@ -172,7 +197,7 @@ impl<A> InterestIndex<A> {
         if self.interests.contains_key(&id) {
             return Err(DuplicateInterest(id));
         }
-        if let Target::Selection(selection) = &target {
+        if let Some(selection) = target.selection() {
             let table = self.tables.entry(selection.table.clone()).or_default();
             if selection.every_place() {
                 table.every_place.insert(id);
@@ -217,7 +242,7 @@ impl<A> InterestIndex<A> {
         if let Some(at) = admission.lapses_at {
             self.lapses.remove(&(at, id));
         }
-        let Target::Selection(selection) = target else { return true };
+        let Some(selection) = target.selection() else { return true };
         let Some(table) = self.tables.get_mut(&selection.table) else { return true };
         table.every_place.remove(&id);
         let drop_from = |entries: &mut HashMap<Vec<u8>, BTreeSet<InterestId>>, keys: &BTreeSet<Vec<u8>>| {
@@ -251,8 +276,15 @@ impl<A> InterestIndex<A> {
     pub fn witnesses(&self) -> impl Iterator<Item = (InterestId, &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &ReaderScope)> {
         self.interests.iter().filter_map(|(&id, registered)| match &registered.target {
             Target::Selection(_) => None,
-            Target::Witnessed(witness) => Some((id, witness, &registered.admission.scope)),
+            Target::Witnessed(witness) => Some((id, &witness.evidence, &registered.admission.scope)),
         })
+    }
+
+    pub fn valid(&self, id: InterestId) -> ValidSelect {
+        match self.target(id) {
+            Some(Target::Witnessed(witness)) => witness.evidence.selection().valid,
+            _ => ValidSelect::All,
+        }
     }
 
     /// Each live interest's authority, ascending by id.
