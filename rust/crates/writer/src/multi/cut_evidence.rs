@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::writer::WriteView;
 use rtdb_log::segment_log::SeatedLog;
-use rtdb_unit_store::{publication::UploadTag, unit_store::LineageStore};
+use rtdb_unit_store::{publication::{UploadTag, WriterEpoch as PublicationEpoch}, unit_store::LineageStore};
 use rtdb_value::coord::WriterEpoch;
 use std::sync::Arc;
 
@@ -225,7 +225,7 @@ impl WriteView<'_> {
     fn archive_feed(&self, epoch: super::AppendAuthority) -> ArchiveFeed {
         let options = &self.database.options;
         ArchiveSource { store: Arc::clone(&self.database.store), domain: options.domain.clone(), units: options.units.clone() }
-            .feed(options.database, WriterEpoch::new(epoch.epoch.0))
+            .feed(options.database, WriterEpoch(epoch.epoch.0))
     }
 
     pub async fn puncture_parked_records(&self, log: &DatabaseLog, segment: &SegmentRef, coverage: &logkeeper_contract::Checkpoint) -> Result<()> {
@@ -364,7 +364,11 @@ impl ArchiveSource {
     /// The feed of `database`'s archive, its packs sealed under publications tagged with the writer epoch `epoch`, as a writer's
     /// own publications are.
     pub fn feed(&self, database: Uuid, epoch: WriterEpoch) -> ArchiveFeed {
-        ArchiveFeed { tag: UploadTag::writer(Arc::clone(&self.store), database, epoch), source: self.clone(), database }
+        ArchiveFeed {
+            tag: UploadTag::writer(Arc::clone(&self.store), database, PublicationEpoch::new(epoch.0)),
+            source: self.clone(),
+            database,
+        }
     }
 }
 
