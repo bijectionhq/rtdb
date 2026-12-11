@@ -18558,6 +18558,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_shard_answers_keep_the_deciding_guard(self):
+        shell = "reservation-order"
+        for law, original, mutants in (
+            ("a shard writer's unrecorded conflict answers its deciding guard to the adapter, which Publish's reserve_on_conflict seals (SHARD-v2 R40)",
+             "Planned::Reply(Ok(receipt))", ("Planned::Reply(Ok(Receipt { reservation_guard: None, ..receipt }))",)),
+            ("an Xact coordinator's unrecorded conflict answers the decision's own receipt, deciding guard included (SHARD-v2 R40)",
+             "return Ok(Err(Decided::Answered(Ok(receipt)))),",
+             ("return Ok(Err(Decided::Answered(Ok(Receipt { reservation_guard: None, ..receipt })))),",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_ticket_redeems_once_at_home_and_a_staged_publish_takes_its_turn(self):
         shell = "reservation-order"
         for law, original, mutants in (

@@ -190,3 +190,27 @@ async fn a_row_lookup_answers_version_cell_place_deadline_and_kept_membership_an
     let (table, iid) = locate(&undefined, b"r1");
     assert_eq!(head.row_lookup(&storage, &table, iid).await.unwrap(), None, "a table never defined is not found");
 }
+
+/// SHARD-v2 R40 (wr-order handoff, Publish's `reserve_on_conflict`): the deciding guard of an unrecorded conflict reaches the adapter
+/// from a shard writer exactly as from the single log. The receipt a shard writer answers carries the guard that refused it (the
+/// second here, not the first) as request-local evidence, which the adapter seals into the conflict it redeems at home; an applied
+/// decision carries none. No shard path, owner or `Xact` coordinator, rebuilds the receipt without it. Unrun.
+#[tokio::test]
+async fn a_shard_writer_answers_the_deciding_guard_of_an_unrecorded_conflict() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let define = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(lasting_definition())]);
+    assert!(applied(&judged(&mut home, define).await));
+    let put = typed(&home, 2, Vec::new(), vec![put_lasting(b"r1", "bob", None)]);
+    assert!(applied(&judged(&mut home, put).await));
+
+    let conflicted = typed(&home, 3, vec![no_live("ada"), no_live("bob")], vec![put_lasting(b"r2", "cy", None)]);
+    let receipt = home.run(std::slice::from_ref(&conflicted)).await.remove(0).unwrap();
+    assert_eq!(receipt.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 1 })));
+    assert_eq!(receipt.reservation_guard, Some(no_live("bob")), "the deciding guard itself, not the first of the request");
+
+    let passing = typed(&home, 4, vec![no_live("ada")], vec![put_lasting(b"r3", "di", None)]);
+    let receipt = home.run(std::slice::from_ref(&passing)).await.remove(0).unwrap();
+    assert!(applied(receipt.adapter.as_ref().unwrap()));
+    assert_eq!(receipt.reservation_guard, None, "an applied decision answers no conflict evidence");
+}

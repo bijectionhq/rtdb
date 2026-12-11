@@ -520,6 +520,22 @@
       "require": {
         "a shard runtime's home charges its grants by the database's live policy (SHARD-v2 R40)": "let \\(home, log, mut home_writer, factory\\) = runtime\\.into_parts\\(\\);[^\\n]*\\n[^\\n]*\\n\\s*home\\.set_reservation_policy\\(self\\.reservation_limits_source\\(\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a shard writer's unrecorded conflict answers its deciding guard to the adapter, which Publish's reserve_on_conflict seals (SHARD-v2 R40)": "Ok\\(Decision::Answer\\(receipt\\)\\) => \\{\\s*released\\.push\\(grant\\.version\\);\\s*released\\.extend\\(grant\\.terminal\\);\\s*Planned::Reply\\(Ok\\(receipt\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "an Xact coordinator's unrecorded conflict answers the decision's own receipt, deciding guard included (SHARD-v2 R40)": "Ok\\(Decision::Answer\\(receipt\\)\\) => return Ok\\(Err\\(Decided::Answered\\(Ok\\(receipt\\)\\)\\)\\),"
+      }
     }
   ]
 }
