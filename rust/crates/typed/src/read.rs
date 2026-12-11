@@ -47,7 +47,7 @@ mod work;
 use minimum::{minimum_answer, ordered_minimum};
 
 pub use primary::{RowRange, RowWindow, require_primary_ranges};
-pub(crate) use primary::primary_cursor;
+pub(crate) use primary::{check_cursor as check_primary_cursor, primary_order};
 pub use work::{AccessPath, QueryWork, ReadWork, WorkClock};
 
 /// An operation of a typed read at one cut.
@@ -1045,6 +1045,7 @@ pub const SECTION_PAGE_WORK: usize = 1 << 12;
 pub(crate) fn ordered_row_plan(
     def: &TableDef, query: &Query, order: &[crate::filter::OrderKey], after: Option<&Keyset>,
 ) -> Option<index::OrderedPage> {
+    if primary_order(query, order) { return None; }
     let mut plan = index::ordered_page(def, &query.predicate, order, after)?;
     if let Some(SectionCursor { position: SectionPosition::Rows { suffix, place }, .. }) = &query.section_after {
         plan.after_candidate(suffix.clone(), place.clone());
@@ -2163,8 +2164,14 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
         Shape::Rows { project, order, limit, after } => {
             let limit = effective_limit(*limit);
             let mut first = BinaryHeap::new();
-            for (row, extra) in selected.filter(|(row, _)| after.as_ref().is_none_or(|after| after.precedes_row(order, row))) {
-                let key = Keyset::of_page(order, row, include_place, def.valid_time);
+            let primary = primary_order(query, order);
+            for (row, extra) in selected {
+                let key = if primary { primary::cursor(row, def.valid_time) }
+                    else { Keyset::of_page(order, row, include_place, def.valid_time) };
+                if after.as_ref().is_some_and(|after| {
+                    if primary { !Keyset::compare(order, after, &key).is_lt() }
+                    else { !after.precedes_row(order, row) }
+                }) { continue; }
                 let candidate = ReplayRow { key, order, row, extra };
                 if first.len() < limit + 1 {
                     first.push(candidate);

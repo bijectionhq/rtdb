@@ -1394,11 +1394,11 @@ async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
     let (rows, resume) = answered_rows(&page);
     let ids = (0..4u16).map(|id| id.to_be_bytes().to_vec()).collect::<Vec<_>>();
     assert_eq!(rows.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>(), ids);
-    let last = Value::Id(3u16.to_be_bytes().to_vec());
-    assert_eq!(resume, Some(Keyset(vec![last.clone(), last])));
+    let last = Value::Binary(row_key(b"public", &3u16.to_be_bytes()));
+    assert_eq!(resume, Some(Keyset(vec![last])));
     assert!(page.recorded_answers[0].is_some());
     let [work] = page.work.as_slice() else { panic!("expected one query work report") };
-    assert_eq!(work.access, AccessPath::PlaceSeek);
+    assert_eq!(work.access, AccessPath::PrimaryKeySeek);
     assert_eq!((work.rows_examined, work.rows_returned), (5, 4));
 }
 
@@ -1423,7 +1423,7 @@ async fn typed_read_work_excludes_superseded_and_deleted_versions_across_files()
     ].into_iter().map(|(id, text)| (id.to_vec(), Some(text.to_owned()))).collect();
     assert_eq!(live, expected, "eight keys and a live one, two of them deleted and one put again");
     let [work] = whole.work.as_slice() else { panic!("expected one report") };
-    assert_eq!(work.access, rtdb_typed::read::AccessPath::PlaceSeek);
+    assert_eq!(work.access, rtdb_typed::read::AccessPath::PrimaryKeySeek);
     assert_eq!((work.rows_examined, work.rows_returned), (7, 7));
 
     let (count, _) = driver.adapter_read(
@@ -2009,7 +2009,7 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
             seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
             match resume {
                 Some(resume) => {
-                    assert_eq!(resume.0.last(), seen.last().map(|id| rtdb_typed::model::Value::Id(id.clone())).as_ref(),
+                    assert_eq!(resume.0.last(), seen.last().map(|id| rtdb_typed::model::Value::Binary(rtdb_value::place::row_key(b"public", id))).as_ref(),
                         "a page resumes after its last row");
                     after = Some(resume);
                 }

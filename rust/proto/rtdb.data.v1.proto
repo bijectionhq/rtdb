@@ -1695,7 +1695,8 @@ message Query {
     repeated OrderKey order = 2;
     // Zero selects the server default; at most 4096.
     uint32 limit = 3;
-    // Resume strictly after this position of order.
+    // Echo Answer.Rows.resume, exclusive. Single-place ID order uses a binary
+    // storage key followed by a valid start on valid-time tables.
     Keyset after = 4;
   }
   // One committed page in unit-index key order. The predicate must require

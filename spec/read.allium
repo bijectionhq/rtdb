@@ -147,9 +147,9 @@ entity TypedRead {
     -- Its continuation is exclusive by storage key and valid start where the table has valid time.
     -- The caller can reopen a retained cut or use a new cut for the next page.
     -- A continuation names an admitted returned row, and an unresolved empty matching prefix is refused.
-    -- Ordinary Rows uses a compatible ordered section or a bounded primary row window, including descending single-place id order.
-    -- When an id order differs from storage order across places, it requires the complete selection to fit in the primary window.
-    -- Ordinary Rows keeps its existing id cursor and refuses when it cannot decide the next matching row within the window.
+    -- A Rows request in single-place id order uses the physical primary path and the same storage-key and valid-start cursor, in its requested direction.
+    -- Other Rows orders use an admitted ordered section or require the complete selection to fit in the primary window for a cross-place id sort.
+    -- A Rows page that cannot seal its next matching row within the window refuses.
     -- A Rows answer witness records erasure subjects from the admitted page inputs without a second data seek.
     -- Live row histories check the header allowance before collecting candidates for a key.
     -- A placed primary range is read at every owner of its cells under the read's one pinned cut, each owner seeking its own bounded window with a page allowance of its own.

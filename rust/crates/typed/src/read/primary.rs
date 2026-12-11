@@ -80,7 +80,7 @@ pub(crate) fn primary_cursor(cursor: &Keyset, temporal: bool) -> Option<(&[u8], 
     }
 }
 
-fn cursor(row: &Row, temporal: bool) -> Keyset {
+pub(super) fn cursor(row: &Row, temporal: bool) -> Keyset {
     let mut values = vec![Value::Binary(row.key())];
     if temporal { values.push(Value::Timestamp(row.valid.from)); }
     Keyset(values)
@@ -148,16 +148,25 @@ fn ranges(predicate: &Predicate, destinations: Option<&BTreeSet<Vec<u8>>>, after
     ranges
 }
 
-fn legacy_position(query: &Query, order: &[OrderKey], after: Option<&Keyset>) -> Result<Option<(Vec<u8>, Option<i64>)>> {
-    let predicate = &query.predicate;
-    let Some(after) = after else { return Ok(None); };
-    let Some(Value::Id(id)) = after.0.get(order.len()) else { return Err(unbounded("A primary id cursor must hold the row id")); };
-    let id_value = &after.0[order.len()];
-    if after.0[..order.len()].iter().any(|value| value != id_value) {
-        return Err(unbounded("The cursor's id order values disagree with its id"));
+/// Whether an ordinary row order is the physical order within its one explicit place.
+pub(crate) fn primary_order(query: &Query, order: &[OrderKey]) -> bool {
+    !query.predicate.spans_places() && !query.predicate.has_membership()
+        && order.len() <= 1 && order.iter().all(|key| key.column == Column::Id)
+        && super::query_unit(query).is_none()
+}
+
+/// Validates the shared physical cursor against the query's selected places.
+pub(crate) fn check_cursor(predicate: &Predicate, after: Option<&Keyset>, temporal: bool) -> std::result::Result<(), String> {
+    let Some(after) = after else { return Ok(()) };
+    let (key, _) = primary_cursor(after, temporal)
+        .ok_or("A primary row cursor holds a binary storage key and, for valid-time tables, a valid start")?;
+    let (place, id) = rtdb_value::place::split_key(key).ok_or("Invalid primary row cursor key")?;
+    if !(1..=crate::model::MAX_KEY_BYTES).contains(&place.len())
+        || !(1..=crate::model::MAX_KEY_BYTES).contains(&id.len()) || !predicate.admits_place(place)
+    {
+        return Err("The primary row cursor must name a row key in the selected places".into());
     }
-    let place = predicate.places.first().expect("a single selected place");
-    Ok(Some((row_key(place, id), after.valid_start(order))))
+    Ok(())
 }
 
 pub(super) async fn answer<S: SectionSource>(
@@ -166,11 +175,8 @@ pub(super) async fn answer<S: SectionSource>(
 ) -> Result<(Answer<AdapterRow>, Option<Timestamp>)> {
     let temporal = defined.def.valid_time;
     let spans_places = query.predicate.spans_places();
-    let (project, limit, after, legacy, complete_order) = match &query.shape {
-        Shape::PrimaryRows { project, limit, after } => {
-            let after = after.as_ref().and_then(|after| primary_cursor(after, temporal)).map(|(key, start)| (key.to_vec(), start));
-            (project, *limit, after, None, false)
-        }
+    let (project, limit, after, order) = match &query.shape {
+        Shape::PrimaryRows { project, limit, after } => (project, *limit, after.as_ref(), None),
         Shape::Rows { project, order, limit, after } => {
             if order.iter().any(|key| key.column != Column::Id) {
                 return Err(unbounded("Rows needs a compatible ordered index for this order"));
@@ -181,27 +187,26 @@ pub(super) async fn answer<S: SectionSource>(
             if super::query_unit(query).is_some() {
                 return Err(unbounded("A bounded unit lookup requires UnitRows"));
             }
-            let complete_order = spans_places || destinations.is_some();
-            let position = if complete_order { None } else { legacy_position(query, order, after.as_ref())? };
-            (project, *limit, position, Some((order.as_slice(), after.as_ref())), complete_order)
+            (project, *limit, after.as_ref(), Some(order.as_slice()))
         }
         _ => unreachable!("a primary row plan answers row pages"),
     };
-    let reverse = legacy.and_then(|(order, _)| order.first()).is_some_and(|key| key.descending);
-    let after = after.as_ref().map(|(key, start)| (key.as_slice(), *start));
+    let id_order = order.filter(|order| !primary_order(query, order));
+    let reverse = order.and_then(|order| order.first()).is_some_and(|key| key.descending);
+    let physical_after = after.filter(|_| id_order.is_none()).and_then(|after| primary_cursor(after, temporal));
     let limit = effective_limit(limit);
     let rows = NonZeroUsize::new(limit).expect("a row page has a positive limit");
     if destinations.is_some_and(|places| places.len() > limit.saturating_add(1024)) {
         return Err(unbounded("The primary row window cannot open every selected destination"));
     }
-    let takes = ranges(&query.predicate, destinations, after, reverse);
+    let takes = ranges(&query.predicate, destinations, physical_after, reverse);
     let window = source.primary_rows(defined, &takes, rows, budget).await?;
-    let path = if legacy.is_none() { AccessPath::PrimaryKeySeek }
+    let path = if id_order.is_none() { AccessPath::PrimaryKeySeek }
         else if query.predicate.every_place() { AccessPath::WholeTable }
         else { AccessPath::PlaceSeek };
     if let Some(work) = &mut work { work.path(path, None); }
     let more_keys = window.keys_examined > limit;
-    if complete_order && more_keys {
+    if id_order.is_some() && more_keys {
         return Err(unbounded("The cross-place id order does not fit one primary window; use PrimaryRows"));
     }
     let compare = |a: &[u8], b: &[u8]| if reverse { b.cmp(a) } else { a.cmp(b) };
@@ -214,9 +219,8 @@ pub(super) async fn answer<S: SectionSource>(
         if more_keys && window.frontier.as_ref().is_some_and(|end| compare(&key, end).is_gt()) { continue; }
         candidates.push((key, None, (Cow::Borrowed(row), super::AdapterOrigin::Staged)));
     }
-    let keyset = |row: &Row| legacy.map_or_else(|| cursor(row, temporal), |(order, _)| Keyset::of_page(order, row, spans_places, temporal));
-    if complete_order {
-        let (order, _) = legacy.expect("the legacy order can require a complete key window");
+    let keyset = |row: &Row| id_order.map_or_else(|| cursor(row, temporal), |order| Keyset::of_page(order, row, spans_places, temporal));
+    if let Some(order) = id_order {
         candidates.sort_by_cached_key(|(_, _, (row, _))| ReorderedRow { key: keyset(row), order });
     } else {
         candidates.sort_unstable_by(|(left, _, (a, _)), (right, _, (b, _))| {
@@ -230,16 +234,16 @@ pub(super) async fn answer<S: SectionSource>(
         .filter_map(|(_, _, (row, _))| row.expires.map(Timestamp)).min());
     let table = defined.def.table.table_ref();
     for (key, version, (row, origin)) in candidates {
-        if after.is_some_and(|(key_at, start)| {
+        if physical_after.is_some_and(|(key_at, start)| {
             !compare(&key, key_at).then_with(|| Some(row.valid.from).cmp(&start)).is_gt()
                 || key.as_slice() == key_at && start.is_none()
-        }) || legacy.is_some_and(|(order, after)| after.is_some_and(|after| !after.precedes_row(order, &row)))
+        }) || id_order.zip(after).is_some_and(|(order, after)| !after.precedes_row(order, &row))
             || !query.predicate.valid.admits(&row.valid)
         {
             continue;
         }
         if let Some(work) = &mut work { work.examined(1, false); }
-        if legacy.is_some() {
+        if order.is_some() {
             match version {
                 Some(version) => erasure.add_version(&table, version, &row, budget)?,
                 None => erasure.add_units(&row, budget)?,
@@ -251,7 +255,7 @@ pub(super) async fn answer<S: SectionSource>(
         page.push((project.apply(row.into_owned()), origin));
     }
     let resume = if more_keys {
-        if legacy.is_some() { return Err(unbounded("Rows cannot certify its next matching row within the primary window")); }
+        if order.is_some() { return Err(unbounded("Rows cannot certify its next matching row within the primary window")); }
         Some(last.ok_or_else(|| unbounded("A primary row page cannot certify an empty matching prefix within its work allowance"))?)
     } else {
         None

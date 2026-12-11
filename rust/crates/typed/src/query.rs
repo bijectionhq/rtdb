@@ -204,6 +204,9 @@ impl Query {
             Shape::Rows { project: projection, order, after, .. } => {
                 project(projection)?;
                 check_order(order, def)?;
+                if crate::read::primary_order(self, order) {
+                    return crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time);
+                }
                 match after {
                     Some(after) if after.0.len() == order.len() + 1 => Ok(()),
                     Some(after) if (after.0.len() == order.len() + 2
@@ -239,17 +242,7 @@ impl Query {
                 if !self.staged.is_empty() || self.section_after.is_some() {
                     return Err("A primary row page requires a committed view and a storage-key continuation".into());
                 }
-                if let Some(after) = after {
-                    let (key, _) = crate::read::primary_cursor(after, def.valid_time)
-                        .ok_or("A primary row cursor holds a binary storage key and, for valid-time tables, a valid start")?;
-                    let Some((place, id)) = rtdb_value::place::split_key(key) else { return Err("Invalid primary row cursor key".into()); };
-                    if !(1..=super::model::MAX_KEY_BYTES).contains(&place.len())
-                        || !(1..=super::model::MAX_KEY_BYTES).contains(&id.len()) || !self.predicate.admits_place(place)
-                    {
-                        return Err("A primary row cursor must name a row key in the selected places".into());
-                    }
-                }
-                Ok(())
+                crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time)
             }
             Shape::Count => Ok(()),
             Shape::CompleteCount if self.staged.is_empty() && self.section_after.is_none() => Ok(()),
