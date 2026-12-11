@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, btree_map::Entry as MapEntry};
+use std::collections::{BTreeMap, HashSet, btree_map::Entry as MapEntry};
 
 use prost::Message;
 use rtdb_value::schema::{Framed, Schema, SchemaId, behind_schema};
@@ -16,6 +16,7 @@ pub struct SchemaInventory {
 #[derive(Clone, Debug)]
 struct FamilySchemas {
     write: SchemaId,
+    ancestors: HashSet<SchemaId>,
     /// Read like any family, but admitted only where a path that first writes it says so ([`SchemaInventory::add_lazy`]).
     lazy: bool,
 }
@@ -36,12 +37,16 @@ impl SchemaInventory {
         let MapEntry::Vacant(slot) = self.families.entry(S::NAME) else {
             return Err(Anomaly::from_code(crate::errors::DUPLICATE_CLAIM, format!("Two schemas claim {}", S::NAME)));
         };
-        slot.insert(FamilySchemas { write: S::ID, lazy });
+        let ancestors: HashSet<_> = S::ANCESTORS.iter().map(|ancestor| ancestor.id).collect();
+        if ancestors.len() != S::ANCESTORS.len() || ancestors.contains(&S::ID) {
+            return Err(invalid(format!("Duplicate schema identity in the lineage of {}", S::NAME)));
+        }
+        slot.insert(FamilySchemas { write: S::ID, ancestors, lazy });
         Ok(())
     }
 
     pub fn reads(&self, family: &str, id: SchemaId) -> bool {
-        self.families.get(family).is_some_and(|schemas| schemas.write == id)
+        self.families.get(family).is_some_and(|schemas| schemas.write == id || schemas.ancestors.contains(&id))
     }
 
     /// The write schemas an open admits: every family but the lazy ones.
@@ -55,7 +60,13 @@ impl SchemaInventory {
     }
 
     pub fn advertised(&self) -> AdvertisedSchemas {
-        let families = self.families.iter().map(|(&family, schemas)| (family.to_owned(), schemas.write.0)).collect();
+        let families = self.families.iter().map(|(&family, schemas)| {
+            let mut ids = Vec::with_capacity(1 + schemas.ancestors.len());
+            ids.push(schemas.write.0);
+            ids.extend(schemas.ancestors.iter().map(|ancestor| ancestor.0));
+            ids.sort_unstable();
+            (family.to_owned(), ids)
+        }).collect();
         AdvertisedSchemas(families)
     }
 
@@ -71,13 +82,13 @@ impl SchemaInventory {
 
 /// Wire-serializable advertisement of every schema id a pool member reads, per family (Pass B §3.3).
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct AdvertisedSchemas(BTreeMap<String, [u8; 32]>);
+pub struct AdvertisedSchemas(BTreeMap<String, Vec<[u8; 32]>>);
 
 impl AdvertisedSchemas {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
     pub fn reads(&self, family: &str, id: SchemaId) -> bool {
-        self.0.get(family) == Some(&id.0)
+        self.0.get(family).is_some_and(|ids| ids.contains(&id.0))
     }
 
     pub fn reads_admitted(&self, admitted: &AdmittedSchemas) -> bool {
@@ -241,13 +252,18 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 mod tests {
     use super::*;
     use crate::{Entry, RegisterSet};
+    use rtdb_value::schema::Ancestor;
 
     struct Current;
     struct Earlier;
+    struct Unrelated;
 
     impl Schema for Current {
         const NAME: &'static str = Earlier::NAME;
         const ID: SchemaId = SchemaId([2; 32]);
+        const ANCESTORS: &'static [Ancestor<Self>] = &[
+            Ancestor { id: Earlier::ID, decode_and_upgrade: |bytes| Earlier::try_decode(bytes).map(|_| Current) },
+        ];
 
         fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
         fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
@@ -256,6 +272,14 @@ mod tests {
     impl Schema for Earlier {
         const NAME: &'static str = "rtdb.test.Record";
         const ID: SchemaId = SchemaId([1; 32]);
+
+        fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
+        fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
+    }
+
+    impl Schema for Unrelated {
+        const NAME: &'static str = Earlier::NAME;
+        const ID: SchemaId = SchemaId([3; 32]);
 
         fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
         fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
@@ -270,11 +294,11 @@ mod tests {
         let empty = AdmittedSchemas::default();
         let first = empty.admissions(&old).unwrap().unwrap();
         let previous = empty.apply(first, &old).unwrap();
-        assert_eq!(previous.admissions(&new).unwrap_err().code.name, "rtdb.history/behind-schema");
-        let next = empty.admissions(&new).unwrap().unwrap();
+        assert_eq!(AdmittedSchemas::restore(&previous.snapshot(&old).unwrap(), &new).unwrap(), previous);
+        let next = previous.admissions(&new).unwrap().unwrap();
         let frame = Framed::encode(&next).unwrap().into_untyped();
-        assert_eq!(empty.fold(&frame, &old).unwrap_err().code.name, "rtdb.history/behind-schema");
-        let advanced = empty.fold(&frame, &new).unwrap();
+        assert_eq!(previous.fold(&frame, &old).unwrap_err().code.name, "rtdb.history/behind-schema");
+        let advanced = previous.fold(&frame, &new).unwrap();
         assert_eq!(advanced.schemas().collect::<Vec<_>>(), vec![(Current::NAME, Current::ID)]);
         assert!(advanced.admissions(&new).unwrap().is_none());
         assert_eq!(advanced.admissions(&old).unwrap_err().code.name, "rtdb.history/behind-schema");
@@ -297,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn a_candidate_cannot_replace_the_admitted_schema_with_an_unreadable_identity() {
+    fn a_candidate_and_its_members_must_read_the_admitted_and_proposed_identities() {
         let mut old = SchemaInventory::default();
         old.add::<Earlier>().unwrap();
         let mut new = SchemaInventory::default();
@@ -305,8 +329,20 @@ mod tests {
         let empty = AdmittedSchemas::default();
         let earlier = empty.apply(empty.admissions(&old).unwrap().unwrap(), &old).unwrap();
         assert!(!earlier.eligible(&new, [&old, &new]));
-        assert!(!earlier.eligible(&new, [&new]));
-        let advanced = empty.apply(empty.admissions(&new).unwrap().unwrap(), &new).unwrap();
+        assert!(earlier.eligible(&new, [&new]));
+        assert!(!earlier.eligible_advertised(&new, [&old.advertised(), &new.advertised()]));
+        assert!(earlier.eligible_advertised(&new, [&new.advertised()]));
+        let mut unrelated = SchemaInventory::default();
+        unrelated.add::<Unrelated>().unwrap();
+        let unknown = SchemaAdmitted::from_single(Unrelated::NAME, Unrelated::ID);
+        let unknown = empty.apply(unknown, &unrelated).unwrap();
+        assert!(!unknown.eligible(&new, [&new]));
+        assert_eq!(
+            unknown.apply(SchemaAdmitted::from_single(Current::NAME, Current::ID), &new)
+                .unwrap_err().code.name,
+            "rtdb.history/behind-schema",
+        );
+        let advanced = earlier.apply(earlier.admissions(&new).unwrap().unwrap(), &new).unwrap();
         assert!(advanced.eligible(&new, [&old, &new]));
         assert!(!advanced.eligible(&old, [&old]));
     }
