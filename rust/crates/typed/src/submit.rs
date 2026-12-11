@@ -9,10 +9,10 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use rtdb_index::total::Overflow;
-use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId}, hash::Digest};
+use rtdb_index::{total::Overflow, witness::{DerivedFootprint, MembershipRange, WitnessEvidence}};
+use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
 
-use crate::{filter::Predicate, model::{Defined, Row, SectionCoverage, StageLease, TableDef, TableName, Value as TypedValue}};
+use crate::{filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, SectionCoverage, StageLease, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
 use rtdb_value::place::row_key;
 
 /// Work performed for this attempt, excluded from receipts and the ordered request encoding.
@@ -186,6 +186,52 @@ impl Guard {
             Self::Witnessed { .. } | Self::Answer { .. } => {}
         }
     }
+
+    pub fn indexed_basis(&self) -> Option<(&Predicate, Option<Version>)> {
+        match self {
+            Self::Absent { predicate } if predicate.has_membership() => Some((predicate, None)),
+            Self::Unchanged { predicate, since } if predicate.has_membership() => Some((predicate, Some(Version(*since)))),
+            _ => None,
+        }
+    }
+}
+
+/// A guard's destinations at its admitted basis and the registry dependency that selected them.
+pub struct IndexedGuardBasis {
+    pub data: Option<Predicate>,
+    pub registry: WitnessEvidence<WitnessSelection, SummaryWitness>,
+}
+
+impl IndexedGuardBasis {
+    /// The caller supplies admitted registry entries from the same cut, including the table's own visibility and mask.
+    pub fn capture(
+        predicate: &Predicate, cut: TimedCut, incarnation: u64, scope: &ReaderScope,
+        mut members: impl FnMut(&[u8], MembershipOperand<'_>) -> AnomalyResult<(BTreeSet<Vec<u8>>, MembershipRange)>,
+    ) -> AnomalyResult<Self> {
+        let mut places: BTreeSet<_> = predicate.exact_destinations().cloned().collect();
+        let mut footprint = DerivedFootprint::place_selection();
+        for (family, operand) in predicate.memberships() {
+            let (selected, dependency) = members(family, operand)?;
+            places.extend(selected);
+            footprint = footprint.with_membership(dependency);
+        }
+        let registry = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(predicate), footprint, cut.system_time);
+        let data = (!places.is_empty()).then(|| Predicate {
+            table: predicate.table.clone(), places, families: BTreeSet::new(), valid: predicate.valid, filter: predicate.row_filter().cloned(),
+        });
+        Ok(Self { data, registry })
+    }
+}
+
+pub struct IndexedGuardSelection {
+    pub data: Option<Predicate>,
+    pub registry_changed: Option<Version>,
+}
+
+#[derive(Clone, Copy)]
+pub enum IndexedGuardError {
+    InvalidPredicate,
+    History(ChangeError),
 }
 
 /// A declared column's value in a put: a literal, or a commit term the judge fills at ordering.
@@ -1107,6 +1153,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn unique_holders(&self, read: &UniqueRead) -> Result<u64, Refusal>;
     /// Every version visible at the head that a guard's predicate may match, sought at the predicate's places alone.
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal>;
+    fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError>;
     /// Complete committed row evidence for a bound's clearance, independent of user guard visibility.
     fn bound_clearance_rows(&self, table: &TableName) -> Result<Vec<&Row>, Refusal> {
         self.visible(table, &crate::bound::clearance_rows(table))

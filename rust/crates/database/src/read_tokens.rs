@@ -145,6 +145,8 @@ impl ReadTokens {
         }
         let footprint = match guard {
             Guard::Absent { predicate } | Guard::Unchanged { predicate, .. } => {
+                let resolved = predicate.literal_union();
+                let predicate = resolved.as_ref().unwrap_or(predicate);
                 if predicate.has_membership() { return Err(ReservationConflictToken::invalid()); }
                 Footprint::Predicate(predicate.clone())
             }
@@ -291,6 +293,18 @@ mod tests {
         assert!(payload.starts_with(&expected));
         assert!(super::tokens::open_read_token::<ReservationConflictToken>(Uuid::nil(), &Key, &sealed).await.is_err());
         assert!(super::tokens::open_read_token::<AnswerReadToken>(id, &Key, &sealed).await.is_err());
+        use rtdb_typed::filter::{Filter, PlaceSetSelector, PlaceSetUnion};
+        let literal_union = Guard::Absent { predicate: Predicate {
+            places: Default::default(),
+            filter: Some(Filter::PlaceSetUnion {
+                union: PlaceSetUnion::new([PlaceSetSelector::ExactDestination(b"one".to_vec())]).unwrap(),
+                residual: None,
+            }),
+            ..predicate
+        } };
+        let literal = tokens.seal_reservation_conflict(evidence.clone(), &literal_union, &scope, |_| Ok(())).await.unwrap();
+        let literal = super::tokens::open_read_token::<ReservationConflictToken>(id, &Key, &literal).await.unwrap();
+        assert_eq!(literal, payload);
         assert!(tokens.seal_reservation_conflict(evidence, &guard, &ReaderScope::PublicOnly, |_| Ok(())).await.is_err());
     }
 

@@ -2,6 +2,38 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "indexed absence checks only the resolved data destinations": "(?s)fn guard_conflict<.*?Guard::Absent \\{ predicate \\} => \\{\\s*let predicate = if predicate\\.has_membership\\(\\) \\{\\s*let Some\\(data\\) = &indexed\\(predicate, None\\)\\?\\.data else \\{ return Ok\\(None\\); \\};\\s*data\\s*\\} else \\{ predicate \\};\\s*let visible = view\\.visible\\(&predicate\\.table, predicate\\)\\?;.*?predicate\\.matches\\(row\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis": "(?s)judge_step::check_unchanged_basis\\(predecessor\\.0, since\\.0\\).*?let selection = indexed\\(predicate, Some\\(since\\)\\)\\?;\\s*if selection\\.registry_changed\\.is_some_and\\(\\|at\\| at <= since \\|\\| at > predecessor\\).*?let Some\\(data\\) = &selection\\.data else \\{ return Ok\\(selection\\.registry_changed\\); \\};\\s*\\(data, selection\\.registry_changed\\).*?view\\.view\\.changes\\(predicate, since\\).*?predicate\\.matches\\(row\\).*?\\.chain\\(registry_changed\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "indexed guards replay scoped registry histories at their retained basis and require the owning topology": "(?s)fn indexed_guard_selection\\(\\s*view: &View.*?if !view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_absent\\(\\) \\{ return Ok\\(Err\\(History\\(ChangeError::Unavailable\\)\\)\\); \\}.*?change_basis_time\\(view, since\\)\\?.*?else \\{ view\\.reads\\.range\\(&table, &lo, &hi\\)\\? \\};.*?let access = scope\\.for_table\\(label\\.is_some\\(\\)\\);.*?unmasked_generation\\(view, &table, generation, events\\).*?cut == view\\.cut \\|\\| !event_after\\(event, cut\\).*?replay_members\\(&defined\\.def, generation, &dependency, rows\\.iter\\(\\), access, label\\)\\?;.*?witnessed_changes\\(view, definitions, &basis\\.registry, scope, false\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/memory.rs"
+      ],
+      "require": {
+        "embedded indexed guards capture the same retained registry basis and judge its ordered dependency": "(?s)fn indexed_guard\\(.*?let at = since\\.map_or\\(db\\.head, \\|version\\| version\\.0\\);.*?db\\.retained\\(at\\).*?IndexedGuardBasis::capture\\(predicate, cut, db\\.state\\.incarnation, scope,.*?table\\.visible\\(events, \\|event\\| event\\.erased\\(erased\\)\\).*?read::replay_members\\(&table\\.def\\.def, table\\.generation, &dependency, rows\\.iter\\(\\), access, label\\)\\?;.*?db\\.match_witness\\(&basis\\.registry, Use::Unchanged, scope, cut\\.system_time, false\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/submit.rs"
       ],
       "require": {

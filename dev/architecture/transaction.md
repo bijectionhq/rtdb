@@ -243,6 +243,11 @@ The request's encoding plus the key and value bytes of every named typed row can
 One mutation, sealed guard or non-predicate condition member with its row can cost up to 2 MiB.
 With `typed.byte-budgeted-selectors`, ordinary and conditional predicate guards draw from the whole append envelope.
 An exact-destination `PlaceSetUnion` in an `Absent` or `Unchanged` predicate is lowered to its distinct literal places and residual before any guard seek.
+With `typed.place-set-indexed-guard`, an indexed guard resolves registry membership under its own reader scope and erase mask.
+`Absent` opens membership at the ordered predecessor and tests the residual over its admitted data destinations at the assigned commit time.
+`Unchanged` opens membership at `since` and judges the signed registry intervals together with the ordinary row predicate at those destinations.
+An empty membership selection supplies no data seek.
+The ordered path requires the pinned owner evidence for any placed indexed guard and refuses the decision if that evidence is unavailable.
 Each put pays for the row it names through `Row::charged_bytes`.
 With `typed.shared-answer-recipe-budget`, the sealed contents of answer recipes in ordinary and conditional guards use the same 4 MiB budget as Read and SealedRead.
 `AppendEnvelope.max_answer_recipe_bytes` advertises that allowance, while handles and protobuf framing count toward the append.

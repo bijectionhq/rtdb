@@ -73,6 +73,10 @@ impl Predecessor for View {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).collect())
     }
 
+    fn indexed_guard_selection(&self, _: &Predicate, _: Option<Version>) -> Result<&rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError> {
+        Err(rtdb_typed::submit::IndexedGuardError::History(ChangeError::Unavailable))
+    }
+
     fn changes(&self, predicate: &Predicate, _: Version) -> Result<&TableChanges, ChangeError> {
         self.changes.get(&predicate.table).ok_or(ChangeError::Unavailable)
     }
@@ -1007,6 +1011,9 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         }
         fn unique_holders(&self, read: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { self.0.unique_holders(read) }
         fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> { self.0.visible(table, predicate) }
+        fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError> {
+            self.0.indexed_guard_selection(predicate, since)
+        }
         fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> { self.0.changes(predicate, after) }
         fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.witness_conflict(sealed, time) }
         fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.answer_conflict(sealed, recipe, time) }

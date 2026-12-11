@@ -472,6 +472,11 @@ value TypedPredicate {
     -- A family selects every place whose bytes up to the member separator are the family.
     -- None of either selects every place of the table.
     -- An exact-destination PlaceSetUnion contributes its distinct literal places and its residual as an ordinary predicate guard.
+    -- Indexed PlaceSet and PlaceSetUnion guards resolve the distinct member destinations from the guarded reader's scoped, masked registries.
+    -- Absent selects at the ordered predecessor and evaluates the data residual at the assigned commit time.
+    -- Unchanged selects at its retained basis and requires both the registry intervals and the selected data predicate to stay unchanged.
+    -- The absence of admitted destinations produces an empty data dependency.
+    -- A placed assertion requires the common cut and evidence of the owners of its registry and data cells.
     table: String
     places: Set<String>
     families: Set<String>

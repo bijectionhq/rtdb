@@ -469,6 +469,9 @@ message Unchanged {
 
 message Guard {
   // An exact-destination PlaceSetUnion in a predicate guards its distinct named places.
+  // A PlaceSet or indexed PlaceSetUnion resolves at the predecessor for Absent
+  // and at Unchanged.since for Unchanged. A changed registry dependency can
+  // fail Unchanged even when the data table did not change.
   oneof guard {
     Unchanged unchanged = 1;
     // No row version visible at the decision satisfies the predicate.

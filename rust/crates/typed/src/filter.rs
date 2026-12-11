@@ -600,6 +600,11 @@ impl Predicate {
         if self.memberships().any(|(family, membership)| family.is_empty() || self.table == membership.registry.table) {
             return Err("An indexed selector resolves a named family through a different typed table".to_owned());
         }
+        if self.exact_destinations().any(|place| place.len() > super::model::MAX_KEY_BYTES)
+            || self.memberships().any(|(_, membership)| membership.registry.place.len() > super::model::MAX_KEY_BYTES)
+        {
+            return Err("A place-set destination or registry place exceeds the place key limit".to_owned());
+        }
         self.check_filter(def, self.row_filter())
     }
 

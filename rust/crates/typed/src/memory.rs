@@ -33,7 +33,8 @@ use crate::{
     read::{self, AdapterOrigin, ReadResult},
     reservation::{self, AfterConflict, Requirement, Standing},
     submit::{
-        ChangeError, Evidence, ExpiryEntry, FamilyHoldVersion, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
+        ChangeError, Evidence, ExpiryEntry, FamilyHoldVersion, Guard, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError,
+        IndexedGuardSelection, Mutation, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
         reaction::{ReactionRegistry, require_read_scope},
     },
@@ -1371,10 +1372,43 @@ struct PredecessorView<'a> {
     scope: &'a ReaderScope,
     rows: BTreeMap<RowKey, Vec<Row>>,
     changes: Vec<(Predicate, Version, TableChanges)>,
+    indexed_guards: BTreeMap<(Predicate, Option<Version>), Result<IndexedGuardSelection, IndexedGuardError>>,
     units: Vec<UnitVersion>,
 }
 
 impl<'a> PredecessorView<'a> {
+    fn indexed_guard(
+        db: &MemoryDatabase, predicate: &Predicate, since: Option<Version>, erased: &BTreeSet<UnitDigest>, scope: &ReaderScope,
+    ) -> Result<IndexedGuardSelection, IndexedGuardError> {
+        let at = since.map_or(db.head, |version| version.0);
+        if at < db.retention.floor {
+            return Err(IndexedGuardError::History(ChangeError::Retired { floor: Version(db.retention.floor) }));
+        }
+        let state = db.retained(at).map_err(|_| IndexedGuardError::History(ChangeError::Unavailable))?;
+        let cut = db.timed_cut(at, state);
+        let mut registry_rows = BTreeMap::new();
+        let basis = IndexedGuardBasis::capture(predicate, cut, db.state.incarnation, scope, |family, operand| {
+            let registry = operand.registry;
+            let table = state.tables.get(&registry.table).ok_or_else(|| read::unknown_table(&registry.table))?;
+            let dependency = read::membership_dependency(&table.def.def, operand, family, table.generation, cut.system_time)?;
+            let access = scope.for_table(table.visibility.is_some());
+            let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
+            if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
+            let rows = registry_rows.entry((registry.table.clone(), registry.place.clone())).or_insert_with(|| {
+                let (lo, hi) = crate::seek::place_rows(&registry.place);
+                table.rows.range(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))
+                    .map(|(row, _)| row).collect::<Vec<_>>()
+            });
+            let members = read::replay_members(&table.def.def, table.generation, &dependency, rows.iter(), access, label)?;
+            Ok((members, dependency))
+        }).map_err(|_| IndexedGuardError::InvalidPredicate)?;
+        let registry_changed = if since.is_some() {
+            db.match_witness(&basis.registry, Use::Unchanged, scope, cut.system_time, false)
+                .map_err(|_| IndexedGuardError::History(ChangeError::Unavailable))?
+        } else { None };
+        Ok(IndexedGuardSelection { data: basis.data, registry_changed })
+    }
+
     fn compare_ranked_answer(
         &self, answer: &RecordedAnswer, defined: &Defined, places: BTreeSet<Vec<u8>>, time: Timestamp, access: RowAccess<'_>,
     ) -> Result<bool, Refusal> {
@@ -1409,8 +1443,16 @@ impl<'a> PredecessorView<'a> {
                 }));
             }
         }
+        let mut indexed_guards = BTreeMap::new();
+        for (predicate, since) in submit.all_guards().filter_map(Guard::indexed_basis) {
+            if db.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err()) { continue; }
+            indexed_guards.entry((predicate.clone(), since)).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope));
+        }
         let changes = submit.all_guards().filter_map(|guard| {
             let Guard::Unchanged { predicate, since } = guard else { return None };
+            let predicate = if predicate.has_membership() {
+                indexed_guards.get(&(predicate.clone(), Some(Version(*since))))?.as_ref().ok()?.data.as_ref()?
+            } else { predicate };
             let mut changes = TableChanges::default();
             for (_, entry) in db.history.range((std::ops::Bound::Excluded(*since), std::ops::Bound::Unbounded)) {
                 if let Some(change) = entry.changes.get(&predicate.table) {
@@ -1425,7 +1467,7 @@ impl<'a> PredecessorView<'a> {
             }
             Some((predicate.clone(), Version(*since), changes))
         }).collect();
-        Self { db, reflected, family, erased, scope, rows, changes, units }
+        Self { db, reflected, family, erased, scope, rows, changes, indexed_guards, units }
     }
 }
 
@@ -1476,6 +1518,10 @@ impl Predecessor for PredecessorView<'_> {
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows)
             .filter(|row| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid)).collect())
+    }
+    fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError> {
+        self.indexed_guards.get(&(predicate.clone(), since)).ok_or(IndexedGuardError::History(ChangeError::Unavailable))?
+            .as_ref().map_err(|error| *error)
     }
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> {
         if self.db.retained(after.0).is_err() { return Err(ChangeError::Retired { floor: Version(self.db.retention.floor) }); }
@@ -4450,12 +4496,21 @@ mod tests {
         let rows = raw.0.rows().unwrap();
         assert_eq!(rows.places, BTreeSet::from([a.to_vec(), b.to_vec(), exact.to_vec()]));
         assert!(rows.ids_only);
+        let predicate_guard = |db: &mut MemoryDatabase, time: u8, guard: Guard| db.submit(&Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+            guards: vec![guard], alternative: None, within: None, ops: Vec::new(),
+        }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)));
+        let unchanged = Guard::Unchanged { predicate: query.predicate.clone(), since: 2 };
+        let absent = Guard::Absent { predicate: query.predicate.clone() };
+        assert_eq!(predicate_guard(&mut db, 20, absent), Err(Refusal::AssertFailed { guard: 0 }));
 
         apply(&mut db, 3, vec![grant(4, c, 39, 20), grant(5, c, 42, 0)]);
+        assert!(matches!(predicate_guard(&mut db, 21, unchanged.clone()), Ok(Evidence::Validated { .. })));
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(3)).unwrap(), None);
         assert_eq!(db.witness_changes(&unsigned_watch, &scope, Timestamp(3)).unwrap(), None);
         assert_eq!(read(&db).result.answers[0].answer, Answer::Count(3));
         apply(&mut db, 4, vec![grant(6, c, 42, 20)]);
+        assert_eq!(predicate_guard(&mut db, 22, unchanged), Err(Refusal::AssertFailed { guard: 0 }));
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
         assert_eq!(db.witness_changes(&unsigned_watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
         for interest in [&held, &inline, &raw] {

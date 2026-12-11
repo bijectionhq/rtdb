@@ -170,10 +170,19 @@ fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Gu
     if let Some(work) = view.work { work.guard_checked(); }
     if let Some(predicate) = guard.predicate() {
         let def = &view.definition(&predicate.table)?.ok_or_else(|| Refusal::UnknownTable { table: predicate.table.clone() })?.def;
-        predicate.check(def).map_err(|_| Refusal::InvalidMutation { mutation: index })?;
+        if predicate.has_membership() { predicate.check_read(def) } else { predicate.check(def) }
+            .map_err(|_| Refusal::InvalidMutation { mutation: index })?;
     }
+    let indexed = |predicate: &Predicate, since| view.view.indexed_guard_selection(predicate, since).map_err(|error| match error {
+        crate::submit::IndexedGuardError::InvalidPredicate => Refusal::InvalidMutation { mutation: index },
+        crate::submit::IndexedGuardError::History(error) => retired(index)(error),
+    });
     match guard {
         Guard::Absent { predicate } => {
+            let predicate = if predicate.has_membership() {
+                let Some(data) = &indexed(predicate, None)?.data else { return Ok(None); };
+                data
+            } else { predicate };
             let visible = view.visible(&predicate.table, predicate)?;
             Ok(visible.iter().any(|row| predicate.matches(row)).then_some(head.cut.through))
         }
@@ -183,6 +192,14 @@ fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Gu
             if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {
                 return Err(Refusal::BasisAfterPredecessor { guard: index, predecessor: Version(predecessor) });
             }
+            let (predicate, registry_changed) = if predicate.has_membership() {
+                let selection = indexed(predicate, Some(since))?;
+                if selection.registry_changed.is_some_and(|at| at <= since || at > predecessor) {
+                    return Err(Refusal::EvidenceUnavailable);
+                }
+                let Some(data) = &selection.data else { return Ok(selection.registry_changed); };
+                (data, selection.registry_changed)
+            } else { (predicate, None) };
             let changes = view.view.changes(predicate, since).map_err(retired(index))?;
             if changes.images.iter().any(|(at, _)| *at > predecessor) || changes.wholesale.is_some_and(|at| at > predecessor) {
                 return Err(Refusal::EvidenceUnavailable);
@@ -196,6 +213,7 @@ fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Gu
                 .filter(|(at, row)| since < *at && predicate.matches(row))
                 .map(|(at, _)| *at)
                 .chain(changes.wholesale.filter(|at| since < *at))
+                .chain(registry_changed)
                 .chain(view.expired_since(changes, predicate)?.then_some(predecessor))
                 .min())
         }

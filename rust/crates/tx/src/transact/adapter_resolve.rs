@@ -24,7 +24,7 @@ use super::state::View;
 use super::*;
 use {rtdb_typed::judge::{BatchOutcome, Resolution, SubmitJudge}, crate::adapter::SubmitFrame};
 use super::frame::GrantedTime;
-use rtdb_typed::submit::{self as adapter, ChangeError, Evidence, ExpiredEvent, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt, TableChanges, UniqueRead, UnitVersion, VersionAt};
+use rtdb_typed::submit::{self as adapter, ChangeError, Evidence, ExpiredEvent, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection, Predecessor, Refusal, RetainedReceipt, TableChanges, UniqueRead, UnitVersion, VersionAt};
 use {
     crate::typed::cells,
     rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, SectionCoverage, TableDef, TableName}},
@@ -111,6 +111,7 @@ pub(super) fn read_keys(
         }));
     }
     for guard in submit.all_guards() {
+        if guard.indexed_basis().is_some() { continue; }
         match guard {
             adapter::Guard::Absent { predicate } => match predicate.pinned_keys() {
                 Some(pinned) => keys.extend(pinned.iter().map(|key| typed_point(&predicate.table.table_ref(), key))),
@@ -221,6 +222,7 @@ struct ViewPredecessor {
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
     bound_clearance: BTreeMap<TableName, Vec<typed::Row>>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
+    indexed_guards: BTreeMap<(Predicate, Option<Version>), std::result::Result<IndexedGuardSelection, IndexedGuardError>>,
     witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
     answers: BTreeMap<(Vec<u8>, [u8; 32]), WitnessCheck>,
     unit_versions: Vec<UnitVersion>,
@@ -264,7 +266,7 @@ impl ViewPredecessor {
             head, key, publication_manifest: request.publication_manifest, receipt,
             definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(), bound_clearance: BTreeMap::new(),
-            changes: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
+            changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
             bound_owners: view.meta().shard_placement().has_placed_owners().then(|| BoundOwners {
@@ -331,6 +333,17 @@ impl ViewPredecessor {
             }
             let Some(predicate) = guard.predicate() else { unreachable!("witness handled above") };
             let Some(def) = predecessor.definitions.get(&predicate.table) else { continue };
+            let predicate = if let Some((predicate, since)) = guard.indexed_basis() {
+                if assigned.is_none() || predicate.check_read(&def.def).is_err() { continue; }
+                let key = (predicate.clone(), since);
+                if let std::collections::btree_map::Entry::Vacant(slot) = predecessor.indexed_guards.entry(key.clone()) {
+                    slot.insert(indexed_guard_selection(
+                        view, &predecessor.definitions, predicate, since, request.visibility.read_scope(),
+                    )?);
+                }
+                let Some(data) = predecessor.indexed_guards[&key].as_ref().ok().and_then(|selection| selection.data.as_ref()) else { continue; };
+                data
+            } else { predicate };
             match guard {
                 adapter::Guard::Absent { .. } => match predicate.pinned_keys() {
                     Some(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
@@ -594,6 +607,11 @@ impl Predecessor for ViewPredecessor {
         }
     }
 
+    fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> std::result::Result<&IndexedGuardSelection, IndexedGuardError> {
+        self.indexed_guards.get(&(predicate.clone(), since)).ok_or(IndexedGuardError::History(ChangeError::Unavailable))?
+            .as_ref().map_err(|error| *error)
+    }
+
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> std::result::Result<Option<Version>, Refusal> {
         match self.witnesses.get(sealed).ok_or(Refusal::InvalidReadWitness)? {
             WitnessCheck::Invalid => Err(Refusal::InvalidReadWitness),
@@ -691,6 +709,77 @@ fn witnessed_changes(
             WitnessCheck::Checked { first, expiry }
         }
     })
+}
+
+fn indexed_guard_selection(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, since: Option<Version>,
+    scope: &rtdb_value::labels::ReaderScope,
+) -> Result<std::result::Result<IndexedGuardSelection, IndexedGuardError>> {
+    use rtdb_typed::read::{membership_dependency, replay_members, unknown_table};
+    use IndexedGuardError::{History, InvalidPredicate};
+
+    // At N > 1 the topology must supply the pinned owner parts for registry discovery and ordered data judgment.
+    if !view.meta().shard_placement().is_absent() { return Ok(Err(History(ChangeError::Unavailable))); }
+    let cut = if let Some(since) = since {
+        if let Some(floor) = view.meta().raised_floor().filter(|floor| since.0 < floor.position) {
+            return Ok(Err(History(ChangeError::Retired { floor: Version(floor.position) })));
+        }
+        let system_time = match change_basis_time(view, since)? {
+            Ok(time) => time,
+            Err(error) => return Ok(Err(History(error))),
+        };
+        Cut { basis: Basis::new(view.cut.basis.database_id(), since.0), system_time }
+    } else { view.cut };
+    let at_basis = if cut != view.cut { Some(definitions_at(view, cut)?) } else { None };
+    let basis_definitions = at_basis.as_ref().unwrap_or(definitions);
+    let registry_places: BTreeSet<_> = predicate.memberships().map(|(_, operand)| {
+        (&operand.registry.table, &operand.registry.place)
+    }).collect();
+    let histories = all_read(registry_places.into_iter().map(|(name, place)| {
+        let table = name.table_ref();
+        let (lo, hi) = index::place_rows(place);
+        let rows = if cut == view.cut { view.reads.seek(&table, &lo, &hi)? }
+            else { view.reads.range(&table, &lo, &hi)? };
+        Ok(((name.clone(), place.clone()), rows))
+    }))?.into_iter().collect::<BTreeMap<_, _>>();
+    let mut registry_rows = BTreeMap::new();
+    let captured = IndexedGuardBasis::capture(predicate, cut, view.meta().incarnation_at(view.cut.basis.position()), scope, |family, operand| {
+        let registry = operand.registry;
+        let table = registry.table.table_ref();
+        let defined = basis_definitions.get(&registry.table).ok_or_else(|| unknown_table(&registry.table))?;
+        let definition = view.meta().definition(&table, cut.basis).ok_or_else(|| unknown_table(&registry.table))?;
+        let generation = definition.generation;
+        let label = definition.visibility.as_ref().map(|visibility| visibility.column.as_str());
+        let access = scope.for_table(label.is_some());
+        let dependency = membership_dependency(&defined.def, operand, family, generation, cut.system_time)?;
+        if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
+        let key = (registry.table.clone(), registry.place.clone());
+        let rows = match registry_rows.entry(key.clone()) {
+            std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
+            std::collections::btree_map::Entry::Vacant(slot) => {
+                let mut visible = Vec::new();
+                for (id, events) in histories[&key] {
+                    let history = unmasked_generation(view, &table, generation, events);
+                    visible.extend(cells::visible_rows(defined, id, history.iter().filter(|event| cut == view.cut || !event_after(event, cut)))?);
+                }
+                slot.insert(visible)
+            }
+        };
+        let members = replay_members(&defined.def, generation, &dependency, rows.iter(), access, label)?;
+        Ok((members, dependency))
+    });
+    let basis = match captured {
+        Ok(basis) => basis,
+        Err(error) if error.code == rtdb_typed::errors::INVALID_PREDICATE || error.code == rtdb_typed::errors::UNKNOWN_TABLE => return Ok(Err(InvalidPredicate)),
+        Err(error) => return Err(error),
+    };
+    let registry_changed = if since.is_some() {
+        match witnessed_changes(view, definitions, &basis.registry, scope, false)? {
+            WitnessCheck::Checked { first, .. } => first,
+            WitnessCheck::Invalid => return Ok(Err(History(ChangeError::Unavailable))),
+        }
+    } else { None };
+    Ok(Ok(IndexedGuardSelection { data: basis.data, registry_changed }))
 }
 
 fn answer_changed(
@@ -1489,11 +1578,16 @@ fn retained(stored: &StoredReceipt, db_log: LogId) -> Result<RetainedReceipt> {
 
 /// Every typed table's definition at the head, `sys.held` and the escrowed bounds' tables (SHARD-v2 R59) included.
 fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, Defined>> {
+    definitions_at(view, view.cut)
+}
+
+fn definitions_at(view: &View<'_>, cut: Cut) -> Result<BTreeMap<TableName, Defined>> {
     let registry = cells::definitions();
     let mut definitions: BTreeMap<TableName, Defined> = [typed::held_table(), rtdb_typed::bound::bounds_table(), rtdb_typed::bound::bound_blocks_table()]
         .into_iter().map(|def| (def.table.clone(), Defined::fresh(def))).collect();
     for (_, events) in view.reads.range(&registry, &[], &[])? {
-        let Some(StoredOperation::Put(stored)) = unmasked(view, &registry, events).into_iter().next().map(|event| event.operation) else { continue };
+        let Some(StoredOperation::Put(stored)) = unmasked(view, &registry, events).into_iter()
+            .find(|event| cut == view.cut || !event_after(event, cut)).map(|event| event.operation) else { continue };
         let defined = cells::decode_definition(&stored)?;
         definitions.insert(defined.def.table.clone(), defined);
     }
@@ -1504,8 +1598,12 @@ fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, Defined>> {
 /// an erase of their entity hides or that were written before the table's current generation, and with each version an
 /// erase by unit named exactly read as a tombstone over its own valid-time slice.
 fn unmasked(view: &View<'_>, table: &TableRef, events: &[StoredEvent]) -> Vec<StoredEvent> {
-    let erasures = view.head.snapshot().lineage_erasures();
     let generation = view.meta().table(table).map_or(0, |definition| definition.generation);
+    unmasked_generation(view, table, generation, events)
+}
+
+fn unmasked_generation(view: &View<'_>, table: &TableRef, generation: u64, events: &[StoredEvent]) -> Vec<StoredEvent> {
+    let erasures = view.head.snapshot().lineage_erasures();
     events.iter().filter_map(|event| match &event.operation {
         StoredOperation::Erase => Some(event.clone()),
         StoredOperation::Put(stored) if generation > 0

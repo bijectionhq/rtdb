@@ -3050,6 +3050,7 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let cancel = CancellationToken::new();
     let (page, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(1));
+    let since = page.cut.basis.position();
     let observation = page.recorded_answers[0].as_ref().unwrap();
     let sealed = driver.read_tokens().seal_answer(observation).await.unwrap();
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
@@ -3058,6 +3059,12 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
         request.guards.push(guard);
         request
     };
+    let absent = rtdb_typed::submit::Guard::Absent { predicate: query.predicate.clone() };
+    let unchanged = rtdb_typed::submit::Guard::Unchanged { predicate: query.predicate.clone(), since };
+    let (present, _) = submit(check(8, absent.clone())).await.unwrap();
+    assert!(matches!(present.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+    let (checked, _) = submit(check(9, unchanged.clone())).await.unwrap();
+    assert!(matches!(checked.adapter, Some(Evidence::Validated { .. })));
     let ranked = rtdb_typed::query::Query {
         shape: Shape::Text { index: "words".into(), query: "visible".into(), project: Projection::All, limit: 1, after: None },
         ..query
@@ -3071,11 +3078,15 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     assert!(matches!(equal.adapter, Some(Evidence::Validated { .. })));
 
     submit(typed_submit(driver.database_id(), 2, vec![grant(a, "other"), grant(b, "cleared")])).await.unwrap();
+    let (changed, _) = submit(check(10, unchanged)).await.unwrap();
+    assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
     let (equal, _) = submit(check(3, sealed.clone().guard())).await.unwrap();
     assert!(matches!(equal.adapter, Some(Evidence::Validated { .. })));
     let (changed, _) = submit(check(7, ranked_seal.guard())).await.unwrap();
     assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
     submit(typed_submit(driver.database_id(), 4, vec![grant(b, "other")])).await.unwrap();
+    let (empty, _) = submit(check(11, absent)).await.unwrap();
+    assert!(matches!(empty.adapter, Some(Evidence::Validated { .. })));
     let (changed, _) = submit(check(5, sealed.guard())).await.unwrap();
     assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
 }

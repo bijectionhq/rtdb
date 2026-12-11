@@ -19745,6 +19745,25 @@ class ShellTests(unittest.TestCase):
             "ordered Submit and Publish lower a literal union before seeking or judging the guard",
             "submit.resolve_literal_unions();", ("",))
 
+    def test_indexed_guards_use_one_retained_selection(self):
+        shell = "adapter-judge-step"
+        for law, original, replacement in (
+            ("indexed absence checks only the resolved data destinations",
+             "let Some(data) = &indexed(predicate, None)?.data else { return Ok(None); };",
+             "let data = predicate;"),
+            ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
+             "let selection = indexed(predicate, Some(since))?;", "let selection = indexed(predicate, None)?;"),
+            ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
+             ".chain(registry_changed)", ""),
+            ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
+             "else { view.reads.range(&table, &lo, &hi)? };", "else { view.reads.seek(&table, &lo, &hi)? };"),
+            ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
+             "if !view.meta().shard_placement().is_absent() { return Ok(Err(History(ChangeError::Unavailable))); }", ""),
+            ("embedded indexed guards capture the same retained registry basis and judge its ordered dependency",
+             "let at = since.map_or(db.head, |version| version.0);", "let at = db.head;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_query_work_reports_the_distinct_admitted_place_set_roots(self):
         shell = "read-consistency"
         count = "query work counts distinct admitted place set roots before matching data"
