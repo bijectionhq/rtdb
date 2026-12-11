@@ -357,7 +357,7 @@ impl<'a> TextRead<'a> {
         let mut scores = BTreeMap::<(Vec<u8>, Vec<u8>, VersionId, ValidSlice), (f64, TextCandidate)>::new();
         if self.include_documents {
             let range = prefix_range([prefix.as_slice(), &[TEXT_DOCUMENT]].concat());
-            for entry in read.scan_valid(&range, self.window, self.now) {
+            for entry in read.scan_valid_slices(&range, self.window, self.now) {
                 let (place, id) = document_key(entry)?;
                 if staged.edits(&row_key(&place, &id)) { continue; }
                 if !self.covered.matches(&id, &entry.payload).ok_or_else(corrupt_document)? { continue; }
@@ -368,7 +368,7 @@ impl<'a> TextRead<'a> {
         }
         for (index, (term, &idf)) in self.terms.iter().zip(&corpus.idfs).enumerate() {
             let range = prefix_range([prefix.as_slice(), term.prefix.as_slice()].concat());
-            for entry in read.scan_valid(&range, self.window, self.now) {
+            for entry in read.scan_valid_slices(&range, self.window, self.now) {
                 let Posting { place, id, frequency, length, fields } = posting(entry)?;
                 if !staged.is_empty() && staged.edits(&row_key(&place, &id)) { continue; }
                 if !self.covered.matches(&id, fields).ok_or_else(corrupt_posting)? { continue; }

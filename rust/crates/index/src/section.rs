@@ -600,6 +600,13 @@ impl<'a> IndexRead<'a> {
         self.entries_valid(range, ScanDirection::Forward, window, now)
     }
 
+    /// The live slices in `window`, netting each exact slice independently.
+    pub fn scan_valid_slices<'read>(
+        &'read self, range: &KeyRange, window: ValidSlice, now: i64,
+    ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
+        self.entries_by(range, ScanDirection::Forward, |key| key, move |entry| valid_weight(entry, window, now))
+    }
+
     /// The first clock boundary that can change the total without a new commit.
     pub fn total_boundary(&self, range: &KeyRange, window: ValidSlice, live_at: i64, moving: bool) -> Option<i64> {
         if !moving {
