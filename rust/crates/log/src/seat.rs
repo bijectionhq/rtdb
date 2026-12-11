@@ -289,9 +289,13 @@ impl Seat {
     /// `Unknown` is settled by the recovered end and the caller's keyed retry, never sent again here.
     pub async fn append(&self, at: Lsn, records: Vec<Record>, kind: AppendKind) -> WriteResult<Appended> {
         let (segment, outcome) = self.send_waiting(at, &records, kind).await;
+        let outcome = match outcome {
+            Ok(pending) => pending.await,
+            Err(error) => Err(error),
+        };
         match outcome {
             Err(WriteError::Definite(Refusal::Expired)) => {}
-            outcome => return outcome?.await,
+            outcome => return outcome,
         }
         if self.roll(segment, None).await.is_err() {
             return Err(WriteError::Definite(Refusal::Expired));
@@ -1054,14 +1058,26 @@ mod tests {
     #[tokio::test]
     async fn seal_hot_verifies_declared_loss_against_predecessor_end_before_becoming_hot() {
         use bytes::Bytes;
-        use logkeeper_contract::{Ending, LossEvidence, Scope, root_digest};
+        use logkeeper_contract::{Ending, FetchedRoot, LossEvidence, RootBasis, RootFetch, Scope, root_digest};
         use rtdb_history::lineage::ForkPoint;
         use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
         use uuid::Uuid;
 
+        #[derive(Default)]
+        struct CheckpointRoot(Mutex<Option<FetchedRoot>>);
+
+        impl RootFetch for CheckpointRoot {
+            fn fetch_root(&self, db: &logkeeper_contract::DbRef, digest: &[u8; 32]) -> Option<FetchedRoot> {
+                lock(&self.0).as_ref()
+                    .filter(|root| &root.db == db && root_digest(&root.bytes) == *digest)
+                    .cloned()
+            }
+        }
+
         let world = MemoryLog::world(Duration::from_millis(100));
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
-        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
+        let roots = Arc::new(CheckpointRoot::default());
+        let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), roots.clone()));
         let identities: Arc<dyn logkeeper_contract::IdentityVerifier> = world.lock().unwrap().identities();
 
         let lost_id = Uuid::from_u128(10);
@@ -1133,6 +1149,9 @@ mod tests {
         cp_writer.append(Lsn(1), record()).await.unwrap();
         let root_bytes = Bytes::from_static(b"cp-root");
         let cp = cp_writer.checkpoint(Lsn(1), root_digest(&root_bytes), Lsn(0)).unwrap();
+        *lock(&roots.0) = Some(FetchedRoot {
+            bytes: root_bytes, db: cp.db.clone(), through: cp.through, chain: cp.chain, basis: RootBasis::Checkpoint(cp.clone()),
+        });
         let cp_child_born = cp_child_log.create(Bytes::from_static(b"cp-child")).await.unwrap();
         let cp_keepers: Vec<_> = cp_writer.segment().genesis.members[..2].iter().map(|m| m.keeper).collect();
         world.lock().unwrap().lose_quorum(cp_writer.segment().id);
