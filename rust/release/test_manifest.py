@@ -1,6 +1,9 @@
 import copy
+import hashlib
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import manifest as release
 from manifest import CAPABILITIES_LABEL, LOGKEEPER_LABEL, REVISION_LABEL, canonical, check, manifest_digest
@@ -33,12 +36,19 @@ def sample():
 
 
 class ManifestTest(unittest.TestCase):
-    def test_a_manifest_is_addressed_by_the_digest_of_its_canonical_bytes(self):
+    def test_the_manifest_address_hashes_the_exact_published_file(self):
         manifest = sample()
-        reordered = json.loads(json.dumps(manifest, indent=2, sort_keys=False))
-        self.assertEqual(check(manifest), manifest_digest(reordered))
-        self.assertTrue(check(manifest).startswith("sha256:"))
-        self.assertNotIn(b" ", canonical(manifest))
+        quota = 2**53 + 1
+        manifest["pool_classes"]["cell"]["limits"]["quota_bytes"] = quota
+        check(manifest)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "out"
+            address = release.write_manifest(output, manifest)
+            payload = (output / f"rtdb-release-manifest-{address.removeprefix('sha256:')}.json").read_bytes()
+            self.assertEqual(payload, canonical(manifest))
+            self.assertEqual(address, "sha256:" + hashlib.sha256(payload).hexdigest())
+            self.assertEqual(json.loads(payload)["pool_classes"]["cell"]["limits"]["quota_bytes"], quota)
+            self.assertNotEqual(manifest_digest(payload + b"\n"), address)
 
     def test_the_schema_refuses_a_missing_unknown_or_malformed_entry(self):
         for mutate in [
@@ -125,7 +135,7 @@ class ManifestTest(unittest.TestCase):
             check(manifest)
         manifest = sample()
         manifest["pool_classes"]["installation"]["followers"].update(min=0)
-        self.assertTrue(check(manifest).startswith("sha256:"), "a pool class runs no follower while its pool has no read demand")
+        check(manifest)
         self.assertEqual({entry["followers"]["min"] for entry in classes.values()}, {0})
 
     def test_the_cell_module_and_observer_share_the_product_logkeeper_revision(self):

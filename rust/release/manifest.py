@@ -4,8 +4,8 @@
 The manifest names, for one clean source revision: the node image with its `io.rtdb.capabilities` label, the identity
 issuer artifact, the Terraform module revision (`aws/terraform/rtdb-cell`, `aws/terraform/rtdb-pool`), the pool
 classes' default limits and sizing (`rtdb-pool`'s `pool-classes.json`), and the Logkeeper module and keeper image that
-`rtdb-cell` composes. Its schema is `release-manifest.schema.json`; its digest
-is the SHA-256 of its canonical JSON bytes. Assembling it publishes nothing.
+`rtdb-cell` composes. Its schema is `release-manifest.schema.json`. The address is the
+SHA-256 of the exact JSON file. Assembling it publishes nothing.
 """
 
 import argparse
@@ -38,8 +38,8 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
-def manifest_digest(manifest):
-    return "sha256:" + hashlib.sha256(canonical(manifest)).hexdigest()
+def manifest_digest(payload: bytes) -> str:
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
 
 
 def conforms(value, schema, root, path="$"):
@@ -83,7 +83,7 @@ def conforms(value, schema, root, path="$"):
 
 
 def check(manifest, schema=None):
-    """Check a manifest against the checked-in schema and its cross-entry rules; return its digest."""
+    """Check a manifest against the checked-in schema and its cross-entry rules."""
     schema = schema if schema is not None else json.loads(SCHEMA.read_text())
     conforms(manifest, schema, schema)
     revision = manifest["rtdb"]["revision"]
@@ -102,7 +102,6 @@ def check(manifest, schema=None):
     for name, entry in manifest["pool_classes"].items():
         if any(entry[service]["min"] > entry[service]["max"] for service in ("node", "worker", "followers")):
             raise ValueError(f"pool class {name} scales below where it starts")
-    return manifest_digest(manifest)
 
 
 def pool_classes(repository):
@@ -204,6 +203,14 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
     return manifest
 
 
+def write_manifest(output, manifest):
+    payload = canonical(manifest)
+    address = manifest_digest(payload)
+    output.mkdir(parents=True, exist_ok=False)
+    (output / f"rtdb-release-manifest-{address.removeprefix('sha256:')}.json").write_bytes(payload)
+    return address
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", required=True, help="The release version, as in the issuer artifact's name")
@@ -220,10 +227,7 @@ def main():
         REPOSITORY, args.version, args.node_image, json.loads(args.node_image_config.read_text()), args.issuer,
         args.keeper_image_digest, json.loads(args.keeper_image_config.read_text()),
     )
-    address = manifest_digest(manifest)
-    args.output.mkdir(parents=True, exist_ok=False)
-    (args.output / f"rtdb-release-manifest-{address.removeprefix('sha256:')}.json").write_bytes(canonical(manifest))
-    print(address)
+    print(write_manifest(args.output, manifest))
 
 
 if __name__ == "__main__":

@@ -100,7 +100,8 @@ An unadvertised requirement returns `FAILED_PRECONDITION` and names the feature 
 
 == Release manifest
 
-Each RTDB source revision has one release manifest, addressed by its digest: `sha256:<hex>` of its canonical JSON bytes (keys sorted, no insignificant whitespace, UTF-8).
+Each RTDB source revision has one release manifest addressed by the SHA-256 of the exact published file, written `sha256:<hex>`.
+The publisher encodes the file as UTF-8 JSON with sorted keys and no insignificant whitespace.
 Its schema is link:release-manifest.schema.json[`release-manifest.schema.json`] (`schema_version` 1).
 It names:
 
@@ -127,7 +128,8 @@ python3 rust/release/manifest.py --version 0.1.0 \
 
 Each `--…-config` is `docker buildx imagetools inspect REF --format '{{json .Image}}'` of that image.
 The `release-manifest` job of `.github/workflows/rtdb.yml`, dispatched on a `v<version>` tag with `node_image` and `keeper_image`, runs the same after the tag's `release` job has attached the issuer, and attaches the manifest to that release.
-A consumer pins the manifest's digest, accepts the manifest, checks that each component it deploys matches its digest, and checks that the capabilities label covers its required features; nothing else.
+A consumer verifies the exact received file bytes against the accepted manifest digest before decoding the JSON.
+It checks each deployed component against the manifest and checks the node capabilities against its required features.
 
 == Multi configuration
 
