@@ -147,7 +147,7 @@ impl<'a> RangeErasures<'a> {
     }
 
     pub fn boundaries(&self) -> impl Iterator<Item = (Iid, u64)> + '_ {
-        self.masks.boundaries(self.table).into_iter().flatten().flat_map(|(&iid, boundaries)| {
+        self.masks.boundaries(self.table).into_iter().flatten().flat_map(move |(&iid, boundaries)| {
             boundaries.iter().filter_map(move |boundary| {
                 self.order.erase_on_history(boundary.issuer, boundary.version.0).map(|at| (iid, at.0))
             })
