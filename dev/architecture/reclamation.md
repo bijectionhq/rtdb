@@ -66,7 +66,8 @@ An exact generation purge orders the successor of that generation in the same de
 The committed family erase ledger names the largest purged generation by protection digest.
 An existing descendant or loss successor uses that ledger at its ordered predecessor, so it cannot admit a lower generation merely because its own root predates the purge.
 The transaction's floor metadata is staged with its other effects and a global floor change gates shard grants.
-A legal-hold capture keeps its original image, while the hold unit and any exact generation attachments continue to select the applicable purges.
+A legal-hold put or capture keeps its original image.
+Its hold unit and exact generation attachments select the applicable purges, and its image generations do not enter new-wrapping admission.
 
 ## Purge exactness across regions
 

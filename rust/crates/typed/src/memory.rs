@@ -2069,9 +2069,17 @@ mod tests {
             hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
         })]);
         assert_eq!(held_count(&db), Answer::Count(1));
-        apply(&mut db, 5, vec![Mutation::Erase(EraseUnits { units: [old.to_unit()].into(), permit: [2; 32], hold: None })]);
+        let held = &db.state.tables[&held_table().table];
+        let stored = held.rows.values().flatten().find_map(|event| event.stored_row(&held.def)).unwrap();
+        let explicit = Mutation::Put { table: held_table().table, row: PutRow {
+            id: vec![2], place: stored.place, units: stored.units, valid_from: None, valid_to: None, expires: None,
+            columns: stored.columns.into_iter().map(|(column, value)| (column, Term::Value(value))).collect(),
+        } };
+        assert!(matches!(apply(&mut db, 5, vec![explicit]), Evidence::Applied { .. }));
+        assert_eq!(held_count(&db), Answer::Count(2));
+        apply(&mut db, 6, vec![Mutation::Erase(EraseUnits { units: [old.to_unit()].into(), permit: [2; 32], hold: None })]);
         assert_eq!(held_count(&db), Answer::Count(0));
-        db.restore(original, Timestamp(6)).unwrap();
+        db.restore(original, Timestamp(7)).unwrap();
         assert_eq!(db.state.generation_floors.get(&old.protection), GenerationFloor::AtLeast(7));
         let below = GenerationUnit { generation: 6, ..old };
         let request = Submit {

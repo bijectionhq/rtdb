@@ -142,7 +142,7 @@ entity WrappingGenerationWrite {
 -- An already-born descendant or loss successor uses the maximum of its local floor and the successor of any generation purged in its captured family ledger.
 -- An explicit raise uses the requested inclusive minimum and requires unrestricted database authority.
 -- Refusing a write also refuses its floor raises, and a retry of an already committed write returns its original receipt.
--- A capture made by an erase retains the original held image and does not create a new wrapping generation.
+-- Held puts and captures retain the original image, whose exact generation attachments are selectors for generation purge.
 -- The floor controls admission and does not select versions for masking or purge.
 
 entity ClosedUnitWrite {

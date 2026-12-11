@@ -20640,6 +20640,12 @@ class ShellTests(unittest.TestCase):
             ("Ok(())?;\n            }\n            unerased(view, &closing, &write, mutation)?;",),
         )
         self.check_rejected_replacements(
+            shell, "the selected arm checks new wrapping units before staging a put",
+            "if let Write::Put { table, row } = &write && !table.is_held() {",
+            ("if let Write::Put { table, row } = &write {", "if let Write::Put { table, row } = &write && false {"),
+            occurrences=2,
+        )
+        self.check_rejected_replacements(
             shell, "a generation floor change is visible to other owners before their grants",
             "if entry.sections.section(<rtdb_fold_persisted::history::GenerationFloorSection as Schema>::NAME).is_some() {",
             ("if false {",),

@@ -23,7 +23,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "the selected arm checks new wrapping units before staging a put": "for write in emitted \\{[\\s\\S]*?if let Write::Put \\{ row, \\.\\. \\} = &write && !matches!\\(op, Mutation::Erase\\(_\\)\\) \\{\\s*raised\\.require\\(predecessor_floor, &row\\.units, mutation\\)\\?;\\s*\\}\\s*unerased\\(view, &closing, &write, mutation\\)\\?;"
+        "the selected arm checks new wrapping units before staging a put": "for write in emitted \\{[\\s\\S]*?if let Write::Put \\{ table, row \\} = &write && !table\\.is_held\\(\\) \\{\\s*raised\\.require\\(predecessor_floor, &row\\.units, mutation\\)\\?;\\s*\\}\\s*unerased\\(view, &closing, &write, mutation\\)\\?;"
       }
     },
     {

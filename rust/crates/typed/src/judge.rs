@@ -740,7 +740,7 @@ fn materialize<'v, V: Predecessor>(
     let mut bound_changes = bounds::Changes::default();
     let mut condition_adds = Vec::with_capacity(condition.len());
     for (mutation, write) in initial.into_iter().enumerate() {
-        if let Write::Put { row, .. } = &write {
+        if let Write::Put { table, row } = &write && !table.is_held() {
             raised.require(predecessor_floor, &row.units, mutation).map_err(|refusal| {
                 if condition.is_empty() { refusal } else { refusal.at(SubmitSite::Condition) }
             })?;
@@ -963,8 +963,8 @@ fn materialize<'v, V: Predecessor>(
             Mutation::SweepExpired(_) | Mutation::MoveBounds(_) => return Err(Refusal::InvalidMutation { mutation }),
         }
         for write in emitted {
-            // A legal-hold capture retains an existing image. Its generation attachments select exact purges.
-            if let Write::Put { row, .. } = &write && !matches!(op, Mutation::Erase(_)) {
+            // Held images carry the original generations as exact purge attachments.
+            if let Write::Put { table, row } = &write && !table.is_held() {
                 raised.require(predecessor_floor, &row.units, mutation)?;
             }
             unerased(view, &closing, &write, mutation)?;
