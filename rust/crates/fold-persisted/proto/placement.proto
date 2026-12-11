@@ -76,14 +76,16 @@ message AdoptionEntry {
   optional uint64 at = 3;
 }
 
-// One live turn of home's reservation book (SHARD-v2 R40): its sequence, the principal and the commit-label class it holds, the
+// One live turn of home's reservation book (SHARD-v2 R40): its sequence, the principal and the canonical opaque requirement it holds, the
 // system microsecond it lapses at, and its guard footprint in the typed layer's canonical bytes.
 message ReservationEntry {
   optional uint64 sequence = 1;
   optional bytes principal = 2;
-  optional bytes class = 3;
+  reserved 3;
+  reserved "class";
   optional sint64 lapse = 4;
   optional bytes footprint = 5;
+  bytes requirement = 6;
 }
 
 // The receipt of a consumed conflict, retained independently of its live turn.

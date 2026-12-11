@@ -833,6 +833,9 @@ pub enum Refusal {
     #[serde(skip)]
     ErasedAggregateField,
     At { site: SubmitSite, cause: Box<Self> },
+    /// An embedded public submission must wait for an earlier public reservation.
+    #[serde(skip)]
+    ReservationDeferred { until: Timestamp },
     /// A write would take a declared total above its bound's maximum (SHARD-v2 R59, R45): judged at the commit, only after every
     /// other owner's headroom was folded back at one cut, and only for a writer cleared for the bound (one the bound is above owes
     /// the spend as debt instead, and is never refused on fit). It names the bound and carries the one fit/full bit, nothing of the

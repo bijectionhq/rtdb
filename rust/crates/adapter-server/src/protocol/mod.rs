@@ -44,7 +44,7 @@ pub use native::{
     DataSubmitError, complete_submit, lower_data_submit, lower_submit_branches, receipt_submit,
 };
 pub(crate) use native::{ConflictReservation, DecodedSubmit, SubmitOrder, lower_publication_part};
-pub(crate) use native::reservation_turn;
+pub(crate) use native::{reservation_descriptor_status, reservation_standing, reservation_turn};
 pub(crate) use ports::SubmitAnswer;
 pub use retention::admit_read_floor;
 pub use status::{

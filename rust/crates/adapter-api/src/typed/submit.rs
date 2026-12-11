@@ -145,7 +145,7 @@ pub fn submit_to_wire(
         seal_evidence: seal_evidence as i32,
         within,
         rows,
-        yields_to: Vec::new(),
+        standing: Vec::new(),
         reservation_ticket: None,
         reserve_on_conflict: None,
         reader_scope_token: reader_scope_token.map(|token| Bytes::copy_from_slice(&token.0)),

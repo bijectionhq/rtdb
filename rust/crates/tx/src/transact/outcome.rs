@@ -257,6 +257,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         Refusal::KeyConflict => Kind::KeyConflict(proto::Empty {}),
         Refusal::KeyExpired => Kind::KeyExpired(proto::Empty {}),
         Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
+        Refusal::ReservationDeferred { until } => return Err(super::reservation_deferred(until)),
         Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
         Refusal::Duplicate { table: ref name, ref index } => Kind::Duplicate(proto::adapter_refusal::Duplicate {

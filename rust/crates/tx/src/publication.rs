@@ -95,6 +95,7 @@ pub struct Part {
     pub(crate) condition: Option<Condition>,
     pub(crate) on_false: Vec<Mutation>,
     reader_scope_token: Option<ReaderScopeToken>,
+    standing: rtdb_typed::reservation::Standing,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,7 +139,7 @@ impl Part {
         if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::Reaction(_))) {
             return Err(PartError::WriterControl);
         }
-        Ok(Self { guards, primary, condition, on_false, reader_scope_token: None })
+        Ok(Self { guards, primary, condition, on_false, reader_scope_token: None, standing: Default::default() })
     }
 
     pub fn with_reader_scope_token(mut self, admitted: Option<ReaderScopeToken>) -> Self {
@@ -147,6 +148,13 @@ impl Part {
     }
 
     pub const fn reader_scope_token(&self) -> Option<ReaderScopeToken> { self.reader_scope_token }
+
+    pub fn with_standing(mut self, standing: rtdb_typed::reservation::Standing) -> Self {
+        self.standing = standing;
+        self
+    }
+
+    pub fn standing(&self) -> &rtdb_typed::reservation::Standing { &self.standing }
 
     pub fn guards(&self) -> impl Iterator<Item = &Guard> {
         let condition = match self.condition.as_ref() {
@@ -395,6 +403,16 @@ mod tests {
     use super::*;
     use rtdb_index::total::Overflow;
     use rtdb_typed::model::TableName;
+
+    #[test]
+    fn staged_standing_is_bound_to_the_canonical_part() {
+        let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+        let standing = rtdb_typed::reservation::Standing::new(&[[[2; 32], [1; 32]]], |set| set).unwrap();
+        let admitted = part.clone().with_standing(standing.clone());
+        assert_ne!(StagingPartRef::digest_body(&part.encode()), StagingPartRef::digest_body(&admitted.encode()));
+        assert_eq!(Part::decode(&admitted.encode()).unwrap().standing(), &standing);
+        assert!(Part::decode(&part.encode()).unwrap().standing().sets().is_empty());
+    }
 
     #[test]
     fn a_publication_part_checks_condition_and_fallback_rows_against_its_cell() {

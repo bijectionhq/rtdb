@@ -129,11 +129,11 @@ use "./read.allium" as read
 -- The single-log writer refuses a prior incarnation's ticket with CutUndone before looking up an attempt's receipt.
 -- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
 -- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
--- A submission that would invalidate an earlier intersecting turn defers only if it yields to that turn's opaque class token.
+-- A submission that would invalidate an earlier intersecting turn defers only if each requirement set of that turn contains a whole standing set of the submission.
 -- Only earlier turns can hold a reserved attempt, so the order of dependency edges rules out cycles.
 -- A lapsed attempt has an Expired result and applies no effects.
 -- The grant reports one reservation and the admitted lease duration for charging.
--- Before a first grant, its count and full admitted lease are charged against the authenticated holder and opaque class stock and the absolute tier stock of the same ordering authority.
+-- Before a first grant, its count and full admitted lease are charged against the authenticated holder and canonical requirement digest stock and the absolute tier stock of the same ordering authority.
 -- The hosted single-log writer reads the control-owned limits for its database when it admits a fresh grant.
 -- An absent or disabled policy refuses new grants while outstanding turns keep their admitted leases.
 -- The charge holds until the attempt settles or the lease lapses.

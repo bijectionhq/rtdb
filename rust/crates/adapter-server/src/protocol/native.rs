@@ -7,12 +7,13 @@ use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
-use rtdb_typed::{model::TableName, reservation::{ClassToken, Ticket, Turn}, submit as tx};
+use rtdb_typed::{model::TableName, reservation::{InvalidDescriptor, Requirement, Standing, Ticket, Turn}, submit as tx};
 use rtdb_value::{id::TableRef, labels::ReaderScopeToken, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{
-    Outcome, SubmitResult, WriterBinding, proto,
+    Outcome, SubmitResult, Verb, WriterBinding, proto,
+    status::RefusalVerbExt as _,
 };
 
 #[derive(Debug)]
@@ -241,6 +242,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         ),
         // A bound row the judge had not read is re-read and judged again before any answer; one that reaches here is evidence
         // the resolver could not gather, as `EvidenceUnavailable` is.
+        tx::Refusal::ReservationDeferred { .. } => Reason::Unavailable(Empty {}),
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_) => {
             Reason::IncompleteHistory(Empty {})
         }
@@ -299,19 +301,23 @@ pub(crate) struct DecodedSubmit {
     pub(crate) order: Option<SubmitOrder>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ConflictReservation {
-    pub(crate) class: ClassToken,
+    pub(crate) requirement: Requirement,
     pub(crate) deadline: Timestamp,
 }
 
 impl ConflictReservation {
-    pub(crate) fn decode(wire: &proto::ReserveOnConflict) -> Result<Self, Status> {
-        let invalid = || invalid_request_status("a conflict reservation needs a class token and a deadline");
-        Ok(Self {
-            class: ClassToken(wire.class_token.as_ref().try_into().map_err(|_| invalid())?),
-            deadline: Timestamp(wire.deadline_micros.ok_or_else(invalid)?),
-        })
+    pub(crate) fn decode(wire: &proto::ReserveOnConflict, verb: Verb) -> Result<Self, Status> {
+        use proto::reservation_requirement::Form;
+
+        let requirement = match wire.requirement.as_ref().and_then(|requirement| requirement.form.as_ref()) {
+            Some(Form::Public(_)) => Ok(Requirement::Public),
+            Some(Form::Clauses(clauses)) => Requirement::clauses(&clauses.sets, |set| &set.tokens),
+            None => Err(InvalidDescriptor),
+        }.map_err(|error| reservation_descriptor_status(verb, error))?;
+        let deadline = wire.deadline_micros.ok_or_else(|| invalid_request_status("A conflict reservation needs a deadline"))?;
+        Ok(Self { requirement, deadline: Timestamp(deadline) })
     }
 }
 
@@ -333,11 +339,11 @@ impl DecodedSubmit {
             request.reader_scope_token.as_deref().map(typed_wire::reader_scope_token).transpose()?
         };
         let reserve_on_conflict = if frame.append_bytes.is_none() { None } else {
-            request.reserve_on_conflict.as_ref().map(ConflictReservation::decode).transpose()?
+            request.reserve_on_conflict.as_ref().map(|offer| ConflictReservation::decode(offer, Verb::Submit)).transpose()?
         };
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
             transaction: decode_transaction(request, frame.within, append_bytes),
-            turn: reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to),
+            turn: reservation_turn(request.reservation_ticket.as_ref(), &request.standing),
             seal,
             basis: frame.basis,
             reader_scope_token,
@@ -389,7 +395,19 @@ fn decode_transaction(
     })
 }
 
-pub(crate) fn reservation_turn(ticket: Option<&proto::ReservationTicket>, tokens: &[Bytes]) -> Outcome<Turn> {
+fn descriptor_refusal() -> proto::refusal::Reason {
+    proto::refusal::Reason::InvalidReservationDescriptor(proto::Empty {})
+}
+
+pub(crate) fn reservation_descriptor_status(verb: Verb, error: InvalidDescriptor) -> Status {
+    super::status::status_from_refusal(proto::Refusal::for_verb(verb, descriptor_refusal(), false), error.to_string())
+}
+
+pub(crate) fn reservation_standing(wire: &[proto::TokenSet]) -> Result<Standing, InvalidDescriptor> {
+    Standing::new(wire, |set| &set.tokens)
+}
+
+pub(crate) fn reservation_turn(ticket: Option<&proto::ReservationTicket>, standing: &[proto::TokenSet]) -> Outcome<Turn> {
     let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
     let attempt = ticket.map(|ticket| {
         if ticket.sequence == 0 { return Err(invalid()); }
@@ -397,10 +415,8 @@ pub(crate) fn reservation_turn(ticket: Option<&proto::ReservationTicket>, tokens
         let lapse = Timestamp(ticket.lapse_micros.ok_or_else(invalid)?);
         Ok(Ticket::new(database, ticket.sequence, lapse))
     }).transpose()?;
-    let yields_to = tokens.iter().map(|token| {
-        token.as_ref().try_into().map(ClassToken).map_err(|_| invalid())
-    }).collect::<Outcome<_>>()?;
-    Ok(Turn { attempt, yields_to })
+    let standing = reservation_standing(standing).map_err(|_| descriptor_refusal())?;
+    Ok(Turn { attempt, standing })
 }
 
 /// The operations of a typed submission's two branches, lowered as [`lower_data_submit`] lowers them: its primary
@@ -695,28 +711,33 @@ mod tests {
     fn a_submit_requests_a_bounded_reservation_on_conflict() {
         use prost::Message as _;
 
-        let mut request = proto::SubmitRequest {
+        use proto::reservation_requirement::{Clauses, Form};
+        let clauses = |sets| proto::ReservationRequirement { form: Some(Form::Clauses(Clauses { sets })) };
+        let request = proto::SubmitRequest {
             database_id: to_wire(DatabaseId([6; 16])),
             retry_key: Bytes::from_static(&[8; 16]),
             reserve_on_conflict: Some(proto::ReserveOnConflict {
-                class_token: Bytes::from_static(&[5; 32]), deadline_micros: Some(12),
+                requirement: Some(proto::ReservationRequirement { form: Some(Form::Public(proto::Empty {})) }),
+                deadline_micros: Some(12),
             }),
             ..Default::default()
         };
         let order = DecodedSubmit::decode(&request, request.encoded_len()).unwrap().order.unwrap();
         assert_eq!(order.reserve_on_conflict, Some(ConflictReservation {
-            class: ClassToken([5; 32]), deadline: Timestamp(12),
+            requirement: Requirement::Public, deadline: Timestamp(12),
         }));
-        let missing_deadline = proto::ReserveOnConflict { deadline_micros: None, ..request.reserve_on_conflict.clone().unwrap() };
-        let short_token = proto::ReserveOnConflict { class_token: Bytes::from_static(&[5; 31]), ..request.reserve_on_conflict.clone().unwrap() };
-        for malformed in [missing_deadline, short_token] {
-            request.reserve_on_conflict = Some(malformed);
-            assert!(DecodedSubmit::decode(&request, request.encoded_len()).is_err());
+        for requirement in [None, Some(proto::ReservationRequirement::default()), Some(clauses(vec![])),
+            Some(clauses(vec![proto::TokenSet { tokens: vec![Bytes::from_static(&[5; 31])] }])),
+        ] {
+            let malformed = proto::ReserveOnConflict { requirement, deadline_micros: Some(12) };
+            let status = ConflictReservation::decode(&malformed, Verb::Submit).unwrap_err();
+            let refusal = proto::Refusal::decode(status.details()).unwrap();
+            assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidReservationDescriptor(_))));
         }
     }
 
     #[test]
-    fn decoded_submit_orders_its_admitted_transaction_and_opaque_yields() {
+    fn decoded_submit_orders_its_admitted_transaction_and_opaque_standing() {
         use prost::Message;
 
         let database = DatabaseId([6; 16]);
@@ -726,7 +747,7 @@ mod tests {
             retry_key: Bytes::from_static(&[8; 16]),
             seal_evidence: proto::SealKind::Exact.into(),
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
-            yields_to: vec![Bytes::from_static(&[5; 32])],
+            standing: vec![proto::TokenSet { tokens: vec![Bytes::from_static(&[5; 32])] }],
             reservation_ticket: Some(proto::ReservationTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
             reader_scope_token: Some(Bytes::from_static(&[11; 32])),
             mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
@@ -744,7 +765,7 @@ mod tests {
         assert_eq!(order.seal, proto::SealKind::Exact);
         assert_eq!(order.reader_scope_token, Some(ReaderScopeToken([11; 32])));
         let turn = order.turn.unwrap();
-        assert_eq!(turn.yields_to, std::collections::BTreeSet::from([ClassToken([5; 32])]));
+        assert_eq!(turn.standing.sets()[0].tokens(), &[[5; 32]]);
         assert_eq!(turn.attempt, Some(Ticket::new(database.0, 3, Timestamp(7))));
         let log = LogId::from_bytes([4; 32]);
         let ordered = order.transaction.unwrap().bind(log);

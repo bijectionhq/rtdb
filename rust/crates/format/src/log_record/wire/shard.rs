@@ -1,7 +1,7 @@
 //! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56 to 61 of the envelope's oneof.
 
 use prost::{Message, Oneof};
-use rtdb_value::error::Result;
+use rtdb_value::{error::Result, reservation::Requirement};
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
@@ -201,12 +201,13 @@ enum WireReservation {
 struct WireReserved {
     #[prost(bytes = "vec", tag = "1")]
     principal: Vec<u8>,
-    #[prost(bytes = "vec", tag = "2")]
-    class: Vec<u8>,
+    // Reserved under R68: tag 2, "class".
     #[prost(int64, tag = "3")]
     lapse: i64,
     #[prost(bytes = "vec", tag = "4")]
     footprint: Vec<u8>,
+    #[prost(bytes = "vec", tag = "5")]
+    requirement: Vec<u8>,
 }
 
 #[derive(Message)]
@@ -315,12 +316,12 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         ShardRecord::Reservation { sequence, event } => Kind::Reservation(Reservation {
             sequence: *sequence,
             event: Some(match event {
-                ReservationEvent::Reserved { principal, class, lapse, footprint } => WireReservation::Reserved(WireReserved {
-                    principal: principal.to_vec(), class: class.to_vec(), lapse: *lapse, footprint: footprint.clone(),
+                ReservationEvent::Reserved { principal, requirement, lapse, footprint } => WireReservation::Reserved(WireReserved {
+                    principal: principal.to_vec(), requirement: requirement.encode(), lapse: *lapse, footprint: footprint.clone(),
                 }),
-                ReservationEvent::Redeemed { principal, class, lapse, footprint, predecessor, attempt, lease_micros } => {
+                ReservationEvent::Redeemed { principal, requirement, lapse, footprint, predecessor, attempt, lease_micros } => {
                     WireReservation::Redeemed(WireRedeemed {
-                        turn: Some(WireReserved { principal: principal.to_vec(), class: class.to_vec(), lapse: *lapse, footprint: footprint.clone() }),
+                        turn: Some(WireReserved { principal: principal.to_vec(), requirement: requirement.encode(), lapse: *lapse, footprint: footprint.clone() }),
                         predecessor: *predecessor, attempt: attempt.to_vec(), lease_micros: *lease_micros,
                     })
                 }
@@ -481,7 +482,7 @@ pub(super) fn reservation(reservation: Reservation) -> Result<ShardRecord> {
     let event = match reservation.event.ok_or_else(|| invalid("A reservation record must contain an event"))? {
         WireReservation::Reserved(reserved) => ReservationEvent::Reserved {
             principal: reserved.principal.try_into().map_err(|_| invalid("A reservation's principal has 32 bytes"))?,
-            class: reserved.class.try_into().map_err(|_| invalid("A reservation's class token has 32 bytes"))?,
+            requirement: Requirement::decode(&reserved.requirement).map_err(|_| invalid("A reservation requires a canonical R68 requirement"))?,
             lapse: reserved.lapse,
             footprint: reserved.footprint,
         },
@@ -492,7 +493,7 @@ pub(super) fn reservation(reservation: Reservation) -> Result<ShardRecord> {
             if redeemed.lease_micros == 0 { return Err(invalid("A redemption grants a positive lease")); }
             ReservationEvent::Redeemed {
                 principal: turn.principal.try_into().map_err(|_| invalid("A reservation's principal has 32 bytes"))?,
-                class: turn.class.try_into().map_err(|_| invalid("A reservation's class token has 32 bytes"))?,
+                requirement: Requirement::decode(&turn.requirement).map_err(|_| invalid("A redemption requires a canonical R68 requirement"))?,
                 lapse: turn.lapse, footprint: turn.footprint, predecessor: redeemed.predecessor,
                 attempt: redeemed.attempt.try_into().map_err(|_| invalid("A redemption's attempt has 32 bytes"))?,
                 lease_micros: redeemed.lease_micros,

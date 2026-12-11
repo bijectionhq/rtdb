@@ -129,6 +129,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }),
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
+        Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor) => Reason::InvalidReservationDescriptor(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(Empty {}),
         Kind::Incorrect(IncorrectKind::ErasedAggregateField) => Reason::ErasedAggregateField(Empty {}),

@@ -92,6 +92,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::OutOfWindow(_)
         | Reason::UnknownTable(_)
         | Reason::NotErasable(_)
+        | Reason::InvalidReservationDescriptor(_)
         | Reason::InvalidPredicate(_)
         | Reason::InvalidReadWitness(_)
         | Reason::ErasedAggregateField(_)
@@ -136,6 +137,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::GrantRootRotationStale(_)
         | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_)
+        | Reason::InvalidReservationDescriptor(_)
         | Reason::InvalidRequest(_) => RefusalEffect::NotApplied,
     }
 }
@@ -147,6 +149,7 @@ pub fn status_code(reason: &Reason) -> Code {
         Reason::Forbidden(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)
+        | Reason::InvalidReservationDescriptor(_)
         | Reason::InvalidPredicate(_)
         | Reason::InvalidReadWitness(_)
         | Reason::ErasedAggregateField(_)

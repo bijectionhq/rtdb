@@ -33,6 +33,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Incorrect(IncorrectKind::InvalidArgBinary) => ErrorKind::IncorrectInvalidArgBinary,
         Kind::Incorrect(IncorrectKind::UnknownBasis) => ErrorKind::IncorrectUnknownBasis,
         Kind::Incorrect(IncorrectKind::LimitExceeded(_)) => ErrorKind::IncorrectLimitExceeded,
+        Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor) => ErrorKind::IncorrectInvalidReservationDescriptor,
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => ErrorKind::IncorrectInvalidPredicate,
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => ErrorKind::IncorrectInvalidReadWitness,
         Kind::Incorrect(IncorrectKind::ErasedAggregateField) => ErrorKind::IncorrectErasedAggregateField,
@@ -357,6 +358,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::IncorrectLimitExceeded => {
             Kind::Incorrect(IncorrectKind::LimitExceeded(limit.unwrap_or(NativeLimit::Program)))
         }
+        ErrorKind::IncorrectInvalidReservationDescriptor => Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor),
         ErrorKind::IncorrectInvalidPredicate => Kind::Incorrect(IncorrectKind::InvalidPredicate),
         ErrorKind::IncorrectInvalidReadWitness => Kind::Incorrect(IncorrectKind::InvalidReadWitness),
         ErrorKind::IncorrectErasedAggregateField => Kind::Incorrect(IncorrectKind::ErasedAggregateField),
@@ -674,6 +676,7 @@ mod tests {
     #[test]
     fn every_decision_leaf_round_trips_on_its_own_error_kind() {
         let leaves = [
+            (Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor), ErrorKind::IncorrectInvalidReservationDescriptor),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), ErrorKind::IncorrectInvalidPredicate),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), ErrorKind::IncorrectInvalidReadWitness),
             (Kind::Incorrect(IncorrectKind::ErasedAggregateField), ErrorKind::IncorrectErasedAggregateField),

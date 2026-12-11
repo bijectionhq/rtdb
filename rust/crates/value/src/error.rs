@@ -147,6 +147,7 @@ pub enum IncorrectKind {
     LimitExceeded(LimitKind),
     /// A typed read's or guard's predicate does not check against its table's definition.
     InvalidPredicate,
+    InvalidReservationDescriptor,
     /// A derived read witness is malformed, foreign to the read scope or expired.
     InvalidReadWitness,
     /// A kept summary reads application fields an erasable unit covers.
@@ -591,6 +592,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::InvalidArgText) => "rtdb.error/incorrect-invalid-arg-text",
             Self::Incorrect(IncorrectKind::InvalidArgBinary) => "rtdb.error/incorrect-invalid-arg-binary",
             Self::Incorrect(IncorrectKind::UnknownBasis) => "rtdb.error/incorrect-unknown-basis",
+            Self::Incorrect(IncorrectKind::InvalidReservationDescriptor) => "rtdb.error/incorrect-invalid-reservation-descriptor",
             Self::Incorrect(IncorrectKind::InvalidPredicate) => "rtdb.error/incorrect-invalid-predicate",
             Self::Incorrect(IncorrectKind::InvalidReadWitness) => "rtdb.error/incorrect-invalid-read-witness",
             Self::Incorrect(IncorrectKind::ErasedAggregateField) => "rtdb.error/incorrect-erased-aggregate-field",

@@ -1159,6 +1159,7 @@ message PublicationPart {
   repeated Mutation ops = 2;
   optional Alternative alternative = 3;
   optional bytes reader_scope_token = 4;
+  bytes standing = 5;
 }
 
 // One edit admitted against the current manifest of a database-local publication.

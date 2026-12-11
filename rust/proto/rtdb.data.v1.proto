@@ -862,10 +862,28 @@ message ReservationTicket {
   optional sint64 lapse_micros = 3;
 }
 
+// A nonempty set of opaque 32-byte tokens.
+message TokenSet {
+  repeated bytes tokens = 1;
+}
+
+// A reservation names public explicitly or supplies a nonempty conjunction.
+message ReservationRequirement {
+  message Clauses {
+    repeated TokenSet sets = 1;
+  }
+  oneof form {
+    Empty public = 1;
+    Clauses clauses = 2;
+  }
+}
+
 // A caller that wants its next attempt reserved if a guard conflicts.
 message ReserveOnConflict {
-  bytes class_token = 1;
+  reserved 1;
+  reserved "class_token";
   optional sint64 deadline_micros = 2;
+  ReservationRequirement requirement = 3;
 }
 
 message ReservationGrant {
@@ -894,9 +912,8 @@ message SubmitRequest {
   // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
   // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
   optional uint64 writer_epoch = 12;
-  // The opaque 32-byte reservation classes this submission yields to.
-  // The caller supplies the set. RTDB compares tokens for equality at ordering.
-  repeated bytes yields_to = 13;
+  reserved 13;
+  reserved "yields_to";
   // When present, the live speculative head must still be in this generation at decision.
   SpeculativeGeneration basis_generation = 14;
   // The reservation used by this attempt. The ordering owner checks its principal and lapse.
@@ -907,6 +924,8 @@ message SubmitRequest {
   ReserveOnConflict reserve_on_conflict = 17;
   // Requests the work performed by this attempt if it refuses.
   bool report_work = 18;
+  // One opaque token set per writer clause. An empty list denotes public.
+  repeated TokenSet standing = 19;
 }
 
 message PublicationTarget {
@@ -948,6 +967,8 @@ message StageRequest {
   PublicationPart part = 5;
   // The admitted commit scope is bound to the staged part's digest.
   optional bytes reader_scope_token = 6;
+  // Admitted standing is bound to the staged part. Publish supplies its own standing.
+  repeated TokenSet standing = 7;
 }
 
 message StageReply {
@@ -968,12 +989,14 @@ message PublishRequest {
   PublicationPart terminal = 6;
   // SHARD-v2 R40 (additive): the reservation turn this publication is ordered by, as Submit's. The decision that assembles the
   // staged parts is admitted and deferred by the database's one reservation book like any turn-bearing decision, and settles the
-  // turn with its receipt. Absent, the publication holds no turn and yields to nothing.
+  // turn with its receipt. Without a ticket the publication still orders under its standing.
   ReservationTicket reservation_ticket = 7;
-  // The opaque 32-byte reservation classes this publication yields to. Tokens compare for equality at ordering.
-  repeated bytes yields_to = 8;
+  reserved 8;
+  reserved "yields_to";
   // On a deciding guard conflict, request a durable ticket for the next attempt.
   ReserveOnConflict reserve_on_conflict = 9;
+  // One opaque token set per writer clause. An empty list denotes public.
+  repeated TokenSet standing = 10;
 }
 
 // Commitment to the canonical SubmitReply, including its original commit version,
@@ -3388,6 +3411,8 @@ message Refusal {
     Empty erase_staging_held = 93;
     // DEFINITE (NOT_APPLIED): the reservation could not spend its count or lease stock.
     ReservationStockExhausted reservation_stock_exhausted = 95;
+    // The reservation requirement or standing is missing a form or has invalid set or token bounds.
+    Empty invalid_reservation_descriptor = 96;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

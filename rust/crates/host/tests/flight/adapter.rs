@@ -1949,6 +1949,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             part_name: Bytes::from_static(name),
             expected_part: None,
             reader_scope_token: None,
+            standing: Vec::new(),
             part: Some(proto::PublicationPart {
                 mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Put(proto::Put {
                     table: Some(table()), row: 0, terms: vec![],
@@ -2067,7 +2068,12 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let staged = client.client.stage(request).await.unwrap().into_inner();
         let offered = proto::PublishRequest {
             target: Some(target(5)), manifest: staged.manifest,
-            reserve_on_conflict: Some(proto::ReserveOnConflict { class_token: vec![5; 32].into(), deadline_micros: Some(200_000) }),
+            reserve_on_conflict: Some(proto::ReserveOnConflict {
+                requirement: Some(proto::ReservationRequirement {
+                    form: Some(proto::reservation_requirement::Form::Public(proto::Empty {})),
+                }),
+                deadline_micros: Some(200_000),
+            }),
             ..Default::default()
         };
         let request = client.request(offered);

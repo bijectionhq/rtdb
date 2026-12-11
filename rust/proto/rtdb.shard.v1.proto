@@ -337,10 +337,25 @@ message TurnTicket {
   int64 lapse = 3;
 }
 
+message TokenSet {
+  repeated bytes tokens = 1;
+}
+
+message ReservationRequirement {
+  message Public {}
+  message Clauses {
+    repeated TokenSet sets = 1;
+  }
+  oneof form {
+    Public public = 1;
+    Clauses clauses = 2;
+  }
+}
+
 // A caller whose attempt conflicted asks for the next turn of the database's one sequence. The evidence is the conflicting attempt's: its
 // database (16 bytes), principal (32), incarnation, and its guard footprint in the typed layer's canonical bytes or the refusal that left it
 // none (the typed Refusal's number: 1 disabled, 2 empty footprint, 3 invalid footprint, 4 capacity exceeded, 5 invalid ticket, 6 expired).
-// class is the 32-byte commit-label class token the turn holds; now is the caller's effects-port time and deadline the latest instant it
+// requirement is the turn’s opaque set-cover condition; now is the caller's effects-port time and deadline the latest instant it
 // wants the turn to last, both system microseconds. Not idempotent: each answered ask issues a turn, and a reply lost leaves it to lapse.
 message ReserveRequest {
   bytes database = 1;
@@ -350,7 +365,8 @@ message ReserveRequest {
     bytes held = 4;
     uint32 refusal = 5;
   }
-  bytes class = 6;
+  reserved 6;
+  reserved "class";
   int64 now = 7;
   int64 deadline = 8;
   // SHARD-v2 R40 redemption (additive): the deciding conflict's authenticated retry identity, the database position it was refused at
@@ -359,6 +375,7 @@ message ReserveRequest {
   // rtdb.tx/reservation-redeemed. Both absent is the plain ask above. One without the other is malformed.
   optional uint64 predecessor = 9;
   optional bytes attempt = 10;
+  ReservationRequirement requirement = 11;
 }
 
 // The turn issued, durable in home's log before it is answered: its ticket, how many turns the grant covers, and its lease in microseconds.
@@ -370,13 +387,15 @@ message ReserveReply {
 }
 
 // An owner asks home's book what it needs to order one decision that carries a turn: the attempt (absent for a submission that holds none),
-// the 32-byte class tokens it yields to, the principal on the database, and the ordering instant. The decision's rows never cross.
+// its standing, the principal on the database, and the ordering instant. The decision's rows never cross.
 message CheckTurnRequest {
   bytes database = 1;
   bytes principal = 2;
   optional TurnTicket attempt = 3;
-  repeated bytes yields_to = 4;
+  reserved 4;
+  reserved "yields_to";
   int64 now = 5;
+  repeated TokenSet standing = 6;
 }
 
 // An earlier live turn the submission yields to, with the footprint it holds in the typed layer's canonical bytes.

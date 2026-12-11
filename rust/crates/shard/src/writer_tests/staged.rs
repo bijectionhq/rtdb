@@ -126,7 +126,7 @@ async fn a_staged_publish_takes_its_turn_and_settles_it_with_its_receipt() {
     use rtdb_typed::{
         filter::{Predicate, ValidSelect},
         model::TableName,
-        reservation::{AfterConflict, ClassToken, ConflictId, Footprint, Limits, Turn},
+        reservation::{AfterConflict, Requirement, ConflictId, Footprint, Limits, Turn},
     };
     use rtdb_value::timestamp::Timestamp;
 
@@ -138,30 +138,30 @@ async fn a_staged_publish_takes_its_turn_and_settles_it_with_its_receipt() {
 
     let turns = writer.turns().await.unwrap();
     turns.set_limits(Limits { outstanding: NonZeroU32::new(8).unwrap(), attempt_lease_micros: NonZeroU64::new(60_000_000).unwrap() });
-    let class = ClassToken([1; 32]);
+    let class = Requirement::clauses(&[[[1; 32]]], |set| set).unwrap();
     let predicate = Predicate {
         table: TableName::new("app", "items").unwrap(), places: [b"a".to_vec()].into(), families: Default::default(),
         valid: ValidSelect::All, filter: None,
     };
     let conflict = |principal: u8, attempt: u8| AfterConflict::new(*DATABASE.as_bytes(), [principal; 32], 0, Ok(vec![Footprint::Predicate(predicate.clone())]))
         .redeeming(ConflictId { predecessor: 0, attempt: [attempt; 32] });
-    let holder = turns.redeem_conflict(conflict(3, 7), class, Timestamp(i64::MAX)).await.expect("home redeems the deciding conflict");
-    assert_eq!(turns.redeem_conflict(conflict(3, 7), class, Timestamp(i64::MAX)).await.unwrap().ticket.sequence(), holder.ticket.sequence(),
+    let holder = turns.redeem_conflict(conflict(3, 7), class.clone(), Timestamp(i64::MAX)).await.expect("home redeems the deciding conflict");
+    assert_eq!(turns.redeem_conflict(conflict(3, 7), class.clone(), Timestamp(i64::MAX)).await.unwrap().ticket.sequence(), holder.ticket.sequence(),
         "a lost reply replays the original grant, not a second turn");
-    assert_eq!(turns.redeem_conflict(conflict(4, 7), class, Timestamp(i64::MAX)).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_REDEEMED,
+    assert_eq!(turns.redeem_conflict(conflict(4, 7), class.clone(), Timestamp(i64::MAX)).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_REDEEMED,
         "a ticket is single use: another caller of the identity is refused");
-    assert_eq!(turns.redeem_conflict(conflict(3, 11), class, Timestamp(i64::MAX)).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_REDEEMED,
+    assert_eq!(turns.redeem_conflict(conflict(3, 11), class.clone(), Timestamp(i64::MAX)).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_REDEEMED,
         "the same caller with a different attempt is refused");
-    let stranger = turns.redeem_conflict(conflict(9, 8), class, Timestamp(i64::MAX)).await.unwrap();
+    let stranger = turns.redeem_conflict(conflict(9, 8), class.clone(), Timestamp(i64::MAX)).await.unwrap();
 
     let refused = writer.publish_publication_ordered(
         admission, id.clone(), staged.manifest, None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly,
-        Turn { attempt: Some(stranger.ticket.clone()), yields_to: Default::default() },
+        Turn { attempt: Some(stranger.ticket.clone()), standing: Default::default() },
     ).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "another principal's ticket is refused by home's book");
     assert!(charged(&writer, ShardId::HOME).await > 0 && charged(&writer, ShardId(1)).await > 0, "no owner settled a part of the refused publication");
 
-    let own = Turn { attempt: Some(holder.ticket.clone()), yields_to: Default::default() };
+    let own = Turn { attempt: Some(holder.ticket.clone()), standing: Default::default() };
     let (receipt, _) = writer.publish_publication_ordered(
         admission, id.clone(), staged.manifest, None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly, own.clone(),
     ).await.expect("the holder's publication takes its turn");

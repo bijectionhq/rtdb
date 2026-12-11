@@ -1151,6 +1151,7 @@ pub(crate) fn publication_part(part: &crate::publication::Part) -> proto::Public
             on_false: part.on_false.iter().map(mutation).collect(),
         }),
         reader_scope_token: part.reader_scope_token().map(|token| token.0.to_vec()),
+        standing: if part.standing().sets().is_empty() { Vec::new() } else { part.standing().encode() },
     }
 }
 
@@ -1167,7 +1168,12 @@ pub(crate) fn publication_part_of(wire: proto::PublicationPart) -> std::result::
     };
     let token = wire.reader_scope_token.map(|bytes| array(bytes, "staged reader scope").map(ReaderScopeToken))
         .transpose().map_err(|_| PartError::InvalidEncoding)?;
-    Ok(Part::fragment(guards, ops, condition, on_false)?.with_reader_scope_token(token))
+    let standing = if wire.standing.is_empty() {
+        rtdb_typed::reservation::Standing::default()
+    } else {
+        rtdb_typed::reservation::Standing::decode(&wire.standing).map_err(|_| PartError::InvalidEncoding)?
+    };
+    Ok(Part::fragment(guards, ops, condition, on_false)?.with_reader_scope_token(token).with_standing(standing))
 }
 
 pub(crate) fn branch(branch: Branch) -> i32 {

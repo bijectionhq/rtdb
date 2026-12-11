@@ -18,7 +18,7 @@ use rtdb_history::{Register, Section};
 use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{proto, schemas::{PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME, UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID}};
+use crate::{proto, schemas::{BEFORE_REQUIREMENT_SHARD_PLACEMENT_SNAPSHOT_ID, PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME, UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID}};
 use super::unit_scope::{AnchorChange, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 
 /// The refusal of a `Place` record that the placement map cannot fold: an empty cell range, `Home` given to a shard
@@ -286,13 +286,13 @@ impl OwnStream {
     pub fn database(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.database) }
 }
 
-/// One live turn of home's reservation book, as the `Reservation` records fold it (SHARD-v2 R40): whose it is, the commit-label
-/// class it holds, the system microsecond it lapses at and its guard footprint in the typed layer's canonical bytes, which this
+/// One live turn of home's reservation book, as the `Reservation` records fold it (SHARD-v2 R40): whose it is, the canonical
+/// requirement it holds, the system microsecond it lapses at and its guard footprint in the typed layer's canonical bytes, which this
 /// map carries opaque. The book a home rebuilds on resume is these turns; one a record of `Ended` or `Lapsed` follows is gone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiveReservation {
     pub principal: [u8; 32],
-    pub class: [u8; 32],
+    pub requirement: rtdb_value::reservation::Requirement,
     pub lapse: i64,
     pub footprint: Vec<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -608,16 +608,16 @@ impl ShardPlacement {
     /// has a sequence above 0, a footprint within [`rtdb_typed::reservation::MAX_FOOTPRINT_BYTES`] and a lapse that is a time.
     pub(crate) fn reservation(&mut self, sequence: u64, event: &ReservationEvent) -> Result<()> {
         match event {
-            ReservationEvent::Reserved { principal, class, lapse, footprint } => {
+            ReservationEvent::Reserved { principal, requirement, lapse, footprint } => {
                 if sequence == 0 || footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES {
                     return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
                         "A reservation has a sequence above 0 and a footprint within its byte budget"));
                 }
                 self.reservations.entry(sequence).or_insert_with(|| LiveReservation {
-                    principal: *principal, class: *class, lapse: *lapse, footprint: footprint.clone(), lease_micros: None,
+                    principal: *principal, requirement: requirement.clone(), lapse: *lapse, footprint: footprint.clone(), lease_micros: None,
                 });
             }
-            ReservationEvent::Redeemed { principal, class, lapse, footprint, predecessor, attempt, lease_micros } => {
+            ReservationEvent::Redeemed { principal, requirement, lapse, footprint, predecessor, attempt, lease_micros } => {
                 use rtdb_typed::reservation::{ConflictId, Footprint, MAX_FOOTPRINT_BYTES};
 
                 let conflict = ConflictId { predecessor: *predecessor, attempt: *attempt };
@@ -635,7 +635,7 @@ impl ShardPlacement {
                 }
                 self.reservation_redemptions.insert(conflict, receipt);
                 self.reservations.insert(sequence, LiveReservation {
-                    principal: *principal, class: *class, lapse: *lapse, footprint: footprint.clone(), lease_micros: Some(*lease_micros),
+                    principal: *principal, requirement: requirement.clone(), lapse: *lapse, footprint: footprint.clone(), lease_micros: Some(*lease_micros),
                 });
             }
             ReservationEvent::Ended | ReservationEvent::Lapsed => {
@@ -675,16 +675,16 @@ impl ShardPlacement {
 
     /// Charges live redemptions for their original lease. An older Reserved record has only its remaining lease.
     pub fn reservation_charges(&self, now: Timestamp, incarnation: u64) -> impl Iterator<Item = rtdb_typed::reservation::LiveCharge> + '_ {
-        use rtdb_typed::reservation::{ClassToken, LiveCharge};
+        use rtdb_typed::reservation::LiveCharge;
 
         self.reservations().filter(move |(sequence, turn)| *sequence > incarnation && turn.lapse > now.0).map(move |(_, turn)| LiveCharge {
-            principal: turn.principal, class: ClassToken(turn.class), lease_micros: turn.lease_micros.unwrap_or(turn.lapse.abs_diff(now.0)),
+            principal: turn.principal, class: turn.requirement.digest(), lease_micros: turn.lease_micros.unwrap_or(turn.lapse.abs_diff(now.0)),
         })
     }
 
     /// Reopens the durable reservation book independently of the placement topology.
     pub fn reservation_book(&self, now: Timestamp, incarnation: u64) -> Result<rtdb_typed::reservation::Book> {
-        use rtdb_typed::reservation::{Book, ClassToken, Footprint, Reservation};
+        use rtdb_typed::reservation::{Book, Footprint, Reservation};
 
         let mut book = Book::default();
         for receipt in self.reservation_redemptions.values() {
@@ -700,7 +700,7 @@ impl ShardPlacement {
                     Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A live reservation has an invalid footprint")
                 })?;
                 book.restore(sequence, Reservation {
-                    principal: live.principal, class: ClassToken(live.class), footprint, lapse: Timestamp(live.lapse),
+                    principal: live.principal, requirement: live.requirement.clone(), footprint, lapse: Timestamp(live.lapse),
                 });
             }
         }
@@ -1120,6 +1120,7 @@ impl Schema for ShardPlacement {
     /// The snapshot that kept its ranges as four-byte prefixes (SHARD-v2 R57 §2), read as the cells they mean. A node that
     /// predates cells reads none of the current schema: it refuses a snapshot it cannot read rather than read it as unplaced.
     const ANCESTORS: &'static [Ancestor<Self>] = &[
+        Ancestor { id: BEFORE_REQUIREMENT_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
         Ancestor { id: PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::decode_prefixes },
         Ancestor { id: PRE_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode },
         // A receipt that names no principal is never replayed to anyone, only refused (SHARD-v2 R40).
@@ -1157,7 +1158,7 @@ impl Schema for ShardPlacement {
                 shard: Some(shard), place: Some(place), at: Some(at),
             })).collect(),
             reservations: self.reservations.iter().map(|(&sequence, turn)| proto::ReservationEntry {
-                sequence: Some(sequence), principal: Some(turn.principal.to_vec()), class: Some(turn.class.to_vec()),
+                sequence: Some(sequence), principal: Some(turn.principal.to_vec()), requirement: turn.requirement.encode(),
                 lapse: Some(turn.lapse), footprint: Some(turn.footprint.clone()),
             }).collect(),
             // The anchors are not snapshotted: a root names them on an anchor-table page (SHARD-v2 §5.1 §2).
@@ -1280,7 +1281,8 @@ impl ShardPlacement {
             let sequence = entry.sequence.filter(|sequence| *sequence > 0).ok_or_else(|| field("a reservation's sequence above 0"))?;
             let turn = LiveReservation {
                 principal: entry.principal.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte reservation principal"))?,
-                class: entry.class.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte reservation class"))?,
+                requirement: rtdb_value::reservation::Requirement::decode(&entry.requirement)
+                    .map_err(|_| field("a canonical R68 reservation requirement"))?,
                 lapse: entry.lapse.ok_or_else(|| field("a reservation's lapse"))?,
                 footprint: entry.footprint.ok_or_else(|| field("a reservation's footprint"))?,
                 lease_micros: None,
@@ -2269,7 +2271,7 @@ mod tests {
     }
 
     fn reserved(sequence: u64, lapse: i64) -> ShardRecord {
-        ShardRecord::Reservation { sequence, event: ReservationEvent::Reserved { principal: [1; 32], class: [2; 32], lapse, footprint: vec![9, 9] } }
+        ShardRecord::Reservation { sequence, event: ReservationEvent::Reserved { principal: [1; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap(), lapse, footprint: vec![9, 9] } }
     }
 
     /// SHARD-v2 R40: the placement map folds home's reservation records into the book a new home rebuilds, a turn once, an end or
@@ -2292,7 +2294,7 @@ mod tests {
         assert_eq!(placement.fold_record(&reserved(0, 900), 12).unwrap_err().code.name, PLACEMENT_INVALID);
         let forged = proto::ShardPlacementSnapshot {
             version: Some(0), reservations: vec![proto::ReservationEntry {
-                sequence: Some(1), principal: Some(vec![0; 31]), class: Some(vec![0; 32]), lapse: Some(1), footprint: Some(Vec::new()),
+                sequence: Some(1), principal: Some(vec![0; 31]), requirement: rtdb_value::reservation::Requirement::Public.encode(), lapse: Some(1), footprint: Some(Vec::new()),
             }], ..Default::default()
         };
         assert_eq!(ShardPlacement::try_decode(&forged.encode_to_vec()).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name);
@@ -2308,7 +2310,7 @@ mod tests {
             families: Default::default(), valid: ValidSelect::All, filter: None,
         })]).unwrap();
         let reserve = |sequence| ShardRecord::Reservation { sequence, event: ReservationEvent::Redeemed {
-            principal: [1; 32], class: [2; 32], lapse: 900, footprint: footprint.clone(),
+            principal: [1; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap(), lapse: 900, footprint: footprint.clone(),
             predecessor: conflict.predecessor, attempt: conflict.attempt, lease_micros: 300,
         } };
         let held = ShardPlacement::default().fold_record(&reserve(3), 12).unwrap();
@@ -2317,7 +2319,10 @@ mod tests {
         assert_eq!(held.reservations().count(), 1);
         assert!(held.fold_record(&reserve(4), 13).is_err());
         assert_eq!(held.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>(), reopened.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>());
-        assert_eq!(reopened.reservation_charges(Timestamp(899), 0).next().unwrap().lease_micros, 300);
+        let charge = reopened.reservation_charges(Timestamp(899), 0).next().unwrap();
+        assert_eq!(charge.lease_micros, 300);
+        let requirement = rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap();
+        assert_eq!(charge.class, requirement.digest());
         assert!(reopened.reservation_charges(Timestamp(900), 0).next().is_none());
 
         for event in [ReservationEvent::Ended, ReservationEvent::Lapsed] {

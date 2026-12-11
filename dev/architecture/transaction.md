@@ -107,7 +107,9 @@ Its witness includes the tail of a truncated scan because a continuation also ob
 The embedded ordering port derives reservation footprints from the common guards of a conflicting attempt.
 For a sealed guard, it checks the observed cut and reader scope and reuses the authenticated dependency against candidate writes.
 The serving reservation boundary maps a lapsed turn to the existing terminal `Expired` refusal without a mutation index.
-The hosted submit carries its opaque class tokens in `SubmitRequest.yields_to`.
+Hosted Submit, Stage and Publish carry `standing`, one opaque token set per writer clause.
+Stage binds its admitted standing into the durable part digest and unary and paged Publish order under the publication's own standing.
+An empty standing denotes a public writer and still reaches the deciding book.
 It carries the ordering owner's ticket in `SubmitRequest.reservation_ticket`, identifying the database, sequence and lapse of this attempt.
 The ordered writer keeps both controls outside the canonical submit bytes and uses the authenticated principal when admitting the turn.
 An unrecorded hosted `AssertFailed` can include the deciding guard's footprint in `AssertFailed.reservation_conflict` once its predecessor is visible in the same incarnation.
@@ -117,8 +119,17 @@ It identifies the redemption by the authenticated attempt and predecessor, indep
 The home journal has a single redemption event for a conflict identity and the turn it grants.
 The placement fold keeps the original sequence, lapse and lease charge in the checkpoint after a live turn ends.
 A duplicate redemption record cannot add a second turn or resurrect the first turn.
-The writer compares the set against the tokens of live turns at ordering.
-A hosted `SubmitRequest.reserve_on_conflict` supplies the class token and deadline the writer uses if a common guard conflicts.
+An overlapping candidate defers to the first earlier live requirement for which every clause contains all tokens of some standing set.
+A Public requirement matches every standing, including the empty standing.
+The ordering authority evaluates the bounded descriptors at the FIFO decision using opaque token equality.
+Each descriptor accepts at most 128 sets, at most 256 tokens per set, and exactly 32 bytes per token.
+Admission checks the raw bounds and nonempty sets before sorting and deduplicating tokens and clauses.
+A missing requirement form, empty clause list, malformed token or over-limit descriptor yields `InvalidReservationDescriptor`.
+The admission caps bound comparison work per book slot, with residual processing time dependent on actual descriptor sizes and token comparisons.
+The canonical requirement is stored in each grant and checkpoint, and its domain-separated SHA-256 digest supplies the holder stock class after replay.
+The hard cutover requires a checkpoint beyond legacy grant records with no live legacy turns.
+A legacy grant encountered in a retained replay tail is refused because its class digest cannot recover a requirement.
+A hosted `SubmitRequest.reserve_on_conflict` supplies the explicit Public or Clauses requirement and deadline the writer uses if a common guard conflicts.
 The returned `AssertFailed` carries both the opaque deciding evidence and the issued `ReservationGrant`.
 `PublishRequest.reserve_on_conflict` also requests this grant, using the failed common guard of the exact assembled publication.
 Unary and paged Publish use the same path to seal the guard and redeem it as Submit.

@@ -68,8 +68,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
         writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
-        let before_reactions = before_reaction_edits(&canonical);
-        if before_reactions != canonical {
+        let before_standing = before_staged_standing(&canonical);
+        if before_standing != canonical {
+            let id: [u8; 32] = Sha256::digest(before_standing.encode_to_vec()).into();
+            writeln!(schemas, "pub const BEFORE_STANDING_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
+        let before_reactions = before_reaction_edits(&before_standing);
+        if before_reactions != before_standing {
             let id: [u8; 32] = Sha256::digest(before_reactions.encode_to_vec()).into();
             writeln!(schemas, "pub const BEFORE_REACTION_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
         }
@@ -115,15 +120,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         if symbol == "SHARD_PLACEMENT_SNAPSHOT" {
+            // A root with no live class-token grants is readable at the R68 cutover.
+            // Reconstruct the prior descriptor without teaching the new body decoder to reinterpret its grants.
+            let mut before_requirement = canonical.clone();
+            let file = before_requirement.file.iter_mut().find(|file| file.name() == "placement.proto").ok_or("the placement file is absent")?;
+            let entry = file.message_type.iter_mut().find(|ty| ty.name() == "ReservationEntry").ok_or("the reservation entry is absent")?;
+            let mut class = entry.field.pop().filter(|field| field.name() == "requirement").ok_or("the requirement field is absent")?;
+            class.name = Some("class".into());
+            class.json_name = Some("class".into());
+            class.number = Some(3);
+            class.proto3_optional = Some(true);
+            class.oneof_index = Some(2);
+            entry.field.insert(2, class);
+            entry.oneof_decl.insert(2, prost_types::OneofDescriptorProto { name: Some("_class".into()), options: None });
+            for field in &mut entry.field[3..] {
+                field.oneof_index = field.oneof_index.map(|index| index + 1);
+            }
+            entry.reserved_name.clear();
+            entry.reserved_range.clear();
+            let id: [u8; 32] = Sha256::digest(before_requirement.encode_to_vec()).into();
+            writeln!(schemas, "pub const BEFORE_REQUIREMENT_SHARD_PLACEMENT_SNAPSHOT_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+
             // The schema before a redemption receipt named its principal (SHARD-v2 R40): `ReservationRedemptionEntry.principal = 6`.
-            let mut unnamed = canonical.clone();
+            let mut unnamed = before_requirement.clone();
             let file = unnamed.file.iter_mut().find(|file| file.name() == "placement.proto").ok_or("the placement file is absent")?;
             let receipt = file.message_type.iter_mut().find(|ty| ty.name() == "ReservationRedemptionEntry").ok_or("the redemption entry is absent")?;
             receipt.field.retain(|field| field.number() != 6);
             let id: [u8; 32] = Sha256::digest(unnamed.encode_to_vec()).into();
             writeln!(schemas, "pub const UNNAMED_REDEMPTION_SHARD_PLACEMENT_SNAPSHOT_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
 
-            let mut prefixes = canonical.clone();
+            let mut prefixes = before_requirement;
             let file = prefixes.file.iter_mut().find(|file| file.name() == "placement.proto").ok_or("the placement file is absent")?;
             file.message_type.retain(|ty| ty.name() != "ReservationRedemptionEntry");
             let snapshot = file.message_type.iter_mut().find(|ty| ty.name() == "ShardPlacementSnapshot").ok_or("the placement snapshot is absent")?;
@@ -216,6 +242,16 @@ fn before_unique_group(canonical: &FileDescriptorSet) -> FileDescriptorSet {
         if let Some(alternative) = file.message_type.iter_mut().find(|message| message.name() == "Alternative") {
             alternative.field.retain(|field| field.name() != "require_unique_all");
         }
+    }
+    previous
+}
+
+fn before_staged_standing(canonical: &FileDescriptorSet) -> FileDescriptorSet {
+    let mut previous = canonical.clone();
+    if let Some(part) = previous.file.iter_mut().find(|file| file.name() == "outcome.proto")
+        .and_then(|file| file.message_type.iter_mut().find(|message| message.name() == "PublicationPart"))
+    {
+        part.field.retain(|field| field.name() != "standing");
     }
     previous
 }

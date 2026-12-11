@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_typed::reservation::{AfterConflict, ChargingLimits, Check, ClassToken, Grant, Limits, StockLimit, Ticket, Turn};
+use rtdb_typed::reservation::{AfterConflict, ChargingLimits, Check, Requirement, Grant, Limits, StockLimit, Ticket, Turn};
 use rtdb_value::{error::Result, hash::Digest, timestamp::Timestamp};
 use rtdb_writer::turns::{ReservationLimitsSource, TurnAuthority, TurnClock};
 
@@ -36,12 +36,12 @@ impl HomeTurns {
 
 #[async_trait]
 impl TurnAuthority for HomeTurns {
-    async fn reserve(&self, conflict: AfterConflict, class: ClassToken, deadline: Timestamp) -> Result<Grant> {
-        self.home.reserve(conflict, class, (self.clock)(), deadline).await
+    async fn reserve(&self, conflict: AfterConflict, requirement: Requirement, deadline: Timestamp) -> Result<Grant> {
+        self.home.reserve(conflict, requirement, (self.clock)(), deadline).await
     }
 
-    async fn redeem_conflict(&self, conflict: AfterConflict, class: ClassToken, deadline: Timestamp) -> Result<Grant> {
-        self.home.redeem_conflict(conflict, class, (self.clock)(), deadline).await
+    async fn redeem_conflict(&self, conflict: AfterConflict, requirement: Requirement, deadline: Timestamp) -> Result<Grant> {
+        self.home.redeem_conflict(conflict, requirement, (self.clock)(), deadline).await
     }
 
     fn check_turn(&self, principal: Digest, turn: &Turn) -> Result<Check> {

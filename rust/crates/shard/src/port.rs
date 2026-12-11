@@ -329,7 +329,7 @@ pub struct ReadLeaseGrant {
 }
 
 /// An owner's ask of home's reservation book for one decision that carries a turn (SHARD-v2 R40, [`ShardPort::order_turn`]):
-/// the attempt and the classes it yields to, its principal on `database`, the ordering instant, and the decision's candidate
+/// the attempt and the standing it presents, its principal on `database`, the ordering instant, and the decision's candidate
 /// changes and index delta at its granted version.
 #[derive(Clone, Copy)]
 pub struct TurnAsk<'a> {
@@ -342,7 +342,7 @@ pub struct TurnAsk<'a> {
 }
 
 /// An owner's ask of home's reservation book for what it needs to order one decision that carries a turn (SHARD-v2 R40,
-/// [`HomeSide::check_turn`](super::HomeSide::check_turn)): the attempt and the classes it yields to, never the decision's rows. Home
+/// [`HomeSide::check_turn`](super::HomeSide::check_turn)): the attempt and the standing it presents, never the decision's rows. Home
 /// answers the earlier live turns those classes hold, which the owner judges its decision against.
 #[derive(Clone, Copy)]
 pub struct TurnCheckAsk<'a> {
@@ -360,11 +360,11 @@ impl<'a> TurnAsk<'a> {
 }
 
 /// A caller's ask for the next turn of the database's one reservation sequence (SHARD-v2 R40, K1 point 3): the evidence that its
-/// attempt conflicted, the commit-label class the turn holds, the caller's effects-port time and the latest instant it wants the turn to
+/// attempt conflicted, the opaque requirement the turn holds, the caller's effects-port time and the latest instant it wants the turn to
 /// last. Not idempotent: each answered ask issues a turn, which a lost reply leaves to lapse.
 pub struct ReserveAsk {
     pub conflict: rtdb_typed::reservation::AfterConflict,
-    pub class: rtdb_typed::reservation::ClassToken,
+    pub requirement: rtdb_typed::reservation::Requirement,
     pub now: Timestamp,
     pub deadline: Timestamp,
 }

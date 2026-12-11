@@ -351,7 +351,7 @@ impl HomeSide for LocalHome {
     async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> { ShardPort::renew_read_lease(&*self.0, id).await }
     async fn release_read_lease(&self, id: u64) -> Result<()> { ShardPort::release_read_lease(&*self.0, id).await }
     async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> {
-        self.0.reserve(ask.conflict, ask.class, ask.now, ask.deadline).await
+        self.0.reserve(ask.conflict, ask.requirement, ask.now, ask.deadline).await
     }
     async fn check_turn(&self, ask: TurnCheckAsk<'_>) -> Result<rtdb_typed::reservation::Check> {
         self.0.check_turn(ask.database, ask.principal, ask.turn, ask.now)

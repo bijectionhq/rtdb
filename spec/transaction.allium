@@ -262,20 +262,26 @@ rule CommitTransaction {
 -- An embedded guard conflict issues reservation evidence for the common guards it judged.
 -- A signed observation supplies its authenticated dependency, including membership where present.
 -- A submission that yields to a live intersecting earlier turn can be deferred before it publishes effects.
--- A hosted submission carries the caller's opaque yield set through to the ordered writer request.
+-- Hosted Submit, Stage, and unary and paged Publish admit a bounded standing with one nonempty opaque token set per writer clause.
+-- Stage binds standing to the staged part digest; Publish supplies standing for the assembled decision.
+-- Empty standing denotes a public writer and still reaches the reservation book.
 -- It carries an optional reservation ticket from the ordering owner through the same request.
 -- The ticket names the issuing database, the turn's sequence and its lapse, and the ordering owner admits the turn under the submitting principal.
 -- A hosted Submit refused by a common guard at an admitted predecessor can return a sealed footprint for that deciding guard.
 -- The seal binds the database, caller, read scope, incarnation, predecessor and conflicting attempt, and hides the footprint from callers.
 -- The reservation decoder authenticates its original scope and principal against the current incarnation and retained predecessor before yielding a conflict identity.
 -- The reservation journal consumes that identity in the same record as the ordered grant and its charged lease.
--- Submit.reserve_on_conflict and Publish.reserve_on_conflict supply the opaque class token and deadline for a new reservation.
+-- Submit.reserve_on_conflict and Publish.reserve_on_conflict supply an explicit Public marker or a nonempty clause list, and a deadline for a new reservation.
 -- A failed publication uses the guard from the exact assembled manifest it judged, including a common guard from a staged part.
 -- A deciding AssertFailed with a successful reservation returns the opaque conflict evidence together with the durable ticket.
 -- The client passes the ticket unchanged in the next Submit, and the reported charge is identified by its ticket.
 -- The lease is also bounded by an earlier submission deadline or workload grant expiry.
 -- A grant receipt survives settlement and lapse, including checkpoint and replay, and replaying its redemption cannot reopen the turn.
--- Token equality is the store's only comparison.
+-- Admission checks the count of raw sets and tokens, token widths, and nonempty sets before sorting and deduplicating.
+-- An invalid requirement or standing refuses InvalidReservationDescriptor.
+-- A requirement is covered if each of its sets is a superset of some standing set.
+-- Public is covered by every standing, including empty standing, which covers only Public.
+-- The live requirement is retained in the journal and checkpoint, and replay derives the same holder stock digest.
 -- A reserved attempt whose turn has lapsed ends with Expired and applies no effects.
 -- A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
 

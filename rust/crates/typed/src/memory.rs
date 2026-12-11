@@ -30,7 +30,7 @@ use crate::{
     model::{Defined, Row, SectionCoverage, TableName, ValidTime, Value, held_table},
     query::{Query, Shape},
     read::{self, AdapterOrigin, ReadResult},
-    reservation::{self, AfterConflict, ClassToken},
+    reservation::{self, AfterConflict, Requirement, Standing},
     submit::{
         ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
@@ -374,9 +374,10 @@ impl MemoryDatabase {
     }
 
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
-        match self.decide_ordered(request, principal, visibility, time, None, &BTreeSet::new())? {
+        self.reservations.lapse(time);
+        match self.decide_ordered(request, principal, visibility, time, None, &Standing::default())? {
             OrderedDecision::Settled(evidence) => Ok(evidence),
-            OrderedDecision::Deferred { .. } => unreachable!("a submission with no class tokens cannot yield"),
+            OrderedDecision::Deferred { until } => Err(Refusal::ReservationDeferred { until }),
         }
     }
 
@@ -387,7 +388,7 @@ impl MemoryDatabase {
 
     /// Acquires a turn before the next attempt reads, using the caller's most recent conflict evidence.
     pub fn reserve_after_conflict(
-        &mut self, previous: AfterConflict, class: ClassToken,
+        &mut self, previous: AfterConflict, requirement: Requirement,
         now: Timestamp, deadline: Timestamp,
     ) -> Result<reservation::Grant, reservation::Refusal> {
         if self.member.is_none() { return Err(reservation::Refusal::InvalidTicket); }
@@ -399,7 +400,7 @@ impl MemoryDatabase {
         }) {
             return Err(reservation::Refusal::InvalidFootprint);
         }
-        self.reservations.reserve(self.id, self.state.incarnation, previous, class, now, deadline, limits)
+        self.reservations.reserve(self.id, self.state.incarnation, previous, requirement, now, deadline, limits)
     }
 
     fn reservation_footprint(&self, submit: &Submit, scope: &ReaderScope) -> Result<Vec<reservation::Footprint>, reservation::Refusal> {
@@ -445,7 +446,7 @@ impl MemoryDatabase {
             Ok(turn) => turn,
             Err(refusal) => return SubmitOrder::ReservationRefused(refusal),
         };
-        match self.decide_ordered(request, principal, visibility, time, turn, &order.yields_to) {
+        match self.decide_ordered(request, principal, visibility, time, turn, &order.standing) {
             Ok(OrderedDecision::Settled(evidence)) => {
                 self.reservations.finish(turn);
                 SubmitOrder::Settled(evidence)
@@ -469,7 +470,7 @@ impl MemoryDatabase {
 
     fn decide_ordered(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
-        turn: Option<u64>, yields_to: &BTreeSet<ClassToken>,
+        turn: Option<u64>, standing: &Standing,
     ) -> Result<OrderedDecision, Refusal> {
         if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Reaction(_))) {
             return Err(Refusal::InvalidMutation { mutation });
@@ -501,7 +502,7 @@ impl MemoryDatabase {
         let mut effects = Effects::default();
         let head = self.head_at(position, state.time);
         let evidence = state.apply(self.id, request, &prepared, head, &erased, &mut effects)?;
-        if let Some(until) = self.reservations.next_turn(turn, yields_to, &effects.changes, &effects.delta) {
+        if let Some(until) = self.reservations.next_turn(turn, standing, &effects.changes, &effects.delta) {
             return Ok(OrderedDecision::Deferred { until });
         }
         let erasing = if let Evidence::Applied { branch, erasures, .. } = &evidence && !erasures.is_empty() {
@@ -2457,8 +2458,8 @@ mod tests {
         let predicate = text().predicate;
         let visibility = DecisionVisibility::unrestricted();
         let writer = [4; 32];
-        let early = ClassToken([5; 32]);
-        let late = ClassToken([6; 32]);
+        let early = Requirement::clauses(&[[[5; 32]]], |set| set).unwrap();
+        let late = Requirement::clauses(&[[[6; 32]]], |set| set).unwrap();
         let conflict = |db: &mut MemoryDatabase, time: u8| {
             let request = Submit {
                 database_id, retry_key: vec![time; 16], guards: vec![Guard::Absent { predicate: predicate.clone() }],
@@ -2470,17 +2471,17 @@ mod tests {
             previous
         };
         let previous = conflict(&mut db, 3);
-        let first = db.reserve_after_conflict(previous, early, Timestamp(3), Timestamp(9)).unwrap();
+        let first = db.reserve_after_conflict(previous, early.clone(), Timestamp(3), Timestamp(9)).unwrap();
         assert_eq!((first.lapse, first.count, first.lease_micros), (Timestamp(9), 1, 6));
         let previous = conflict(&mut db, 4);
-        let second = db.reserve_after_conflict(previous, late, Timestamp(4), Timestamp(20)).unwrap();
+        let second = db.reserve_after_conflict(previous, late.clone(), Timestamp(4), Timestamp(20)).unwrap();
         assert_eq!((second.lapse, second.lease_micros), (Timestamp(14), 10));
         let write = |key| Submit {
             database_id, retry_key: vec![key; 16], guards: Vec::new(),
             ops: vec![put(1, "changed", b"subject")], alternative: None, within: None,
         };
-        let early_yield = reservation::Order { attempt: Some(&second.ticket), yields_to: [early].into() };
-        let later_yield = reservation::Order { attempt: Some(&first.ticket), yields_to: [late].into() };
+        let early_yield = reservation::Order { attempt: Some(&second.ticket), standing: Standing::new(early.sets(), |set| set.tokens()).unwrap() };
+        let later_yield = reservation::Order { attempt: Some(&first.ticket), standing: Standing::new(late.sets(), |set| set.tokens()).unwrap() };
         let neither = reservation::Order::default();
         let predecessor = db.cut();
         assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(5), &early_yield),
@@ -2490,9 +2491,11 @@ mod tests {
         assert!(matches!(db.submit_ordered(&write(7), writer, &visibility, Timestamp(7), &later_yield), SubmitOrder::Settled(_)));
         assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(8), &early_yield), SubmitOrder::Settled(_)));
         let previous = conflict(&mut db, 9);
-        let lapsed = db.reserve_after_conflict(previous, early, Timestamp(9), Timestamp(11)).unwrap();
+        let lapsed = db.reserve_after_conflict(previous, Requirement::Public, Timestamp(9), Timestamp(11)).unwrap();
+        assert!(matches!(db.submit(&write(11), writer, &visibility, Timestamp(10)),
+            Err(Refusal::ReservationDeferred { until: Timestamp(11) })));
         let predecessor = db.cut();
-        let order = reservation::Order { attempt: Some(&lapsed.ticket), yields_to: Default::default() };
+        let order = reservation::Order { attempt: Some(&lapsed.ticket), standing: Default::default() };
         assert!(matches!(db.submit_ordered(&write(10), writer, &visibility, Timestamp(11), &order),
             SubmitOrder::ReservationRefused(reservation::Refusal::Expired)));
         assert_eq!(db.cut(), predecessor);
@@ -2527,9 +2530,9 @@ mod tests {
         let SubmitOrder::Conflict { previous, .. } = db.submit_ordered(
             &request, [4; 32], &visibility, Timestamp(4), &reservation::Order::default(),
         ) else { panic!("expected an answer conflict"); };
-        let class = ClassToken([5; 32]);
-        db.reserve_after_conflict(previous, class, Timestamp(4), Timestamp(9)).unwrap();
-        let order = reservation::Order { attempt: None, yields_to: [class].into() };
+        let class = Requirement::clauses(&[[[5; 32]]], |set| set).unwrap();
+        db.reserve_after_conflict(previous, class.clone(), Timestamp(4), Timestamp(9)).unwrap();
+        let order = reservation::Order { attempt: None, standing: Standing::new(class.sets(), |set| set.tokens()).unwrap() };
         let write = |id, body| Submit {
             database_id, retry_key: vec![id; 16], guards: Vec::new(), ops: vec![put(id, body, b"subject")],
             alternative: None, within: None,

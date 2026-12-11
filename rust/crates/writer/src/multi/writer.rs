@@ -836,9 +836,8 @@ impl WriterHandle {
         self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, SpeculativeSubmit::default()).await
     }
 
-    /// [`Self::adapter_submit`] under the caller's reservation `turn` (SHARD-v2 R40, K1): the attempt it holds and the class
-    /// tokens it yields to travel with the request to the owner that decides it, which orders it by the database's one
-    /// reservation sequence. The default turn orders as [`Self::adapter_submit`] does.
+    /// Carries the optional attempt and the writer's standing to the owner that decides the submission.
+    /// Public writers also use the reservation book because they can overlap a public reservation.
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
@@ -849,10 +848,6 @@ impl WriterHandle {
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
-        if request.turn().is_none() {
-            let claims = self.verify_claims(&request, None).await;
-            return self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, speculation, reply }).await;
-        }
         let mut speculation = speculation;
         loop {
             let mut applied = self.watch_applied();
@@ -4188,7 +4183,7 @@ mod waiting_tests {
         use rtdb_typed::{
             filter::{Predicate, ValidSelect},
             model::TableName,
-            reservation::{AfterConflict, ClassToken, DecidingConflict, Footprint, Limits, Ticket, Turn},
+            reservation::{AfterConflict, Requirement, DecidingConflict, Footprint, Limits, Ticket, Turn},
             submit::Evidence,
         };
         use rtdb_value::coord::{DatabaseId, LogId};
@@ -4211,7 +4206,7 @@ mod waiting_tests {
             incarnation: head.meta.incarnation_at(basis.position()), position: basis.position(), attempt: [4; 32], guard: 0,
         }, vec![Footprint::Predicate(predicate)]);
         let deadline = Timestamp(head.cut().system_time.0 + 500);
-        let issued = writer.redeem_local_conflict(admission.writer.epoch, conflict, ClassToken([5; 32]), deadline).await.unwrap();
+        let issued = writer.redeem_local_conflict(admission.writer.epoch, conflict, Requirement::clauses(&[[[5; 32]]], |set| set).unwrap(), deadline).await.unwrap();
 
         let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
@@ -4220,7 +4215,7 @@ mod waiting_tests {
         assert!(held > 0, "the part holds staging stock until its publication settles");
 
         let unknown = Turn {
-            attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)), yields_to: Default::default(),
+            attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)), standing: Default::default(),
         };
         let refused = writer.publish_publication_ordered(
             admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown,
@@ -4228,7 +4223,7 @@ mod waiting_tests {
         assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
 
-        let own = Turn { attempt: Some(issued.ticket.clone()), yields_to: Default::default() };
+        let own = Turn { attempt: Some(issued.ticket.clone()), standing: Default::default() };
         let receipt = writer.publish_publication_ordered(
             admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own,
         ).await.unwrap();

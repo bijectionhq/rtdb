@@ -953,10 +953,10 @@ impl PlacedDatabase {
 
     pub async fn redeem_adapter_conflict(
         &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
-        class: rtdb_typed::reservation::ClassToken, deadline: Timestamp, cancellation: &CancellationToken,
+        requirement: rtdb_typed::reservation::Requirement, deadline: Timestamp, cancellation: &CancellationToken,
     ) -> Result<rtdb_typed::reservation::Grant> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.redeem_adapter_conflict(epoch, conflict, class, deadline))
+            cancellation.run_until_cancelled(self.handle.redeem_adapter_conflict(epoch, conflict, requirement, deadline))
                 .await.ok_or_else(interrupted)?
         }).await
     }

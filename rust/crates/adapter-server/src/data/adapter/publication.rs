@@ -113,6 +113,8 @@ impl WriteCall {
     pub(in crate::data) async fn stage_part(
         &self, target: PublicationTarget, request: proto::StageRequest, wire_bytes: usize,
     ) -> Result<proto::StageReply, Status> {
+        let standing = crate::protocol::reservation_standing(&request.standing)
+            .map_err(|error| crate::protocol::reservation_descriptor_status(Verb::Stage, error))?;
         let key = PartKey { cell: cell(request.cell)?, name: request.part_name.to_vec() };
         fields::require(!key.name.is_empty() && key.name.len() <= rtdb_typed::model::MAX_KEY_BYTES, "The part name is outside its bounds")?;
         let expected = request.expected_part.as_deref().map(digest).transpose()?;
@@ -120,7 +122,7 @@ impl WriteCall {
         let (writer, id) = self.publication_binding(Verb::Stage, &target).await?;
         let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
         let clearance = self.principal.decision_visibility(self.database.name(), asserted).reader_scope_token();
-        let part = stage_body(&target, body, wire_bytes)?.with_reader_scope_token(clearance);
+        let part = stage_body(&target, body, wire_bytes)?.with_reader_scope_token(clearance).with_standing(standing);
         self.admit_every_place(part.guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
             .map_err(|reason| refusal(Verb::Stage, reason, false))?;
         let staged = self.attachment().adapter_stage_publication(
@@ -145,9 +147,9 @@ impl WriteCall {
             proto::SealKind::Exact => SubmitSeal::Exact,
         };
         // SHARD-v2 R40: the reservation turn the assembled decision is ordered by, decoded as Submit's is.
-        let turn = crate::protocol::reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to)
+        let turn = crate::protocol::reservation_turn(request.reservation_ticket.as_ref(), &request.standing)
             .map_err(|reason| refusal(Verb::Publish, reason, false))?;
-        let reserve_on_conflict = request.reserve_on_conflict.as_ref().map(ConflictReservation::decode).transpose()?;
+        let reserve_on_conflict = request.reserve_on_conflict.as_ref().map(|offer| ConflictReservation::decode(offer, Verb::Publish)).transpose()?;
         let (writer, id) = self.publication_binding(Verb::Publish, &target).await?;
         let retry_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
         let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;

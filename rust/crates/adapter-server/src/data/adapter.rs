@@ -1010,7 +1010,7 @@ impl WriteCall {
                     _ => offer.deadline,
                 };
                 let deadline = submit_grant(&self.principal).map_or(deadline, |grant| deadline.min(grant.expiry));
-                let reservation = attachment.redeem_adapter_conflict(epoch, evidence, offer.class, deadline, &self.cancellation)
+                let reservation = attachment.redeem_adapter_conflict(epoch, evidence, offer.requirement, deadline, &self.cancellation)
                     .await.map_err(|error| refusal_of(&error))?;
                 failed.reservation = Some(proto::ReservationGrant {
                     ticket: Some(typed_wire::reservation_ticket_to_wire(&reservation.ticket)),
@@ -1301,18 +1301,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_submit_decodes_the_reservation_ticket_and_yielded_classes() {
-        use rtdb_typed::reservation::{ClassToken, Ticket};
+    fn a_submit_decodes_the_reservation_ticket_and_canonical_standing() {
+        use rtdb_typed::reservation::Ticket;
 
-        assert!(reservation_turn(None, &[]).unwrap().is_inert());
+        assert_eq!(reservation_turn(None, &[]).unwrap(), Default::default());
         let ticket = Ticket::new([2; 16], 7, Timestamp(0));
         let wire = typed_wire::reservation_ticket_to_wire(&ticket);
         let first = bytes::Bytes::from_static(&[0; 32]);
         let second = bytes::Bytes::from_static(&[255; 32]);
-        let turn = reservation_turn(Some(&wire), &[second.clone(), first, second]).unwrap();
-        assert_eq!(turn.yields_to, std::collections::BTreeSet::from([ClassToken([0; 32]), ClassToken([255; 32])]));
+        let turn = reservation_turn(Some(&wire), &[proto::TokenSet { tokens: vec![second.clone(), first, second] }]).unwrap();
+        assert_eq!(turn.standing.sets()[0].tokens(), &[[0; 32], [255; 32]]);
         assert_eq!(turn.attempt, Some(ticket));
-        assert!(matches!(reservation_turn(None, &[bytes::Bytes::from_static(&[0; 31])]), Err(Reason::InvalidRequest(_))));
+        for tokens in [vec![], vec![bytes::Bytes::from_static(&[0; 31])]] {
+            let refused = reservation_turn(None, &[proto::TokenSet { tokens }]);
+            assert!(matches!(refused, Err(Reason::InvalidReservationDescriptor(_))));
+        }
         for malformed in [
             proto::ReservationTicket { sequence: 0, ..wire.clone() },
             proto::ReservationTicket { lapse_micros: None, ..wire.clone() },

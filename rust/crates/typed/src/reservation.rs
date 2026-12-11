@@ -1,10 +1,10 @@
 //! Passive ordering of one-attempt reservations over typed guard footprints.
 //!
 //! The ordering owner holds the [`Book`]: the embedded database holds its own, and a database of shards holds one at home,
-//! whose sequence is home's authority across every owner (SHARD-v2 R40). A submission names its attempt and the class tokens it
-//! yields to in an owned [`Turn`], which travels with the request to the owner that decides it.
+//! whose sequence is home's authority across every owner (SHARD-v2 R40). A submission's attempt and standing travel
+//! together in an owned [`Turn`] to the authority that decides it.
 
-use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU32, NonZeroU64}};
+use std::{collections::BTreeMap, num::{NonZeroU32, NonZeroU64}};
 
 use bincode::Options;
 use rtdb_index::{footprint::{Effect, Use}, section::IndexDelta, witness::DerivedFootprint};
@@ -13,8 +13,7 @@ use rtdb_value::{error::{ReservationLimit, ReservationStock, ReservationStockExh
 
 use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct ClassToken(pub [u8; 32]);
+pub use rtdb_value::reservation::{InvalidDescriptor, Requirement, Standing};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Limits {
@@ -45,7 +44,7 @@ pub struct ChargingLimits {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LiveCharge {
     pub principal: Digest,
-    pub class: ClassToken,
+    pub class: Digest,
     pub lease_micros: u64,
 }
 
@@ -337,30 +336,28 @@ impl Check {
 #[derive(Default)]
 pub struct Order<'a> {
     pub attempt: Option<&'a Ticket>,
-    pub yields_to: BTreeSet<ClassToken>,
+    pub standing: Standing,
 }
 
-/// An owned [`Order`]: the attempt a submission holds and the class tokens it yields to, carried with the request from the
-/// caller to the owner that decides it. The default holds no turn and yields to nothing, which orders as no reservation does.
+/// An owned [`Order`]: the submission’s optional attempt and its standing at the deciding owner.
+/// The default is a public writer without an attempt.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Turn {
     pub attempt: Option<Ticket>,
-    pub yields_to: BTreeSet<ClassToken>,
+    pub standing: Standing,
 }
 
 impl Turn {
     /// The order this turn submits under.
-    pub fn order(&self) -> Order<'_> { Order { attempt: self.attempt.as_ref(), yields_to: self.yields_to.clone() } }
+    pub fn order(&self) -> Order<'_> { Order { attempt: self.attempt.as_ref(), standing: self.standing.clone() } }
 
-    /// Whether the turn neither holds an attempt nor yields to any class: the book is not asked.
-    pub fn is_inert(&self) -> bool { self.attempt.is_none() && self.yields_to.is_empty() }
 }
 
-/// One live turn of a [`Book`]: whose it is, the class it holds, the footprint it holds and the instant it lapses.
+/// One live turn of a [`Book`]: whose it is, its requirement, the footprint it holds and the instant it lapses.
 #[derive(Clone, Debug)]
 pub struct Reservation {
     pub principal: Digest,
-    pub class: ClassToken,
+    pub requirement: Requirement,
     pub footprint: Vec<Footprint>,
     pub lapse: Timestamp,
 }
@@ -375,7 +372,7 @@ pub struct Book {
 
 impl Book {
     pub fn reserve(
-        &mut self, database: [u8; 16], incarnation: u64, conflict: AfterConflict, class: ClassToken,
+        &mut self, database: [u8; 16], incarnation: u64, conflict: AfterConflict, requirement: Requirement,
         now: Timestamp, deadline: Timestamp, limits: Limits,
     ) -> Result<Grant, Refusal> {
         if conflict.database != database || conflict.incarnation != incarnation { return Err(Refusal::InvalidTicket); }
@@ -392,7 +389,7 @@ impl Book {
         }
         let sequence = self.sequence.checked_add(1).ok_or(Refusal::SequenceExhausted)?;
         self.sequence = sequence;
-        self.entries.insert(sequence, Reservation { principal: conflict.principal, class, footprint, lapse });
+        self.entries.insert(sequence, Reservation { principal: conflict.principal, requirement, footprint, lapse });
         Ok(Grant { ticket: Ticket { database, sequence, lapse }, lapse, count: 1, lease_micros: lapse.0.abs_diff(now.0) })
     }
 
@@ -413,24 +410,23 @@ impl Book {
         }
     }
 
-    /// What the book answers a decision whose attempt holds `own_turn` and which yields to the classes `yields_to`: the earlier live
-    /// turns of those classes, in sequence order.
-    pub fn check(&self, own_turn: Option<u64>, yields_to: &BTreeSet<ClassToken>) -> Check {
+    /// Earlier live turns whose requirements this standing covers, in sequence order.
+    pub fn check(&self, own_turn: Option<u64>, standing: &Standing) -> Check {
         Check {
             turn: own_turn,
             lapse: own_turn.and_then(|own| self.entries.get(&own)).map(|turn| turn.lapse),
             rivals: self.entries.iter()
-                .filter_map(|(&sequence, other)| (own_turn.is_none_or(|own| sequence < own) && yields_to.contains(&other.class))
+                .filter_map(|(&sequence, other)| (own_turn.is_none_or(|own| sequence < own) & other.requirement.covered_by(standing))
                     .then(|| Rival { sequence, lapse: other.lapse, footprint: other.footprint.clone() }))
                 .collect(),
         }
     }
 
     pub fn next_turn(
-        &self, own_turn: Option<u64>, yields_to: &BTreeSet<ClassToken>,
+        &self, own_turn: Option<u64>, standing: &Standing,
         changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta,
     ) -> Option<Timestamp> {
-        self.check(own_turn, yields_to).defer(changes, delta)
+        self.check(own_turn, standing).defer(changes, delta)
     }
 
     pub fn finish(&mut self, turn: Option<u64>) {
@@ -494,7 +490,7 @@ mod tests {
         let policy = ChargingLimits {
             attempt_lease_micros: NonZeroU64::new(100).unwrap(), holder: stock(2, 60), tier: stock(4, 150),
         };
-        let charge = |principal, class, lease_micros| LiveCharge { principal: [principal; 32], class: ClassToken([class; 32]), lease_micros };
+        let charge = |principal, class, lease_micros| LiveCharge { principal: [principal; 32], class: [class; 32], lease_micros };
         let proposed = charge(1, 2, 30);
         assert_eq!(policy.require_stock(proposed, [charge(1, 2, 30)]), Ok(()));
         assert_eq!(policy.require_stock(proposed, [charge(1, 2, 1); 2]), Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count, limit: ReservationLimit::HolderLabel })));
@@ -525,7 +521,7 @@ mod tests {
     /// names the sequences it ended. (Unrun.)
     #[test]
     fn a_restored_book_keeps_its_turns_in_order_and_names_the_sequences_a_lapse_ends() {
-        let turn = |lapse| Reservation { principal: [1; 32], class: ClassToken([2; 32]), footprint: vec![footprint(b"a")], lapse: Timestamp(lapse) };
+        let turn = |lapse| Reservation { principal: [1; 32], requirement: Requirement([2; 32]), footprint: vec![footprint(b"a")], lapse: Timestamp(lapse) };
         let mut book = Book::default();
         book.restore(5, turn(100));
         book.restore(3, turn(50));

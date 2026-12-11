@@ -1303,7 +1303,7 @@ fn an_uncleared_constraint_domain_is_refused_from_the_definitions_alone() {
     let low_rule = meta_with([("label".to_owned(), b"low".to_vec())].into());
     assert!(putting(b"low").require_constraint_domains(&low_rule, Some(&low)).is_ok(), "a domain the writer dominates is cleared");
     let turned = request.clone()
-        .with_turn(rtdb_typed::reservation::Turn { attempt: None, yields_to: [rtdb_typed::reservation::ClassToken([1; 32])].into() })
+        .with_turn(rtdb_typed::reservation::Turn { attempt: None, standing: rtdb_typed::reservation::Standing::new(&[[[1; 32]]], |set| set).unwrap() })
         .with_unique_claims(UniqueClaims::new(rtdb_value::coord::Version(3)));
     assert_eq!(turned.canonical_request().unwrap(), request.canonical_request().unwrap(), "the turn and the claims are request-local");
     assert!(turned.turn().is_some() && turned.unique_claims().is_some());

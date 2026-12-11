@@ -1211,7 +1211,7 @@ mod tests {
             filter: None,
         })]).unwrap();
         let redeemed = ShardRecord::Reservation { sequence: 12, event: ReservationEvent::Redeemed {
-            principal: [1; 32], class: [2; 32], lapse: 90, footprint,
+            principal: [1; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap(), lapse: 90, footprint,
             predecessor: 8, attempt: [3; 32], lease_micros: 80,
         } };
         let held = head.fold_shard_record(&redeemed, 9).unwrap();

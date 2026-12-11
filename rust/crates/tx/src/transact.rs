@@ -110,8 +110,8 @@ pub struct AdapterSubmission {
     /// an answer guard's exact re-evaluation sums in place of the deciding head's own partial. Request-local, excluded from
     /// canonical bytes. `None` at N = 1: the head's partial is the whole.
     pub(crate) owner_kept: Option<OwnerKeptPartials>,
-    /// The caller's reservation turn (SHARD-v2 R40, K1): the attempt it holds and the class tokens it yields to, which the
-    /// ordering owner orders the decision by. Request-local, excluded from canonical bytes; the default holds no turn.
+    /// The caller's optional attempt and standing at the ordering authority.
+    /// This request-local admission is outside the canonical transaction bytes. The default denotes a public writer.
     pub(crate) turn: rtdb_typed::reservation::Turn,
     /// Every owner's exact unique-key claims at the ordered predecessor (SHARD-v2 R45), which a unique condition over a
     /// placed table is judged over. Request-local, excluded from canonical bytes. `None` at N = 1: the head holds every claim.
@@ -467,8 +467,7 @@ impl GuardedWrite {
             .filter_map(|((sealed, _), opened)| opened.as_ref().ok().map(|answer| (sealed.as_slice(), answer)))
     }
 
-    /// Records the caller's reservation turn (SHARD-v2 R40): its attempt and the class tokens it yields to. A request that is
-    /// no adapter submission takes no turn.
+    /// Records the caller's reservation turn (SHARD-v2 R40): its attempt and standing.
     pub fn with_turn(mut self, turn: rtdb_typed::reservation::Turn) -> Self {
         if let Some(adapter) = &mut self.adapter {
             adapter.turn = turn;
@@ -476,9 +475,9 @@ impl GuardedWrite {
         self
     }
 
-    /// The reservation turn the decision is ordered by, `None` where the request holds none and yields to nothing.
+    /// The reservation turn the decision is ordered by, `None` for a request without a typed submission.
     pub fn turn(&self) -> Option<&rtdb_typed::reservation::Turn> {
-        self.adapter.as_ref().map(|adapter| &adapter.turn).filter(|turn| !turn.is_inert())
+        self.adapter.as_ref().map(|adapter| &adapter.turn)
     }
 
     /// The tables every branch the request may take writes or declares (SHARD-v2 R45): the constraint domains its decision is

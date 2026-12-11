@@ -12,15 +12,16 @@ Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer`
 The embedded typed ordering port admits a one-attempt reservation after a caller guard conflict.
 Its footprint is a bounded set of guard predicates and its class is an opaque token.
 The embedded port accepts explicit places and ordinary families whose predicate can be evaluated directly against the candidate's images.
-The submitting caller provides the set of tokens it yields to, and comparison is token equality.
-A reserved attempt defers only to an earlier turn whose footprint its writes would invalidate and whose token it yields to.
+The submitting caller provides standing as a list of opaque token sets.
+The ordering owner checks coverage by token equality at its FIFO decision.
+A reserved attempt defers to an earlier turn when its writes would invalidate that footprint and every requirement set contains some entire standing set.
 Lapse is the earlier of the caller deadline and the configured attempt lease.
 Deferred work has no effects, and lapse settles the attempt as `Expired`.
 The grant reports the reservation count and admitted lease duration for charging.
 The hosted opener reads the database's Control policy on each fresh reservation decision.
 Standalone openers can set a fixed policy with `DatabaseOpener::with_reservation_limits`.
 The policy caps the attempt lease and gives each holder-label stock and the ordering authority's tier stock absolute limits for live count and total admitted lease duration.
-The holder key combines the authenticated principal with the opaque class token the application supplies.
+The holder key combines the authenticated principal with the hash of the canonical requirement.
 The original lease duration occupies stock until settlement, lapse or an incarnation change, including after a checkpoint or take-over.
 An over-limit offer returns `ReservationStockExhausted` before issuing a turn or consuming the conflict.
 The refusal identifies count or lease time and the holder-label or tier limit.

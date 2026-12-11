@@ -133,9 +133,9 @@ impl DatabaseHandle {
 
     pub async fn redeem_adapter_conflict(
         &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
-        class: rtdb_typed::reservation::ClassToken, deadline: Timestamp,
+        requirement: rtdb_typed::reservation::Requirement, deadline: Timestamp,
     ) -> Result<rtdb_typed::reservation::Grant> {
-        self.writes.redeem_reservation_conflict(epoch, conflict, class, deadline).await
+        self.writes.redeem_reservation_conflict(epoch, conflict, requirement, deadline).await
     }
 
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {

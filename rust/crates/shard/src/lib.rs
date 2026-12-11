@@ -117,7 +117,7 @@ pub use port::{
 /// The reservation types a shard port's reserve and turn calls speak, which a transport carries without a dependency of its own on
 /// the typed layer.
 pub mod reservation {
-    pub use rtdb_typed::reservation::{AfterConflict, Check, ClassToken, ConflictId, Footprint, Grant, Refusal, Rival, Ticket, Turn};
+    pub use rtdb_typed::reservation::{AfterConflict, Check, ConflictId, Footprint, Grant, InvalidDescriptor, Refusal, Requirement, Rival, Standing, Ticket, Turn};
 }
 pub(crate) use port::late;
 pub use xacts::XactEnd;

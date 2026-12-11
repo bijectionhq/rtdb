@@ -152,12 +152,12 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         ShardRecord::Mark { w: 41, lease_v: 100, lease_t: 150, lease_r: 12, last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(0), version: 9, owed: None }]) },
         ShardRecord::Adoption { place: 11, shard: ShardId(2) },
         ShardRecord::Reservation { sequence: 7, event: ReservationEvent::Reserved {
-            principal: [3; 32], class: [4; 32], lapse: 900, footprint: vec![1, 2, 3],
+            principal: [3; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[4; 32]]], |set| set).unwrap(), lapse: 900, footprint: vec![1, 2, 3],
         } },
         ShardRecord::Reservation { sequence: 7, event: ReservationEvent::Ended },
         ShardRecord::Reservation { sequence: 8, event: ReservationEvent::Lapsed },
         ShardRecord::Reservation { sequence: 9, event: ReservationEvent::Redeemed {
-            principal: [3; 32], class: [4; 32], lapse: 900, footprint: vec![1, 2, 3],
+            principal: [3; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[4; 32]]], |set| set).unwrap(), lapse: 900, footprint: vec![1, 2, 3],
             predecessor: 12, attempt: [5; 32], lease_micros: 300,
         } },
     ]
