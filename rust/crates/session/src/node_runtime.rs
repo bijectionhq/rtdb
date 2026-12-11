@@ -133,7 +133,7 @@ impl Node {
         );
         let shared_plans = Arc::new(crate::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());
-        let runtime = Arc::new(runtime::RuntimeProviders { system_database: "xtdb".into(), users: services.catalog_users, metrics: services.catalog_metrics,
+        let runtime = Arc::new(runtime::RuntimeProviders { system_database: rtdb_value::names::DEFAULT_DATABASE.into(), users: services.catalog_users, metrics: services.catalog_metrics,
             catalog: Arc::clone(&catalog), factory: Arc::clone(&factory), owner: run.token.clone() });
         let node = Self { factory, placement: Arc::new(placement), run, runtime, scan_fragmenter, shared_plans, anchor_router: None };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))

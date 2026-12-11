@@ -185,12 +185,12 @@ fn bulk_ingest_decodes_ingest_mode_and_refuses_unsupported_options() {
             if_not_exist: TableNotExistOption::Create as i32,
         }),
         table: "docs".into(),
-        catalog: Some("xtdb".into()),
+        catalog: Some("rtdb".into()),
         ..Default::default()
     };
-    assert_eq!(validate_ingest(&valid, "xtdb").unwrap(), crate::ingest::IngestMode::AppendOrCreate);
+    assert_eq!(validate_ingest(&valid, "rtdb").unwrap(), crate::ingest::IngestMode::AppendOrCreate);
     assert_eq!(
-        validate_ingest(&CommandStatementIngest { table: "docs".into(), catalog: Some(String::new()), ..Default::default() }, "xtdb").unwrap(),
+        validate_ingest(&CommandStatementIngest { table: "docs".into(), catalog: Some(String::new()), ..Default::default() }, "rtdb").unwrap(),
         crate::ingest::IngestMode::AppendOrCreate
     );
 
@@ -198,27 +198,27 @@ fn bulk_ingest_decodes_ingest_mode_and_refuses_unsupported_options() {
         table_definition_options: Some(TableDefinitionOptions { if_exists: TableExistsOption::Replace as i32, ..Default::default() }),
         table: "docs".into(),
         ..Default::default()
-    }, "xtdb").unwrap_err();
+    }, "rtdb").unwrap_err();
     assert_eq!(replace_err.code(), tonic::Code::Unimplemented);
 
     let fail_err = validate_ingest(&CommandStatementIngest {
         table_definition_options: Some(TableDefinitionOptions { if_not_exist: TableNotExistOption::Fail as i32, ..Default::default() }),
         table: "docs".into(),
         ..Default::default()
-    }, "xtdb").unwrap_err();
+    }, "rtdb").unwrap_err();
     assert_eq!(fail_err.code(), tonic::Code::Unimplemented);
 
     for (command, expected) in [
         (
             CommandStatementIngest { table: "docs".into(), catalog: Some("other".into()), ..Default::default() },
-            "Bulk ingest catalog must match the connection catalog (got 'other', connection 'xtdb')",
+            "Bulk ingest catalog must match the connection catalog (got 'other', connection 'rtdb')",
         ),
         (
             CommandStatementIngest { table: "public.docs".into(), ..Default::default() },
             "Bulk ingest table name must not contain '.'; use the schema field for schema-qualified targets (got 'public.docs')",
         ),
     ] {
-        let error = validate_ingest(&command, "xtdb").unwrap_err();
+        let error = validate_ingest(&command, "rtdb").unwrap_err();
         assert_eq!((error.code(), error.message()), (tonic::Code::InvalidArgument, expected));
     }
 }

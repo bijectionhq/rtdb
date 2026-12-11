@@ -53,12 +53,12 @@ async fn a_database_without_side_index_plugins_builds_entity_history() {
     services.side_indexes = Arc::new(rtdb_query::SideIndexes::empty());
     let placed = placed(options(), services).await;
     let table = TableRef::new("public", "docs");
-    assert!(committed(&placed.transact("xtdb", vec![
+    assert!(committed(&placed.transact("rtdb", vec![
         put("docs", vec![doc(1, [("body", text("primary event"))])], None),
     ]).await));
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
-    let catalog = placed.trie_catalog("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
+    let catalog = placed.trie_catalog("rtdb").await;
     let tries = catalog.current_tries(&table);
     assert!(!tries.is_empty());
     assert!(tries.iter().all(|trie| trie.intrinsic_artefact(
@@ -126,14 +126,14 @@ fn search_index(table: &str, name: &str, columns: &[&str], history: bool) -> Eff
 async fn match_selects_the_version_visible_at_the_queried_valid_time() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
     for (document, from) in [
         (doc(1, [("body", text("The invoice is OVERDUE"))]), instant(2024, 1, 1, 0)),
         (doc(2, [("body", text("An overdue library book"))]), instant(2024, 1, 1, 0)),
         (doc(3, [("body", Value::I64(42))]), instant(2024, 1, 1, 0)),
         (doc(1, [("body", text("The invoice is paid"))]), instant(2024, 6, 1, 0)),
     ] {
-        assert!(committed(&placed.put_valid("xtdb", "docs", vec![document], valid(from, None)).await));
+        assert!(committed(&placed.put_valid("rtdb", "docs", vec![document], valid(from, None)).await));
     }
     let query = |at: &str| format!("SELECT _id FROM docs FOR VALID_TIME AS OF TIMESTAMP '{at}' WHERE MATCH(body, 'overdue INVOICE')");
     assert_eq!(ids(rows(session.query_sql(&query("2024-03-01Z"), vec![]).await.unwrap()).await), [1]);
@@ -148,7 +148,7 @@ async fn match_selects_the_version_visible_at_the_queried_valid_time() {
 async fn search_index_definitions_are_catalog_declarations_in_xt_indexes() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
     let created = session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_text ON docs (title, body)").into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(created.committed());
     let definitions = "SELECT table, name, kind, columns, generation FROM xt.indexes WHERE kind = 'search'";
@@ -195,22 +195,22 @@ async fn search_index_definitions_are_catalog_declarations_in_xt_indexes() {
 async fn the_lane_records_a_signed_section_on_every_settled_search_trie() {
     let options = options();
     let placed = placed(options, services()).await;
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     for id in 0..20 {
         let body = format!("document number {id} about {}", if id % 2 == 0 { "invoices" } else { "books" });
-        assert!(committed(&placed.put("xtdb", "docs", vec![doc(id, [("body", text(&body))])]).await));
+        assert!(committed(&placed.put("rtdb", "docs", vec![doc(id, [("body", text(&body))])]).await));
     }
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("xtdb").await;
+    let head = placed.head("rtdb").await;
     let key = search_section(&head, &docs, "docs_body");
     let settled: Vec<_> = head.snapshot().trie_catalog().current_tries(&docs).into_iter().filter(|trie| trie.key.level() > 0).collect();
     assert!(!settled.is_empty(), "compaction produced no settled trie");
     for trie in settled {
         assert!(trie.index_sections().runs(&key).next().is_some(), "{}", trie.key);
     }
-    placed.compact_all("xtdb").await;
+    placed.compact_all("rtdb").await;
     placed.stop().await;
 }
 
@@ -219,8 +219,8 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let words = ["invoice", "overdue", "paid", "book", "library", "red", "blue", "green", "late", "early", "lost", "found", "open", "closed", "spare", "sharp"];
     let mut systems = Vec::new();
     let mut seed = 7u64;
@@ -234,22 +234,22 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
                 1 => put("docs", vec![doc(id, [("body", Value::I64((next() % 100) as i64))])], valid(instant(year, 1, 1, 0), None)),
                 _ => put("docs", vec![doc(id, [("body", text(&body.join(" ")))])], valid(instant(year, 1, 1, 0), Some(instant(year + 1, 6, 1, 0)))),
             };
-            let result = placed.transact("xtdb", vec![operation]).await;
+            let result = placed.transact("rtdb", vec![operation]).await;
             if id == 0 { systems.push(result.system_time); }
             // Two blocks a round make four full level-1 tries by the second, which compact into level-2 tries, each with its own signed section.
             if id == 74 && round < 3 {
-                placed.flush("xtdb").await;
+                placed.flush("rtdb").await;
             }
         }
         if round < 3 {
-            placed.flush("xtdb").await;
-            placed.compact_all("xtdb").await;
-            if round < 2 { placed.compact_all("xtdb").await; }
+            placed.flush("rtdb").await;
+            placed.compact_all("rtdb").await;
+            if round < 2 { placed.compact_all("rtdb").await; }
         }
     }
     let ids = |rows: Vec<Vec<Value>>| { let mut ids: Vec<_> = rows.into_iter().map(|row| row[0].clone()).map(|value| match value { Value::I64(id) => id, other => panic!("{other:?}") }).collect(); ids.sort_unstable(); ids };
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("xtdb").await;
+    let head = placed.head("rtdb").await;
     let key = search_section(&head, &docs, "docs_body");
     let tries = head.snapshot().trie_catalog().current_tries(&docs);
     assert!(tries.iter().any(|trie| trie.key.level() > 0));
@@ -288,13 +288,13 @@ async fn search_scores_share_the_admitted_corpus_across_ordered_and_residual_pla
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
     let writes = vec![
         search_index("docs", "docs_body", &["body"], true),
         put("docs", vec![doc(100, [("body", text("common rare words"))])], None),
         put("docs", vec![doc(101, [("body", text("common common words"))])], None),
     ];
-    assert!(committed(&placed.transact("xtdb", writes).await));
+    assert!(committed(&placed.transact("rtdb", writes).await));
     let statement = |predicate: &str| format!("SELECT _id, SEARCH_SCORE(body, 'common rare') AS score FROM docs WHERE {predicate} ORDER BY score DESC, _id LIMIT 2");
     let indexed = statement("MATCH(body, 'common')");
     let expected = rows(session.query_sql(&indexed, vec![]).await.unwrap()).await;
@@ -303,9 +303,9 @@ async fn search_scores_share_the_admitted_corpus_across_ordered_and_residual_pla
     }));
 
     let unselected = (0..40).map(|id| doc(id, [("body", text("rare words"))])).collect();
-    assert!(committed(&placed.put("xtdb", "docs", unselected).await));
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    assert!(committed(&placed.put("rtdb", "docs", unselected).await));
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
     let residual = statement("MATCH(body, 'common') OR _id = -1").replace("ORDER BY score ", "ORDER BY score + 0.0 ");
     let ranked = rows(session.query_sql(&indexed, vec![]).await.unwrap()).await;
     assert_eq!(rows(session.query_sql(&residual, vec![]).await.unwrap()).await, ranked);
@@ -334,14 +334,14 @@ fn corpus_score<const N: usize>(query: &str, body: &str, documents: u64, tokens:
 #[tokio::test]
 async fn sql_text_keeps_its_epoch_inside_the_drift_box_and_falls_back_at_a_valid_boundary() {
     let placed = placed(options(), services()).await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
-    let first = placed.transact("xtdb", vec![
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
+    let first = placed.transact("rtdb", vec![
         search_index("docs", "docs_body", &["body"], false),
         put("docs", (0..128).map(|id| doc(id, [("body", text("alpha"))])).collect(), None),
     ]).await;
     assert!(committed(&first));
     let future = Timestamp(first.system_time.0 + 1_000_000);
-    assert!(committed(&placed.transact("xtdb", vec![
+    assert!(committed(&placed.transact("rtdb", vec![
         put("docs", vec![doc(128, [("body", text("alpha"))])], None),
         put("docs", vec![doc(129, [("body", text("beta"))])], valid(future, None)),
     ]).await));
@@ -357,7 +357,7 @@ async fn sql_text_keeps_its_epoch_inside_the_drift_box_and_falls_back_at_a_valid
     }));
     assert_eq!(rows(cursor).await, [vec![Value::F64(corpus_score("alpha", "alpha", 130, 130, [("alpha", 129)]))]]);
 
-    assert!(committed(&placed.put("xtdb", "docs", vec![doc(130, [("body", text("alpha"))])]).await));
+    assert!(committed(&placed.put("rtdb", "docs", vec![doc(130, [("body", text("alpha"))])]).await));
     let cursor = session.query_sql(statement, vec![]).await.unwrap();
     assert_eq!(cursor.text_statistics_footprint(), Some(rtdb_query::TextStatisticsFootprint::default()));
     assert_eq!(rows(cursor).await, [vec![Value::F64(corpus_score("alpha", "alpha", 131, 131, [("alpha", 130)]))]]);
@@ -370,15 +370,15 @@ async fn compaction_publishes_each_trie_with_its_signed_search_section() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     for id in 0..20 {
-        assert!(committed(&placed.put("xtdb", "docs", vec![doc(id, [("body", text(if id % 2 == 0 { "note overdue" } else { "note paid" }))])]).await));
+        assert!(committed(&placed.put("rtdb", "docs", vec![doc(id, [("body", text(if id % 2 == 0 { "note overdue" } else { "note paid" }))])]).await));
     }
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("xtdb").await;
+    let head = placed.head("rtdb").await;
     let key = search_section(&head, &docs, "docs_body");
     let settled: Vec<_> = head.snapshot().trie_catalog().current_tries(&docs).into_iter().filter(|trie| trie.key.level() > 0).collect();
     assert!(!settled.is_empty());
@@ -400,15 +400,15 @@ async fn a_missing_signed_search_section_is_repaired_inside_the_capture() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     for id in 0..10 {
-        assert!(committed(&placed.put("xtdb", "docs", vec![doc(id, [("body", text(if id % 2 == 0 { "note overdue" } else { "note paid" }))])]).await));
+        assert!(committed(&placed.put("rtdb", "docs", vec![doc(id, [("body", text(if id % 2 == 0 { "note overdue" } else { "note paid" }))])]).await));
     }
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("xtdb").await;
+    let head = placed.head("rtdb").await;
     let section = search_section(&head, &docs, "docs_body");
     let tries = head.snapshot().trie_catalog().current_tries(&docs);
     let key = tries.iter().find_map(|trie| trie.index_sections().runs(&section).next()).unwrap().key.clone();
@@ -425,20 +425,20 @@ async fn a_dropped_index_leaves_no_active_search_declaration() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     for id in 0..10 {
-        assert!(committed(&placed.put("xtdb", "docs", vec![doc(id, [("body", text(&format!("note {id}")))])]).await));
+        assert!(committed(&placed.put("rtdb", "docs", vec![doc(id, [("body", text(&format!("note {id}")))])]).await));
     }
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("xtdb").await;
+    let head = placed.head("rtdb").await;
     let section = search_section(&head, &docs, "docs_body");
     assert!(head.snapshot().trie_catalog().current_tries(&docs).iter().any(|trie| trie.index_sections().runs(&section).next().is_some()));
     assert!(session.state_mut().execute_tx(vec![sql("DROP SEARCH INDEX docs_body").into()], AutonomousTxOptions::default()).await.unwrap().committed());
-    placed.compact_all("xtdb").await;
-    let head = placed.head("xtdb").await;
+    placed.compact_all("rtdb").await;
+    let head = placed.head("rtdb").await;
     assert!(!head.meta.definition_at(&docs, head.cut().system_time).unwrap().side_indexes.contains_key("docs_body"));
     assert_eq!(ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'note')", vec![]).await.unwrap()).await), (0..10).collect::<Vec<_>>());
     drop(session);
@@ -449,19 +449,19 @@ async fn a_dropped_index_leaves_no_active_search_declaration() {
 async fn live_rows_written_between_queries_are_found_as_the_live_index_grows() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let accelerated = "SELECT _id FROM docs WHERE MATCH(body, 'overdue')";
     let oracle = "SELECT _id FROM docs WHERE MATCH(body, 'overdue') OR _id < -1";
     let mut expected = Vec::new();
     for id in 0..6 {
         let body = if id % 2 == 0 { "an overdue note" } else { "a paid note" };
-        assert!(committed(&placed.put("xtdb", "docs", vec![doc(id, [("body", text(body))])]).await));
+        assert!(committed(&placed.put("rtdb", "docs", vec![doc(id, [("body", text(body))])]).await));
         if id % 2 == 0 { expected.push(id); }
         assert_eq!(ids(rows(session.query_sql(accelerated, vec![]).await.unwrap()).await), expected, "after row {id}");
         assert_eq!(ids(rows(session.query_sql(oracle, vec![]).await.unwrap()).await), expected);
     }
-    assert!(committed(&placed.put("xtdb", "docs", vec![doc(0, [("body", text("now paid"))])]).await));
+    assert!(committed(&placed.put("rtdb", "docs", vec![doc(0, [("body", text("now paid"))])]).await));
     assert_eq!(ids(rows(session.query_sql(accelerated, vec![]).await.unwrap()).await), [2, 4], "a later version that no longer matches hides the earlier one");
     drop(session);
     placed.stop().await;
@@ -473,10 +473,10 @@ async fn signed_match_and_scores_fit_the_admitted_query_budget() {
     options.execution_memory_bytes = 16 << 20;
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
-    assert!(committed(&placed.put("xtdb", "docs", vec![doc(1, [("body", text("invoice overdue"))]), doc(2, [("body", text("paid"))])]).await));
-    placed.flush("xtdb").await;
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
+    assert!(committed(&placed.put("rtdb", "docs", vec![doc(1, [("body", text("invoice overdue"))]), doc(2, [("body", text("paid"))])]).await));
+    placed.flush("rtdb").await;
     let actual = ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'invoice')", vec![]).await.unwrap()).await);
     assert_eq!(actual, [1]);
     let score = corpus_score("invoice", "invoice overdue", 2, 3, [("invoice", 1)]);
@@ -491,8 +491,8 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
 
     let mut entities: Vec<i64> = (0..24).collect();
     let iids = rtdb_keys::memory::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs"));
@@ -501,9 +501,9 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
         let end = instant(1970, 1, 5, if offset % 2 == 1 { 1 } else { 12 });
         put("docs", vec![doc(*id, [("body", text("invoice"))])], valid(instant(1970, 1, 1, 0), Some(end)))
     }).collect::<Vec<_>>();
-    assert!(committed(&placed.transact("xtdb", operations).await));
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    assert!(committed(&placed.transact("rtdb", operations).await));
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
 
     let query = "SELECT _id FROM docs FOR VALID_TIME AS OF TIMESTAMP '1970-01-05T00:00:00Z' WHERE MATCH(body, 'invoice')";
     assert_eq!(ids(rows(session.query_sql(query, vec![]).await.unwrap()).await), (0..24).collect::<Vec<_>>());
@@ -519,17 +519,17 @@ async fn a_ranked_cutoff_counts_only_rows_that_pass_every_match() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
     let operations = vec![
         search_index("docs", "docs_headline", &["headline"], true),
         put("docs", vec![doc(1, [("headline", text("invoice priority")), ("status", text("unpaid"))])], None),
         put("docs", vec![doc(2, [("headline", text("invoice standard")), ("status", text("paid"))])], None),
     ];
     for operation in operations {
-        assert!(committed(&placed.transact("xtdb", vec![operation]).await));
+        assert!(committed(&placed.transact("rtdb", vec![operation]).await));
     }
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
     let sql = "SELECT _id FROM docs WHERE MATCH(headline, 'invoice') AND MATCH(status, 'paid') ORDER BY SEARCH_SCORE(headline, 'priority') DESC, _id";
     let all = ids(rows(session.query_sql(sql, vec![]).await.unwrap()).await);
     let top = ids(rows(session.query_sql(&format!("{sql} LIMIT 1"), vec![]).await.unwrap()).await);
@@ -543,8 +543,8 @@ async fn a_ranked_cutoff_counts_only_rows_that_pass_every_match() {
 async fn sql_text_scores_refuse_caller_supplied_corpus_statistics() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![
         search_index("docs", "docs_body", &["body"], true),
         put("docs", vec![doc(1, [("body", text("invoice paid invoice")), ("admitted", Value::Bool(true))])], None),
         put("docs", vec![doc(2, [("body", text("paid")), ("admitted", Value::Bool(true))])], None),
@@ -590,7 +590,7 @@ async fn sql_text_scores_refuse_caller_supplied_corpus_statistics() {
     assert_eq!(fingerprint, [vec![Value::Null, Value::I64(0), Value::Bool(true), Value::Bool(false)]]);
 
 
-    assert!(committed(&placed.put("xtdb", "docs", vec![
+    assert!(committed(&placed.put("rtdb", "docs", vec![
         doc(3, [("body", text("public list archived")), ("admitted", Value::Bool(false))]),
         doc(4, [("body", text("invoice paid another secret")), ("admitted", Value::Bool(false))]),
     ]).await));
@@ -604,8 +604,8 @@ async fn a_ranked_limit_returns_the_same_rows_as_ranking_everything_and_keeping_
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let words = ["invoice", "overdue", "paid", "book", "late", "red"];
     let mut seed = 11u64;
     let mut next = || { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) as usize };
@@ -618,11 +618,11 @@ async fn a_ranked_limit_returns_the_same_rows_as_ranking_everything_and_keeping_
             let year = 2020 + (next() % 3) as i32;
             operations.push(put("docs", vec![doc(id, [("body", text(&body.join(" ")))])], valid(instant(year, 1, 1, 0), None)));
         }
-        systems.push(placed.transact("xtdb", operations).await.system_time);
+        systems.push(placed.transact("rtdb", operations).await.system_time);
         if round < 2 {
-            placed.flush("xtdb").await;
-            placed.compact_all("xtdb").await;
-            if round == 0 { placed.compact_all("xtdb").await; }
+            placed.flush("rtdb").await;
+            placed.compact_all("rtdb").await;
+            if round == 0 { placed.compact_all("rtdb").await; }
         }
     }
     let ranked = |rows: Vec<Vec<Value>>| rows.into_iter().map(|row| (row[0].clone(), row[1].clone())).collect::<Vec<_>>();
@@ -657,8 +657,8 @@ async fn not_match_count_and_null_matches_return_what_the_unpushed_predicate_ret
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let words = ["invoice", "overdue", "paid", "book", "late", "red"];
     let mut seed = 5u64;
     let mut next = || { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) as usize };
@@ -674,12 +674,12 @@ async fn not_match_count_and_null_matches_return_what_the_unpushed_predicate_ret
                 2 => put("docs", vec![doc(id, [("title", text("untitled"))])], from),
                 _ => put("docs", vec![doc(id, [("body", text(&body.join(" ")))])], from),
             };
-            let result = placed.transact("xtdb", vec![operation]).await;
+            let result = placed.transact("rtdb", vec![operation]).await;
             if id == 0 { systems.push(result.system_time); }
         }
         if round < 2 {
-            placed.flush("xtdb").await;
-            placed.compact_all("xtdb").await;
+            placed.flush("rtdb").await;
+            placed.compact_all("rtdb").await;
         }
     }
     let all = |rows: Vec<Vec<Value>>| { let mut rows: Vec<String> = rows.into_iter().map(|row| format!("{row:?}")).collect(); rows.sort(); rows };
@@ -714,8 +714,8 @@ async fn a_signed_index_answers_past_queries_even_with_the_history_option_disabl
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], false)]).await));
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], false)]).await));
     let words = ["invoice", "overdue", "paid", "book"];
     let mut systems = Vec::new();
     for round in 0..3 {
@@ -723,12 +723,12 @@ async fn a_signed_index_answers_past_queries_even_with_the_history_option_disabl
             let body = format!("{} {}", words[(id + round + half) % 4], words[(id * 3 + round) % 4]);
             put("docs", vec![doc(id as i64, [("body", text(&body))])], valid(instant(2020 + round as i32, month, 1, 0), None))
         })).collect::<Vec<_>>();
-        systems.push(placed.transact("xtdb", operations).await.system_time);
-        placed.flush("xtdb").await;
-        placed.compact_all("xtdb").await;
+        systems.push(placed.transact("rtdb", operations).await.system_time);
+        placed.flush("rtdb").await;
+        placed.compact_all("rtdb").await;
     }
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("xtdb").await;
+    let head = placed.head("rtdb").await;
     let section = search_section(&head, &docs, "docs_body");
     let tries = head.snapshot().trie_catalog().current_tries(&docs);
     let history: Vec<_> = tries.iter().filter(|trie| trie.key.recency().is_some()).collect();
@@ -753,8 +753,8 @@ async fn resolved_document_scores_are_unmoved_by_compaction() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
-    assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
+    assert!(committed(&placed.transact("rtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let words = ["invoice", "overdue", "paid", "book", "late", "red"];
     let mut seed = 41u64;
     let mut next = || { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) as usize };
@@ -767,11 +767,11 @@ async fn resolved_document_scores_are_unmoved_by_compaction() {
                 2 => put("docs", vec![doc(id, [("title", text("untitled"))])], None),
                 _ => put("docs", vec![doc(id, [("body", text(&body.join(" ")))])], None),
             };
-            assert!(committed(&placed.transact("xtdb", vec![operation]).await));
+            assert!(committed(&placed.transact("rtdb", vec![operation]).await));
         }
         if round < 2 {
-            placed.flush("xtdb").await;
-            if round == 0 { placed.compact_all("xtdb").await; }
+            placed.flush("rtdb").await;
+            if round == 0 { placed.compact_all("rtdb").await; }
         }
     }
     let query = "SELECT _id, body, SEARCH_SCORE(body, 'invoice overdue') AS score FROM docs WHERE MATCH(body, 'invoice') ORDER BY _id";
@@ -780,8 +780,8 @@ async fn resolved_document_scores_are_unmoved_by_compaction() {
     for row in &scored {
         assert!(matches!((&row[1], &row[2]), (Value::Utf8(_), Value::F64(score)) if *score > 0.0), "{row:?}");
     }
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
     assert_eq!(rows(session.query_sql(query, vec![]).await.unwrap()).await, scored, "the same snapshot scores the same whatever search files exist");
     drop(session);
     placed.stop().await;
@@ -792,7 +792,7 @@ async fn same_transaction_writes_score_only_the_visible_document() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
 
     let operations = vec![
         search_index("docs", "docs_body", &["body"], true),
@@ -800,7 +800,7 @@ async fn same_transaction_writes_score_only_the_visible_document() {
         put("docs", vec![doc(1, [("body", text("visible beta beta"))])], None),
         put("docs", vec![doc(2, [("body", text("other alpha"))])], None),
     ];
-    let result = placed.transact("xtdb", operations).await;
+    let result = placed.transact("rtdb", operations).await;
     assert!(committed(&result), "{result:?}");
 
     let statement = "SELECT _id, SEARCH_SCORE(body, 'beta') AS score FROM docs WHERE MATCH(body, 'visible') ORDER BY score DESC LIMIT 1";
@@ -810,8 +810,8 @@ async fn same_transaction_writes_score_only_the_visible_document() {
     ]];
 
     assert_eq!(rows(session.query_sql(statement, vec![]).await.unwrap()).await, expected);
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
     assert_eq!(rows(session.query_sql(statement, vec![]).await.unwrap()).await, expected);
     drop(session);
     placed.stop().await;

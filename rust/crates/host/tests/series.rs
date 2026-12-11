@@ -39,7 +39,7 @@ impl Fixture {
         let clock = TestClock::starting_at(now);
         let local = rtdb_host::node_assembly::local_services(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures));
         let placed = Placed::start_with(Placed::options(), Placed::services(clock.clone(), local), clock).await;
-        let session = placed.node.session("xtdb", placed::principal()).unwrap();
+        let session = placed.node.session("rtdb", placed::principal()).unwrap();
         Self { placed, session }
     }
     async fn close(self) {
@@ -59,7 +59,7 @@ impl Fixture {
     }
     /// Commits `ops` through the writer, as a placed attachment takes writes.
     async fn transact(&self, ops: Vec<RowEffect>) {
-        let receipt = self.placed.transact("xtdb", ops).await;
+        let receipt = self.placed.transact("rtdb", ops).await;
         assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
     }
     /// Puts `rows` of `columns` into `table`, as `INSERT INTO table (columns) VALUES ...` does: `_valid_from` and
@@ -87,10 +87,10 @@ impl Fixture {
         self.transact(vec![RowEffect::Erase { table: TableRef::new("public", table), ids: ids.into_iter().map(entity_id).collect(), permit_digest: None }]).await;
     }
     async fn flush(&self) {
-        self.placed.flush("xtdb").await;
+        self.placed.flush("rtdb").await;
     }
     async fn compact(&self) {
-        self.placed.compact_all("xtdb").await;
+        self.placed.compact_all("rtdb").await;
     }
     async fn rows(&mut self, sql: &str, params: Vec<Value>) -> Vec<Vec<Value>> {
         let mut cursor = self.session.query_sql(sql, params).await.unwrap();
@@ -338,7 +338,7 @@ async fn a_valid_time_read_prunes_the_files_and_pages_whose_valid_extents_lie_ou
     fixture.insert("samples", &["_id", "n", "_valid_from", "_valid_to"], rows).await;
     fixture.flush().await;
     fixture.compact().await;
-    let tries = fixture.placed.trie_catalog("xtdb").await.current_tries(&TableRef::new("public", "samples")).len() as i64;
+    let tries = fixture.placed.trie_catalog("rtdb").await.current_tries(&TableRef::new("public", "samples")).len() as i64;
     assert!(tries >= WEEKS, "compaction wrote a file per week of recency: {tries}");
 
     let numbers = |rows: Vec<Vec<Value>>| { let mut numbers: Vec<i64> = rows.into_iter().map(|row| match row[0] { Value::I64(n) => n, _ => panic!("n is an integer") }).collect(); numbers.sort_unstable(); numbers };
@@ -383,7 +383,7 @@ async fn a_read_of_a_long_history_prunes_the_files_of_versions_superseded_before
     fixture.set_clock(EPOCH + WEEKS * WEEK);
     fixture.flush().await;
     fixture.compact().await;
-    let tries = fixture.placed.trie_catalog("xtdb").await.current_tries(&TableRef::new("public", "prices")).len() as i64;
+    let tries = fixture.placed.trie_catalog("rtdb").await.current_tries(&TableRef::new("public", "prices")).len() as i64;
     assert!(tries >= WEEKS - 1, "compaction wrote a file per week in which a version was superseded: {tries}");
 
     // The value now: the files of the versions superseded before this week are behind the read.
@@ -444,7 +444,7 @@ async fn point_reads_on_tries_without_table_history_agree_with_the_scan_and_open
     fixture.insert("docs", &["_id", "v"], vec![vec![Value::I64(7), Value::I64(77)]]).await;
     fixture.flush().await;
     let table = TableRef::new("public", "docs");
-    assert!(fixture.placed.trie_catalog("xtdb").await.current_tries(&table).iter().all(|trie| trie.intrinsic_artefact(
+    assert!(fixture.placed.trie_catalog("rtdb").await.current_tries(&table).iter().all(|trie| trie.intrinsic_artefact(
         rtdb_fold_persisted::derived::entity_history::DESCRIPTOR).is_none()));
     for compacted in [false, true] {
         if compacted { fixture.compact().await; }

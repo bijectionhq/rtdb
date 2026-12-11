@@ -71,7 +71,7 @@ fn latest() -> ReadSelector { ReadSelector::latest() }
 async fn titles(read: HeldRead, cell: &PlacedCell) -> Vec<Value> {
     let cut = read.cut();
     let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
-    let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)])).unwrap();
+    let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())
         .unwrap();
@@ -191,7 +191,7 @@ async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer
     assert_eq!(scope.cut().basis, first.basis);
     reader.placed().check_retained_delivery(&cancellation).await.unwrap();
     let context = |snapshot: DatabaseSnapshot| {
-        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)])).unwrap();
+        let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
         let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC") };
         QueryContext::hosted(catalog, rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation).unwrap()
     };
@@ -234,9 +234,9 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
     let view = driver.query().admit(ReadSelector::linearizable(), Timestamp(11), &cancel).await.unwrap();
     assert_eq!(view.cut().basis, second.basis);
     let catalog = CatalogSnapshot::new(
-        "xtdb",
+        "rtdb",
         std::collections::BTreeMap::from([(
-            "xtdb".into(),
+            "rtdb".into(),
             DatabaseSnapshot::admitted(view.into_admitted(), buffers, rtdb_query::open_source).unwrap(),
         )]))
     .unwrap();
@@ -955,7 +955,7 @@ async fn a_child_whose_key_leases_end_before_its_mark_lease()
 async fn opened_titles(view: HeldRead, cell: &PlacedCell) -> Result<Vec<Value>> {
     let cut = view.cut();
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
-    let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)]))?;
+    let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)]))?;
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
     let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
@@ -987,7 +987,7 @@ async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_a_row_its_pare
 async fn scanned_titles(view: HeldRead, cell: &PlacedCell) -> Result<Vec<Value>> {
     let cut = view.cut();
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
-    let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), snapshot)]))?;
+    let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)]))?;
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
     let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;

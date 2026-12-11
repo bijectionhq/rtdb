@@ -525,7 +525,7 @@ fn catalog_pages(
                 if let Some(page) = record!(output, [
                     ("catalog_name", Cell::Str(database)),
                     ("schema_name", Cell::Str(schema)),
-                    ("schema_owner", Cell::Str("xtdb")),
+                    ("schema_owner", Cell::Str("rtdb")),
                 ])? { yield page; }
             },
             VirtualRelationId::Columns | VirtualRelationId::PgAttribute => {
@@ -612,7 +612,7 @@ fn catalog_pages(
                 if let Some(page) = record!(output, [
                     ("schemaname", Cell::Str(&table.schema)),
                     ("tablename", Cell::Str(&table.table)),
-                    ("tableowner", Cell::Str("xtdb")),
+                    ("tableowner", Cell::Str("rtdb")),
                     ("tablespace", Cell::Null),
                 ])? { yield page; }
             },
@@ -621,7 +621,7 @@ fn catalog_pages(
                     ("oid", Cell::I32(table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
                     ("relname", Cell::Str(&table.table)),
                     ("relnamespace", Cell::I32(name_oid(&table.schema))),
-                    ("relowner", Cell::I32(name_oid("xtdb"))),
+                    ("relowner", Cell::I32(name_oid("rtdb"))),
                     ("relkind", Cell::Str("r")),
                     ("relam", Cell::I32(2)),
                     ("relchecks", Cell::I32(0)),
@@ -644,7 +644,7 @@ fn catalog_pages(
                     ("oid", Cell::I32(descriptor.oid)),
                     ("typname", Cell::Str(descriptor.name)),
                     ("typnamespace", Cell::I32(name_oid("pg_catalog"))),
-                    ("typowner", Cell::I32(name_oid("xtdb"))),
+                    ("typowner", Cell::I32(name_oid("rtdb"))),
                     ("typtype", Cell::Str("b")),
                     ("typcategory", Cell::Char(descriptor.category)),
                     ("typbasetype", Cell::I32(0)),
@@ -663,7 +663,7 @@ fn catalog_pages(
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(name_oid(namespace))),
                     ("nspname", Cell::Str(namespace)),
-                    ("nspowner", Cell::I32(name_oid("xtdb"))),
+                    ("nspowner", Cell::I32(name_oid("rtdb"))),
                     ("nspacl", Cell::Null),
                 ])? { yield page; }
             },
@@ -1180,14 +1180,14 @@ mod tests {
             Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())),
             crate::open_source,
         );
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+        let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
         let options = QueryOptions { batch_rows, ..Default::default() };
         QueryContext::new(catalog, MemoryBudget::new(memory), rtdb_value::timestamp::Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap()
     }
 
     fn system_scan(schema: &str, table: &str, projection: &[&str]) -> (Scan, VirtualRelationId) {
         let spec = VirtualCatalog::rtdb().lookup(&TableRef::new(schema, table)).unwrap();
-        let binding = spec.binding("xtdb");
+        let binding = spec.binding("rtdb");
         let mut binder = rtdb_plan::Binder::default();
         let columns = projection.iter().map(|&name| binder.field(name, None, binding.columns[name].clone()).unwrap()).collect();
         (
@@ -1210,7 +1210,7 @@ mod tests {
         let i32_type = LogicalType::Scalar(ScalarType::I32);
         let defaults = temporal_defaults();
         let mut binding = TableBinding::new(
-            rtdb_plan::QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "events") },
+            rtdb_plan::QualifiedTable { database: "rtdb".into(), table: TableRef::new("public", "events") },
             None,
             [
                 ("z".into(), i32_type.clone()),
@@ -1367,7 +1367,7 @@ mod tests {
         let head = head.with_meta(Arc::new(meta));
         let pool = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
         let database = DatabaseSnapshot::from_read(read(&head, None, cut).unwrap(), pool, crate::open_source);
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+        let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
         let registry = Arc::new(
             crate::SideIndexes::new([rtdb_query_scan::side_index::SideIndexPlugin {
                 spec: Arc::new(SpecCodec),

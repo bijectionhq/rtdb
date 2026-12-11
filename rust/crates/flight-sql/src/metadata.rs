@@ -516,7 +516,7 @@ mod tests {
         assert_eq!(memory.used_bytes(), 0);
 
         let mut entries = BTreeMap::new();
-        entries.insert(SqlInfo::FlightSqlServerName as u32, SqlInfoEntry::String("XTDB"));
+        entries.insert(SqlInfo::FlightSqlServerName as u32, SqlInfoEntry::String("RTDB"));
         entries.insert(SqlInfo::FlightSqlServerTransaction as u32, SqlInfoEntry::Bitmask(1));
         let sql_info = build_sql_info_batch(&entries, &memory).unwrap();
         assert_eq!(sql_info.num_rows(), 2);

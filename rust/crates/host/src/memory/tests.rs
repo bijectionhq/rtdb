@@ -218,7 +218,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
         }, retire, Access::RECOVER, now),
     ];
     let mut account = tonic::Request::new(drain.clone());
-    account.metadata_mut().insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
+    account.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
     let reply = client.retire_pool(account).await.unwrap().into_inner();
     assert!(matches!(reply.outcome, Some(Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::Unauthorized(_))) && refusal.effect == Effect::NotApplied as i32));
@@ -330,7 +330,7 @@ async fn hosted_create_places_by_class_only_under_cell_wide_recover_access() {
     };
     for denied in [&shape, &narrowed, &other_root] {
         let mut request = with_chain(create.clone(), denied);
-        request.metadata_mut().insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
+        request.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
         let reply = client.create(request).await.unwrap().into_inner();
         assert!(matches!(reply.outcome, Some(proto::create_reply::Outcome::Refusal(refusal))
             if matches!(refusal.reason, Some(Reason::Forbidden(_))) && refusal.effect == Effect::NotApplied as i32));
@@ -338,7 +338,7 @@ async fn hosted_create_places_by_class_only_under_cell_wide_recover_access() {
     let records = ControlRecords::new(media.registers.clone());
     assert!(records.named(&cell, database).await.unwrap().is_none());
     let mut wrong_key = with_chain(create.clone(), &assignment_chain(&signer, [91; 32], Coverage::Cell, rights, Access::RECOVER, now));
-    wrong_key.metadata_mut().insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
+    wrong_key.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
     assert_eq!(client.create(wrong_key).await.unwrap_err().code(), tonic::Code::Unauthenticated);
 
     let mut fork_retry_key = now.as_millis().to_be_bytes().to_vec();

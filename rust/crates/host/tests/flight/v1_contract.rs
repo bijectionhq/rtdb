@@ -57,7 +57,7 @@ impl V1 {
         use base64::Engine;
         let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
         let mut headers = MetadataMap::new();
-        let basic = base64::engine::general_purpose::STANDARD.encode(basic.unwrap_or("xtdb:"));
+        let basic = base64::engine::general_purpose::STANDARD.encode(basic.unwrap_or("rtdb:"));
         headers.insert("authorization", format!("Basic {basic}").parse().unwrap());
         Self { flight, native: NativeClient::new(channel), headers, database: database.into() }
     }
@@ -163,8 +163,8 @@ async fn forwarded_handshakes_report_detached_placements_unavailable_and_rtdb_v1
     let handshake = |database: &'static str| {
         let mut request = Request::new(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
         let headers = request.metadata_mut();
-        headers.insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
-        headers.insert("x-xtdb-database", database.parse().unwrap());
+        headers.insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
+        headers.insert("x-rtdb-database", database.parse().unwrap());
         headers.insert(rtdb_flight_sql::FORWARDED_PEER_HEADER, "writer-fixture".parse().unwrap());
         request
     };
@@ -173,9 +173,9 @@ async fn forwarded_handshakes_report_detached_placements_unavailable_and_rtdb_v1
     assert_eq!(missing.code(), tonic::Code::Unavailable);
 
     let _session = Client::connect_with_peer(
-        &running.server, Some("xtdb:secret"), Some("application"), Some("writer-fixture"),
+        &running.server, Some("rtdb:secret"), Some("application"), Some("writer-fixture"),
     ).await;
-    let mut native = V1::naming(&running.server, Some("xtdb:secret"), "application").await;
+    let mut native = V1::naming(&running.server, Some("rtdb:secret"), "application").await;
     running.detach("application").await;
     let detached = native.tx_status(v1::TxStatusRequest { key: vec![7; 16], ..Default::default() }).await.unwrap_err();
     assert_eq!(detached.code(), tonic::Code::InvalidArgument);
@@ -217,7 +217,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     });
     assert!(running.node.catalog().database("replica-only").is_err());
 
-    let mut writer = V1::connect_with_database(&running.server, Some("xtdb:secret"), Some("writer-db")).await;
+    let mut writer = V1::connect_with_database(&running.server, Some("rtdb:secret"), Some("writer-db")).await;
     async fn commit(writer: &mut V1, id: i64, key_byte: u8) -> v1::Basis {
         let request = v1::TransactRequest {
             key: vec![key_byte; 16],
@@ -241,7 +241,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let first = commit(&mut writer, 1, 1).await;
     let second = commit(&mut writer, 2, 2).await;
 
-    let mut replica = V1::naming(&running.server, Some("xtdb:secret"), "replica-only").await;
+    let mut replica = V1::naming(&running.server, Some("rtdb:secret"), "replica-only").await;
     let capabilities = replica.capabilities().await.unwrap();
     assert!(capabilities.features.contains(&(Feature::ExactRead as i32)));
 
@@ -314,7 +314,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
         tonic::Code::Unavailable,
     );
 
-    let mut db_writer = V1::connect_with_database(&running.server, Some("xtdb:secret"), Some("writer-db")).await;
+    let mut db_writer = V1::connect_with_database(&running.server, Some("rtdb:secret"), Some("writer-db")).await;
     let (batches, resumed): (Vec<RecordBatch>, v1::QueryTrailer) = get(
         &mut db_writer,
         at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next })),
@@ -464,7 +464,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     };
     *resolver.0.lock().unwrap() = Some(attachment(instance));
 
-    let mut writer = V1::connect_with_database(&running.server, Some("xtdb:secret"), Some("writer-db")).await;
+    let mut writer = V1::connect_with_database(&running.server, Some("rtdb:secret"), Some("writer-db")).await;
     async fn commit(writer: &mut V1, id: i64, key_byte: u8) -> v1::Basis {
         let request = v1::TransactRequest {
             key: vec![key_byte; 16],
@@ -488,7 +488,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let first = commit(&mut writer, 1, 1).await;
     let _second = commit(&mut writer, 2, 2).await;
 
-    let mut replica = V1::naming(&running.server, Some("xtdb:secret"), "replica-only").await;
+    let mut replica = V1::naming(&running.server, Some("rtdb:secret"), "replica-only").await;
     let multi_batch_query = v1::QueryRequest {
         source: Some(v1::Source {
                         at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
@@ -951,7 +951,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     use {rtdb_value::id::TableRef, rtdb_keys::claims::Claim, rtdb_value::claim::ClaimRegion};
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO bound_claim_rows (_id, n) VALUES (-1, 10), (1, 20)", None).await;
     let mut bound = input("SELECT n FROM bound_claim_rows WHERE _id = $1");
     bound.source.as_mut().unwrap().at = Some(v1::At { selection: Some(Selection::Linearizable(())) });
@@ -972,11 +972,11 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     assert_eq!(ints(&rows), [10]);
     assert_eq!(actual.basis, expected.basis);
     assert_eq!(actual.claim, expected.claim);
-    let authority = running.token_authority("xtdb");
+    let authority = running.token_authority("rtdb");
     let evidence = authority.open_claim(&Claim::from_bytes(actual.claim.unwrap().value)).await.unwrap();
     let table = TableRef::new("public", "bound_claim_rows");
     assert_eq!(evidence.footprint.regions().unwrap(), &[ClaimRegion::Row {
-        iid: running.iids("xtdb", &table).await.of(&EntityId::Integer(-1)),
+        iid: running.iids("rtdb", &table).await.of(&EntityId::Integer(-1)),
         table,
     }].into_iter().collect());
 
@@ -996,7 +996,7 @@ async fn tracked_query_retains_mixed_integer_list_parameters_without_changing_cl
     use arrow_buffer::OffsetBuffer;
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO mixed_claim_rows (_id, n) VALUES (-1, 10), (1, 20)", None).await;
     let mut request = input("SELECT n, CAST(ARRAY_LENGTH($2, 1) AS BIGINT) AS len FROM mixed_claim_rows WHERE _id = $1");
     request.source.as_mut().unwrap().at = Some(v1::At { selection: Some(Selection::Linearizable(())) });
@@ -1029,7 +1029,7 @@ async fn tracked_query_keeps_plain_byte_arguments_with_client_annotations() {
     use arrow_array::{BinaryArray, StringArray};
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO byte_claim_rows (_id, n) VALUES ('left', 10), ('right', 20)", None).await;
     let payload = &b"\0\xfe\xff"[..];
     let parameters = |annotate| {
@@ -1065,7 +1065,7 @@ async fn scalar_run_query_conversion_preserves_rows_and_tracked_claims() {
     use arrow_array::{Array, Int32Array, Int64Array, RunArray, types::Int32Type};
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     client.update("INSERT INTO run_claim_rows (_id, n) VALUES (-1, 10), (1, 20)", None).await;
     let sql = "SELECT n, CAST($2 AS BIGINT) AS bound_value FROM run_claim_rows WHERE _id = $1";
     let parameters = |annotate| {
@@ -1105,7 +1105,7 @@ async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
     use rtdb_value::value::Value;
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
-    let mut client = V1::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     const UUID: &str = "aa353fc0-ba11-4e1c-a7b7-4bcd7cb8f3f6";
     client.update(
         &format!("INSERT INTO byte_run_claim_rows (_id, n) VALUES ('left', 10), ('right', 20), (UUID '{UUID}', 30)"),
@@ -1255,11 +1255,11 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     client.update("INSERT INTO wire_rows (_id, n) VALUES (1, 10), (2, 20), (3, 30)", None).await;
     let (rows, first) = query(&mut client, request.clone()).await;
     assert_eq!(ints(&rows), [10]);
-    let authority = running.token_authority("xtdb");
+    let authority = running.token_authority("rtdb");
     let claim = Claim::from_bytes(first.claim.clone().unwrap().value);
     let opened = authority.open_claim(&claim).await.unwrap();
     let table = TableRef::new("public", "wire_rows");
-    let iids = running.iids("xtdb", &table).await;
+    let iids = running.iids("rtdb", &table).await;
     assert_eq!(opened.footprint.regions().unwrap(), &[
         ClaimRegion::Row { table: table.clone(), iid: iids.of(&EntityId::Integer(1)) },
         ClaimRegion::Row { table: table.clone(), iid: iids.of(&EntityId::Integer(2)) },
@@ -1276,7 +1276,7 @@ async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
     assert_eq!(ints(&rows), [20]);
     assert_eq!(first.basis, second.basis);
     assert!(second.next.is_none());
-    let authority = rerouted.token_authority("xtdb");
+    let authority = rerouted.token_authority("rtdb");
     let before = Claim::from_bytes(first.claim.unwrap().value);
     let after = Claim::from_bytes(second.claim.unwrap().value);
     assert_eq!(before, after);
@@ -1403,7 +1403,7 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
         .await
         .unwrap_err();
     error(status, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
-    running.flush("xtdb").await;
+    running.flush("rtdb").await;
     request.after = start.basis;
     let status = get::<_, v1::ChangesTrailer>(&mut reader, request)
         .await
@@ -1996,7 +1996,7 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     }
 
     let running = Running::start(None, FlightTransport::default()).await;
-    let database = running.node.catalog().database("xtdb").unwrap();
+    let database = running.node.catalog().database("rtdb").unwrap();
     let monotonic = running.node.monotonic();
     let shared = Arc::new(Mutex::new(RootSet::genesis()));
     let admin = TrustRootAdmin::new(MemRegister(Arc::clone(&shared)));
@@ -2155,7 +2155,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     }
 
     let running = Running::start(None, FlightTransport::default()).await;
-    let database = running.node.catalog().database("xtdb").unwrap();
+    let database = running.node.catalog().database("rtdb").unwrap();
     let memory = MemoryBudget::new(8 << 20);
     let revoked = Arc::new(AtomicBool::new(false));
     let refresh_calls = Arc::new(AtomicUsize::new(0));
@@ -2167,7 +2167,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
             audience: None,
             client_id: "rtdb".into(),
             client_secret: Secret::new("secret"),
-            grants: [("alice".into(), [("xtdb".into(), rtdb_auth::PolicyGrant::scoped(
+            grants: [("alice".into(), [("rtdb".into(), rtdb_auth::PolicyGrant::scoped(
                 rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read), Default::default(),
             ))].into())].into(),
             rules: vec![MethodRule::any(Method::Password)],
@@ -2270,7 +2270,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
     let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
     roots.install(PoolRoots::new(pool, root_set, None), monotonic.now());
 
-    let database = node.catalog().database("xtdb").unwrap();
+    let database = node.catalog().database("rtdb").unwrap();
     let subject = [13; 32];
     let expires_at = Timestamp(node.now().0 + 100_000_000);
     let root = RootRef::Operator(root_id);
@@ -2294,7 +2294,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         let principal = rtdb_auth::Principal::keyed(capability, node.memory()).unwrap();
 
         // Flight SQL and pgwire both open sessions through this entry point.
-        let mut session = node.session("xtdb", principal.clone()).unwrap();
+        let mut session = node.session("rtdb", principal.clone()).unwrap();
         let mut rows = session.query_sql("SELECT n FROM protected_rows", Vec::new()).await.unwrap();
         let mut results = Vec::new();
         while let Some(batch) = rows.next_batch().await.unwrap() {
@@ -2313,7 +2313,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
             "SELECT n FROM protected_rows", false, node.now(),
         ).await.unwrap();
         let context = rtdb_session::StatementAdmission::admitted(
-            "xtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), view.reader_scope,
+            "rtdb", database.storage(), view.read, Arc::clone(node.memory()), node.now(), view.reader_scope,
             node.wire_observation(None), &cancel,
         ).unwrap();
         let statement = context.binding().prepare(rtdb_session::StatementOptions::default(), "SELECT n FROM protected_rows", None).unwrap();

@@ -1229,7 +1229,7 @@ pub struct Session {
 
 impl Session {
     async fn connect(address: std::net::SocketAddr, database: &str, hold: InUse) -> Result<Self> {
-        let config = format!("host={} port={} dbname={} user=xtdb", address.ip(), address.port(), database);
+        let config = format!("host={} port={} dbname={} user=rtdb", address.ip(), address.port(), database);
         let (client, connection) = tokio_postgres::connect(&config, tokio_postgres::NoTls).await
             .map_err(|error| {
                 let message = error.as_db_error().map_or_else(|| error.to_string(), |refusal| refusal.message().to_owned());

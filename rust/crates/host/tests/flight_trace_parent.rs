@@ -27,7 +27,7 @@ use flight_client::Client;
 async fn connect(running: &Running) -> Client {
     let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
     let mut client = Client { client: arrow_flight::flight_service_client::FlightServiceClient::new(channel), headers: MetadataMap::new() };
-    client.headers.insert("x-xtdb-database", DEFAULT_DATABASE.parse().unwrap());
+    client.headers.insert("x-rtdb-database", DEFAULT_DATABASE.parse().unwrap());
     let request = client.request(futures::stream::iter(vec![arrow_flight::HandshakeRequest::default()]));
     let response = client.client.handshake(request).await.unwrap();
     if let Some(cookie) = response.metadata().get("set-cookie") { client.headers.insert("cookie", cookie.clone()); }

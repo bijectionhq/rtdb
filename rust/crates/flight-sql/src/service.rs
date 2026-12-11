@@ -206,7 +206,7 @@ impl Service {
             wire::add(bytes, wire::mul(size, 16)?)
         })?;
         let reservation = memory.reserve(wire::add(header_bytes, wire::mul(body_bytes, 32)?)?).map_err(status)?;
-        let requested_database = request.metadata().get("x-xtdb-database").map(|value| value.to_str().map_err(arrow)).transpose()?;
+        let requested_database = request.metadata().get("x-rtdb-database").map(|value| value.to_str().map_err(arrow)).transpose()?;
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
         let credentials = login::Credentials::parse(request.metadata().as_ref())?;
         let cookie = auth::cookie(request); let bearer = credentials.bearer();
@@ -256,7 +256,7 @@ impl Service {
         } else {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
-                .ok_or_else(|| Status::invalid_argument("A placed Flight SQL session requires x-xtdb-database"));
+                .ok_or_else(|| Status::invalid_argument("A placed Flight SQL session requires x-rtdb-database"));
             let (peer, verified_attachment) = if let Some(proof) = forwarded_peer {
                 let verifier = self.0.forwarded_peer.as_ref()
                     .ok_or_else(|| login::unauthenticated("This listener does not accept forwarded peers"))?;

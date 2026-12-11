@@ -1,4 +1,4 @@
-//! A PostgreSQL wire server over a placed node serving one Multi database, `xtdb`, and a raw protocol client for it.
+//! A PostgreSQL wire server over a placed node serving one Multi database, `rtdb`, and a raw protocol client for it.
 
 use rtdb_cell::seat::Seat;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
@@ -74,7 +74,7 @@ impl Running {
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
         let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };
-        node.attach_multi("xtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
+        node.attach_multi("rtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
         let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring));
         use rtdb_net::{Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
@@ -129,7 +129,7 @@ impl Client {
     pub async fn connect_named(server: &ServerHandle, password: Option<&str>, name: Option<&str>) -> Self {
         let mut stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
         let mut bytes = 196608i32.to_be_bytes().to_vec();
-        bytes.extend_from_slice(b"user\0xtdb\0database\0xtdb\0");
+        bytes.extend_from_slice(b"user\0rtdb\0database\0rtdb\0");
         if let Some(name) = name {
             bytes.extend_from_slice(b"application_name\0");
             bytes.extend_from_slice(&cstring(name));

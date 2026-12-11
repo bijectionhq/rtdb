@@ -98,7 +98,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_trust_named_login_leaves_the_chain_key_only() {
-        let bearer = admission().await.bearer(ChainLogin::Password { user: "xtdb", secret: "", peer: None }).await.unwrap();
+        let bearer = admission().await.bearer(ChainLogin::Password { user: "rtdb", secret: "", peer: None }).await.unwrap();
         assert!(matches!(bearer, ChainBearer::KeyOnly));
     }
 

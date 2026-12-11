@@ -33,7 +33,7 @@ impl HealthChecks {
             match database.serving().placed().health().status() {
                 AttachmentHealth::Failed(error) => {
                     unhealthy += 1;
-                    if name == "xtdb" { critical.push(format!("{name} (ingestion error: {error})")); }
+                    if name == rtdb_value::names::DEFAULT_DATABASE { critical.push(format!("{name} (ingestion error: {error})")); }
                 }
                 AttachmentHealth::Writing { unflushed_bytes, .. } => {
                     writing += 1;
@@ -44,10 +44,10 @@ impl HealthChecks {
         }
         let mut response = if critical.is_empty() { HealthResponse::text(200, "Alive.") }
             else { HealthResponse::text(503, format!("Unhealthy: {}", critical.join(", "))) };
-        response.headers.insert("X-XTDB-Databases-Checked".into(), databases.len().to_string());
-        response.headers.insert("X-XTDB-Databases-Unhealthy".into(), unhealthy.to_string());
-        response.headers.insert("X-XTDB-Databases-Writing".into(), writing.to_string());
-        response.headers.insert("X-XTDB-Unflushed-Bytes".into(), unflushed.to_string());
+        response.headers.insert("X-RTDB-Databases-Checked".into(), databases.len().to_string());
+        response.headers.insert("X-RTDB-Databases-Unhealthy".into(), unhealthy.to_string());
+        response.headers.insert("X-RTDB-Databases-Writing".into(), writing.to_string());
+        response.headers.insert("X-RTDB-Unflushed-Bytes".into(), unflushed.to_string());
         Ok(response)
     }
 

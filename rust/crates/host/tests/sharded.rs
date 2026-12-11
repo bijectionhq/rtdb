@@ -70,7 +70,7 @@ async fn read_notes(read: HeldRead, files: &DatabaseFiles, placed: &Placed) -> V
     let memory = Arc::clone(&placed.cell.memory);
     let cut = read.cut();
     let snapshot = rtdb_session::admitted_snapshot(read, files).unwrap();
-    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".to_owned(), snapshot)].into()).unwrap();
+    let catalog = CatalogSnapshot::new("rtdb", [("rtdb".to_owned(), snapshot)].into()).unwrap();
     let prepared = rtdb_sql::prepare_in("SELECT note FROM orders ORDER BY _id", &catalog, &Default::default(), &memory).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())
         .unwrap();
@@ -86,21 +86,21 @@ async fn a_full_query_at_two_shards_through_the_session() {
         let placed = Placed::start(local()).await;
         let node = &placed.node;
         let orders = TableRef::new("public", "orders");
-        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal()).unwrap();
         let declare = TxOp::Sql { sql: "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)".into(), args: None };
         let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
         assert!(declared.committed(), "{:?}", declared.error());
 
         // A customer whose place shard 1 takes, and one home keeps.
-        let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
+        let keyed = placed.head("rtdb").await.snapshot().row_iids(&orders).unwrap();
         let place = |customer: i64| keyed.place(&EntityId::Integer(customer));
         let far = (1..10_000).find(|customer| on_shard_one(place(*customer))).expect("a customer placed on shard 1");
         let near = (1..10_000).find(|customer| matches!(place(*customer), Place::At(_)) && !on_shard_one(place(*customer)))
             .expect("a customer placed at home");
         drop(session);
 
-        placed.split("xtdb", shard_one()).await;
-        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        placed.split("rtdb", shard_one()).await;
+        let mut session = node.session("rtdb", placed::principal()).unwrap();
         for (id, customer, text) in [(1, far, "far"), (2, near, "near"), (3, far, "far again")] {
             let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
             assert!(written.committed(), "{text}: {:?}", written.error());
@@ -114,7 +114,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
         assert_eq!(counted, [vec![Value::I64(3)]], "a split leaves no row read twice");
 
         // The change feed merges both shards' streams by version.
-        let writer = placed.serving("xtdb");
+        let writer = placed.serving("rtdb");
         let cancellation = CancellationToken::new();
         let page = writer.feed().changes(Changes {
             tables: BTreeSet::from([orders.clone()]), after: None, until: None, order: ChangeOrder::Ascending,
@@ -135,7 +135,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (follower, assigned, view) = loop {
             let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(
-                rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("xtdb")).await)).await.unwrap(),
+                rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("rtdb")).await)).await.unwrap(),
                 Arc::clone(&placed.cell.memory),
             )));
             let assigned = follower.follower().unwrap();
@@ -156,7 +156,7 @@ async fn a_full_query_at_two_shards_through_the_session() {
 
         // A follower read bounded to shard 1 is complete through shard 1's head, and reads its later row.
         let bounded = format!("SELECT note FROM orders WHERE customer = {far}");
-        let view = assigned.query_sql(ReadSelector::latest(), "xtdb", &bounded, node.now(), &cancellation).await.unwrap();
+        let view = assigned.query_sql(ReadSelector::latest(), "rtdb", &bounded, node.now(), &cancellation).await.unwrap();
         assert_eq!(view.cut().basis, fresh, "shard 1's write is the writer's latest");
         placed.stop().await;
     }).await.unwrap();
@@ -171,19 +171,19 @@ async fn an_idle_database_s_head_is_its_last_write_and_a_follower_at_least_it_re
         let placed = Placed::start(local()).await;
         let node = &placed.node;
         let orders = TableRef::new("public", "orders");
-        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal()).unwrap();
         let declare = TxOp::Sql { sql: "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)".into(), args: None };
         let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
         assert!(declared.committed(), "{:?}", declared.error());
-        let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
+        let keyed = placed.head("rtdb").await.snapshot().row_iids(&orders).unwrap();
         let place = |customer: i64| keyed.place(&EntityId::Integer(customer));
         let far = (1..10_000).find(|customer| on_shard_one(place(*customer))).expect("a customer placed on shard 1");
         let near = (1..10_000).find(|customer| matches!(place(*customer), Place::At(_)) && !on_shard_one(place(*customer)))
             .expect("a customer placed at home");
         drop(session);
 
-        placed.split("xtdb", shard_one()).await;
-        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        placed.split("rtdb", shard_one()).await;
+        let mut session = node.session("rtdb", placed::principal()).unwrap();
         for (id, customer, text) in [(1, near, "near"), (2, far, "far")] {
             let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
             assert!(written.committed(), "{text}: {:?}", written.error());
@@ -191,17 +191,17 @@ async fn an_idle_database_s_head_is_its_last_write_and_a_follower_at_least_it_re
         // Well past the old idle period (100 ms): nothing is appended above shard 1's write while the database is idle.
         tokio::time::sleep(Duration::from_millis(600)).await;
 
-        let writer = placed.serving("xtdb");
+        let writer = placed.serving("rtdb");
         let cancellation = CancellationToken::new();
         let bounded_to_one = format!("SELECT note FROM orders WHERE customer = {far}");
-        let last_real = writer.query().admit_sql(ReadSelector::latest(), "xtdb", &bounded_to_one, node.now(), &cancellation).await.unwrap().cut.basis;
+        let last_real = writer.query().admit_sql(ReadSelector::latest(), "rtdb", &bounded_to_one, node.now(), &cancellation).await.unwrap().cut.basis;
         let head = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
         assert_eq!(head, last_real, "the writer's head across shards is shard 1's last write: nothing idle wrote above it");
         let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
         reads.mark(rtdb_value::coord::Version(head.position())).await.unwrap();
 
         let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(
-            rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("xtdb")).await)).await.unwrap(),
+            rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("rtdb")).await)).await.unwrap(),
             Arc::clone(&placed.cell.memory),
         )));
         let assigned = follower.follower().unwrap();
@@ -227,25 +227,25 @@ async fn a_follower_opened_from_a_pre_split_root_reads_past_the_split() {
         let placed = Placed::start(local()).await;
         let node = &placed.node;
         let orders = TableRef::new("public", "orders");
-        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal()).unwrap();
         let declare = TxOp::Sql { sql: "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)".into(), args: None };
         let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
         assert!(declared.committed(), "{:?}", declared.error());
-        let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
+        let keyed = placed.head("rtdb").await.snapshot().row_iids(&orders).unwrap();
         let place = |customer: i64| keyed.place(&EntityId::Integer(customer));
         let far = (1..10_000).find(|customer| on_shard_one(place(*customer))).expect("a customer placed on shard 1");
         let near = (1..10_000).find(|customer| matches!(place(*customer), Place::At(_)) && !on_shard_one(place(*customer)))
             .expect("a customer placed at home");
         drop(session);
 
-        placed.split("xtdb", shard_one()).await;
-        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        placed.split("rtdb", shard_one()).await;
+        let mut session = node.session("rtdb", placed::principal()).unwrap();
         for (id, customer, text) in [(1, far, "far"), (2, near, "near")] {
             let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
             assert!(written.committed(), "{text}: {:?}", written.error());
         }
 
-        let follower = placed.cell.logs().reader(placed.database_id("xtdb")).await
+        let follower = placed.cell.logs().reader(placed.database_id("rtdb")).await
             .expect("a follower replays home's log from before the split through every frame after it");
         assert!(follower.applied_head().await.unwrap().catalog().shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
             "the follower applied the root of roots home published after the split");
@@ -263,23 +263,23 @@ async fn home_s_witness_floor_keeps_advancing_after_a_split() {
         let placed = Placed::start(local()).await;
         let node = &placed.node;
         let orders = TableRef::new("public", "orders");
-        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal()).unwrap();
         let declare = TxOp::Sql { sql: "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)".into(), args: None };
         let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
         assert!(declared.committed(), "{:?}", declared.error());
-        let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
+        let keyed = placed.head("rtdb").await.snapshot().row_iids(&orders).unwrap();
         let place = |customer: i64| keyed.place(&EntityId::Integer(customer));
         let far = (1..10_000).find(|customer| on_shard_one(place(*customer))).expect("a customer placed on shard 1");
         drop(session);
 
-        placed.split("xtdb", shard_one()).await;
-        let split_floor = placed.head("xtdb").await.meta.witnessed_lo();
-        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        placed.split("rtdb", shard_one()).await;
+        let split_floor = placed.head("rtdb").await.meta.witnessed_lo();
+        let mut session = node.session("rtdb", placed::principal()).unwrap();
         for (id, text) in [(1, "first"), (2, "second"), (3, "third")] {
             let written = session.state_mut().execute_tx(vec![insert(id, far, text)], AutonomousTxOptions::default()).await.unwrap();
             assert!(written.committed(), "{text}: {:?}", written.error());
         }
-        let follower = placed.cell.logs().reader(placed.database_id("xtdb")).await
+        let follower = placed.cell.logs().reader(placed.database_id("rtdb")).await
             .expect("a follower replays home's log from before the split through the root of roots");
         let follower_head = follower.applied_head().await.unwrap();
         assert!(follower_head.catalog().shard_roots().iter().any(|root| root.shard == rtdb_format::log_record::shard::ShardId(1)),
@@ -329,13 +329,13 @@ async fn session_dml_spanning_shards(shards: u32) {
         let placed = Placed::start(local()).await;
         let node = &placed.node;
         let orders = TableRef::new("public", "orders");
-        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal()).unwrap();
         let declare = sql("CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)");
         let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
         assert!(declared.committed(), "{:?}", declared.error());
 
         // A customer placed on each shard, home's first.
-        let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
+        let keyed = placed.head("rtdb").await.snapshot().row_iids(&orders).unwrap();
         let customers: Vec<i64> = (0..shards)
             .map(|shard| (1..10_000).find(|customer| owner(keyed.place(&EntityId::Integer(*customer)), shards) == shard)
                 .expect("a customer placed on every shard"))
@@ -343,8 +343,8 @@ async fn session_dml_spanning_shards(shards: u32) {
         let (first, last) = (customers[0], customers[customers.len() - 1]);
         drop(session);
 
-        placed.split_into("xtdb", splits(shards)).await;
-        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        placed.split_into("rtdb", splits(shards)).await;
+        let mut session = node.session("rtdb", placed::principal()).unwrap();
         let options = AutonomousTxOptions::default;
 
         // One insert writing a row on every shard.
@@ -418,11 +418,11 @@ use rtdb_session::session::Session;
 async fn placed_orders(placed: &Placed, shards: u32) -> (Session, Vec<i64>) {
     let node = &placed.node;
     let orders = TableRef::new("public", "orders");
-    let mut session = node.session("xtdb", placed::principal()).unwrap();
+    let mut session = node.session("rtdb", placed::principal()).unwrap();
     let declare = sql("CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)");
     let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
     assert!(declared.committed(), "{:?}", declared.error());
-    let keyed = placed.head("xtdb").await.snapshot().row_iids(&orders).unwrap();
+    let keyed = placed.head("rtdb").await.snapshot().row_iids(&orders).unwrap();
     let customers: Vec<i64> = (0..shards)
         .map(|shard| (1..10_000).find(|customer| owner(keyed.place(&EntityId::Integer(*customer)), shards) == shard)
             .expect("a customer placed on every shard"))
@@ -431,8 +431,8 @@ async fn placed_orders(placed: &Placed, shards: u32) -> (Session, Vec<i64>) {
         return (session, customers);
     }
     drop(session);
-    placed.split_into("xtdb", splits(shards)).await;
-    (node.session("xtdb", placed::principal()).unwrap(), customers)
+    placed.split_into("rtdb", splits(shards)).await;
+    (node.session("rtdb", placed::principal()).unwrap(), customers)
 }
 
 /// The one value of a query's one row.
@@ -535,7 +535,7 @@ async fn cross_shard_moves(shards: u32) {
         assert_eq!(at_home, [vec![Value::I64(1), Value::I64(first)], vec![Value::I64(2), Value::I64(first)]]);
 
         // A move racing an update of the same row from another session.
-        let mut other = placed.node.session("xtdb", placed::principal()).unwrap();
+        let mut other = placed.node.session("rtdb", placed::principal()).unwrap();
         let (mut at, mut noted) = (first, "one".to_owned());
         for (round, to) in [last, first, last].into_iter().enumerate() {
             let note = format!("raced {round}");
@@ -573,7 +573,7 @@ async fn an_update_moving_rows_across_four_shards_commits_as_one_cross_shard_tra
 
 /// Customers at `count` distinct places of the shard `shard` of `shards`, by `orders`' keys in `placed`'s head.
 async fn customers_on(placed: &Placed, shard: u32, shards: u32, count: usize) -> Vec<i64> {
-    let keyed = placed.head("xtdb").await.snapshot().row_iids(&TableRef::new("public", "orders")).unwrap();
+    let keyed = placed.head("rtdb").await.snapshot().row_iids(&TableRef::new("public", "orders")).unwrap();
     let mut places = BTreeSet::new();
     (1..10_000).filter(|customer| {
         let place = keyed.place(&EntityId::Integer(*customer));
@@ -711,7 +711,7 @@ async fn open_ranked_sql(read: HeldRead, files: &DatabaseFiles, placed: &Placed,
     let memory = &placed.cell.memory;
     let cut = read.cut();
     let snapshot = rtdb_session::admitted_snapshot(read, files)?;
-    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".to_owned(), snapshot)].into())?;
+    let catalog = CatalogSnapshot::new("rtdb", [("rtdb".to_owned(), snapshot)].into())?;
     let prepared = rtdb_sql::prepare_in(sql, &catalog, &Default::default(), memory)?;
     let host = rtdb_query::QueryHost { side_indexes: local().side_indexes, ..rtdb_query::QueryHost::detached() };
     let cancellation = CancellationToken::new();
@@ -733,7 +733,7 @@ async fn a_follower_scan_of_a_placed_table_succeeds_under_a_read_lease_and_refus
             let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
             assert!(written.committed(), "{text}: {:?}", written.error());
         }
-        let writer = placed.serving("xtdb");
+        let writer = placed.serving("rtdb");
         let cancellation = CancellationToken::new();
         let fresh = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
         let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
@@ -741,11 +741,11 @@ async fn a_follower_scan_of_a_placed_table_succeeds_under_a_read_lease_and_refus
         let home = reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port();
         let text = "SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0";
         for leased in [true, false] {
-            let handle = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("xtdb")).await)).await.unwrap();
+            let handle = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("rtdb")).await)).await.unwrap();
             let handle = if leased { handle.with_home_port(Arc::clone(&home)) } else { handle };
             let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(&placed.cell.memory))));
             let assigned = follower.follower().unwrap();
-            let read = assigned.query_sql(ReadSelector::at_least(fresh), "xtdb", text, node.now(), &cancellation).await.unwrap();
+            let read = assigned.query_sql(ReadSelector::at_least(fresh), "rtdb", text, node.now(), &cancellation).await.unwrap();
             let answered = open_ranked_sql(read, &follower.placed().handle().files(), &placed, text).await;
             if leased {
                 assert_eq!(rows(answered.unwrap()).await, [vec![Value::I64(2)]]);
@@ -776,19 +776,19 @@ async fn a_follower_of_a_sharded_database_holds_a_lease_at_home_and_its_placed_s
             let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
             assert!(written.committed(), "{text}: {:?}", written.error());
         }
-        let writer = placed.serving("xtdb");
+        let writer = placed.serving("rtdb");
         let cancellation = CancellationToken::new();
         let fresh = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
         let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
         reads.mark(rtdb_value::coord::Version(fresh.position())).await.unwrap();
         let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(InProcessHome(reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port()));
-        let id = placed.database_id("xtdb");
+        let id = placed.database_id("rtdb");
         let handle = rtdb_database::DatabaseHandle::follow(Arc::new(placed.cell.reader(id).await)).await.unwrap();
         let handle = rtdb_cell::pool_reads::attach_home_port(handle, rtdb_value::coord::DatabaseId::from(id), Some(&home)).await.unwrap();
         assert!(handle.home_port().is_some(), "a database with placed shards gives its follower the port to home");
         let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(&placed.cell.memory))));
         let text = "SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0";
-        let read = follower.follower().unwrap().query_sql(ReadSelector::at_least(fresh), "xtdb", text, node.now(), &cancellation).await.unwrap();
+        let read = follower.follower().unwrap().query_sql(ReadSelector::at_least(fresh), "rtdb", text, node.now(), &cancellation).await.unwrap();
         let cursor = open_ranked_sql(read, &follower.placed().handle().files(), &placed, text).await.unwrap();
         assert_eq!(rows(cursor).await, [vec![Value::I64(2)]]);
         placed.stop().await;
@@ -802,22 +802,22 @@ async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exac
     tokio::time::timeout(Duration::from_secs(30), async {
         let placed = Placed::start(local()).await;
         let node = &placed.node;
-        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        let mut session = node.session("rtdb", placed::principal()).unwrap();
         let declare = TxOp::Sql { sql: "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)".into(), args: None };
         let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
         assert!(declared.committed(), "{:?}", declared.error());
         drop(session);
 
-        let id = placed.database_id("xtdb");
+        let id = placed.database_id("rtdb");
         let db_id = rtdb_value::coord::DatabaseId::from(id);
         let none: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(NoPort);
         let handle = Arc::new(rtdb_database::DatabaseHandle::follow(Arc::new(placed.cell.reader(id).await)).await.unwrap());
         assert!(!rtdb_cell::pool_reads::ensure_home_port(&handle, db_id, Some(&none)), "N = 1: nothing is placed, and no port is asked");
         assert!(handle.home_port().is_none());
 
-        placed.split("xtdb", shard_one()).await;
+        placed.split("rtdb", shard_one()).await;
         handle.follower_progress().await.unwrap();
-        let reads = placed.serving("xtdb").placed().handle().shard_reads().await.unwrap().expect("the split database writes across shards");
+        let reads = placed.serving("rtdb").placed().handle().shard_reads().await.unwrap().expect("the split database writes across shards");
         let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(InProcessHome(reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port()));
         let attached = futures::future::join_all((0..8).map(|_| {
             let (handle, home) = (Arc::clone(&handle), Arc::clone(&home));
@@ -846,7 +846,7 @@ async fn write_skew_is_refused_across_shards(shards: u32) {
     tokio::time::timeout(Duration::from_secs(120), async {
         let placed = Placed::start(local()).await;
         let (mut one, customers) = placed_orders(&placed, shards).await;
-        let mut other = placed.node.session("xtdb", placed::principal()).unwrap();
+        let mut other = placed.node.session("rtdb", placed::principal()).unwrap();
         let options = AutonomousTxOptions::default;
         let (first, last) = (customers[0], customers[customers.len() - 1]);
         let inserted = one.state_mut().execute_tx(vec![sql(&format!(

@@ -26,7 +26,7 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
         state.apply(&tx.stage().unwrap()).unwrap();
     }
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-    let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    let mut catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
     if with_runtime {
         let runtime = Arc::new(Runtime(Arc::clone(&memory)));
         catalog = catalog.with_virtual_providers(rtdb_query::VirtualProviders {
@@ -40,11 +40,11 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
 struct Runtime(Arc<MemoryBudget>);
 impl AuthUsers for Runtime {
     fn users(&self) -> Result<CatalogRows<AuthUser>> { Ok(CatalogRows::new(vec![AuthUser { name: "alice".into(), superuser: false }], self.0.reserve(4096)?)) }
-    fn is_superuser(&self, user: &str) -> bool { user == "xtdb" }
+    fn is_superuser(&self, user: &str) -> bool { user == "rtdb" }
 }
 impl CatalogMetrics for Runtime {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
-        Ok(CatalogRows::new(vec![CatalogMetric::Gauge { name: "rtdb.query.open".into(), tags: BTreeMap::from([("db".into(), "xtdb".into())]), unit: None, value: 2.0 }], self.0.reserve(4096)?))
+        Ok(CatalogRows::new(vec![CatalogMetric::Gauge { name: "rtdb.query.open".into(), tags: BTreeMap::from([("db".into(), "rtdb".into())]), unit: None, value: 2.0 }], self.0.reserve(4096)?))
     }
 }
 #[async_trait]
@@ -59,7 +59,7 @@ impl VirtualRelation for Runtime {
         let memberships = match id {
             VirtualRelationId::PgRoles | VirtualRelationId::PgAuthMembers => Some(CatalogRows::new(vec![
                 ("alice".into(), "reader".into()),
-                ("xtdb".into(), "alice".into()),
+                ("rtdb".into(), "alice".into()),
                 ("member\u{ff21}".into(), "role\u{ff21}".into()),
                 ("member\u{10400}".into(), "role\u{10400}".into()),
             ], self.0.reserve(4096)?)),
@@ -112,7 +112,7 @@ async fn catalog_roles_share_a_namespace_and_sort_login_names_before_granted_rol
         vec![Value::Utf8("alice".into()), Value::Bool(false), Value::Bool(true)],
         vec![Value::Utf8("member\u{10400}".into()), Value::Bool(false), Value::Bool(true)],
         vec![Value::Utf8("member\u{ff21}".into()), Value::Bool(false), Value::Bool(true)],
-        vec![Value::Utf8("xtdb".into()), Value::Bool(true), Value::Bool(true)],
+        vec![Value::Utf8("rtdb".into()), Value::Bool(true), Value::Bool(true)],
         vec![Value::Utf8("reader".into()), Value::Bool(false), Value::Bool(false)],
         vec![Value::Utf8("role\u{10400}".into()), Value::Bool(false), Value::Bool(false)],
         vec![Value::Utf8("role\u{ff21}".into()), Value::Bool(false), Value::Bool(false)],
@@ -124,7 +124,7 @@ async fn catalog_roles_share_a_namespace_and_sort_login_names_before_granted_rol
 async fn metrics_tags_stream_as_arrow_and_declared_empty_catalogs_keep_their_schemas() {
     let missing = context(false, None);
     let context = context(true, None);
-    assert_eq!(query(&context, "SELECT name, tags, value FROM xt.metrics_gauges").await, vec![vec![Value::Utf8("rtdb.query.open".into()), Value::Map { entries: vec![(Value::Utf8("db".into()), Value::Utf8("xtdb".into()))], sorted: false }, Value::F64(2.0)]]);
+    assert_eq!(query(&context, "SELECT name, tags, value FROM xt.metrics_gauges").await, vec![vec![Value::Utf8("rtdb.query.open".into()), Value::Map { entries: vec![(Value::Utf8("db".into()), Value::Utf8("rtdb".into()))], sorted: false }, Value::F64(2.0)]]);
     let prepared = PreparedSql::prepare("SELECT classid, refobjid FROM pg_depend", &context, Default::default()).unwrap();
     assert_eq!(prepared.prepared_schema().unwrap().len(), 2);
     assert!(query(&context, "SELECT * FROM pg_depend").await.is_empty());

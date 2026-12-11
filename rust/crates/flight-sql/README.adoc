@@ -58,7 +58,7 @@ Session closure leaves dedicated transaction handles independently owned.
 == Authentication and sessions
 
 Authentication accepts Basic, Client, Bearer, and anonymous trust calls according to `rtdb-auth` rules.
-A placed endpoint uses the `x-xtdb-database` header on the first authenticated call to bind the session to its local deployment.
+A placed endpoint uses the `x-rtdb-database` header on the first authenticated call to bind the session to its local deployment.
 Use `rtdb gateway --flight-listen ADDR` and the cell secret to route to the local cell's writer over the private network.
 Non-loopback Flight SQL gateways require TLS.
 The gateway sends proof of the original peer address so the writer applies the same authentication rules to forwarded calls.
@@ -76,7 +76,7 @@ A relayed connection is refused: the peer relay serves only gRPC writer calls.
 New sessions return the `arrow_flight_session_id` cookie.
 Authenticated sessions also return an `authorization: Bearer` header.
 Unknown or expired bearer sessions fail as unauthenticated; cookie sessions fail as not found.
-The per-call `x-xtdb-database` selector takes precedence over the session catalog, then `xtdb`.
+The per-call `x-rtdb-database` selector takes precedence over the session catalog, then `rtdb`.
 Session options expose catalog and the fixed `public` schema, with per-option invalid-name or invalid-value results.
 Playground mode attaches unknown databases locally on first use through the node catalog owner.
 

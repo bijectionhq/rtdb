@@ -18,11 +18,11 @@ impl Client {
 pub(super) async fn connect_channel(channel: Channel, database: Option<&'static str>) -> Client {
     let mut client = Client { client: FlightServiceClient::new(channel), headers: MetadataMap::new() };
     let mut request = Request::new(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
-    request.metadata_mut().insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
+    request.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
     if let Some(database) = database {
         let header = tonic::metadata::MetadataValue::from_static(database);
-        request.metadata_mut().insert("x-xtdb-database", header.clone());
-        client.headers.insert("x-xtdb-database", header);
+        request.metadata_mut().insert("x-rtdb-database", header.clone());
+        client.headers.insert("x-rtdb-database", header);
     }
     let reply = client.client.handshake(request).await.unwrap();
     client.headers.insert("authorization", reply.metadata().get("authorization").unwrap().clone());

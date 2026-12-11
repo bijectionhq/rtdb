@@ -87,7 +87,7 @@ async fn query_spans_follow_pgwire_application_name_across_entry_points() {
             }
         }
     }
-    for (n, app) in [(101, "XTDB PGWire"), (102, "startup-app"), (103, "live-app"), (104, "live-app")] {
+    for (n, app) in [(101, "RTDB PGWire"), (102, "startup-app"), (103, "live-app"), (104, "live-app")] {
         assert_eq!(names.get(&format!("SELECT {n} AS app_probe")).map(String::as_str), Some(app));
     }
 }
@@ -667,7 +667,7 @@ async fn a_placed_server_refuses_unknown_rtdb_startup_parameters() {
     let running = Running::start(ServerConfig { gateway_listener: true, ..Default::default() }, None).await;
     let mut stream = TcpStream::connect(running.server.address().as_tcp().unwrap()).await.unwrap();
     let mut startup = 196608i32.to_be_bytes().to_vec();
-    startup.extend_from_slice(b"user\0xtdb\0database\0xtdb\0");
+    startup.extend_from_slice(b"user\0rtdb\0database\0rtdb\0");
     startup.extend_from_slice(&cstring("rtdb.gateway_await_token"));
     startup.extend_from_slice(b"bounded-replay-v1\0\0");
     stream.write_i32((startup.len() + 4) as i32).await.unwrap();
@@ -1174,7 +1174,7 @@ async fn ssl_upgrade_authenticates_and_queries_over_the_owned_tls_transport() {
     let mut socket = rtdb_net::Network::dial(&network, running.server.address(), Duration::from_secs(5)).await.unwrap();
     socket.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap(); assert_eq!(socket.read_u8().await.unwrap(), b'S');
     let mut socket = socket.secure_client(ServerName::try_from("xtdb.example.com").unwrap(), Arc::new(client), Duration::from_secs(5)).await.unwrap();
-    let mut startup = 196608i32.to_be_bytes().to_vec(); startup.extend_from_slice(b"user\0xtdb\0database\0xtdb\0\0");
+    let mut startup = 196608i32.to_be_bytes().to_vec(); startup.extend_from_slice(b"user\0rtdb\0database\0rtdb\0\0");
     socket.write_i32(startup.len() as i32 + 4).await.unwrap(); socket.write_all(&startup).await.unwrap();
     async fn receive<S: tokio::io::AsyncRead + Unpin>(socket: &mut S) -> (u8, Vec<u8>) { let tag = socket.read_u8().await.unwrap(); let length = socket.read_i32().await.unwrap(); let mut bytes = vec![0; (length - 4) as usize]; socket.read_exact(&mut bytes).await.unwrap(); (tag, bytes) }
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -1224,7 +1224,7 @@ async fn simple_comments_separators_and_canned_keyword_results_keep_protocol_sha
     let canned = client.query("SELECT string_agg(word, ',') FROM pg_catalog.pg_get_keywords()").await;
     assert_eq!(tags(&canned), b"nDCZ");
     assert!(canned[0].1.is_empty());
-    assert_eq!(rows(&canned), vec![vec![Some(b"xtdb".to_vec())]]);
+    assert_eq!(rows(&canned), vec![vec![Some(b"rtdb".to_vec())]]);
     assert_eq!(canned[2].1, b"SELECT 1\0");
     assert_eq!(canned[3].1, b"I");
     drop(client); running.stop().await;
@@ -1404,7 +1404,7 @@ async fn whole_simple_keyword_marker_ignores_its_suffix_and_preserves_explicit_s
         let marker = client.query(&source).await;
         assert_eq!(tags(&marker), b"nDCZ");
         assert!(marker[0].1.is_empty());
-        assert_eq!(rows(&marker), vec![vec![Some(b"xtdb".to_vec())]]);
+        assert_eq!(rows(&marker), vec![vec![Some(b"rtdb".to_vec())]]);
         assert_eq!(marker[2].1, b"SELECT 1\0");
         assert_eq!(marker[3].1, b"I");
     }
@@ -1419,7 +1419,7 @@ async fn whole_simple_keyword_marker_ignores_its_suffix_and_preserves_explicit_s
     let marker = client.query(prefix).await;
     assert_eq!(tags(&marker), b"nDCZ");
     assert!(marker[0].1.is_empty());
-    assert_eq!(rows(&marker), vec![vec![Some(b"xtdb".to_vec())]]);
+    assert_eq!(rows(&marker), vec![vec![Some(b"rtdb".to_vec())]]);
     assert_eq!(marker[2].1, b"SELECT 1\0");
     assert_eq!(marker[3].1, b"E");
     let rolled_back = client.query("ROLLBACK").await;
@@ -1449,7 +1449,7 @@ async fn locale_dependent_simple_and_extended_keyword_responses_keep_their_descr
     let mut client = Client::connect(&running.server, None).await;
     let locale_dependent = client.query("SELECT STRING_AGG(word, ',') FROM pg_catalog.pg_get_keywords()").await;
     assert_eq!(tags(&locale_dependent), b"TDCZ");
-    assert_eq!(rows(&locale_dependent), vec![vec![Some(b"xtdb".to_vec())]]);
+    assert_eq!(rows(&locale_dependent), vec![vec![Some(b"rtdb".to_vec())]]);
     assert_eq!(locale_dependent[2].1, b"SELECT 1\0");
     assert_eq!(locale_dependent[3].1, b"I");
 
@@ -1468,7 +1468,7 @@ async fn locale_dependent_simple_and_extended_keyword_responses_keep_their_descr
     assert_eq!(i32::from_be_bytes(columns[13..17].try_into().unwrap()), 1043);
     assert_eq!(&extended[3].1, columns);
     assert!(columns.ends_with(&0u16.to_be_bytes()));
-    assert_eq!(rows(&extended), vec![vec![Some(b"xtdb".to_vec())]]);
+    assert_eq!(rows(&extended), vec![vec![Some(b"rtdb".to_vec())]]);
     assert_eq!(extended[5].1, b"SELECT 1\0");
     assert_eq!(extended[6].1, b"I");
     drop(client); running.stop().await;
@@ -1577,13 +1577,13 @@ async fn locale_dependent_keyword_responses_bypass_only_matching_range_grammar()
 
     let canned = client.query(&format!("{prefix}) LIMIT ALL")).await;
     assert_eq!(tags(&canned), b"TDCZ");
-    assert_eq!(rows(&canned), [vec![Some(b"xtdb".to_vec())]]);
+    assert_eq!(rows(&canned), [vec![Some(b"rtdb".to_vec())]]);
     assert_eq!(canned[2].1, b"SELECT 1\0");
     assert_eq!(canned[3].1, b"I");
 
     let mixed = client.query(&format!("{prefix}); SELECT 42; {lowercase})")).await;
     assert_eq!(tags(&mixed), b"TDCTDCTDCZ");
-    assert_eq!(rows(&mixed), [vec![Some(b"xtdb".to_vec())], vec![Some(b"42".to_vec())], vec![Some(b"xtdb".to_vec())]]);
+    assert_eq!(rows(&mixed), [vec![Some(b"rtdb".to_vec())], vec![Some(b"42".to_vec())], vec![Some(b"rtdb".to_vec())]]);
     assert_eq!(mixed[9].1, b"I");
 
     let ordinary = client.query(&format!("SELECT 42; {prefix})")).await;
@@ -2098,7 +2098,7 @@ async fn an_extended_execute_describes_the_rows_of_the_statement_it_names() {
 async fn start_as(server: &ServerHandle, user: &str) -> std::result::Result<Client, String> {
     let mut stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
     let mut bytes = 196608i32.to_be_bytes().to_vec();
-    for field in ["user", user, "database", "xtdb"] { bytes.extend_from_slice(&cstring(field)); }
+    for field in ["user", user, "database", "rtdb"] { bytes.extend_from_slice(&cstring(field)); }
     bytes.push(0);
     stream.write_i32((bytes.len() + 4) as i32).await.unwrap(); stream.write_all(&bytes).await.unwrap();
     let mut client = Client { stream, process: 0 };
@@ -2116,16 +2116,16 @@ async fn a_user_limited_by_grants_uses_only_the_databases_it_is_granted() {
     use std::collections::BTreeMap;
     use rtdb_auth::{Method, MethodRule, PolicyGrant};
     let grants = BTreeMap::from([
-        ("xtdb".to_owned(), BTreeMap::from([("xtdb".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)))])),
-        ("reader".to_owned(), BTreeMap::from([("xtdb".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read)))])),
+        ("rtdb".to_owned(), BTreeMap::from([("rtdb".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)))])),
+        ("reader".to_owned(), BTreeMap::from([("rtdb".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read)))])),
         ("outsider".to_owned(), BTreeMap::from([
             ("*".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write))),
-            ("xtdb".to_owned(), PolicyGrant::scoped(RightSet::NONE, Default::default())),
+            ("rtdb".to_owned(), PolicyGrant::scoped(RightSet::NONE, Default::default())),
         ])),
         ("ordinary".to_owned(), BTreeMap::from([("*".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read)))])),
     ]);
     let running = Running::start_with(ServerConfig::default(), AuthConfig::UserList { users: BTreeMap::new(), rules: vec![MethodRule::any(Method::Trust)], grants }).await;
-    let mut writer = start_as(&running.server, "xtdb").await.unwrap();
+    let mut writer = start_as(&running.server, "rtdb").await.unwrap();
     assert!(!tags(&writer.query("INSERT INTO docs (_id) VALUES (1)").await).contains(&b'E'));
     let ungranted = start_as(&running.server, "ungranted").await.err().unwrap();
     assert!(ungranted.contains("database-not-granted"), "{ungranted}");
@@ -2443,7 +2443,7 @@ async fn startup_sends_default_application_name_before_server_parameters() {
     async fn connect_params(server: &ServerHandle, extra: &[(&str, &str)]) -> (Client, Vec<(String, String)>) {
         let mut stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
         let mut bytes = 196608i32.to_be_bytes().to_vec();
-        for (key, value) in [("user", "xtdb"), ("database", "xtdb")].into_iter().chain(extra.iter().copied()) {
+        for (key, value) in [("user", "rtdb"), ("database", "rtdb")].into_iter().chain(extra.iter().copied()) {
             bytes.extend_from_slice(&cstring(key));
             bytes.extend_from_slice(&cstring(value));
         }
@@ -2464,7 +2464,7 @@ async fn startup_sends_default_application_name_before_server_parameters() {
 
     let running = Running::start(ServerConfig::default(), None).await;
     let (mut default_client, default_params) = connect_params(&running.server, &[("TimeZone", "+00:00")]).await;
-    assert_eq!(default_params.first().map(|(k, v)| (k.as_str(), v.as_str())), Some(("application_name", "XTDB PGWire")));
+    assert_eq!(default_params.first().map(|(k, v)| (k.as_str(), v.as_str())), Some(("application_name", "RTDB PGWire")));
     assert_eq!(default_params.iter().filter(|(k, _)| k == "application_name").count(), 1);
     assert!(default_params.iter().any(|(k, v)| k == "TimeZone" && v == "Z"), "{default_params:?}");
 
@@ -2474,7 +2474,7 @@ async fn startup_sends_default_application_name_before_server_parameters() {
     let (custom_client, custom_params) = connect_params(&running.server, &[("application_name", "custom-client")]).await;
     let custom_apps: Vec<(&str, &str)> = custom_params.iter().filter(|(k, _)| k == "application_name").map(|(k, v)| (k.as_str(), v.as_str())).collect();
     assert_eq!(custom_apps, [("application_name", "custom-client")]);
-    assert!(!custom_params.iter().any(|(_, v)| v == "XTDB PGWire"));
+    assert!(!custom_params.iter().any(|(_, v)| v == "RTDB PGWire"));
 
     let options = "-c datestyle=iso8601é";
     let (mut option_client, option_params) = connect_params(&running.server, &[("options", options)]).await;
@@ -2652,7 +2652,7 @@ async fn chain_client(
     assert_eq!(socket.read_u8().await.unwrap(), b'S');
     let mut socket = socket.secure_client(ServerName::try_from("xtdb.example.com").unwrap(), Arc::new(client), Duration::from_secs(5)).await.unwrap();
     let mut startup = 196608i32.to_be_bytes().to_vec();
-    startup.extend_from_slice(b"user\0workload\0database\0xtdb\0rtdb.capability_chain\0");
+    startup.extend_from_slice(b"user\0workload\0database\0rtdb\0rtdb.capability_chain\0");
     startup.extend_from_slice(&cstring(&chain.encode_base64url()));
     startup.push(0);
     socket.write_i32(startup.len() as i32 + 4).await.unwrap();

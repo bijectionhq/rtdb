@@ -4,6 +4,9 @@ use uuid::Uuid;
 
 use crate::error::{Anomaly, Result};
 
+/// The database chosen when a native session omits its catalog.
+pub const DEFAULT_DATABASE: &str = "rtdb";
+
 fn valid_segment(name: &str) -> bool {
     (1..=63).contains(&name.len())
         && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')

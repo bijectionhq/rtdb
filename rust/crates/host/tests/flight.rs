@@ -43,7 +43,7 @@ impl Client {
         let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
         let client = FlightServiceClient::new(channel); let mut this = Self { client, headers: MetadataMap::new() };
         if let Some(basic) = basic { use base64::Engine; this.headers.insert("authorization", format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(basic)).parse().unwrap()); }
-        this.headers.insert("x-xtdb-database", database.unwrap_or(DEFAULT_DATABASE).parse().unwrap());
+        this.headers.insert("x-rtdb-database", database.unwrap_or(DEFAULT_DATABASE).parse().unwrap());
         let mut request = this.request(futures::stream::iter(vec![arrow_flight::HandshakeRequest::default()]));
         if let Some(proof) = proof {
             request.metadata_mut().insert(rtdb_flight_sql::FORWARDED_PEER_HEADER, proof.parse().unwrap());
@@ -110,7 +110,7 @@ async fn flight_sql_query_spans_follow_the_session_application_name() {
             }
         }
     }
-    assert_eq!(names[default_query], "XTDB Flight SQL");
+    assert_eq!(names[default_query], "RTDB Flight SQL");
     assert_eq!(names[named_query], "flight-importer");
 }
 
@@ -119,8 +119,8 @@ async fn placed_flight_sessions_scope_catalogs_tickets_and_handles_to_their_atta
     let running = Running::start_with_placements(None, FlightTransport::default(), &["first", "second"]).await;
     let mut first = Client::connect_with_database(&running.server, None, Some("first")).await;
     let mut second = Client::connect_with_database(&running.server, None, Some("second")).await;
-    first.headers.remove("x-xtdb-database");
-    second.headers.remove("x-xtdb-database");
+    first.headers.remove("x-rtdb-database");
+    second.headers.remove("x-rtdb-database");
     let catalogs = FlightDescriptor::new_cmd(CommandGetCatalogs {}.as_any().encode_to_vec());
     let first_catalogs = first.client.get_flight_info(first.request(catalogs.clone())).await.unwrap().into_inner();
     let batches = first.redeem(&first_catalogs).await;
@@ -128,7 +128,7 @@ async fn placed_flight_sessions_scope_catalogs_tickets_and_handles_to_their_atta
     assert_eq!(names.iter().collect::<Vec<_>>(), [Some("first")]);
 
     let mut switched = first.request(catalogs.clone());
-    switched.metadata_mut().insert("x-xtdb-database", "second".parse().unwrap());
+    switched.metadata_mut().insert("x-rtdb-database", "second".parse().unwrap());
     assert_eq!(first.client.get_flight_info(switched).await.unwrap_err().code(), tonic::Code::PermissionDenied);
 
     let info = first.info("SELECT 42::BIGINT AS n", None).await;
@@ -283,7 +283,7 @@ async fn a_query_ticket_one_nanosecond_ahead_of_the_indexed_head_is_refused() {
     let mut json: serde_json::Value = serde_json::from_slice(&run.statement_handle).unwrap();
     let snapshot_token = json["basis"]["snapshotToken"].as_str().unwrap();
     let mut basis = rtdb_format::basis::decode_time_basis(snapshot_token).unwrap();
-    let first_partition = &mut basis.databases.get_mut("xtdb").unwrap()[0];
+    let first_partition = &mut basis.databases.get_mut("rtdb").unwrap()[0];
     let head = first_partition.unwrap();
     *first_partition = Some(Instant::new(head.seconds(), head.nanos() + 1).unwrap());
     json["basis"]["snapshotToken"] = rtdb_format::basis::encode_time_basis(&basis).into();
@@ -375,11 +375,11 @@ async fn ticket_carries_its_arrow_parameters_across_rebind() {
     let handle = TicketStatementQuery::decode(ticket.value).unwrap().statement_handle;
     // The reference's QueryTicket JSON, with the parameters as a base64 Arrow stream.
     let json: serde_json::Value = serde_json::from_slice(&handle).unwrap();
-    assert_eq!((json["type"].as_str(), json["dbName"].as_str(), json["sql"].as_str()), (Some("run"), Some("xtdb"), Some("SELECT ? AS n")));
+    assert_eq!((json["type"].as_str(), json["dbName"].as_str(), json["sql"].as_str()), (Some("run"), Some("rtdb"), Some("SELECT ? AS n")));
     assert!(json["params"].is_string() && json["basis"]["snapshotToken"].is_string() && json["basis"]["currentTime"].is_string());
     assert_eq!(json.as_object().unwrap().len(), 5, "a prior write must not add fields unknown to XTDB");
     let snapshot = rtdb_format::basis::decode_time_basis(json["basis"]["snapshotToken"].as_str().unwrap()).unwrap();
-    assert!(snapshot.databases["xtdb"][0].is_some(), "the issued cut includes the prior write");
+    assert!(snapshot.databases["rtdb"][0].is_some(), "the issued cut includes the prior write");
 
     let text = RecordBatch::try_from_iter([("label", Arc::new(StringArray::from(vec!["new"])) as arrow_array::ArrayRef)]).unwrap();
     client.upload(command, vec![text]).await;
@@ -405,7 +405,7 @@ async fn upstream_show_tickets_use_the_redeeming_session_or_the_captured_clock()
     client.update("SET application_name = 'ticket-redeemer'", None).await;
     let info = |sql: &str| {
         let handle = serde_json::to_vec(&serde_json::json!({
-            "type": "run", "dbName": "xtdb", "sql": sql, "params": null,
+            "type": "run", "dbName": "rtdb", "sql": sql, "params": null,
             "basis": {
                 "currentTime": "1970-01-01T00:00:42.123Z", "defaultTz": "Europe/Paris",
                 "snapshotToken": "", "snapshotTime": null,
@@ -611,7 +611,7 @@ async fn prepared_update_with_non_ordinal_union_arguments_survives_writer_restar
 #[tokio::test]
 async fn authenticated_handles_require_the_original_session_but_query_tickets_do_not() {
     let running = Running::start(Some("correct"), FlightTransport::default()).await;
-    let mut first = Client::connect(&running.server, Some("xtdb:correct")).await; let mut second = Client::connect(&running.server, Some("xtdb:correct")).await;
+    let mut first = Client::connect(&running.server, Some("rtdb:correct")).await; let mut second = Client::connect(&running.server, Some("rtdb:correct")).await;
     let handle = first.begin().await; assert_eq!(second.end(handle.clone(), true).await.unwrap_err().code(), tonic::Code::NotFound);
     first.end(handle, false).await.unwrap(); let info = first.info("SELECT 1::bigint AS n", None).await;
     assert_eq!(integer(&second.redeem(&info).await[0], 0, 0), 1);
@@ -622,7 +622,7 @@ async fn authenticated_handles_require_the_original_session_but_query_tickets_do
 #[tokio::test]
 async fn retrying_close_confirms_the_original_drain_without_reopening_the_session() {
     let running = Running::start(Some("correct"), FlightTransport::default()).await;
-    let mut client = Client::connect(&running.server, Some("xtdb:correct")).await;
+    let mut client = Client::connect(&running.server, Some("rtdb:correct")).await;
     for _ in 0..2 {
         let reply = client.action("CloseSession", Bytes::new()).await.unwrap();
         let [result] = reply.as_slice() else { panic!("one confirmation per close") };
@@ -655,7 +655,7 @@ async fn bulk_ingestion_uses_each_arrow_batch_and_catalog_metadata_uses_dense_un
     let batches = [1, 2].into_iter().map(|id| RecordBatch::try_new(schema.clone(), vec![Arc::new(Int64Array::from(vec![id]))]).unwrap()).collect();
     client.upload(CommandStatementIngest { table: "docs".into(), ..Default::default() }, batches).await;
     assert_eq!(integer(&client.query("SELECT count(*) AS n FROM docs").await[0], 0, 0), 2);
-    let request = client.request(FlightDescriptor::new_cmd(CommandGetTables { catalog: Some("xtdb".into()), db_schema_filter_pattern: Some("public".into()), table_name_filter_pattern: Some("docs".into()), table_types: Vec::new(), include_schema: true }.as_any().encode_to_vec()));
+    let request = client.request(FlightDescriptor::new_cmd(CommandGetTables { catalog: Some("rtdb".into()), db_schema_filter_pattern: Some("public".into()), table_name_filter_pattern: Some("docs".into()), table_types: Vec::new(), include_schema: true }.as_any().encode_to_vec()));
     let info = client.client.get_flight_info(request).await.unwrap().into_inner(); let tables = client.redeem(&info).await; assert_eq!(tables[0].num_rows(), 1); assert_eq!(tables[0].num_columns(), 5);
     let request = client.request(FlightDescriptor::new_cmd(CommandGetSqlInfo { info: Vec::new() }.as_any().encode_to_vec()));
     let info = client.client.get_flight_info(request).await.unwrap().into_inner(); let batches = client.redeem(&info).await;
@@ -717,7 +717,7 @@ async fn table_metadata_preserves_flight_filters_order_and_selected_schemas() {
     client.update("INSERT INTO doc_more (_id) VALUES (1)", None).await;
 
     let filter = CommandGetTables {
-        catalog: Some("xtdb".into()),
+        catalog: Some("rtdb".into()),
         db_schema_filter_pattern: Some("p_bl%".into()),
         table_name_filter_pattern: Some(r"doc\__".into()),
         table_types: vec!["VIEW".into(), "TABLE".into()],
@@ -737,7 +737,7 @@ async fn table_metadata_preserves_flight_filters_order_and_selected_schemas() {
         assert_eq!(batch.schema().as_ref(), &info.try_decode_schema().unwrap());
         assert_eq!(batch.num_columns(), if include_schema { 5 } else { 4 });
         if matches {
-            assert_eq!(batch.column(0).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("xtdb"), Some("xtdb")]);
+            assert_eq!(batch.column(0).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("rtdb"), Some("rtdb")]);
             assert_eq!(batch.column(1).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("public"), Some("public")]);
             assert_eq!(batch.column(2).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("doc_a"), Some("doc_b")]);
             assert_eq!(batch.column(3).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("TABLE"), Some("TABLE")]);
@@ -756,13 +756,13 @@ async fn table_metadata_preserves_flight_filters_order_and_selected_schemas() {
     }
 
     let command = CommandGetDbSchemas {
-        catalog: Some("xtdb".into()),
+        catalog: Some("rtdb".into()),
         db_schema_filter_pattern: Some("p%".into()),
     };
     let request = client.request(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
     let info = client.client.get_flight_info(request).await.unwrap().into_inner();
     let batch = &client.redeem(&info).await[0];
-    assert_eq!(batch.column(0).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("xtdb"), Some("xtdb")]);
+    assert_eq!(batch.column(0).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("rtdb"), Some("rtdb")]);
     assert_eq!(batch.column(1).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("pg_catalog"), Some("public")]);
     running.stop().await;
 }
@@ -920,12 +920,12 @@ async fn shutdown_joins_a_call_waiting_for_its_first_upload_message() {
 #[tokio::test]
 async fn bearer_cookie_disagreement_and_replayed_different_basic_header_are_rejected_without_leaking_calls() {
     let running = Running::start(Some("correct"), FlightTransport::default()).await;
-    let mut first = Client::connect(&running.server, Some("xtdb:correct")).await; let second = Client::connect(&running.server, Some("xtdb:correct")).await;
+    let mut first = Client::connect(&running.server, Some("rtdb:correct")).await; let second = Client::connect(&running.server, Some("rtdb:correct")).await;
     let descriptor = FlightDescriptor::new_cmd(CommandGetCatalogs {}.as_any().encode_to_vec());
     let mut request = first.request(descriptor.clone()); request.metadata_mut().insert("cookie", second.headers.get("cookie").unwrap().clone());
     assert_eq!(first.client.get_flight_info(request).await.unwrap_err().code(), tonic::Code::Unauthenticated);
     let mut request = first.request(descriptor); use base64::Engine;
-    request.metadata_mut().insert("authorization", format!("basic {}", base64::engine::general_purpose::STANDARD.encode("xtdb:correct")).parse().unwrap());
+    request.metadata_mut().insert("authorization", format!("basic {}", base64::engine::general_purpose::STANDARD.encode("rtdb:correct")).parse().unwrap());
     assert_eq!(first.client.get_flight_info(request).await.unwrap_err().code(), tonic::Code::Unauthenticated);
     assert_eq!(integer(&first.query("SELECT 42::bigint AS n").await[0], 0, 0), 42); running.stop().await;
 }

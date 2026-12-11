@@ -188,7 +188,7 @@ async fn client_credentials_refreshes_with_its_own_client_and_no_expiry_never_re
         assert!(fields.contains(&("client_id".into(), "service".into())));
         assert!(fields.contains(&("client_secret".into(), "service-secret".into())));
     }
-    assert!(!auth.is_superuser("xtdb"));
+    assert!(!auth.is_superuser("rtdb"));
 }
 
 #[tokio::test]

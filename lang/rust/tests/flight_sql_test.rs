@@ -17,7 +17,7 @@ fn connect(db_name: &str) -> Result<ManagedConnection> {
     let database = driver.new_database_with_opts([
         (OptionDatabase::Uri, OptionValue::String(format!("grpc://{host}:{port}"))),
         (
-            OptionDatabase::Other("adbc.flight.sql.rpc.call_header.x-xtdb-database".to_string()),
+            OptionDatabase::Other("adbc.flight.sql.rpc.call_header.x-rtdb-database".to_string()),
             OptionValue::String(db_name.to_string()),
         ),
     ])?;

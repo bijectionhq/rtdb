@@ -396,7 +396,7 @@ mod tests {
 
     fn request(path: &str, relayed: bool, proof: ConnectionProof) -> http::Request<Body> {
         let mut request = http::Request::builder().uri(path).body(Body::empty()).unwrap();
-        request.headers_mut().insert("authorization", "Basic eHRkYjo=".parse().unwrap());
+        request.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
         request.extensions_mut().insert(RequestOrigin {
             proof,
             remote: Some(SocketAddr::from(([127, 0, 0, 1], 9))),
@@ -455,7 +455,7 @@ mod tests {
     async fn a_request_on_no_accepted_connection_is_refused() {
         let mut service = layer().await.admit(Probe);
         let mut orphan = http::Request::builder().uri("/t.T/Read").body(Body::empty()).unwrap();
-        orphan.headers_mut().insert("authorization", "Basic eHRkYjo=".parse().unwrap());
+        orphan.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
         let refused = service.call(orphan).await.unwrap();
         assert!(refused.headers().get("x-admitted").is_none());
     }

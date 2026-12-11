@@ -35,14 +35,14 @@ async fn alive_counts_each_placed_writer_and_its_unflushed_bytes() {
     let placed = Placed::start(local()).await;
     placed.attach("other").await;
     let checks = HealthChecks::new(placed.node.clone());
-    let receipt = placed.put("xtdb", "notes", vec![StructFields::from([("_id".to_owned(), Value::I64(1))])]).await;
+    let receipt = placed.put("rtdb", "notes", vec![StructFields::from([("_id".to_owned(), Value::I64(1))])]).await;
     assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
     let alive = checks.alive().await.unwrap();
     assert_eq!((alive.status, alive.body.as_str()), (200, "Alive."));
-    assert_eq!(alive.headers["X-XTDB-Databases-Checked"], "2");
-    assert_eq!(alive.headers["X-XTDB-Databases-Writing"], "2");
-    assert_eq!(alive.headers["X-XTDB-Databases-Unhealthy"], "0");
-    assert_ne!(alive.headers["X-XTDB-Unflushed-Bytes"], "0", "the put is not in a flushed root");
+    assert_eq!(alive.headers["X-RTDB-Databases-Checked"], "2");
+    assert_eq!(alive.headers["X-RTDB-Databases-Writing"], "2");
+    assert_eq!(alive.headers["X-RTDB-Databases-Unhealthy"], "0");
+    assert_ne!(alive.headers["X-RTDB-Unflushed-Bytes"], "0", "the put is not in a flushed root");
     assert_eq!(checks.started().status, 200);
     placed.stop().await;
 }
@@ -51,9 +51,9 @@ async fn alive_counts_each_placed_writer_and_its_unflushed_bytes() {
 async fn finish_block_cuts_a_placed_writer_past_its_flush_age_and_refuses_an_unknown_database() {
     let placed = Placed::start(local()).await;
     let checks = HealthChecks::new(placed.node.clone());
-    placed.put("xtdb", "notes", vec![StructFields::from([("_id".to_owned(), Value::I64(1))])]).await;
+    placed.put("rtdb", "notes", vec![StructFields::from([("_id".to_owned(), Value::I64(1))])]).await;
     placed.clock.advance(Duration::from_secs(61));
-    let response = checks.finish_block(Some("xtdb")).await;
+    let response = checks.finish_block(Some("rtdb")).await;
     assert_eq!((response.status, response.body.as_str()), (200, "Block flushed in 1 of 1 database(s)."));
     assert_eq!(checks.finish_block(Some("absent")).await.status, 500);
     assert_eq!(checks.finish_block(None).await.status, 200);

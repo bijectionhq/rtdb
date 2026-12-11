@@ -341,7 +341,7 @@ impl FlightClientSession {
             FlightSessionState::Closed if close => None,
             FlightSessionState::Closed => return Err(Status::not_found("session closed")),
         };
-        let database = header.or_else(|| self.placed_database()).or(catalog).unwrap_or("xtdb");
+        let database = header.or_else(|| self.placed_database()).or(catalog).unwrap_or(rtdb_value::names::DEFAULT_DATABASE);
         let attachment = self.require_database(database, node)?;
         Ok((database.into(), attachment))
     }
@@ -374,7 +374,7 @@ impl FlightClientSession {
         let mut native = node.session(database, identity).map_err(status)?;
         native
             .state_mut()
-            .set_application_name("XTDB Flight SQL")
+            .set_application_name("RTDB Flight SQL")
             .map_err(status)?;
         self.require_database(database, node)?;
         Ok(native)

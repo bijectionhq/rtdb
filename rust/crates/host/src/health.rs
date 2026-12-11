@@ -121,4 +121,4 @@ fn response(response: HealthResponse, memory: &Arc<MemoryBudget>) -> Result<Resp
 }
 fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::HTTP, error.to_string()) }
 
-const INDEX: &str = "<!DOCTYPE html>\n<html>\n<head><title>XTDB Healthz API</title></head>\n<body>\n  <h1>XTDB Healthz API</h1>\n  <p>See <a href=\"https://docs.xtdb.com/ops/config/monitoring.html\">Monitoring</a> and <a href=\"https://docs.xtdb.com/ops/maintenance.html\">Maintenance</a> documentation for details on using this API endpoint.</p>\n</body>\n</html>\n";
+const INDEX: &str = "<!DOCTYPE html><html><head><title>RTDB health</title></head><body><h1>RTDB health</h1><ul><li><a href=\"/healthz/started\">Startup</a></li><li><a href=\"/healthz/alive\">Liveness</a></li><li><a href=\"/healthz/ready\">Readiness</a></li><li><a href=\"/metrics\">Metrics</a></li></ul></body></html>";

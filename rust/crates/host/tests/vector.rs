@@ -53,7 +53,7 @@ async fn put_vector(placed: &Placed, id: i64, label: &str, embedding: [f64; 2]) 
         ("label".to_owned(), Value::Utf8(label.into())),
         ("embedding".to_owned(), Value::List(embedding.map(Value::F64).to_vec().into())),
     ]);
-    let receipt = placed.put("xtdb", "vecs", vec![document]).await;
+    let receipt = placed.put("rtdb", "vecs", vec![document]).await;
     assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
 }
 
@@ -68,7 +68,7 @@ fn nearest(label: &str) -> String {
 #[tokio::test]
 async fn nearest_ranks_exactly_without_a_vector_index_and_approximate_nearest_is_no_function() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
     for (id, x, y) in [(1, 1.0, 0.0), (2, 0.0, 1.0), (3, 0.9, 0.3), (4, -1.0, 0.0)] {
         put_vector(&placed, id, "a", [x, y]).await;
     }
@@ -84,7 +84,7 @@ async fn nearest_ranks_exactly_without_a_vector_index_and_approximate_nearest_is
 #[tokio::test]
 async fn vector_index_definitions_require_their_options_and_show_in_the_catalog() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
     commit(&mut session, "INSERT INTO vecs RECORDS {_id: 1, label: 'a', embedding: [1.0, 0.0]}").await;
     for statement in [
         "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding)",
@@ -117,15 +117,15 @@ async fn vector_index_definitions_require_their_options_and_show_in_the_catalog(
 #[tokio::test]
 async fn a_built_vector_index_ranks_compacted_and_live_rows_exactly_as_the_exact_route() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
     commit(&mut session, "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2)").await;
     for (id, x, y) in [(1, 1.0, 0.0), (2, 0.0, 1.0), (3, 0.9, 0.3), (4, -1.0, 0.0)] {
         put_vector(&placed, id, "a", [x, y]).await;
     }
     commit(&mut session, "INSERT INTO vecs RECORDS {_id: 5, label: 'a'}").await;
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
-    let catalog = placed.trie_catalog("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
+    let catalog = placed.trie_catalog("rtdb").await;
     assert!(
         catalog.current_tries(&TableRef::new("public", "vecs")).into_iter()
             .flat_map(|trie| trie.derived_files())

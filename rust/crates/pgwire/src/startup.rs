@@ -101,7 +101,7 @@ impl PgStartup {
 
         Ok(Self {
             user,
-            database: database.unwrap_or_else(|| "xtdb".to_owned()),
+            database: database.unwrap_or_else(|| rtdb_value::names::DEFAULT_DATABASE.to_owned()),
             application_name,
             opaque_gucs,
             require_installation,

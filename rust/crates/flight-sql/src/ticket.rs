@@ -248,7 +248,7 @@ mod tests {
 
     fn run(cut: Cut, params: Option<Bytes>) -> Ticket {
         Ticket::Run(QueryRun {
-            database: "xtdb".into(),
+            database: "rtdb".into(),
             sql: "SELECT ?".into(),
             search_path: vec!["public".into(), "other".into()],
             basis: TicketBasis {
@@ -273,16 +273,16 @@ mod tests {
         let redeemer = binding("session-b", CallerOwner::Anonymous, &rotated);
 
         let instant = Instant::new(1, 234_567_001).unwrap();
-        let cut = Cut::Visible(BTreeMap::from([("empty".to_owned(), None), ("xtdb".to_owned(), Some(instant))]));
+        let cut = Cut::Visible(BTreeMap::from([("empty".to_owned(), None), ("rtdb".to_owned(), Some(instant))]));
         let params = Bytes::from_static(b"\xff\x00\x83\x59");
         {
             let encoded = run(cut, Some(params.clone())).encode(&issuer, &memory).unwrap();
             let Ok(Ticket::Run(decoded)) = Ticket::decode(&encoded, &redeemer) else { panic!("run ticket") };
-            assert_eq!((decoded.database.as_str(), decoded.sql.as_str()), ("xtdb", "SELECT ?"));
+            assert_eq!((decoded.database.as_str(), decoded.sql.as_str()), ("rtdb", "SELECT ?"));
             assert_eq!(decoded.search_path, ["public", "other"]);
             assert_eq!(decoded.params, Some(params));
             let Cut::Visible(cut) = &decoded.basis.cut else { panic!("visible cut") };
-            assert_eq!((cut["empty"], cut["xtdb"]), (None, Some(instant)));
+            assert_eq!((cut["empty"], cut["rtdb"]), (None, Some(instant)));
         }
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -296,7 +296,7 @@ mod tests {
         let signer = binding("session", owner, &ring);
 
         let inspection = Inspection {
-            database: "xtdb".into(),
+            database: "rtdb".into(),
             transaction: Some(Bytes::from_static(b"tx-handle")),
             sql: "SHOW search_path".into(),
             search_path: vec!["public".into()],

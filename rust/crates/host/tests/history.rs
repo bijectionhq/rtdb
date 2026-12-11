@@ -47,12 +47,12 @@ fn valid_from(micros: i64) -> Option<ValidTime> {
 #[tokio::test]
 async fn versions_one_transaction_wrote_resolve_in_its_order_after_compaction_splits_them_by_recency() {
     let placed = placed().await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
     let docs = TableRef::new("public", "docs");
     let put = |value: &str, from: i64| RowEffect::Put {
         table: docs.clone(), rows: vec![placed::row(document(1, [("v", Value::Utf8(value.into()))]), valid_from(from))], if_absent: false,
     };
-    let receipt = placed.transact("xtdb", vec![put("a", 1_577_836_800_000_000), put("b", 1_609_459_200_000_000)]).await;
+    let receipt = placed.transact("rtdb", vec![put("a", 1_577_836_800_000_000), put("b", 1_609_459_200_000_000)]).await;
     assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
     let queries = [
         ("SELECT v FROM docs FOR SYSTEM_TIME ALL FOR VALID_TIME AS OF TIMESTAMP '2022-06-01Z'", vec![vec![Value::Utf8("b".into())]]),
@@ -60,10 +60,10 @@ async fn versions_one_transaction_wrote_resolve_in_its_order_after_compaction_sp
         ("SELECT v FROM docs FOR VALID_TIME AS OF TIMESTAMP '2022-06-01Z'", vec![vec![Value::Utf8("b".into())]]),
     ];
     for (query, expected) in &queries { assert_eq!(&rows(session.query_sql(query, vec![]).await.unwrap()).await, expected, "live: {query}"); }
-    placed.flush("xtdb").await;
+    placed.flush("rtdb").await;
     for (query, expected) in &queries { assert_eq!(&rows(session.query_sql(query, vec![]).await.unwrap()).await, expected, "level 0: {query}"); }
-    placed.compact_all("xtdb").await;
-    let tries: Vec<String> = placed.trie_catalog("xtdb").await.current_tries(&TableRef::new("public", "docs")).iter().map(|trie| trie.key.to_string()).collect();
+    placed.compact_all("rtdb").await;
+    let tries: Vec<String> = placed.trie_catalog("rtdb").await.current_tries(&TableRef::new("public", "docs")).iter().map(|trie| trie.key.to_string()).collect();
     assert!(tries.iter().any(|key| key.contains("-r")), "compaction split the versions by recency: {tries:?}");
     for (query, expected) in &queries { assert_eq!(&rows(session.query_sql(query, vec![]).await.unwrap()).await, expected, "compacted into {tries:?}: {query}"); }
     drop(session);
@@ -73,13 +73,13 @@ async fn versions_one_transaction_wrote_resolve_in_its_order_after_compaction_sp
 #[tokio::test]
 async fn compaction_merges_a_column_holding_text_numbers_and_nothing() {
     let placed = placed().await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
     for (id, column, value) in [(0, "body", Value::Utf8("text".into())), (1, "body", Value::I64(42)), (2, "title", Value::Utf8("untitled".into())), (3, "body", Value::Utf8("more text".into()))] {
-        let receipt = placed.put("xtdb", "docs", vec![document(id, [(column, value)])]).await;
+        let receipt = placed.put("rtdb", "docs", vec![document(id, [(column, value)])]).await;
         assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
     }
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
     assert_eq!(rows(session.query_sql("SELECT _id FROM docs ORDER BY _id", vec![]).await.unwrap()).await.len(), 4);
     drop(session);
     placed.stop().await;

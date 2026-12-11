@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 fn prepared_dml_exposes_returning_schema_and_arguments_and_retains_full_sql() {
     let memory = MemoryBudget::new(1 << 25);
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
     for (sql, values) in [
         ("UPDATE absent SET value=? WHERE _id=? RETURNING value,?", vec![Value::I64(7), Value::I64(1), Value::I64(9)]),

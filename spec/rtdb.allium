@@ -225,3 +225,6 @@ guarantee BoundedResources {
         s.capacity_env.memory_bounded and s.capacity_env.spill_bounded and s.capacity_env.admission_bounded
             implies s.resources_within_capacity
 }
+
+-- The default database name and configured single-root account name are rtdb.
+-- A placed Flight SQL session binds its database through the x-rtdb-database request header.

@@ -72,23 +72,23 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     let auth = open(AuthConfig::SingleRootUser { password: Some(Secret::new("root-password")) }).await;
     assert_eq!(auth.method_for(Some("anyone"), None), Some(Method::Password));
     assert!(auth.verify_password("alice", "root-password").await.is_err());
-    assert!(auth.verify_password("xtdb", "wrong").await.is_err());
-    let principal = auth.verify_password("xtdb", "root-password").await.unwrap();
-    assert_eq!(principal.user_id(), Some("xtdb"));
+    assert!(auth.verify_password("rtdb", "wrong").await.is_err());
+    let principal = auth.verify_password("rtdb", "root-password").await.unwrap();
+    assert_eq!(principal.user_id(), Some("rtdb"));
     principal.revalidate(Timestamp(i64::MAX)).await.unwrap();
-    auth.check_role_membership("xtdb", principal.user_id()).unwrap();
+    auth.check_role_membership("rtdb", principal.user_id()).unwrap();
     assert_eq!(auth.check_role_membership("other", principal.user_id()).unwrap_err().code.name, "rtdb.resolve/role-membership-non-primary");
-    assert_eq!(auth.check_role_membership("xtdb", None).unwrap_err().code.name, "rtdb.auth/not-authorized");
-    assert_eq!(auth.check_role_membership("xtdb", Some("alice")).unwrap_err().code.name, "rtdb.auth/not-authorized");
+    assert_eq!(auth.check_role_membership("rtdb", None).unwrap_err().code.name, "rtdb.auth/not-authorized");
+    assert_eq!(auth.check_role_membership("rtdb", Some("alice")).unwrap_err().code.name, "rtdb.auth/not-authorized");
     let trust = open(AuthConfig::SingleRootUser { password: None }).await;
     assert_eq!(trust.method_for(None, None), Some(Method::Trust));
-    assert!(trust.verify_password("xtdb", "").await.is_err());
+    assert!(trust.verify_password("rtdb", "").await.is_err());
     let MethodOutcome::Named(name) = trust.trust_outcome(None, None).unwrap() else {
         panic!("trust must name the configured root account");
     };
     let named = trust.configured(AccountIdentity::Local(name)).unwrap();
     assert_eq!(named.configured_account(), principal.configured_account());
-    assert_eq!(named.rights_on("xtdb"), principal.rights_on("xtdb"));
+    assert_eq!(named.rights_on("rtdb"), principal.rights_on("rtdb"));
     assert!(auth.authenticate_default_trust().is_err());
 }
 
@@ -129,7 +129,7 @@ async fn configured_users_keep_trusted_embedded_and_unsupported_oauth_contracts(
     assert_eq!(auth.known_users(), vec!["alice"]);
     let alice = auth.verify_password("alice", "secret").await.unwrap();
     assert_eq!(alice.user_id(), Some("alice"));
-    assert_eq!(alice.rights_on("xtdb"), rtdb_trust::rights::RightSet::NONE);
+    assert_eq!(alice.rights_on("rtdb"), rtdb_trust::rights::RightSet::NONE);
     let wrong = auth.verify_password("alice", "wrong").await.err().unwrap();
     let absent = auth.verify_password("unknown", "wrong").await.err().unwrap();
     assert_eq!(wrong.category(), absent.category());

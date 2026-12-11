@@ -41,7 +41,7 @@ fn local() -> NodeServices {
 
 async fn opened() -> (Placed, Session) {
     let placed = Placed::start(local()).await;
-    let session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let session = placed.node.session("rtdb", placed::principal()).unwrap();
     (placed, session)
 }
 
@@ -218,8 +218,8 @@ async fn a_refused_begin_leaves_the_session_idle_and_characteristics_are_fixed_a
 async fn a_read_only_await_override_shadows_the_connection_token_only_within_its_transaction() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();
-    let token = encode_tx_basis(&TxBasis { databases: BTreeMap::from([("xtdb".into(), vec![TxId(8)])]) });
-    let local = encode_tx_basis(&TxBasis { databases: BTreeMap::from([("xtdb".into(), vec![TxId(9)])]) });
+    let token = encode_tx_basis(&TxBasis { databases: BTreeMap::from([("rtdb".into(), vec![TxId(8)])]) });
+    let local = encode_tx_basis(&TxBasis { databases: BTreeMap::from([("rtdb".into(), vec![TxId(9)])]) });
     state.set_await_token(Some(token.clone())).unwrap();
     state.begin_with(TransactionSettings { access: Some(AccessSettings::ReadOnly(ReadOnlySettings { await_token: OptionUpdate::Set(local.clone()), ..Default::default() })), ..Default::default() }).unwrap();
     assert_eq!(state.effective_await_token().unwrap().as_deref(), Some(local.as_str()));
@@ -402,7 +402,7 @@ async fn the_inspection_basis_of_a_declared_read_only_transaction_is_fresh_until
 async fn transaction_metrics_distinguish_asynchronous_submission_execution_and_abort() {
     let metrics = Arc::new(Metrics::default());
     let placed = Placed::start(NodeServices { execution_observer: Some(metrics.clone()), ..local() }).await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
     let state = session.state_mut();
     state.submit_tx(vec![insert()], AutonomousTxOptions::default()).await.unwrap();
     assert_eq!(metrics.transactions(), [ExecutionTimer::TxSubmit]);
@@ -458,7 +458,7 @@ async fn an_autonomous_transaction_writes_its_target_database_and_keeps_the_sess
     placed.attach("other").await;
     let state = session.state_mut();
     let tx = state.submit_tx(vec![insert()], AutonomousTxOptions { database: Some("other".into()), ..Default::default() }).await.unwrap();
-    assert_eq!(state.database(), "xtdb");
+    assert_eq!(state.database(), "rtdb");
     let basis = decode_tx_basis(&state.effective_await_token().unwrap().unwrap()).unwrap();
     assert_eq!(basis.databases, BTreeMap::from([("other".into(), vec![tx.tx_id])]));
     assert!(ids(&mut session, "docs").await.is_empty());
@@ -561,7 +561,7 @@ async fn awaited_writes_merge_await_tokens_across_database_changes() {
     state.execute_operation(insert()).await.unwrap();
     let second = state.last_submitted().unwrap().tx_id();
     let token = decode_tx_basis(&state.effective_await_token().unwrap().unwrap()).unwrap();
-    assert_eq!(token.databases, BTreeMap::from([("xtdb".into(), vec![first]), ("other".into(), vec![second])]));
+    assert_eq!(token.databases, BTreeMap::from([("rtdb".into(), vec![first]), ("other".into(), vec![second])]));
     drop(session);
     placed.stop().await;
 }
@@ -720,17 +720,17 @@ async fn an_image_carries_settings_and_read_floor_into_a_restored_session_and_ne
     state.execute_operation(insert()).await.unwrap();
     let written = state.last_submitted().unwrap().tx_id();
     let image = state.image().unwrap();
-    assert_eq!(image.read_floor.basis_for(&placed.node.database_id("xtdb").unwrap()).unwrap().position(), u64::try_from(written.0).unwrap());
+    assert_eq!(image.read_floor.basis_for(&placed.node.database_id("rtdb").unwrap()).unwrap().position(), u64::try_from(written.0).unwrap());
     state.begin().unwrap();
     assert_eq!(state.image().unwrap_err().code.name, "rtdb.session/image-requires-idle");
     state.rollback_tx().unwrap();
 
-    let mut restored = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut restored = placed.node.session("rtdb", placed::principal()).unwrap();
     restored.state_mut().restore(image.clone()).unwrap();
     assert_eq!(restored.state().settings(), session.state().settings());
     assert_eq!(restored.state().effective_timezone(), "Europe/Paris");
     let token = decode_tx_basis(&restored.state().effective_await_token().unwrap().unwrap()).unwrap();
-    assert_eq!(token.databases, BTreeMap::from([("xtdb".into(), vec![written])]));
+    assert_eq!(token.databases, BTreeMap::from([("rtdb".into(), vec![written])]));
     assert_eq!(restored.state().image().unwrap(), image);
     restored.state_mut().begin().unwrap();
     assert_eq!(restored.state_mut().restore(image).unwrap_err().code.name, "rtdb.session/image-requires-idle");
@@ -743,7 +743,7 @@ async fn handoff_retains_the_floors_of_unattached_databases() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();
     state.execute_operation(insert()).await.unwrap();
-    let local = placed.node.database_id("xtdb").unwrap();
+    let local = placed.node.database_id("rtdb").unwrap();
     let unattached = [0xff; 16];
     assert_ne!(unattached, local);
     let mut image = state.image().unwrap();
@@ -760,7 +760,7 @@ async fn handoff_retains_the_floors_of_unattached_databases() {
     assert_eq!(restored.read_floor.basis_for(&unattached), Some(floor));
     let token = state.effective_await_token().unwrap().unwrap();
     let basis = decode_tx_basis(&token).unwrap();
-    assert_eq!(basis.databases, BTreeMap::from([("xtdb".into(), vec![state.last_submitted().unwrap().tx_id()])]));
+    assert_eq!(basis.databases, BTreeMap::from([("rtdb".into(), vec![state.last_submitted().unwrap().tx_id()])]));
     drop(session);
     placed.stop().await;
 }

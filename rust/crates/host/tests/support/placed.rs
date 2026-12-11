@@ -33,10 +33,10 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-/// A configured local `xtdb` principal with default read-write policy for node integration tests.
+/// A configured local `rtdb` principal with default read-write policy for node integration tests.
 pub fn principal() -> Arc<rtdb_auth::Principal> {
     rtdb_auth::Principal::configured(
-        rtdb_auth::AccountIdentity::Local(rtdb_auth::UserName::new("xtdb").unwrap()),
+        rtdb_auth::AccountIdentity::Local(rtdb_auth::UserName::new("rtdb").unwrap()),
         rtdb_auth::AccessPolicy::new(
                 rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read).with(rtdb_trust::rights::Right::Write),
                 Default::default(),
@@ -125,16 +125,16 @@ impl Placed {
         NodeServices { clock, ..local }
     }
 
-    /// A placed node with `xtdb` attached, under `local`'s identities, observers and catalog providers.
+    /// A placed node with `rtdb` attached, under `local`'s identities, observers and catalog providers.
     pub async fn start(local: NodeServices) -> Self {
         let clock = TestClock::starting_at(1_000_000);
         Self::start_with(Self::options(), Self::services(clock.clone(), local), clock).await
     }
 
-    /// A placed node opened with `options` and `services`, whose clock must be `clock`, with `xtdb` attached.
+    /// A placed node opened with `options` and `services`, whose clock must be `clock`, with `rtdb` attached.
     pub async fn start_with(options: NodeOptions, services: NodeServices, clock: Arc<TestClock>) -> Self {
         let placed = Self::open(&options, services, clock).await;
-        placed.attach("xtdb").await;
+        placed.attach("rtdb").await;
         placed
     }
 

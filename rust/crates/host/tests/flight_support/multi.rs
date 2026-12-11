@@ -1,4 +1,4 @@
-//! The placed-Multi node the Flight suites run against: every database it serves, `xtdb` among them, is a Multi
+//! The placed-Multi node the Flight suites run against: every database it serves, `rtdb` among them, is a Multi
 //! writer in one test cell, attached under its name.
 
 use rtdb_cell::seat::Seat;
@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
-pub const DEFAULT_DATABASE: &str = "xtdb";
+pub use rtdb_value::names::DEFAULT_DATABASE;
 
 pub struct Metrics;
 impl CatalogMetrics for Metrics { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }

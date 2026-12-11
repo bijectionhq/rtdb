@@ -76,21 +76,21 @@ async fn packs(placed: &Placed, name: &str) -> usize {
 async fn indexed_orders(placed: &Placed, session: &mut Session) {
     commit(session, "CREATE INDEX orders_customer_priority ON orders (customer, priority, _id)").await;
     commit(session, "INSERT INTO orders RECORDS {_id: 10, customer: 'a', priority: 1}, {_id: 11, customer: 'a', priority: 1}, {_id: 12, customer: 'a', priority: 3}").await;
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
 }
 
 #[tokio::test]
 async fn an_ordered_index_built_on_multi_serves_keyset_pages() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
-    assert!(packs(&placed, "xtdb").await > 0, "the pass published a pack through the writer");
+    assert!(packs(&placed, "rtdb").await > 0, "the pass published a pack through the writer");
     assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 12]);
 
     commit(&mut session, "INSERT INTO orders RECORDS {_id: 13, customer: 'a', priority: 2}").await;
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
     assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 13]);
     drop(session);
     placed.stop().await;
@@ -99,18 +99,18 @@ async fn an_ordered_index_built_on_multi_serves_keyset_pages() {
 #[tokio::test]
 async fn per_owner_ordered_sections_serve_keyset_pages_across_repeated_l0_compaction() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
-    assert!(!pack_names(&placed, "xtdb").await.is_empty());
+    assert!(!pack_names(&placed, "rtdb").await.is_empty());
 
     for (id, priority, expected) in [(13, 2, [11, 13]), (14, 1, [11, 14])] {
         commit(&mut session, &format!("INSERT INTO orders RECORDS {{_id: {id}, customer: 'a', priority: {priority}}}")).await;
-        placed.flush("xtdb").await;
-        placed.compact_all("xtdb").await;
+        placed.flush("rtdb").await;
+        placed.compact_all("rtdb").await;
 
-        let catalog = placed.trie_catalog("xtdb").await;
+        let catalog = placed.trie_catalog("rtdb").await;
         assert!(catalog.current_tries(&orders()).iter().all(|trie| trie.key.level() > 0));
-        assert!(!pack_names(&placed, "xtdb").await.is_empty());
+        assert!(!pack_names(&placed, "rtdb").await.is_empty());
         assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, expected);
     }
     drop(session);
@@ -120,17 +120,17 @@ async fn per_owner_ordered_sections_serve_keyset_pages_across_repeated_l0_compac
 #[tokio::test]
 async fn an_erased_indexed_row_never_appears_through_the_index() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
     assert_eq!(ids(session.query_sql(ORDERED, vec![]).await.unwrap()).await, [10, 11, 12]);
 
     commit(&mut session, "ERASE FROM orders WHERE _id = 11").await;
     assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [12], "before the index is rebuilt");
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
     assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [12]);
     assert_eq!(ids(session.query_sql(ORDERED, vec![]).await.unwrap()).await, [10, 12]);
-    assert!(packs(&placed, "xtdb").await > 0, "the index is served again after the erase");
+    assert!(packs(&placed, "rtdb").await > 0, "the index is served again after the erase");
     drop(session);
     placed.stop().await;
 }
@@ -138,13 +138,13 @@ async fn an_erased_indexed_row_never_appears_through_the_index() {
 #[tokio::test]
 async fn a_fork_child_reads_its_parents_ordered_index() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
-    assert!(packs(&placed, "xtdb").await > 0);
+    assert!(packs(&placed, "rtdb").await > 0);
 
-    let (parent_id, child_id) = (placed.database_id("xtdb"), Uuid::new_v4());
+    let (parent_id, child_id) = (placed.database_id("rtdb"), Uuid::new_v4());
     let (at, root) = {
-        let parent = placed.seat("xtdb");
+        let parent = placed.seat("rtdb");
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
         parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
         (at, root)
@@ -170,14 +170,14 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
 #[tokio::test]
 async fn dropping_an_ordered_index_retires_its_packs() {
     let placed = Placed::start(local()).await;
-    let mut session = placed.node.session("xtdb", placed::principal()).unwrap();
+    let mut session = placed.node.session("rtdb", placed::principal()).unwrap();
     indexed_orders(&placed, &mut session).await;
-    assert!(packs(&placed, "xtdb").await > 0);
+    assert!(packs(&placed, "rtdb").await > 0);
 
     commit(&mut session, "DROP INDEX orders_customer_priority").await;
-    placed.flush("xtdb").await;
-    placed.compact_all("xtdb").await;
-    assert_eq!(packs(&placed, "xtdb").await, 0, "no live trie records a pack of the dropped index");
+    placed.flush("rtdb").await;
+    placed.compact_all("rtdb").await;
+    assert_eq!(packs(&placed, "rtdb").await, 0, "no live trie records a pack of the dropped index");
     assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 12], "the table still answers by scan");
     drop(session);
     placed.stop().await;

@@ -398,8 +398,8 @@ pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
 ) -> Step<()> {
     let preserve_application_name = session.state().settings().application_name().is_some();
     if !preserve_application_name && !parameters.contains_key("application_name") {
-        session.state_mut().set_application_name("XTDB PGWire")?;
-        writer.parameter("application_name", "XTDB PGWire").await?;
+        session.state_mut().set_application_name("RTDB PGWire")?;
+        writer.parameter("application_name", "RTDB PGWire").await?;
     }
     for (key, value) in parameters {
         match key.as_str() {

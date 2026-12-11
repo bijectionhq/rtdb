@@ -44,7 +44,7 @@ async fn configured_otlp_endpoint_receives_charged_spans_before_shutdown_returns
     handle.close(); exporter.run().await;
     let request = server.await.unwrap();
     assert_eq!(request.resource_spans[0].resource.as_ref().unwrap().attributes[0].value.as_ref().unwrap().value, Some(OtlpValue::StringValue("configured-native".into())));
-    assert_eq!(request.resource_spans[0].scope_spans[0].scope.as_ref().unwrap().name, "xtdb");
+    assert_eq!(request.resource_spans[0].scope_spans[0].scope.as_ref().unwrap().name, "rtdb");
     let span = &request.resource_spans[0].scope_spans[0].spans[0];
     assert_eq!(span.name, "rtdb.query");
     assert_eq!(span.trace_id.len(), 16);

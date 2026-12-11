@@ -10,7 +10,7 @@ def connect(db_name, **db_kwargs):
     port = os.getenv('FLIGHT_SQL_PORT') or 3000
     return flightsql.connect(
         f'grpc://{host}:{port}',
-        db_kwargs={'adbc.flight.sql.rpc.call_header.x-xtdb-database': db_name, **db_kwargs},
+        db_kwargs={'adbc.flight.sql.rpc.call_header.x-rtdb-database': db_name, **db_kwargs},
     )
 
 

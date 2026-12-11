@@ -324,7 +324,7 @@ async fn chain_handshake(server: &ServerHandle, chain: &str, authorization: Opti
     let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
     let mut client = arrow_flight::flight_service_client::FlightServiceClient::new(channel);
     let mut request = Request::new(stream::iter([arrow_flight::HandshakeRequest::default()]));
-    request.metadata_mut().insert("x-xtdb-database", "tenant".parse().unwrap());
+    request.metadata_mut().insert("x-rtdb-database", "tenant".parse().unwrap());
     request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain.parse().unwrap());
     if let Some(authorization) = authorization {
         request.metadata_mut().insert("authorization", authorization.parse().unwrap());
@@ -350,7 +350,7 @@ async fn a_flight_sql_capability_chain_is_refused_without_trust_roots_or_beside_
     assert_eq!(refused.code(), Code::Unauthenticated);
     assert!(refused.message().contains("trust roots"), "{refused:?}");
 
-    let session = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let session = Client::connect_with_database(&running.server, Some("rtdb:secret"), Some("tenant")).await;
     let bearer = session.headers.get("authorization").unwrap().to_str().unwrap().to_owned();
     let resumed = chain_handshake(&running.server, "not-a-chain", Some(&bearer)).await;
     assert_eq!(resumed.code(), Code::Unauthenticated);
@@ -368,7 +368,7 @@ async fn adapter_read_answers_its_authenticated_placement_and_refuses_an_unroute
         &["tenant", "other"],
     )
     .await;
-    let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(read_request("tenant")).await else {
         panic!("expected a Read page on the placed database");
     };
@@ -393,7 +393,7 @@ async fn adapter_read_answers_its_authenticated_placement_and_refuses_an_unroute
     assert_eq!(decoded.effect(), proto::refusal::Effect::NotApplied);
     assert!(matches!(decoded.reason, Some(proto::refusal::Reason::Unauthorized(_))));
 
-    let mut flight = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let mut flight = Client::connect_with_database(&running.server, Some("rtdb:secret"), Some("tenant")).await;
     flight.headers.remove("cookie");
     flight.headers.insert("authorization", "Bearer unknown-session".parse().unwrap());
     let bad_handshake = flight.request(stream::iter([arrow_flight::HandshakeRequest::default()]));
@@ -425,7 +425,7 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
     let running = Running::start_with_data(
         Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
     ).await;
-    let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
     let bad_guard = |tag, report_work| proto::SubmitRequest {
         guards: vec![proto::Guard {
             guard: Some(proto::guard::Guard::Witnessed(Bytes::from_static(b"invalid"))),
@@ -477,7 +477,7 @@ async fn adapter_submit_binds_one_database_per_session_on_its_authenticated_plac
         &["tenant", "other"],
     )
     .await;
-    let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
 
     let unrouted = client.submit(vec![ordered_submit("missing", 50)]).await.unwrap_err();
     assert!(decode_status_refusal(&unrouted).is_some(), "routing failure carries typed Refusal: {unrouted:?}");
@@ -556,7 +556,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
         heads: unread_heads(),
         successor: None,
     }), &[]).await;
-    let client = Data::connect(&receiver.server, Some("xtdb:secret")).await;
+    let client = Data::connect(&receiver.server, Some("rtdb:secret")).await;
     let reads = reader_ids.map(|id| {
         let mut client = client.clone();
         let request = proto::ReadRequest {
@@ -671,7 +671,7 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
         heads: unread_heads(),
         successor: None,
     }), &[]).await;
-    let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
+    let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
     let read = |min_cut: Option<u64>| proto::ReadRequest {
         database: "db-4".into(), database_id: Some(Bytes::from(vec![4; 16])), selector: min_cut.map(rtdb_adapter_api::data::v1::read_request::Selector::MinCut), wait_millis: 0,
         ..Default::default()
@@ -773,7 +773,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     }), &["tenant"]).await;
     let seat = writer.seat("tenant");
     seat.maintenance().set_history_window(Duration::from_secs(60)).await.unwrap();
-    let mut sql = Client::connect_with_database(&writer.server, Some("xtdb:secret"), Some("tenant")).await;
+    let mut sql = Client::connect_with_database(&writer.server, Some("rtdb:secret"), Some("tenant")).await;
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let committed = seat.maintenance().applied_head().await.unwrap().cut().basis.position();
     let follower = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
@@ -783,7 +783,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
     let node = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Pool(PoolData {
         ingress: ingress.clone(), heads: unread_heads(), successor: None,
     }), &[]).await;
-    let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
+    let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
     let request = proto::ReadRequest { wait_millis: 1000, require_cut_evidence: true, ..tenant_read() };
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(request).await else { panic!("the follower answers the certified cut") };
     assert_eq!(page.cut.unwrap().position, committed);
@@ -851,11 +851,11 @@ fn tenant_read() -> proto::ReadRequest {
 #[tokio::test]
 async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writer_s_latest_commit() {
     let (writer, node, ingress) = writer_and_counting_node().await;
-    let mut sql = Client::connect_with_database(&writer.server, Some("xtdb:secret"), Some("tenant")).await;
+    let mut sql = Client::connect_with_database(&writer.server, Some("rtdb:secret"), Some("tenant")).await;
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let committed = writer.seat("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
     assert!(committed > 0);
-    let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
+    let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
 
     let covering = proto::ReadRequest { require_cut_evidence: true, ..tenant_read() };
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(covering).await else {
@@ -886,7 +886,7 @@ async fn a_read_bound_to_a_writer_epoch_never_reaches_a_replica_whatever_cut_it_
     let (writer, node, ingress) = writer_and_counting_node().await;
     let epoch = writer.serving("tenant").placed().local_writer_epoch().await.unwrap();
     let head = writer.seat("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
-    let mut client = Data::connect(&node.server, Some("xtdb:secret")).await;
+    let mut client = Data::connect(&node.server, Some("rtdb:secret")).await;
     for request in [
         proto::ReadRequest { writer_epoch: Some(epoch), ..tenant_read() },
         proto::ReadRequest { writer_epoch: Some(epoch), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)), ..tenant_read() },
@@ -914,8 +914,8 @@ async fn hold(client: &mut Data, request: proto::HoldRequest) -> proto::hold_rep
 #[tokio::test]
 async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_database_is_gone() {
     let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"]).await;
-    let mut sql = Client::connect_with_database(&running.server, Some("xtdb:"), Some("tenant")).await;
-    let mut client = Data::connect(&running.server, Some("xtdb:")).await;
+    let mut sql = Client::connect_with_database(&running.server, Some("rtdb:"), Some("tenant")).await;
+    let mut client = Data::connect(&running.server, Some("rtdb:")).await;
     let seat = running.seat("tenant");
     let maintenance = seat.maintenance();
     let database = DatabaseId(running.database_id("tenant"));
@@ -945,8 +945,8 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     use proto::unhold_reply::Outcome::{Refusal, Released};
 
     let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"]).await;
-    let mut sql = Client::connect_with_database(&running.server, Some("xtdb:"), Some("tenant")).await;
-    let mut owner = Data::connect(&running.server, Some("xtdb:")).await;
+    let mut sql = Client::connect_with_database(&running.server, Some("rtdb:"), Some("tenant")).await;
+    let mut owner = Data::connect(&running.server, Some("rtdb:")).await;
     let mut other = Data::connect(&running.server, Some("other:")).await;
     let seat = running.seat("tenant");
     let maintenance = seat.maintenance();
@@ -1112,7 +1112,7 @@ struct Administrators;
 
 impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority<rtdb_auth::Principal> for Administrators {
     fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>) -> rtdb_value::error::Result<()> {
-        assert_eq!(principal.user_id(), Some("xtdb"));
+        assert_eq!(principal.user_id(), Some("rtdb"));
         assert!(matches!(action,
             rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { installation: "ledger" } | rtdb_adapter_server::admin::installation::InstallationAdminAction::Delete { installation: "ledger" }));
         Ok(())
@@ -1131,7 +1131,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
         Some("secret"), FlightTransport::default(), FlightPorts::default(),
         Grpc { admin: Some(admin_routes), ..Grpc::default() }, &["tenant"],
     ).await;
-    let cell = Cell::connect(&running.server, Some("xtdb:secret")).await;
+    let cell = Cell::connect(&running.server, Some("rtdb:secret")).await;
     let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
     let mut client = AdminClient::new(channel);
 
@@ -1162,7 +1162,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     let anonymous = Cell::connect(&running.server, None).await;
     assert_eq!(client.create_installation(anonymous.request(create.clone())).await.unwrap_err().code(), Code::Unauthenticated);
 
-    let mut flight = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let mut flight = Client::connect_with_database(&running.server, Some("rtdb:secret"), Some("tenant")).await;
     let refused = flight.action("rtdb.admin.v1.CreateInstallation", create.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     assert_eq!(pool.acts.lock().unwrap().len(), 2, "no refused call reached the pool");
@@ -1184,7 +1184,7 @@ async fn a_configured_account_alone_cannot_reach_the_public_cell_lifecycle_desk(
         name: "ledger".into(), pool_class: "installation".into(), retry_key: vec![7; 16].into(),
         database_id: Bytes::from_static(&TENANT.0), ..Default::default()
     };
-    for credentials in [Some("xtdb:secret"), None] {
+    for credentials in [Some("rtdb:secret"), None] {
         let mut client = Cell::connect(&running.server, credentials).await;
         let refusal = client.client.create(client.request(create.clone())).await.unwrap_err();
         assert_eq!(refusal.code(), Code::Unauthenticated);
@@ -1203,13 +1203,13 @@ async fn installation_administration_without_a_grant_is_unimplemented_and_is_not
         Some("secret"), FlightTransport::default(), FlightPorts::default(),
         Grpc { admin: Some(AdminRoutes::default()), ..Grpc::default() }, &["tenant"],
     ).await;
-    let cell = Cell::connect(&running.server, Some("xtdb:secret")).await;
+    let cell = Cell::connect(&running.server, Some("rtdb:secret")).await;
     let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
     let mut client = AdminClient::new(channel);
     let create = admin::CreateInstallationRequest { installation: "ledger".into(), database_id: None };
     assert_eq!(client.create_installation(cell.request(create.clone())).await.unwrap_err().code(), Code::Unimplemented);
 
-    let mut flight = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let mut flight = Client::connect_with_database(&running.server, Some("rtdb:secret"), Some("tenant")).await;
     let refused = flight.action("rtdb.admin.v1.CreateInstallation", create.encode_to_vec().into()).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     running.stop().await;
@@ -1225,7 +1225,7 @@ async fn a_cell_lifecycle_action_is_unimplemented_where_no_lifecycle_route_is_se
         &["tenant"],
     )
     .await;
-    let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = Cell::connect(&running.server, Some("rtdb:secret")).await;
     let create = proto::CreateRequest { name: "ledger".into(), pool_class: "installation".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), ..Default::default() };
     let refused = client.client.create(client.request(create)).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
@@ -1243,7 +1243,7 @@ async fn a_cell_directory_read_is_unimplemented_where_no_directory_route_is_serv
         &["tenant"],
     )
     .await;
-    let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
+    let mut client = Cell::connect(&running.server, Some("rtdb:secret")).await;
     let request = client.request(proto::GrantRootsRequest { pool: "p".into() });
     let refused = client.client.grant_roots(request).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
@@ -1611,7 +1611,7 @@ mod writer_scope {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let (running, epoch, writer, _) = start(&cell, &registers).await;
         define(&writer).await;
-        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let stale = Reason::WriterEpochStale(WriterEpochStale { current_scope: scope(epoch) });
         for request in [
             read(),
@@ -1651,7 +1651,7 @@ mod writer_scope {
             permit,
         ).await.unwrap();
         suspension::resume(&registers, seat.maintenance(), DATABASE, epoch, successor_epoch).await;
-        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let retired_reply = scoped_read(&mut client, "tenant-resumed", epoch, read()).await;
         let read_reply::Outcome::Refusal(refused) = retired_reply else { panic!("a retired epoch must never serve a page: {retired_reply:?}") };
         assert_eq!(refused.reason, Some(Reason::Gone(Gone { current_scope: scope(successor_epoch), ..Default::default() })));
@@ -1665,7 +1665,7 @@ mod writer_scope {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let (running, epoch, writer, seat) = start(&cell, &registers).await;
         define(&writer).await;
-        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         seat.maintenance().set_history_window(std::time::Duration::from_secs(60)).await.unwrap();
         suspension::suspend(&registers, seat.maintenance(), DATABASE, epoch).await;
         let reply = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
@@ -1682,7 +1682,7 @@ mod writer_scope {
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
         let (running, epoch, writer, _) = start(&cell, &registers).await;
         define(&writer).await;
-        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         assert!(matches!(scoped_changes(&mut client, epoch, typed_changes()).await, changes_reply::Outcome::Page(_)));
         running.stop().await;
     }
@@ -1821,7 +1821,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi("tenant".into(), serving, PlacementAt { database: DATABASE, version: 1, segment: 1 }, permit).await.unwrap();
-        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let read = || proto::ReadRequest {
             database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(DATABASE.as_bytes())),
             selector: rtdb_adapter_api::typed::ReadAt::Speculative.to_wire(), ..Default::default()
@@ -1887,7 +1887,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let epoch = serving.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi("tenant".into(), serving, PlacementAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
-        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let read = proto::ReadRequest {
             database: "tenant".into(), database_id: Some(Bytes::copy_from_slice(DATABASE.as_bytes())),
             writer_epoch: Some(epoch), selector: rtdb_adapter_api::typed::ReadAt::Speculative.to_wire(), ..Default::default()
@@ -1934,7 +1934,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let epoch = serving.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi("tenant".into(), serving, PlacementAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
-        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let def = definition();
         let row_at = |place: &[u8], id: &[u8]| Row { place: place.to_vec(), units: Default::default(), ..row(id, b"") };
         let puts = |retry, rows: &[Row]| submit(retry, (0..rows.len()).map(|row| proto::mutation::Op::Put(proto::Put {
@@ -2101,7 +2101,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             "tenant".into(), serving, PlacementAt { database: DATABASE, version: 1, segment: 1 }, permit,
         ).await.unwrap();
 
-        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let define = proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition(), None));
         let submit_reply::Outcome::Applied(_) = send(&mut client, submit(1, vec![define], vec![])).await else {
             panic!("table definition failed");
@@ -2282,7 +2282,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             permit,
         ).await.unwrap();
 
-        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let written = match send(&mut client, define_and_put(1, &[row(b"a", b"erased"), row(b"b", b"erased"), row(b"c", b"kept")])).await {
             submit_reply::Outcome::Applied(applied) => applied.cut.unwrap().position,
             other => panic!("the definition and puts apply: {other:?}"),
@@ -2405,7 +2405,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         running.node.attach_multi(
             "tenant".into(), serving, PlacementAt { database: DATABASE, version: 1, segment: 1 }, permit,
         ).await.unwrap();
-        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         assert!(matches!(send(&mut client, define_and_put(1, &[row(b"old", b"private"), row(b"keep", b"other")])).await,
             submit_reply::Outcome::Applied(_)));
         seat.maintenance().retained_root(None).await.unwrap();
@@ -2479,7 +2479,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             permit,
         ).await.unwrap();
 
-        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         match submit_at(&mut client, erase(9, &[b"erased"]), Some(epoch)).await {
             submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
                 assert_eq!(suspended.scope.and_then(|scope| scope.r#ref).map(|reference| reference.writer_epoch), Some(1));

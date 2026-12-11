@@ -438,6 +438,8 @@ pub struct Authenticator {
     memory: Arc<MemoryBudget>,
 }
 
+const ROOT_USERNAME: &str = "rtdb";
+
 impl Authenticator {
     /// Discovery completes before returning; no task or runtime is started by this factory.
     pub async fn open(
@@ -473,12 +475,12 @@ impl Authenticator {
     pub fn known_users(&self) -> Vec<String> {
         match &self.authentication {
             Authentication::UserList { users, .. } => users.keys().cloned().collect(),
-            _ => vec!["xtdb".into()],
+            _ => vec![ROOT_USERNAME.into()],
         }
     }
 
     pub fn is_superuser(&self, user: &str) -> bool {
-        user == "xtdb" && matches!(self.authentication, Authentication::SingleRootUser { .. })
+        user == ROOT_USERNAME && matches!(self.authentication, Authentication::SingleRootUser { .. })
     }
 
     pub fn trust_outcome(&self, user: Option<&str>, remote_address: Option<&str>) -> Result<MethodOutcome> {
@@ -486,7 +488,7 @@ impl Authenticator {
             Some(Method::Trust) => {
                 let name = match (user, &self.authentication) {
                     (Some(user), _) => user,
-                    (None, Authentication::SingleRootUser { password: None }) => "xtdb",
+                    (None, Authentication::SingleRootUser { password: None }) => ROOT_USERNAME,
                     (None, _) => return Err(authentication_required()),
                 };
                 Ok(MethodOutcome::Named(UserName::new(name)?))
@@ -647,7 +649,7 @@ impl Authenticator {
                 let matches = configured.as_ref().is_some_and(|configured| {
                     let left = Sha256::digest(configured.expose().as_bytes());
                     let right = Sha256::digest(password.as_bytes());
-                    bool::from(left.as_slice().ct_eq(right.as_slice())) && user == "xtdb"
+                    bool::from(left.as_slice().ct_eq(right.as_slice())) && user == ROOT_USERNAME
                 });
                 if matches {
                     Ok(AccountIdentity::Local(UserName::new(user)?))
@@ -695,8 +697,8 @@ impl Authenticator {
     }
 
     pub fn check_role_membership(&self, database: &str, principal: Option<&str>) -> Result<()> {
-        if database != "xtdb" {
-            return Err(Anomaly::from_code(crate::errors::ROLE_MEMBERSHIP_NON_PRIMARY, "Role membership can only be managed on the primary 'xtdb' database.")
+        if database != rtdb_value::names::DEFAULT_DATABASE {
+            return Err(Anomaly::from_code(crate::errors::ROLE_MEMBERSHIP_NON_PRIMARY, "Role membership can only be managed on the primary 'rtdb' database.")
             .with_context("db", database.into()));
         }
         if principal.is_some_and(|user| self.is_superuser(user)) {
@@ -738,7 +740,7 @@ impl AuthUsers for Authenticator {
     fn users(&self) -> Result<rtdb_observe::CatalogRows<AuthUser>> {
         let names: Vec<&str> = match &self.authentication {
             Authentication::UserList { users, .. } => users.keys().map(String::as_str).collect(),
-            _ => vec!["xtdb"],
+            _ => vec![ROOT_USERNAME],
         };
         let bytes = names.iter().try_fold(
             names.capacity() * std::mem::size_of::<AuthUser>(),

@@ -101,8 +101,8 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
     let governed = snapshot.clone().with_label_columns([(docs(), "label".into())].into());
     let read = read::read(&head.with_snapshot(governed).with_meta(Arc::new(meta)), None, cut)?;
     let catalog = CatalogSnapshot::new(
-        "xtdb",
-        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read], storage, rtdb_query::open_source))]))?;
+        "rtdb",
+        BTreeMap::from([("rtdb".into(), DatabaseSnapshot::new(vec![read], storage, rtdb_query::open_source))]))?;
     let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
     let cancellation = CancellationToken::new();
     let settings = ReadSettings { reader_scope: ReaderScope::scoped(scope), ..ReadSettings::at(SYSTEM, "UTC") };
@@ -172,7 +172,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
                 snapshot
             };
             let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], storage, rtdb_query::open_source);
-            let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
+            let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)]))?;
             let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
             let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?;
             let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
