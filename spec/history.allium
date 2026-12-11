@@ -397,6 +397,7 @@ rule TransactionEntryLeadsWithItsMetadata {
     -- A transaction's metadata (the definitions it sets, the scoped hold it takes or releases, its source step) is no effect on its rows: a record carries it beside its effects, and the head folds it ahead of them, each part into its own register.
     -- A transaction's entry carries its metadata as its owners' sections ahead of its batch (Pass B §3.4), and its batch carries none; a batch that carries metadata of its own is refused.
     -- The sections are, in order: one definitions section with the definitions it sets in its own order and the history floor of the head it was decided over; at most one scoped hold section; at most one source step section.
+    -- A time floor permits eviction of a definition only once its successor's time is strictly below the floor.
     -- A definition takes effect at the transaction's start, so the head folds the definitions section ahead of the batch's rows.
     -- The leader builds the sections from the staged write that resolved them, so a hold names its publication row by the oid and iid that write keyed it at.
     -- A replay takes the metadata back from the sections, stages the record under the carried floor, and refuses the entry when its staging builds other sections.

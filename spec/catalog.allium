@@ -66,6 +66,7 @@ value DerivedRecord {
 }
 
 entity TrieCatalog {
+    -- A catalog time floor keeps definition ordinals whose end equals the floor so exact cuts within the tie still resolve them.
     table: TableRef
     tries: Map<TrieKey, TrieEntry>
     artefacts: List<DerivedRecord>

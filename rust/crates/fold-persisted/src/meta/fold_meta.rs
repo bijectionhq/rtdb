@@ -186,7 +186,7 @@ impl Defined {
     pub(crate) fn set_by(&self, time: Timestamp) -> bool { self.system_time.is_none_or(|set| set <= time) }
 
     /// Whether no read at or after `floor` resolves to this definition, given its successor `next`.
-    pub(crate) fn superseded_by(next: &Self, floor: Timestamp) -> bool { next.system_time.is_some_and(|set| set <= floor) }
+    pub(crate) fn superseded_by(next: &Self, floor: Timestamp) -> bool { next.system_time.is_some_and(|set| set < floor) }
 
     /// The runs `next` continues from this definition, which is being evicted.
     pub(crate) fn carry_into(&self, next: &mut Self) {
@@ -838,6 +838,24 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::into_writer(&meta.definitions().tables[&table][0], &mut bytes).unwrap();
         assert_eq!(ciborium::from_reader::<Defined, _>(bytes.as_slice()).unwrap(), meta.definitions().tables[&table][0], "the carried run survives a root");
+        Ok(())
+    }
+
+    #[test]
+    fn a_tied_cut_at_the_time_floor_keeps_its_earlier_definition() -> Result<()> {
+        let limits = HeadLimits { definitions_per_table: 2, ..HeadLimits::default() };
+        let table = TableRef::new("public", "docs");
+        let meta = DbHead::genesis([1; 16]).with_limits(limits)
+            .advance(timed(1, 20))?.define(table.clone(), generation(1), Timestamp::MIN)?
+            .advance(timed(2, 20))?.define(table.clone(), generation(2), Timestamp::MIN)?
+            .advance(timed(3, 30))?;
+
+        assert_eq!(meta.define(table.clone(), generation(3), Timestamp(20)).unwrap_err().code,
+            crate::errors::DEFINITION_HISTORY_FULL);
+        assert_eq!(meta.definition(&table, timed(1, 20).basis).map(|row| row.generation), Some(1));
+        let advanced = meta.define(table.clone(), generation(3), Timestamp(21))?;
+        assert!(advanced.definition(&table, timed(1, 20).basis).is_none());
+        assert_eq!(advanced.definition(&table, timed(2, 20).basis).map(|row| row.generation), Some(2));
         Ok(())
     }
 

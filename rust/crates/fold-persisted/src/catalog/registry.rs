@@ -85,7 +85,7 @@ pub struct TableCatalog {
     /// The ordinal each definition version was given from the oid allocator when the write putting its row was
     /// applied, in commit order; artefacts name the definition by it, and a system view shows the name it maps back to.
     /// A version a later event on its row ended at or below the catalog's history floor is pruned
-    /// ([`TableCatalog::without_definitions_ended_by`]); its ordinal is never given again.
+    /// ([`TableCatalog::without_definitions_ended_before`]); its ordinal is never given again.
     definitions: BTreeMap<DefinitionKey, HeldDefinition>,
     /// `definitions` keyed by ordinal, so an artefact row resolves its definition without a scan.
     by_ordinal: imbl::OrdMap<u32, DefinitionKey>,
@@ -297,13 +297,13 @@ impl TableCatalog {
         Ok(next)
     }
 
-    /// This registry without the definition versions ended at or below `floor`, the history floor, or `None` where it
+    /// This registry without the definition versions ended strictly before `floor`, the history floor, or `None` where it
     /// holds none: no read is served below the floor, so none resolves them, and every replica folding the same log
     /// to the same floor prunes the same ones.
     /// Their ordinals stay below the allocator's high-water mark, so none is given again.
-    pub fn without_definitions_ended_by(&self, floor: rtdb_value::timestamp::Timestamp) -> Option<Self> {
+    pub fn without_definitions_ended_before(&self, floor: rtdb_value::timestamp::Timestamp) -> Option<Self> {
         let ended: Vec<DefinitionKey> = self.definitions.iter()
-            .filter(|(_, held)| held.ended.is_some_and(|ended| ended <= floor)).map(|(key, _)| key.clone()).collect();
+            .filter(|(_, held)| held.ended.is_some_and(|ended| ended < floor)).map(|(key, _)| key.clone()).collect();
         if ended.is_empty() { return None; }
         let mut next = self.clone();
         for key in ended {
@@ -535,7 +535,7 @@ mod tests {
             .with_definition_events(&[put("body", 1, 1), put("title", 2, 2), put("body", 3, 3)]).unwrap()
             .with_entries_for([TableRef::new("public", "later")]).unwrap()
             .with_definition_events(&[put("tags", 5, 5)]).unwrap()
-            .without_definitions_ended_by(Timestamp(3)).unwrap();
+            .without_definitions_ended_before(Timestamp(4)).unwrap();
         let restored = TableCatalog::from_schema(registry.entries().cloned(), BTreeMap::new()).unwrap()
             .with_next_oid(registry.next_oid().unwrap())
             .with_definitions(registry.definitions().map(|(key, held)| (key.clone(), held.clone()))).unwrap();
@@ -548,15 +548,16 @@ mod tests {
     }
 
     #[test]
-    fn a_definition_ended_at_or_below_the_floor_is_pruned_and_its_ordinal_never_given_again() {
+    fn a_definition_ending_at_the_time_floor_stays_until_the_floor_passes_it() {
         let registry = TableCatalog::default()
             .with_definition_events(&[put("body", 1, 10), put("title", 2, 20)]).unwrap()
             .with_definition_events(&[put("body", 3, 30)]).unwrap();
         let first = registry.definition_ordinal(&key("body", 1)).unwrap();
         assert_eq!(ended(&registry, "body", 1), Some(Timestamp(30)),
             "a later onward put on the row ends the version it held");
-        assert!(registry.without_definitions_ended_by(Timestamp(29)).is_none(), "a read at 29 still resolves it");
-        let pruned = registry.without_definitions_ended_by(Timestamp(30)).unwrap();
+        assert!(registry.without_definitions_ended_before(Timestamp(29)).is_none(), "a read at 29 still resolves it");
+        assert!(registry.without_definitions_ended_before(Timestamp(30)).is_none());
+        let pruned = registry.without_definitions_ended_before(Timestamp(31)).unwrap();
         assert_eq!(pruned.definition_ordinal(&key("body", 1)), None);
         assert_eq!(pruned.definition_of(first), None);
         assert!(pruned.definition_ordinal(&key("title", 2)).is_some() && pruned.definition_ordinal(&key("body", 3)).is_some());
@@ -566,12 +567,13 @@ mod tests {
 
         let deleted = pruned.with_definition_events(&[DefinitionEvent::End { scope: "xt".into(), row: row("title"), at: Timestamp(50), onward: true }])
             .unwrap();
-        assert!(deleted.without_definitions_ended_by(Timestamp(49)).is_none());
-        assert_eq!(deleted.without_definitions_ended_by(Timestamp(50)).unwrap().definition_ordinal(&key("title", 2)), None,
+        assert!(deleted.without_definitions_ended_before(Timestamp(49)).is_none());
+        assert!(deleted.without_definitions_ended_before(Timestamp(50)).is_none());
+        assert_eq!(deleted.without_definitions_ended_before(Timestamp(51)).unwrap().definition_ordinal(&key("title", 2)), None,
             "a deleted definition is pruned once the floor passes its delete");
         let bounded = pruned.with_definition_events(&[DefinitionEvent::End { scope: "xt".into(), row: row("title"), at: Timestamp(50), onward: false }])
             .unwrap();
-        assert!(bounded.without_definitions_ended_by(Timestamp(i64::MAX - 1)).is_none(), "an event leaving earlier valid time ends nothing");
+        assert!(bounded.without_definitions_ended_before(Timestamp(i64::MAX - 1)).is_none(), "an event leaving earlier valid time ends nothing");
     }
 
     #[test]

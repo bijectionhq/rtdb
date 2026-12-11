@@ -97,7 +97,7 @@ impl Definitions {
 }
 
 /// Evicts the oldest definitions of `history` that no read at or after `floor` resolves to: those whose successor was
-/// set at or before it. The newest at or before the floor stays, as the one in force there.
+/// set strictly before it. The definition in force at the first retained version of a tie stays.
 fn evict_superseded(history: &mut Vec<Defined>, floor: Timestamp) {
     let evicted = history.windows(2).take_while(|pair| Defined::superseded_by(&pair[1], floor)).count();
     if evicted == 0 { return; }

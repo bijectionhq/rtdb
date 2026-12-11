@@ -100,6 +100,22 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
+      "require": {
+        "a definition successor at the time floor does not evict its predecessor": "fn superseded_by\\(next: &Self, floor: Timestamp\\) -> bool \\{ next\\.system_time\\.is_some_and\\(\\|set\\| set < floor\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/registry.rs"
+      ],
+      "require": {
+        "an ordinal ending at the time floor is still retained": "(?s)fn without_definitions_ended_before\\(.*?\\.filter\\(\\|\\(_, held\\)\\| held\\.ended\\.is_some_and\\(\\|ended\\| ended < floor\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/model/laws.rs"
       ],
       "require": {

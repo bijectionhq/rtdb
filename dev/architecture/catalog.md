@@ -8,6 +8,7 @@ Spec: [catalog.allium](../../spec/catalog.allium) · Lean namespace: `RTDB.Catal
 `rtdb-format::table_keys` validates trie keys and artefact packs and owns their typed invalid-input codes.
 Every derived record binds an `OwnerView` (`trie`, `erase_watermark`) and `format_generation`; readers accept an artefact only when its `OwnerView`, format generation, and active declaration match the captured snapshot.
 Artefact jobs plan strictly from captured catalog state with no wall clock or fixed-plan definition queries.
+The time floor retires a definition ordinal only after it passes the definition's end, preserving exact cuts at the same timestamp as that end.
 Under SHARD-v1, merging shard B into home H re-admits B's live tries under producer H while preserving producer-relative erase taint soundness.
 
 ## Segment unit filters

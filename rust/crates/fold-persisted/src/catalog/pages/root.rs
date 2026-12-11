@@ -473,7 +473,7 @@ impl BoundedCatalog {
         let mut fold = self.root.fold.clone();
         fold.fold_publish(t_through, window, pin);
         let mut next = self.with_fold(fold);
-        if let Some(schema) = next.schema.without_definitions_ended_by(next.root.fold.read_floor()) {
+        if let Some(schema) = next.schema.without_definitions_ended_before(next.root.fold.read_floor()) {
             next.schema = Arc::new(schema);
             next.root.rename_schema(&next.schema);
         }
@@ -490,7 +490,7 @@ impl BoundedCatalog {
         let mut fold = self.root.fold.clone();
         fold.fold_raise(time);
         let mut next = self.with_fold(fold);
-        if let Some(schema) = next.schema.without_definitions_ended_by(next.root.fold.read_floor()) {
+        if let Some(schema) = next.schema.without_definitions_ended_before(next.root.fold.read_floor()) {
             next.schema = Arc::new(schema);
             next.root.rename_schema(&next.schema);
         }
@@ -500,7 +500,7 @@ impl BoundedCatalog {
     /// `schema` without the definitions ended at or below this catalog's history floor, which a registry adopted from
     /// a head's transactions may still hold.
     pub(super) fn pruned(&self, schema: Arc<TableCatalog>) -> Arc<TableCatalog> {
-        schema.without_definitions_ended_by(self.root.fold.read_floor()).map_or(schema, Arc::new)
+        schema.without_definitions_ended_before(self.root.fold.read_floor()).map_or(schema, Arc::new)
     }
 
     /// Whether this catalog is `root`'s but for the history floor folded since. One naming a sketch page it has not
