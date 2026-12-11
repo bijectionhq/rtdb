@@ -122,14 +122,23 @@ pub fn placement(log: &[LogRecord]) -> Result<Placement, Violation> {
     Ok(placement)
 }
 
-/// V1: unique versions, strictly increasing along each stream in log order.
+/// V1: unique versions except for copies owed by the same transaction, and strictly increasing versions in each stream.
 pub fn v1_one_line(history: &History) -> Checked {
-    let mut seen = BTreeMap::new();
+    let grants = history.xacts.iter().map(|grant| (grant.version, grant)).collect::<BTreeMap<_, _>>();
+    let mut seen = BTreeMap::<Version, &LogRecord>::new();
     let mut streams: BTreeMap<ShardId, Version> = BTreeMap::new();
     for record in &history.log {
         let at = version(record)?;
-        if let Some(other) = seen.insert(at, record.lsn) {
-            return Err(Violation::new("V1", format!("version {} is held at log positions {} and {}", at.0, other.0, record.lsn.0)));
+        if let Some(other) = seen.insert(at, record) {
+            let owed_copy = |entry: &LogRecord| match &entry.body {
+                Body::Copy { shard, .. } => grants.get(&at).is_some_and(|grant| {
+                    *shard != grant.coordinator && grant.participants.contains(shard)
+                }),
+                _ => false,
+            };
+            if !owed_copy(other) || !owed_copy(record) {
+                return Err(Violation::new("V1", format!("version {} is held at log positions {} and {}", at.0, other.lsn.0, record.lsn.0)));
+            }
         }
         let stream = record.stream();
         if let Some(&last) = streams.get(&stream) {

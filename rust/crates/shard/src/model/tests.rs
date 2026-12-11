@@ -9,7 +9,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::id::Place;
 use rtdb_value::coord::Version;
 
-use super::history::{Ack, Body, History, LogRecord};
+use super::history::{Ack, Body, CopyOf, History, LogRecord, XactGrant};
 use super::laws;
 use super::matrix::Topology;
 use super::placement::{Owner, Placement, Span, Unit};
@@ -125,6 +125,30 @@ fn v1_takes_the_streams_in_arrival_order_and_refuses_only_a_stream_s_own_regress
     assert!(arrival.log[1].coordinates().unwrap().offset < 0, "the frame lands above its version");
     let regressed = History { log: vec![frame(4, 5, 1, 50), frame(5, 3, 1, 30)], ..History::default() };
     assert_eq!(laws::v1_one_line(&regressed).unwrap_err().law, "V1", "a stream's own versions only rise");
+}
+
+#[test]
+fn v1_allows_one_copy_of_the_same_decision_per_participant() {
+    let version = Version(4);
+    let copy = |lsn, shard| {
+        let body = Body::Copy { shard: ShardId(shard), epoch: 1, home_epoch: 1, kind: CopyOf::Xact };
+        let header = LogRecord::header_for(lsn, version, &body).unwrap();
+        LogRecord { lsn, header, body, step: 0 }
+    };
+    let mut history = History {
+        log: vec![copy(Lsn(5), 1), copy(Lsn(6), 2)],
+        xacts: vec![XactGrant {
+            version, home_epoch: 1, coordinator: ShardId::HOME, participants: vec![ShardId(1), ShardId(2)], step: 0,
+        }],
+        ..History::default()
+    };
+    laws::v1_one_line(&history).unwrap();
+
+    for duplicate in [copy(Lsn(7), 1), copy(Lsn(7), 3), frame(7, version.0, 3, 0)] {
+        history.log.push(duplicate);
+        assert_eq!(laws::v1_one_line(&history).unwrap_err().law, "V1");
+        history.log.pop();
+    }
 }
 
 #[test]
