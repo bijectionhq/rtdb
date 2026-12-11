@@ -55,6 +55,8 @@ message MaskedSubjectEntry {
   // The versions the erases name exactly, each by its own system time and event ordinal.
   repeated MaskedVersionMark exact = 6;
   optional uint64 through_version = 7;
+  // Index into LineageMask.erases. Every mark in this subject names the same issuer.
+  optional uint32 issuer_slot = 8;
 }
 
 message MaskedVersionMark {

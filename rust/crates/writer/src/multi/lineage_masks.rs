@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::exact_mirror::ExactMasking;
-use rtdb_fold_persisted::history::DbHead;
+use rtdb_fold_persisted::history::{DbHead, MaskedTextSubjects, record_masked_text_subjects};
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowRemovals};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_store::register::{Db, Pool};
@@ -76,15 +76,7 @@ impl WriterCore {
         if !erases.is_empty() {
             let masks = self.erasure_reader.current();
             if self.is_sharded() {
-                // SHARD-v2 R57 §3.1, R51: the rows the new prefix of each ancestor's ledger names, which every owner retires from
-                // the text sources it holds when the record folds. No owner can read the ledger at a replay, so the record carries them.
-                let mut suffix = Vec::new();
-                for &(database, through) in &erases {
-                    let issuer = uuid::Uuid::from_bytes(database);
-                    let after = reflected_prefix(&self.head().meta, database);
-                    suffix.extend(self.erasure_reader.inherited_subjects(issuer, after, through).await?);
-                }
-                let subjects = rtdb_fold_persisted::history::masked_text_subjects(&suffix);
+                let subjects = self.lineage_text_subjects(&self.head().meta, &erases).await?;
                 self.plane().lineage_mask(self, erases, &masks, subjects).await?;
                 return Ok(true);
             }
@@ -104,16 +96,12 @@ impl WriterCore {
                 .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
             let mut sections = Vec::new();
             if admitted {
-                let mut suffix = Vec::new();
-                for &(database, through) in &erases {
-                    let after = reflected_prefix(&head.meta, database);
-                    suffix.extend(self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), after, through).await?);
-                }
+                let subjects = self.lineage_text_subjects(&head.meta, &erases).await?;
                 let cut = TimedCut {
                     basis: Cut::new(head.cut().basis.database_id(), version.0),
                     system_time: head.cut().system_time,
                 };
-                let evidence = head.meta.prepare_inherited_text_erase(cut, &suffix)?.corrections;
+                let evidence = head.meta.prepare_masked_text_erase(cut, &erases, &subjects)?.corrections;
                 head.meta.with_corrected_lineage_mask(version, &erases, evidence.clone())?;
                 sections.push(Framed::encode(&evidence)?.into_untyped());
             }
@@ -132,6 +120,19 @@ impl WriterCore {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    async fn lineage_text_subjects(&self, head: &DbHead, erases: &[([u8; 16], u64)]) -> Result<MaskedTextSubjects> {
+        let mut subjects = MaskedTextSubjects::new();
+        for (index, &(database, through)) in erases.iter().enumerate() {
+            let issuer_slot = u32::try_from(index).map_err(|_| rtdb_value::error::Anomaly::from_code(
+                rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The lineage mask has too many issuer prefixes",
+            ))?;
+            let after = reflected_prefix(head, database);
+            let suffix = self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), after, through).await?;
+            record_masked_text_subjects(&mut subjects, issuer_slot, &suffix);
+        }
+        Ok(subjects)
     }
 
     async fn masked_deadline_rows(&self, masks: &rtdb_fold_core::erasure::LineageErasures) -> Result<RowRemovals> {

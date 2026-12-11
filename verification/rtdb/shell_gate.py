@@ -951,8 +951,8 @@ class ShellTests(unittest.TestCase):
             ("reflecting a mask installs its corrected samples and retires only unbacked images",
              "index.text_epochs.retire_unbacked();", "index.text_epochs = TextEpochs::default();"),
             ("an unsharded lineage mask signs its correction against the same captured ancestor prefix",
-             "suffix.extend(self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), after, through).await?);",
-             "suffix.extend(self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), None, through).await?);"),
+             "let suffix = self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), after, through).await?;",
+             "let suffix = self.erasure_reader.inherited_subjects(uuid::Uuid::from_bytes(database), None, through).await?;"),
             ("mask replay installs correction and census before rebasing the unchanged cut",
              "self.install_lineage_mask(frame_version, &erases, evidence)?;",
              "self.install_lineage_mask(frame_version, &erases, None)?;"),
@@ -2013,9 +2013,9 @@ class ShellTests(unittest.TestCase):
             ("an inherited erase corrects only retained source versions covered by its ledger suffix",
              "*through = (*through).max(Some(mark));", ("*through = Some(mark);",)),
             ("an inherited erase retires the prefix its ledger covers and the versions it names exactly, among those a place holds",
-             "mark.covers(Timestamp(version.system_from), version.version, version.ordinal)", ("mark.time.0 >= version.system_from",)),
+             "head.ledger_erase_slot(boundary, source).is_some()", ("boundary.time >= source.time",)),
             ("an inherited erase retires the prefix its ledger covers and the versions it names exactly, among those a place holds",
-             ".filter(|version| held.contains(version))", ("",)),
+             "held.iter().copied().filter(|version| {", ("self.exact.iter().copied().filter(|version| {",)),
             ("source-backed replay verifies the numeric evidence before installing retired sources",
              "if expected != corrections { return Err(invalid()); }\n        let mut next = self.fold_erasure",
              ("let mut next = self.fold_erasure", "if false { return Err(invalid()); }\n        let mut next = self.fold_erasure")),
@@ -6652,13 +6652,32 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 
+    def test_inherited_text_erasure_resolves_each_issuer_at_the_applying_cut(self):
+        for law, original, replacements in (
+            ("an inherited erase corrects only retained source versions covered by its ledger suffix",
+             "let applying = self.record_lineage_masks(cut.basis.version(), erases);",
+             ("let applying = self.clone();",)),
+            ("an inherited erase corrects only retained source versions covered by its ledger suffix",
+             "let retired = marks.retired(&applying, issuer, &versions);",
+             ("let retired = marks.retired(&applying, erases[0].0, &versions);",)),
+            ("an inherited erase retires the prefix its ledger covers and the versions it names exactly, among those a place holds",
+             "|| (shared.is_some_and(|through| source.version <= through) && self.exact.contains(&source))",
+             ("|| self.exact.contains(&source)",)),
+        ):
+            self.check_rejected_replacements("text-statistics-epoch", law, original, replacements)
+
     def test_a_sharded_inherited_mask_corrects_each_owners_text_sources_and_a_born_split_place_publishes(self):
         s = "SHARD-v2 R57 \u00a73.1, R51"
         s1 = "SHARD-v2 R57 \u00a73.1"
         for law, original, replacements in (
             (f"a sharded mask record carries the rows its erases name, which every owner retires from its text sources ({s})",
-             "let subjects = rtdb_fold_persisted::history::masked_text_subjects(&suffix);",
+             "let subjects = self.lineage_text_subjects(&self.head().meta, &erases).await?;",
              ("let subjects = Default::default();",)),
+            (f"a sharded mask record carries the rows its erases name, which every owner retires from its text sources ({s})",
+             "record_masked_text_subjects(&mut subjects, issuer_slot, &suffix);",
+             ("record_masked_text_subjects(&mut subjects, 0, &suffix);",)),
+            (f"the mask record encodes and decodes the subjects the owners retire, each row once ({s})",
+             "issuer_slot: Some(*issuer_slot),", ("issuer_slot: Some(0),", "issuer_slot: None,")),
             (f"the sharded mask's record holds the subjects the owners retire ({s})",
              "rows, subjects,\n            })?.into_untyped();", ("rows,\n            })?.into_untyped();",)),
             (f"a shard folds an inherited mask's text subjects live through the one owner path ({s})",

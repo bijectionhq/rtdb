@@ -31,6 +31,8 @@ Replay with complete numeric checkpoints skips history reads used only to locate
 Aggregate-only checkpoints still fall back to the masked signed corpus.
 An unsharded lineage-mask entry carries its exact source corrections beside the reflected ancestor positions and census.
 Replay applies those corrections to the current row cut and its retained samples independently of later payload masks.
+A placed lineage-mask record identifies the issuer of each subject via its reflected prefix list.
+Both preparation and replay match an inherited exact mark only within the issuer's common prefix, and compare divergent tied whole-subject marks at the applying version.
 Only checkpoints without complete source histories are retired by a mask carrying corrections.
 The cursor's text statistics footprint records whether all corpus statistics were exact and whether the partition limit caused the fallback.
 A published corpus combines independent document and length axes with frequent-term epochs and exact rare-term posting counts.

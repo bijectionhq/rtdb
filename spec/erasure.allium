@@ -386,7 +386,9 @@ rule LedgerCarriesExactVersions {
     -- The batch stages no event for an erase by unit.
     -- The erase ledger entry it owes names each erased version by table, iid, system time, transaction version and ordinal, beside the whole
     -- subjects of other erases, and the digest of each unit it closed, and is written before the erase is acknowledged.
-    -- Every database of the fork family masks exactly those versions once it reads the entry.
+    -- An inherited exact mark can name a row source only on the issuer's common version prefix with the receiving history.
+    -- An inherited text mask keeps each subject's issuer alongside its marks, and applies whole-subject coverage at the receiving version for a tie beyond the common prefix.
+    -- Text source retirement applies the same coverage for a live fold and a replay of the mask.
     when: UnitEraseCommitted(erase)
     ensures:
         erase.ledger_written = true

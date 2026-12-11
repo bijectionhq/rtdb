@@ -215,7 +215,7 @@
         "rust/crates/writer/src/multi/lineage_masks.rs"
       ],
       "require": {
-        "a sharded mask record carries the rows its erases name, which every owner retires from its text sources (SHARD-v2 R57 \u00a73.1, R51)": "let subjects = rtdb_fold_persisted::history::masked_text_subjects\\(&suffix\\);\\s*self\\.plane\\(\\)\\.lineage_mask\\(self, erases, &masks, subjects\\)"
+        "a sharded mask record carries the rows its erases name, which every owner retires from its text sources (SHARD-v2 R57 \u00a73.1, R51)": "(?s)let subjects = self\\.lineage_text_subjects\\(&self\\.head\\(\\)\\.meta, &erases\\)\\.await\\?;\\s*self\\.plane\\(\\)\\.lineage_mask\\(self, erases, &masks, subjects\\).*?let suffix = self\\.erasure_reader\\.inherited_subjects\\(uuid::Uuid::from_bytes\\(database\\), after, through\\)\\.await\\?;\\s*record_masked_text_subjects\\(&mut subjects, issuer_slot, &suffix\\);"
       }
     },
     {
@@ -287,7 +287,7 @@
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],
       "require": {
-        "an owner's mask evidence is derived from what it holds and folds through the owner's corrected path (SHARD-v2 R57 \u00a73.1, R51)": "let evidence = self\\.prepare_masked_text_erase\\(cut, subjects\\)\\?\\.corrections;\\s*self\\.with_owner_corrected_lineage_mask\\(owner, decision, erases, evidence, floor\\)"
+        "an owner's mask evidence is derived from what it holds and folds through the owner's corrected path (SHARD-v2 R57 \u00a73.1, R51)": "let evidence = self\\.prepare_masked_text_erase\\(cut, erases, subjects\\)\\?\\.corrections;\\s*self\\.with_owner_corrected_lineage_mask\\(owner, decision, erases, evidence, floor\\)"
       }
     },
     {
@@ -327,7 +327,7 @@
         "rust/crates/fold-persisted/src/sections.rs"
       ],
       "require": {
-        "the mask record encodes and decodes the subjects the owners retire, each row once (SHARD-v2 R57 \u00a73.1, R51)": "subjects: self\\.subjects\\.iter\\(\\)\\.map\\(masked_subject_to_proto\\)\\.collect\\(\\)[\\s\\S]*?if subjects\\.insert\\(address, marks\\)\\.is_some\\(\\)"
+        "the mask record encodes and decodes the subjects the owners retire, each row once (SHARD-v2 R57 \u00a73.1, R51)": "(?s)subjects: self\\.subjects\\.iter\\(\\)\\.map\\(masked_subject_to_proto\\)\\.collect\\(\\).*?let \\(address, marks\\) = masked_subject_of_proto\\(subject\\)\\?;\\s*let \\(_, through\\) = erases\\.get\\(address\\.0 as usize\\).*?if !marks\\.within_prefix\\(through\\.0\\).*?if subjects\\.insert\\(address, marks\\)\\.is_some\\(\\).*?issuer_slot: Some\\(\\*issuer_slot\\),.*?let issuer_slot = subject\\.issuer_slot\\.ok_or_else\\(missing\\)\\?;\\s*Ok\\(\\(\\(issuer_slot, table, rtdb_value::id::Iid\\(row\\)\\)"
       }
     }
   ]

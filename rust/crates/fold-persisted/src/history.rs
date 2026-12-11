@@ -33,7 +33,7 @@ pub use erasure::{KeptCarries, MaskedGroup, MaskedRow, SettledEvents};
 pub use source::Source;
 pub use staging::{StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit, unit_custody_key};
 pub use text_epochs::{
-    CorrectionKey, InheritedEraseMarks, InheritedTextErase, MaskedTextSubjects, MovedTextCorrections, TextSeat, masked_text_subjects,
+    CorrectionKey, InheritedEraseMarks, InheritedTextErase, MaskedTextSubjects, MovedTextCorrections, TextSeat, masked_text_subjects, record_masked_text_subjects,
 };
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use purge::PurgeLogged;

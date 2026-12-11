@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
 use prost::Message;
-use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects};
+use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LedgerBoundary, LedgerTarget};
 use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas, legacy}};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Ancestor, Schema, SchemaId}, timestamp::Timestamp};
 
@@ -73,42 +73,52 @@ pub struct InheritedEraseMarks {
     pub exact: BTreeSet<EraseMark>,
 }
 
-/// The rows an inherited mask names, by table and iid, with their marks: what each owner retires from the text sources it holds
-/// when the mask's record folds ([`DbHead::with_masked_text`]), and what the sharded record carries
-/// ([`crate::sections::LineageMask::subjects`]), since no owner can read the ancestor's ledger at a replay.
-pub type MaskedTextSubjects = BTreeMap<(TableRef, Iid), InheritedEraseMarks>;
+/// The subjects of an inherited mask, keyed by issuer slot in the record's prefix list, table and iid.
+/// Replay uses the applying version and the same lineage as the owner that holds the source records.
+pub type MaskedTextSubjects = BTreeMap<(u32, TableRef, Iid), InheritedEraseMarks>;
 
-/// The marks of the new committed prefix `suffix` of an ancestor ledger, by row.
+/// The text subjects of a mask reflecting one issuer's suffix.
 pub fn masked_text_subjects(suffix: &[ErasedSubjects]) -> MaskedTextSubjects {
     let mut selected = MaskedTextSubjects::new();
+    record_masked_text_subjects(&mut selected, 0, suffix);
+    selected
+}
+
+/// Adds the subjects of the suffix at `issuer_slot` in the same record's prefix list.
+pub fn record_masked_text_subjects(selected: &mut MaskedTextSubjects, issuer_slot: u32, suffix: &[ErasedSubjects]) {
     for subjects in suffix {
         for (table, rows) in &subjects.tables {
             for (&iid, &ordinal) in rows {
                 let mark = EraseMark { time: subjects.t_e, version: subjects.version, ordinal };
-                let through = &mut selected.entry((table.clone(), iid)).or_default().through;
+                let through = &mut selected.entry((issuer_slot, table.clone(), iid)).or_default().through;
                 *through = (*through).max(Some(mark));
             }
         }
         for (table, rows) in &subjects.versions {
             for (&iid, versions) in rows {
-                selected.entry((table.clone(), iid)).or_default().exact.extend(versions);
+                selected.entry((issuer_slot, table.clone(), iid)).or_default().exact.extend(versions);
             }
         }
     }
-    selected
 }
 
 impl InheritedEraseMarks {
-    /// The versions of the row `iid` among `held`, those a place keeps source records of, that the marks retire: the prefix
-    /// the ledger covers and the versions it names exactly.
-    fn retired(&self, iid: Iid, held: &[VersionId]) -> BTreeSet<VersionId> {
-        let whole = held.iter().copied().take_while(|version| {
-            self.through.is_some_and(|mark| mark.covers(Timestamp(version.system_from), version.version, version.ordinal))
+    fn retired(&self, head: &DbHead, issuer: [u8; 16], held: &[VersionId]) -> BTreeSet<VersionId> {
+        let whole = self.through.map(|mark| LedgerBoundary {
+            issuer, version: Version(mark.version), time: mark.time,
+            target: LedgerTarget::Whole { ordinal: mark.ordinal },
         });
-        let exact = self.exact.iter().map(|mark| VersionId {
-            iid: iid.0, system_from: mark.time.0, version: mark.version, ordinal: mark.ordinal,
-        }).filter(|version| held.contains(version));
-        whole.chain(exact).collect()
+        let shared = head.shared_ancestor_through(issuer);
+        held.iter().copied().filter(|version| {
+            let source = EraseMark { time: Timestamp(version.system_from), version: version.version, ordinal: version.ordinal };
+            whole.as_ref().is_some_and(|boundary| head.ledger_erase_slot(boundary, source).is_some())
+                || (shared.is_some_and(|through| source.version <= through) && self.exact.contains(&source))
+        }).collect()
+    }
+
+    pub(crate) fn within_prefix(&self, through: u64) -> bool {
+        self.through.is_none_or(|mark| mark.version <= through)
+            && self.exact.iter().all(|mark| mark.version <= through)
     }
 }
 
@@ -376,18 +386,16 @@ impl DbHead {
         TextEraseCorrections::from_transitions(cut, places, sources)
     }
 
-    /// Resolves the new committed prefix of an ancestor ledger at the reflecting owner's admitted cut.
-    /// The caller holds the complete prefix change and binds it to the same entry as this evidence.
-    pub fn prepare_inherited_text_erase(&self, cut: TimedCut, suffix: &[ErasedSubjects]) -> Result<InheritedTextErase> {
-        self.prepare_masked_text_erase(cut, &masked_text_subjects(suffix))
-    }
-
-    /// [`Self::prepare_inherited_text_erase`] over the marks of the rows a mask names ([`masked_text_subjects`]): what this owner
-    /// holds of each row, in a set or in its own partial, retired by those marks and nothing of another owner's.
-    pub fn prepare_masked_text_erase(&self, cut: TimedCut, selected: &MaskedTextSubjects) -> Result<InheritedTextErase> {
+    /// Resolves the newly reflected issuer prefixes against this owner's retained sources.
+    pub fn prepare_masked_text_erase(
+        &self, cut: TimedCut, erases: &[([u8; 16], u64)], selected: &MaskedTextSubjects,
+    ) -> Result<InheritedTextErase> {
+        let applying = self.record_lineage_masks(cut.basis.version(), erases);
         let mut sources = TextEraseSources::new();
         let mut affected_tables = BTreeSet::new();
-        for ((table, iid), marks) in selected {
+        for ((issuer_slot, table, iid), marks) in selected {
+            let &(issuer, through) = erases.get(*issuer_slot as usize).ok_or_else(invalid)?;
+            if !marks.within_prefix(through) { return Err(invalid()); }
             let iid = *iid;
             affected_tables.insert(table.clone());
             // Where the row's source records are held: a set's, and, at a split place, the owner's own partial, which retires
@@ -403,7 +411,7 @@ impl DbHead {
                 held.push((key.clone(), place.to_vec(), epochs.source_versions(iid.0).collect()));
             }
             for (key, place, versions) in held {
-                let retired = marks.retired(iid, &versions);
+                let retired = marks.retired(&applying, issuer, &versions);
                 if !retired.is_empty() {
                     sources.entry((key, place)).or_default().retired.extend(retired);
                 }
@@ -496,7 +504,7 @@ impl DbHead {
         let head = self.head();
         if decision <= head.basis.version() { return Err(invalid()); }
         let cut = TimedCut { basis: rtdb_value::coord::Cut::new(head.basis.database_id(), decision.0), system_time: head.system_time };
-        let evidence = self.prepare_masked_text_erase(cut, subjects)?.corrections;
+        let evidence = self.prepare_masked_text_erase(cut, erases, subjects)?.corrections;
         self.with_owner_corrected_lineage_mask(owner, decision, erases, evidence, floor)
     }
 
@@ -1267,7 +1275,8 @@ mod tests {
             (a, contribution(-1, -3)), (newer, contribution(1, 5)),
         ]), Version(0))?;
         let inventory = crate::catalog::roots::host_inventory();
-        let mut head = DbHead::genesis([1; 16]).advance(cut(11, 110))?.admit_schemas(
+        let mut head = DbHead::genesis([1; 16]).with_ancestors([9; 16], 4, &DbHead::genesis([9; 16]))
+            .advance(cut(11, 110))?.admit_schemas(
             SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory,
         )?;
         head.install_text_epochs(key.clone(), b"left".to_vec(), left);
@@ -1299,14 +1308,14 @@ mod tests {
                 versions: BTreeMap::new(),
             },
         ];
-        let plan = head.prepare_inherited_text_erase(cut(20, 110), &suffix)?;
+        let erases = [([9; 16], 7)];
+        let plan = head.prepare_masked_text_erase(cut(20, 110), &erases, &masked_text_subjects(&suffix))?;
         assert_eq!(plan.affected_tables, BTreeSet::from([table.clone(), legacy]));
         let edits = plan.corrections.source_transitions();
         assert_eq!(edits[&(key.clone(), b"left".to_vec())].retired, BTreeSet::from([a]));
         assert_eq!(edits[&(key.clone(), b"right".to_vec())].retired, BTreeSet::from([b]));
         let section = Framed::encode(&plan.corrections)?.into_untyped();
         let evidence: TextEraseCorrections = section.decode()?;
-        let erases = [([9; 16], 7)];
         assert!(head.with_corrected_lineage_mask(Version(21), &erases, evidence.clone()).is_err());
         let reflected = head.with_corrected_lineage_mask(Version(20), &erases, evidence)?;
         assert_eq!(reflected.head(), head.head());
@@ -1561,14 +1570,14 @@ mod tests {
             tables: BTreeMap::from([(table.clone(), BTreeMap::from([(Iid(a.iid), 2)]))]),
             versions: BTreeMap::new(),
         }];
-        let plan = head.prepare_inherited_text_erase(cut(20, 110), &suffix)?;
+        let erases = [([9; 16], 7)];
+        let plan = head.prepare_masked_text_erase(cut(20, 110), &erases, &masked_text_subjects(&suffix))?;
         let edits = plan.corrections.source_transitions();
         assert_eq!(edits[&(key.clone(), b"split".to_vec())].retired, BTreeSet::from([a]), "the owner's partial holds the row's record");
         assert!(plan.corrections.covers(&key, b"split"));
 
         let section = rtdb_value::schema::Framed::encode(&plan.corrections)?.into_untyped();
         let evidence: TextEraseCorrections = section.decode()?;
-        let erases = [([9; 16], 7)];
         assert!(head.fold_corrected_lineage_mask(Version(20), &erases, evidence.clone(), None).is_err(),
             "a partial is only ever corrected as a shard's");
         let reflected = head.fold_corrected_lineage_mask(Version(20), &erases, evidence, Some(3))?;
@@ -1577,6 +1586,23 @@ mod tests {
         let owed = reflected.owed_text_corrections(&key, b"split");
         assert_eq!(owed.iter().map(|owed| (owed.decision, owed.owner)).collect::<Vec<_>>(), vec![(20, 3)], "owed to the anchor, by owner 3");
         Ok(())
+    }
+
+    #[test]
+    fn text_retirement_distinguishes_tied_sources_on_diverged_histories() {
+        let (root, parent, child) = ([1; 16], [2; 16], [3; 16]);
+        let root_head = DbHead::genesis(root);
+        let parent_head = DbHead::genesis(parent).with_ancestors(root, 4, &root_head);
+        let child_head = DbHead::genesis(child).with_ancestors(parent, 5, &parent_head);
+        let applying = child_head.record_lineage_masks(Version(7), &[(root, 9), (parent, 9)]);
+        let source = |version| VersionId { iid: [1; 16], system_from: 100, version, ordinal: 1 };
+        let epoch = |version| EraseMark { time: Timestamp(100), version, ordinal: 1 };
+        let held = [source(4), source(5), source(6), source(7)];
+        let exact = InheritedEraseMarks { through: None, exact: BTreeSet::from([epoch(4), epoch(5), epoch(6)]) };
+        assert_eq!(exact.retired(&applying, root, &held), BTreeSet::from([source(4)]));
+        assert_eq!(exact.retired(&applying, parent, &held), BTreeSet::from([source(4), source(5)]));
+        let whole = InheritedEraseMarks { through: Some(epoch(9)), exact: BTreeSet::new() };
+        assert_eq!(whole.retired(&applying, root, &held), BTreeSet::from([source(4), source(5), source(6)]));
     }
 
     /// SHARD-v2 R57 §3.1: a place born split holds no set and so no history to sample. Its anchor starts the history empty at
