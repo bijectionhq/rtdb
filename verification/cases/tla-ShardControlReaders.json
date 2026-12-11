@@ -47,6 +47,11 @@
       "name": "tlc-shard-control-readers-stop-at-control",
       "config": "verification/tla/ShardControlReadersStopAtControl.cfg",
       "violation": "BoundedHomeRead"
+    },
+    {
+      "name": "tlc-shard-control-readers-ignore-prepared-root",
+      "config": "verification/tla/ShardControlReadersIgnorePreparedRoot.cfg",
+      "violation": "PreparedRootAccepts"
     }
   ]
 }

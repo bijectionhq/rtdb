@@ -5,7 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay refuses Control before the applied Prepare": "if\\s*control\\s*\\&\\&\\s*!self\\.control_prepared\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,[\\s\\S]*?if\\s*matches!\\(entry\\.record,\\s*Record::Shard\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*self\\.control_prepared\\s*=\\s*true;\\s*\\}"
+        "replay refuses Control when the predecessor placement fold is absent": "if\\s*control\\s*&&\\s*!self\\.home_prepared\\(\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "an opening checkpoint stands for Prepare only when the earlier prefix was trimmed": "let\\s*control_prepared\\s*=\\s*floor\\s*>\\s*Lsn\\(1\\)\\s*\\&\\&\\s*head\\.meta\\.shard_placement\\(\\)\\.registers_units\\(\\);"
+        "replay reads preparation from the placement fold including the opening checkpoint": "fn\\s+home_prepared\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*!self\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\s*\\}"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/shard/src/multi/home/resume.rs"
       ],
       "require": {
-        "home resume refuses Control before the applied Prepare": "FrameStream::Control\\s*=>\\s*\\{\\s*if\\s*!prepared\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,[\\s\\S]*?prepared\\s*\\|=\\s*matches!\\(placement,\\s*ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\);"
+        "home resume refuses Control when the predecessor placement fold is absent": "FrameStream::Control\\s*=>\\s*\\{\\s*if\\s+meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "placement Control requires registration from Prepare onward": "if\\s*!self\\.registers_units\\(\\)\\s*\\|\\|\\s*!record\\.is_control_entry\\(\\)\\s*\\{\\s*return\\s*Err\\("
+        "placement Control requires non-absent predecessor placement": "if\\s+self\\.is_absent\\(\\)\\s*\\|\\|\\s*!record\\.is_control_entry\\(\\)\\s*\\{\\s*return\\s*Err\\("
       }
     }
   ]

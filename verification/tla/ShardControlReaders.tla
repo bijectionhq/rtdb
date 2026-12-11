@@ -22,17 +22,20 @@ Inputs == {
     <<Prepare, Copy, Legacy>>
 }
 
-VARIABLES input, pos, rejected, prepared, home, control,
+VARIABLES input, rootPrepared, pos, rejected, prepared, home, control,
           top, lease, tenure, reached, stopped
 
-vars == <<input, pos, rejected, prepared, home, control,
+vars == <<input, rootPrepared, pos, rejected, prepared, home, control,
           top, lease, tenure, reached, stopped>>
 
 Init ==
-    /\ input \in Inputs
+    /\ \/ /\ input \in Inputs
+          /\ rootPrepared = FALSE
+       \/ /\ input = <<Lease, Mark, Copy>>
+          /\ rootPrepared = TRUE
     /\ pos = 0
     /\ rejected = FALSE
-    /\ prepared = FALSE
+    /\ prepared = (rootPrepared /\ Mutation # "ignore-prepared-root")
     /\ home = <<>>
     /\ control = <<>>
     /\ top = 0
@@ -74,9 +77,9 @@ ReadNext ==
        IF Admitted(f)
        THEN /\ pos' = pos + 1
             /\ FoldFrame(f)
-            /\ UNCHANGED input
+            /\ UNCHANGED <<input, rootPrepared>>
        ELSE /\ rejected' = TRUE
-            /\ UNCHANGED <<input, pos, prepared, home, control,
+            /\ UNCHANGED <<input, rootPrepared, pos, prepared, home, control,
                            top, lease, tenure, reached, stopped>>
 
 Spec == Init /\ [][ReadNext]_vars
@@ -88,7 +91,8 @@ MaxVersion(s) == CHOOSE m \in 0..20:
     (m = 0 \/ \E i \in 1..Len(s): s[i].v = m) /\ \A i \in 1..Len(s): s[i].v <= m
 
 PreparedControl == \A i \in 1..pos: input[i].stream = "control" =>
-    \E j \in 1..(i - 1): input[j].kind = "prepare"
+    rootPrepared \/ (\E j \in 1..(i - 1): input[j].kind = "prepare")
+PreparedRootAccepts == rootPrepared => ~rejected
 SeparatedStreams == home = HomeOnly(Prefix) /\ control = ControlOnly(Prefix)
 ControlAddressOrder == \A i \in 2..Len(control): Above(control[i], control[i - 1])
 LogTop == top = MaxVersion(Prefix)

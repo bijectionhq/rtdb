@@ -190,8 +190,6 @@ pub struct Committed {
     pub home: StreamIndex,
     /// Physical positions and independently ordered addresses of retained Control frames.
     control: Vec<(Lsn, (Version, u32))>,
-    /// A Prepare in the applied prefix, or in the authenticated prefix covered by the opening checkpoint.
-    control_prepared: bool,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
     /// The previous and the newest applied `RootPublish`: the two recovery roots (K = 2).
@@ -280,7 +278,6 @@ impl Committed {
             Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
         ));
         let head = crate::typed::derive::TypedProjections.restore_total_clearance(&head, &buffers, &catalogs.memory).await?;
-        let control_prepared = floor > Lsn(1) && head.meta.shard_placement().registers_units();
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
@@ -302,7 +299,6 @@ impl Committed {
             sharded: false,
             home: StreamIndex::default(),
             control: Vec::new(),
-            control_prepared,
             root,
             root_publishes,
             cut: None,
@@ -819,7 +815,7 @@ impl Committed {
         // A frame only home's log of a database of shards holds turns an aligned home replay so before anything of it is
         // read ahead or applied ([`Committed::begin_sharded`]).
         let control = entry.coordinates.stream == FrameStream::Control;
-        if !self.sharded && only_shards_hold(entry) && (!control || self.control_prepared) {
+        if !self.sharded && only_shards_hold(entry) && (!control || self.home_prepared()) {
             self.begin_sharded()?;
         }
         if control {
@@ -1034,12 +1030,16 @@ impl Committed {
         Ok(version)
     }
 
+    fn home_prepared(&self) -> bool {
+        !self.transactions.head().meta.shard_placement().is_absent()
+    }
+
     pub async fn apply(&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64) -> Result<Option<Receipt>> {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The log records are out of order"));
         }
         let control = entry.coordinates.stream == FrameStream::Control;
-        if control && !self.control_prepared {
+        if control && !self.home_prepared() {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Control frame precedes the first durable Prepare"));
         }
         let control_record = match &entry.record {
@@ -1405,9 +1405,6 @@ impl Committed {
             // Its header's witness is all it carries, folded above.
             Record::Beacon => {}
         }
-        if matches!(entry.record, Record::Shard(ShardRecord::Prepare { .. })) {
-            self.control_prepared = true;
-        }
         self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
         Ok(receipt)
     }
@@ -1531,6 +1528,31 @@ mod stage_2_tests {
 
         let repeated = state.apply(Lsn(5), lease(5, 1), 0).await.err().unwrap();
         assert_eq!(repeated.code, crate::errors::STREAM_REGRESSED);
+    }
+
+    #[tokio::test]
+    async fn control_reads_from_the_opening_placement_fold_without_a_prepare_frame() {
+        let database = Uuid::from_u128(42);
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
+        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2) };
+        let prepared = head.meta.fold_shard_record(&prepare, 2).unwrap();
+        let head = head.with_meta(Arc::new(prepared));
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await.unwrap();
+        let lease = Entry {
+            record: Record::Shard(ShardRecord::Lease {
+                lease_v: 12, lease_t: 90, lease_r: 10, issued: vec![], home_epoch: 7, tenure_from: Some(3),
+            }),
+            epoch: WriterEpoch(7),
+            fork: None,
+            sections: Default::default(),
+            witnessed: Vec::new(),
+            coordinates: FrameCoordinates { stream: FrameStream::Control, offset: -1, ordinal: 0 },
+        };
+        state.make_resident(Lsn(3), &lease).await.unwrap();
+        state.apply(Lsn(3), lease, 0).await.unwrap();
+        assert_eq!(state.stream_top(), Some(Version(2)));
+        assert_eq!(state.transactions.head().meta.shard_placement().lease().unwrap().through_version, 12);
     }
 
     #[test]

@@ -65,7 +65,6 @@ impl HomeResume {
         let mut resume = Self::after(Version(0), None);
         let mut marks = Vec::new();
         let mut cross = Vec::new();
-        let mut prepared = meta.shard_placement().registers_units();
         resume.home_epoch = meta.shard_placement().mark_fold_state().tenures().last().map_or(0, |row| row.home_epoch);
         let mut last_control = None;
         for (lsn, frame) in frames {
@@ -73,7 +72,7 @@ impl HomeResume {
             resume.last = resume.last.max(version);
             match frame.coordinates.stream {
                 FrameStream::Control => {
-                    if !prepared {
+                    if meta.shard_placement().is_absent() {
                         return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Control frame precedes the first durable Prepare"));
                     }
                     let address = (version, frame.coordinates.ordinal);
@@ -106,7 +105,6 @@ impl HomeResume {
                         | ShardRecord::Lease { .. } | ShardRecord::ScanCovered { .. })) = &frame.record
                     {
                         meta = meta.fold_shard_record(placement, version.0)?;
-                        prepared |= matches!(placement, ShardRecord::Prepare { .. });
                     }
                     if ships_to_shards(&frame.record, &frame.sections) {
                         resume.globals.push(GlobalRecord { version, record: frame.record.clone(), sections: frame.sections.clone() });

@@ -1371,7 +1371,7 @@ impl ShardPlacement {
     }
 
     pub(super) fn fold_control_frame(&self, record: &ShardRecord, at: u64) -> Result<Self> {
-        if !self.registers_units() || !record.is_control_entry() {
+        if self.is_absent() || !record.is_control_entry() {
             return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH, "A Control frame requires a prepared home and a placement-control record"));
         }
         self.fold_frame(record, at, true)

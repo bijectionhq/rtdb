@@ -12980,14 +12980,14 @@ class ShellTests(unittest.TestCase):
 
     def test_control_stream_reader_laws(self):
         for shell, law, original, replacement in (
-            ("control-only-after-prepare", "replay refuses Control before the applied Prepare",
-             "if control && !self.control_prepared {", "if false {"),
-            ("control-only-after-prepare", "an opening checkpoint stands for Prepare only when the earlier prefix was trimmed",
-             "floor > Lsn(1) && head.meta.shard_placement().registers_units()", "head.meta.shard_placement().registers_units()"),
-            ("control-only-after-prepare", "home resume refuses Control before the applied Prepare",
-             "if !prepared {", "if false {"),
-            ("control-only-after-prepare", "placement Control requires registration from Prepare onward",
-             "!self.registers_units() || !record.is_control_entry()", "!record.is_control_entry()"),
+            ("control-only-after-prepare", "replay refuses Control when the predecessor placement fold is absent",
+             "if control && !self.home_prepared() {", "if false {"),
+            ("control-only-after-prepare", "replay reads preparation from the placement fold including the opening checkpoint",
+             "!self.transactions.head().meta.shard_placement().is_absent()", "self.records.iter().any(|record| matches!(record, Record::Shard(ShardRecord::Prepare { .. })))"),
+            ("control-only-after-prepare", "home resume refuses Control when the predecessor placement fold is absent",
+             "if meta.shard_placement().is_absent() {", "if false {"),
+            ("control-only-after-prepare", "placement Control requires non-absent predecessor placement",
+             "self.is_absent() || !record.is_control_entry()", "!record.is_control_entry()"),
             ("control-stream-sites", "Control reserves its own stream ordinal",
              "Self::Control => Self::CONTROL_ORDINAL,", "Self::Control => 0,"),
             ("control-stream-sites", "Control and Shard bits are mutually exclusive",

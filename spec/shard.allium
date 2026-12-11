@@ -82,7 +82,8 @@ entity LeaseUnderCeiling {
 }
 
 -- R87 §2.10.5–§2.10.8, step 0a: readers recognize the reserved Control stream in home's log.
--- A durable first-split Prepare precedes every Control frame, and the checkpoint preserves that preparation across trim.
+-- Control requires non-absent folded placement at its predecessor (P_state), from the opening root or the applied prefix.
+-- The first durable Prepare makes the fold non-absent, and a checkpoint preserves that preparation across trim.
 -- Home's data versions increase in their own stream; Control addresses increase by (version, ordinal) independently.
 -- Replay folds Control in append order into placement and takes the sequencer's starting bound over both streams.
 -- A Control Lease records durable version, time and reservation bounds and raises its named issued bounds.
@@ -94,14 +95,14 @@ entity LeaseUnderCeiling {
 -- The decoder rollout emits the legacy frame format until step 0b.
 
 entity ControlPrefix {
-    durable_prepare: Boolean
+    predecessor_placement_is_absent: Boolean
     control_frame_accepted: Boolean
     last_home_version: Integer
     last_control_version: Integer
     replayed_log_top: Integer
 
-    invariant ControlRequiresDurablePrepare {
-        control_frame_accepted implies durable_prepare
+    invariant ControlRequiresPreparedFold {
+        control_frame_accepted implies not predecessor_placement_is_absent
     }
 
     invariant BothStreamsBoundTheReplayedLogTop {

@@ -3571,3 +3571,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4 and §2.12 X9, SHARD-v2 §4 and R60 §1 F1, `spec/shard.allium` X9, `verification/tla/CoordinatorTrimX9.tla`.
 - mutation-controls: Omit a participant, accept missing evidence, omit Refuse, or route trims to the old Home RPC.
 - shell classifications: MOVED — own-wake, seated-trim, handed-trim, named-floor and shard-remote-run. LOST — none.
+
+## R87 step 0b folded Control admission
+
+- status: todo
+- files: `rust/crates/tx/src/replay.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/shard/src/multi/home/resume.rs`.
+- obligation: Admit Control only when the predecessor placement fold is non-absent, including on an opening root with no retained Prepare frame.
+- maps-to: R87 §2.10.8 m-l, `spec/shard.allium` `ControlRequiresPreparedFold`, `verification/tla/ShardControlReaders.tla` `PreparedControl` and `PreparedRootAccepts`.
+- mutation-controls: Bypass the predecessor fold in replay, resume or placement, or require a retained Prepare despite a prepared root.
+- shell classifications: MOVED — preparation admission at replay, replay's aligned switch and Home resume now bind to P_state. LOST — none.
