@@ -609,3 +609,13 @@ entity AnchorAtCut {
 -- The selected node uses its authenticated pool to install the receiver head, continuing the bootstrap database through Logkeeper’s live move when the pools differ.
 -- A restarted receiver resumes the recorded live move and only begins serving after it adopts the Place.
 -- A peer speaking for the placed shard presents a current member certificate from the pool of the installed owner head.
+
+-- R84 Appendix F, L2: grants carry the latest enrollment version and continue while enrollment is pending or unavailable.
+-- Each writer open and each drain starts with no usable enrollment version, and a delayed register read from before the drain is refused for retry.
+-- A custody claim may use the owner's folded enrollment only when the grant's version of the enrollment has folded below the decision.
+-- A register-store outage during enrollment gives the claim a retryable unavailable refusal.
+-- Home publishes the observed replacement as an ordered FencesEnrolled global for the current open and incarnation.
+-- Home records vf from the landed global only when the read remains current, and each owner folds that control at home's version.
+-- The home opener reads each enrolled namespace once per refresh, renews directory entries only across store epochs, and leaves the grant path running during store reads.
+-- An omitted tag loses claim admission when the owner folds the enrollment replacement.
+-- A lineage mutation carries the counter sampled at its register read to home’s ordered append check.

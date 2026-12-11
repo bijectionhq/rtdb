@@ -69,6 +69,9 @@ pub async fn fold_exact(
             fold_global(state, buffers, global, own).await?;
         }
         if reads_unwritten(frame.version) {
+            if let Some(section) = frame.sections.section(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME) {
+                state.fold_control(|meta| meta.fold_control(section, frame.version.0))?;
+            }
             fold_table_free_meta(state, frame.version, &frame.sections)?;
             continue;
         }
@@ -160,8 +163,9 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
             <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME => {
                 state.fold_control(|meta| meta.fold_control(section, global.version.0))?;
             }
-            // SHARD-v2 R60 P1 K-a: the settled carries fold at home's version, as the live shard folds them.
-            <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => {
+            // R60 P1 carry settlement and R84 fence enrollment fold at home's version.
+            <rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME
+            | <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => {
                 state.fold_control(|owner| owner.fold_control(section, global.version.0))?;
             }
             _ => {}

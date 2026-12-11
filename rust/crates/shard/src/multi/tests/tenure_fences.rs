@@ -25,7 +25,7 @@ async fn tenure_fence_edits_fold_at_homes_version_on_live_and_replayed_owners() 
     let incarnation = home.head().meta.fence_incarnation();
     let request = request.with_fence_admission(FenceAdmission {
         incarnation, namespace, enrolled: [lineage.ledger].into_iter().collect(), current_lineage,
-    }).unwrap();
+    }).unwrap().with_fence_read_count(0).unwrap();
 
     let mut misrouted = request.clone();
     misrouted.anchor = Place::At([0x80, 0, 0, 0]);
@@ -46,4 +46,65 @@ async fn tenure_fence_edits_fold_at_homes_version_on_live_and_replayed_owners() 
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
     crate::owner::reads::exact::fold_exact(&mut replayed, &buffers, &[], &globals, version, shard).await.unwrap();
     assert_eq!(replayed.head().meta.fence_floors(), floors);
+
+    use rtdb_fold_persisted::history::FencesEnrolled;
+    use rtdb_tx::transact::FencePremises;
+    use rtdb_typed::{fence::{FenceClaim, FenceRefusal}, submit::{Evidence, Refusal}};
+    let event = FencesEnrolled { incarnation, open: NonZeroU64::new(HOME_EPOCH.0).unwrap(),
+        tags: [((namespace, lineage.ledger), issuer)].into_iter().collect(),
+    };
+    database.home.publish_fences_enrolled(database.home.begin_fence_read(), &home.head().meta, &event).await.unwrap();
+    let far = placed::name_in(owner.head().snapshot().lineage_keys(), 0x80);
+    let custody = |owner: &ShardWriter, retry, id: &[u8]| {
+        let ShardRequest::Plain(request) =
+            placed::anchored(owner, typed(owner, retry, vec![], vec![placed::put(&far, id)]))
+        else { unreachable!() };
+        ShardRequest::Plain(request.with_fence_premises(FencePremises {
+            claims: vec![FenceClaim { fence, value: NonZeroU64::new(9).unwrap() }],
+            expected_incarnation: Some(incarnation),
+        }).unwrap())
+    };
+    let admitted = custody(&owner, 34, b"admitted");
+    assert!(applied(&judged(&mut owner, admitted).await));
+
+    database.home.drain_fence_grants().unwrap();
+    let replacement = FencesEnrolled { tags: Default::default(), ..event };
+    database.home.publish_fences_enrolled(
+        database.home.begin_fence_read(), &home.head().meta, &replacement,
+    ).await.unwrap();
+    let stale = custody(&owner, 35, b"stale");
+    assert!(matches!(judged(&mut owner, stale).await,
+        Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { .. }))));
+    assert!(owner.head().meta.fence_floors().claim_enrollment(namespace, lineage.ledger).is_none());
+    assert!(!placed::written_at(&owner, &far, b"stale").await);
+}
+
+#[tokio::test]
+async fn tenure_fence_claims_during_store_outage_are_retryable_and_plain_batches_proceed() {
+    use rtdb_tx::transact::FencePremises;
+    use rtdb_typed::fence::FenceClaim;
+
+    let (database, _home, mut owner) = placed::defined().await;
+    let far = placed::name_in(owner.head().snapshot().lineage_keys(), 0x80);
+    let ShardRequest::Plain(request) =
+        placed::anchored(&owner, typed(&owner, 32, vec![], vec![placed::put(&far, b"claimed")]))
+    else { unreachable!() };
+    let fence = FenceId {
+        namespace: FenceNamespace::of_principal(PRINCIPAL),
+        key: FenceKey { lineage: FenceLineage::first(DatabaseId([7; 16])), slot: 1 },
+    };
+    let claim = request.with_fence_premises(FencePremises {
+        claims: vec![FenceClaim { fence, value: NonZeroU64::MIN }], expected_incarnation: None,
+    }).unwrap();
+    use rtdb_typed::{fence::FenceRefusal, submit::{Evidence, Refusal}};
+    let waiting = judged(&mut owner, ShardRequest::Plain(claim.clone())).await;
+    assert!(matches!(waiting, Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { .. }))));
+    database.home.fence_registers_unavailable(database.home.begin_fence_read()).unwrap();
+    let refused = owner.transact(&[claim]).await.remove(0).unwrap_err();
+    assert_eq!(refused.code, rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
+    assert!(!placed::written_at(&owner, &far, b"claimed").await);
+
+    let plain = placed::anchored(&owner, typed(&owner, 33, vec![], vec![placed::put(&far, b"plain")]));
+    assert!(applied(&judged(&mut owner, plain).await));
+    assert!(placed::written_at(&owner, &far, b"plain").await);
 }

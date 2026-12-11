@@ -323,6 +323,11 @@ impl ShardReader {
     /// answered a version, it holds every frame of the shard's stream at or below that version.
     pub fn head(&self) -> Option<HeadState> { self.progress.head() }
 
+    /// Wakes home's fence opener when a first fence mutation reaches the durable head.
+    pub(crate) fn published_heads(&self) -> watch::Receiver<Option<HeadState>> {
+        self.progress.published.subscribe()
+    }
+
     /// Waits, for no longer than the reader's patience, until every handoff at or below `through` that gave this shard cells has
     /// been adopted (SHARD-v2 R57 §3.1): a read at a cut between a `Place` and its `Adopted` would sum a receiver that does not
     /// yet hold the partials the giver moved. A wait that runs out refuses [`SHARD_INCOMPLETE`]'s code, retryably, and never

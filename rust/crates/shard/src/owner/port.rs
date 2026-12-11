@@ -2,6 +2,8 @@
 //! committed frames. Its one implementation today is home in the same process ([`super::Home`]); the same calls can go
 //! over the network later.
 
+use std::num::NonZeroU64;
+
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_value::coord::WriterEpoch;
@@ -114,6 +116,22 @@ pub struct GrantAsk {
     pub asks: Vec<Ask>,
 }
 
+/// Home's enrollment at the point it issued a grant (R84 Appendix F).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FenceGrant {
+    #[default]
+    Pending,
+    Unavailable,
+    FoldedAt(NonZeroU64),
+}
+
+impl FenceGrant {
+    /// An owner may use the grant only after folding the enrollment below its decision.
+    pub(crate) fn folded_before(self, through: Version, decision: Version) -> bool {
+        matches!(self, Self::FoldedAt(vf) if vf.get() <= through.0 && vf.get() < decision.0)
+    }
+}
+
 /// One transaction's grant: `(v, v + 1?, t, shard, epoch, home epoch)` (V9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShardGrant {
@@ -133,6 +151,7 @@ pub struct ShardGrant {
     pub shard: ShardId,
     pub epoch: u64,
     pub home_epoch: WriterEpoch,
+    pub fence_enrollment: FenceGrant,
 }
 
 impl ShardGrant {
@@ -199,15 +218,17 @@ pub struct ShardFrame {
     /// The table OIDs after a home transaction changes its placement declarations (R79 §3.1).
     /// The declarations themselves are in the transaction's sections. Only the local home writer sets this projection.
     pub(crate) placed_tables: Option<std::collections::BTreeSet<u32>>,
+    /// A home-local approval for a lineage mutation, checked again by the ordered appender.
+    pub(crate) fence_read: Option<(rtdb_typed::fence::FenceNamespace, u64)>,
 }
 
 impl ShardFrame {
     pub fn record(version: Version, record: Record) -> Self {
-        Self { version, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None }
+        Self { version, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None, fence_read: None }
     }
 
     pub fn sections(version: Version, sections: rtdb_history::Entry) -> Self {
-        Self { version, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None }
+        Self { version, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None, fence_read: None }
     }
 
     /// This frame, its owner's append covering instead of guarding the advances `guarded` names (SHARD-v2 R73).

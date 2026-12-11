@@ -63,6 +63,9 @@ use crate::{
 use super::xacts::{Owed, Predicted, XactEnd, XactLedger};
 
 mod adoption;
+mod tenure;
+pub use tenure::FenceRead;
+pub(crate) use tenure::FenceOpener;
 mod cursor_holds;
 mod failover;
 mod flush_mail;
@@ -200,6 +203,7 @@ struct HomeState {
     unreachable: BTreeSet<ShardId>,
     /// The owners' client versions whose acknowledgement the pause holds at admission until its cut is fixed (SHARD-v2 R60 L1).
     held: BTreeSet<(ShardId, Version)>,
+    fences: tenure::FenceOpen,
 }
 
 /// A restore or placement record refused because a participant it involves has an open cross-shard transaction: it
@@ -305,7 +309,11 @@ impl HomeState {
             self.fold_loss(loss);
             stage_2_record = true;
         }
+        if sections.section(<rtdb_fold_persisted::history::FenceEdits as rtdb_value::schema::Schema>::NAME).is_some() {
+            self.fences.edited_at(version);
+        }
         if let Ok(Some(restored)) = restored_section(sections) {
+            self.fences.restored_at(version);
             let cap = Timestamp(restored.cap);
             self.previous = Some(self.previous.map_or(cap, |previous| previous.max(cap)));
             // SHARD-v2 R60 §3: the restore fences the reservation book at its own record, as every replay's placement map does.
@@ -381,6 +389,7 @@ struct Queued {
     reply: oneshot::Sender<Result<Option<Bound>>>,
     /// Home appends the batch on its shard's behalf (SHARD-v2 §4 X4): a participant's cross-shard copy.
     on_behalf: bool,
+    fence_read: Option<FenceRead>,
 }
 
 /// A global record home began and has not yet appended: until [`PendingGlobal::commit`] or a drop, no grant to
@@ -404,7 +413,11 @@ impl PendingGlobal {
     pub fn version(&self) -> Version { self.version }
 
     /// Appends the record at its version and ships it to every shard with their next grant.
-    pub async fn commit(mut self) -> Result<Bound> {
+    pub async fn commit(self) -> Result<Bound> {
+        self.commit_ordered(None).await
+    }
+
+    async fn commit_ordered(mut self, fence_read: Option<FenceRead>) -> Result<Bound> {
         // SHARD-v2 R60 R1: a loss record gates grants but never waits on A20, since it decides what A20 waits for.
         let a20 = self.waits_on_a20();
         // R60 M2: a global withdrawn while it waits (an undecided `Xact` below it names an owner past X8) is dropped here with its
@@ -419,7 +432,7 @@ impl PendingGlobal {
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch,
             frames: vec![crate::ShardFrame::record(self.version, record).with_sections(sections)], released: Vec::new(),
         };
-        let landed = self.home.submit(batch).await.and_then(|bound| bound
+        let landed = self.home.submit_ordered(batch, fence_read).await.and_then(|bound| bound
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A global record's submission appends it")));
         // R79 §3.1: a Mark waits for every global of home's below it to fold; this one landed or failed.
         self.home.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
@@ -565,6 +578,7 @@ impl Home {
 
     fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Arc<Self> {
         let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, xacts, gating, erased_through, .. } = resume;
+        let fences = tenure::FenceOpen::new(meta.fence_incarnation());
         // SHARD-v2 §5.1 K8: every scoped grant the log recorded is a scoped transaction, decided by its `Xact` or voided by its
         // coordinator's installed end; a successor rebuilds them before it raises any mark.
         let mut xacts = xacts;
@@ -647,6 +661,7 @@ impl Home {
                 declared: BTreeMap::new(),
                 unreachable: BTreeSet::new(),
                 held: BTreeSet::new(),
+                fences,
             }),
             globals_committed: watch::channel(0).0,
             idle: Notify::new(),
@@ -1356,7 +1371,7 @@ impl Home {
                 }
                 Ok(Some(batch)) => {
                     let (reply, _) = oneshot::channel();
-                    state.queue.push(Queued { batch, reply, on_behalf: true });
+                    state.queue.push(Queued { batch, reply, on_behalf: true, fence_read: None });
                     queued = true;
                 }
                 Ok(None) => state.xacts.owe(behalf),
@@ -1507,6 +1522,22 @@ impl Home {
         }
     }
 
+    async fn submit_ordered(&self, batch: FrameBatch, fence_read: Option<FenceRead>) -> Result<Option<Bound>> {
+        if batch.shard != ShardId::HOME {
+            return Err(stale("A shard other than home appends to its own database, never to home's log"));
+        }
+        let (reply, answer) = oneshot::channel();
+        let lead = {
+            let mut state = self.lock();
+            state.queue.push(Queued { batch, reply, on_behalf: false, fence_read });
+            !std::mem::replace(&mut state.appending, true)
+        };
+        if lead {
+            self.lead().await;
+        }
+        answer.await.map_err(|_| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home dropped a submission it queued"))?
+    }
+
     /// Drains the submission queue, one group at a time, until it is empty ([`take_group`]).
     async fn lead(&self) {
         loop {
@@ -1549,13 +1580,17 @@ impl Home {
                 .collect();
             // The placement map as the group's own `Place` records leave it, which later batches of the group are
             // checked against, so a fenced epoch's frame queued after its fence is refused.
+            let grouped_fence_edit = queued.iter().any(|queued| queued.fence_read.is_some())
+                && queued.iter().flat_map(|queued| &queued.batch.frames).any(|frame| {
+                    frame.sections.section(<rtdb_fold_persisted::history::FenceEdits as rtdb_value::schema::Schema>::NAME).is_some()
+                });
             let mut group_meta: Option<DbHead> = None;
-            for Queued { batch, reply, on_behalf } in queued {
+            for Queued { batch, reply, on_behalf, fence_read } in queued {
                 if batch.shard == ShardId::HOME
                     && let Some(first) = batch.frames.first()
                     && state.begun.range(..first.version).any(|begun| !in_group.contains(begun))
                 {
-                    state.deferred.push(Queued { batch, reply, on_behalf });
+                    state.deferred.push(Queued { batch, reply, on_behalf, fence_read });
                     continue;
                 }
                 let fence_verdict = match &fence {
@@ -1566,6 +1601,7 @@ impl Home {
                     Err(error) => Err(error.clone()),
                 };
                 let verdict = fence_verdict
+                    .and_then(|()| state.admit_fence_enrollment(&batch, fence_read, grouped_fence_edit))
                     .and_then(|()| Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch))
                     .and_then(|()| admit_terms(&batch, lower))
                     // The cross-shard records (SHARD-v2 §4): a writer appends only its coordinator's `Xact`.
@@ -1926,6 +1962,7 @@ impl Home {
                     let grants = grants.into_iter().map(|grant| ShardGrant {
                         version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,
                         commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,
+                        fence_enrollment: state.fences.grant(),
                     }).collect();
                     let stream = pushed_frames(&state, ask.shard, ask.applied_through);
                     return Ok(Some(Granted { grants, globals, stream, erased_through: state.erased_through }));
@@ -2051,6 +2088,7 @@ impl Home {
                         grants: taken.iter().map(|grant| ShardGrant {
                             version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,
                             commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,
+                            fence_enrollment: state.fences.grant(),
                         }).collect(),
                         globals, stream, erased_through: state.erased_through,
                     };
@@ -2186,19 +2224,7 @@ impl crate::OwnerPort for Home {
     }
 
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> {
-        if batch.shard != ShardId::HOME {
-            return Err(stale("A shard other than home appends to its own database, never to home's log"));
-        }
-        let (reply, answer) = oneshot::channel();
-        let lead = {
-            let mut state = self.lock();
-            state.queue.push(Queued { batch, reply, on_behalf: false });
-            !std::mem::replace(&mut state.appending, true)
-        };
-        if lead {
-            self.lead().await;
-        }
-        answer.await.map_err(|_| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home dropped a submission it queued"))?
+        self.submit_ordered(batch, None).await
     }
 
     async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
@@ -2411,7 +2437,7 @@ mod group_tests {
             shard: ShardId(shard), epoch: 1, home_epoch: WriterEpoch(7), frames, released: Vec::new(),
             terms: AppendTerms { admit_before: None },
         };
-        Queued { batch, reply: oneshot::channel().0, on_behalf: false }
+        Queued { batch, reply: oneshot::channel().0, on_behalf: false, fence_read: None }
     }
 
     fn shards(group: &[Queued]) -> Vec<u32> { group.iter().map(|queued| queued.batch.shard.0).collect() }

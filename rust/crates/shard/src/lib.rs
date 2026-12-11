@@ -45,7 +45,7 @@ mod test_support;
 
 use std::sync::Arc;
 
-pub use multi::home::{ATTACH_TTL, Attached, FLOOR_WAIT, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SCOPE_MAIL_WAIT, SCOPE_REPORTS_HELD, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TurnOrder};
+pub use multi::home::{ATTACH_TTL, Attached, FLOOR_WAIT, FenceRead, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SCOPE_MAIL_WAIT, SCOPE_REPORTS_HELD, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TurnOrder};
 pub use multi::own::own_log::{
     MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
@@ -68,7 +68,7 @@ pub use multi::row_restore::RowRestore;
 pub use owner::home::log::{DeadlineSink, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use owner::port::{
     OwnerPort,
-    AppendTerms, Ask, Bound, CommittedFrame, ReserveAsk, TurnAsk, TurnCheckAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
+    AppendTerms, Ask, Bound, CommittedFrame, FenceGrant, ReserveAsk, TurnAsk, TurnCheckAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
     SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, StagingGround, StreamRound, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
 };
 /// The reservation types a shard port's reserve and turn calls speak, which a transport carries without a dependency of its own on

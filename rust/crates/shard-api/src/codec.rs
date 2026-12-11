@@ -1,7 +1,7 @@
 //! The messages of `rtdb.shard.v1` and the shard runtime's own types, each into the other. A record travels as the log
 //! record's own wire bytes and a section list as the history entry's, so a frame is the bytes the shard appends.
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::BTreeSet, num::NonZeroU64, time::Duration};
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId}};
@@ -13,7 +13,7 @@ use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, ReservationLimi
 use rtdb_wire::shard::v1 as pb;
 use rtdb_shard::{
     reservation::{AfterConflict, Check, Footprint, Grant, InvalidDescriptor, Refusal, Requirement, Rival, Standing, Ticket, Turn},
-    AppendTerms, Ask, BatchGranted, Report, ReserveAsk, SubmitAnswer, TurnCheckAsk, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
+    AppendTerms, Ask, BatchGranted, Report, ReserveAsk, SubmitAnswer, TurnCheckAsk, CommittedFrame, FenceGrant, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
     ShardGrant, ShardRoot, StagingWork, StreamRound, XactAsk, XactEnd, DueTarget, JobsReport, OwedScope, ScopeJobDue,
 };
 
@@ -207,10 +207,16 @@ fn grant(grant: &ShardGrant) -> pb::Grant {
         Ok(time) => pb::grant::Time::Granted(time.0),
         Err(refusal) => pb::grant::Time::Refused(time_refusal(refusal)),
     };
+    use pb::grant::FenceEnrollment;
+    let fence_enrollment = match grant.fence_enrollment {
+        FenceGrant::Pending => None,
+        FenceGrant::Unavailable => Some(FenceEnrollment::FenceRegistersUnavailable(pb::Empty {})),
+        FenceGrant::FoldedAt(vf) => Some(FenceEnrollment::Vf(vf.get())),
+    };
     pb::Grant {
         version: grant.version.0, terminal: grant.terminal.map(|version| version.0), time: Some(time),
         commit_ts: grant.commit_ts.0, witnessed_lo: grant.witnessed_lo.0, shard: grant.shard.0, epoch: grant.epoch,
-        home_epoch: grant.home_epoch.0, fit: window_fit(grant.fit) as i32,
+        home_epoch: grant.home_epoch.0, fit: window_fit(grant.fit) as i32, fence_enrollment,
     }
 }
 
@@ -235,11 +241,17 @@ fn grant_from(wire: &pb::Grant) -> Result<ShardGrant> {
         pb::grant::Time::Granted(time) => Ok(Timestamp(*time)),
         pb::grant::Time::Refused(refusal) => Err(time_refusal_from(refusal)?),
     };
+    use pb::grant::FenceEnrollment;
+    let fence_enrollment = match &wire.fence_enrollment {
+        None | Some(FenceEnrollment::Vf(0)) => FenceGrant::Pending,
+        Some(FenceEnrollment::FenceRegistersUnavailable(_)) => FenceGrant::Unavailable,
+        Some(FenceEnrollment::Vf(vf)) => FenceGrant::FoldedAt(NonZeroU64::new(*vf).ok_or_else(|| malformed("fence enrollment version"))?),
+    };
     Ok(ShardGrant {
         version: Version(wire.version), terminal: wire.terminal.map(Version), time, fit: window_fit_from(wire.fit)?,
         commit_ts: Timestamp(wire.commit_ts),
         witnessed_lo: Timestamp(wire.witnessed_lo), shard: ShardId(wire.shard), epoch: wire.epoch,
-        home_epoch: WriterEpoch(wire.home_epoch),
+        home_epoch: WriterEpoch(wire.home_epoch), fence_enrollment,
     })
 }
 

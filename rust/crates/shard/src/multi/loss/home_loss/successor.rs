@@ -421,7 +421,7 @@ mod tests {
         unlisted.raise(fence, value, raised_at);
         let issuer = FenceIssuer { store_epoch: 2, generation: NonZeroU64::new(3).unwrap(), lineage };
         let stamp = LineageStamp::new(issuer, Default::default(), lineage).unwrap();
-        unlisted.record_issuer(namespace, &FenceWrite::Stamp(stamp)).unwrap();
+        unlisted.record_issuer(namespace, &FenceWrite::Stamp { stamp, ledger: false }).unwrap();
 
         let birth = inherit_surviving_fences(&birth, &[], &[unlisted.clone()]).unwrap();
         let floors = birth.fence_floors();

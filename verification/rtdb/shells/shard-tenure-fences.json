@@ -15,7 +15,9 @@
       "require": {
         "live owner folds the global fence edits at home's version (R84 F3)": "self\\.pipeline\\.fold_global\\(tx\\.metadata\\(\\), global\\.version\\.0, tx\\.receipt\\(\\)\\.system_time\\)\\?;",
         "the live writer consumes shipped globals before deciding at a grant (SHARD-v2 Section 5, R84 F3)": "async fn decide_granted\\([\\s\\S]*?self\\.take_granted\\(&granted\\)\\.await\\?;[\\s\\S]*?pipeline\\.decide_kernel",
-        "tenure fence mutations route only to home (R84 Section 3.1)": "fn home_only\\([^\\n]*\\n[^\\n]*\\n\\s*\\|\\| request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.has_fence_writes\\(\\)\\)"
+        "tenure fence mutations route only to home (R84 Section 3.1)": "fn home_only\\([^\\n]*\\n[^\\n]*\\n\\s*\\|\\| request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.has_fence_writes\\(\\)\\)",
+        "live owner folds the enrollment control at home's version (R84 Appendix F G1)": "<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME\\s*\\| <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => \\{\\s*self\\.pipeline\\.fold_control\\(\\|owner\\| owner\\.fold_control\\(section, global\\.version\\.0\\)\\)\\?;",
+        "the lineage approval travels on the frame to home (R84 Appendix F S1)": "frame\\.fence_read = request\\.fence_read_count\\(\\);\\s*frames\\.push\\(frame\\);"
       }
     },
     {
@@ -23,7 +25,8 @@
         "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
-        "owner replay folds the global fence edits at home's version (R84 F3)": "fold_table_free_meta\\(state, global\\.version, &global\\.sections\\)\\?;[\\s\\S]*?state\\.fold_global\\(tx\\.metadata\\(\\), version\\.0, tx\\.receipt\\(\\)\\.system_time\\)\\?;"
+        "owner replay folds the global fence edits at home's version (R84 F3)": "fold_table_free_meta\\(state, global\\.version, &global\\.sections\\)\\?;[\\s\\S]*?state\\.fold_global\\(tx\\.metadata\\(\\), version\\.0, tx\\.receipt\\(\\)\\.system_time\\)\\?;",
+        "replay folds enrollment even when row effects at the version are undone (R84 RC7 and Appendix F)": "if reads_unwritten\\(frame\\.version\\) \\{\\s*if let Some\\(section\\) = frame\\.sections\\.section\\(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME\\) \\{\\s*state\\.fold_control\\(\\|meta\\| meta\\.fold_control\\(section, frame\\.version\\.0\\)\\)\\?;"
       }
     },
     {
@@ -50,6 +53,54 @@
       "require": {
         "D′ collects surviving head registers outside the row cut (R84 RC7)": "if !bound\\.placed\\.contains_key\\(&shard\\) \\{[\\s\\S]*?let head = home\\.shard_root_head\\(base\\)\\.await\\?;\\s*surviving_fences\\.push\\(head\\.meta\\.fence_floors\\(\\)\\.clone\\(\\)\\);",
         "D′ joins the surviving head registers independently of the row cut (R84 RC7)": "inherit_surviving_fences\\(&head\\.meta, &heads, &surviving_fences\\)\\?[\\s\\S]*?birth\\.with_inherited_fence_floors\\(heads\\.iter\\(\\)\\.map\\(\\|\\(_, head\\)\\| head\\.meta\\.fence_floors\\(\\)\\)\\.chain\\(other_roots\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "home carries enrollment on both kinds of grant (R84 Appendix F G1)": "let grants = grants\\.into_iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),[\\s\\S]*?grants: taken\\.iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{[^}]*fence_enrollment: state\\.fences\\.grant\\(\\),",
+        "home runs the fence read check in the append's ordered admission (R84 Appendix F S1)": "\\.and_then\\(\\|\\(\\)\\| state\\.admit_fence_enrollment\\(&batch, fence_read, grouped_fence_edit\\)\\)\\s*\\.and_then\\(\\|\\(\\)\\| Self::admit_batch"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/tenure.rs"
+      ],
+      "require": {
+        "draining home invalidates old reads and clears enrollment on its grants (R84 Appendix F S1, G1)": "self\\.drain = self\\.drain\\.checked_add\\(1\\)\\.ok_or_else\\(rebuilt\\)\\?;\\s*self\\.grant = FenceGrant::Pending;[\\s\\S]*?state\\.fences\\.draining\\(\\) \\|\\| state\\.fences\\.reading\\(state\\.sequencer\\.home_epoch\\(\\)\\) != read",
+        "home admits the queued fence enrollment under the drain and incarnation then in force (R84 Appendix F S1)": "let Some\\(section\\) = frame\\.sections\\.section\\(FencesEnrolled::NAME\\) else \\{ continue \\};\\s*self\\.check_not_restoring\\(\\)\\?;\\s*let record: FencesEnrolled = section\\.decode\\(\\)\\?;[\\s\\S]*?read != Some\\(self\\.fences\\.reading\\(epoch\\)\\)\\s*\\|\\| record\\.open\\.get\\(\\) != epoch\\.0\\s*\\|\\| record\\.incarnation != self\\.fences\\.incarnation",
+        "home enables enrollment only after the ordered global lands and the token still matches (R84 Appendix F L2, G1)": "self\\.require_current_fence_read\\(read\\)\\?;[\\s\\S]*?let pending = self\\.begin_global_after_slot\\(rtdb_history::Entry::single\\(record\\)\\?\\)\\.await\\?;\\s*let bound = pending\\.commit_ordered\\(Some\\(read\\)\\)\\.await\\?;[\\s\\S]*?state\\.fences\\.reading\\(state\\.sequencer\\.home_epoch\\(\\)\\) != read \\|\\| record\\.incarnation != state\\.fences\\.incarnation[\\s\\S]*?state\\.fences\\.committed\\(bound\\.through\\);",
+        "the home opener does no cell I/O for an untagged database (R84 L2b)": "if namespaces\\.is_empty\\(\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let record = match self\\.observe",
+        "same-store tags need no directory put and stale-lineage tags are omitted (R84 Appendix F L2b, T1)": "if tag\\.lineage != current\\.lineage \\{\\s*continue;\\s*\\}\\s*if tag\\.store_epoch != current\\.store_epoch \\{\\s*self\\.registers\\.enroll\\(",
+        "a namespace drain invalidates enrollment before waiting for the issued append group (R84 Appendix F G1, S1)": "state\\.fences\\.drain\\(\\)\\?;\\s*state\\.fences\\.namespaces\\.insert\\(namespace, \\(count, NamespaceDrain::Active\\(rebuild\\)\\)\\);[\\s\\S]*?if !state\\.appending \\{\\s*if !state\\.lost_globals\\.is_empty\\(\\) \\{\\s*return Err\\(rebuilt\\(\\)\\);",
+        "home refuses a lineage mutation with a stale read counter at append (R84 Appendix F S1)": "Some\\(\\(_, NamespaceDrain::Active\\(_\\)\\)\\) => return Err\\(rebuilt\\(\\)\\),[\\s\\S]*?if frame\\.fence_read != Some\\(\\(namespace, count\\)\\) \\{\\s*return Err\\(rebuilt\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/port.rs"
+      ],
+      "require": {
+        "the grant envelope checks enrollment below the decision against the owner fold (R84 Appendix F G1)": "matches!\\(self, Self::FoldedAt\\(vf\\) if vf\\.get\\(\\) <= through\\.0 && vf\\.get\\(\\) < decision\\.0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/tenure.rs"
+      ],
+      "require": {
+        "the owner binds the ordered fence judge to the grant and owner fold (R84 Appendix F G1)": "let enrolled = grant\\.fence_enrollment\\.folded_before\\(self\\.globals_through, grant\\.version\\);[\\s\\S]*?Ok\\(Cow::Owned\\(request\\.clone\\(\\)\\.with_fence_gate\\(FenceGate \\{",
+        "an unavailable fence register refuses a custody claim retryably (R84 Appendix F L2)": "if !premises\\.claims\\.is_empty\\(\\) && grant\\.fence_enrollment == FenceGrant::Unavailable \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/codec.rs"
+      ],
+      "require": {
+        "the owner peer wire round-trips the enrollment version (R84 Appendix F G1)": "FenceGrant::FoldedAt\\(vf\\) => Some\\(FenceEnrollment::Vf\\(vf\\.get\\(\\)\\)\\),[\\s\\S]*?Some\\(FenceEnrollment::Vf\\(vf\\)\\) => FenceGrant::FoldedAt"
       }
     }
   ]

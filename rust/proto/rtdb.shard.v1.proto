@@ -107,6 +107,11 @@ message Grant {
   uint64 home_epoch = 9;
   // SHARD-v2 R55, additive: where the granted time sits against the ask's window. Unspecified is inside.
   WindowFit fit = 10;
+  // R84 Appendix F. An absent enrollment is vf = 0.
+  oneof fence_enrollment {
+    uint64 vf = 11;
+    Empty fence_registers_unavailable = 12;
+  }
 }
 
 enum WindowFit {

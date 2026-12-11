@@ -105,6 +105,18 @@ impl Plane for ShardPlane {
 
     fn home_epoch(&self, core: &WriterCore) -> Option<u64> { core.sharded().map(|sharded| sharded.home().home_epoch().0) }
 
+    async fn drain_fence_lineage(
+        &self, core: &mut WriterCore, namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid,
+    ) -> Result<Lsn> {
+        core.sharded().ok_or_else(no_runtime)?.home().drain_fence_lineage(namespace, rebuild).await
+    }
+
+    async fn resume_fence_lineage(
+        &self, core: &mut WriterCore, namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid,
+    ) -> Result<()> {
+        core.sharded().ok_or_else(no_runtime)?.home().resume_fence_lineage(namespace, rebuild)
+    }
+
     fn pinned_floor_time(&self, core: &WriterCore) -> Option<Timestamp> {
         core.sharded().and_then(|sharded| sharded.pinned_floor_time(ShardId::HOME))
     }

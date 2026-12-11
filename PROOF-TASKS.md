@@ -3450,3 +3450,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: `ScanDoesNotHaltLanes` and `ScanKeepsSnapshotObjects` bind the at-rest Prepare, live scan, home lane ordering, collection root union across compaction, and release after the last read. A closed unit is skipped at the decision cut. A restore stops the stale scan and drops its hold before installing the new incarnation.
 - maps-to: R87 §8(b), R56 K3 and X12, `spec/shard.allium`, `verification/tla/FirstSplitLiveScan.tla`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_first_split_live_scan`, `tlc-first-split-live-scan-halt`, and `tlc-first-split-live-scan-collect`.
+
+## R84 grant enrollment across home drains
+
+- status: todo
+- files: rust/crates/shard/src/multi/home/tenure.rs, rust/crates/shard/src/owner/port.rs, rust/crates/shard/src/owner/writer/tenure.rs
+- obligation: After a drain, only grants issued before the drain may rely on the old enrollment, and an owner decides a claim only with enrollment folded below its granted version.
+- maps-to: R84 Appendix F L2, S1, G1 and TH9.
+- mutation-controls: Keep the old grant enrollment after the drain, ignore a read issued before the drain, omit enrollment from a grant, bypass the owner's folded-version check or turn an unavailable register into a definite refusal.

@@ -19208,6 +19208,63 @@ class ShellTests(unittest.TestCase):
             occurrences = 2 if original.startswith("let fences =") else 1
             self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,), occurrences=occurrences)
 
+    def test_shard_tenure_grants_carry_the_current_fold_gate(self):
+        for law, original, mutant in (
+            ("home carries enrollment on both kinds of grant (R84 Appendix F G1)",
+             "fence_enrollment: state.fences.grant(),", "fence_enrollment: Default::default(),"),
+            ("draining home invalidates old reads and clears enrollment on its grants (R84 Appendix F S1, G1)",
+             "self.grant = FenceGrant::Pending;", ""),
+            ("draining home invalidates old reads and clears enrollment on its grants (R84 Appendix F S1, G1)",
+             "state.fences.draining() || state.fences.reading(state.sequencer.home_epoch()) != read", "false"),
+            ("the grant envelope checks enrollment below the decision against the owner fold (R84 Appendix F G1)",
+             "vf.get() <= through.0 && vf.get() < decision.0", "vf.get() < decision.0"),
+            ("the owner binds the ordered fence judge to the grant and owner fold (R84 Appendix F G1)",
+             "grant.fence_enrollment.folded_before(self.globals_through, grant.version)", "true"),
+            ("an unavailable fence register refuses a custody claim retryably (R84 Appendix F L2)",
+             "rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE", "rtdb_typed::errors::FENCE_LINEAGE_SUPERSEDED"),
+            ("the owner peer wire round-trips the enrollment version (R84 Appendix F G1)",
+             "Some(FenceEnrollment::Vf(vf.get()))", "None"),
+        ):
+            occurrences = 2 if original.startswith("fence_enrollment:") else 1
+            self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,), occurrences=occurrences)
+
+    def test_shard_enrollment_lands_before_it_enables_grants(self):
+        for law, original, mutant in (
+            ("home admits the queued fence enrollment under the drain and incarnation then in force (R84 Appendix F S1)",
+             "read != Some(self.fences.reading(epoch))", "false"),
+            ("home admits the queued fence enrollment under the drain and incarnation then in force (R84 Appendix F S1)",
+             "record.incarnation != self.fences.incarnation", "false"),
+            ("home enables enrollment only after the ordered global lands and the token still matches (R84 Appendix F L2, G1)",
+             "pending.commit_ordered(Some(read)).await?", "pending.commit().await?"),
+            ("home enables enrollment only after the ordered global lands and the token still matches (R84 Appendix F L2, G1)",
+             "state.fences.committed(bound.through);", "state.fences.committed(Version(1));"),
+            ("home runs the fence read check in the append's ordered admission (R84 Appendix F S1)",
+             ".and_then(|()| state.admit_fence_enrollment(&batch, fence_read, grouped_fence_edit))", ""),
+            ("live owner folds the enrollment control at home's version (R84 Appendix F G1)",
+             "<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME\n                | ", ""),
+            ("replay folds enrollment even when row effects at the version are undone (R84 RC7 and Appendix F)",
+             "state.fold_control(|meta| meta.fold_control(section, frame.version.0))?;\n            }\n            fold_table_free_meta",
+             "}\n            fold_table_free_meta"),
+        ):
+            self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,))
+
+    def test_shard_enrollment_replaces_tags_and_does_not_hold_grants(self):
+        for law, original, mutant in (
+            ("home refuses a lineage mutation with a stale read counter at append (R84 Appendix F S1)",
+             "frame.fence_read != Some((namespace, count))", "false"),
+            ("the lineage approval travels on the frame to home (R84 Appendix F S1)",
+             "frame.fence_read = request.fence_read_count();", ""),
+            ("the home opener does no cell I/O for an untagged database (R84 L2b)",
+             "if namespaces.is_empty() {", "if false {"),
+            ("same-store tags need no directory put and stale-lineage tags are omitted (R84 Appendix F L2b, T1)",
+             "if tag.store_epoch != current.store_epoch {", "if true {"),
+            ("same-store tags need no directory put and stale-lineage tags are omitted (R84 Appendix F L2b, T1)",
+             "if tag.lineage != current.lineage {", "if false {"),
+            ("a namespace drain invalidates enrollment before waiting for the issued append group (R84 Appendix F G1, S1)",
+             "state.fences.drain()?;", ""),
+        ):
+            self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,))
+
     def test_tenure_fences_keep_floors_and_reset_admission_at_birth(self):
         law = "a new incarnation joins source floors and resets confirmations (R84 F1, F2)"
         for line in ('floors\n                .join(listing)\n                .map_err(|_| invalid("Fence floor listings disagree on namespace authority"))?;',

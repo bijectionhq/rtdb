@@ -61,6 +61,7 @@ mod cross;
 pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, split_keys};
 mod entry;
 mod fence;
+mod tenure;
 #[path = "../multi/writer/fold_set.rs"]
 mod fold_set;
 #[cfg(test)]
@@ -763,6 +764,11 @@ impl ShardWriter {
         for section in crate::multi::floors::named_floor::owner_control_sections(sections, self.shard) {
             self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
         }
+        if self.shard == ShardId::HOME
+            && let Some(section) = sections.section(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME)
+        {
+            self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
+        }
         Ok(())
     }
 
@@ -1126,7 +1132,16 @@ impl ShardWriter {
                     continue;
                 }
             };
-            let request: &GuardedWrite = judged.as_ref().unwrap_or(request);
+            let request = match self.bind_tenure_fences(judged.as_ref().unwrap_or(request), grant) {
+                Ok(request) => request,
+                Err(error) => {
+                    released.push(grant.version);
+                    released.extend(grant.terminal);
+                    planned[index] = Some(Planned::Reply(Err(error)));
+                    continue;
+                }
+            };
+            let request = request.as_ref();
             // SHARD-v2 R40: a decision that carries a reservation turn keeps its candidate, which home's book orders it by.
             let ordered = request.turn().is_some();
             let mut candidate = None;
@@ -1198,6 +1213,7 @@ impl ShardWriter {
                         frame.placed_tables = Some(head.snapshot().table_catalog().placements_by_oid()
                             .into_iter().map(|(oid, _)| oid).collect());
                     }
+                    frame.fence_read = request.fence_read_count();
                     frames.push(frame);
                     released.extend(grant.terminal);
                     Planned::Frame { version: grant.version, _admission: admission }
@@ -1383,8 +1399,9 @@ impl ShardWriter {
                 <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME => {
                     self.pipeline.fold_control(|meta| meta.fold_control(section, global.version.0))?;
                 }
-                // SHARD-v2 R60 P1 K-a: P2′ holds past the `Place`s at or below the record's `through`: the carries fold at its version.
-                <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => {
+                // These controls fold at home's version: R60 P1 settles the carries and R84 installs enrollment.
+                <rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME
+                | <rtdb_fold_persisted::history::CarriesFolded as Schema>::NAME => {
                     self.pipeline.fold_control(|owner| owner.fold_control(section, global.version.0))?;
                 }
                 _ => {}

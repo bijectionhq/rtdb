@@ -1340,7 +1340,11 @@ impl ShardWriter {
                 return Ok(Decided::Answered(Err(error)));
             }
         };
-        let request: &GuardedWrite = judged.as_ref().unwrap_or(request);
+        let request = match self.bind_tenure_fences(judged.as_ref().unwrap_or(request), grant) {
+            Ok(request) => request,
+            Err(error) => return Ok(Decided::Answered(Err(error))),
+        };
+        let request = request.as_ref();
         let frame = grant.frame();
         let floor = floor.max(grant.witnessed_lo);
         // As a single shard's decision: `not_before` is judged on the keepers' witnessed lower bound (Pass E-window).

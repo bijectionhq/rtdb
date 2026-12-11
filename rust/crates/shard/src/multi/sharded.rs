@@ -180,6 +180,7 @@ pub struct Sharded {
     /// The timer that fails over a silent or unregistered seat (SHARD-v2 §4 X9, §7), which lives as long as this runtime and
     /// runs only where the node names itself ([`crate::multi::failover::driver`]).
     _failover: Option<tokio_util::task::AbortOnDropHandle<()>>,
+    _fence_open: Option<tokio_util::task::AbortOnDropHandle<()>>,
 }
 
 fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, message.to_owned()) }
@@ -1796,6 +1797,10 @@ impl ShardedCore for WriterCore {
         // that publishes a root no newer is told it is listed.
         home.roots_listed(home_head.catalog().shard_roots());
         let family = Arc::clone(factory.family());
+        let fence_open = self.options().fence_registers.clone().zip(self.segment_log().seat()).map(|(registers, seat)| {
+            let cell = rtdb_store::register::Cell::new(seat.log.scope().cell.as_str());
+            crate::multi::home::FenceOpener::spawn(Arc::clone(&home), cell, registers, home_writer.reader())
+        });
         // Home's own frames count toward its own `U` like any shard's (SHARD-v2 §2).
         let home_gate = Arc::new(UnpublishedGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, self.options().limits.unpublished_bytes));
         home_writer.submit_through(Arc::clone(&home_gate) as Arc<dyn ShardPort>);
@@ -1812,6 +1817,7 @@ impl ShardedCore for WriterCore {
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), carries_folded: Version(0), endpoint: std::sync::OnceLock::new(),
             node: config.node.clone(), serving: config.serving.clone(), front: None,
             seat_intents: config.seat_intents.clone(), seat_candidates: config.seat_candidates.clone(), _failover: None,
+            _fence_open: fence_open,
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
         sharded.erasures(self.erasure_reader().current(), self.erasure_reader().read_mark());
@@ -1954,20 +1960,29 @@ impl ShardedCore for WriterCore {
         &self, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
     ) -> Result<ShardRequest> {
         let transact = self.erasure().admit_erase_ancestry(&self.anchor_typed(transact)?).await?;
-        match grant {
+        match &grant {
             Some(grant) => {
                 let kind = rtdb_writer::writer::granted_kind(&transact, grant.erases);
                 self.shard_granted(epoch, grant.expiry, kind).await?;
-                Ok(ShardRequest::Granted { transact, expiry: grant.expiry })
             }
             None => {
                 let home_epoch = self.home_writer_epoch()?;
                 if epoch != home_epoch {
                     return Err(rtdb_writer::adapter_submit::fenced(Some(home_epoch)));
                 }
-                Ok(ShardRequest::Plain(transact))
             }
         }
+        let transact = if transact.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
+            let home = self.sharded().and_then(Sharded::home_head)
+                .ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+            self.authorize_fence_writes(transact, &home.meta).await?
+        } else {
+            transact
+        };
+        Ok(match grant {
+            Some(grant) => ShardRequest::Granted { transact, expiry: grant.expiry },
+            None => ShardRequest::Plain(transact),
+        })
     }
 
     fn anchor_typed(&self, mut transact: GuardedWrite) -> Result<GuardedWrite> {
