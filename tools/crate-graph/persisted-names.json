@@ -1627,6 +1627,8 @@
    "rtdb.shard/database-disposed",
    "rtdb.shard/deadline-holder-unadopted",
    "rtdb.shard/dispose-head-moved",
+   "rtdb.shard/due-inventory-cursor",
+   "rtdb.shard/due-inventory-invalid",
    "rtdb.shard/exact-root-missing",
    "rtdb.shard/first-split-unscanned",
    "rtdb.shard/floor-unacked",

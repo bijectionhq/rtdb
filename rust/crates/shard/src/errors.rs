@@ -12,6 +12,12 @@ pub const CERTIFICATE_INVALID: Code = Code::new("rtdb.shard/certificate-invalid"
 /// The shard that owns a row's place has not adopted the `Place` that gave it the place (SHARD-v2 R63): the interval between a
 /// committed `Place` and the receiver's durable `Adopted`, in which the giver's slot snapshot is the exact one. Retryable.
 pub const DEADLINE_HOLDER_UNADOPTED: Code = Code::new("rtdb.shard/deadline-holder-unadopted", Kind::Busy(BusyKind::Busy));
+/// A due inventory continuation not issued for this database and request, or whose coverage its cut no longer yields (SHARD-v2
+/// R82): the caller starts the inventory again.
+pub const DUE_INVENTORY_CURSOR: Code = Code::new("rtdb.shard/due-inventory-cursor", Kind::Incorrect(IncorrectKind::Invalid));
+/// A due inventory page that does not verify (SHARD-v2 R82): its coverage does not tile every cell from home, its certificate does
+/// not seal exactly its owners at its cut, or its entries or continuation leave its owner span.
+pub const DUE_INVENTORY_INVALID: Code = Code::new("rtdb.shard/due-inventory-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// A restore in place of a database of shards whose reaction custody cannot be adopted exactly at its cut (SHARD-v2 R73 at
 /// N > 1, R60 §4): an owner's custody root holds an enrollment applied at or below the cut that no checkpoint there records,
 /// the placement trail no longer reaches that checkpoint, or an owner whose custody lies in its own database (or that a handoff to

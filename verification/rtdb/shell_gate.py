@@ -19469,6 +19469,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("adapter-window", law, original, (replacement,))
 
+    def test_due_inventory_covers_certifies_and_seals(self):
+        coverage = "the inventory coverage is home and every shard with cells at the cut, tiling every cell (R82, R79 CR1)"
+        certified = "a due inventory page is certified for exactly its covering owners at its cut (R82)"
+        sealed = "a due inventory cursor is sealed over the request binding and every field (R82)"
+        resumed = "a resumed due inventory recomputes its coverage at the cursor's cut (R82)"
+        home_index = "an owner whose slots lie in home's index is listed through home's entry (R82, R12)"
+        for law, original, mutants in (
+            (coverage, "std::iter::once(ShardId::HOME).chain(placement.shards()).collect();", ("placement.shards().collect();",)),
+            (coverage, "if shard == ShardId::HOME || !answer.cells.is_empty() {", ("if !answer.cells.is_empty() {", "if true {")),
+            (coverage, "require_tiling(placement, version.0, &CellRange::ALL, &owners)?;", ("let _ = &owners;",)),
+            (certified, "certificate.verify_with(&owners, authentic)?;", ("let _ = (&owners, authentic);",)),
+            (certified, "(None, true) => return Err(invalid(\"A due inventory over several owners carries no certificate\")),",
+             ("(None, true) => {}",)),
+            (sealed, "        hash.update(binding);\n", ("",)),
+            (sealed, "        hash.update(self.after.0.to_be_bytes());\n", ("",)),
+            (resumed, "cursor.coverage != coverage.digest() ||", ("false ||",)),
+            (home_index, "(false, Some(own)) if own != home => Some(own),", ("(false, Some(own)) => Some(own),",)),
+            (home_index, "(true, _) => Some(home),", ("(true, _) => index,",)),
+        ):
+            self.check_rejected_replacements("due-inventory", law, original, mutants)
+
     def test_due_coordinates_come_from_the_read_source(self):
         pending = "pending dues retain the source index owner and the captured home lineage (R82)"
         for law, original, mutants in (

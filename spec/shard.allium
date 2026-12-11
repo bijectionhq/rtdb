@@ -312,6 +312,20 @@ entity OwnerReads {
     tiles_cell_space: Boolean
 }
 
+-- SHARD-v2 R82: the owner inventory of a database at a cut covers home and every shard the placement gives cells there, their named cells tiling every cell (R79 CR1), and carries the cut certificate sealing exactly those owners; one shard is home alone, uncertified.
+-- It lists (owner, lineage, earliest pending due) for every covering owner whose due index holds a pending due, the owner being the one a RowDueEvent of that slot names, so an owner whose stream lies in home's log is listed through home.
+-- Its pages are contiguous in owner order; each continuation is sealed over the request binding and names the cut, the coverage digest and the last owner visited, and a resumed page recomputes the coverage at that cut.
+-- Rust enforces it in `shard::due_inventory`, bound by the `due-inventory` shell.
+invariant ADueInventoryNamesEveryOwnerWithPendingDues {
+    for inventory in DueInventoryAtCut:
+        inventory.coverage_tiles_cell_space and inventory.certified_for_coverage
+}
+
+entity DueInventoryAtCut {
+    coverage_tiles_cell_space: Boolean
+    certified_for_coverage: Boolean
+}
+
 -- SHARD-v2 R69: every owner keeps its automatic row expiries in the R48 deadline order of its own database, as the single owner does.
 -- An owner's own append stages the delta its staging derived for the frame under that append's exact keeper reservation.
 -- The delta travels in process beside the frame and never on rtdb.shard.v1.

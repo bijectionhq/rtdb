@@ -30,6 +30,7 @@
 //! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
 
 mod catalog_flush;
+mod due_inventory;
 mod census;
 mod certified;
 mod change_scan;
@@ -128,6 +129,8 @@ pub(crate) use port::late;
 pub use xacts::XactEnd;
 pub use marks::{MarkVector, Marks};
 pub use evidence::{CutCertificate, LogSealers, MarkEvidence, OwnerEvidence, OwnerSeal, OwnerSealer, SealedHead};
+pub use due_inventory::{DueInventoryPage, InventoryCursor, OwnerCoverage, OwnerDueSource, OwnerDues, inventory_page};
+pub use tiling::Answer;
 pub use stream_merge::{FollowerMerge, MergeCore, StreamRead, fences, merge_streams, merge_streams_over};
 pub use catalog_flush::CatalogFlush;
 pub use census::{OwnerOccupancy, census_erasure, merged_occupancy, offer_owner_occupancy};
