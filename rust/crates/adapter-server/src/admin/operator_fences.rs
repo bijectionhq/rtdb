@@ -50,7 +50,7 @@ impl Service<http::Request<Body>> for OperatorFences {
         let service = self.clone();
         Box::pin(async move {
             if request.uri().path() != data_paths::SWAP_FENCE_LINEAGE {
-                return Ok(Status::unimplemented("Unknown operator data RPC").into_http());
+                return Ok(unsupported_status("data.method", "Unknown operator data RPC").into_http());
             }
             let mut grpc = Grpc::new(ProstCodec::default()).max_decoding_message_size(1024 * 1024);
             Ok(grpc.unary(service, request).await)

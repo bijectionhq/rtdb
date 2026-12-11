@@ -230,11 +230,11 @@ mod tests {
             place_by: None,
         })]);
         submit(&mut db, 2, vec![Mutation::Put { table, row: PutRow {
-            id: b"one".to_vec(), place: b"home".to_vec(), units: [b"private".to_vec()].into(),
+            id: b"one".to_vec(), place: b"home".to_vec(), units: [b"private-unit".to_vec()].into(),
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
         } }]);
         let Evidence::Applied { erasures, .. } = submit(&mut db, 3, vec![Mutation::Erase(EraseUnits {
-            units: [b"private".to_vec()].into(), permit: [9; 32], hold: None,
+            units: [b"private-unit".to_vec()].into(), permit: [9; 32], hold: None,
         })]) else { panic!("applied erase") };
         let erasure = erasures[0];
         let ErasureState::Purged { erased, observed, target, erase_by, evidence } = db.erase_status(&erasure).unwrap()
