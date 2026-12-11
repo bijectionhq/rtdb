@@ -287,7 +287,7 @@ impl TransientSeat {
         writer.note_frame(base.frontier, Lsn(base.through.0));
         writer.note_rooted(base.frontier);
         let above: Vec<GlobalRecord> = globals.iter().filter(|global| global.version > base.frontier).cloned().collect();
-        writer.replay_stream(&through, above, cut).await?;
+        writer.replay_stream_bounded(&through, above, cut, Some(cut)).await?;
         writer.close_through(cut);
         let root = factory.transient_flush(home_epoch).flush(&mut writer, cut).await?;
         if root.shard != shard || root.frontier < cut {
@@ -487,6 +487,72 @@ mod tests {
             v,
             kind: CopyKind::Xact { share: payload.to_vec() },
         }))
+    }
+
+    #[tokio::test]
+    async fn a_successor_keeps_the_birth_cut_and_every_replayed_copy_position() {
+        use rtdb_tx::transact::{GuardedWrite, RowEffect, TransactionRecord};
+        use rtdb_value::id::{EntityId, Place, TableRef};
+        use rtdb_writer::plane::Plane;
+
+        use crate::{WriterShards, test_support::{Cell, DATABASE}};
+
+        for count in [1u8, 2] {
+            let cell = Cell::new();
+            cell.create(DATABASE).await;
+            let mut core = cell.writer(DATABASE, 1).await;
+            let shard = ShardId(1);
+            let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+            crate::ShardPlane::default().start(&mut core, NonZeroU32::new(2).unwrap()).await.unwrap();
+            core.split_shard(ShardId::HOME, shard, places, None).await.unwrap();
+            core.shard_flush().await.unwrap();
+
+            let sharded = core.sharded().unwrap();
+            let base = sharded.roots().into_iter().find(|root| root.shard == shard).unwrap();
+            let own = sharded.own_port(shard).unwrap();
+            let table = TableRef::new("public", "docs");
+            let mut versions = Vec::new();
+            for key in 1..=count {
+                cell.at(1_000_000 * i64::from(key));
+                let request = GuardedWrite {
+                    key: vec![key; 16], require: Vec::new(), window: Default::default(), guards: Vec::new(),
+                    then: vec![RowEffect::Delete { table: table.clone(), ids: vec![EntityId::Integer(i64::from(key))], valid: None }].into(),
+                    otherwise: Default::default(), requires: Vec::new(), adapter: None, request_digest: None,
+                    request_memory: None, anchor: Place::At([0x50, 0, 0, 0]),
+                };
+                versions.push(Version(core.shard_transact(&request).await.unwrap().basis.position()));
+            }
+            let cut = *versions.last().unwrap();
+            let log = own.log();
+            let mut frames = own_tail(log.as_ref(), shard, base.frontier, cut).await.unwrap();
+            frames.retain(|frame| versions.contains(&frame.version));
+            assert_eq!(frames.len(), usize::from(count));
+            for (index, frame) in frames.iter_mut().enumerate() {
+                let payload = TransactionRecord::from_entry(&frame.sections).unwrap().unwrap().encode().unwrap();
+                let mut copied = copy(frame.version.0, cut.0 + 1 + index as u64, &payload);
+                copied.lsn = frame.lsn;
+                *frame = copied;
+            }
+
+            let home = core.sharded().unwrap().home_head().unwrap();
+            let map = home.meta.shard_placement();
+            let epoch = map.epoch(shard).unwrap();
+            let home_epoch = core.sharded().unwrap().home().home_epoch();
+            let last_lsn = frames.last().unwrap().lsn;
+            let seat = TransientSeat {
+                survivor: Survivor { shard, database: own.database(), epoch: Some(epoch), merged: None },
+                log, base: Some(base.clone()), coordinated: frames.clone(), frames,
+            };
+            let root = seat.flush_to(&core.seated_factory(), &home, &base, map, &[], epoch, home_epoch, cut).await.unwrap();
+            assert_eq!(root.frontier, cut);
+            assert_eq!(root.through.0, last_lsn.0);
+            let survivor = home.shard_root_head(&root).await.unwrap();
+            assert_eq!(survivor.catalog().last_write(&table), Some(cut));
+            assert!(!survivor.catalog().tries(&table).await.unwrap().files().is_empty());
+            let heads = [(ShardId::HOME, home), (shard, survivor)];
+            let snapped = crate::multi::sharded::restore::snap_ties(&heads, &core.buffers(), cut).await.unwrap();
+            assert_eq!(snapped, cut);
+        }
     }
 
     #[test]

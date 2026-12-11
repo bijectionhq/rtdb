@@ -932,6 +932,25 @@ entity CutFoldVersion {
     }
 }
 
+-- R87 §2.4-X X0-1 and R3-2: a replayed frame above the cut advances the physical replay position at the cut.
+-- When no frames share the cut's time above it, those replayed frames cannot lower the successor's birth cut.
+entity DPrimeReplayPosition {
+    cut: history/Version
+    replayed_frame_version: history/Version
+    noted_version: history/Version
+    replayed_lsn: Integer
+    previous_through: Integer
+    through: Integer
+
+    invariant DPrimeNotesAboveCutAtCut {
+        replayed_frame_version.value > cut.value implies noted_version = cut
+    }
+
+    invariant DPrimeKeepsGreatestNotedLsn {
+        through >= previous_through and through >= replayed_lsn and (through = previous_through or through = replayed_lsn)
+    }
+}
+
 -- For a survivor's nonempty participant share of a retained committed decision, X6 tests the base root and the survivor's retained copies.
 entity DPrimeCopyOwed {
     cut: history/Version

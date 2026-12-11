@@ -2017,3 +2017,5 @@ verification/tla/DPrimeCutT.tla	-	tla	keep	r87-x0	D′ fold-version replay and c
 verification/tla/DPrimeCutTCoverPastFold.cfg	-	tla	keep	r87-x0	D′ coverage guard mutant	design	active
 verification/tla/DPrimeCutTPositionalCut.cfg	-	tla	keep	r87-x0	D′ positional replay mutant	design	active
 verification/tla/DPrimeCutTSkipByEnd.cfg	-	tla	keep	r87-x0	D′ end-as-copy-evidence mutant	design	active
+verification/tla/DPrimeCutTNoteAtFrame.cfg	-	tla	keep	r87-x0-follow	D′ above-cut frame note mutant	design	active
+verification/tla/DPrimeCutTFirstLsn.cfg	-	tla	keep	r87-x0-follow	D′ first LSN at the cut mutant	design	active

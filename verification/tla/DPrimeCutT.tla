@@ -2,11 +2,13 @@
 EXTENDS Naturals
 
 CONSTANT Mutation
-VARIABLES cut, committed, copyAt, participantRooted, appended, published, shares
+VARIABLES cut, committed, copyAt, participantRooted, extraCopy, appended, published, shares, birthCut, through
 
-vars == <<cut, committed, copyAt, participantRooted, appended, published, shares>>
+vars == <<cut, committed, copyAt, participantRooted, extraCopy, appended, published, shares, birthCut, through>>
 V == 3
 Owners == {"coordinator", "participant"}
+Max(S) == CHOOSE m \in S : \A n \in S : n <= m
+Min(S) == CHOOSE m \in S : \A n \in S : m <= n
 
 Init ==
     /\ cut \in 2..6
@@ -15,15 +17,20 @@ Init ==
     /\ participantRooted \in BOOLEAN
     /\ (~committed => (copyAt = 0 /\ ~participantRooted))
     /\ ~(participantRooted /\ copyAt = 6)
+    /\ extraCopy \in BOOLEAN
+    /\ (extraCopy => copyAt = 6)
     /\ appended = FALSE
     /\ published = FALSE
     /\ shares = {}
+    /\ birthCut = cut
+    /\ through = [owner \in Owners |-> 0]
 
 \* Each pair is <<frame version, fold version>>. A zero copyAt means no retained copy.
 RetainedFrames(owner) ==
     IF owner = "coordinator"
     THEN IF committed THEN {<<V + 1, V>>} ELSE {}
     ELSE {<<8, 8>>} \cup (IF copyAt = 0 THEN {} ELSE {<<copyAt, V>>})
+                    \cup (IF extraCopy THEN {<<5, V - 1>>} ELSE {})
 
 Rooted(owner) == IF owner = "participant" /\ participantRooted THEN V ELSE 1
 
@@ -54,12 +61,28 @@ KeepsShare(owner, addCopy) ==
        \/ /\ ~ReusesBase(owner, addCopy)
           /\ \E frame \in Replay(owner, addCopy, Mutation = "PositionalCut") : frame[2] = V
 
+\* The fixture's frame versions also order its physical LSNs; they are used as LSN labels here.
+ReplayedPositions(owner, addCopy) == {frame[1] : frame \in Replay(owner, addCopy, FALSE)}
+
+NotedThrough(owner, addCopy) ==
+    LET positions == ReplayedPositions(owner, addCopy)
+        above == {w \in positions : w > cut}
+    IN IF Mutation = "FirstLsn" /\ above # {} THEN Min(above) ELSE Max(positions \cup {0})
+
+\* In this fixture an above-cut head from noting a folded frame at w ties at its fold time.
+Snap(addCopy) ==
+    IF Mutation = "NoteAtFrame" /\ (\E owner \in Owners : \E w \in ReplayedPositions(owner, addCopy) : w > cut)
+    THEN cut - 1
+    ELSE cut
+
 Publish ==
     /\ ~published
     /\ appended' = Owed
     /\ shares' = {owner \in Owners : KeepsShare(owner, Owed)}
+    /\ through' = [owner \in Owners |-> NotedThrough(owner, Owed)]
+    /\ birthCut' = Snap(Owed)
     /\ published' = TRUE
-    /\ UNCHANGED <<cut, committed, copyAt, participantRooted>>
+    /\ UNCHANGED <<cut, committed, copyAt, participantRooted, extraCopy>>
 
 Spec == Init /\ [][Publish]_vars
 
@@ -67,4 +90,6 @@ CutAtomic == published => (shares = Owners \/ shares = {})
 CommittedIncluded == published /\ committed /\ V <= cut => shares = Owners
 ExcludedShareAbsent == published /\ (~committed \/ V > cut) => shares = {}
 CopyOnce == appended => copyAt = 0 /\ ~participantRooted
+BirthCutPreserved == published => birthCut = cut
+ReplayThrough == published => \A owner \in Owners : through[owner] = Max(ReplayedPositions(owner, appended) \cup {0})
 ====

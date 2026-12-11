@@ -3828,3 +3828,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.3 M7 and SJ3, C.8 r2-m5, `scope-due-pending-purge`, `spec/shard.allium` and `spec/control-plane.allium`.
 - mutation-controls: Drop a claimed advance, count pending purge as failure, ignore the owner's root, delay a rearmed wait, or wake a non-Home database.
 - shell classifications: MOVED — due-report binds indexed replacement through its shared CAS helper, pool-due-move retains ordinary arming at the destination, and scoped-erase binds the purge-before-wake check to NotYet. LOST — none.
+
+## R87 X0-1, D′ keeps its cut and greatest replayed LSN
+
+- status: todo
+- files: `rust/crates/shard/src/multi/writer/adoption.rs` (`replay_stream_bounded`, `note_at_cut`, `close_through`), `rust/crates/shard/src/multi/loss/home_loss/successor.rs` (`flush_to`, `compose`), `verification/tla/DPrimeCutT.tla`.
+- obligation: Refine `BirthCutPreserved` and `ReplayThrough` for CUT-T replay, with one and several folded frames physically above C.
+  Each such frame advances the root through its original LSN, the root's frontier stays C, and those frames cannot cause RC6 to lower the birth cut.
+  Show that regular replay continues to note physical versions and RC6 still resolves real ties.
+- maps-to: R87 §2.4-X X.7 X0-1 and X.15.1 R3-2, SHARD-v2 R60 H2 and RC6, `spec/shard.allium` (`DPrimeReplayPosition`).
+- mutation-controls: above-cut note at its physical version, first LSN at C, physical LSN replaced by version, composed cut replaced by the highest version.
+- shell classifications: MOVED — H2 bounded replay and X0 share-fold bindings follow `replay_stream_bounded`, and the transient `close_through` remains bound from its H2 caller. LOST — none.

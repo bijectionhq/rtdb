@@ -13887,7 +13887,8 @@ class ShellTests(unittest.TestCase):
             (globals_law, "!matches!(frame.record, Record::Shard(_)) && ", ""),
             (globals_law, "frame.version <= cut && !matches!", "!matches!"),
             ("a survivor's replay folds those records above its base root, through C (SHARD-v2 R60 §2 H2)",
-             "writer.replay_stream(&through, above, cut).await?;", "writer.replay_stream(&through, Vec::new(), base.frontier).await?;"),
+             "writer.replay_stream_bounded(&through, above, cut, Some(cut)).await?;",
+             "writer.replay_stream_bounded(&through, Vec::new(), base.frontier, Some(cut)).await?;"),
             ("a survivor's replay folds those records above its base root, through C (SHARD-v2 R60 §2 H2)",
              "global.version > base.frontier", "global.version > Version(0)"),
         ):
@@ -13906,6 +13907,15 @@ class ShellTests(unittest.TestCase):
             ("X0 identifies an already-retained Copy by its decision version",
              "Record::Shard(ShardRecord::Copy { v, .. }) => Some(Version(*v)),",
              "Record::Shard(ShardRecord::Copy { .. }) => Some(frame.version),"),
+            ("X0-1 bounded replay notes an above-cut selected frame at the cut with its original LSN",
+             "self.note_at_cut(cut, frame.lsn);", "self.note_frame(frame.version, frame.lsn);"),
+            ("R3-2 frames noted at the same cut keep the greatest LSN",
+             "self.last_frame.is_none_or(|last| (cut, lsn) > last)",
+             "self.last_frame.is_none_or(|(last, _)| cut > last)"),
+            ("X0-1 the survivor root publishes the noted frontier and physical through LSN",
+             "(version.max(writer.applied_through()), Lsn(lsn.0))", "(version.max(writer.applied_through()), Lsn(version.0))"),
+            ("X0-1 snaps the cut over the replayed owner heads and composes the birth at that cut",
+             "Cut::new(*lost_database.as_bytes(), cut.0)", "Cut::new(*lost_database.as_bytes(), highest.0)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

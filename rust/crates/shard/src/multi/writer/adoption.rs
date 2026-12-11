@@ -147,6 +147,13 @@ impl ShardWriter {
     /// `globals_through` counts as applied afterwards, as home's log holds them all. An `Adopted` folds the frames its
     /// copied tail carries, as a replay of it does; a referenced tail lies in home's log, below the receiver's first root.
     pub(crate) async fn replay_stream(&mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, globals_through: Version) -> Result<()> {
+        self.replay_stream_bounded(frames, globals, globals_through, None).await
+    }
+
+    /// Replays frames already selected for the D′ cut by fold version when `cut` is set.
+    pub(crate) async fn replay_stream_bounded(
+        &mut self, frames: &[CommittedFrame], globals: Vec<GlobalRecord>, globals_through: Version, cut: Option<Version>,
+    ) -> Result<()> {
         rtdb_tx::typed::bound_places::check_opening_bounds(self.head(), &self.buffers, self.pipeline.durable().memory()).await?;
         self.pipeline.withdraw();
         let mut globals = globals.into_iter().peekable();
@@ -154,7 +161,11 @@ impl ShardWriter {
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {
                 self.apply_global(&global).await?;
             }
-            self.note_frame(frame.version, frame.lsn);
+            if let Some(cut) = cut.filter(|cut| frame.version > *cut) {
+                self.note_at_cut(cut, frame.lsn);
+            } else {
+                self.note_frame(frame.version, frame.lsn);
+            }
             if let Record::Shard(ShardRecord::Adopted { place, from, root, tail }) = &frame.record {
                 self.note_adopted(Version(*place));
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
@@ -197,6 +208,22 @@ impl ShardWriter {
         self.pipeline.withdraw();
         self.settle_live();
         self.publish_folded_expiries().await
+    }
+
+    /// An above-cut frame folded into D′ advances the root's replay position through its LSN at the cut (R87 X0-1).
+    fn note_at_cut(&mut self, cut: Version, lsn: logkeeper_contract::Lsn) {
+        if self.last_frame.is_none_or(|last| (cut, lsn) > last) {
+            self.last_frame = Some((cut, lsn));
+        }
+    }
+
+    /// A fenced survivor's stream holds no further frame through `cut`, so its next root covers `cut` at the noted LSN.
+    pub(crate) fn close_through(&mut self, cut: Version) {
+        if let Some((last, lsn)) = self.last_frame
+            && last < cut
+        {
+            self.last_frame = Some((cut, lsn));
+        }
     }
 
     /// Folds one frame of a copied adopted tail, the giver's `record` at `held`, restricted to the places this shard owns

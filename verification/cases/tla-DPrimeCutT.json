@@ -22,6 +22,16 @@
       "name": "tlc-dprime-cut-t-cover-past-fold",
       "config": "verification/tla/DPrimeCutTCoverPastFold.cfg",
       "violation": "CutAtomic"
+    },
+    {
+      "name": "tlc-dprime-cut-t-note-at-frame",
+      "config": "verification/tla/DPrimeCutTNoteAtFrame.cfg",
+      "violation": "BirthCutPreserved"
+    },
+    {
+      "name": "tlc-dprime-cut-t-first-lsn",
+      "config": "verification/tla/DPrimeCutTFirstLsn.cfg",
+      "violation": "ReplayThrough"
     }
   ]
 }
