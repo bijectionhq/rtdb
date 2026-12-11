@@ -63,8 +63,15 @@
       ],
       "require": {
         "the in-process split builds its receiver's base through the same function the seated adoption does (SHARD-v1 \u00a79 step 6)": "super::topology::split_receiver_base\\(&base,\\s*catalog_id\\(self\\.database,\\s*receiver\\),\\s*places\\)\\?",
+        "the roots home lists include those published by shards seated elsewhere (SHARD-v2 R4)": "\\.chain\\(self\\.home\\.published_roots\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/roots.rs"
+      ],
+      "require": {
         "home's root of roots lists every root a shard seated elsewhere published, and records them listed once it is durable (SHARD-v2 R4)": "let\\s+roots\\s*=\\s*self\\.roots\\(\\);[\\s\\S]*?publish_roots\\(home_writer,\\s*roots\\.clone\\(\\)\\)\\.await\\?;[\\s\\S]*?self\\.home\\.roots_listed\\(&roots\\);",
-        "the roots home lists include those published by shards seated elsewhere (SHARD-v2 R4)": "\\.chain\\(self\\.home\\.published_roots\\(\\)\\)",
         "a flush is due while a published root is not listed yet (SHARD-v2 R4)": "!self\\.must_flush\\(\\)\\.is_empty\\(\\)\\s*\\|\\|\\s*self\\.home\\.roots_unlisted\\(\\)"
       }
     }
