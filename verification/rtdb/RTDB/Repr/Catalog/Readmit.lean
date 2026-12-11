@@ -493,8 +493,7 @@ theorem composed_file_reads_exact_cells (own giverId : Db) (place at : Nat)
     | none => simp [composeFile, donated, reads]
     | some entry =>
       by_cases present : ∃ c, donated moved (some entry) c = true
-      · simp only [composeFile, if_pos present]
-        rfl
+      · rw [composeFile, if_pos present]
       · have empty : donated moved (some entry) cell = false :=
           Bool.eq_false_iff.mpr (fun owns => present ⟨cell, owns⟩)
         simp only [composeFile, if_neg present]
