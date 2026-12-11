@@ -74,7 +74,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "Place publishes the prefix from the same authorized cell capture (HP-4)": "self\\.check_read\\(&admitted, call\\.database\\(\\)\\)\\?;\\s*Ok\\(Response::new\\(place_reply\\(cell, owner_hint\\)\\)\\)",
+        "Place publishes the prefix from the same authorized cell capture (HP-4)": "self\\.check\\(&admitted, call\\.database\\(\\), RefusalEffect::NotApplied\\)\\?;\\s*Ok\\(Response::new\\(place_reply\\(cell, owner_hint\\)\\)\\)",
         "Place computes the advertised prefix before encoding the optional row cell (HP-4)": "let unit_prefix = verbs::advertises_home_unit_prefix\\(\\)\\.then\\(\\|\\| Cell::unit_prefix\\(cell\\)\\);\\s*let cell = match cell \\{\\s*Cell::Home => None,\\s*Cell::At\\(cell\\) => Some\\(cell\\),\\s*\\};\\s*proto::PlaceReply \\{ cell, owner_hint, unit_prefix \\}"
       }
     },

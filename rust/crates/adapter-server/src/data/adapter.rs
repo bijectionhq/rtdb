@@ -328,16 +328,6 @@ pub(crate) struct AdapterRead {
 }
 
 impl ReadCall {
-    pub(crate) async fn place_row(
-        &self, table: &rtdb_typed::model::TableName, key: &[u8],
-    ) -> Outcome<(rtdb_value::cell::Cell, u32)> {
-        self.bound_scope().await?;
-        let head = self.attachment().current_head().await.map_err(|error| refusal_of(&error))?;
-        let (cell, owner) = rtdb_tx::typed::placer::place_row(head.state(), table, key).map_err(|error| refusal_of(&error))?;
-        self.bound_scope().await?;
-        Ok((cell, owner.0))
-    }
-
     pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {
         self.check_reader_authority().await?;
         let scope = self.writer_epoch.map(|epoch| rtdb_writer::ReadIndexScope {
@@ -711,6 +701,16 @@ impl ReadCall {
 impl WriteCall {
     /// The adapter's lifecycle verbs: only a catalog write call obtains them.
     fn lifecycle(&self) -> AdapterLifecyclePort<'_> { self.database.placed().adapter_lifecycle() }
+
+    pub(crate) async fn place_row(
+        &self, table: &rtdb_typed::model::TableName, key: &[u8],
+    ) -> Outcome<(rtdb_value::cell::Cell, u32)> {
+        self.bound_scope().await?;
+        let head = self.attachment().current_head().await.map_err(|error| refusal_of(&error))?;
+        let (cell, owner) = rtdb_tx::typed::placer::place_row(head.state(), table, key).map_err(|error| refusal_of(&error))?;
+        self.bound_scope().await?;
+        Ok((cell, owner.0))
+    }
 
     /// The writer the submit session binds at admission: its log and writer epoch.
     pub(crate) async fn bind_writer(&self, basis_generation: Option<SpeculativeGeneration>) -> Outcome<WriterBinding> {

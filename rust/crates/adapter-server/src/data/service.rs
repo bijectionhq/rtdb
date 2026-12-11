@@ -48,7 +48,7 @@ use rtdb_database::{
     serving::{ServingAttachment, ServingCatalog, check_attachment},
 };
 use rtdb_effects::{Monotonic, WallClock};
-use rtdb_value::{cell::Cell, coord::{Cut, DatabaseId}, error::Anomaly};
+use rtdb_value::{cell::Cell, coord::{Cut, DatabaseId}, error::Anomaly, labels::DecisionVisibility};
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
@@ -380,7 +380,9 @@ impl DataService {
         require_read_request_budget(encoded_bytes)?;
         let _charged = charge(admitted.memory(), encoded_bytes, 1)?;
         let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
-        let (call, _held) = match self.at_writer(&admitted, &body.database, None).await? {
+        let visibility = admitted.principal().decision_visibility(&body.database, None);
+        let right = place_right(&table, &body.key, &visibility);
+        let (call, _held) = match self.writer(&admitted, &body.database, None, right, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 let mut client = relay(peer).await?;
@@ -392,7 +394,7 @@ impl DataService {
             crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;
         }
         let (cell, owner_hint) = run(&admitted, call.place_row(&table, &body.key), RefusalEffect::NotApplied).await?.map_err(refused)?;
-        self.check_read(&admitted, call.database())?;
+        self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
         Ok(Response::new(place_reply(cell, owner_hint)))
     }
 
@@ -1228,6 +1230,19 @@ impl DataService {
     }
 }
 
+fn place_right(table: &rtdb_typed::model::TableName, key: &[u8], visibility: &DecisionVisibility) -> Right {
+    if *table == rtdb_typed::erase::binding::table()
+        && let Some((place, subject)) = rtdb_value::place::split_key(key)
+        && (1..=rtdb_typed::model::MAX_KEY_BYTES).contains(&place.len())
+        && subject.len() == 32
+        && visibility.admits_write_label(place)
+    {
+        Right::Write
+    } else {
+        Right::Read
+    }
+}
+
 fn place_reply(cell: Cell, owner_hint: u32) -> proto::PlaceReply {
     let unit_prefix = verbs::advertises_home_unit_prefix().then(|| Cell::unit_prefix(cell));
     let cell = match cell {
@@ -1501,6 +1516,24 @@ mod tests {
         let code = response.headers().get("grpc-status").expect("grpc-status");
         assert_eq!(code, (tonic::Code::Unimplemented as i32).to_string().as_str());
         assert!(response.headers().contains_key("grpc-status-details-bin"), "the refusal rides in the status details");
+    }
+
+    #[test]
+    fn a_binding_minter_opens_its_exact_address_under_its_write_label() {
+        use rtdb_value::{labels::{ReaderScope, WriteLabels}, place::row_key};
+
+        let binding = rtdb_typed::erase::binding::table();
+        let other = rtdb_typed::model::TableName::new("app", "rows").unwrap();
+        let write_scope = ReaderScope::PublicOnly.for_decision()
+            .with_write_labels(WriteLabels::Only([b"singleton".to_vec()].into()));
+        let read_scope = ReaderScope::Unrestricted.for_decision()
+            .with_write_labels(WriteLabels::Only(Default::default()));
+        let key = row_key(b"singleton", &[7; 32]);
+        assert_eq!(place_right(&binding, &key, &write_scope), Right::Write);
+        assert_eq!(place_right(&binding, &key, &read_scope), Right::Read);
+        assert_eq!(place_right(&other, &key, &write_scope), Right::Read);
+        assert_eq!(place_right(&binding, &row_key(b"other", &[7; 32]), &write_scope), Right::Read);
+        assert_eq!(place_right(&binding, &row_key(b"singleton", &[7; 31]), &write_scope), Right::Read);
     }
 
     #[test]

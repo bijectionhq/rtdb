@@ -9,6 +9,13 @@ On a placed database it certifies that head with the home owner's read cut.
 Each page reports the head, incarnation, sealed ranges, current confirmations, stamp floor and highest retained stamp.
 Point entries in the selected namespace resume strictly after the previous page's last key.
 
+## Binding minting addresses
+
+`Data.Place` opens the placement of a canonical typed row key from the catalog.
+An exact `sys.unit_bindings` key can use its logical place's Write grant to open the prefix for sealing a proposed unit.
+The response contains the same cell, unit prefix and advisory owner as the usual Read admission.
+The request does not read the binding, its unit or its erase state.
+
 ## Retained place census
 
 `Data.PlaceCensus` selects one typed table and requires complete row-read authority for that table.

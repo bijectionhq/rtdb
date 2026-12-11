@@ -354,6 +354,7 @@ rule ErasedUnitsStayClosed {
     -- Retiring a closure cannot make a premise live again.
     -- Placement invalidates premises supported by the former owner set and admits only the carry or a new ordered verdict.
     -- The writer seals the carrier under an exact unit before ordering, and the request commits to that proposal at the binding point.
+    -- The writer can open the binding's minting cell under its exact place write grant without observing the binding row.
     -- The proposal carries the binding cell, the binding unit domain tag and fresh random bytes from the minter.
     -- Vacancy admits the exact proposal unless the writer required an existing binding or the proposed unit was closed.
     -- A live binding equal to the proposal attaches idempotently.

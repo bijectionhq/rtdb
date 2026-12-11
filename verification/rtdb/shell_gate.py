@@ -6292,6 +6292,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_ordered_binding_opens_only_the_admitted_minting_address(self):
+        for law, original, mutant in (
+            ("placement opens a binding address under its exact write grant",
+             "self.writer(&admitted, &body.database, None, right, WriterPurpose::Serving)",
+             "self.writer(&admitted, &body.database, None, Right::Read, WriterPurpose::Serving)"),
+            ("the binding mint address write exception is limited to the exact admitted key",
+             "&& visibility.admits_write_label(place)", "&& true"),
+            ("the binding mint address write exception is limited to the exact admitted key",
+             "if *table == rtdb_typed::erase::binding::table()", "if true"),
+            ("opening the minting cell reads only the captured catalog",
+             "let (cell, owner) = rtdb_tx::typed::placer::place_row(head.state(), table, key)",
+             "let binding = self.read_unit_binding(key).await?;\\n        let (cell, owner) = rtdb_tx::typed::placer::place_row(head.state(), table, key)"),
+        ):
+            self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
     def test_binding_preserves_the_sealed_proposal_through_replay(self):
         shell = "erased-units"
         self.check_rejected_replacements(

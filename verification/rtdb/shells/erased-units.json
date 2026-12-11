@@ -397,6 +397,17 @@
       "require": {
         "an issuer position is local only on the common prefix across all intervening forks": "(?s)if issuer == self\\.head\\(\\)\\.basis\\.database_id\\(\\) \\{\\s*return Some\\(Version\\(position\\)\\);.*?if self\\.shared_ancestor_through\\(issuer\\)\\.is_some_and\\(\\|through\\| position <= through\\) \\{\\s*return Some\\(Version\\(position\\)\\);.*?self\\.index\\.erasure\\.reflected_erase_at\\(issuer, position\\).*?\\*through = \\(\\*through\\)\\.min\\(ancestor\\.forked_at\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs",
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "placement opens a binding address under its exact write grant": "(?s)let visibility = admitted\\.principal\\(\\)\\.decision_visibility\\(&body\\.database, None\\);\\s*let right = place_right\\(&table, &body\\.key, &visibility\\);\\s*let \\(call, _held\\) = match self\\.writer\\(&admitted, &body\\.database, None, right, WriterPurpose::Serving\\)",
+        "the binding mint address write exception is limited to the exact admitted key": "if \\*table == rtdb_typed::erase::binding::table\\(\\)\\s*&& let Some\\(\\(place, subject\\)\\) = rtdb_value::place::split_key\\(key\\)\\s*&& \\(1\\.\\.=rtdb_typed::model::MAX_KEY_BYTES\\)\\.contains\\(&place\\.len\\(\\)\\)\\s*&& subject\\.len\\(\\) == 32\\s*&& visibility\\.admits_write_label\\(place\\)\\s*\\{\\s*Right::Write\\s*\\} else \\{\\s*Right::Read",
+        "opening the minting cell reads only the captured catalog": "(?s)pub\\(crate\\) async fn place_row\\(.*?self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.current_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let \\(cell, owner\\) = rtdb_tx::typed::placer::place_row\\(head\\.state\\(\\), table, key\\)"
+      }
     }
   ]
 }
