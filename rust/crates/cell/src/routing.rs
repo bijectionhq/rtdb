@@ -14,9 +14,11 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::decide::Outcome;
 use crate::lifecycle::millis;
 use crate::membership::{MemberStatus, Membership};
-use crate::rank::{Candidate, K};
+use crate::rank::K;
 use crate::records::{NameRecord, RouteRecord};
 use crate::registers::Registers;
+
+pub use crate::rank::Candidate;
 
 pub mod seats;
 

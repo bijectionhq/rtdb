@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, convert::Infallible, net::SocketAddr, sync::Arc
 use hyper::{body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use parking_lot::Mutex;
-use rtdb_cell::{peer::Dialer, rank::Candidate, routing::CellRouter};
+use rtdb_cell::{peer::Dialer, routing::{Candidate, CellRouter}};
 use rtdb_database::delivery::{DeliveryCutoff, egress::{ConnectionEgress, EgressIo}};
 use rtdb_effects::{Effects, Tick, WallTime};
 use rtdb_grpc::origin::{GATEWAY_ANSWER_DEADLINE_HEADER, set_routed_client};
