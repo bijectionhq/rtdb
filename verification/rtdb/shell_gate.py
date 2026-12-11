@@ -24199,6 +24199,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_owner_copy_reseals_and_orders_later_frames(self):
+        for law, original, mutants in (
+            ('a copy with an unknown outcome is resolved at its original address before any resend (R87 SL prime, X4 prime)',
+             "if recovered.end >= first", ("if recovered.end > first", "if false")),
+            ('a copy with an unknown outcome is resolved at its original address before any resend (R87 SL prime, X4 prime)',
+             "log.recover_append(first)", ("log.recover_append(log.next())",)),
+            ('an unlanded copy retries only at its original physical address (R87 SL prime)',
+             "if log.next() != first", ("if false",)),
+            ('the owner drains a pending copy before admitting its later own batch (R87 X4 prime)',
+             "Ok(answer) if !answer.mail.is_empty() => self.deliver_held(&home, Some(answer.mail)).await?,",
+             ("Ok(answer) if !answer.mail.is_empty() => break self.admit_append(&batch).await,",)),
+        ):
+            self.check_rejected_replacements("owner-copy-reseal", law, original, mutants)
+
     def test_r87_coordinator_trim_reads_every_durable_participant(self):
         shell = "coordinator-trim-x9"
         for law, original, mutants in (

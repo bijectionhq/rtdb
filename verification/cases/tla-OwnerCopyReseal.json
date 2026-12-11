@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/OwnerCopyReseal.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-owner-copy-reseal",
+      "config": "verification/tla/OwnerCopyReseal.cfg"
+    },
+    {
+      "name": "tlc-owner-copy-reseal-retry-landed",
+      "config": "verification/tla/OwnerCopyResealRetryLanded.cfg",
+      "violation": "CopyOnce"
+    },
+    {
+      "name": "tlc-owner-copy-reseal-pass-unknown",
+      "config": "verification/tla/OwnerCopyResealPassUnknown.cfg",
+      "violation": "X4CopyBeforeLater"
+    }
+  ]
+}

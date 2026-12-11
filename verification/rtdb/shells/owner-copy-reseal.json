@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs"
+      ],
+      "require": {
+        "a copy with an unknown outcome is resolved at its original address before any resend (R87 SL prime, X4 prime)": "(?s)\\[frame @ LoggedFrame \\{ record: Record::Shard\\(ShardRecord::Copy \\{ \\.\\. \\}\\), \\.\\. \\}\\] => \\{\\s*Self::append_copy\\(log\\.as_ref\\(\\), first, frame\\)\\.await\\?\\s*\\}.*?async fn append_copy\\(.*?Err\\(error\\) if error\\.is\\(\\&Kind::Unavailable\\(UnavailableKind::Unavailable\\)\\) => error,.*?let Some\\(recovered\\) = log\\.recover_append\\(first\\)\\.await\\.map_err\\(\\|_\\| unknown\\.clone\\(\\)\\)\\?.*?if recovered\\.end >= first \\{\\s*return recovered\\.appended\\.ok_or_else\\(",
+        "an unlanded copy retries only at its original physical address (R87 SL prime)": "if log\\.next\\(\\) != first \\{\\s*return Err\\([\\s\\S]*?\\}\\s*log\\.append\\(vec!\\[frame\\.clone\\(\\)\\]\\)\\.await",
+        "the owner drains a pending copy before admitting its later own batch (R87 X4 prime)": "Ok\\(answer\\) if !answer\\.mail\\.is_empty\\(\\) => self\\.deliver_held\\(&home, Some\\(answer\\.mail\\)\\)\\.await\\?,\\s*Ok\\(_\\) => break self\\.admit_append\\(&batch\\)\\.await,"
+      }
+    }
+  ]
+}

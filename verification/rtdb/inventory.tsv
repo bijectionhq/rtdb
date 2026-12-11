@@ -1974,3 +1974,7 @@ verification/tla/XactTrimCopyObligations.cfg	-	tla	keep	r87-x4-guards	X9 coordin
 verification/tla/XactTrimCopyObligations.tla	-	tla	keep	r87-x4-guards	X9 coordinator trim and actual copy obligations	design	active
 verification/tla/XactTrimCopyObligationsCountEmptyCommit.cfg	-	tla	keep	r87-x4-guards	X9 coordinator trim and actual copy obligations	design	active
 verification/tla/XactTrimCopyObligationsIgnoreRefusal.cfg	-	tla	keep	r87-x4-guards	X9 coordinator trim and actual copy obligations	design	active
+verification/tla/OwnerCopyReseal.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
+verification/tla/OwnerCopyReseal.tla	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
+verification/tla/OwnerCopyResealPassUnknown.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
+verification/tla/OwnerCopyResealRetryLanded.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active

@@ -4,9 +4,10 @@
 //! streams across their logs, a fence and a new home's beacon proving a stream complete; and an append to an own log
 //! whose outcome was lost is resolved definitely without the writer's reopen, by a takeover or by a failover's fence.
 
-use std::{collections::BTreeMap, sync::Mutex};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex};
 
-use rtdb_format::log_record::shard::AdoptedTail;
+use rtdb_format::log_record::shard::{AdoptedTail, CopyKind, Share, XactOutcome};
+use crate::owner::home::log::RecoveredAppend;
 use rtdb_value::coord::SpaceId;
 use uuid::Uuid;
 
@@ -183,6 +184,7 @@ struct Losing {
 struct LosingSeat {
     seat: Arc<dyn HomeLog>,
     next: Arc<Mutex<Option<bool>>>,
+    unknown: Mutex<Option<RecoveredAppend>>,
 }
 
 impl HeldParts for Losing {
@@ -192,11 +194,11 @@ impl HeldParts for Losing {
 #[async_trait::async_trait]
 impl ShardDatabases for Losing {
     async fn create(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
-        Ok(Arc::new(LosingSeat { seat: self.inner.create(database).await?, next: Arc::clone(&self.next) }))
+        Ok(Arc::new(LosingSeat { seat: self.inner.create(database).await?, next: Arc::clone(&self.next), unknown: Mutex::new(None) }))
     }
 
     async fn take_over(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
-        Ok(Arc::new(LosingSeat { seat: self.inner.take_over(database).await?, next: Arc::clone(&self.next) }))
+        Ok(Arc::new(LosingSeat { seat: self.inner.take_over(database).await?, next: Arc::clone(&self.next), unknown: Mutex::new(None) }))
     }
 
     async fn dispose(&self, database: Uuid) -> Result<()> { self.inner.dispose(database).await }
@@ -220,15 +222,18 @@ impl HomeLog for LosingSeat {
 
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let lose = self.next.lock().unwrap().take();
-        match lose {
-            Some(lands) => {
-                if lands {
-                    self.seat.append(frames).await?;
-                }
-                Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The append's answer was lost"))
-            }
-            None => self.seat.append(frames).await,
+        if self.unknown.lock().unwrap().is_some() {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The seat needs reseal before another send"));
         }
+        let Some(lands) = lose else { return self.seat.append(frames).await };
+        let appended = if lands { Some(self.seat.append(frames).await?) } else { None };
+        let end = logkeeper_contract::Lsn(self.seat.next().0.saturating_sub(1));
+        *self.unknown.lock().unwrap() = Some(RecoveredAppend { end, appended });
+        Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "The append's answer was lost"))
+    }
+
+    async fn recover_append(&self, _: logkeeper_contract::Lsn) -> Result<Option<RecoveredAppend>> {
+        Ok(self.unknown.lock().unwrap().take())
     }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> { self.seat.stream_end(shard, after).await }
@@ -315,5 +320,47 @@ async fn a_dead_writer_s_lost_own_append_is_resolved_by_its_failover() {
         assert_eq!(database.home.lost_floor(shard), None, "the failover resolved the lost append (N = {shards})");
         assert!(database.home.complete_through(shard, v));
         assert_eq!(database.home.stream_head(shard), Some(v), "the append landed, so it is the stream's");
+    }
+}
+
+#[tokio::test]
+async fn a_lost_participant_copy_is_settled_before_a_later_append_on_the_same_seat() {
+    for lands in [true, false] {
+        let next = Arc::new(Mutex::new(None));
+        let losing = Arc::new(Losing { inner: MemoryShardDatabases::new(), next: Arc::clone(&next) });
+        let databases = Arc::clone(&losing) as Arc<dyn ShardDatabases>;
+        let (database, ports) = all_own(2, &databases).await;
+        let home = ShardId::HOME;
+        let participant = ShardId(1);
+        let port = &ports[&participant];
+        let seat = port.log();
+        let participants = BTreeSet::from([home, participant]);
+        let grant = database.home.grant_xact(XactAsk {
+            shard: home, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH, globals_through: Version(0),
+            applied_through: Version(0), vector_seen: 0,
+            ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
+            joined: Vec::new(), transaction: [6; 32], participants: participants.clone(), span: None, scoped: None,
+        }).await.unwrap().grants[0];
+        port.forwarded(participant, Version(0), Version(0)).await.unwrap();
+        database.home.xact_ready(grant.version).await.unwrap();
+        let refusal = Record::Shard(ShardRecord::Xact {
+            v: grant.version.0, transaction: [6; 32], coordinator: home, outcome: XactOutcome::Refuse,
+            writes: participants.into_iter().map(|shard| Share { shard, payload: vec![] }).collect(), scoped: None,
+        });
+        database.home.submit(FrameBatch {
+            terms: Default::default(), shard: home, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH,
+            frames: vec![ShardFrame::record(grant.terminal.unwrap(), refusal)], released: Vec::new(),
+        }).await.unwrap().unwrap();
+
+        *next.lock().unwrap() = Some(lands);
+        let (later, result) = submit_marker(port, participant, 1).await;
+        result.unwrap().unwrap();
+        assert!(Arc::ptr_eq(&seat, &port.log()));
+        let records = own_records(&losing.inner, database_of(1), 1);
+        let copies: Vec<_> = records.iter().filter(|(_, record)| matches!(
+            record, Record::Shard(ShardRecord::Copy { v, kind: CopyKind::Refuse }) if *v == grant.version.0
+        )).collect();
+        assert_eq!(copies.len(), 1);
+        assert!(copies[0].0 < later);
     }
 }

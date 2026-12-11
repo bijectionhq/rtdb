@@ -848,3 +848,23 @@ entity CoordinatorTrim {
 -- A restore takes the named generation at its surviving version and a fork starts with the generations from its birth cut.
 -- A root with no named generations emits no GlobalGenerations section.
 -- MOVED (timed-global, global-stamp, fold-meta, fold-subfolds, inherited-restore, replica-restore, generation-floor, placed-row-keys, shard-tenure-fences, row-deadline-head, staged-publication, r97-shard-anchor): R94 adds the visible named record while preserving the previous routing, fold ordering, and descriptor lineage.
+
+-- R87 SL′ and X4′: a participant whose own copy may have landed settles the append on that seat.
+-- The recovered end binds the copy's original address.
+-- A copy covered by that end is reported from its recovered seal.
+-- A copy outside the recovered end may be resent at the original address.
+-- Later owner batches wait for the copy.
+entity OwnerCopySettlement {
+    copy_was_present_at_recovered_end: Boolean
+    copy_resent: Boolean
+    copy_durable: Boolean
+    later_frame_durable: Boolean
+
+    invariant AlreadyLandedCopyIsNotResent {
+        copy_was_present_at_recovered_end implies not copy_resent
+    }
+
+    invariant CopyPrecedesLaterFrames {
+        later_frame_durable implies copy_durable
+    }
+}
