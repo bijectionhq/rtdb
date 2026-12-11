@@ -22,11 +22,20 @@ use super::{Definitions, snapshots::{id32, invalid, malformed, required}};
 pub struct SlicedDefinitions(BTreeMap<u32, FenceNamespace>);
 
 impl SlicedDefinitions {
-    pub(super) fn remove(&mut self, ordinal: usize) -> Option<FenceNamespace> {
-        u32::try_from(ordinal).ok().and_then(|ordinal| self.0.remove(&ordinal))
+    pub fn new(qualifiers: BTreeMap<u32, FenceNamespace>) -> Option<Self> {
+        (!qualifiers.is_empty()).then_some(Self(qualifiers))
     }
 
-    pub(super) fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub(super) fn namespace(&self, ordinal: usize) -> Option<FenceNamespace> {
+        self.0.get(&u32::try_from(ordinal).ok()?).copied()
+    }
+
+    pub fn validate_count(&self, definitions: usize) -> Result<()> {
+        if self.0.last_key_value().is_some_and(|(&ordinal, _)| ordinal as usize >= definitions) {
+            return Err(invalid("A sliced qualifier names no definition in its transaction"));
+        }
+        Ok(())
+    }
 }
 
 fn placement_wire(namespace: FenceNamespace) -> proto::SlicedPlacement {
@@ -49,7 +58,7 @@ impl Schema for SlicedDefinitions {
     const ID: SchemaId = SLICED_DEFINITIONS_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        if self.is_empty() { return Err(invalid("An empty sliced definition section is omitted")); }
+        if self.0.is_empty() { return Err(invalid("An empty sliced definition section is omitted")); }
         Ok(proto::SlicedDefinitions {
             entries: self.0.iter().map(|(&ordinal, &namespace)| proto::sliced_definitions::Entry {
                 definition: Some(ordinal),
@@ -67,8 +76,7 @@ impl Schema for SlicedDefinitions {
                 return Err(invalid("A definition has two sliced placement qualifiers"));
             }
         }
-        if entries.is_empty() { return Err(invalid("An empty sliced definition section is omitted")); }
-        Ok(Self(entries))
+        Self::new(entries).ok_or_else(|| invalid("An empty sliced definition section is omitted"))
     }
 }
 

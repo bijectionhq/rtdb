@@ -456,6 +456,22 @@ impl DbHead {
         Ok(next)
     }
 
+    /// Folds one entry's definitions with their optional sliced placement qualifiers.
+    pub fn with_table_definitions(
+        &self, defines: &[(TableRef, BranchTable)], sliced: Option<&crate::history::SlicedDefinitions>, floor: Timestamp,
+    ) -> Result<Self> {
+        if let Some(sliced) = sliced {
+            sliced.validate_count(defines.len())?;
+            self.index.require_sliced_definition_schemas()?;
+        }
+        let mut next = self.clone();
+        for (ordinal, (table, definition)) in defines.iter().enumerate() {
+            next.index_mut().fold_table_definition(ordinal, table.clone(), definition.clone(), sliced, floor)?;
+            next.require_limits()?;
+        }
+        Ok(next)
+    }
+
     /// Folds the scoped hold a transaction takes or releases at the head; `floor` is the history floor when the hold was
     /// decided, which bounds from below the system time its basis reads. `addresses` keys the publication row a
     /// retain names, over the catalog of the write that carries it; a retain without them faults.

@@ -1289,6 +1289,44 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     Ok(())
 }
 
+#[test]
+fn sliced_definition_entry_replay_and_global_folding_use_the_same_ordinal() -> Result<()> {
+    use rtdb_fold_persisted::{catalog::roots::host_inventory, history::SlicedDefinitions};
+    use rtdb_typed::fence::FenceNamespace;
+    use rtdb_value::schema::Framed;
+
+    let inventory = host_inventory();
+    let head = DbHead::genesis([1; 16]);
+    let admission = head.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
+    let home = head.admit_schemas(admission, &inventory)?;
+    let plain = TableRef::new("app", "plain");
+    let sliced = TableRef::new("app", "custody");
+    let namespace = FenceNamespace([7; 32]);
+    let definitions = rtdb_fold_persisted::history::TableDefinitions {
+        floor: Timestamp::MIN,
+        defines: vec![(plain.clone(), BranchTable::default()), (sliced.clone(), BranchTable::default())],
+    };
+    let tx = TransactionRecord::Tx(ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None,
+        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None,
+        receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+    });
+    let batch = Framed::encode(&rtdb_fold_persisted::sections::TxBatch { payload: tx.encode()?.to_vec(), objects: vec![] })?.into_untyped();
+    let section = Framed::encode(&SlicedDefinitions::new([(1, namespace)].into()).unwrap())?.into_untyped();
+    let entry = rtdb_history::Entry::new(vec![Framed::encode(&definitions)?.into_untyped(), section.clone(), batch])?;
+    let record = TransactionRecord::from_entry(&entry)?.unwrap();
+    assert!(record.encode().is_err());
+    let TransactionRecord::Tx(replayed) = record;
+    let rebuilt = TransactionRecord::Tx(replayed.clone()).entry(replayed.appended.as_ref().unwrap())?;
+    assert_eq!(rebuilt, entry);
+    let at = Basis::new([1; 16], 3);
+    let owner = replayed.metadata().fold_global(&home, 3, Timestamp(30))?;
+    assert_eq!(owner.index().tenancy_namespace(&sliced, at), Some(namespace));
+    assert_eq!(owner.index().tenancy_namespace(&plain, at), None);
+    assert!(TransactionRecord::from_entry(&rtdb_history::Entry::new(vec![section])?).is_err());
+    Ok(())
+}
+
 /// A scoped hold release is shipped to every shard without gating a shard grant (SHARD-v1 V6).
 #[test]
 fn a_hold_release_gates_no_grant_and_is_folded_on_shards() -> Result<()> {

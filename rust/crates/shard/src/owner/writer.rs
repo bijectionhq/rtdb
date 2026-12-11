@@ -1359,6 +1359,11 @@ impl ShardWriter {
         }
         for section in global.sections.sections() {
             match section.family() {
+                <rtdb_history::admission::SchemaAdmitted as Schema>::NAME => {
+                    let admission: rtdb_history::admission::SchemaAdmitted = section.decode()?;
+                    let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+                    self.pipeline.fold_control(|owner| owner.admit_schemas(admission.clone(), &inventory))?;
+                }
                 <rtdb_history::lineage::Restored as Schema>::NAME => {
                     self.apply_restored(global.version, &global.sections).await?;
                 }

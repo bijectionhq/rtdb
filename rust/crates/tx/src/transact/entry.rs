@@ -12,7 +12,7 @@
 
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, SetGlobals, StagingRootEdit, TableDefinitions},
+    history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, SetGlobals, SlicedDefinitions, StagingRootEdit, TableDefinitions},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
@@ -29,6 +29,7 @@ use crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, proto, re
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Metadata {
     defines: Vec<(TableRef, BranchTable)>,
+    sliced: Option<SlicedDefinitions>,
     hold: Option<HoldStep>,
     staging: Option<StagingRootEdit>,
     generation_floors: Option<GenerationFloorSection>,
@@ -120,8 +121,7 @@ impl Metadata {
     /// Folds it into `head` at the head's cut: its definitions above the history floor `floor`, then its hold, keyed
     /// over `addresses`, the catalog of the write that carries it.
     pub(crate) fn fold(&self, head: &DbHead, floor: Timestamp, addresses: &Addresses<'_>) -> Result<DbHead> {
-        let mut head = self.defines.iter()
-            .try_fold(head.clone(), |head, (table, definition)| head.define(table.clone(), definition.clone(), floor))?;
+        let mut head = head.with_table_definitions(&self.defines, self.sliced.as_ref(), floor)?;
         if let Some(HoldStep { command, observed_at, floor }) = &self.hold {
             head = head.hold(command.clone(), *observed_at, *floor, Some(addresses))?;
         }
@@ -144,8 +144,7 @@ impl Metadata {
     /// holds the row folds with the record's rows.
     pub fn fold_global(&self, head: &DbHead, version: u64, time: Timestamp) -> Result<DbHead> {
         head.apply_global(version, time, |stamped| {
-            let mut head = self.defines.iter()
-                .try_fold(stamped.clone(), |head, (table, definition)| head.define(table.clone(), definition.clone(), Timestamp::MIN))?;
+            let mut head = stamped.with_table_definitions(&self.defines, self.sliced.as_ref(), Timestamp::MIN)?;
             if let Some(HoldStep { command: command @ ScopedHoldCommand::Release { .. }, observed_at, floor }) = &self.hold {
                 head = head.hold(command.clone(), *observed_at, *floor, None)?;
             }
@@ -168,6 +167,7 @@ impl Metadata {
     pub(crate) fn sections(&self, floor: Timestamp, addresses: &Addresses<'_>) -> Result<MetadataSections> {
         Ok(MetadataSections {
             definitions: (!self.defines.is_empty()).then(|| TableDefinitions { floor, defines: self.defines.clone() }),
+            sliced: self.sliced.clone(),
             hold: self.hold.as_ref()
                 .map(|HoldStep { command, observed_at, floor }| ScopedHoldEdit::resolve(command, *observed_at, *floor, Some(addresses)))
                 .transpose()?,
@@ -188,6 +188,9 @@ impl Metadata {
     /// `None` when it changes nothing. Its definitions are their owner's section; a record does not
     /// carry the history floor its definitions were decided over, so their section records the least timestamp.
     pub(super) fn message(&self) -> Result<Option<proto::TransactionMetadata>> {
+        if self.sliced.is_some() {
+            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "Sliced definitions travel with their transaction entry"));
+        }
         if self.is_empty() {
             return Ok(None);
         }
@@ -218,6 +221,7 @@ impl Metadata {
         };
         let metadata = Self {
             defines,
+            sliced: None,
             hold: message.hold.map(HoldStep::of_message).transpose()?,
             staging: message.publication_staging_edit.map(owner_section_of).transpose()?,
             generation_floors: message.generation_floors.map(owner_section_of).transpose()?,
@@ -293,6 +297,7 @@ pub(super) fn owner_section_of<S: Schema>(section: proto::OwnerSection) -> Resul
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MetadataSections {
     definitions: Option<TableDefinitions>,
+    sliced: Option<SlicedDefinitions>,
     hold: Option<ScopedHoldEdit>,
     staging: Option<StagingRootEdit>,
     generation_floors: Option<GenerationFloorSection>,
@@ -326,8 +331,12 @@ impl MetadataSections {
     /// The metadata these sections carry. A restore's rewind and a fork child's inheritance are their own entries'
     /// sections, never a transaction's, and are refused.
     fn metadata(&self) -> Result<Metadata> {
+        if let Some(sliced) = &self.sliced {
+            sliced.validate_count(self.definitions.as_ref().map_or(0, |definitions| definitions.defines.len()))?;
+        }
         Ok(Metadata {
             defines: self.definitions.iter().flat_map(|definitions| definitions.defines.iter().cloned()).collect(),
+            sliced: self.sliced.clone(),
             hold: self.hold.as_ref().map(|edit| HoldStep { command: edit.command(), observed_at: edit.observed_at, floor: edit.floor }),
             staging: self.staging.clone(),
             generation_floors: self.generation_floors.clone(),
@@ -339,6 +348,7 @@ impl MetadataSections {
     fn encode(&self) -> Result<Vec<Section>> {
         let mut sections = Vec::new();
         if let Some(definitions) = &self.definitions { sections.push(Framed::encode(definitions)?.into_untyped()); }
+        if let Some(sliced) = &self.sliced { sections.push(Framed::encode(sliced)?.into_untyped()); }
         if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?.into_untyped()); }
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
         if let Some(raised) = &self.generation_floors { sections.push(Framed::encode(raised)?.into_untyped()); }
@@ -353,6 +363,7 @@ impl MetadataSections {
     fn from_entry(entry: &Entry) -> Result<Self> {
         Ok(Self {
             definitions: entry.decode_section()?,
+            sliced: entry.decode_section()?,
             hold: entry.decode_section()?,
             staging: entry.decode_section()?,
             generation_floors: entry.decode_section()?,
@@ -386,7 +397,12 @@ impl TransactionRecord {
     /// remembering those sections for the replay that stages it to check. A batch that carries metadata of its own is
     /// refused: an entry carries it only as sections.
     pub fn from_entry(entry: &Entry) -> Result<Option<Self>> {
-        let Some(batch) = entry.decode_section::<TxBatch>()? else { return Ok(None) };
+        let Some(batch) = entry.decode_section::<TxBatch>()? else {
+            if entry.section(SlicedDefinitions::NAME).is_some() {
+                return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "A sliced definitions section requires its transaction batch"));
+            }
+            return Ok(None);
+        };
         let Self::Tx(mut tx) = Self::decode(&batch.payload)?;
         if !tx.metadata.is_empty() {
             return Err(invalid_record());

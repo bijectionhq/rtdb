@@ -122,6 +122,11 @@ fn folds_at(frame: &CommittedFrame) -> Version {
 async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, global: &GlobalRecord, own: ShardId) -> Result<()> {
     for section in global.sections.sections() {
         match section.family() {
+            <rtdb_history::admission::SchemaAdmitted as Schema>::NAME => {
+                let admission = section.decode()?;
+                let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+                state.fold_control(|owner| owner.admit_schemas(admission, &inventory))?;
+            }
             <rtdb_history::lineage::Restored as Schema>::NAME => {
                 let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = global.sections

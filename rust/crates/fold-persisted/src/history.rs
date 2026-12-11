@@ -548,9 +548,7 @@ impl IndexHead {
             | IndexFamily::TxBatch(_) => {}
             IndexFamily::FlushCut(cut) => self.catalog.flush_cut(cut),
             IndexFamily::TableDefinitions(TableDefinitions { floor, defines }) => {
-                for (table, definition) in defines {
-                    self.definitions.define(table, definition, self.cut, floor, self.limits.definitions_per_table)?;
-                }
+                self.fold_table_definitions(defines, None, floor)?;
             }
             IndexFamily::ScopedHoldEdit(edit) => self.retention.hold_scoped(&edit),
             IndexFamily::StagingRootEdit(edit) => self.staging = edit.apply(&self.staging)?,
@@ -582,6 +580,32 @@ impl IndexHead {
             IndexFamily::CarriesFolded(folded) => self.fold_versioned_carries(folded.through)?,
         }
         Ok(())
+    }
+
+    fn fold_table_definitions(
+        &mut self, defines: impl IntoIterator<Item = (TableRef, BranchTable)>, sliced: Option<&SlicedDefinitions>, floor: Timestamp,
+    ) -> Result<()> {
+        if sliced.is_some() {
+            self.require_sliced_definition_schemas()?;
+        }
+        for (ordinal, (table, definition)) in defines.into_iter().enumerate() {
+            self.fold_table_definition(ordinal, table, definition, sliced, floor)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn require_sliced_definition_schemas(&self) -> Result<()> {
+        require_admitted_family::<SlicedDefinitions>(&self.admitted)?;
+        require_admitted_family::<SlicedDefinitionsSnapshot>(&self.admitted)
+    }
+
+    pub(crate) fn fold_table_definition(
+        &mut self, ordinal: usize, table: TableRef, definition: BranchTable, sliced: Option<&SlicedDefinitions>, floor: Timestamp,
+    ) -> Result<()> {
+        self.definitions.define_qualified(
+            table, definition, self.cut, floor, self.limits.definitions_per_table,
+            sliced.and_then(|sliced| sliced.namespace(ordinal)),
+        )
     }
 
     /// Home's restore folded into the index registers as [`crate::history::DbHead::restored`] folds it: the lineage
@@ -1006,24 +1030,16 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if let Some(lo) = witness {
             index.witness(lo);
         }
-        let mut sliced = entry.decode_section::<SlicedDefinitions>()?.unwrap_or_default();
-        if !sliced.is_empty() && (entry.section(TableDefinitions::NAME).is_none() || entry.section(TxBatch::NAME).is_none()) {
+        let sliced = entry.decode_section::<SlicedDefinitions>()?;
+        if sliced.is_some() && (entry.section(TableDefinitions::NAME).is_none() || entry.section(TxBatch::NAME).is_none()) {
             return Err(invalid("Sliced definitions require the companion definitions and transaction batch"));
         }
         let mut remaining = Vec::new();
         for section in entry.sections() {
             match IndexFamily::decode(section)? {
-                Some(IndexFamily::TableDefinitions(edit)) if !sliced.is_empty() => {
-                    require_admitted_family::<SlicedDefinitions>(&index.admitted)?;
-                    require_admitted_family::<SlicedDefinitionsSnapshot>(&index.admitted)?;
-                    for (ordinal, (table, definition)) in edit.defines.into_iter().enumerate() {
-                        index.definitions.define_qualified(
-                            table, definition, index.cut, edit.floor, index.limits.definitions_per_table, sliced.remove(ordinal),
-                        )?;
-                    }
-                    if !sliced.is_empty() {
-                        return Err(invalid("A sliced qualifier names no definition in its transaction"));
-                    }
+                Some(IndexFamily::TableDefinitions(edit)) if let Some(sliced) = &sliced => {
+                    sliced.validate_count(edit.defines.len())?;
+                    index.fold_table_definitions(edit.defines, Some(sliced), edit.floor)?;
                 }
                 Some(record) => index.fold(record, current, inventory)?,
                 None if section.family() == SlicedDefinitions::NAME => {}

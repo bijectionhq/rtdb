@@ -24628,9 +24628,14 @@ class ShellTests(unittest.TestCase):
              "if let Some(sliced) = SlicedDefinitionsSnapshot::capture(&self.definitions)? {",
              ("let sliced = SlicedDefinitionsSnapshot::capture(&self.definitions)?.unwrap(); {",)),
             ("PO-2 applies the qualifier only to its companion definition ordinal",
-             "sliced.remove(ordinal)", ("sliced.remove(0)",)),
+             "sliced.and_then(|sliced| sliced.namespace(ordinal))", ("sliced.and_then(|sliced| sliced.namespace(0))",)),
             ("PO-2 a live table keeps its existing qualifier when defined again",
              "prior.tenancy_namespace != namespace", ("false",)),
+            ("PO-2 the transaction entry reconstructs the qualifier with its definitions",
+             "sliced: entry.decode_section()?,", ("sliced: None,",)),
+            ("PO-2 the carried definition is judged by the global owner's fold",
+             "stamped.with_table_definitions(&self.defines, self.sliced.as_ref(), Timestamp::MIN)?",
+             ("stamped.with_table_definitions(&self.defines, None, Timestamp::MIN)?",)),
         ):
             self.check_rejected_replacements("sliced-places", law, original, mutants)
 

@@ -63,7 +63,7 @@
       ],
       "require": {
         "PO-1 emits the sliced snapshot only for a nonempty definition projection": "if\\ let\\ Some\\(sliced\\)\\ =\\ SlicedDefinitionsSnapshot::capture\\(\\&self\\.definitions\\)\\?\\ \\{",
-        "PO-2 applies the qualifier only to its companion definition ordinal": "table,\\ definition,\\ index\\.cut,\\ edit\\.floor,\\ index\\.limits\\.definitions_per_table,\\ sliced\\.remove\\(ordinal\\),"
+        "PO-2 applies the qualifier only to its companion definition ordinal": "sliced\\.and_then\\(\\|sliced\\|\\ sliced\\.namespace\\(ordinal\\)\\)"
       }
     },
     {
@@ -72,6 +72,15 @@
       ],
       "require": {
         "PO-2 a live table keeps its existing qualifier when defined again": "!prior\\.definition\\.dropped\\ \\&\\&\\ prior\\.tenancy_namespace\\ !=\\ namespace"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "PO-2 the transaction entry reconstructs the qualifier with its definitions": "sliced:\\ entry\\.decode_section\\(\\)\\?,",
+        "PO-2 the carried definition is judged by the global owner's fold": "stamped\\.with_table_definitions\\(\\&self\\.defines,\\ self\\.sliced\\.as_ref\\(\\),\\ Timestamp::MIN\\)\\?"
       }
     }
   ]
