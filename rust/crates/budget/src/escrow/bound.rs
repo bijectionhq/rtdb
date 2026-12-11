@@ -112,6 +112,8 @@ pub enum Mode {
     Lending,
     /// All blocks hold spent amounts only. The parent orders every charge and credit.
     Exact,
+    /// A volatile reclaim failed. Holders must restate before lending can reopen.
+    Closed,
 }
 
 /// The parent of a bound, as its row holds it.
@@ -301,7 +303,7 @@ impl BoundRow {
     }
 
     pub(super) fn reopen_after_credit(&mut self) {
-        if self.debt == 0 && self.free > self.max / 8 {
+        if self.asked.is_empty() && self.debt == 0 && self.free > self.max / 8 {
             self.mode = Mode::Lending;
         }
     }
@@ -389,7 +391,12 @@ impl BoundRow {
     pub fn give_back(&mut self, owner: u64, block: &mut BlockRow, held: u64) -> u64 {
         self.restate(owner, block, held);
         self.asked.remove(&owner);
-        self.fold(owner, block)
+        let returned = self.fold(owner, block);
+        if self.mode == Mode::Closed {
+            block.lapse(i64::MIN);
+            self.reopen_after_credit();
+        }
+        returned
     }
 }
 
@@ -398,8 +405,7 @@ impl BoundRow {
 pub enum Borrowed {
     /// Lent: the parent, the block and every lapsed block the reclaim folded change in the same commit.
     Lent { bound: BoundRow, block: BlockRow, others: BTreeMap<u64, BlockRow> },
-    /// Not lent, and not refused: the borrower was itself asked to give its headroom back and did, or it asked every owner holding a
-    /// live headroom to. The parent, the block and every lapsed block folded change in the same commit, and the borrower asks again.
+    /// No headroom issued. The movement orders closure or restates a holder while lending is closed.
     Waiting { bound: BoundRow, block: BlockRow, others: BTreeMap<u64, BlockRow> },
     /// No other owner holds any headroom at this cut and what is free cannot cover the need: exact over what every owner stated.
     Refused(Refused),
@@ -409,8 +415,9 @@ pub enum Borrowed {
 
 /// One borrow (or, with `need` 0, one renewal) by `owner` of a volatile bound of `max` at `now`, stating that it holds `held` of the
 /// quantity: its block restated, then lent at least `need` (half of what is free); else every lapsed headroom reclaimed at the cut and
-/// lent; else every owner holding a live headroom asked; else refused. An owner the parent asked gives its headroom back instead, and
-/// is lent nothing this time. `bound` is the parent read at the cut (a bound never lent reads as [`BoundRow::new`]), `others` every
+/// lent. A failed reclaim closes lending and asks every other holder for its statement before returning its headroom.
+/// A borrow while closed returns its own headroom and asks again after the reclaim settles.
+/// `bound` is the parent read at the cut (a bound never lent reads as [`BoundRow::new`]), `others` every
 /// other owner's block read at the cut, `None` while unread.
 pub fn borrow(
     owner: u64, block: BlockRow, held: u64, need: u64, max: u64, now: i64, bound: &BoundRow, others: Option<&BTreeMap<u64, BlockRow>>,
@@ -418,7 +425,7 @@ pub fn borrow(
     let mut parent = bound.clone();
     parent.set_max(max);
     let mut block = block;
-    if parent.asked.contains(&owner) {
+    if parent.asked.contains(&owner) || parent.mode == Mode::Closed {
         parent.give_back(owner, &mut block, held);
         return Borrowed::Waiting { bound: parent, block, others: BTreeMap::new() };
     }
@@ -430,6 +437,7 @@ pub fn borrow(
         let listed: Vec<u64> = parent.owners().filter(|other| *other != owner).collect();
         return if listed.is_empty() { Borrowed::Refused(refusal(&parent, &block, need)) } else { Borrowed::NeedsBlocks(Missing { owners: listed }) };
     };
+    let before_reclaim = parent.clone();
     let mut folded = others.clone();
     if let Err(missing) = parent.reclaim_lapsed(owner, folded.iter_mut().map(|(other, block)| (*other, block)), now) {
         return Borrowed::NeedsBlocks(missing);
@@ -437,12 +445,14 @@ pub fn borrow(
     if parent.lend(owner, &mut block, need, now).is_some() {
         return Borrowed::Lent { bound: parent, block, others: folded };
     }
-    let live: Vec<u64> = folded.iter().filter(|(_, other)| other.headroom > 0).map(|(other, _)| *other).collect();
-    if live.is_empty() {
-        return Borrowed::Refused(refusal(&parent, &block, need));
-    }
-    parent.asked.extend(live);
-    Borrowed::Waiting { bound: parent, block, others: folded }
+    // The failed trial never returns another owner's credit before that owner restates.
+    parent = before_reclaim;
+    parent.asked = parent.owners().filter(|other| *other != owner).collect();
+    parent.give_back(owner, &mut block, held);
+    block.lapse(i64::MIN);
+    parent.seal_external();
+    parent.mode = Mode::Closed;
+    Borrowed::Waiting { bound: parent, block, others: BTreeMap::new() }
 }
 
 /// A reclaim that did not read every block the parent lists: the owners still to read.
@@ -825,14 +835,41 @@ mod tests {
     }
 
     #[test]
-    fn a_volatile_bound_refuses_exactly_at_its_maximum_once_no_owner_holds_headroom() {
+    fn a_failed_volatile_reclaim_closes_lending_even_when_the_held_block_has_no_headroom() {
         let mut parent = BoundRow::new(100);
         parent.blocks.insert(1, 60);
         parent.free = 40;
         let others = BTreeMap::from([(1, BlockRow { spent: 60, headroom: 0, lease_until: NOW + LEASE_MICROS, lent_under: 100 })]);
         assert!(matches!(borrow(2, BlockRow::default(), 30, 10, 100, NOW, &parent, Some(&others)), Borrowed::Lent { .. }), "60 + 30 + 10 fits");
-        let Borrowed::Refused(refused) = borrow(2, BlockRow::default(), 30, 11, 100, NOW, &parent, Some(&others)) else { panic!("over by one") };
-        assert_eq!(refused, Refused { max: 100, spent: 90, delta: 11 });
+        let Borrowed::Waiting { bound, block, others: changed } = borrow(2, BlockRow::default(), 30, 11, 100, NOW, &parent, Some(&others))
+            else { panic!("the failed reclaim closes lending") };
+        assert_eq!((bound.mode, bound.free, block.headroom), (Mode::Closed, 10, 0));
+        assert_eq!(bound.asked, BTreeSet::from([1]));
+        assert!(changed.is_empty());
+        let Borrowed::Waiting { bound, .. } = borrow(3, BlockRow::default(), 0, 1, 100, NOW, &bound, None)
+            else { panic!("the third owner receives no headroom") };
+        assert_eq!(bound.free, 10);
+        let mut holder = others[&1];
+        let mut settled = bound;
+        settled.give_back(1, &mut holder, 60);
+        assert_eq!(settled.mode, Mode::Closed);
+        assert!(settled.asked.is_empty());
+        settled.give_back(1, &mut holder, 50);
+        assert_eq!((settled.mode, settled.free), (Mode::Lending, 20));
+        assert!(settled.accounts().conserved());
+    }
+
+    #[test]
+    fn a_failed_volatile_reclaim_retains_even_lapsed_credit_until_the_holder_restates() {
+        let mut parent = BoundRow::new(100);
+        let holder = lent(&mut parent, 1, 10);
+        let others = BTreeMap::from([(1, holder)]);
+        let Borrowed::Waiting { bound, .. } = borrow(2, BlockRow::default(), 0, 101, 100, holder.lease_until, &parent, Some(&others))
+            else { panic!("the lapsed credit did not suffice") };
+        assert_eq!((bound.mode, bound.granted(1), bound.free), (Mode::Closed, 50, 50));
+        let Borrowed::Waiting { bound, block, .. } = borrow(1, holder, 40, 0, 100, holder.lease_until, &bound, None)
+            else { panic!("the holder restates without a new lease") };
+        assert_eq!((bound.mode, bound.free, block.spent, block.headroom), (Mode::Lending, 60, 40, 0));
     }
 
     #[test]

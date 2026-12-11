@@ -373,6 +373,11 @@ entity DueInventoryAtCut {
 -- An unplaced database's one owner holds the whole of U and moves nothing (N = 1 unchanged).
 -- A placed owner's admission (a read's included) spends its block in memory and a publish refunds it there; neither is committed.
 -- Only a block short of room, or past its spend window, moves: a system Xact (an escrow borrow) that states what the owner holds, judged at one cut.
+-- R95 orders Closed on the parent when a multi-holder reclaim does not make room.
+-- A failed reclaim retains every other holder's account until that holder restates or returns it.
+-- While Closed, no new optimistic headroom is issued.
+-- Each holder's restatement or return pays debt first.
+-- Lending reopens when all requested restatements settle, debt is zero and more than one eighth of the maximum is free.
 -- The parent refuses only once no other owner holds headroom (lapsed headroom reclaimed at the cut, live headroom asked for and given back at its owner's next movement), so a refusal means the database as a whole holds the limit.
 -- Merge, retire, fork, restore and declared loss fold the ended owner's block rows into the parent and the receiver's by system Xact in the step that ends the ownership, so no block stays listed for a shard that no longer exists.
 -- Implemented in rtdb-budget escrow::bound, the typed judge's system movements and the shard writer (writer::system); the shells are shard-quota and system-xact.

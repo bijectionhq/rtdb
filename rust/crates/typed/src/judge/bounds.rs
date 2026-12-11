@@ -847,6 +847,9 @@ fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u6
                 read.insert(owner, block);
                 let mut moved = folded;
                 moved.insert(owner, after);
+                if lent == parent && moved == read {
+                    return Ok(Vec::new());
+                }
                 return Ok(moved_rows(key, &lent, &read, &moved));
             }
             Borrowed::Refused(refused) => {

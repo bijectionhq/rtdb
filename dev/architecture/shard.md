@@ -134,3 +134,9 @@ The successor registers (`successor_registered`), which owes again, under its ow
 Home grants the successor nothing while it owes it a frame or holds it for an open transaction, so the copy (the `Xact` share, a `Refuse` or a `Void` copy) lands before the successor serves (X6).
 The landing closes the transaction and `Home::xact_floor` advances.
 No timeout decides an outcome; the detection interval only decides when to fail a seat over.
+## Volatile escrow closure
+
+The shared escrow judge persists Closed when a reclaim of the volatile quota fails.
+Existing holders settle by restating their actual admitted usage before returning any unspent credit.
+Until those restatements settle, every request for a new block is held at the closed parent.
+Lending resumes after the parent has zero debt and more than one eighth of its maximum free.

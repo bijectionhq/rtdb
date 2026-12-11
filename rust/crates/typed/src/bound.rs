@@ -308,7 +308,7 @@ pub fn parent_row(key: &BoundKey, bound: &BoundRow) -> Row {
         ("debt", int(bound.debt)),
         ("blocks", Value::Binary(encode_blocks(&bound.blocks))),
         ("asked", Value::Binary(encode_owners(&bound.asked))),
-        ("mode", Value::Int64(match bound.mode { Mode::Lending => 0, Mode::Exact => 1 })),
+        ("mode", Value::Int64(match bound.mode { Mode::Lending => 0, Mode::Exact => 1, Mode::Closed => 2 })),
         ("external_accounts", Value::Binary(bound.external.encode())),
     ])
 }
@@ -324,8 +324,10 @@ pub fn read_parent(row: &Row) -> Option<BoundRow> {
         _ => return None,
     };
     let mode = match row.columns.get("mode") {
-        None | Some(Value::Null | Value::Int64(0)) => Mode::Lending,
+        None | Some(Value::Null | Value::Int64(0)) if asked.is_empty() => Mode::Lending,
+        None | Some(Value::Null | Value::Int64(0)) => Mode::Closed,
         Some(Value::Int64(1)) => Mode::Exact,
+        Some(Value::Int64(2)) => Mode::Closed,
         _ => return None,
     };
     let external = match row.columns.get("external_accounts") {
@@ -333,7 +335,7 @@ pub fn read_parent(row: &Row) -> Option<BoundRow> {
         Some(Value::Binary(bytes)) => rtdb_budget::escrow::tenure::Accounts::decode(bytes)?,
         _ => return None,
     };
-    if mode == Mode::Exact && external.has_leases() {
+    if mode != Mode::Lending && external.has_leases() {
         return None;
     }
     Some(BoundRow { mode, external, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks, asked })

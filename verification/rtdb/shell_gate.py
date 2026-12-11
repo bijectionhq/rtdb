@@ -15493,16 +15493,19 @@ class ShellTests(unittest.TestCase):
         half = "a refill lends half of what is free and never less than the spend needs, so blocks shrink near the limit (SHARD-v2 R59)"
         restate = "a volatile block is restated at what its owner holds: what it holds past its account is taken from free, the rest owed as debt, so the account stays conserved (SHARD-v2 R59, U)"
         lapsed = "a reclaim of a volatile bound folds back only lapsed headroom: a live one may be spent in memory already (SHARD-v2 R59, U)"
-        asks = "a volatile borrow refuses only once no other owner holds headroom; it asks every live holder instead (SHARD-v2 R59, U)"
+        asks = "a failed volatile reclaim closes lending and keeps every other account pending its restatement (R95)"
         answers = "an owner asked for its headroom gives it back at its next movement (SHARD-v2 R59, U)"
         window = "an owner spends a volatile block for only two thirds of its lease, so it stops before the parent may reclaim it (SHARD-v2 R59, asymmetric lease)"
         for law, original, mutants in (
             (restate, "self.debt = self.debt.saturating_add(excess - taken);", ("self.debt = self.debt;",)),
             (restate, "self.credit(owner, excess);", ("let _ = excess;",)),
             (lapsed, "if now >= block.lease_until {", ("if true {", "if now >= block.lease_until - LEASE_MICROS {")),
-            (asks, "if live.is_empty() {\n        return Borrowed::Refused", ("if true {\n        return Borrowed::Refused",)),
-            (asks, "parent.asked.extend(live);", ("let _ = live;",)),
-            (answers, "if parent.asked.contains(&owner) {\n        parent.give_back(owner, &mut block, held);", ("if false {\n        parent.give_back(owner, &mut block, held);",)),
+            (asks, "return if listed.is_empty() { Borrowed::Refused", ("return if true { Borrowed::Refused",)),
+            (asks, "parent = before_reclaim;", ("let _ = before_reclaim;",)),
+            (asks, "parent.asked = parent.owners().filter(|other| *other != owner).collect();", ("parent.asked.clear();",)),
+            (asks, "parent.mode = Mode::Closed;", ("parent.mode = Mode::Lending;",)),
+            (answers, "if parent.asked.contains(&owner) || parent.mode == Mode::Closed {\n        parent.give_back(owner, &mut block, held);",
+             ("if false {\n        parent.give_back(owner, &mut block, held);",)),
             (window, "pub const SPEND_MICROS: i64 = LEASE_MICROS / 3 * 2;", ("pub const SPEND_MICROS: i64 = LEASE_MICROS;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
