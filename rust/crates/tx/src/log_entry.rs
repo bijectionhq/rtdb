@@ -4,7 +4,7 @@
 use rtdb_format::log_record::{Record, shard::ShardRecord};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
-use rtdb_history::frame_header::{FrameStream, FrameCoordinates, ContinuingTime, FrameHeader, HeaderInput};
+use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
 use crate::transact::{Effect, TransactionRecord};
@@ -81,7 +81,10 @@ impl RecordLog for SegmentLog {
         let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
             Some(fields) => HeaderInput::Restored { fields, placed },
             None => HeaderInput::Continuing {
-                time: sections_time(&entry.sections)?,
+                time: match &entry.record {
+                    Record::Shard(operation) => shard_header_time(operation, coordinates.stream),
+                    Record::Beacon => sections_time(&entry.sections)?,
+                },
                 placed,
                 control: control_of(&entry.record),
             },
@@ -167,6 +170,21 @@ fn sections_time(sections: &HistoryEntry) -> Result<ContinuingTime> {
     Ok(ContinuingTime::Untimed)
 }
 
+fn shard_header_time(operation: &ShardRecord, stream: FrameStream) -> ContinuingTime {
+    if stream == FrameStream::Control
+        && let ShardRecord::Mark { time_floor: Some(time), .. } = operation
+    {
+        return ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(*time));
+    }
+    ContinuingTime::Untimed
+}
+
+fn agrees_with_shard_header(operation: &ShardRecord, next: &ContinuingHeader) -> bool {
+    // Marks written before HC3 remain valid, with no sealed time evidence.
+    (next.time == ContinuingTime::Untimed || next.time == shard_header_time(operation, next.coordinates.stream))
+        && next.commitment == shard_control(operation).map(rtdb_history::frame_header::HeaderCommitment::Control)
+}
+
 pub fn payload_body(plain: &[u8], header: &FrameHeader) -> Result<(WriterEpoch, OpenedBody)> {
     let framed = rtdb_log::segment_log::unframe_payload(plain)?;
     Ok((framed.epoch, decode_body(&framed.record, header)?))
@@ -190,8 +208,10 @@ fn decode_body(bytes: &[u8], header: &FrameHeader) -> Result<OpenedBody> {
             let on_control = header.coordinates().stream == FrameStream::Control;
             match &record {
                 Record::Shard(operation) if on_control && operation.is_control_entry() => {
-                    if header.control() != shard_control(operation) {
-                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The Control commitment disagrees with its record"));
+                    if let FrameHeader::Continuing(next) = header
+                        && !agrees_with_shard_header(operation, next)
+                    {
+                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The Control header disagrees with its record"));
                     }
                 }
                 Record::Shard(ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. }) => {
@@ -291,10 +311,7 @@ pub fn agrees_with_header(
             Ok(next.commitment.is_none())
         }
         // CONTROL commits a Mark or a coordinator's Xact to its operation section.
-        (OpenedBody::Shard(operation), FrameHeader::Continuing(next)) => Ok(
-            next.time == ContinuingTime::Untimed
-                && next.commitment == shard_control(operation).map(rtdb_history::frame_header::HeaderCommitment::Control),
-        ),
+        (OpenedBody::Shard(operation), FrameHeader::Continuing(next)) => Ok(agrees_with_shard_header(operation, next)),
         _ => Ok(false),
     }
 }
@@ -1097,6 +1114,38 @@ mod tests {
             shard: ShardId(1), epoch: 1, seat: None });
         let place = encode_continuing(&place, &HistoryEntry::default()).unwrap();
         assert!(decode_body(&place, &header(FrameStream::Control, None)).is_err());
+    }
+
+    #[test]
+    fn a_control_mark_authenticates_the_composed_line_time() {
+        use rtdb_format::log_record::shard::LastGrant;
+        use rtdb_history::frame_header::HeaderCommitment;
+        use rtdb_value::timestamp::Timestamp;
+
+        let expected = ContinuingTime::Committed(Timestamp(-20));
+        let mark = |time_floor| ShardRecord::Mark {
+            w: 6, lease_v: 0, lease_t: 0, lease_r: 0, last_grant: LastGrant::Delta(vec![]),
+            issued: vec![], home_epoch: 1, fold: [1; 32], time_floor, tenure_from: None,
+        };
+        let timed = mark(Some(-20));
+        let unknown = mark(None);
+        assert_eq!(shard_header_time(&timed, FrameStream::Control), expected);
+        assert_eq!(shard_header_time(&unknown, FrameStream::Control), ContinuingTime::Untimed);
+        assert_eq!(shard_header_time(&timed, FrameStream::Home), ContinuingTime::Untimed);
+
+        let payload = |mark| encode_continuing(&Record::Shard(mark), &HistoryEntry::default()).unwrap();
+        let header = |time| FrameHeader::Continuing(ContinuingHeader {
+            time, coordinates: FrameCoordinates { stream: FrameStream::Control, ..FrameCoordinates::default() },
+            digest: [0; 32], placed: true, commitment: shard_control(&timed).map(HeaderCommitment::Control),
+        });
+        let bytes = payload(timed.clone());
+        let committed = header(expected);
+        assert_eq!(committed.system_time(), Some(Timestamp(-20)));
+        assert!(decode_body(&bytes, &committed).is_ok());
+        assert!(decode_body(&bytes, &header(ContinuingTime::Untimed)).is_ok());
+        assert!(decode_body(&payload(unknown), &committed).is_err());
+        assert_eq!(decode_body(&bytes, &header(ContinuingTime::Committed(Timestamp(-21)))).unwrap_err().code,
+            rtdb_log::errors::LOG_CORRUPTED);
     }
 
     #[test]

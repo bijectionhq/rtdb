@@ -3722,3 +3722,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.6 M10 and §11, SHARD-v2 R40.
 - mutation-controls: reverse conversion, admit a Reserve after the carry, answer before all owners acknowledge, admit a decision before recovery, and answer a deferred rival with only one durable footprint copy.
 - runtime handoff: Bind the model to the owner's copied footprint and intake fence once A20-P lands. Bind the durable-decision action to the X2 guard receipt and the atomic R91 redemption row once key owners can participate.
+
+### R87 step 3(b), HC3 sealed Control Mark time
+
+- status: todo
+- files: rust/crates/{shard/src/multi/home/{control,mark}.rs,tx/src/log_entry.rs,log/src/{segment_log/commitment,seal_pack,scoped_head,sealed_frame}.rs}, verification/tla/ControlMarkHeader.tla
+- obligation: The Mark's record supplies the committed header time from the same grant top and locked composition as its version. A Mark with an unknown floor stays Untimed. An already sealed Untimed Mark remains readable. A timed Mark's recorded floor and authenticated header must agree. Interleaved Home and Control header times do not impose an order on physical positions. Recover the recorded batch time from the owner stream, excluding Control.
+- maps-to: R87 §2.13.1 HC3 and R96-E, SHARD-v2 §6 V11, control-header-time-cross-stream, spec/shard.allium ControlSlot, spec/log.allium.
+- mutation-controls: Stamp from a different top, omit or forge the known floor, accept a mismatched time, index the Mark as a batch, or reject decreasing time across physical positions.
+- shell classifications: MOVED — frame-commitment and mark-fold-header bind shard opening to the shared commitment and time check; control-stream-sites excludes all Control frames from batch time. LOST — none.

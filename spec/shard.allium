@@ -119,6 +119,10 @@ entity ControlPrefix {
 -- R87 §2.10.4–§2.10.9 step 0b: Home has one in-flight slot for Lease, Mark, ScopedGrant and OwnerSegment.
 -- The slot stamps entries with the current granted top and orders them by ordinal within that version.
 -- A Mark carries the durable Lease folded ahead of it and joins the group only when every begun or lost global below its top has settled.
+-- HC3 takes the Mark's line time at that same top while composing the group.
+-- The Control Mark seals that time in its continuing header when the line time is known.
+-- Untimed Marks give no idle time evidence.
+-- The recorded batch-time index excludes Control, and physical interleaving imposes no time order across the two streams.
 -- A failed composition refuses only its own entry.
 -- A ScopedGrant is durable before its coordinator or participants receive its grant or holds.
 -- A Lease covers the grant line, reservation sequence and requested issued bounds before any grant uses them.
@@ -133,6 +137,8 @@ entity ControlSlot {
     lease_delayed_by_mark: Boolean
     allocated_version: Boolean
     advances_home: Boolean
+    line_time_at_mark_top: Integer?
+    sealed_mark_time: Integer?
 
     invariant ControlDoesNotAdvanceHome {
         not allocated_version and not advances_home
@@ -141,6 +147,10 @@ entity ControlSlot {
     invariant BlockedMarkYieldsControl {
         mark_blocked_by_global implies not mark_composed
         ready_lease implies not lease_delayed_by_mark
+    }
+
+    invariant MarkSealsItsLineTime {
+        mark_composed implies sealed_mark_time == line_time_at_mark_top
     }
 }
 

@@ -189,7 +189,7 @@
         "rust/crates/shard/src/multi/sharded/restore.rs"
       ],
       "require": {
-        "batch-at finds recorded transaction times and ignores untimed Control frames": "let\\s*at\\s*=\\s*Version\\(rtdb_fold_persisted::persisted::batch_at\\(head,\\s*buffers,\\s*time\\)\\.await\\?\\);"
+        "batch-at finds recorded transaction times and ignores Control frames": "let\\s*at\\s*=\\s*Version\\(rtdb_fold_persisted::persisted::batch_at\\(head,\\s*buffers,\\s*time\\)\\.await\\?\\);"
       }
     }
   ]

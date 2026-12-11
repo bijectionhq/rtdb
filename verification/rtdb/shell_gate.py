@@ -13127,7 +13127,7 @@ class ShellTests(unittest.TestCase):
             ('pushed frames are versioned copies of the requested shard',
              '&& matches!(frame.record, Record::Shard(ShardRecord::Copy { .. })))\n        .cloned().collect()',
              ')\n        .cloned().collect()'),
-            ('batch-at finds recorded transaction times and ignores untimed Control frames',
+            ('batch-at finds recorded transaction times and ignores Control frames',
              'let at = Version(rtdb_fold_persisted::persisted::batch_at(head, buffers, time).await?);',
              'let at = Version(head.meta.shard_placement().mark_w().unwrap_or_default());'),
         ):
@@ -18018,8 +18018,8 @@ class ShellTests(unittest.TestCase):
             ("PLACED comes from home's log prefix, or marks an owner database's frame (R79 §3.1)",
              "            self.mark_placed();\n        }", ("        }",)),
             ("CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)",
-             "&& next.commitment == shard_control(operation).map(rtdb_history::frame_header::HeaderCommitment::Control),",
-             ("&& true,",)),
+             "&& next.commitment == shard_control(operation).map(rtdb_history::frame_header::HeaderCommitment::Control)",
+             ("&& true",)),
             ("a writer whose replay folded a Place seals every later home frame PLACED (R79 §3.1)",
              "self.db_log.mark_placed();", ("",)),
         ):
@@ -24262,6 +24262,33 @@ class ShellTests(unittest.TestCase):
              ("Ok(answer) if !answer.mail.is_empty() => break self.admit_append(&batch).await,",)),
         ):
             self.check_rejected_replacements("owner-copy-reseal", law, original, mutants)
+
+    def test_r87_control_mark_header_time_is_sealed_but_is_not_a_batch(self):
+        shell = "control-header-time-cross-stream"
+        for law, original, mutants in (
+            ("HC3 composes the Mark at the version stamped under the Control lock",
+             "state.compose_control(&prefix, &request.entry, top)?",
+             ("state.compose_control(&prefix, &request.entry, Version(0))?",)),
+            ("HC3 takes the composed Mark record from the stamped top",
+             "self.compose_mark(prefix, top)?",
+             ("self.compose_mark(prefix, Version(0))?",)),
+            ("HC3 encodes only the optional line time of the Control Mark",
+             "return ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(*time));",
+             ("return ContinuingTime::Untimed;", "return ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(0));")),
+            ("HC3 replay and record opening accept legacy Untimed and require matching committed time and commitment",
+             "next.time == ContinuingTime::Untimed || next.time == shard_header_time(operation, next.coordinates.stream)",
+             ("true", "next.time == shard_header_time(operation, next.coordinates.stream)")),
+            ("HC3 keeps sealed Control time out of the recovered batch time",
+             "if next.coordinates.stream == rtdb_history::frame_header::FrameStream::Control {",
+             ("if false {",)),
+            ("HC3 authenticates physically interleaved streams without a log-wide time order",
+             "    let start = first_batch.previous_last;",
+             ("    if openings.windows(2).any(|p| p[0].header.system_time() > p[1].header.system_time()) {\n"
+              "        return Err(malformed());\n"
+              "    }\n"
+              "    let start = first_batch.previous_last;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_r87_coordinator_trim_reads_every_durable_participant(self):
         shell = "coordinator-trim-x9"

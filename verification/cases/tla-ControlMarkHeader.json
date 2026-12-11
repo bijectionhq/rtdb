@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ControlMarkHeader.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-control-mark-header",
+      "config": "verification/tla/ControlMarkHeader.cfg"
+    },
+    {
+      "name": "tlc-control-mark-index-control",
+      "config": "verification/tla/ControlMarkHeaderIndexControl.cfg",
+      "violation": "ControlDoesNotSetBatchTime"
+    },
+    {
+      "name": "tlc-control-mark-omit-time",
+      "config": "verification/tla/ControlMarkHeaderOmitMarkTime.cfg",
+      "violation": "MarkSealsItsLineTime"
+    },
+    {
+      "name": "tlc-control-mark-reject-regression",
+      "config": "verification/tla/ControlMarkHeaderRejectPhysicalRegression.cfg",
+      "violation": "ControlInterleaveIsAccepted"
+    }
+  ]
+}

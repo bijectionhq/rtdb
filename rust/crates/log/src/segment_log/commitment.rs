@@ -109,6 +109,9 @@ pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], FrameTime)> {
     let FrameHeader::Continuing(next) = &header else {
         return Ok((header.digest(), FrameTime::Control));
     };
+    if next.coordinates.stream == rtdb_history::frame_header::FrameStream::Control {
+        return Ok((header.digest(), FrameTime::Control));
+    }
     let time = match next.time {
         ContinuingTime::Untimed => FrameTime::Control,
         ContinuingTime::Committed(time) => FrameTime::Batch(time.0),

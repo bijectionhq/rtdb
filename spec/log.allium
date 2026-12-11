@@ -33,6 +33,9 @@
 -- Stamp namespaces add a single v6 prefix with a nonzero big-endian count and strictly ascending 32-byte names before the complete v4 or v5 encoding.
 -- Every stored log frame is bounded by the size of its ciphertext plus FRAME_OVERHEAD_MAX, including genesis with its signed birth.
 -- Continuing frames have a smaller overhead bound because their headers carry no birth.
+-- HC3 seals a Control Mark's line time in its continuing header.
+-- A sealed Control Mark contributes no batch time when recovering the recorded cut.
+-- Seal packs open frames in physical order without comparing the times of Home and Control.
 
 use "./rtdb.allium" as rtdb
 use "./history.allium" as history

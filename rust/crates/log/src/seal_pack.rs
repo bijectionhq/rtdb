@@ -406,6 +406,53 @@ mod tests {
     }
 
     #[test]
+    fn a_seal_pack_preserves_a_timed_control_mark_across_decreasing_physical_times() {
+        use crate::sealed_frame::SealedFrames;
+        use crate::segment_log::commitment::{FrameTime, StoredFrame, frame_evidence};
+        use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameStream, HeaderCommitment};
+        use rtdb_value::timestamp::Timestamp;
+
+        let signer = Signer::generate().unwrap();
+        let genesis = test_genesis(&signer, Lsn(1));
+        let mark = FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                time: ContinuingTime::Committed(Timestamp(20)),
+                coordinates: FrameCoordinates { stream: FrameStream::Control, offset: 3, ordinal: 0 },
+                digest: [1; 32], placed: true,
+                commitment: Some(HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: [2; 32] })),
+            }),
+            record_leaf: [3; 32],
+        };
+        let home = FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                time: ContinuingTime::Committed(Timestamp(10)),
+                coordinates: FrameCoordinates::aligned(1),
+                digest: [4; 32], placed: true, commitment: None,
+            }),
+            record_leaf: [5; 32],
+        };
+        let openings = [mark, home];
+        let commits = openings.iter().map(|opening| opening.commitment().unwrap());
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(3), Lsn(1), [6; 32], [7; 32],
+            plain_root(Lsn(2), commits).unwrap(), Lsn(3));
+        let packed = encode(&genesis, &[seal], &openings).unwrap();
+        let header = Header::decode(&packed[..HEADER_BYTES as usize]).unwrap();
+        let offsets = header.opening_offsets(2, 3).unwrap();
+        let slots = header.opening_ranges(2, 3, &packed[offsets.start as usize..offsets.end as usize]).unwrap();
+        let reopened = slots.into_iter().map(|slot| {
+            let range = slot.range();
+            slot.decode(&packed[range.start as usize..range.end as usize]).unwrap()
+        }).collect::<Vec<_>>();
+        let exact = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, reopened).unwrap().take(Lsn(2)).unwrap();
+        exact.verify().unwrap();
+        assert_eq!(exact.frame.opening.header.system_time(), Some(Timestamp(20)));
+
+        let stored = |opening| StoredFrame { opening, ciphertext: b"frame" }.encode().unwrap();
+        assert!(matches!(frame_evidence(&stored(openings[0].clone())).unwrap().1, FrameTime::Control));
+        assert!(matches!(frame_evidence(&stored(openings[1].clone())).unwrap().1, FrameTime::Batch(10)));
+    }
+
+    #[test]
     fn a_seal_pack_refuses_the_format_with_plaintext_birth_batches() {
         let mut bytes = b"RTDB-SEALS\x02".to_vec();
         bytes.extend(1u64.to_be_bytes());

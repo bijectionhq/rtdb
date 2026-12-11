@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "HC3 composes the Mark at the version stamped under the Control lock": "let mut state = self\\.lock\\(\\);\\s*let top = state\\.sequencer\\.last\\(\\);[\\s\\S]*?frame_coordinates\\(FrameStream::Control, top, ordinal, at\\)\\?;\\s*let Some\\(record\\) = state\\.compose_control\\(&prefix, &request\\.entry, top\\)\\?",
+        "HC3 takes the composed Mark record from the stamped top": "Control::Mark \\{ cover \\} => \\{[\\s\\S]*?self\\.compose_mark\\(prefix, top\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "HC3 encodes only the optional line time of the Control Mark": "time: match &entry\\.record \\{\\s*Record::Shard\\(operation\\) => shard_header_time\\(operation, coordinates\\.stream\\),\\s*Record::Beacon => sections_time\\(&entry\\.sections\\)\\?,\\s*\\},[\\s\\S]*?fn shard_header_time\\([\\s\\S]*?\\{\\s*if stream == FrameStream::Control\\s*&& let ShardRecord::Mark \\{ time_floor: Some\\(time\\), \\.\\. \\} = operation\\s*\\{\\s*return ContinuingTime::Committed\\(rtdb_value::timestamp::Timestamp\\(\\*time\\)\\);\\s*\\}\\s*ContinuingTime::Untimed\\s*\\}",
+        "HC3 replay and record opening accept legacy Untimed and require matching committed time and commitment": "fn agrees_with_shard_header\\([\\s\\S]*?\\(next\\.time == ContinuingTime::Untimed \\|\\| next\\.time == shard_header_time\\(operation, next\\.coordinates\\.stream\\)\\)\\s*&& next\\.commitment == shard_control\\(operation\\)\\.map\\(rtdb_history::frame_header::HeaderCommitment::Control\\)[\\s\\S]*?if let FrameHeader::Continuing\\(next\\) = header\\s*&& !agrees_with_shard_header\\(operation, next\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log/commitment.rs"
+      ],
+      "require": {
+        "HC3 keeps sealed Control time out of the recovered batch time": "if next\\.coordinates\\.stream == rtdb_history::frame_header::FrameStream::Control \\{\\s*return Ok\\(\\(header\\.digest\\(\\), FrameTime::Control\\)\\);\\s*\\}\\s*let time = match next\\.time"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/seal_pack.rs"
+      ],
+      "require": {
+        "HC3 authenticates physically interleaved streams without a log-wide time order": "if openings\\.iter\\(\\)\\.skip\\(1\\)\\.any\\(\\|opening\\| opening\\.header\\.birth\\(\\)\\.is_some\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*let start = first_batch\\.previous_last;[\\s\\S]*?for opening in openings \\{\\s*payload\\.extend\\(opening\\.encode\\(\\)\\?\\);\\s*offsets\\.push\\(u32::try_from\\(payload\\.len\\(\\)\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?\\);\\s*\\}"
+      }
+    }
+  ]
+}
