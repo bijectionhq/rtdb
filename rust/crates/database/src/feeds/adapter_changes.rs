@@ -933,7 +933,6 @@ mod tests {
                 tables: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, 0)]))]),
                 versions: BTreeMap::new(),
             };
-            ledger.add(&subjects);
             ledger.record_boundaries(issuer, &subjects);
         }
         let mut masks = LineageErasures::default();

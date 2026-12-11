@@ -674,7 +674,8 @@ impl WriterCore {
             let mut fold = head.meta.census_fold().clone();
             fold.advance_at(time, moment_time)?;
             let catalog = head.snapshot().table_catalog();
-            let totals = fold.aggregate_with_erases(head.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &masks)?;
+            let placed_masks = head.meta.source_erasures(&masks);
+            let totals = fold.aggregate_with_erases(head.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &placed_masks)?;
             aggregate.merge(&totals)?;
         }
         Ok((aggregate, moment_time))

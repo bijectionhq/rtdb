@@ -131,6 +131,7 @@ impl HeadState {
     pub async fn capture_mask(
         &self, storage: &Arc<BufferPool>, masks: &rtdb_fold_core::erasure::LineageErasures, groups: &dyn StoredKeptGroups,
     ) -> Result<CapturedMask> {
+        let masks = self.meta.source_erasures(masks);
         let mut captured = CapturedMask::default();
         for entry in self.snapshot().table_catalog().entries() {
             let table = &entry.table;

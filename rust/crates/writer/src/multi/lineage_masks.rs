@@ -139,6 +139,7 @@ impl WriterCore {
         let mut removals = RowRemovals::default();
         let Some(objects) = &self.options.row_deadline_store else { return Ok(removals); };
         let head = self.head();
+        let masks = head.meta.source_erasures(masks);
         let tables: Vec<_> = head.snapshot().table_catalog().entries().map(|entry| &entry.table)
             .filter(|table| masks.inherits_erase_of(table)).collect();
         if tables.is_empty() { return Ok(removals); }
@@ -150,7 +151,7 @@ impl WriterCore {
         let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()));
         for table in tables {
             for row in index.table_rows(roots, table).await? {
-                if head.deadline_row_removed_by_mask(&row, masks)? {
+                if head.deadline_row_removed_by_mask(&row, &masks)? {
                     removals.rows.insert(row);
                 }
             }

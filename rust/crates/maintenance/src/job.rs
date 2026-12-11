@@ -233,6 +233,13 @@ pub async fn available_jobs_purging(
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
     let meta = catalog.head_image()?;
+    let mask = mask.map(|mask| {
+        let projected = match meta.as_ref().map(|head| head.source_erasures(&mask)) {
+            Some(std::borrow::Cow::Owned(projected)) => Some(Arc::new(projected)),
+            _ => None,
+        };
+        projected.unwrap_or(mask)
+    });
     let ancestors = meta.as_ref().map(|meta| meta.ancestors()).unwrap_or(&[]);
     let pruning = meta.as_ref().and_then(DbHead::raised_floor)
         .filter(|_| catalog.shard_roots().is_empty() && catalog.places().is_none())

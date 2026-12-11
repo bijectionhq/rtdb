@@ -16,7 +16,7 @@
 //! carrying one of the units and records which family erase it resolves. Until its ledger holds that resolution, the
 //! family erase is [`LineageErasures::unresolved`] for it.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
@@ -111,7 +111,12 @@ pub enum LedgerTarget {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineageErasures {
     tables: BTreeMap<TableRef, ErasedIids>,
+    /// In-memory erases already authored on the receiving history.
+    local: BTreeMap<TableRef, ErasedIids>,
+    /// The ledger masks after binding their source coordinates to the receiving history.
+    projected: Option<Arc<BTreeMap<TableRef, ErasedIids>>>,
     boundaries: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<LedgerBoundary>>>,
+    issuers: BTreeSet<[u8; 16]>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
     /// reading database owes a resolution of its own history.
     family: BTreeMap<([u8; 16], u64), BTreeSet<[u8; 32]>>,
@@ -167,6 +172,21 @@ pub struct MissingPage {
 }
 
 impl ErasedIids {
+    fn erase_through(&mut self, iid: Iid, mark: EraseMark) {
+        let latest = self.erased.entry(iid).or_insert(mark);
+        *latest = (*latest).max(mark);
+    }
+
+    fn erase_version(&mut self, iid: Iid, source: EraseMark, admission: (Timestamp, u64)) {
+        let earliest = self.versions.entry(iid).or_default().entry(source).or_insert(admission);
+        *earliest = (*earliest).min(admission);
+    }
+
+    fn merge(&mut self, other: &Self) {
+        for (iid, mark) in other.marks() { self.erase_through(iid, mark); }
+        for (iid, source, admission) in other.exact() { self.erase_version(iid, source, admission); }
+    }
+
     /// Whether a non-erase version of `iid` at `system_from` and event ordinal `ordinal` reads as absent. An exactly
     /// erased version is hidden too, so that no reader shows its value; a reader that can, reads it as a tombstone over
     /// its own valid-time slice instead ([`Self::slot`]).
@@ -245,13 +265,17 @@ impl LineageErasures {
         }
     }
 
-    /// Keeps the issuer's recorded version separately from every receiving history's reflection.
+    /// Records a ledger entry with its original issuer so a receiving history can bind its source masks.
     pub fn record_boundaries(&mut self, issuer: [u8; 16], subjects: &ErasedSubjects) {
+        self.projected = None;
+        self.issuers.insert(issuer);
         let version = Version(subjects.version);
         let time = subjects.t_e;
         for (table, iids) in &subjects.tables {
             let boundaries = self.boundaries.entry(table.clone()).or_default();
             for (&iid, &ordinal) in iids {
+                self.tables.entry(table.clone()).or_default()
+                    .erase_through(iid, EraseMark { time, version: version.0, ordinal });
                 boundaries.entry(iid).or_default().insert(LedgerBoundary {
                     issuer, version, time, target: LedgerTarget::Whole { ordinal },
                 });
@@ -260,6 +284,8 @@ impl LineageErasures {
         for (table, iids) in &subjects.versions {
             let boundaries = self.boundaries.entry(table.clone()).or_default();
             for (&iid, exact) in iids {
+                let masks = self.tables.entry(table.clone()).or_default();
+                for &source in exact { masks.erase_version(iid, source, (time, version.0)); }
                 boundaries.entry(iid).or_default().insert(LedgerBoundary {
                     issuer, version, time, target: LedgerTarget::Exact(Arc::new(exact.clone())),
                 });
@@ -269,6 +295,56 @@ impl LineageErasures {
 
     pub fn boundaries(&self, table: &TableRef) -> Option<&BTreeMap<Iid, BTreeSet<LedgerBoundary>>> {
         self.boundaries.get(table)
+    }
+
+    /// Projects the issuer's source marks into one receiving history, including its whole-row tie boundary.
+    /// An exact mark can only name a source in the common prefix.
+    pub fn on_history(
+        &self, receiving: [u8; 16], shared_prefix: impl Fn([u8; 16]) -> Option<u64>,
+        reflection: impl Fn([u8; 16], u64) -> Option<Version>,
+    ) -> Cow<'_, Self> {
+        let has_foreign = self.issuers.iter().any(|issuer| *issuer != receiving);
+        if !has_foreign && self.projected.is_none() { return Cow::Borrowed(self); }
+        let mut next = self.clone();
+        if !has_foreign {
+            next.projected = None;
+            return Cow::Owned(next);
+        }
+        let mut tables = self.local.clone();
+        for (table, rows) in &self.boundaries {
+            let masks = tables.entry(table.clone()).or_default();
+            for (&iid, boundaries) in rows {
+                for boundary in boundaries {
+                    let common = if boundary.issuer == receiving { Some(u64::MAX) } else { shared_prefix(boundary.issuer) };
+                    match &boundary.target {
+                        LedgerTarget::Whole { ordinal } => {
+                            let time = boundary.time;
+                            let mark = if common.is_some_and(|through| boundary.version.0 <= through) {
+                                EraseMark { time, version: boundary.version.0, ordinal: *ordinal }
+                            } else if let Some(at) = reflection(boundary.issuer, boundary.version.0) {
+                                if let Some(previous) = at.0.checked_sub(1) {
+                                    EraseMark { time, version: previous, ordinal: u64::MAX }
+                                } else {
+                                    let Some(previous) = time.0.checked_sub(1) else { continue };
+                                    EraseMark { time: Timestamp(previous), version: u64::MAX, ordinal: u64::MAX }
+                                }
+                            } else {
+                                EraseMark { time, version: u64::MAX, ordinal: u64::MAX }
+                            };
+                            masks.erase_through(iid, mark);
+                        }
+                        LedgerTarget::Exact(exact) => {
+                            for &source in exact.iter().filter(|source| common.is_some_and(|through| source.version <= through)) {
+                                let admission = reflection(boundary.issuer, boundary.version.0).unwrap_or(boundary.version);
+                                masks.erase_version(iid, source, (boundary.time, admission.0));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        next.projected = Some(Arc::new(tables));
+        Cow::Owned(next)
     }
 
     /// Closes `units` under the bound recorded on the erase that closed them.
@@ -353,14 +429,20 @@ impl LineageErasures {
     /// Masks exactly the version of `iid` in `table` at `version`, erased by an erase admitted at `t_e`; the earliest
     /// such erase is kept.
     pub fn erase_version(&mut self, table: &TableRef, iid: Iid, version: EraseMark, t_e: (Timestamp, u64)) {
-        let earliest = self.tables.entry(table.clone()).or_default().versions.entry(iid).or_default().entry(version).or_insert(t_e);
-        *earliest = (*earliest).min(t_e);
+        self.local.entry(table.clone()).or_default().erase_version(iid, version, t_e);
+        self.tables.entry(table.clone()).or_default().erase_version(iid, version, t_e);
+        if let Some(projected) = &mut self.projected {
+            Arc::make_mut(projected).entry(table.clone()).or_default().erase_version(iid, version, t_e);
+        }
     }
 
     /// Masks every version of `iid` in `table` at or below `mark`.
     pub fn erase_through(&mut self, table: &TableRef, iid: Iid, mark: EraseMark) {
-        let latest = self.tables.entry(table.clone()).or_default().erased.entry(iid).or_insert(mark);
-        *latest = (*latest).max(mark);
+        self.local.entry(table.clone()).or_default().erase_through(iid, mark);
+        self.tables.entry(table.clone()).or_default().erase_through(iid, mark);
+        if let Some(projected) = &mut self.projected {
+            Arc::make_mut(projected).entry(table.clone()).or_default().erase_through(iid, mark);
+        }
     }
 
     /// Adds every erase `other`, the reading database's own ledger, holds, and every family erase it resolved.
@@ -380,23 +462,16 @@ impl LineageErasures {
         for (t_e, until) in &other.inflight_until {
             self.record_inflight_until(*t_e, *until);
         }
+        self.issuers.extend(other.issuers.iter().copied());
         for (table, rows) in &other.boundaries {
             let boundaries = self.boundaries.entry(table.clone()).or_default();
             for (&iid, positions) in rows {
                 boundaries.entry(iid).or_default().extend(positions.iter().cloned());
             }
         }
-        for (table, iids) in &other.tables {
-            let erased = self.tables.entry(table.clone()).or_default();
-            for (iid, mark) in &iids.erased {
-                let latest = erased.erased.entry(*iid).or_insert(*mark);
-                *latest = (*latest).max(*mark);
-            }
-            for (iid, version, t_e) in iids.exact() {
-                let earliest = erased.versions.entry(iid).or_default().entry(version).or_insert(t_e);
-                *earliest = (*earliest).min(t_e);
-            }
-        }
+        for (table, iids) in &other.tables { self.tables.entry(table.clone()).or_default().merge(iids); }
+        for (table, iids) in &other.local { self.local.entry(table.clone()).or_default().merge(iids); }
+        self.projected = None;
     }
 
     /// Adds every erase `other`, another database's ledger, holds, as erases this database's own log never folds.
@@ -493,7 +568,7 @@ impl LineageErasures {
 
     /// `table`'s erased iids; `None` while no erase of the chain named the table.
     pub fn table(&self, table: &TableRef) -> Option<&ErasedIids> {
-        self.tables.get(table).filter(|iids| !iids.is_empty())
+        self.projected.as_deref().unwrap_or(&self.tables).get(table).filter(|iids| !iids.is_empty())
     }
 
     /// Whether a non-erase version of `iid` in `table` at `system_from` and event ordinal `ordinal`
@@ -610,7 +685,6 @@ mod tests {
                 t_e: time, version, tables: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, 0)]))]),
                 versions: BTreeMap::new(),
             };
-            own.add(&subjects);
             own.record_boundaries([1; 16], &subjects);
         }
         let mut masks = LineageErasures::default();
@@ -635,7 +709,6 @@ mod tests {
             versions: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, BTreeSet::from([version]))]))]),
         };
         let mut ancestor = LineageErasures::default();
-        ancestor.add(&subjects);
         ancestor.record_boundaries([1; 16], &subjects);
 
         let mut child = LineageErasures::default();
@@ -647,7 +720,6 @@ mod tests {
 
         let resolution = ErasedSubjects { t_e: Timestamp(30), version: 11, ..subjects };
         let mut local = LineageErasures::default();
-        local.add(&resolution);
         local.record_boundaries([2; 16], &resolution);
         child.extend(&local);
         let own = LedgerBoundary { issuer: [2; 16], version: Version(11), time: Timestamp(30), target };

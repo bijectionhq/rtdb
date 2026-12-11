@@ -1,6 +1,25 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-core/src/erasure/mask.rs"],
+      "require": {
+        "a projected whole ledger mask uses the issuer order on the shared prefix and excludes the receiving reflection on a divergent tie": "(?s)let common = if boundary\\.issuer == receiving \\{ Some\\(u64::MAX\\) \\} else \\{ shared_prefix\\(boundary\\.issuer\\) \\};.*?let mark = if common\\.is_some_and\\(\\|through\\| boundary\\.version\\.0 <= through\\) \\{\\s*EraseMark \\{ time, version: boundary\\.version\\.0, ordinal: \\*ordinal \\}\\s*\\} else if let Some\\(at\\) = reflection\\(boundary\\.issuer, boundary\\.version\\.0\\) \\{\\s*if let Some\\(previous\\) = at\\.0\\.checked_sub\\(1\\) \\{\\s*EraseMark \\{ time, version: previous, ordinal: u64::MAX \\}",
+        "only exact sources in the common prefix enter the projected mask": "for &source in exact\\.iter\\(\\)\\.filter\\(\\|source\\| common\\.is_some_and\\(\\|through\\| source\\.version <= through\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/head.rs"],
+      "require": {
+        "a captured head binds ledger masks when it changes snapshot or fold metadata": "(?s)pub fn new\\(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<DbHead>\\) -> Self \\{\\s*Self \\{ rows: Arc::new\\(IndexRows::new\\(snapshot\\.with_erase_history\\(&meta\\), catalog\\)\\), meta \\}.*?pub fn with_snapshot\\(self, snapshot: Snapshot\\) -> Self \\{\\s*Self::new\\(snapshot, Arc::clone\\(self\\.catalog\\(\\)\\), self\\.meta\\).*?pub fn with_meta\\(self, meta: Arc<DbHead>\\) -> Self \\{ Self::new\\(self\\.snapshot\\(\\)\\.clone\\(\\), Arc::clone\\(self\\.catalog\\(\\)\\), meta\\) \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/snapshot/snapshot.rs"],
+      "require": {
+        "freshly attached and refreshed ledger masks bind to the captured history": "(?s)pub fn with_lineage_erasures\\(.*?Some\\(history\\) => project_masks\\(history, erased\\).*?pub async fn remasked\\(.*?handle\\.reader\\.remasked\\(&handle\\.ledgers, &self\\.visible\\.erased, handle\\.limit\\)\\.await\\?;.*?Some\\(history\\) => project_masks\\(history, masks\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/writer/src/multi/erasure.rs"
       ],
@@ -68,8 +87,8 @@
       "require": {
         "an erase covers a version through its event coordinate": "pub\\s+fn\\s+covers\\(self,\\s*system_from:\\s*Timestamp,\\s*version:\\s*u64,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*\\(system_from,\\s*version,\\s*ordinal\\)\\s*<=\\s*\\(self\\.time,\\s*self\\.version,\\s*self\\.ordinal\\)\\s*\\}",
         "the matching IID uses the version coordinate": "pub\\s+fn\\s+erases\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*version:\\s*u64,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*self\\.slot\\(iid,\\s*system_from,\\s*version,\\s*ordinal\\)\\.is_some\\(\\)\\s*\\}(?:\\s*///[^\\n]*)*\\s*pub\\s+fn\\s+slot\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*version:\\s*u64,\\s*ordinal:\\s*u64\\)\\s*->\\s*Option<Slot>\\s*\\{\\s*if\\s+self\\.erased\\.get\\(&iid\\)\\.is_some_and\\(\\|mark\\|\\s*mark\\.covers\\(system_from,\\s*version,\\s*ordinal\\)\\)\\s*\\{\\s*return\\s+Some\\(Slot::Erased\\);\\s*\\}\\s*self\\.tombstoned_at\\(iid,\\s*system_from,\\s*version,\\s*ordinal\\)\\.map\\(\\|_\\|\\s*Slot::Tombstone\\)\\s*\\}(?:\\s*///[^\\n]*)*\\s*pub\\s+fn\\s+tombstoned_at\\(&self,\\s*iid:\\s*Iid,\\s*system_from:\\s*Timestamp,\\s*version:\\s*u64,\\s*ordinal:\\s*u64\\)\\s*->\\s*Option<\\(Timestamp, u64\\)>\\s*\\{\\s*self\\.versions\\.get\\(&iid\\)\\.and_then\\(\\|versions\\|\\s*versions\\.get\\(&EraseMark\\s*\\{\\s*time:\\s*system_from,\\s*version,\\s*ordinal\\s*\\}\\)\\)\\.copied\\(\\)\\s*\\}",
-        "each table and IID retain their maximum erase coordinate": "let\\s+latest\\s+=\\s+self\\.tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.erased\\.entry\\(iid\\)\\.or_insert\\(mark\\);\\s*\\*latest\\s+=\\s*\\(\\*latest\\)\\.max\\(mark\\);",
-        "a ledger erase masks each subject through its recorded ordinal": "for\\s+\\(iid,\\s+ordinal\\)\\s+in\\s+iids\\s+\\{\\s+self\\.erase_through\\(table,\\s+\\*iid,\\s+EraseMark\\s+\\{\\s+time:\\s+subjects\\.t_e,\\s+version:\\s+subjects\\.version,\\s+ordinal:\\s+\\*ordinal\\s+\\}\\);\\s+\\}",
+        "each table and IID retain their maximum erase coordinate": "(?s)fn erase_through\\(&mut self, iid: Iid, mark: EraseMark\\) \\{\\s*let latest = self\\.erased\\.entry\\(iid\\)\\.or_insert\\(mark\\);\\s*\\*latest = \\(\\*latest\\)\\.max\\(mark\\);.*?\\.erase_through\\(iid, EraseMark \\{ time, version: version\\.0, ordinal \\}\\);",
+        "a ledger erase masks each subject through its recorded ordinal": "(?s)pub fn record_boundaries\\(.*?let version = Version\\(subjects\\.version\\);\\s*let time = subjects\\.t_e;.*?for \\(&iid, &ordinal\\) in iids \\{\\s*self\\.tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\s*\\.erase_through\\(iid, EraseMark \\{ time, version: version\\.0, ordinal \\}\\);\\s*boundaries\\.entry\\(iid\\)\\.or_default\\(\\)\\.insert\\(LedgerBoundary \\{\\s*issuer, version, time, target: LedgerTarget::Whole \\{ ordinal \\},",
         "the erase pass slots a version only through its subject's erase ordinal": "pub\\s+fn\\s+slot\\(&self,\\s+table:\\s+&TableRef,\\s+iid:\\s+Iid,\\s+system_from:\\s+Timestamp,\\s+version:\\s+u64,\\s+ordinal:\\s+u64\\)\\s+->\\s+Option<Slot>\\s+\\{\\s+if\\s+self\\.of\\(table\\)\\.and_then\\(\\|subjects\\|\\s+subjects\\.get\\(&iid\\)\\)\\.is_some_and\\(\\|erased\\|\\s+\\(system_from,\\s+version,\\s+ordinal\\)\\s+<=\\s+\\(self\\.t_e,\\s+self\\.version,\\s+\\*erased\\)\\)\\s+\\{\\s+return\\s+Some\\(Slot::Erased\\);\\s+\\}\\s+let\\s+version\\s+=\\s+EraseMark\\s+\\{\\s+time:\\s+system_from,\\s+version,\\s+ordinal\\s+\\};\\s+self\\.versions_of\\(table\\)\\.and_then\\(\\|versions\\|\\s+versions\\.get\\(&iid\\)\\)\\.is_some_and\\(\\|versions\\|\\s+versions\\.contains\\(&version\\)\\)\\s+\\.then_some\\(Slot::Tombstone\\)\\s+\\}"
       }
     },

@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::any::Any;
+use std::{any::Any, borrow::Cow};
 
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
 
@@ -12,6 +12,8 @@ use {
 };
 
 use crate::catalog::{CatalogTrie, TrieCatalog};
+use crate::history::DbHead;
+use rtdb_fold_core::erasure::LineageErasures;
 use crate::live::{LiveIndex, LiveTable, StagedWrite, TransactionBase};
 use rtdb_format::catalog::entry::TableEntry;
 use crate::catalog::TableCatalog;
@@ -39,7 +41,7 @@ struct VisibleState {
     /// The history floor the read law admitted this snapshot above: no cap may lower it below.
     read_floor: Timestamp,
     lineage_keys: LineageKeys,
-    erased: Arc<rtdb_fold_core::erasure::LineageErasures>,
+    erased: Arc<LineageErasures>,
     label_columns: Arc<BTreeMap<TableRef, String>>,
     remask: Option<RemaskHandle>,
     memos: SnapshotMemos,
@@ -107,6 +109,7 @@ pub struct CatalogPublication {
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     visible: Arc<VisibleState>,
+    mask_history: Option<Arc<DbHead>>,
     catalog_publication: Option<CatalogPublication>,
     holds: ReadHolds,
 }
@@ -118,9 +121,9 @@ impl Snapshot {
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: BTreeMap::new(),
-                basis, system_time_cap, position_cap: None, read_floor: Timestamp::MIN, lineage_keys, erased: rtdb_fold_core::erasure::LineageErasures::none(), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
+                basis, system_time_cap, position_cap: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
             }),
-            catalog_publication: None, holds: ReadHolds::default(),
+            mask_history: None, catalog_publication: None, holds: ReadHolds::default(),
         }
     }
 
@@ -160,11 +163,29 @@ impl Snapshot {
 
     /// The erases of this database's lineage chain its reads apply: every version they name at or below their `t_e`
     /// reads as absent, unflushed rows included.
-    pub fn lineage_erasures(&self) -> &Arc<rtdb_fold_core::erasure::LineageErasures> { &self.visible.erased }
+    pub fn lineage_erasures(&self) -> &Arc<LineageErasures> { &self.visible.erased }
 
-    /// The same snapshot reading under `erased`.
-    pub fn with_lineage_erasures(mut self, erased: Arc<rtdb_fold_core::erasure::LineageErasures>) -> Self {
+    /// The same snapshot reading under `erased` on its receiving history.
+    pub fn with_lineage_erasures(mut self, erased: Arc<LineageErasures>) -> Self {
+        if Arc::ptr_eq(&self.visible.erased, &erased) { return self; }
+        let erased = match &self.mask_history {
+            Some(history) => project_masks(history, erased),
+            None => erased,
+        };
         self.visible = Arc::new(VisibleState { erased, ..(*self.visible).clone() });
+        self
+    }
+
+    pub(crate) fn with_erase_history(mut self, history: &Arc<DbHead>) -> Self {
+        if self.mask_history.as_ref().is_some_and(|previous| Arc::ptr_eq(previous, history)) { return self; }
+        let same_history = self.mask_history.as_ref().is_some_and(|previous| previous.same_erase_history(history));
+        if !same_history {
+            let erased = project_masks(history, Arc::clone(&self.visible.erased));
+            if !Arc::ptr_eq(&erased, &self.visible.erased) {
+                self.visible = Arc::new(VisibleState { erased, ..(*self.visible).clone() });
+            }
+        }
+        self.mask_history = Some(Arc::clone(history));
         self
     }
 
@@ -187,7 +208,13 @@ impl Snapshot {
     /// re-read applies.
     pub async fn remasked(&self) -> rtdb_value::error::Result<Option<Arc<rtdb_fold_core::erasure::LineageErasures>>> {
         match &self.visible.remask {
-            Some(handle) => handle.reader.remasked(&handle.ledgers, &self.visible.erased, handle.limit).await,
+            Some(handle) => {
+                let remasked = handle.reader.remasked(&handle.ledgers, &self.visible.erased, handle.limit).await?;
+                Ok(remasked.map(|masks| match &self.mask_history {
+                    Some(history) => project_masks(history, masks),
+                    None => masks,
+                }))
+            }
             None => Ok(None),
         }
     }
@@ -688,4 +715,12 @@ fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     assert!(!Arc::ptr_eq(&memo, &snapshot.clone().with_system_time_cap(Some(Timestamp(9))).unwrap().memo(Memo::default)));
     assert!(!Arc::ptr_eq(&memo, &snapshot.with_transaction_segments(transaction, &BTreeMap::new()).unwrap().memo(Memo::default)));
     assert!(!Arc::ptr_eq(&memo, &snapshot.with_system_time_cap(Some(Timestamp(9))).unwrap().memo(Memo::default)));
+}
+
+fn project_masks(history: &DbHead, masks: Arc<LineageErasures>) -> Arc<LineageErasures> {
+    let projected = match history.source_erasures(&masks) {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(projected) => Some(Arc::new(projected)),
+    };
+    projected.unwrap_or(masks)
 }

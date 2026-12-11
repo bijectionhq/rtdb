@@ -73,7 +73,7 @@ pub enum CatalogApplyOutcome {
 impl HeadState {
     /// The head reading `snapshot` over `catalog` under `meta`.
     pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<DbHead>) -> Self {
-        Self { rows: Arc::new(IndexRows::new(snapshot, catalog)), meta }
+        Self { rows: Arc::new(IndexRows::new(snapshot.with_erase_history(&meta), catalog)), meta }
     }
 
     /// The live index over the resident files of the catalog this head reads.
@@ -87,7 +87,7 @@ impl HeadState {
 
     /// This head reading `snapshot` instead, over the same catalog and metadata.
     pub fn with_snapshot(self, snapshot: Snapshot) -> Self {
-        Self { rows: Arc::new(IndexRows::new(snapshot, Arc::clone(self.catalog()))), meta: self.meta }
+        Self::new(snapshot, Arc::clone(self.catalog()), self.meta)
     }
 
     /// This head over `catalog`, compacting eligible metadata when its retained floor advances.
@@ -98,11 +98,11 @@ impl HeadState {
         } else {
             Arc::clone(&self.meta)
         };
-        Self { rows: Arc::new(IndexRows::new(self.snapshot().clone(), catalog)), meta }
+        Self::new(self.snapshot().clone(), catalog, meta)
     }
 
     /// This head under `meta` instead, reading the same snapshot over the same catalog.
-    pub fn with_meta(self, meta: Arc<DbHead>) -> Self { Self { meta, ..self } }
+    pub fn with_meta(self, meta: Arc<DbHead>) -> Self { Self::new(self.snapshot().clone(), Arc::clone(self.catalog()), meta) }
 
     /// The head of a database no flush has published yet: a catalog named under `database id` and an empty live index.
     /// Its registry holds the batch-time table alone, which a flush publishes though no transaction writes it.
@@ -422,11 +422,12 @@ impl HeadState {
     ) -> Result<crate::census::CensusFold> {
         let mut census = self.meta.census_fold().clone();
         let catalog = self.snapshot().table_catalog();
-        census.apply_masks(at, self.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), masks)?;
+        let masks = self.meta.source_erasures(masks);
+        census.apply_masks(at, self.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &masks)?;
         Ok(census)
     }
 
-    /// Whether the lineage advance removes the row named by an existing deadline slot.
+    /// Whether the projected source mask removes the row named by an existing deadline slot.
     pub fn deadline_row_removed_by_mask(
         &self, row: &rtdb_history::row_deadline::RowAddress, masks: &rtdb_fold_core::erasure::LineageErasures,
     ) -> Result<bool> {
@@ -461,10 +462,10 @@ impl HeadState {
     }
 
     pub fn with_folded_lineage_mask(
-        mut self, at: Version, erases: &[([u8; 16], u64)], census: crate::census::CensusFold,
+        self, at: Version, erases: &[([u8; 16], u64)], census: crate::census::CensusFold,
     ) -> Self {
-        self.meta = Arc::new(self.meta.record_lineage_masks(at, erases).with_census_fold(census));
-        self
+        let meta = self.meta.record_lineage_masks(at, erases).with_census_fold(census);
+        self.with_meta(Arc::new(meta))
     }
 
     pub async fn census_at_restore(
@@ -924,6 +925,38 @@ mod tests {
             crate::catalog::TrieObjects::Published { data, metadata, .. } => metadata.name != data.name,
             crate::catalog::TrieObjects::Keyed => true,
         })
+    }
+
+    #[test]
+    fn captured_source_masks_use_the_common_prefix_and_rebind_at_reflection() {
+        use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures, Slot};
+        use rtdb_value::id::Iid;
+
+        let store = rtdb_unit_store::memory::writer();
+        let (root, parent, child) = ([1; 16], [2; 16], [3; 16]);
+        let table = docs();
+        let (whole, exact) = (Iid([10; 16]), Iid([11; 16]));
+        let time = Timestamp(50);
+        let mark = |version| EraseMark { time, version, ordinal: 1 };
+        let mut ledger = LineageErasures::default();
+        ledger.record_boundaries(root, &ErasedSubjects {
+            t_e: time, version: 9,
+            tables: BTreeMap::from([(table.clone(), BTreeMap::from([(whole, 0)]))]),
+            versions: BTreeMap::from([(table.clone(), BTreeMap::from([(exact, [mark(4), mark(5)].into())]))]),
+        });
+        let mut masks = LineageErasures::default();
+        masks.extend_inherited(&ledger);
+        let parent_head = DbHead::genesis(parent).with_ancestors(root, 4, &DbHead::genesis(root));
+        let child_head = DbHead::genesis(child).with_ancestors(parent, 5, &parent_head);
+        let head = empty(&store).with_meta(Arc::new(child_head)).with_lineage_erasures(Arc::new(masks));
+        let slot = |head: &HeadState, iid, version| head.snapshot().lineage_erasures().slot(&table, iid, time, version, 1);
+        assert_eq!(slot(&head, exact, 4), Some(Slot::Tombstone));
+        assert_eq!(slot(&head, exact, 5), None);
+        assert_eq!(slot(&head, whole, 7), Some(Slot::Erased));
+        let reflected = Arc::new(head.meta.record_lineage_masks(Version(7), &[(root, 9)]));
+        let head = head.with_meta(reflected);
+        assert_eq!(slot(&head, whole, 6), Some(Slot::Erased));
+        assert_eq!(slot(&head, whole, 7), None);
     }
 
     #[tokio::test]

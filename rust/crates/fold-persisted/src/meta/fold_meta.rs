@@ -568,6 +568,23 @@ impl DbHead {
         }
     }
 
+    /// Binds captured row and posting masks to this receiving history.
+    pub fn source_erasures<'a>(
+        &self, masks: &'a rtdb_fold_core::erasure::LineageErasures,
+    ) -> std::borrow::Cow<'a, rtdb_fold_core::erasure::LineageErasures> {
+        masks.on_history(
+            self.head().basis.database_id(),
+            |issuer| self.shared_ancestor_through(issuer),
+            |issuer, position| self.erase_on_history(issuer, position),
+        )
+    }
+
+    pub(crate) fn same_erase_history(&self, other: &Self) -> bool {
+        self.head().basis.database_id() == other.head().basis.database_id()
+            && self.ancestors() == other.ancestors()
+            && self.index.erasure.applied_lineage_erases == other.index.erasure.applied_lineage_erases
+    }
+
     /// The common version prefix with the named ancestor, bounded by every intervening fork.
     pub fn shared_ancestor_through(&self, issuer: [u8; 16]) -> Option<u64> {
         self.ancestors().iter().scan(u64::MAX, |through, ancestor| {

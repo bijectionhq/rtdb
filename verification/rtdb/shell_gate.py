@@ -3307,16 +3307,29 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_captured_erases_cannot_be_widened_to_the_whole_time(self):
-        mark = "EraseMark { time: subjects.t_e, version: subjects.version, ordinal: *ordinal }"
+        mark = "EraseMark { time, version: version.0, ordinal }"
         self.check_rejected_replacements(
             "captured-erasure", "a ledger erase masks each subject through its recorded ordinal",
-            mark, ("EraseMark::through(subjects.t_e)",),
+            mark, ("EraseMark::through(time)",),
         )
+
+    def test_captured_sources_resolve_ledger_identity_and_ties_on_the_receiving_history(self):
+        for law, original, replacements in (
+            ("a projected whole ledger mask uses the issuer order on the shared prefix and excludes the receiving reflection on a divergent tie",
+             "at.0.checked_sub(1)", ("Some(at.0)", "Some(boundary.version.0)")),
+            ("only exact sources in the common prefix enter the projected mask",
+             "common.is_some_and(|through| source.version <= through)", ("true", "common.is_some_and(|through| source.version < through)")),
+            ("a captured head binds ledger masks when it changes snapshot or fold metadata",
+             "snapshot.with_erase_history(&meta)", ("snapshot",)),
+            ("freshly attached and refreshed ledger masks bind to the captured history",
+             "Some(history) => project_masks(history, masks)", ("Some(_) => masks",)),
+        ):
+            self.check_rejected_replacements("captured-erasure", law, original, replacements)
 
     def test_a_ledger_erase_cannot_be_compared_by_time_only(self):
         for law, original, replacements in (
             ("a ledger erase masks each subject through its recorded ordinal",
-             "EraseMark { time: subjects.t_e, version: subjects.version, ordinal: *ordinal }", ("EraseMark { time: subjects.t_e, version: subjects.version, ordinal: u64::MAX }",)),
+             "EraseMark { time, version: version.0, ordinal }", ("EraseMark { time, version: version.0, ordinal: u64::MAX }",)),
             ("a ledger page records each subject's erase ordinal", "subjects: Vec<([u8; 16], u64)>,", ("iids: Vec<[u8; 16]>,",)),
             ("a subject erased twice in one transaction keeps its later ordinal",
              "*latest = (*latest).max(*ordinal);", ("*latest = (*latest).min(*ordinal);",)),
@@ -5028,8 +5041,8 @@ class ShellTests(unittest.TestCase):
     def test_a_head_s_lineage_erasures_and_snapshot_replacement_keep_its_metadata(self):
         self.check_rejected_replacements(
             "funded-clock-range", "the lineage erasures keep a head's metadata",
-            "Self { rows: Arc::new(IndexRows::new(snapshot, Arc::clone(self.catalog()))), meta: self.meta }",
-            ("Self { rows: Arc::new(IndexRows::new(snapshot, Arc::clone(self.catalog()))), meta: Arc::new(DbHead::genesis([0; 16])) }",),
+            "Self::new(snapshot, Arc::clone(self.catalog()), self.meta)",
+            ("Self::new(snapshot, Arc::clone(self.catalog()), Arc::new(DbHead::genesis([0; 16])))",),
         )
 
     def test_the_home_grant_is_todays_reservation(self):

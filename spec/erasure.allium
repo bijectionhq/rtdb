@@ -387,6 +387,9 @@ rule LedgerCarriesExactVersions {
     -- The erase ledger entry it owes names each erased version by table, iid, system time, transaction version and ordinal, beside the whole
     -- subjects of other erases, and the digest of each unit it closed, and is written before the erase is acknowledged.
     -- An inherited exact mark can name a row source only on the issuer's common version prefix with the receiving history.
+    -- Captured row and signed index masks resolve that prefix across every intervening fork.
+    -- At an equal system time beyond the common prefix, the receiving reflection bounds a whole-subject mask exclusively.
+    -- A pending whole-subject mask covers the equal-time sources the receiving history already holds.
     -- An inherited text mask keeps each subject's issuer alongside its marks, and applies whole-subject coverage at the receiving version for a tie beyond the common prefix.
     -- Text source retirement applies the same coverage for a live fold and a replay of the mask.
     when: UnitEraseCommitted(erase)

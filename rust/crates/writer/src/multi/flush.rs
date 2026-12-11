@@ -369,6 +369,7 @@ impl FlushWriter<'_> {
         let state = self.database.state();
         let cut = state.cut.clone().ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The flush cut did not fold"))?;
         let head = state.transactions.head();
+        let erased = head.meta.source_erasures(&erased);
         let upload = CutUpload::new(
             cut.through(),
             head.live().freeze(cut.hi)?.masking_erased(&erased, &self.database.flush_cut.memory)?,
