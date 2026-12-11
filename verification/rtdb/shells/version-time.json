@@ -88,6 +88,18 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/restore.rs"
+      ],
+      "require": {
+        "restore time resolves later versions before falling back to an inherited cut": "(?s)let position = rtdb_fold_persisted::persisted::batch_at\\(head, &self\\.database\\.buffers, time\\)\\.await\\?;\\s*let position = self\\.surviving_position\\(position\\);\\s*if let Some\\(inherited_cut\\) = inherited_cut\\.filter\\(\\|cut\\| position <= cut\\.position\\) \\{\\s*return Ok\\(inherited_cut\\);",
+        "an awake restore persists the validated version of its time cut": "(?s)let position = self\\.database\\.fork_history\\(\\)\\.resolve_restore_time\\(log, time\\)\\.await\\?\\.position;\\s*if position < floor\\.position.*?let restore = Restore \\{\\s*position, cap: point\\.cap,"
+      },
+      "forbid": {
+        "an inherited cut at the requested time cannot bypass the surviving version lookup": "(?s)if inherited\\.is_some\\(\\) && floor\\.time_micros == Some\\(time\\.0\\) \\{\\s*return"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/model/laws.rs"
       ],
       "require": {

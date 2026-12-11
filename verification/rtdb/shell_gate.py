@@ -9494,6 +9494,21 @@ class ShellTests(unittest.TestCase):
             ("storage.batch_at(head, floor_time).await?.saturating_add(1).max(min_floor)",
              "storage.batch_written_at(head, floor_time).await?"),
         )
+        self.check_rejected_replacements(
+            shell, "restore time resolves later versions before falling back to an inherited cut",
+            "inherited_cut.filter(|cut| position <= cut.position)",
+            ("inherited_cut", "inherited_cut.filter(|cut| position < cut.position)"),
+        )
+        self.check_rejected_replacements(
+            shell, "an awake restore persists the validated version of its time cut",
+            "position, cap: point.cap, at: at_version.0",
+            ("position: floor.position, cap: point.cap, at: at_version.0",),
+        )
+        self.check_forbidden_replacements(
+            shell, "an inherited cut at the requested time cannot bypass the surviving version lookup",
+            "let inherited_cut = (inherited.is_some() && floor.time_micros == Some(time.0))",
+            ("if inherited.is_some() && floor.time_micros == Some(time.0) {\n            return Ok(TerminalCut { position: floor.position, time_micros: floor.time_micros });\n        }\n        let inherited_cut = None",),
+        )
         law = "a feed window over a version that records its position is a window over positions"
         window = "(after < position || (request.after_event.is_some() && after == position)) && position <= through;"
         self.check_rejected_replacements(shell, law, window, (

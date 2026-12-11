@@ -72,7 +72,8 @@ impl Forks<'_> {
             if observed.head.annex.is_empty() && floor.time_micros.is_some_and(|floor| time.0 < floor) {
                 return Err(retired_restore_cut());
             }
-            if self.database.fork_history().resolve_restore_time(log, time).await?.position < floor.position {
+            let position = self.database.fork_history().resolve_restore_time(log, time).await?.position;
+            if position < floor.position {
                 return Err(retired_restore_cut());
             }
             let point = match self.flushed_point(time).await? {
@@ -86,8 +87,6 @@ impl Forks<'_> {
                 })?.into_untyped();
                 point.head.meta.fold_control(&pinned, point.head.meta.head().basis.position())?;
             }
-            let position = rtdb_fold_persisted::persisted::batch_at(&point.head, &self.database.buffers, point.cap).await?;
-            let position = point.head.meta.surviving_position_at(position, point.cap);
             let previous_marker = point.head.meta.last_restore_marker();
             let at_lsn = self.database.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next;
             let at_version = self.database.state().stream.version(at_lsn)?;
@@ -856,16 +855,18 @@ impl ForkHistory<'_> {
     pub async fn resolve_restore_time(&self, log: &DatabaseLog, time: Timestamp) -> Result<TerminalCut> {
         let observed = log.observe_head().await.map_err(log_anomaly)?;
         let (floor, inherited) = self.restore_floor(log, &observed).await?;
-        if inherited.is_some() && floor.time_micros == Some(time.0) {
-            return Ok(TerminalCut { position: floor.position, time_micros: floor.time_micros });
-        }
+        let inherited_cut = (inherited.is_some() && floor.time_micros == Some(time.0))
+            .then_some(TerminalCut { position: floor.position, time_micros: floor.time_micros });
         let range = self.restorable_range().await?;
         if time < range.from {
-            return Err(rtdb_fold_persisted::persisted::history::before_history(range.from));
+            return inherited_cut.ok_or_else(|| rtdb_fold_persisted::persisted::history::before_history(range.from));
         }
         let head = self.database.state().transactions.head();
         let position = rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, time).await?;
         let position = self.surviving_position(position);
+        if let Some(inherited_cut) = inherited_cut.filter(|cut| position <= cut.position) {
+            return Ok(inherited_cut);
+        }
         Ok(TerminalCut { position, time_micros: self.restore_cap_time(position).await?.map(|time| time.0) })
     }
 

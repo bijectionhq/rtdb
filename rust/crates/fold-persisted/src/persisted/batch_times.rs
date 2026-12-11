@@ -137,6 +137,33 @@ mod tests {
     use rtdb_value::{id::TableRef, ordered::StructFields, position::TxId, time::Interval};
 
     #[tokio::test]
+    async fn a_time_selector_includes_the_last_of_multiple_commits_at_that_time() {
+        use crate::{HeadState, catalog::PageCache, history::DbHead};
+        use rtdb_value::coord::{Cut, SpaceId, TimedCut};
+
+        let database = [1; 16];
+        let memory = MemoryBudget::new(1 << 20);
+        let pool = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let keys = rtdb_keys::memory::lineage_keys();
+        let state = crate::PartitionState::empty(Default::default(), keys.clone()).unwrap();
+        for (version, time) in [(1, 10), (2, 20), (3, 20), (4, 30)] {
+            let tx = TransactionKey { tx_id: TxId(version), system_time: Timestamp(time) };
+            let buffer = crate::live::TransactionBuffer::new(state.snapshot(), tx, Arc::clone(&memory)).unwrap();
+            state.apply(&buffer.stage().unwrap()).unwrap();
+        }
+        let meta = DbHead::genesis(database).advance(TimedCut {
+            basis: Cut::new(database, 4), system_time: Timestamp(30),
+        }).unwrap();
+        let head = HeadState::empty(
+            SpaceId([1; 32]), meta, &rtdb_unit_store::memory::writer(), PageCache::new(memory), Default::default(), keys,
+        ).with_snapshot(state.snapshot());
+
+        assert_eq!(batch_at(&head, &pool, Timestamp(19)).await.unwrap(), 1);
+        assert_eq!(batch_at(&head, &pool, Timestamp(20)).await.unwrap(), 3);
+        assert_eq!(batch_at(&head, &pool, Timestamp(21)).await.unwrap(), 3);
+    }
+
+    #[tokio::test]
     async fn records_transaction_matches_live_batch_times_and_respects_cap() {
         let memory = MemoryBudget::new(1 << 20);
         let pool = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
