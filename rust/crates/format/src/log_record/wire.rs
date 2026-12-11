@@ -55,13 +55,16 @@ enum Kind {
 
 impl Record {
     pub(super) fn from_log(record: &super::Record) -> Result<Option<Self>> {
-        use super::Record::*;
-        let kind = match record {
-            Beacon => return Ok(None),
-            Shard(record) => shard::encode(record),
-        };
-        Ok(Some(Self { kind: Some(kind) }))
+        Ok(match record {
+            super::Record::Beacon => None,
+            super::Record::Shard(record) => Some(Self::from_shard(record)),
+        })
     }
+
+    pub(super) fn from_shard(record: &super::ShardRecord) -> Self {
+        Self { kind: Some(shard::encode(record)) }
+    }
+
 }
 
 impl TryFrom<Record> for super::Record {

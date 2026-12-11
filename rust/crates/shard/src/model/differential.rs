@@ -622,7 +622,7 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 ///   P1 §8, BYTES: a never-placed database never composes or masks);
 /// - every `Beacon` is one of three shapes. Anything else is named as a failure:
 ///   - a genesis frame (`OpenedBody::Created`, `EmptyLoss`, `Forked`);
-///   - the record carrier of a sections entry (`OpenedBody::Sections`);
+///   - a sectioned entry (`OpenedBody::Sections`);
 ///   - a bare untimed control `Beacon` on home's stream.
 ///
 /// The code that writes each kind of `Beacon` at N = 1 (`rust/crates/writer/src/multi`):
@@ -640,7 +640,7 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 ///
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
-    use rtdb_format::log_record::{Record, shard::ShardRecord};
+    use rtdb_format::log_record::shard::ShardRecord;
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_tx::log_entry::OpenedBody;
     use rtdb_unit_store::record_payload::RecordKeys;
@@ -667,7 +667,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
         let Some(payload) = keys.open(coordinates.address(lsn)?, header, &record.plain_commit, stored.ciphertext).await? else { continue };
         let (_, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header)?;
         match body {
-            OpenedBody::Continuing(Record::Shard(shard)) => {
+            OpenedBody::Shard(shard) => {
                 let kind = match shard {
                     ShardRecord::Xact { .. } => "Xact",
                     ShardRecord::Copy { .. } => "Copy",
@@ -716,15 +716,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
             }
             // Genesis frames carry the Beacon as their record (SHARD-v1 §11; `rtdb_tx::log_entry::decode_body`).
             OpenedBody::Created | OpenedBody::EmptyLoss(_) | OpenedBody::Forked { .. } => {}
-            // A bare control Beacon: untimed, with no sections, on home's stream (the coordinates were checked above).
-            OpenedBody::Continuing(Record::Beacon) => {
-                let untimed = matches!(header, rtdb_history::frame_header::FrameHeader::Continuing(next)
-                    if next.time == rtdb_history::frame_header::ContinuingTime::Untimed);
-                if !untimed || coordinates.stream != FrameStream::Home {
-                    broken.push(format!("frame at {position}: a Beacon that is neither a genesis frame, nor a sections entry's \
-                        carrier, nor an untimed control beacon on home's stream: {header:?}"));
-                }
-            }
+
         }
     }
     Ok(broken)

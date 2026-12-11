@@ -12,7 +12,6 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_fold_persisted::catalog::ShardRoot;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::schema::Schema;
 use rtdb_value::coord::WriterEpoch;
 use rtdb_value::{error::Result, coord::{Lsn, Version}};
 
@@ -69,11 +68,9 @@ pub struct UnpublishedGate {
     account: Mutex<Unpublished>,
 }
 
-/// The bytes a frame of `record` and `sections` counts: the larger of its two encodings.
+/// The bytes of the frame's canonical log entry.
 pub(super) fn frame_bytes(record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry) -> u64 {
-    let record_bytes = record.encode().map_or(0, |bytes| bytes.len() as u64);
-    let section_bytes = sections.encode().map_or(0, |bytes| bytes.len() as u64);
-    record_bytes.max(section_bytes)
+    rtdb_tx::log_entry::encode_continuing(record, sections).map_or(0, |bytes| bytes.len() as u64)
 }
 
 impl UnpublishedGate {

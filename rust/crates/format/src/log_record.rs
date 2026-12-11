@@ -4,9 +4,9 @@ mod wire;
 
 use prost::Message;
 use crate::log_record::shard::{RecordScope, ShardRecord};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
 
-const RECORD_HEADER: &[u8] = b"RTDBR\x02";
+const RECORD_HEADER: &[u8] = b"RTDBS\x01";
 
 /// All fields measured in log positions are unsigned LSN values.
 /// All wall-clock fields are UTC microseconds.
@@ -32,10 +32,6 @@ impl Record {
 }
 
 impl Record {
-    pub fn is_legacy_envelope(bytes: &[u8]) -> bool {
-        bytes.starts_with(RECORD_HEADER)
-    }
-
     pub fn encode(&self) -> Result<Vec<u8>> {
         Ok(wire::Record::from_log(self)?.map_or_else(Vec::new, |wire| encode(RECORD_HEADER, wire)))
     }
@@ -46,6 +42,24 @@ impl Record {
             return Ok(Self::Beacon);
         }
         decode::<wire::Record>(RECORD_HEADER, bytes)?.try_into()
+    }
+}
+
+impl Schema for ShardRecord {
+    const NAME: &'static str = "rtdb.format.ShardOperation";
+    const ID: SchemaId = SchemaId(*b"RTDB shard operation section v1\0");
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(wire::Record::from_shard(self).encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let wire = wire::Record::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        let Record::Shard(record) = Record::try_from(wire)? else {
+            return Err(invalid("A shard operation section lacks its operation"));
+        };
+        if record.encode()? != bytes { return Err(invalid("Noncanonical shard operation")); }
+        Ok(record)
     }
 }
 

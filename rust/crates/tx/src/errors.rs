@@ -18,8 +18,6 @@ pub const CLOCK_REFUSED: Code = Code::new("rtdb.adapter/clock-refused", Kind::Co
 pub const INDEX_BUILDING: Code = Code::new("rtdb.adapter/index-building", Kind::Busy(BusyKind::Busy));
 pub const SQL_INDEX_BUILDING: Code = Code::new("rtdb.sql/index-building", Kind::Busy(BusyKind::Busy));
 pub const CONSTRAINT_EXISTS: Code = Code::new("rtdb/constraint-exists", Kind::Conflict(ConflictKind::Conflict));
-pub const COPIED_FRAME_AMBIGUOUS: Code =
-    Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DEFINITION_AFTER_ROWS: Code =
     Code::new("rtdb/definition-after-rows", Kind::Incorrect(IncorrectKind::Invalid));
 pub const EMPTY_VALID_TIME: Code = Code::new("rtdb/empty-valid-time", Kind::Incorrect(IncorrectKind::Invalid));

@@ -25,7 +25,7 @@ pub enum OpenedBody {
     EmptyLoss(rtdb_history::lineage::ForkedBirth),
     Forked { genesis: ForkGenesis, opening: Option<ForkFilterOpening> },
     Sections(HistoryEntry),
-    Continuing(Record),
+    Shard(ShardRecord),
 }
 
 /// A database log read and written in the writer's records.
@@ -69,26 +69,19 @@ impl RecordLog for SegmentLog {
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
         coordinates.version(lsn)?;
-        // R79 §3.1: a frame of an owner's own database is always placed; a home frame is placed once a `Place` precedes it in
-        // home's log, fixed here at append from the prefix the frame follows.
+        // A frame of an owner's own database is placed, as is a home frame following a Place.
         let placed = coordinates.stream != rtdb_history::frame_header::FrameStream::Home || self.placed();
-        let (payload, folds_witness, masks, header) = if !entry.sections.is_empty() {
-            if !matches!(entry.record, Record::Beacon) {
-                return Err(Anomaly::from_code(crate::errors::MIXED_ENTRY, "An entry cannot carry both sections and a legacy record"));
-            }
-            let folds_witness = entry.sections
-                .section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME)
-                .is_none();
-            let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
-                Some(restore) => HeaderInput::Restored { fields: restore, placed },
-                None => HeaderInput::Continuing { time: sections_time(&entry.sections)?, placed, control: None },
-            };
-            (entry.sections.encode()?, folds_witness, sections_masking(&entry.sections)?, header)
-        } else {
-            let masks = masking(&entry.record)?;
-            let header = HeaderInput::Continuing { time: ContinuingTime::Untimed, placed, control: control_of(&entry.record) };
-            (entry.record.encode()?, true, masks, header)
+        let payload = encode_continuing(&entry.record, &entry.sections)?;
+        let folds_witness = entry.sections.section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME).is_none();
+        let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
+            Some(fields) => HeaderInput::Restored { fields, placed },
+            None => HeaderInput::Continuing {
+                time: sections_time(&entry.sections)?,
+                placed,
+                control: control_of(&entry.record),
+            },
         };
+        let masks = masking(&entry.record)? || sections_masking(&entry.sections)?;
         let frame = self.frame(lsn, coordinates, entry.epoch, &payload, folds_witness, masks, header).await?;
         if coordinates.stream == rtdb_history::frame_header::FrameStream::Home
             && matches!(entry.record, Record::Shard(rtdb_format::log_record::shard::ShardRecord::Place { .. }))
@@ -153,7 +146,7 @@ impl RecordLog for SegmentLog {
             return Err(invalid_genesis());
         }
         let (record, fork, sections) = match decode_body(&framed.record, &header)? {
-            OpenedBody::Continuing(record) => (record, None, HistoryEntry::default()),
+            OpenedBody::Shard(operation) => (Record::Shard(operation), None, HistoryEntry::default()),
             OpenedBody::Sections(sections) => (Record::Beacon, None, sections),
             OpenedBody::Created | OpenedBody::EmptyLoss(_) => (Record::Beacon, None, HistoryEntry::default()),
             OpenedBody::Forked { genesis, .. } => (Record::Beacon, Some(genesis), HistoryEntry::default()),
@@ -187,8 +180,13 @@ fn decode_body(bytes: &[u8], header: &FrameHeader) -> Result<OpenedBody> {
                 .map_err(|_| invalid_genesis())?;
             Ok(OpenedBody::Forked { genesis, opening })
         }
-        None if bytes.is_empty() || Record::is_legacy_envelope(bytes) => Record::decode(bytes).map(OpenedBody::Continuing),
-        None => HistoryEntry::try_decode(bytes).map(OpenedBody::Sections),
+        None => {
+            let (record, sections) = decode_continuing(bytes)?;
+            Ok(match record {
+                Record::Shard(operation) => OpenedBody::Shard(operation),
+                Record::Beacon => OpenedBody::Sections(sections),
+            })
+        }
     }
 }
 
@@ -228,10 +226,17 @@ pub fn restored_control_fields(
 /// digest over its version, its coordinator and its participants (the coordinator among them). Every other record's
 /// frame carries none.
 pub fn control_of(record: &Record) -> Option<rtdb_history::frame_header::ControlCommitment> {
-    use rtdb_history::frame_header::{ControlCommitment, ControlKind, xact_control_digest};
     match record {
-        Record::Shard(ShardRecord::Mark { fold, .. }) => Some(ControlCommitment { kind: ControlKind::Mark, digest: *fold }),
-        Record::Shard(ShardRecord::Xact { v, coordinator, writes, .. }) => Some(ControlCommitment {
+        Record::Shard(operation) => shard_control(operation),
+        Record::Beacon => None,
+    }
+}
+
+fn shard_control(operation: &ShardRecord) -> Option<rtdb_history::frame_header::ControlCommitment> {
+    use rtdb_history::frame_header::{ControlCommitment, ControlKind, xact_control_digest};
+    match operation {
+        ShardRecord::Mark { fold, .. } => Some(ControlCommitment { kind: ControlKind::Mark, digest: *fold }),
+        ShardRecord::Xact { v, coordinator, writes, .. } => Some(ControlCommitment {
             kind: ControlKind::Xact,
             digest: xact_control_digest(rtdb_value::coord::Version(*v), coordinator.0, &writes.iter().map(|share| share.shard.0).collect::<Vec<_>>()),
         }),
@@ -265,10 +270,10 @@ pub fn agrees_with_header(
             }
             Ok(next.commitment.is_none())
         }
-        // R79 §3.1: CONTROL appears only on a Mark's and a coordinator's `Xact`'s frame, and commits to its record.
-        (OpenedBody::Continuing(record), FrameHeader::Continuing(next)) => Ok(
+        // CONTROL commits a Mark or a coordinator's Xact to its operation section.
+        (OpenedBody::Shard(operation), FrameHeader::Continuing(next)) => Ok(
             next.time == ContinuingTime::Untimed
-                && next.commitment == control_of(record).map(rtdb_history::frame_header::HeaderCommitment::Control),
+                && next.commitment == shard_control(operation).map(rtdb_history::frame_header::HeaderCommitment::Control),
         ),
         _ => Ok(false),
     }
@@ -346,39 +351,45 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
 /// The code of the refusal of a cross-shard share that is not one resolved transaction.
 pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
 
-/// The code of the refusal to copy a frame that carries both a record other than a `Beacon` and sections: its body
-/// encodes one or the other, so copying it would drop the record.
-pub const SHARD_COPIED_FRAME_AMBIGUOUS: &str = "rtdb.shard/copied-frame-ambiguous";
+/// Encodes the one sectioned body used by continuing log entries and copied tails.
+pub fn encode_continuing(record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
+    match record {
+        Record::Beacon if sections.section(ShardRecord::NAME).is_none() => sections.encode(),
+        Record::Shard(operation) if sections.is_empty() => HistoryEntry::single(operation)?.encode(),
+        _ => Err(mixed_entry()),
+    }
+}
 
-/// One frame of stage 2's copied adopted tail (SHARD-v1 §8 step 2, `AdoptedTail::Copied`): the giver's frame at
-/// `version`, as its version in eight big-endian bytes and then its body's encoding (sections when non-empty, else
-/// legacy record). A stage-2 giver's frames lie in its own log, which the receiver's log cannot reference, so the
-/// receiver copies them, at most `U` bytes. A copied frame never drops a record: a frame that carries both sections and
-/// a record other than a `Beacon` is refused [`SHARD_COPIED_FRAME_AMBIGUOUS`].
+fn decode_continuing(bytes: &[u8]) -> Result<(Record, HistoryEntry)> {
+    let entry = HistoryEntry::try_decode(bytes)?;
+    if entry.encode()? != bytes {
+        return Err(Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "Noncanonical continuing log entry"));
+    }
+    let Some(operation) = entry.decode_section::<ShardRecord>()? else {
+        return Ok((Record::Beacon, entry));
+    };
+    if entry.sections().len() != 1 { return Err(mixed_entry()); }
+    Ok((Record::Shard(operation), HistoryEntry::default()))
+}
+
+fn mixed_entry() -> Anomaly {
+    Anomaly::from_code(crate::errors::MIXED_ENTRY, "A shard operation must occupy its own log entry")
+}
+
+/// The giver's copied frame carries the version followed by its canonical entry.
 pub fn copied_frame(version: rtdb_value::coord::Version, record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
     let mut bytes = version.0.to_be_bytes().to_vec();
-    if !sections.is_empty() {
-        if *record != Record::Beacon {
-            return Err(Anomaly::from_code(crate::errors::COPIED_FRAME_AMBIGUOUS,
-                "A copied adopted frame carries both a record and sections; its copy would drop the record"));
-        }
-        bytes.extend(sections.encode()?);
-    } else {
-        bytes.extend(record.encode()?);
-    }
+    bytes.extend(encode_continuing(record, sections)?);
     Ok(bytes)
 }
 
-/// The version, record, and sections of one frame of a copied adopted tail ([`copied_frame`]).
+/// Reads the version and canonical entry of a copied adopted frame.
 pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record, HistoryEntry)> {
     let (version, body) = bytes.split_first_chunk::<8>()
         .ok_or_else(|| Anomaly::from_code(crate::errors::SHARE_INVALID, "A copied adopted frame is shorter than its version"))?;
-    let (record, sections) = if body.is_empty() || Record::is_legacy_envelope(body) {
-        (Record::decode(body)?, HistoryEntry::default())
-    } else {
-        (Record::Beacon, HistoryEntry::try_decode(body)?)
-    };
-    Ok((rtdb_value::coord::Version(u64::from_be_bytes(*version)), record, sections))
+    let version = rtdb_value::coord::Version(u64::from_be_bytes(*version));
+    let (record, sections) = decode_continuing(body)?;
+    Ok((version, record, sections))
 }
 
 /// The transaction a participant's share folds (SHARD-v1 §6): the resolved transaction an `Apply` carries, encoded.
@@ -679,7 +690,9 @@ mod tests {
             &rtdb_fold_persisted::sections::HistoryWindow { micros: 2 },
         ).unwrap().into_untyped());
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 1, seat: None });
-        assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code.name, SHARD_COPIED_FRAME_AMBIGUOUS);
+        assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, crate::errors::MIXED_ENTRY);
+        let old_body = [4_u64.to_be_bytes().as_slice(), b"RTDBR\x02", &place.encode().unwrap()[6..]].concat();
+        assert!(decode_copied(&old_body).is_err());
         let bytes = copied_frame(Version(4), &Record::Beacon, &window).unwrap();
         assert_eq!(decode_copied(&bytes).unwrap(), (Version(4), Record::Beacon, window), "a Beacon with sections round-trips");
     }
