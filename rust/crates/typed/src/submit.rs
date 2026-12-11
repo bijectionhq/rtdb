@@ -177,6 +177,15 @@ impl Guard {
             Self::Witnessed { .. } | Self::Answer { .. } => None,
         }
     }
+
+    pub fn resolve_literal_union(&mut self) {
+        match self {
+            Self::Unchanged { predicate, .. } | Self::Absent { predicate } => {
+                if let Some(resolved) = predicate.literal_union() { *predicate = resolved; }
+            }
+            Self::Witnessed { .. } | Self::Answer { .. } => {}
+        }
+    }
 }
 
 /// A declared column's value in a put: a literal, or a commit term the judge fills at ordering.
@@ -422,6 +431,12 @@ impl UniqueGroup {
 }
 
 impl Condition {
+    pub fn resolve_literal_unions(&mut self) {
+        if let Self::Guards(group) = self {
+            for guard in &mut group.0 { guard.resolve_literal_union(); }
+        }
+    }
+
     pub fn unique_conditions(&self) -> &[UniqueCondition] {
         match self {
             Self::RequireUnique(condition) => std::slice::from_ref(condition),
@@ -575,6 +590,11 @@ pub struct Submit {
 }
 
 impl Submit {
+    pub fn resolve_literal_unions(&mut self) {
+        for guard in &mut self.guards { guard.resolve_literal_union(); }
+        if let Some(arm) = &mut self.alternative { arm.condition.resolve_literal_unions(); }
+    }
+
     fn conditional_guards(&self) -> &[Guard] {
         match self.alternative.as_ref().map(|alternative| &alternative.condition) {
             Some(Condition::Guards(group)) => group.guards(),

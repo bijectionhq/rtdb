@@ -531,6 +531,19 @@ impl Predicate {
         })
     }
 
+    /// An exact-only union has an ordinary, nonempty place selection.
+    pub fn literal_union(&self) -> Option<Predicate> {
+        let Some(Filter::PlaceSetUnion { union, residual }) = &self.filter else { return None };
+        if !self.places.is_empty() || !self.families.is_empty()
+            || residual.as_deref().is_some_and(Filter::contains_place_set)
+        { return None; }
+        let places = union.selectors().map(|selector| match selector {
+            PlaceSetSelector::ExactDestination(place) if place.len() <= super::model::MAX_KEY_BYTES => Some(place.clone()),
+            PlaceSetSelector::ExactDestination(_) | PlaceSetSelector::Indexed { .. } | PlaceSetSelector::IndexedIntervals { .. } => None,
+        }).collect::<Option<_>>()?;
+        Some(Predicate { table: self.table.clone(), places, families: BTreeSet::new(), valid: self.valid, filter: residual.as_deref().cloned() })
+    }
+
     pub fn row_filter(&self) -> Option<&Filter> {
         match &self.filter {
             Some(Filter::PlaceSet { residual, .. } | Filter::PlaceSetUnion { residual, .. }) => residual.as_deref(),

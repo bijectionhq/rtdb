@@ -242,6 +242,7 @@ At most 2048 guards and 2048 mutations count toward the append, including both a
 The request's encoding plus the key and value bytes of every named typed row can cost up to 4 MiB.
 One mutation, sealed guard or non-predicate condition member with its row can cost up to 2 MiB.
 With `typed.byte-budgeted-selectors`, ordinary and conditional predicate guards draw from the whole append envelope.
+An exact-destination `PlaceSetUnion` in an `Absent` or `Unchanged` predicate is lowered to its distinct literal places and residual before any guard seek.
 Each put pays for the row it names through `Row::charged_bytes`.
 With `typed.shared-answer-recipe-budget`, the sealed contents of answer recipes in ordinary and conditional guards use the same 4 MiB budget as Read and SealedRead.
 `AppendEnvelope.max_answer_recipe_bytes` advertises that allowance, while handles and protobuf framing count toward the append.

@@ -468,6 +468,7 @@ message Unchanged {
 }
 
 message Guard {
+  // An exact-destination PlaceSetUnion in a predicate guards its distinct named places.
   oneof guard {
     Unchanged unchanged = 1;
     // No row version visible at the decision satisfies the predicate.
@@ -1976,6 +1977,7 @@ message Selection {
   // a SealedChanges read included, is refused Unauthorized.
   repeated bytes places = 2;
   repeated bytes families = 5;
+  // An exact-destination PlaceSetUnion selects its distinct named places.
   Filter filter = 3;
   // Only Delete, Erased and Schema events, and Touched for each put.
   bool ids_only = 4;

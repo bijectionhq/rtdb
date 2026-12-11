@@ -142,12 +142,14 @@ impl Part {
 
     /// Contributes operations to either arm and optionally part of the joint condition.
     pub fn fragment(
-        guards: Vec<Guard>, primary: Vec<Mutation>, condition: Option<Condition>, on_false: Vec<Mutation>,
+        mut guards: Vec<Guard>, primary: Vec<Mutation>, mut condition: Option<Condition>, on_false: Vec<Mutation>,
     ) -> Result<Self, PartError> {
         let mutations = primary.iter().chain(&on_false);
         if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_) | Mutation::RaiseGenerationFloor { .. })) {
             return Err(PartError::WriterControl);
         }
+        for guard in &mut guards { guard.resolve_literal_union(); }
+        if let Some(condition) = &mut condition { condition.resolve_literal_unions(); }
         Ok(Self { guards, primary, condition, on_false, reader_scope_token: None, standing: Default::default(), stage_lease: None })
     }
 

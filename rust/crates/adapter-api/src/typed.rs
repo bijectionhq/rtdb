@@ -1108,17 +1108,17 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
     if !selection.places.iter().chain(&selection.families).all(|bytes| keyable(bytes)) {
         return Err(invalid("a selected place or family is longer than any key holds"));
     }
-    let filter = selection.filter.as_ref().map(filter).transpose()?;
-    if filter.as_ref().is_some_and(Filter::contains_place_set) {
-        return Err(invalid("an indexed place set is followed through a witnessed interest"));
-    }
-    Ok(Selection {
+    let selection = Selection {
         table: table(selection.table.as_ref())?,
         places: selection.places.iter().map(|place| place.to_vec()).collect(),
         families: selection.families.iter().map(|family| family.to_vec()).collect(),
-        filter,
+        filter: selection.filter.as_ref().map(filter).transpose()?,
         ids_only: selection.ids_only,
-    })
+    };
+    if selection.filter.as_ref().is_some_and(Filter::contains_place_set) {
+        return selection.literal_union().ok_or_else(|| invalid("an indexed place set is followed through a witnessed interest"));
+    }
+    Ok(selection)
 }
 
 /// The rows a submit carries, by table, decoded without definitions: the judge checks each put against its table.

@@ -5,6 +5,22 @@
         "rust/crates/typed/src/filter.rs"
       ],
       "require": {
+        "a literal union narrows a predicate to its distinct exact destinations and keeps the residual": "(?s)pub fn literal_union.*?if !self\\.places\\.is_empty\\(\\) \\|\\| !self\\.families\\.is_empty\\(\\).*?PlaceSetSelector::ExactDestination\\(place\\).*?Some\\(place\\.clone\\(\\)\\),.*?PlaceSetSelector::IndexedIntervals \\{ \\.\\. \\} => None,\\s*\\}\\)\\.collect::<Option<_>>\\(\\)\\?;.*?places, families: BTreeSet::new\\(\\), valid: self\\.valid, filter: residual\\.as_deref\\(\\)\\.cloned\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "ordered Submit and Publish lower a literal union before seeking or judging the guard": "(?s)fn typed_request\\(.*?\\{\\s*submit\\.resolve_literal_unions\\(\\);\\s*let \\(publication_manifest, publication_intent\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/filter.rs"
+      ],
+      "require": {
         "predicate validation has no place or family count cap": "pub fn check\\(&self, def: &TableDef\\) -> Result<\\(\\), String> \\{\\s*self\\.check_filter\\(def, self\\.filter\\.as_ref\\(\\)\\)\\s*\\}"
       }
     },

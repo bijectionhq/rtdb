@@ -172,6 +172,27 @@ fn codec_round_trips_an_indexed_place_set_and_its_residual() {
 }
 
 #[test]
+fn a_literal_union_interest_stays_an_exact_selection() {
+    let filter = Filter::PlaceSetUnion {
+        union: PlaceSetUnion::new([b"".as_slice(), b"group\0member", b"group\0member"].map(|place| {
+            PlaceSetSelector::ExactDestination(place.to_vec())
+        })).unwrap(),
+        residual: Some(Box::new(Filter::IsNull(Column::Expires))),
+    };
+    let query = Predicate { places: BTreeSet::new(), families: BTreeSet::new(), filter: Some(filter), ..selection_predicate() };
+    let wire = predicate_to_wire(&query);
+    let mut interest = proto::Selection { table: wire.table, filter: wire.filter, ids_only: true, ..Default::default() };
+    let selection = super::selection(&interest).unwrap();
+    assert_eq!(selection.places, [Vec::new(), b"group\0member".to_vec()].into());
+    assert!(!selection.every_place());
+    assert!(!selection.admits_place(b"group\0other"));
+    assert_eq!(selection.filter, Some(Filter::IsNull(Column::Expires)));
+    assert!(selection.ids_only);
+    interest.places.push(Bytes::from_static(b"extra"));
+    assert!(super::selection(&interest).is_err());
+}
+
+#[test]
 fn codec_round_trips_a_place_set_union_and_refuses_malformed_selectors() {
     let registry = |family: &[u8], rank| PlaceSetSelector::Indexed {
         family: family.to_vec(),

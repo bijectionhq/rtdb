@@ -19628,6 +19628,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_literal_unions_preserve_exact_selection(self):
+        shell = "read-consistency"
+        law = "a literal union narrows a predicate to its distinct exact destinations and keeps the residual"
+        for original, replacement in (
+            ("Some(place.clone()),", "Some(family_of(place).to_vec()),"),
+            ("filter: residual.as_deref().cloned()", "filter: None"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_rejected_replacements(shell,
+            "ordered Submit and Publish lower a literal union before seeking or judging the guard",
+            "submit.resolve_literal_unions();", ("",))
+
     def test_query_work_reports_the_distinct_admitted_place_set_roots(self):
         shell = "read-consistency"
         count = "query work counts distinct admitted place set roots before matching data"

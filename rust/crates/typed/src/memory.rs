@@ -466,6 +466,7 @@ impl MemoryDatabase {
         }
         submit.guards.iter().map(|guard| match guard {
             Guard::Unchanged { predicate, .. } | Guard::Absent { predicate } => {
+                if let Some(resolved) = predicate.literal_union() { return Ok(Footprint::Predicate(resolved)); }
                 if predicate.has_membership() { return Err(InvalidFootprint); }
                 Ok(Footprint::Predicate(predicate.clone()))
             }
@@ -528,6 +529,12 @@ impl MemoryDatabase {
         turn: Option<u64>, standing: &Standing,
     ) -> Result<OrderedDecision, Refusal> {
         if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
+        let normalized = request.all_guards().filter_map(Guard::predicate).any(Predicate::has_membership).then(|| {
+            let mut request = request.clone();
+            request.resolve_literal_unions();
+            request
+        });
+        let request = normalized.as_ref().unwrap_or(request);
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
         let id = DatabaseId(self.id);
@@ -631,6 +638,11 @@ impl MemoryDatabase {
     pub fn changes(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ReaderScope,
     ) -> Result<Changes> {
+        let normalized = if selection.filter.as_ref().is_some_and(crate::filter::Filter::contains_place_set) {
+            Some(selection.literal_union().ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PREDICATE,
+                "An indexed place set is followed through a witnessed interest"))?)
+        } else { None };
+        let selection = normalized.as_ref().unwrap_or(selection);
         self.change_page(cursor, through, limits, Some(selection), ValidSelect::All, scope)
     }
 
@@ -1667,6 +1679,35 @@ mod tests {
         assert!(matches!(db.submit(&request(2), [4; 32], &scope, Timestamp(2)), Ok(Evidence::Validated { .. })));
         apply(&mut db, 3, vec![census_put(&99u32.to_be_bytes(), 1, b"subject")]);
         assert_eq!(db.submit(&request(4), [4; 32], &scope, Timestamp(4)), Err(Refusal::AssertFailed { guard: 0 }));
+    }
+
+    #[test]
+    fn an_exact_destination_union_guards_only_its_named_places() {
+        use crate::filter::{Filter, PlaceSetSelector, PlaceSetUnion};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let predicate = Predicate {
+            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All,
+            filter: Some(Filter::PlaceSetUnion {
+                union: PlaceSetUnion::new([b"one".as_slice(), b"tenant\0two", b"one"].map(|place| {
+                    PlaceSetSelector::ExactDestination(place.to_vec())
+                })).unwrap(),
+                residual: None,
+            }),
+        };
+        let database_id = LogId::of(DatabaseId(db.id)).bytes();
+        let request = |retry, guard| Submit {
+            database_id, retry_key: vec![retry; 16], guards: vec![guard], ops: Vec::new(), alternative: None, within: None,
+        };
+        let scope = DecisionVisibility::unrestricted();
+        apply(&mut db, 2, vec![census_put(b"tenant\0excluded", 1, b"unrelated")]);
+        let unchanged = |retry| request(retry, Guard::Unchanged { predicate: predicate.clone(), since: 1 });
+        assert!(matches!(db.submit(&unchanged(3), [4; 32], &scope, Timestamp(3)), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 4, vec![census_put(b"tenant\0two", 1, b"selected")]);
+        assert_eq!(db.submit(&unchanged(5), [4; 32], &scope, Timestamp(5)), Err(Refusal::AssertFailed { guard: 0 }));
+        let absent = request(6, Guard::Absent { predicate });
+        assert_eq!(db.submit(&absent, [4; 32], &scope, Timestamp(6)), Err(Refusal::AssertFailed { guard: 0 }));
     }
 
     fn census_page(

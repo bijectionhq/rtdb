@@ -449,9 +449,10 @@ impl GuardedWrite {
     }
 
     fn typed_request(
-        principal: [u8; 32], submit: rtdb_typed::submit::Submit,
+        principal: [u8; 32], mut submit: rtdb_typed::submit::Submit,
         publication: Option<([u8; 32], [u8; 32])>, visibility: DecisionVisibility,
     ) -> Self {
+        submit.resolve_literal_unions();
         let (publication_manifest, publication_intent) = publication.unzip();
         Self {
             key: crate::adapter::submission_key(&principal, &submit.retry_key, publication_manifest),
