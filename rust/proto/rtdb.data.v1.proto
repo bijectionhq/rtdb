@@ -1477,6 +1477,9 @@ message Capabilities {
   // Build revision, empty when the build did not supply it.
   string revision = 4;
   repeated string features = 5;
+  // The big-endian unit prefix for a standalone unit anchored at Home.
+  // Present whenever the feature units.home-prefix is advertised.
+  optional fixed64 home_unit_prefix = 6;
 }
 
 message AppendEnvelope {
@@ -2028,6 +2031,10 @@ message PlaceReply {
   optional fixed64 cell = 1;
   // Advisory only. The processing owner still checks placement at the decision cut.
   uint32 owner_hint = 2;
+  // The first eight bytes, big-endian, of a unit anchored with this row.
+  // This is cell for a placed row and HOME_UNIT_PREFIX for a row in Home.
+  // Present whenever the feature units.home-prefix is advertised.
+  optional fixed64 unit_prefix = 3;
 }
 
 message ReadCutEvidence {

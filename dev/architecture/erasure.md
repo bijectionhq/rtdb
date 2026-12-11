@@ -38,6 +38,8 @@ The shared binding judgement takes positive liveness at the append's predecessor
 A live incumbent is reused, and a vacancy can create a unit using fresh entropy from the deciding append.
 A reference to a particular incarnation requires a matching live incumbent, even after closure evidence retires.
 Store-minted units carry the binding's R97 cell and use an incarnation domain distinct from wrapping generation units.
+Standalone units and units minted for Home rows use the big-endian `HOME_UNIT_PREFIX` published by the Data API.
+A row with numeric cell `0xFFFF_FFFF_FFFF_FFFF` still routes by that cell, and a unit minted with its prefix anchors at Home through the existing cross-owner attachment path.
 The create verdict requires a create-only live binding in the same decision as the carrier attachment.
 `typed.ordered-unit-bindings` advertises `Mutation.put_bound`.
 The database declares `sys.unit_bindings` with binary `unit` and `subject` columns, an integer `issued` column, key-place placement and `_place` visibility before its first bound put.

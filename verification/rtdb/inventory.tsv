@@ -2034,3 +2034,11 @@ verification/tla/DPrimeCutTFoldNonShare.cfg	-	tla	keep	r87-x0-follow	D′ non-sh
 verification/tla/DPrimeCutTUseForeignCopy.cfg	-	tla	keep	r87-x0-follow	D′ foreign Copy evidence mutant	design	active
 verification/tla/DPrimeCutTFilterBeforeOrder.cfg	-	tla	keep	r87-x0-follow	D′ filtered replay-order mutant	design	active
 verification/tla/DPrimeCutTAppendOutOfOrder.cfg	-	tla	keep	r87-x0-follow	D′ out-of-order copy append mutant	design	active
+verification/tla/HomeUnitAnchor.tla	-	tla	keep	home-prefix	Home unit anchor routing and residence	design	active
+verification/tla/HomeUnitAnchor.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence	design	active
+verification/tla/HomeUnitAnchorNumericHome.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence NumericHome mutant	design	active
+verification/tla/HomeUnitAnchorCarryByNumber.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence CarryByNumber mutant	design	active
+verification/tla/HomeUnitAnchorZeroIsHome.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence ZeroIsHome mutant	design	active
+verification/tla/HomeUnitAnchorInstallAnywhere.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence InstallAnywhere mutant	design	active
+verification/tla/HomeUnitAnchorHomeReplyEmpty.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence HomeReplyEmpty mutant	design	active
+verification/tla/HomeUnitAnchorDbScopedPrefix.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence DbScopedPrefix mutant	design	active

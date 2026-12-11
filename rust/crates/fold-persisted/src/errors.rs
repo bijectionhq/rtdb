@@ -43,6 +43,7 @@ pub const FOLD_INVALID_SECTION: Code = Code::new("rtdb.fold/invalid-section", Ki
 pub const FOLD_INVALID_SNAPSHOT: Code =
     Code::new("rtdb.fold/invalid-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FOLD_META_FULL: Code = Code::new("rtdb/fold-meta-full", Kind::Busy(BusyKind::Busy));
+pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FOREIGN_BASIS: Code = Code::new("rtdb/foreign-basis", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_DEPTH: Code = Code::new("rtdb/fork-depth", Kind::Fault(FaultKind::Internal));
 pub const FORK_PAST_PIN: Code = Code::new("rtdb/fork-past-pin", Kind::Fault(FaultKind::Internal));

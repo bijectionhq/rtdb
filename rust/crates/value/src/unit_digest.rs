@@ -4,10 +4,20 @@ use crate::{cell::Cell, error::{Anomaly, IncorrectKind, Kind, Result}, id::Entit
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+/// The unit prefix that routes an R97 anchor to Home in every database.
+pub const HOME_UNIT_PREFIX: u64 = 0xFFFF_FFFF_FFFF_FFFF;
+
 /// R97 routes an erasure unit by the first eight bytes of its identifier, in R57 cell order.
 pub fn unit_anchor_cell(unit: &[u8]) -> Result<Cell> {
+    Ok(match unit_prefix_number(unit)? {
+        HOME_UNIT_PREFIX => Cell::Home,
+        cell => Cell::At(cell),
+    })
+}
+
+fn unit_prefix_number(unit: &[u8]) -> Result<u64> {
     let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;
-    Ok(Cell::At(u64::from_be_bytes(*prefix)))
+    Ok(u64::from_be_bytes(*prefix))
 }
 
 pub fn unit_id_too_short() -> Anomaly {
@@ -70,16 +80,21 @@ pub struct UnitAnchorKey {
 
 impl UnitAnchorKey {
     pub fn of(unit: &[u8]) -> Result<Self> {
-        let Cell::At(cell) = unit_anchor_cell(unit)? else { unreachable!("R97 cells are numeric") };
-        Ok(Self::from_parts(cell, UnitDigest::of(unit)))
+        Ok(Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit)))
     }
 
     /// Restores a binding carried by a durable record or the authenticated owner port.
     pub fn from_parts(cell: u64, digest: UnitDigest) -> Self { Self { cell, digest } }
 
+    /// The raw unit prefix carried in durable records and owner messages.
     pub fn cell_number(self) -> u64 { self.cell }
 
-    pub fn cell(self) -> Cell { Cell::At(self.cell) }
+    pub fn cell(self) -> Cell {
+        match self.cell {
+            HOME_UNIT_PREFIX => Cell::Home,
+            cell => Cell::At(cell),
+        }
+    }
 
     pub fn digest(self) -> UnitDigest { self.digest }
 }
@@ -138,15 +153,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn r97_unit_anchor_uses_only_the_first_eight_bytes_in_cell_order() {
+    fn home_unit_prefix_decodes_to_home_and_others_stay_numeric() {
         let prefix = [0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0];
         let another = [prefix.as_slice(), b"independent suffix"].concat();
         let anchor = Cell::At(0x1234_5678_9abc_def0);
         assert_eq!(unit_anchor_cell(&prefix).unwrap(), anchor);
         assert_eq!(unit_anchor_cell(&another).unwrap(), anchor);
         assert_ne!(UnitDigest::of(&prefix), UnitDigest::of(&another));
-        assert_eq!(unit_anchor_cell(&[0; 8]).unwrap(), Cell::At(0));
-        assert_eq!(unit_anchor_cell(&[0xff; 8]).unwrap(), Cell::At(u64::MAX));
+        assert_eq!(HOME_UNIT_PREFIX, u64::MAX);
+        let home = [b"\xff\xff\xff\xff\xff\xff\xff\xff".as_slice(), b"suffix"].concat();
+        for (unit, cell) in [(&home[..], Cell::Home), (&[0; 8], Cell::At(0)), (&prefix, anchor)] {
+            assert_eq!(unit_anchor_cell(unit).unwrap(), cell);
+            let key = UnitAnchorKey::of(unit).unwrap();
+            assert_eq!(key.cell(), cell);
+            assert_eq!(key.cell_number().to_be_bytes(), *unit.first_chunk::<8>().unwrap());
+            assert_eq!(UnitAnchorKey::from_parts(key.cell_number(), key.digest()).cell(), cell);
+        }
+        assert_eq!(crate::id::Place::At([0; 4]).anchor_cell().unit_prefix(), 0);
+        assert_ne!(crate::id::Place::At([0xff; 4]).anchor_cell().unit_prefix(), HOME_UNIT_PREFIX);
         for size in 0..8 {
             assert!(unit_anchor_cell(&prefix[..size]).unwrap_err().is(&Kind::Incorrect(IncorrectKind::UnitIdTooShort)));
         }

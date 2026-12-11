@@ -37,7 +37,8 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "R97 a checkpoint preserves the cells of owed grants (K5, K8)": "unit_cells:\\ grant\\.units\\.iter\\(\\)\\.map\\(\\|unit\\|\\ unit\\.cell_number\\(\\)\\)\\.collect\\(\\),"
+        "R97 a checkpoint preserves the cells of owed grants (K5, K8)": "unit_cells:\\ grant\\.units\\.iter\\(\\)\\.map\\(\\|unit\\|\\ unit\\.cell_number\\(\\)\\)\\.collect\\(\\),",
+        "R97 anchor owners read UnitAnchorKey::cell, Home prefix included (HP-1, HP-3)": "pub fn unit_anchor_owner_at\\(&self, anchor: UnitAnchorKey, at: u64\\) -> Result<Owner> \\{\\s*self\\.owner_at\\(anchor\\.cell\\(\\), at\\)\\s*\\}"
       }
     },
     {

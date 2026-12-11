@@ -1,0 +1,42 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/HomeUnitAnchor.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-home-unit-anchor",
+      "config": "verification/tla/HomeUnitAnchor.cfg"
+    },
+    {
+      "name": "tlc-home-unit-anchor-numeric-home",
+      "config": "verification/tla/HomeUnitAnchorNumericHome.cfg",
+      "violation": "HomeAnchorAtHome"
+    },
+    {
+      "name": "tlc-home-unit-anchor-carry-by-number",
+      "config": "verification/tla/HomeUnitAnchorCarryByNumber.cfg",
+      "violation": "HomeAnchorAtHome"
+    },
+    {
+      "name": "tlc-home-unit-anchor-zero-is-home",
+      "config": "verification/tla/HomeUnitAnchorZeroIsHome.cfg",
+      "violation": "HomePrefixPublished"
+    },
+    {
+      "name": "tlc-home-unit-anchor-install-anywhere",
+      "config": "verification/tla/HomeUnitAnchorInstallAnywhere.cfg",
+      "violation": "OneHolder"
+    },
+    {
+      "name": "tlc-home-unit-anchor-home-reply-empty",
+      "config": "verification/tla/HomeUnitAnchorHomeReplyEmpty.cfg",
+      "violation": "HomePrefixPublished"
+    },
+    {
+      "name": "tlc-home-unit-anchor-db-scoped-prefix",
+      "config": "verification/tla/HomeUnitAnchorDbScopedPrefix.cfg",
+      "violation": "HomePrefixPublished"
+    }
+  ]
+}

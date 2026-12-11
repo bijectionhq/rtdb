@@ -1906,6 +1906,33 @@ async fn a_root_names_its_head_s_anchor_table_and_an_install_restores_it() {
         "the install restores the anchors the snapshot does not carry");
 }
 
+#[tokio::test]
+async fn a_non_home_anchor_page_with_a_home_anchor_refuses() {
+    use crate::history::AnchorChange;
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_value::{id::Place, unit_digest::UnitAnchorKey};
+
+    let store = rtdb_unit_store::memory::writer();
+    let keys = rtdb_keys::memory::object_name_key();
+    let cache = PageCache::new(MemoryBudget::new(1 << 20));
+    let home = BoundedCatalog::empty(database_id(), registry(), store.clone(), keys.clone(), Arc::clone(&cache));
+    let empty = home.with_catalog_id(shard_catalog_id(database_id(), ShardId(1)))
+        .with_places(Some(vec![PlaceRange::Prefixes { start: [0xff; 4], end: None }])).unwrap();
+    let unit = UnitAnchorKey::of(&[0xff; 8]).unwrap();
+    let legacy = DbHead::genesis([1; 16])
+        .fold_anchor(&unit, &AnchorChange::Register { place: Place::At([0xff; 4]) }).unwrap();
+    let numeric = DbHead::genesis([1; 16])
+        .fold_anchor(&anchor_key(0xff), &AnchorChange::Register { place: Place::At([0xff; 4]) }).unwrap();
+    let numeric_root = empty.step(Version(1), &CatalogEvent::Advance).unwrap().with_head_image(&numeric).unwrap();
+    let root = written(&numeric_root, &empty, &store).await;
+    assert!(BoundedCatalog::install(root, store.clone(), keys.clone(), Arc::clone(&cache)).await.is_ok());
+    let legacy_root = numeric_root.step(Version(2), &CatalogEvent::Advance).unwrap().with_head_image(&legacy).unwrap();
+    let root = written(&legacy_root, &numeric_root, &store).await;
+    let refusal = BoundedCatalog::install(root, store, keys, cache).await.unwrap_err();
+    assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
+    assert_eq!(refusal.context.get("reason"), Some(&"home-anchor-off-home".into()));
+}
+
 /// SHARD-v2 §5.1 §2 (R56, fork anchor): a fork child's catalog drops the parent's anchor-table page, frozen plans and all,
 /// so the child starts with no anchors and its root names none. (Unrun; fixture guessed from the sibling test.)
 #[tokio::test]

@@ -2072,6 +2072,44 @@ mod tests {
         assert_eq!(placement.unit_anchor_owner_at(right, 11).unwrap().shard, ShardId(2));
     }
 
+    #[test]
+    fn a_home_prefix_anchor_stays_home_across_split_move_merge_and_failover() {
+        let unit = UnitAnchorKey::of(&[0xff; 8]).unwrap();
+        let top = cells(u64::from(u32::MAX) << 32, None);
+        let mut placement = ShardPlacement::default()
+            .fold_anchor(&unit, &AnchorChange::Register { place: Place::Home }).unwrap();
+        placement.place(&[top], ShardId(1), 1, 10).unwrap();
+        placement.place(&[top], ShardId(2), 1, 20).unwrap();
+        placement.place(&[top], ShardId(2), 2, 30).unwrap();
+        placement.place(&[PlacedRange::Home], ShardId::HOME, 2, 31).unwrap();
+        placement.place(&[top], ShardId::HOME, 0, 40).unwrap();
+        assert_eq!(placement.epoch(ShardId(2)), Some(2));
+        assert!(placement.unit_scopes().anchor(&unit).is_some());
+        for (cut, top_owner) in [(0, 0), (10, 1), (20, 2), (30, 2), (31, 2), (40, 0)] {
+            assert_eq!(placement.owner_at(Cell::At(u64::MAX), cut).unwrap().shard, ShardId(top_owner));
+            assert_eq!(placement.unit_anchor_owner_at(unit, cut).unwrap().shard, ShardId::HOME);
+        }
+        assert!(placement.place(&[PlacedRange::Home], ShardId(3), 1, 41).is_err());
+    }
+
+    #[test]
+    fn a_place_covering_the_top_cell_carries_no_home_anchor() {
+        let home = UnitAnchorKey::of(&[0xff; 8]).unwrap();
+        let numeric = UnitAnchorKey::of(&(u64::MAX - 1).to_be_bytes()).unwrap();
+        let carrier = Place::At([0xff; 4]);
+        let giver = ShardPlacement::default()
+            .fold_anchor(&home, &AnchorChange::Register { place: carrier }).unwrap()
+            .fold_anchor(&numeric, &AnchorChange::Register { place: carrier }).unwrap();
+        let top = cells(u64::from(u32::MAX) << 32, None);
+        assert!(top.holds(Cell::At(u64::MAX)));
+        let carry = giver.moved_scopes(&[top]);
+        assert_eq!(carry.anchors.keys().copied().collect::<Vec<_>>(), [numeric]);
+        let receiver = ShardPlacement::default().with_carried_scopes(&carry);
+        assert!(receiver.unit_scopes().anchor(&numeric).is_some());
+        assert!(receiver.unit_scopes().anchor(&home).is_none());
+        assert!(giver.unit_scopes().anchor(&home).is_some());
+    }
+
     /// ix-placeset SHARD handoff (SHARD-v2 §2, R46, R60 P1 §4): home holds every cell and stream only once each shard gave both
     /// back, while the placement trail remains. Fixtures are guesses (unrun): shard 1's stream lies in database `[7; 16]`.
     #[test]

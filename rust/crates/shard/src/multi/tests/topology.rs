@@ -429,6 +429,70 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_composing_each_owner_s_root_a
 }
 
 #[tokio::test]
+async fn restore_fork_and_dprime_install_home_prefix_anchors_at_home() {
+    use rtdb_fold_persisted::{catalog::{BoundedCatalog, database_id, roots::write_root}, history::{AnchorChange, RestoreRecord}, meta::HeadLimits};
+    use rtdb_value::{coord::{Cut, Lsn, TimedCut}, timestamp::Timestamp, unit_digest::UnitAnchorKey};
+
+    let database = Database::new();
+    let parent = uuid::Uuid::from_bytes([1; 16]);
+    let top = PlaceRange::Prefixes { start: [0xff; 4], end: None };
+    let cut = |version| TimedCut { basis: Cut::new(*parent.as_bytes(), version), system_time: Timestamp(version as i64) };
+    let unit = UnitAnchorKey::of(&[0xff; 8]).unwrap();
+    let numeric = UnitAnchorKey::of(&[0; 8]).unwrap();
+    let meta = DbHead::genesis(*parent.as_bytes())
+        .fold_anchor(&unit, &AnchorChange::Register { place: Place::Home }).unwrap()
+        .fold_anchor(&numeric, &AnchorChange::Register { place: Place::Home }).unwrap()
+        .fold_shard_record(&ShardRecord::Place { places: vec![top], shard: ShardId(1), epoch: 1, seat: None }, 1).unwrap()
+        .advance(cut(2)).unwrap();
+    let home = HeadState::empty(database_id(parent), meta, &database.store, PageCache::new(MemoryBudget::new(1 << 20)),
+        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
+    let (_, parent_image) = write_root(&home.image().unwrap(), home.catalog(), Lsn(2), &database.store).await.unwrap();
+    let home = home.with_catalog(Arc::new(parent_image));
+    let assert_home = |head: &HeadState, version: Version| {
+        let image = head.image().unwrap();
+        assert!(image.anchor_table().rows().contains_key(&unit));
+        let opened = image.head_image().unwrap().unwrap();
+        assert!(opened.shard_placement().unit_scopes().anchor(&unit).is_some());
+        assert_eq!(opened.shard_placement().unit_anchor_owner_at(unit, version.0).unwrap().shard, ShardId::HOME);
+    };
+    let restored = home.restored(RestoreRecord {
+        position: 1, cap: cut(1).system_time, at: 3, through: 2, root: [7; 32], kept: None, scope_change: None, previous_marker: None,
+    }).unwrap();
+    assert_home(&restored, Version(3));
+    let (root, _) = write_root(&restored.image().unwrap(), home.catalog(), Lsn(3), &database.store).await.unwrap();
+    let keys = restored.snapshot().lineage_keys().object_names().clone();
+    let installed = BoundedCatalog::install(root, Arc::clone(&database.store), keys, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
+    assert!(installed.anchor_table().rows().contains_key(&unit));
+
+    let placement = home.meta.shard_placement();
+    let remote = HeadState::empty(rtdb_fold_persisted::catalog::catalog_id(parent, ShardId(1)), DbHead::genesis(*parent.as_bytes()),
+        &database.store, PageCache::new(MemoryBudget::new(1 << 20)), rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
+    let owner = OwnerListing { shard: ShardId(1), root: listed_root(&home, ShardId(1), Version(2)),
+        head: remote, share: CellMask::of(placement.cells_of_at(ShardId(1), 2).unwrap()) };
+    let listings = [owner];
+    let locator = rtdb_tx::typed::placer::Locator::new(&home, slot_places);
+    let point = crate::BirthPoint { parent, at: Version(2), root: [7; 32], cut: cut(2), capped: Version(2) };
+    let fork = uuid::Uuid::from_bytes([9; 16]);
+    let composed = child_catalog(home.catalog(), &listings, database_id(fork), point.at).await.unwrap();
+    let fork = crate::birth_head(&home, &listings, composed, placement, &locator, point, fork, HeadLimits::default()).unwrap();
+    let successor = crate::multi::loss::home_loss::successor_head(&home, &listings, placement, &locator,
+        point, uuid::Uuid::from_bytes([10; 16]), HeadLimits::default(), Version(2)).await.unwrap();
+    for child in [fork, successor] {
+        assert_home(&child, Version(2));
+        let (root, _) = write_root(&child.image().unwrap(), child.catalog(), Lsn(2), &database.store).await.unwrap();
+        let keys = child.snapshot().lineage_keys().object_names().clone();
+        let installed = BoundedCatalog::install(root, Arc::clone(&database.store), keys, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
+        assert!(installed.anchor_table().rows().contains_key(&unit));
+        assert!(!installed.anchor_table().rows().contains_key(&numeric));
+        assert!(child.meta.shard_placement().unit_scopes().anchor(&numeric).is_none());
+        let placed = child.meta.fold_shard_record(&ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [0xff; 4], end: None }], shard: ShardId(1), epoch: 1, seat: None,
+        }, 3).unwrap();
+        assert_eq!(placed.shard_placement().unit_anchor_owner_at(unit, 3).unwrap().shard, ShardId::HOME);
+    }
+}
+
+#[tokio::test]
 async fn a_fork_child_s_catalog_at_one_shard_is_the_parent_s_image_byte_for_byte() {
     let alone = Database::new();
     let parent = alone.writer(ShardId::HOME, HOME_EPOCH.0).await;

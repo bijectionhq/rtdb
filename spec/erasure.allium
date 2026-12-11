@@ -366,9 +366,11 @@ rule ErasedUnitsStayClosed {
     -- Bound puts keep supplied wrapping-generation attachments subject to the same generation floor.
     -- The ordered read of a binding is internal to the selected arm and uses the binding write grant.
     -- A closed binding refusal exposes its mutation ordinal without returning the incumbent.
-    -- R97 identifies the anchor of an erasure unit by interpreting the first eight bytes of its id in big-endian R57 cell order.
-    -- The minter chooses these bytes and all suffixes at the same prefix name the same cell.
-    -- Anchor routing uses the owner of that cell at the decision cut, including when a place has more than one owner.
+    -- R97 interprets the first eight bytes of a unit's id in big-endian R57 cell order, with HOME_UNIT_PREFIX denoting Home only for unit anchors (HP-1).
+    -- The minter uses PlaceReply.unit_prefix for row-backed units and Capabilities.home_unit_prefix for standalone units (HP-4).
+    -- All suffixes at the same prefix name the same anchor cell.
+    -- Anchor routing uses UnitAnchorKey.cell at the decision cut, including when a place has more than one owner (HP-3).
+    -- A row whose numeric cell equals HOME_UNIT_PREFIX can attach to its Home anchor through a cross-owner Xact.
     -- The routing key carries both the cell and the full closure digest so a placement move cannot change the identity erased.
     -- The issuer records bound keys in its erase ledger for placed members that must route a derived erase.
     -- An unplaced issuer's writer still closes by digest in the transaction and obtains the keys from the committed typed selectors when publishing the ledger.
@@ -610,6 +612,8 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
 rule RetainedAnchorsAreCompactedToTombstonesByTheOwnersNextRoot {
     -- SHARD-v2 §5.1 §2, K11 (R56). A root is bound to its digest and is never rewritten in place, so the anchor rows a retained version holds are compacted by the owner writing a new root, never by editing an old one.
     -- The anchor-table page. The rows of a shard's anchor table, `a(U)` by `UnitDigest`, persist only as one catalog page (`rtdb.anchor-table.v1`) that the catalog's top page names, never in the placement snapshot. A root names a new page only where the head's rows changed since the page its catalog names, so each root names the table as it stood at its cut; a table that anchors no unit names none, so a database never placed writes the top-page bytes it wrote before. An install reads the page back into the head it restores. The page is named and digested like every other catalog page, so every replica that folds the same heads names the same page.
+    -- HP-2: Home alone can install a page containing a Home-prefix anchor, including when its image is used by a restore, fork or D′.
+    -- HP-5: The page is absent on a never-placed database with no inherited anchors, and the page format is unchanged.
     -- The compaction. Once a unit's purge receipt landed, the owner compacts the live row to its tombstone `{digest, closed, plan history}`. Where the page its current root names still holds an older row of that unit (a place list, parent link, child list or freeze), the owner's runtime writes the owner's root before the compaction job answers, and the new page holds the tombstone alone; the job is done once the owner's current root holds no such row. An owner whose page holds no row of the unit writes nothing.
     -- Retirement. The page an older root names is reachable from that root alone and retires with it, as a rewritten data file's predecessor does, held at most by a pin until it releases.
     -- Exemptions kept. No `EraseMask` applies to the anchor table, and K11's file removal never touches its page: a purged unit's row becomes its tombstone and is never removed, and a tombstone is never purged.

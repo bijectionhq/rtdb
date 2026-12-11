@@ -1,0 +1,115 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/value/src/unit_digest.rs"
+      ],
+      "require": {
+        "the Home unit prefix is the published all-ones value (HP-1)": "pub const HOME_UNIT_PREFIX: u64 = 0xFFFF_FFFF_FFFF_FFFF;",
+        "a raw unit decodes Home and preserves every other numeric prefix (HP-1)": "pub fn unit_anchor_cell\\(unit: &\\[u8\\]\\) -> Result<Cell> \\{\\s*Ok\\(match unit_prefix_number\\(unit\\)\\? \\{\\s*HOME_UNIT_PREFIX => Cell::Home,\\s*cell => Cell::At\\(cell\\),",
+        "an anchor key decodes Home and preserves every other numeric prefix (HP-1)": "pub fn cell\\(self\\) -> Cell \\{\\s*match self\\.cell \\{\\s*HOME_UNIT_PREFIX => Cell::Home,\\s*cell => Cell::At\\(cell\\),",
+        "the anchor key stores the raw prefix beside the unit digest (HP-3)": "pub fn of\\(unit: &\\[u8\\]\\) -> Result<Self> \\{\\s*Ok\\(Self::from_parts\\(unit_prefix_number\\(unit\\)\\?, UnitDigest::of\\(unit\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/unit_digest.rs"
+      ],
+      "forbid": {
+        "the numeric-only R97 assertion is obsolete (HP-1)": "unreachable!\\(\"R97 cells are numeric\"\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/**/*.rs",
+        "rust/crates/tx/src/**/*.rs",
+        "rust/crates/fold-persisted/src/**/*.rs"
+      ],
+      "forbid": {
+        "routing cannot reconstruct a numeric cell from a durable anchor prefix (HP-3)": "Cell::At\\(\\s*\\w+(?:\\.anchor\\(\\))?\\.cell_number\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/unit_scope.rs"
+      ],
+      "require": {
+        "a Place carries anchors by decoded cell (HP-2, HP-3)": "anchors: self\\.anchors\\.iter\\(\\)\\.filter\\(\\|\\(unit, _\\)\\| holds\\(unit\\.cell\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a Place refuses to move Home to any other shard (HP-2)": "PlacedRange::Home if shard == ShardId::HOME => continue,\\s*PlacedRange::Home => return Err\\(invalid\\(\"Home stays with home\"\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
+      "require": {
+        "a non-home root refuses an anchor page containing Home (HP-2)": "if places\\.is_some\\(\\) && anchors\\.table\\.rows\\(\\)\\.keys\\(\\)\\.any\\(\\|unit\\| unit\\.cell\\(\\)\\.is_home\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED, [^\\n]+\\)\\s*\\.with_context\\(\"reason\", \"home-anchor-off-home\"\\.into\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "require": {
+        "a birth head inherits the Home anchors from its source image (HP-2)": "let anchors = parent\\.shard_placement\\(\\)\\.unit_scopes\\(\\)\\.anchors\\(\\)\\.iter\\(\\)\\s*\\.filter\\(\\|\\(unit, _\\)\\| unit\\.cell\\(\\)\\.is_home\\(\\)\\)[\\s\\S]*?fresh_placement\\.with_anchors\\(anchors\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/cell.rs"
+      ],
+      "require": {
+        "a minter writes the Home prefix or the exact row cell (HP-4)": "pub fn unit_prefix\\(self\\) -> u64 \\{\\s*match self \\{\\s*Self::Home => HOME_UNIT_PREFIX,\\s*Self::At\\(cell\\) => cell,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "Place publishes the prefix from the same authorized cell capture (HP-4)": "self\\.check_read\\(&admitted, call\\.database\\(\\)\\)\\?;\\s*Ok\\(Response::new\\(place_reply\\(cell, owner_hint\\)\\)\\)",
+        "Place computes the advertised prefix before encoding the optional row cell (HP-4)": "let unit_prefix = verbs::advertises_home_unit_prefix\\(\\)\\.then\\(\\|\\| Cell::unit_prefix\\(cell\\)\\);\\s*let cell = match cell \\{\\s*Cell::Home => None,\\s*Cell::At\\(cell\\) => Some\\(cell\\),\\s*\\};\\s*proto::PlaceReply \\{ cell, owner_hint, unit_prefix \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "Capabilities publishes the constant under the advertised feature (HP-4)": "data_features\\(\\)\\.iter\\(\\)\\.any\\(\\|name\\| name == \"units\\.home-prefix\"\\)[\\s\\S]*?home_unit_prefix: advertises_home_unit_prefix\\(\\)\\.then_some\\(rtdb_value::unit_digest::HOME_UNIT_PREFIX\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/release/capabilities.json"
+      ],
+      "require": {
+        "the release advertises the Home minting feature (HP-4)": "\"units\\.home-prefix\""
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.data.v1.proto"
+      ],
+      "require": {
+        "PlaceReply adds optional fixed64 unit_prefix at field 3 (HP-4)": "message PlaceReply \\{[^}]*optional fixed64 unit_prefix = 3;",
+        "Capabilities adds optional fixed64 home_unit_prefix at field 6 (HP-4)": "message Capabilities \\{[^}]*optional fixed64 home_unit_prefix = 6;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "registration emits no effects before the first Prepare (HP-5)": "fn register_units\\(&mut self, cell: RowCell, units: &\\[Vec<u8>\\]\\) -> Result<\\(\\)> \\{\\s*if units\\.is_empty\\(\\) \\|\\| !self\\.meta\\.shard_placement\\(\\)\\.registers_units\\(\\) \\{\\s*return Ok\\(\\(\\)\\);"
+      }
+    }
+  ]
+}

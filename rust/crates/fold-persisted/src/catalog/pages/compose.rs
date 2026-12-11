@@ -73,8 +73,9 @@ impl BoundedCatalog {
     /// each file is read at the union of its listings' masks within their shares; no row is copied.
     ///
     /// The result is the child's image of home's ([`BoundedCatalog::reincarnate`]): it lists no shard root, owns every
-    /// place, names no anchor table and folds no merge. Its masked files make it write the masked top page. Its fold image is
-    /// home's at `u`, which the caller re-stamps for the child as it does a fork's. The answer's `cap_floor` is the highest
+    /// place, keeps Home-prefix anchors and folds no merge.
+    /// Its masked files make it write the masked top page.
+    /// Its fold image is home's at `u`, which the caller re-stamps for the child as it does a fork's. The answer's `cap_floor` is the highest
     /// data-through of every file composed, home's image's included: the child's `ForkCap.at` lies at or above it, so the
     /// cap judges every inherited file. Refused `BIRTH_COMPOSE` where an owner's share is empty or meets another's, or a
     /// table one of them holds is not in home's registry.

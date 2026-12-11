@@ -114,8 +114,8 @@
         "rust/crates/value/src/unit_digest.rs"
       ],
       "require": {
-        "R97 reads the minter's cell from the unit id prefix and rejects missing bytes": "let prefix = unit\\.first_chunk::<8>\\(\\)\\.ok_or_else\\(unit_id_too_short\\)\\?;\\s*Ok\\(Cell::At\\(u64::from_be_bytes\\(\\*prefix\\)\\)\\)",
-        "R97 binds the cell to the complete closure digest of the same unit": "let Cell::At\\(cell\\) = unit_anchor_cell\\(unit\\)\\? else \\{ unreachable!\\(\"R97 cells are numeric\"\\) \\};\\s*Ok\\(Self::from_parts\\(cell, UnitDigest::of\\(unit\\)\\)\\)",
+        "R97 reads the raw big-endian prefix from a unit id and rejects missing bytes": "fn unit_prefix_number\\(unit: &\\[u8\\]\\) -> Result<u64> \\{\\s*let prefix = unit\\.first_chunk::<8>\\(\\)\\.ok_or_else\\(unit_id_too_short\\)\\?;\\s*Ok\\(u64::from_be_bytes\\(\\*prefix\\)\\)",
+        "R97 binds the raw prefix to the complete closure digest of the same unit": "Ok\\(Self::from_parts\\(unit_prefix_number\\(unit\\)\\?, UnitDigest::of\\(unit\\)\\)\\)",
         "the unit digest hashes the unit under its dedicated domain": "digest\\.update\\(b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\"\\);\\s*digest\\.update\\(unit\\);"
       }
     },
@@ -164,7 +164,9 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/erasure.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
+      ],
       "require": {
         "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+digest_versions\\([\\s\\S]*?units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect\\(\\);\\s*carrying_versions\\(view,\\s*definitions,\\s*&ranges,\\s*\\|row\\|\\s*row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*units\\.contains\\(&rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0\\)\\)\\)"
       }

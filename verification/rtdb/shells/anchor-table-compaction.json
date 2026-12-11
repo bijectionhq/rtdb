@@ -7,7 +7,8 @@
       "require": {
         "a tombstone is never purged: a row that is already its tombstone is no hit, and the rewrite keeps the row rather than removing it (SHARD-v2 §5.1 §2)": "purged\\.iter\\(\\)\\.filter\\(\\|\\(unit, tombstone\\)\\| self\\.0\\.get\\(\\*unit\\)\\.is_some_and\\(\\|row\\| row != \\*tombstone\\)\\)",
         "a compacted row decodes only as the tombstone of a closed unit (SHARD-v2 §5.1 §2)": "if rows\\.values\\(\\)\\.any\\(\\|row\\| row\\.compacted && !is_tombstone\\(row\\)\\) \\{",
-        "a tombstone holds no place, parent, child or freeze (SHARD-v2 §5.1 §2)": "row\\.closed\\.is_some\\(\\) && row\\.compacted && row\\.places\\.is_empty\\(\\) && row\\.parent\\.is_none\\(\\) && row\\.children\\.is_empty\\(\\) && row\\.erasing\\.is_none\\(\\)"
+        "a tombstone holds no place, parent, child or freeze (SHARD-v2 §5.1 §2)": "row\\.closed\\.is_some\\(\\) && row\\.compacted && row\\.places\\.is_empty\\(\\) && row\\.parent\\.is_none\\(\\) && row\\.children\\.is_empty\\(\\) && row\\.erasing\\.is_none\\(\\)",
+        "a fork anchor page retains only Home anchors (SHARD-v2 §5.1 §2, R56, HP-2)": "pub\\(crate\\) fn for_birth\\(&self\\) -> Self \\{\\s*Self\\(self\\.0\\.iter\\(\\)\\.filter\\(\\|\\(unit, _\\)\\| unit\\.cell\\(\\)\\.is_home\\(\\)\\)"
       }
     },
     {
@@ -16,10 +17,10 @@
       ],
       "require": {
         "a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 §5.1 §2, R56)": "fn\\s+record_head\\(&mut\\s+self,\\s*head:\\s*&DbHead,\\s*schema:\\s*&TableCatalog\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.record_anchors\\(head\\)\\?;",
-        "a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)": "if\\s+rows\\s*==\\s*self\\.anchors\\.table\\.rows\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s+table\\s*=\\s*AnchorTable::new\\(rows\\.clone\\(\\)\\)\\?;\\s*self\\.anchors\\s*=\\s*if\\s+table\\.is_empty\\(\\)\\s*\\{\\s*AnchorImage::default\\(\\)\\s*\\}\\s*else\\s*\\{",
+        "a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)": "if\\s+rows\\s*==\\s*self\\.anchors\\.table\\.rows\\(\\)\\s*&&\\s*\\(rows\\.is_empty\\(\\)\\s*\\|\\|\\s*self\\.anchors\\.page\\.is_some\\(\\)\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s+table\\s*=\\s*AnchorTable::new\\(rows\\.clone\\(\\)\\)\\?;\\s*self\\.set_anchors\\(table\\);\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*fn set_anchors\\(&mut self, table: AnchorTable\\) \\{\\s*self\\.anchors\\s*=\\s*if\\s+table\\.is_empty\\(\\)\\s*\\{\\s*AnchorImage::default\\(\\)\\s*\\}\\s*else\\s*\\{",
         "an install restores the head's anchors from the anchor-table page its root names (SHARD-v2 §5.1 §2, R56)": "if\\s+!self\\.anchors\\.table\\.is_empty\\(\\)\\s*\\{\\s*head\\s*=\\s*head\\.with_anchors\\(self\\.anchors\\.table\\.rows\\(\\)\\.clone\\(\\)\\);\\s*\\}",
-        "a fork child's catalog drops the parent's anchor-table page, so the child starts with no anchors and registers its own rows from scratch (SHARD-v2 §5.1 §2, R56)": "next\\.tables\\.clear_pruning_frontiers\\(\\);\\s*next\\.root\\.anchors\\s*=\\s*AnchorImage::default\\(\\);",
-        "an install refuses an anchor-table page that anchors no unit, which no root names (SHARD-v2 §5.1 §2)": "let\\s+table\\s*=\\s*AnchorTable::decode\\(&bytes\\)\\?;\\s*if\\s+table\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Err\\(corrupt\\("
+        "an install refuses an anchor-table page that anchors no unit, which no root names (SHARD-v2 §5.1 §2)": "let\\s+table\\s*=\\s*AnchorTable::decode\\(&bytes\\)\\?;\\s*if\\s+table\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Err\\(corrupt\\(",
+        "a fork catalog keeps Home anchors and rebuilds any mixed page for the child (SHARD-v2 §5.1 §2, R56, HP-2)": "let anchors = self\\.root\\.anchors\\.table\\.for_birth\\(\\);\\s*if anchors != \\*self\\.root\\.anchors\\.table \\{\\s*next\\.root\\.anchors = AnchorImage \\{ table: Arc::new\\(anchors\\), \\.\\.AnchorImage::default\\(\\) \\};"
       }
     },
     {

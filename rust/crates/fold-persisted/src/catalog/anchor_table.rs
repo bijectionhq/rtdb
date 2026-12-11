@@ -55,6 +55,11 @@ impl AnchorTable {
 
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
+    /// The anchor rows that follow the Home image into a fork or a loss successor.
+    pub(crate) fn for_birth(&self) -> Self {
+        Self(self.0.iter().filter(|(unit, _)| unit.cell().is_home()).map(|(&unit, row)| (unit, row.clone())).collect())
+    }
+
     /// The units of `purged`, each by its tombstone, whose rows this table still holds other than as the tombstone: an older row
     /// that a root naming this table keeps until the owner's next root writes the tombstone (§2). A tombstone is never purged,
     /// so a table of tombstones holds none.

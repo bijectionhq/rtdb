@@ -122,8 +122,15 @@ Within a place its iid carries 96 bits of identity, as a base row's does: the 32
 A held copy's index entries (its `sys.held$units` postings, its changes and places entries) are derived entries of the copy, so they lie at the copy's source row's cell too (R75): `tx::typed::hold_places::HeldSources` locates a copy and a posting by their own source columns and any other entry by the copy its record writes beside it.
 Every share of an Xact, a scoped erase's share-less participant, an adopted tail and a replay keep a copy and its entries at one owner, so no owner holds a copy without its postings or a posting without its copy across a split, a move or a merge.
 
-The R97 anchor key pairs the minter's big-endian cell with the full closure digest.
-SHARD uses the cell for anchor reads, freezes, K5 grants and handoff, and records the pair in each durable scope and anchor row.
+The R97 anchor key pairs the minter's eight-byte big-endian prefix with the full closure digest.
+`HOME_UNIT_PREFIX` (`0xFFFF_FFFF_FFFF_FFFF`) decodes to `Cell::Home` for unit anchors alone.
+Every other unit prefix decodes to its numeric cell, and every numeric cell remains available to rows.
+SHARD uses `UnitAnchorKey::cell()` for anchor reads, freezes, K5 grants and handoff, and records the raw pair in each durable scope and anchor row.
+Home holds its prefix anchors across placement changes and failover, and each restore, fork and loss successor keeps them at Home in its installed image.
+A non-home shard's anchor-page install refuses a Home anchor with `rtdb/format-unsupported` and reason `home-anchor-off-home`.
+The Data API advertises `units.home-prefix` with `Capabilities.home_unit_prefix` for standalone minting and `PlaceReply.unit_prefix` for row-backed minting.
+The reply uses the same catalog capture for `cell` and `unit_prefix`.
+Never-placed database bytes are unchanged.
 The first split gets the pair from retained puts and staged bodies, while attachment markers remain at the writing cells.
 Derived erases recover the keys from the issuer's ledger.
 Digest-only placed anchor records need a coordinated cutover because their cells cannot be reconstructed.

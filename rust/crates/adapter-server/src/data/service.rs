@@ -48,7 +48,7 @@ use rtdb_database::{
     serving::{ServingAttachment, ServingCatalog, check_attachment},
 };
 use rtdb_effects::{Monotonic, WallClock};
-use rtdb_value::{coord::{Cut, DatabaseId}, error::Anomaly};
+use rtdb_value::{cell::Cell, coord::{Cut, DatabaseId}, error::Anomaly};
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
@@ -393,11 +393,7 @@ impl DataService {
         }
         let (cell, owner_hint) = run(&admitted, call.place_row(&table, &body.key), RefusalEffect::NotApplied).await?.map_err(refused)?;
         self.check_read(&admitted, call.database())?;
-        let cell = match cell {
-            rtdb_value::cell::Cell::Home => None,
-            rtdb_value::cell::Cell::At(cell) => Some(cell),
-        };
-        Ok(Response::new(proto::PlaceReply { cell, owner_hint }))
+        Ok(Response::new(place_reply(cell, owner_hint)))
     }
 
     async fn place_census(&self, request: Request<proto::PlaceCensusRequest>) -> Result<Response<proto::PlaceCensusReply>, Status> {
@@ -1232,6 +1228,15 @@ impl DataService {
     }
 }
 
+fn place_reply(cell: Cell, owner_hint: u32) -> proto::PlaceReply {
+    let unit_prefix = verbs::advertises_home_unit_prefix().then(|| Cell::unit_prefix(cell));
+    let cell = match cell {
+        Cell::Home => None,
+        Cell::At(cell) => Some(cell),
+    };
+    proto::PlaceReply { cell, owner_hint, unit_prefix }
+}
+
 /// The answer to a path this service does not serve.
 fn unimplemented() -> http::Response<Body> {
     crate::protocol::status::unsupported_status("rtdb.data.v1.Data", "Unknown rtdb.data.v1.Data method").into_http()
@@ -1499,11 +1504,29 @@ mod tests {
     }
 
     #[test]
-    fn place_wire_distinguishes_home_from_cell_zero() {
-        let home = proto::PlaceReply { cell: None, owner_hint: 0 };
-        let zero = proto::PlaceReply { cell: Some(0), owner_hint: 1 };
-        assert_eq!(proto::PlaceReply::decode(home.encode_to_vec().as_slice()).unwrap(), home);
-        assert_eq!(proto::PlaceReply::decode(zero.encode_to_vec().as_slice()).unwrap(), zero);
+    fn place_reply_unit_prefix_is_the_cell_or_the_home_prefix() {
+        use rtdb_value::unit_digest::HOME_UNIT_PREFIX;
+
+        for (cell, owner, expected_cell, expected_prefix) in [
+            (Cell::Home, 0, None, HOME_UNIT_PREFIX),
+            (Cell::At(0), 1, Some(0), 0),
+            (Cell::At(7), 2, Some(7), 7),
+            (Cell::At(u64::MAX), 3, Some(u64::MAX), u64::MAX),
+        ] {
+            let reply = place_reply(cell, owner);
+            let decoded = proto::PlaceReply::decode(reply.encode_to_vec().as_slice()).unwrap();
+            assert_eq!((decoded.cell, decoded.owner_hint, decoded.unit_prefix), (expected_cell, owner, Some(expected_prefix)));
+        }
+    }
+
+    #[test]
+    fn capabilities_publish_the_home_unit_prefix() {
+        use rtdb_value::unit_digest::HOME_UNIT_PREFIX;
+
+        let reply = verbs::capabilities();
+        let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
+        assert!(decoded.features.iter().any(|name| name == "units.home-prefix"));
+        assert_eq!(decoded.home_unit_prefix, Some(HOME_UNIT_PREFIX));
     }
 
     fn erase() -> SubmitRequest {

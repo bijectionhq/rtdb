@@ -130,11 +130,10 @@ pub async fn birth_listings_at(
 /// The fork child's catalog (SHARD-v2 R60 P1 §4, `compose(Birth)` at one u): `parent`, home's image at the birth's root, composed
 /// with every `P*` owner's root of `owners` at its share ([`BoundedCatalog::compose_birth`]) under the child's id `child` at
 /// `basis`, the root's position. Each file is read at the union of its listings' masks within their shares; the result lists no
-/// shard root, no place and no anchor, and its `cap_floor` is the highest data-through of every file composed. With no owner, no
-/// place and no listed root (N = 1, a parent never placed), the parent's image as today, byte for byte, whose open
-/// re-identifies it as a fork's always does.
+/// shard root and no place, keeps Home-prefix anchors, and its `cap_floor` is the highest data-through of every file composed.
+/// With no owner, no place and no listed root, the parent's image is reused and its open re-identifies it for the fork.
 pub async fn child_catalog(parent: &BoundedCatalog, owners: &[OwnerListing], child: SpaceId, basis: Version) -> Result<ComposedBirth> {
-    if owners.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() {
+    if owners.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() && parent.anchor_table().is_empty() {
         return Ok(ComposedBirth { catalog: parent.clone(), cap_floor: Version(0) });
     }
     let listed: Vec<(&BoundedCatalog, CellMask)> = owners.iter()
@@ -196,7 +195,7 @@ pub(crate) fn require_capped(cap_floor: Version, capped: Version) -> Result<()> 
 /// - its grouped expiry residues every listing's, through the cut, at the places it held at `u`;
 /// - its purge frontiers the lowest each listing records (RE5(b)), which the child's re-purge reads before it serves;
 /// - its generation floors the highest each listing records (R80), never lower than any owner's admission floor;
-/// - text epochs, unit scopes, staging and held answers not inherited, as a fork child of one root.
+/// - Home-prefix anchor rows inherited from home's image, with fresh scope registration, text epochs, staging and held answers.
 ///
 /// The census is not composed here: the child's census at the cut is rebuilt over this head, reading each file through its
 /// mask, as a capped shared birth rebuilds its own ([`rtdb_writer::Forks::composed_birth`]).

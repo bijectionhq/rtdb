@@ -221,14 +221,18 @@ impl RootImage {
     /// with that root.
     fn record_anchors(&mut self, head: &DbHead) -> Result<()> {
         let rows = head.shard_placement().unit_scopes().anchors();
-        if rows == self.anchors.table.rows() { return Ok(()); }
+        if rows == self.anchors.table.rows() && (rows.is_empty() || self.anchors.page.is_some()) { return Ok(()); }
         let table = AnchorTable::new(rows.clone())?;
+        self.set_anchors(table);
+        Ok(())
+    }
+
+    fn set_anchors(&mut self, table: AnchorTable) {
         self.anchors = if table.is_empty() { AnchorImage::default() } else {
             let bytes = Bytes::from(table.encode());
             let page = self.rename(sha256(&bytes));
             AnchorImage { table: Arc::new(table), bytes, page: Some(page) }
         };
-        Ok(())
     }
 
     /// The head the installed image records, if one was recorded: restored from its register snapshots, the top page's
@@ -368,7 +372,12 @@ impl InstalledImage {
             Some(page) => {
                 let bytes = store.fetch(page).await?;
                 weight = weight.saturating_add(bytes.len());
-                AnchorImage::read(page, bytes)?
+                let anchors = AnchorImage::read(page, bytes)?;
+                if places.is_some() && anchors.table.rows().keys().any(|unit| unit.cell().is_home()) {
+                    return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, "A non-home shard's root contains a Home unit anchor")
+                        .with_context("reason", "home-anchor-off-home".into()));
+                }
+                anchors
             }
             None => AnchorImage::default(),
         };
@@ -474,22 +483,25 @@ impl BoundedCatalog {
     /// untouched keeps naming the stored page of the image it was forked from.
     /// So the child's first `write_delta`, from this image, writes only the pages changed since the fork and its top page.
     /// The image must be one whose pages are all stored, as an installed one's are.
-    /// The child names no anchor table (SHARD-v2 §5.1 §2, R56): the parent's rows, frozen plans and markers describe the parent's
-    /// units, and the child's own first split registers its rows from scratch. The parent's units the child inherits are erased
-    /// in the child under the fresh-ledger admission's lineage masks (R52), which need no anchor. A never-placed parent names
-    /// none, so N = 1 bytes are unchanged.
+    /// A birth keeps the Home-prefix anchors of its source image (HP-2).
+    /// A mixed page's retained rows are named when the child first records its head.
+    /// Numeric anchors are registered afresh on the child's first split, with inherited erasures covered by lineage masks (R52).
+    /// A never-placed parent names no anchors, so N = 1 bytes are unchanged.
     /// The child's own positions run from `basis` up, so the image stands at `basis`: the `Publish` records above the
     /// parent root's cut that it folded are the parent's, and their files are judged by their data-through.
     pub fn reincarnate(&self, child: SpaceId, basis: Version) -> Self {
         let mut next = self.clone();
         next.tables.clear_pruning_frontiers();
-        next.root.anchors = AnchorImage::default();
         // A child folds no merge of its parent's: the masks its files carry are theirs and come with them (SHARD-v2 R60 P1).
         next.root.merges = MergeImage::default();
         next.root.database_id = child;
         next.root.version_line = child;
         next.root.next_page = 0;
         next.root.at = basis;
+        let anchors = self.root.anchors.table.for_birth();
+        if anchors != *self.root.anchors.table {
+            next.root.anchors = AnchorImage { table: Arc::new(anchors), ..AnchorImage::default() };
+        }
         next
     }
 

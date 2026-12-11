@@ -609,8 +609,20 @@ entity BoundRowsAtCut {
 }
 
 -- SHARD-v2 §5.1 (R56) X12, K2, K3: a unit's family is the set of places it was written into, registered at its anchor.
--- R97 binds a unit's full closure digest to the big-endian R57 cell its minter put in the first eight bytes of the ID.
--- The owner of that exact cell at the decision cut holds the anchor table row and its parent and child links.
+-- R97 binds a unit's full closure digest to the big-endian prefix its minter put in the first eight bytes of the ID.
+-- HP-1: The owner of UnitAnchorKey.cell at the decision cut holds the anchor table row and its parent and child links.
+-- HOME_UNIT_PREFIX is 0xFFFF_FFFF_FFFF_FFFF and its anchor cell is Home at every cut.
+-- Every other prefix denotes its numeric cell in the anchor domain.
+-- HP-2: Only Home's scopes, root anchor page and anchor effects hold an anchor whose cell is Home.
+-- Placement changes never transfer a Home anchor to another shard.
+-- A non-home anchor-page install refuses one with rtdb/format-unsupported and reason home-anchor-off-home.
+-- Home keeps these anchors on failover, and the Home image supplies them on restore, fork and D′.
+-- HP-3: Routing, carry, freeze, K5 grants, Clear, Compact, ReadKey::Anchor and Effect::Anchor use UnitAnchorKey.cell.
+-- HP-4: The Data API advertises units.home-prefix exactly when it publishes both minting fields.
+-- Capabilities.home_unit_prefix publishes HOME_UNIT_PREFIX for standalone units.
+-- PlaceReply.unit_prefix is Cell.unit_prefix of the declared row cell from the same catalog capture as PlaceReply.cell.
+-- A numeric row cell retains every possible value, including zero and the all-ones value.
+-- HP-5: A never-placed database's persisted bytes are unchanged, as bound by the N = 1 golden and PO-1.
 -- An attachment marker still follows the writing cell and names the registered place by its iid prefix.
 -- Placed rows and receipt routing retain R56 placement.
 -- The first write of a row carrying U into a place X, at the owner of the writing cell, attaches: one record registers (U, X) at a(U) and writes the marker (U, X) at the writing owner, so a marker never exists without its registration.
@@ -623,6 +635,38 @@ entity BoundRowsAtCut {
 -- The transaction batch identity is admitted on open for every database.
 -- Home still admits the placement snapshot family before the first Prepare and always writes its current identity when a snapshot is present.
 -- Rust: tx Candidate::{register_units, attachable}, fold-persisted history::unit_scope, the shard writer's attaches_elsewhere and adoption carry_scopes; the shell is scoped-erase.
+
+invariant HomePrefixAnchorsStayAtHome {
+    -- HP-1, HP-2 and HP-3.
+    for anchor in HomePrefixAnchorAtCut:
+        anchor.routed_to_home
+        anchor.non_home_scope_rows = 0
+        anchor.non_home_root_rows = 0
+        anchor.non_home_effects = 0
+}
+
+entity HomePrefixAnchorAtCut {
+    cut: history/Cut
+    routed_to_home: Boolean
+    non_home_scope_rows: Integer
+    non_home_root_rows: Integer
+    non_home_effects: Integer
+}
+
+invariant HomePrefixPublicationFollowsAdvertisement {
+    -- HP-4.
+    for publication in HomePrefixPublication:
+        publication.place_prefix_present = publication.advertised
+        publication.capabilities_prefix_present = publication.advertised
+        publication.incorrect_prefixes = 0
+}
+
+entity HomePrefixPublication {
+    advertised: Boolean
+    place_prefix_present: Boolean
+    capabilities_prefix_present: Boolean
+    incorrect_prefixes: Integer
+}
 
 -- SHARD-v2 §5.1 (R56) K1, K3, X12: every database is scoped from its first Place; there is no switch-over and no unscoped mode of a placed database.
 -- A database never placed registers no unit and its erase by unit is home's own, as at N = 1.

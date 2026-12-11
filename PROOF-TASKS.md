@@ -3896,3 +3896,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.1 OP4 and C.11 D1 OP6; `OwnerPageHandoff.tla`; `owner-page-time-three-valued`.
 - mutation-controls: treat absent time as zero, accept wire time without matching the proof, or accept an unauthenticated owner epoch.
 - shell classifications: MOVED — sealed owner evidence for the completeness proof still uses the same decoder, now also used for the time witness. LOST — none.
+
+## R97 Home unit prefix
+
+- status: todo
+- files: `rust/crates/value/src/{unit_digest,cell}.rs`, `rust/crates/fold-persisted/src/{history/shard_placement.rs,history/fork_child.rs,catalog/pages/root.rs}`, `verification/tla/HomeUnitAnchor.tla`, `verification/cases/tla-HomeUnitAnchor.json`, Bijection `UnitErase.lean`.
+- obligation: Prove `anchor_owner_home_prefix` for `UnitAnchor` from `owner_at_home` and the refusal of `Place(Home, non-home)` for every retained cut.
+  Refine residence and erasure routing through carry, restore, fork and D′, then discharge the separate Home case in Bijection's `UnitErase.lean`.
+- maps-to: Home unit prefix design §§1–7, HP-1 through HP-5, SHARD-v2 §5.1 R97 K2–K6 and K13, `spec/{shard,erasure}.allium`, `home-unit-prefix`, `r97-shard-anchor`, PO-1.
+- mutation-controls: NumericHome, CarryByNumber, ZeroIsHome, InstallAnywhere, HomeReplyEmpty, DbScopedPrefix.
+- shell classifications: MOVED — anchor-table-compaction and fold-subfolds bind numeric reset and Home inheritance together at birth, and require an unwritten mixed page to be named on the next head image. Erased-units binds raw prefix parsing and shard-fork-child binds the byte-preserving birth path. LOST — none.

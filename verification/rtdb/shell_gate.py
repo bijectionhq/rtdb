@@ -578,6 +578,8 @@ class ShellTests(unittest.TestCase):
             self.assertEqual(check_shell(root, manifest), [])
     def test_r97_shard_anchor_routes_and_recovers_the_bound_cell(self):
         for law, original, mutants in (
+            ('R97 anchor owners read UnitAnchorKey::cell, Home prefix included (HP-1, HP-3)',
+             'self.owner_at(anchor.cell(), at)', ('self.owner_at(Cell::At(anchor.cell_number()), at)',)),
             ('R97 scoped erases take bound anchor keys from typed admission',
              'match submit.erased_anchor_keys() {',
              ('match submit.erased_units() {',)),
@@ -639,6 +641,57 @@ class ShellTests(unittest.TestCase):
              ("", "if self.schema != T::ID { return T::try_decode(&self.bytes); }")),
         ):
             self.check_rejected_replacements("r97-shard-anchor", law, original, mutants)
+
+    def test_home_unit_prefix(self):
+        shell = "home-unit-prefix"
+        for law, original, mutants in (
+            ("the Home unit prefix is the published all-ones value (HP-1)",
+             "pub const HOME_UNIT_PREFIX: u64 = 0xFFFF_FFFF_FFFF_FFFF;",
+             ("pub const HOME_UNIT_PREFIX: u64 = 0;",)),
+            ("a raw unit decodes Home and preserves every other numeric prefix (HP-1)",
+             "Ok(match unit_prefix_number(unit)? {\n        HOME_UNIT_PREFIX => Cell::Home,",
+             ("Ok(match unit_prefix_number(unit)? {\n        HOME_UNIT_PREFIX => Cell::At(u64::MAX),",)),
+            ("an anchor key decodes Home and preserves every other numeric prefix (HP-1)",
+             "match self.cell {\n            HOME_UNIT_PREFIX => Cell::Home,",
+             ("match self.cell {\n            HOME_UNIT_PREFIX => Cell::At(u64::MAX),",)),
+            ("the anchor key stores the raw prefix beside the unit digest (HP-3)",
+             "Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit))", ("Self::from_parts(0, UnitDigest::of(unit))",)),
+            ("a Place carries anchors by decoded cell (HP-2, HP-3)",
+             "anchors: self.anchors.iter().filter(|(unit, _)| holds(unit.cell()))",
+             ("anchors: self.anchors.iter().filter(|(unit, _)| holds(Cell::At(unit.cell_number())))",)),
+            ("a Place refuses to move Home to any other shard (HP-2)",
+             'PlacedRange::Home => return Err(invalid("Home stays with home")),',
+             ('PlacedRange::Home => continue,',)),
+            ("a non-home root refuses an anchor page containing Home (HP-2)",
+             "if places.is_some() && anchors.table.rows().keys().any(|unit| unit.cell().is_home()) {",
+             ("if false {", "if places.is_none() && anchors.table.rows().keys().any(|unit| unit.cell().is_home()) {")),
+            ("a birth head inherits the Home anchors from its source image (HP-2)",
+             "fresh_placement.with_anchors(anchors)", ("fresh_placement",)),
+            ("a minter writes the Home prefix or the exact row cell (HP-4)",
+             "Self::Home => HOME_UNIT_PREFIX,", ("Self::Home => 0,",)),
+            ("Place publishes the prefix from the same authorized cell capture (HP-4)",
+             "Ok(Response::new(place_reply(cell, owner_hint)))", ("Ok(Response::new(place_reply(Cell::Home, owner_hint)))",)),
+            ("Place computes the advertised prefix before encoding the optional row cell (HP-4)",
+             "let unit_prefix = verbs::advertises_home_unit_prefix().then(|| Cell::unit_prefix(cell));",
+             ("let unit_prefix = None;", "let unit_prefix = verbs::advertises_home_unit_prefix().then(|| cell.number().unwrap_or(0));")),
+            ("Capabilities publishes the constant under the advertised feature (HP-4)",
+             "home_unit_prefix: advertises_home_unit_prefix().then_some(rtdb_value::unit_digest::HOME_UNIT_PREFIX),",
+             ("home_unit_prefix: Some(0),", "home_unit_prefix: None,")),
+            ("the release advertises the Home minting feature (HP-4)", '"units.home-prefix"', ('"units.other-feature"',)),
+            ("PlaceReply adds optional fixed64 unit_prefix at field 3 (HP-4)",
+             "optional fixed64 unit_prefix = 3;", ("optional fixed64 unit_prefix = 4;",)),
+            ("Capabilities adds optional fixed64 home_unit_prefix at field 6 (HP-4)",
+             "optional fixed64 home_unit_prefix = 6;", ("optional fixed64 home_unit_prefix = 7;",)),
+            ("registration emits no effects before the first Prepare (HP-5)",
+             "if units.is_empty() || !self.meta.shard_placement().registers_units() {", ("if units.is_empty() {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(shell, "routing cannot reconstruct a numeric cell from a durable anchor prefix (HP-3)",
+            "anchors: self.anchors.iter().filter(|(unit, _)| holds(unit.cell()))",
+            ("anchors: self.anchors.iter().filter(|(unit, _)| holds(Cell::At(unit.cell_number())))",))
+        self.check_forbidden_replacements(shell, "the numeric-only R97 assertion is obsolete (HP-1)",
+            "Ok(Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit)))",
+            ('unreachable!("R97 cells are numeric")',))
 
     def test_scoped_erase_xact_grant_closure_entry_and_derived_erase(self):
         """SHARD-v2 §5.1 (R56) K1, K4-K8, K12, X11, X18: the scoped Xact, its write-ahead grant, the closure and the ordered entry."""
@@ -5317,8 +5370,9 @@ class ShellTests(unittest.TestCase):
              "root.shard == shard && root.frontier >= needed)", ("root.shard == shard)", "root.frontier >= needed)")),
             ("R60 P1 §4: every P* owner lists a root at or above its fork frontier, or the fork is refused",
              ".ok_or_else(|| Anomaly::from_code(crate::errors::FORK_UNFLUSHED,", (".ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,",)),
-            ("R60 §8: with no owner, no place and no listed root, the child's catalog is the parent's image byte for byte",
-             "if owners.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() {", ("if false {", "if owners.is_empty() {")),
+            ("R60 §8 and HP-5: a never-placed root with no anchors forks byte for byte",
+             "if owners.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() && parent.anchor_table().is_empty() {",
+             ("if false {", "if owners.is_empty() {", "if owners.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() {")),
             ("R60 P1 §4: an awake fork composes home's head with every P* owner's listed root at one u = w",
              "birth_listings(&home_head, &self.roots(), &placement, position)", ("birth_listings(&home_head, &[], &placement, position)",)),
         ):
@@ -6242,12 +6296,12 @@ class ShellTests(unittest.TestCase):
     def test_r97_unit_anchor_and_admission(self):
         self.check_rejected_replacements(
             "erased-units",
-            "R97 reads the minter's cell from the unit id prefix and rejects missing bytes",
-            "let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(Cell::At(u64::from_be_bytes(*prefix)))",
+            "R97 reads the raw big-endian prefix from a unit id and rejects missing bytes",
+            "let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(u64::from_be_bytes(*prefix))",
             (
-                "let prefix = unit.last_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(Cell::At(u64::from_be_bytes(*prefix)))",
-                "let prefix = unit.first_chunk::<8>().unwrap_or(&[0; 8]);\n    Ok(Cell::At(u64::from_be_bytes(*prefix)))",
-                "let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(Cell::At(u64::from_le_bytes(*prefix)))",
+                "let prefix = unit.last_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(u64::from_be_bytes(*prefix))",
+                "let prefix = unit.first_chunk::<8>().unwrap_or(&[0; 8]);\n    Ok(u64::from_be_bytes(*prefix))",
+                "let prefix = unit.first_chunk::<8>().ok_or_else(unit_id_too_short)?;\n    Ok(u64::from_le_bytes(*prefix))",
             ),
         )
         self.check_rejected_replacements(
@@ -6257,8 +6311,8 @@ class ShellTests(unittest.TestCase):
             ("validate_unit_ids(&self.ops, &[])",),
         )
         for law, original, mutant in (
-            ("R97 binds the cell to the complete closure digest of the same unit",
-             "Self::from_parts(cell, UnitDigest::of(unit)))", "Self::from_parts(cell, UnitDigest::of(&unit[..8])))"),
+            ("R97 binds the raw prefix to the complete closure digest of the same unit",
+             "Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(unit)))", "Self::from_parts(unit_prefix_number(unit)?, UnitDigest::of(&unit[..8])))"),
             ("R97 resolves the anchor's cell at the decision cut",
              "self.owner_at(anchor.cell(), at)", "self.owner_at(anchor.cell().place().anchor_cell(), at)"),
             ("R97 retained registration uses stored attachments and skips held postings",
@@ -7907,7 +7961,7 @@ class ShellTests(unittest.TestCase):
 
     def test_inherited_erase_reflection_preserves_both_version_lines(self):
         self.check_rejected_replacements(
-            "fold-subfolds", "fork carries shared state and starts database local subfolds fresh",
+            "fold-subfolds", "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
             ".filter(|(_, reflected)| **reflected <= selected.basis.version())",
             ("", ".filter(|(_, reflected)| **reflected < selected.basis.version())"),
         )
@@ -9316,10 +9370,14 @@ class ShellTests(unittest.TestCase):
              "row.closed.is_some() && row.compacted && row.places.is_empty()", ("row.closed.is_some() && row.compacted",)),
             ("a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 §5.1 §2, R56)",
              "        self.record_anchors(head)?;\n", ("        let _ = head;\n",)),
-            ("a fork child's catalog drops the parent's anchor-table page, so the child starts with no anchors and registers its own rows from scratch (SHARD-v2 §5.1 §2, R56)",
-             "        next.root.anchors = AnchorImage::default();\n", ("        let _ = &next.root.anchors;\n", "")),
+            ("a fork catalog keeps Home anchors and rebuilds any mixed page for the child (SHARD-v2 §5.1 §2, R56, HP-2)",
+             "let anchors = self.root.anchors.table.for_birth();", ("let anchors = AnchorTable::default();",)),
+            ("a fork anchor page retains only Home anchors (SHARD-v2 §5.1 §2, R56, HP-2)",
+             "Self(self.0.iter().filter(|(unit, _)| unit.cell().is_home())",
+             ("Self(self.0.iter()", "Self(self.0.iter().filter(|(unit, _)| !unit.cell().is_home())")),
             ("a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)",
-             "if rows == self.anchors.table.rows() { return Ok(()); }", ("if true { return Ok(()); }", "if rows != self.anchors.table.rows() { return Ok(()); }")),
+             "if rows == self.anchors.table.rows() && (rows.is_empty() || self.anchors.page.is_some()) { return Ok(()); }",
+             ("if true { return Ok(()); }", "if rows == self.anchors.table.rows() { return Ok(()); }")),
             ("a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)",
              "self.anchors = if table.is_empty() { AnchorImage::default() } else {", ("self.anchors = if false { AnchorImage::default() } else {",)),
             ("an install restores the head's anchors from the anchor-table page its root names (SHARD-v2 §5.1 §2, R56)",
@@ -11567,7 +11625,7 @@ class ShellTests(unittest.TestCase):
             ("position: floor.position, cap: point.cap, at: at_version.0",),
         )
         self.check_rejected_replacements(
-            "fold-subfolds", "fork carries shared state and starts database local subfolds fresh",
+            "fold-subfolds", "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
             "raised: *raised,", ("raised: None,",),
         )
         self.check_forbidden_replacements(
@@ -11601,7 +11659,7 @@ class ShellTests(unittest.TestCase):
              ".min_by_key(|cap| (cap.system_time, cap.position)).copied()", ".min_by_key(|cap| cap.system_time).copied()"),
             ("fold-subfolds", "fork definitions are selected at the cap and rebased to the child",
              "defined.basis.position() <= cap.position", "defined.set_by(cap.system_time)"),
-            ("fold-subfolds", "fork carries shared state and starts database local subfolds fresh",
+            ("fold-subfolds", "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
              "with_ancestors(parent_id, census_cutoff, parent)", "with_ancestors(parent_id, at, parent)"),
             ("terminal-successor", "the manifest records the birth cut before publishing the birth root",
              "(None, ForkCut::Exact { position, time, .. }) => (position, Some(time.0)),",
@@ -20164,8 +20222,8 @@ class ShellTests(unittest.TestCase):
             ("ForkCap { at, position: at, system_time: head.system_time }",),
         )
         self.check_rejected_replacements(
-            shell, "fork carries shared state and starts database local subfolds fresh",
-            "            fresh_placement,\n        );",
+            shell, "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
+            "            fresh_placement.with_anchors(anchors),\n        );",
             ("            parent.shard_placement().clone(),\n        );",),
         )
         self.check_rejected_replacements(

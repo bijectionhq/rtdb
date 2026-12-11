@@ -8,6 +8,7 @@
 //! Ownership is a function of a cell. A place's cells are the `2^32` cells `[p << 32, (p + 1) << 32)`; `Place::Home` has no
 //! cells and cannot be split. A **slice** is a maximal run of cells with one owner at a cut: it has no id of its own, and
 //! the placement map is an interval map over the 64-bit cell space.
+//! Home's units anchor under [`HOME_UNIT_PREFIX`].
 //!
 //! **One canonical range encoding.** A range is the half-open `[start, end)` over the 64-bit cell numbers, `end` `None`
 //! reaching the top (`2^64`). A bound written as a (place, coordinate) pair has one spelling: `(p, 2^32)` is written
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     error::{Anomaly, Result},
     id::{Iid, Place},
+    unit_digest::HOME_UNIT_PREFIX,
 };
 
 mod hash_range;
@@ -75,6 +77,14 @@ impl Cell {
         match self {
             Self::Home => None,
             Self::At(cell) => Some(cell),
+        }
+    }
+
+    /// The first eight bytes a unit minter writes, as a big-endian number.
+    pub fn unit_prefix(self) -> u64 {
+        match self {
+            Self::Home => HOME_UNIT_PREFIX,
+            Self::At(cell) => cell,
         }
     }
 
