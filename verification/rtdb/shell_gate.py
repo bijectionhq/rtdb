@@ -12224,6 +12224,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_giver_lost_mid_merge_rolls_forward_through_its_successor_before_the_restore(self):
+        """SHARD-v2 R60 P1 §3 L-a: the owner-loss procedure completes a pending merge before Restored, naming the listed root."""
+        shell = "r60-dprime"
+        roll = "a giver lost mid-merge has its merge completed by its successor before the Restored, rolling forward only (SHARD-v2 R60 P1 §3 L-a)"
+        listed = "the successor's Adopted names the root home's root of roots lists under the merge's shard entry, at or above the giver's last Place (SHARD-v2 R60 P1 §3 L-a, M0)"
+        for law, original, replacement in (
+            (roll, "                self.complete_lost_merge(*shard, *successor).await?;\n", ""),
+            (listed, "        crate::own_log::merge_root(&self.home, shard, Some(&root))?;\n", ""),
+            # The s′ root listed after the Adopted: a root the successor flushes now, which no root of roots lists before the Adopted.
+            (listed, "let root = self.roots.get(&shard).cloned()", "let root = Some(self.flush_shard(shard).await?)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_place_folds_into_the_placement_map(self):
         shell = "shard-placement"
         ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"

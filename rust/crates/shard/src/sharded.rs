@@ -504,6 +504,9 @@ impl Sharded {
     /// Home, which grants, sequences and appends for every shard.
     pub fn home(&self) -> &Arc<Home> { &self.home }
 
+    /// Home's own log, which holds home's stream and every global record (SHARD-v2 §2).
+    pub(crate) fn home_log(&self) -> &Arc<SegmentHomeLog> { &self.log }
+
     /// The writer of `shard`, while it runs here and is at rest: after a topology operation, a flush or
     /// [`Sharded::transact`], and before the next dispatch.
     pub fn writer(&self, shard: ShardId) -> Option<&ShardWriter> { self.writers.get(&shard) }

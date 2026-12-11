@@ -3139,3 +3139,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: (1) the image a writer roots at position p and the image a replay computes at p from any earlier root are equal (the pruned set is a function of the head's placement at p alone); (2) every pruned merge's `Adopted` lies at or below p, so no replay from a root at or above p folds it, and no live merge path reads `composed` for it (its giver's stream is gone); (3) a merge in flight (no `Stream{-> nil}` at or below p) is never pruned, so `compose_owed` and the live repeats still find it.
 - maps-to: SHARD-v2 R60 P1 §3 "Composing exactly once" (NOTE-final); `verification/rtdb/shells/r60-dprime.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_composed_merge_is_pruned_from_a_root_image_once_its_procedure_finished`.
+
+## SHARD-v2 R60 P1 §3 L-a: a giver lost between its merge's Place and its Adopted rolls forward
+
+- status: todo
+- files: `rust/crates/shard/src/sharded/loss.rs` (`Sharded::{lose_declared, complete_lost_merge}`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`ShardPlacement::succeed` moves the merge to the successor).
+- obligation: (1) every merge pending when the owner-loss procedure starts is composed and its `Stream{-> nil}` appended before the `Restored` commits; (2) the `Adopted` names a root listed in home's root of roots under the merge's shard entry by a `RootPublish` below the `Adopted`, at a frontier at or above the giver's last adopted `Place` (M0), so the replay of `Adopted` finds it; (3) no merge is abandoned after its `Place`; (4) a repeat after any step finishes what is left.
+- maps-to: SHARD-v2 R60 P1 §3 "A giver lost between the Place and the Adopted" (NOTE-final), §7.1 L1–L6; `verification/rtdb/shells/r60-dprime.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_giver_lost_mid_merge_rolls_forward_through_its_successor_before_the_restore`.

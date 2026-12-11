@@ -112,3 +112,55 @@ async fn a_named_hold_on_a_sharded_database_is_kept_by_every_owner_and_its_relea
     assert!(owners(&writer).iter().all(Option::is_none), "the release frees every owner before it answers");
     assert!(writer.sharded().unwrap().home().named_floors().floors.is_empty());
 }
+
+/// SHARD-v2 R60 P1 §3 L-a, §11 "a giver lost mid-merge" (unrun; GUESSED fixtures: the flush lists shard 1's root in home's root of
+/// roots at or above its last adopted `Place`, and replacing the keepers leaves shard 1's database without a quorum, as the host's
+/// declared-loss test assumes): home appends the merge's `Place` and crashes before its `Adopted`; shard 1 is then declared lost. The
+/// owner-loss procedure completes the merge through the successor before its `Restored`: home's `Adopted` names the root its root of
+/// roots listed for the shard, the giver's stream goes back to home's log, and the merge is recorded finished on the successor's
+/// database, which is retired, not disposed of (P2′).
+#[tokio::test]
+async fn a_giver_lost_between_its_merge_place_and_its_adopted_rolls_forward_before_the_restore() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+    writer.split_shard(ShardId::HOME, ShardId(1), places, None).await.unwrap();
+    cell.at(1_000_000);
+    let write = rtdb_tx::transact::GuardedWrite { anchor: Place::At([0x50, 0, 0, 0]), ..put(1, 1, "given back") };
+    writer.shard_transact(&write).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    let lost = writer.sharded().unwrap().own_port(ShardId(1)).expect("shard 1 writes a database of its own").database();
+
+    // The crash point: the merge's `Place` alone is durable.
+    let (home, log) = {
+        let sharded = writer.sharded_or_refuse().unwrap();
+        (Arc::clone(sharded.home()), Arc::clone(sharded.home_log()))
+    };
+    let handoff = crate::give_back_remote(&home, log.as_ref(), ShardId(1)).await.unwrap();
+    assert!(home.placement().merged_stream(lost).is_some_and(|merged| merged.ended().is_none() && merged.place() == handoff.place.0),
+        "the Place records the merge in flight");
+
+    cell.logs.replace_keepers(2_000_000);
+    let successor = Uuid::from_u128(0x5348_4152_4452_3633);
+    let evidence = logkeeper_contract::LossEvidence {
+        keepers: vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)],
+        statement: bytes::Bytes::from_static(b"terminated by the operator"),
+    };
+    let restored = writer.declare_owners_lost(vec![crate::OwnerLoss { shard: ShardId(1), successor, evidence }]).await
+        .expect("a giver lost mid-merge rolls forward and the database restores in place");
+    assert!(restored.cut.is_some(), "the receipt names the cut");
+
+    let placement = writer.sharded().unwrap().home().placement();
+    let merged = placement.merged_stream(successor).expect("the succession moved the merge to the successor's database");
+    assert!(merged.ended().is_some(), "the successor completed the merge before the Restored");
+    assert!(placement.merged_stream(lost).is_none(), "the lost database no longer carries it");
+    assert!(placement.stream_of(ShardId(1)).is_none(), "the giver's stream is back in home's log");
+    assert!(writer.sharded().unwrap().home_head().is_some_and(|head| head.catalog().merge_composed(handoff.place)
+        || head.catalog().composed_merges().is_empty()), "home's catalog composed the merge (or a root image already pruned it)");
+    assert!(writer.sharded().unwrap().roots().iter().all(|root| root.shard != ShardId(1)), "the giver's root left the root of roots");
+}

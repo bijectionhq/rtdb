@@ -16,7 +16,12 @@
 //!    the stream moved to `s′`. It takes no `Place`, so no slot holds it.
 //! 5. **L4, `s′` opens** through the writer path a failover opens with: taken over, opened from the durable root home lists, home's
 //!    globals above it caught up, the inherited root re-purged before it serves (RE5(b)).
-//! 6. **L6, restore.** `Restored{cap: t(C), position: C}` with its `RestoreCause` naming every lost owner; the losses end and
+//! 6. **L-a, a giver lost mid-merge rolls forward** (R60 P1 §3). A lost owner whose merge into home is pending (its `Place`
+//!    folded, its `Stream{-> nil}` not yet) has its merge completed by its successor `s′` before `Restored`: `s′` opened from the
+//!    durable root home's root of roots lists under the merge's shard entry (the giver's `R_g`, `f_s := f_g`, since an owner's
+//!    own database keeps no other root), so home's `Adopted` names a listed root and its digest, and a replay finds it. The merge
+//!    is never abandoned after its `Place` ([`Sharded::complete_lost_merge`]).
+//! 7. **L6, restore.** `Restored{cap: t(C), position: C}` with its `RestoreCause` naming every lost owner; the losses end and
 //!    *Restoring* with them.
 //!
 //! A step that fails leaves the declaration standing and home *Restoring*: a repeat of the declaration, or a restore to a time,
@@ -159,10 +164,16 @@ impl Sharded {
         let mut causes = Vec::with_capacity(declared.len() + 1);
         let mut above = Vec::new();
         for (shard, lost_database, successor, _, succeeded) in &declared {
-            let root = self.durable_root(&home_head, *shard)?;
             if self.home.stream_head(*shard).is_some_and(|head| head > cut) {
                 above.push(*shard);
             }
+            // L-a: a lost giver whose merge an earlier attempt of this procedure completed is home's: its rows are in home's head, it
+            // runs nowhere, and its root left the root of roots with the merge. Its cause names the cut, a bound below its `f_s`.
+            if self.home.placement().merged_stream(*successor).is_some_and(|merged| merged.ended().is_some()) {
+                causes.push(Cause::OwnerLost { shard: shard.0, lost: *lost_database, successor: *successor, frontier: cut.0 });
+                continue;
+            }
+            let root = self.durable_root(&home_head, *shard)?;
             if succeeded.is_none_or(|at| at > cut) {
                 // L7: a cut lowered after a succession supersedes it under a further epoch, and the successor opens again.
                 let epoch = self.home.placement().epoch(*shard).and_then(|epoch| epoch.checked_add(1))
@@ -170,9 +181,18 @@ impl Sharded {
                 self.home.succeed_owner(*shard, *successor, epoch, cut).await?;
                 self.open_successor(*shard, *lost_database, *successor, epoch, root.clone()).await?;
             }
+            causes.push(Cause::OwnerLost { shard: shard.0, lost: *lost_database, successor: *successor, frontier: root.frontier.0 });
             let opened = self.writers.get(shard).ok_or_else(|| invalid("A lost owner's successor runs here once it succeeded"))?;
             heads.push((*shard, opened.head().clone()));
-            causes.push(Cause::OwnerLost { shard: shard.0, lost: *lost_database, successor: *successor, frontier: root.frontier.0 });
+        }
+        // L-a (R60 P1 §3): every lost giver whose merge into home is pending has it completed by its successor before `Restored`,
+        // its `Adopted` naming the successor's root, listed under the merge's shard entry. Its head leaves the restore's owners: home
+        // holds what it gave back.
+        for (shard, _, successor, _, _) in &declared {
+            if self.home.placement().merged_stream(*successor).is_some_and(|merged| merged.ended().is_none()) {
+                self.complete_lost_merge(*shard, *successor).await?;
+                heads.retain(|(owner, _)| owner != shard);
+            }
         }
         if let Some(time) = time {
             causes.push(Cause::Restore { to_micros: time.0 });
@@ -185,6 +205,46 @@ impl Sharded {
         let restored = self.commit_restore(context, cut, cap, &home_root, &heads, causes, &above).await?;
         self.home.end_losses();
         Ok(restored)
+    }
+
+    /// Completes the merge of `shard`, a giver lost between its merge's `Place` and its `Adopted`, through its successor, whose
+    /// database `successor` the merge now retires (SHARD-v2 R60 P1 §3, L-a; the placement moved the merge to it at the succession).
+    ///
+    /// The successor runs here from the durable root home's root of roots lists for `shard` ([`Sharded::open_successor`]): `R_g`,
+    /// at `f_s := f_g`, since an owner's own database keeps no root but the one home lists. That root is listed under the merge's
+    /// shard entry before the `Adopted`, which names it by `from` and digest, so a replay finds it (`replay.rs`). Its frontier is
+    /// at or above the giver's last adopted `Place` (M0) and the giver wrote nothing to the moved cells above the merge's `Place`,
+    /// so the root answers them as at `min(f_s, v_m)`. The successor's own log is new, so the tail above the root is empty and no
+    /// `SHARD_TAIL_OVER_U` arises; home adopts it, composes the root at its `Adopted`, ends the successor and appends
+    /// `Stream{shard -> nil}`. Roll forward only: the `Place` is never abandoned, and a repeat after any step finishes what is left.
+    pub(super) async fn complete_lost_merge(&mut self, shard: ShardId, successor: uuid::Uuid) -> Result<()> {
+        let placement = self.home.placement();
+        let merged = placement.merged_stream(successor)
+            .ok_or_else(|| invalid("A lost giver's successor completes only the merge its placement records"))?;
+        let place = Version(merged.place());
+        let change = placement.changes(0, place.0).into_iter().find(|change| change.version == place.0)
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_TRIMMED,
+                "The Place of a lost giver's pending merge lies below the placement trail; resume home from an older root"))?;
+        let handoff = crate::Handoff {
+            giver: shard, receiver: ShardId::HOME, places: change.places.iter().map(crate::topology::place_range).collect(),
+            epoch: self.home.home_epoch().0, place,
+        };
+        let root = self.roots.get(&shard).cloned()
+            .ok_or_else(|| invalid("A lost giver's successor runs on the root home's root of roots lists"))?;
+        crate::own_log::merge_root(&self.home, shard, Some(&root))?;
+        let giver = self.writers.remove(&shard).ok_or_else(|| invalid("A lost giver's successor runs here once it succeeded"))?;
+        let port = self.own_ports.remove(&shard).ok_or_else(|| invalid("A lost giver's successor writes a database of its own"))?;
+        self.roots.remove(&shard);
+        self.born.remove(&shard);
+        self.gates().remove(&shard);
+        self.trimmed.remove(&shard);
+        let unpublished = self.limits.unpublished_bytes;
+        let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        // The giver's staged parts come back to home on the ground the writer supplied for this operation (SHARD-v2 R57 §7).
+        home_writer.supply_staging(self.staging.clone());
+        crate::own_log::finish_merge_own(&self.home, &port, giver, home_writer, root, unpublished, handoff, Some(&self.flush)).await?;
+        self.publish().await?;
+        Ok(())
     }
 
     /// Opens `shard`'s successor `successor`, which continues the owner lost in `lost`, under `epoch` from `root`, its durable root
