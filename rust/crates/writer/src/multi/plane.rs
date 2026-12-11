@@ -147,6 +147,17 @@ pub struct ComposedSuccessor {
     pub first: Version,
     pub retired: BTreeSet<Uuid>,
     pub predecessors: BTreeSet<Uuid>,
+    pub sources: SuccessorSources,
+}
+
+/// What `D′`'s deadline state at birth is composed from (SHARD-v2 R60 P1 §4, seam D, `u = C`): the cut `C` on the lost line with its
+/// time, and every owner's root at or above `C` with the database it lies in, the survivors' as their transient seats flushed them
+/// and the lost owners' as home's checkpoint lists them. The cell reads each listing's deadline state from them: home's checkpoint
+/// alone lists no survivor root at `C`.
+#[derive(Clone, Debug)]
+pub struct SuccessorSources {
+    pub cut: rtdb_value::coord::TimedCut,
+    pub roots: Vec<(Uuid, rtdb_fold_persisted::catalog::ShardRoot)>,
 }
 
 /// What a writer's pipeline asks of the shard runtime. The runtime's state lives in the writer core

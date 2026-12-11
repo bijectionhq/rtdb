@@ -172,7 +172,31 @@
       ],
       "require": {
         "D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)": "reference_owners\\(store\\.as_ref\\(\\),\\s+child,\\s+owners\\.iter\\(\\)\\.copied\\(\\)\\)\\.await\\?;\\s+rtdb_unit_store::crypt::lineage::retire_lost_owners\\([^;]*;[\\s\\S]*?let\\s+\\(written,\\s+_\\)\\s+=\\s+write_root\\(",
-        "D′'s inherited files are re-purged against every listing's predecessor before it serves (SHARD-v2 R60 RE5(b))": "put_birth_root\\(store\\.as_ref\\(\\),\\s+child,\\s+&cold\\)\\.await\\?;[\\s\\S]*?for\\s+predecessor\\s+in\\s+predecessors\\s+\\{[\\s\\S]*?self\\.database\\.options\\.reclaim\\.repurge_inherited\\(&time,\\s+&inherited\\)\\.await\\?;\\s+\\}\\s+Ok\\(\\(cold,\\s+basis\\)\\)"
+        "D′'s inherited files are re-purged against every listing's predecessor before it serves (SHARD-v2 R60 RE5(b))": "put_birth_root\\(store\\.as_ref\\(\\),\\s+child,\\s+&cold\\)\\.await\\?;[\\s\\S]*?for\\s+predecessor\\s+in\\s+predecessors\\s+\\{[\\s\\S]*?self\\.database\\.options\\.reclaim\\.repurge_inherited\\(&time,\\s+&inherited\\)\\.await\\?;\\s+\\}\\s+Ok\\(\\(cold,\\s+basis,\\s+Some\\(sources\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "D′'s deadline state is composed at u = C from every owner's root its composition flushed, never from home's checkpoint alone nor at fork.at (SHARD-v2 R60 P1 §4, seam D)": "ForkCut::DeclaredLoss\\s*\\{\\s*lost\\s*\\}\\s*=>\\s*\\{[\\s\\S]*?let\\s+sources\\s+=\\s+successor\\.ok_or_else\\([\\s\\S]*?rtdb_shard::BirthDeadlineSources::of_successor\\(home,\\s+lost,\\s+sources\\.cut,\\s+&sources\\.roots\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/fork.rs"
+      ],
+      "require": {
+        "a birth's cap judges its inherited files on the version line, never at home's log position (SHARD-v2 R60 P1 §4, RV2)": "require_capped\\(composed\\.cap_floor,\\s+capped\\)\\?;[\\s\\S]*?let\\s+cap\\s+=\\s+ForkCap\\s*\\{\\s*at:\\s*capped\\.0,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home_loss/successor.rs"
+      ],
+      "require": {
+        "D′ caps every inherited file through f_H and every surviving stream, below F′ (SHARD-v2 R60 RV2)": "capped:\\s+lost\\.frontier\\.max\\(highest\\),"
       }
     }
   ]

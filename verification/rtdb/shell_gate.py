@@ -4736,11 +4736,11 @@ class ShellTests(unittest.TestCase):
         shell = "r60-birth"
         for law, original, replacements in (
             ("a birth's composed files all lie under the root it is born on, or the fork is refused (SHARD-v2 R60 P1 §4)",
-             "if composed.cap_floor > at {", ("if false {",)),
+             "if cap_floor > capped {", ("if false {",)),
             ("a birth reads every composed file under its cut's cap at the root's position (SHARD-v2 R60 P1 §4)",
              "base.with_birth_cap(cap)", ("base",)),
             ("a birth reads every composed file under its cut's cap at the root's position (SHARD-v2 R60 P1 §4)",
-             "let cap = ForkCap { at: at.0,", ("let cap = ForkCap { at: composed.cap_floor.0,",)),
+             "let cap = ForkCap { at: capped.0,", ("let cap = ForkCap { at: composed.cap_floor.0,",)),
             ("a listing's kept counts and grouped residues of a place are taken only where it held a cell of the place at u (SHARD-v2 R60 P1 §4, K-b)",
              "placement.owner_shards_at(locator.place(table, name), u.0).is_ok_and(|owners| owners.contains(&shard))", ("true",)),
             # The holder filter at the head instead of at u (a D′ at u = C below an owner change).
@@ -12411,7 +12411,7 @@ class ShellTests(unittest.TestCase):
             ("a birth judges a giver's adoption at its u, not at the version below the Place it is asked at (SHARD-v2 R60 P1 §4, owner's ruling)",
              '*recorded <= judged)', '*recorded <= at)'),
             ("a child born where owners other than home held cells at u composes its deadline state from every listing; N = 1 takes the parent's log alone (SHARD-v2 R60 P1 §4, seam D)",
-             'if let Some(sources) = self.birth_deadline_sources(child, &fork).await? {', 'if let Some(sources) = None::<rtdb_shard::BirthDeadlineSources> {'),
+             'if let Some(sources) = self.birth_deadline_sources(child, &fork, successor).await? {', 'if let Some(sources) = None::<rtdb_shard::BirthDeadlineSources> {'),
             ("a fork child's deadline holders are judged at u, the root of roots' position it is born on, never at the map's head (SHARD-v2 R60 P1 §4 D-a) (cell)",
              'of_fork(home, fork.parent, Version(fork.at), cut)', 'of_fork(home.clone(), fork.parent, Version(home.meta.shard_placement().version()), cut)'),
             ("a row's folded deadlines at the cut are read from the catalog listing whose share holds its cell (SHARD-v2 R60 P1 §4) (cell)",
@@ -12633,6 +12633,17 @@ class ShellTests(unittest.TestCase):
             ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest)?;", "let first = plan.first_version(ceiling, Version(0))?;"),
             ('D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)', "        rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners.iter().copied()).await?;\n", ""),
             ("D′'s inherited files are re-purged against every listing's predecessor before it serves (SHARD-v2 R60 RE5(b))", "            self.database.options.reclaim.repurge_inherited(&time, &inherited).await?;\n", "            let _ = (&time, &inherited);\n"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_lost_homes_successor_composes_its_deadlines_at_c_capped_on_the_version_line(self):
+        """SHARD-v2 R60 P1 §4 seam D, RV2: D′'s deadline sources are its composition's at u = C, and every birth's cap is a version."""
+        shell = "r60-dprime"
+        for law, original, replacement in (
+            ("D′'s deadline state is composed at u = C from every owner's root its composition flushed, never from home's checkpoint alone nor at fork.at (SHARD-v2 R60 P1 §4, seam D)", "of_successor(home, lost, sources.cut, &sources.roots)", "of_successor(home, lost, sources.cut, &[])"),
+            ("a birth's cap judges its inherited files on the version line, never at home's log position (SHARD-v2 R60 P1 §4, RV2)", "require_capped(composed.cap_floor, capped)?;", "require_capped(composed.cap_floor, at)?;"),
+            ("a birth's cap judges its inherited files on the version line, never at home's log position (SHARD-v2 R60 P1 §4, RV2)", "let cap = ForkCap { at: capped.0,", "let cap = ForkCap { at: at.0,"),
+            ('D′ caps every inherited file through f_H and every surviving stream, below F′ (SHARD-v2 R60 RV2)', "capped: lost.frontier.max(highest),", "capped: Version(lost.at),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

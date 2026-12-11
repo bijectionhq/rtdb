@@ -201,7 +201,7 @@ impl Seats {
 
     async fn adopt_fork_head(&self, child: Db, root: Bytes, basis: RootBasis) -> Result<()> {
         let log = self.log(child);
-        let roots = self.fork_reaction_roots(child, &root).await?;
+        let roots = self.fork_reaction_roots(child, &root, None).await?;
         match log.adopt_fork_with_deadlines(root.clone(), basis.clone(), roots).await {
             Ok(_) => Ok(()),
             Err(error @ WriteError::Unknown(_)) => {
@@ -222,7 +222,11 @@ impl Seats {
         }
     }
 
-    pub(super) async fn fork_reaction_roots(&self, child: Db, root: &[u8]) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
+    /// `successor` is what `D′`'s composition answered (SHARD-v2 R60 P1 §4, `u = C`): the cut and every owner's root at it, `None`
+    /// for every other birth.
+    pub(super) async fn fork_reaction_roots(
+        &self, child: Db, root: &[u8], successor: Option<&rtdb_writer::plane::SuccessorSources>,
+    ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
         use rtdb_fold_persisted::{placed_roots::ForkCut, row_deadlines::RowDeadlineIndex};
         use rtdb_log::deadline::RowDeadlineRoots;
         use rtdb_store::register::Pool;
@@ -232,7 +236,7 @@ impl Seats {
         let ColdRoot::Fork(fork) = ColdRoot::decode(root)? else { return Ok(RowDeadlineRoots::default()); };
         // SHARD-v2 R60 P1 §4, seam D: a child born from a parent whose owners other than home held cells at u composes its deadline
         // state from every listing. N = 1, and a parent home held whole at u, take the parent's log alone, as today.
-        if let Some(sources) = self.birth_deadline_sources(child, &fork).await? {
+        if let Some(sources) = self.birth_deadline_sources(child, &fork, successor).await? {
             // RE5(b): a fork child born on a composed catalog holds every listing's files by reference; they are re-purged before
             // its head is adopted, so it serves nothing a K11 rewrite after a listing's root would have removed.
             if matches!(fork.cut, ForkCut::Exact { .. }) && fork.shared.as_ref().is_some_and(|shared| shared.owner == child.0) {
@@ -278,7 +282,7 @@ impl Seats {
     ///   `rtdb.shard/fork-unflushed`, retryably: the D′ procedure flushes its survivors to `C` and passes its own listings to
     ///   [`Seats::compose_birth_deadlines`].
     async fn birth_deadline_sources(
-        &self, child: Db, fork: &rtdb_fold_persisted::placed_roots::ForkRoot,
+        &self, child: Db, fork: &rtdb_fold_persisted::placed_roots::ForkRoot, successor: Option<&rtdb_writer::plane::SuccessorSources>,
     ) -> Result<Option<rtdb_shard::BirthDeadlineSources>> {
         use rtdb_fold_persisted::placed_roots::ForkCut;
         match fork.cut {
@@ -307,15 +311,12 @@ impl Seats {
                 if home.meta.shard_placement().is_absent() {
                     return Ok(None);
                 }
-                let time = reader.restore_cap_time(fork.at).await?.ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::FORK_EVIDENCE, "The lost home's cut has no time on its line")
-                })?;
-                let cut = TimedCut { basis: Cut::new(*lost.as_bytes(), fork.at), system_time: time };
-                let placement = home.meta.shard_placement();
-                let listed: Vec<(uuid::Uuid, rtdb_fold_persisted::catalog::ShardRoot)> = home.catalog().shard_roots().iter()
-                    .filter_map(|root| placement.database_at(root.shard, fork.at).map(|database| (database, root.clone())))
-                    .collect();
-                rtdb_shard::BirthDeadlineSources::of_successor(home, lost, cut, &listed).await
+                // u = C, the cut D′'s composition fixed (its birth cap and the first mark of its restore chain), never `fork.at`, the
+                // lost checkpoint's log position; and every owner's root at C as the composition flushed or listed it. A placed
+                // lost home's successor is composed in the same birth that reads this, so its sources are always at hand here.
+                let sources = successor.ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING,
+                    "A lost home of shards' successor composes its deadline state from its composition's listings; declare the loss again"))?;
+                rtdb_shard::BirthDeadlineSources::of_successor(home, lost, sources.cut, &sources.roots).await
             }
             _ => Ok(None),
         }

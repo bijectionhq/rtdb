@@ -151,13 +151,28 @@ fn holds_place(placement: &ShardPlacement, locator: &Locator, shard: ShardId, ta
 }
 
 /// What a birth at N > 1 names of its parent (SHARD-v2 R60 P1 §4): the parent database, its root of roots the child is born on, at
-/// `at` with top-page digest `root`, and the cut the child reads it at.
+/// `at` with top-page digest `root`, the cut the child reads it at, and `capped`, the version on the parent's line through which the
+/// child's cap judges every inherited file: a file's data-through is a version, and `at` a log position of home's log, which lies
+/// below the line's versions once owners other than home were granted any. `D′` caps at the root of roots' version frontier, below
+/// `F′`, where its own line starts (SHARD-v2 R60 RV2); a fork child, whose own versions start at its log position past `at`, caps at
+/// `at`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BirthPoint {
     pub parent: uuid::Uuid,
     pub at: Version,
     pub root: [u8; 32],
     pub cut: TimedCut,
+    pub capped: Version,
+}
+
+/// Refuses [`FORK_UNFLUSHED`] a birth whose composed files hold data through a version above `capped`, the version its cap judges
+/// inherited files through (SHARD-v2 R60 P1 §4, RV2): both are versions of the parent's line, never a log position.
+pub(crate) fn require_capped(cap_floor: Version, capped: Version) -> Result<()> {
+    if cap_floor > capped {
+        return Err(Anomaly::from_code(crate::errors::FORK_UNFLUSHED,
+            "An owner's root holds rows above the parent's root of roots; publish it and fork again"));
+    }
+    Ok(())
 }
 
 /// The fork child's head at birth (SHARD-v2 R60 P1 §4, u = w): the composed catalog [`child_catalog`] answered, re-stamped for
@@ -190,14 +205,12 @@ pub fn birth_head_at(
     point: BirthPoint, child: uuid::Uuid, limits: HeadLimits, u: Version,
 ) -> Result<HeadState> {
     placement.owner_at(rtdb_value::cell::Cell::Home, u.0)?;
-    let BirthPoint { parent, at, root, cut } = point;
-    if composed.cap_floor > at {
-        return Err(Anomaly::from_code(crate::errors::FORK_UNFLUSHED,
-            "An owner's root holds rows above the parent's root of roots; publish it and fork again"));
-    }
+    let BirthPoint { parent, at, root, cut, capped } = point;
+    // The cap and the files it judges are on the version line: `capped`, never home's log position `at`.
+    require_capped(composed.cap_floor, capped)?;
     let edge = ForkEdge { predecessor: database_id(parent), through: at, evidence: root };
     let base = DbHead::fork_child(&home.meta, *parent.as_bytes(), *child.as_bytes(), at.0, Some(cut), edge, limits)?;
-    let cap = ForkCap { at: at.0, position: cut.basis.position(), system_time: cut.system_time };
+    let cap = ForkCap { at: capped.0, position: cut.basis.position(), system_time: cut.system_time };
     let through = (cut.system_time, cut.basis.position());
     let held = |shard: ShardId| move |table: &TableRef, name: &[u8]| holds_place(placement, locator, shard, table, name, u);
     let home_holds = held(ShardId::HOME);
@@ -265,7 +278,7 @@ pub async fn compose_listed(
     let listings = birth_listings(home, home.catalog().shard_roots(), &placement, Version(cut.basis.position())).await?;
     let composed = child_catalog(home.catalog(), &listings, database_id(child), at).await?;
     let locator = Locator::new(home, rtdb_tx::typed::placer::declared_place);
-    let point = BirthPoint { parent, at, root: root.1, cut };
+    let point = BirthPoint { parent, at, root: root.1, cut, capped: at };
     let head = birth_head(home, &listings, composed, &placement, &locator, point, child, limits)?;
     Ok(rtdb_writer::ComposedChild { at: at.0, root: root.1, cut, head, owners: birth_owner_databases(&placement) })
 }

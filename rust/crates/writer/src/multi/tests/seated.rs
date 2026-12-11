@@ -1158,7 +1158,7 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
     else { panic!("a flush root object carries its checkpoint") };
 
     let successor = Uuid::from_u128(0x3001);
-    let (cold, basis) = cell.storage.reader_state(DATABASE).await.unwrap().forks().fork_lost(&handle, &durable, successor, Timestamp(1_000)).await.unwrap();
+    let (cold, basis, _) = cell.storage.reader_state(DATABASE).await.unwrap().forks().fork_lost(&handle, &durable, successor, Timestamp(1_000)).await.unwrap();
     let born = handle.sibling(successor).adopt_fork(cold.root.clone(), basis).await.unwrap();
     let (parent, _) = fork_parent(&born.value);
     assert_eq!(parent, *durable, "the successor's basis names the lost database's newest checkpoint");
@@ -1189,7 +1189,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal_and_re
     else { panic!("a flush root object carries its checkpoint") };
 
     let successor = Uuid::from_u128(0x3004);
-    let (cold, basis) = cell.storage.reader_state(DATABASE).await.unwrap().forks().fork_lost(&handle, &durable, successor, Timestamp(1_000)).await.unwrap();
+    let (cold, basis, _) = cell.storage.reader_state(DATABASE).await.unwrap().forks().fork_lost(&handle, &durable, successor, Timestamp(1_000)).await.unwrap();
     let successor_log = handle.sibling(successor);
     successor_log.adopt_fork(cold.root.clone(), basis).await.unwrap();
     let mut first = wake_db(&cell, &handle, successor).await;

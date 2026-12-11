@@ -750,7 +750,7 @@ impl Forks<'_> {
     /// [`RESTORE_AWAKE`](crate::errors::RESTORE_AWAKE) before any read.
     pub async fn fork_lost(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp,
-    ) -> Result<(ColdImage, RootBasis)> {
+    ) -> Result<(ColdImage, RootBasis, Option<super::plane::SuccessorSources>)> {
         Box::pin(async move {
             if self.database.is_sharded() {
                 return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,
@@ -784,7 +784,7 @@ impl Forks<'_> {
             // The successor continues the lost database's history, so it keeps its window.
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?;
             rtdb_fold_persisted::placed_roots::put_birth_root(self.database.store.as_ref(), child, &cold).await?;
-            Ok((cold, basis.basis()))
+            Ok((cold, basis.basis(), None))
         }).await
     }
 
@@ -803,11 +803,11 @@ impl Forks<'_> {
     async fn successor_birth(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, point: PinnedRoot,
         successor: super::plane::ComposedSuccessor, birth_time: Timestamp,
-    ) -> Result<(ColdImage, RootBasis)> {
+    ) -> Result<(ColdImage, RootBasis, Option<super::plane::SuccessorSources>)> {
         use rtdb_fold_persisted::catalog::roots::write_root;
         use rtdb_value::coord::Cut as Basis;
 
-        let super::plane::ComposedSuccessor { composed, first: _, retired, predecessors } = successor;
+        let super::plane::ComposedSuccessor { composed, first: _, retired, predecessors, sources } = successor;
         let ComposedChild { at, root, cut, head, owners } = composed;
         if (at, root) != (point.at, point.root) {
             return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A lost home's successor is born on the root of roots its edge names"));
@@ -849,7 +849,7 @@ impl Forks<'_> {
             };
             self.database.options.reclaim.repurge_inherited(&time, &inherited).await?;
         }
-        Ok((cold, basis))
+        Ok((cold, basis, Some(sources)))
     }
 
     /// [`Forks::fork_cold`] up to the child's root: the edge and the point over this parked database's newest

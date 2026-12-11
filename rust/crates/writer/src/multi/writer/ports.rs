@@ -109,7 +109,7 @@ pub(super) enum WriterControl {
     FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
     RequireUnplacedSince { log: DatabaseLog, after: Lsn, reply: Reply<()> },
-    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, reply: Reply<(ColdImage, RootBasis)> },
+    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, reply: Reply<(ColdImage, RootBasis, Option<crate::plane::SuccessorSources>)> },
     ResolveRestoreTime { log: DatabaseLog, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
     CheckRestoreAtHead { log: DatabaseLog, to: TerminalCut, reply: Reply<bool> },
@@ -1075,7 +1075,7 @@ impl WriterHandle {
 
     /// The declared-loss successor `child` of `log`'s database, born on `durable`, its newest checkpoint ([`crate::Forks::fork_lost`]):
     /// at N = 1 the checkpoint's root inherited whole, and for a lost home of a database of shards `D′`, composed at its cut.
-    pub async fn fork_lost(&self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis)> {
+    pub async fn fork_lost(&self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis, Option<crate::plane::SuccessorSources>)> {
         let (log, durable) = (log.clone(), durable.clone());
         self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, reply }).await
     }

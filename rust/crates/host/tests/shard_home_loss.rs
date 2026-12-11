@@ -67,7 +67,13 @@ async fn a_lost_home_of_two_shards_is_succeeded_by_one_composed_at_its_cut() {
     let log = cell.logs().observer(DATABASE);
 
     let reader = cell.reader(DATABASE).await;
-    let (cold, _) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300)).await.expect("a lost home of shards is succeeded by D′");
+    let (cold, _, sources) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300)).await.expect("a lost home of shards is succeeded by D′");
+    // Seam D: D′'s deadline state is composed at u = C from the owners' roots the composition flushed, never at `fork.at`, the lost
+    // checkpoint's log position, nor from home's checkpoint alone.
+    let sources = sources.expect("a placed lost home's successor answers its deadline sources");
+    let cut = sources.cut.basis.version();
+    assert!(sources.roots.iter().any(|(_, root)| root.shard == ShardId(1) && root.frontier >= cut),
+        "the surviving shard's root at C is a listing of D′'s deadline state");
     let ColdRoot::Fork(fork) = cold.decode().unwrap() else { panic!("D′ is born on a fork root") };
     assert_eq!(fork.parent, DATABASE);
     assert_eq!(fork.cut, ForkCut::DeclaredLoss { lost: DATABASE }, "the cell finds the lost home on D′'s birth root");

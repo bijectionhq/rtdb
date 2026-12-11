@@ -169,6 +169,8 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let point = crate::BirthPoint {
         parent: lost_database, at: Version(lost.at), root: lost.root,
         cut: TimedCut { basis: rtdb_value::coord::Cut::new(*lost_database.as_bytes(), cut.0), system_time: time },
+        // D′'s cap judges every inherited file on the version line, through f_H and every surviving stream, all below F′.
+        capped: lost.frontier.max(highest),
     };
     let limits = core.catalogs().fold_meta_limits;
     let mut head = successor_head(&home, &listings, &past.placement, &locator, point, lost.child, limits, cut).await?;
@@ -181,7 +183,9 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
         .chain(listings.iter().filter_map(|listing| past.placement.database_at(listing.shard, cut.0)))
         .collect();
     let composed = rtdb_writer::ComposedChild { at: lost.at, root: lost.root, cut: point.cut, head, owners };
-    Ok(Some(ComposedSuccessor { composed, first, retired: plan.retired, predecessors }))
+    // Seam D: the cell composes D′'s deadline state at u = C from the same listings, home's checkpoint alone listing no survivor's.
+    let sources = rtdb_writer::plane::SuccessorSources { cut: point.cut, roots };
+    Ok(Some(ComposedSuccessor { composed, first, retired: plan.retired, predecessors, sources }))
 }
 
 /// Refuses where the log of `log`'s database past `after`, its birth, holds a record a database of shards appends (SHARD-v2 R60
@@ -396,6 +400,45 @@ mod tests {
         assert_eq!(past.prepared, vec![(ShardId(1), A)]);
         assert_eq!(past.placement.stream_of(ShardId(1)).map(|stream| stream.database()), Some(A));
         assert!(!PlacementPast::fold(&ShardPlacement::default(), &[]).unwrap().placed(), "a database never placed has the N = 1 successor");
+    }
+
+    /// SHARD-v2 R60 P1 §4, seam D, D-a (unrun; guessed fixture: shard 1 given `[100, 200)` at 10 with no `Adopted` folded): at
+    /// D′'s `u = C`, an owner that had not adopted its `Place` by `C` gives its cells' slots to its giver, home, and the root its
+    /// transient seat flushed at `C` is the evidence that makes it their holder; a fork at `u = w` refuses the same cells retryably.
+    #[test]
+    fn at_c_an_unadopted_owners_cells_take_the_givers_slots_and_a_transient_root_makes_them_its_own() {
+        let map = ShardPlacement::default()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: A }, 1).unwrap()
+            .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: A }, 2).unwrap()
+            .fold_record(&ShardRecord::Place {
+                places: vec![PlaceRange::Cells { start: 100u64.to_be_bytes(), end: Some(200u64.to_be_bytes()) }], shard: ShardId(1), epoch: 1, seat: None,
+            }, 10).unwrap();
+        let home = Uuid::from_u128(0xd);
+        let unadopted = crate::BirthDeadlines::at(&map, &[], home, Version(30), crate::Unadopted::Giver).unwrap().unwrap();
+        assert_eq!(unadopted.listings.len(), 1, "every cell's slots come from home, the giver, exactly once");
+        assert!(crate::BirthDeadlines::at(&map, &[], home, Version(30), crate::Unadopted::Refuse).is_err(), "a fork refuses retryably");
+        let flushed = ShardRoot {
+            shard: ShardId(1), places: Vec::new(),
+            root: rtdb_value::object::ObjectRef { name: rtdb_fold_persisted::catalog::root_name(rtdb_fold_persisted::catalog::database_id(A), rtdb_value::coord::Lsn(9)), digest: [2; 32] },
+            frontier: Version(30), through: rtdb_value::coord::Lsn(9),
+        };
+        let adopted = crate::BirthDeadlines::at(&map, &[flushed], home, Version(30), crate::Unadopted::Giver).unwrap().unwrap();
+        let survivor = adopted.listings.iter().find(|listing| listing.shard == ShardId(1)).expect("the survivor holds its cells at C");
+        assert_eq!(survivor.database, A);
+        let cell = rtdb_value::cell::CellRange::wide(150, 151).unwrap();
+        assert!(survivor.share.meets(&cell));
+        let home_share = &adopted.listings[0].share;
+        assert!(!home_share.meets(&cell), "a deadline on the survivor's cells and one on home's each survive exactly once");
+    }
+
+    /// SHARD-v2 R60 P1 §4, RV2 (unrun): D′'s cap is judged on the version line. Home's root of roots lies at log position 12 while
+    /// the line, every owner's grants included, stands at version 40: an owner file through 35 is under a cap at 40, never refused
+    /// against the log position, and one through 41 is.
+    #[test]
+    fn a_successor_s_cap_is_judged_on_the_version_line_not_home_s_log_position() {
+        assert!(crate::fork::require_capped(Version(35), Version(40)).is_ok());
+        assert_eq!(crate::fork::require_capped(Version(41), Version(40)).unwrap_err().code, crate::errors::FORK_UNFLUSHED);
+        assert!(crate::fork::require_capped(Version(35), Version(12)).is_err(), "the log position would refuse a sound birth");
     }
 
     /// SHARD-v2 R60 §2 H2 (unrun): a fenced stream holding nothing above its root through the cut keeps the root, which covers it

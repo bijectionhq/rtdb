@@ -1097,16 +1097,17 @@ impl Seats {
         if self.databases.opener().disposed(db.0).await? {
             return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} is disposed")));
         }
-        let (root, basis) = match plan {
+        let (root, basis, successor) = match plan {
             BirthPlan::Created { window, census } => {
                 let cold = RootImage::empty_birth(*window, census.clone())?;
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::placed_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold).await?;
-                (cold.root, RootBasis::Empty)
+                (cold.root, RootBasis::Empty, None)
             }
             BirthPlan::Forked { parent, cut_position, filter, window } => {
-                self.fork_root(*parent, db, *cut_position, filter.as_ref(), *window).await?
+                let (root, basis) = self.fork_root(*parent, db, *cut_position, filter.as_ref(), *window).await?;
+                (root, basis, None)
             }
             BirthPlan::LossSuccessor { lost, .. } => self.loss_successor_root(*lost, db).await?,
         };
@@ -1114,7 +1115,7 @@ impl Seats {
         let created = match basis {
             RootBasis::Empty => log.create(root).await,
             basis => {
-                let deadlines = self.fork_reaction_roots(db, &root).await?;
+                let deadlines = self.fork_reaction_roots(db, &root, successor.as_ref()).await?;
                 log.adopt_fork_with_deadlines(root, basis, deadlines).await
             }
         };
@@ -1246,13 +1247,16 @@ impl Seats {
 
     /// The root a declared-loss successor is born on: a fork of `lost`'s newest checkpoint, which for the lost home of a database
     /// of shards is its successor `D′` composed at its cut (SHARD-v2 R60 §2 H1–H5, S5), or an unflushed successor of its birth
-    /// basis.
-    async fn loss_successor_root(&self, lost: Db, successor: Db) -> Result<(Bytes, RootBasis)> {
+    /// basis. For `D′` it also answers what its deadline state is composed from at `u = C` (SHARD-v2 R60 P1 §4, seam D): the cut and
+    /// every owner's root the composition flushed or listed, which home's checkpoint alone does not list.
+    async fn loss_successor_root(
+        &self, lost: Db, successor: Db,
+    ) -> Result<(Bytes, RootBasis, Option<rtdb_writer::plane::SuccessorSources>)> {
         let (durable, _) = self.durable(lost).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let lost_log = self.own.database(lost.0);
         let birth_time = rtdb_log::KeeperTime::new(&lost_log).witness(rtdb_log::time::fresh_nonce()).await?.upper();
-        let (cold, basis) = match &durable {
+        let (cold, basis, sources) = match &durable {
             DurablePoint::Checkpoint(checkpoint) => {
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, birth_time).await?
             }
@@ -1264,7 +1268,8 @@ impl Seats {
                 let born_at = match &durable { DurablePoint::Fork { cap, .. } => logkeeper_contract::Lsn(cap.0), _ => logkeeper_contract::Lsn(0) };
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.require_unplaced_since(&lost_log, born_at).await?;
                 let buffers = self.databases.opener().buffers();
-                rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, birth_time).await?
+                rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, birth_time).await
+                    .map(|(cold, basis)| (cold, basis, None))?
             }
         };
         if let RootBasis::Fork { parent, .. } = &basis
@@ -1273,7 +1278,7 @@ impl Seats {
         {
             self.databases.opener().parent_roots().remember_object(parent.db.clone(), &image);
         }
-        Ok((cold.root, basis))
+        Ok((cold.root, basis, sources))
     }
 
     // ---------------------------------------------------------------------------------------------
