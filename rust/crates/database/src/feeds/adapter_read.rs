@@ -1,7 +1,7 @@
 //! Durable sections and row histories pinned for the passive typed engine.
 
 use rtdb_value::timestamp::Timestamp;
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 
 use async_trait::async_trait;
 use crate::{
@@ -15,11 +15,12 @@ use crate::{
 use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
 use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, derive::version_of, section_coverage};
+use rtdb_fold_persisted::persisted::RowWindowAllowance;
 use rtdb_index::{projection::VersionId, ranked_sections::RankedSectionsAtPlace, router::CommittedRouter, section::{ScanDirection, SectionKey}};
 use rtdb_typed::{
     model::{Defined, SectionCoverage, TableName, held_table},
     query::{Query, Shape},
-    read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
+    read::{self, AdapterOrigin, AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, RowRange, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
     seek::Index,
 };
@@ -114,6 +115,7 @@ pub(crate) async fn read_typed_at(
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
     shard_read: Option<(&ShardReads, &ReadAdmission)>, record_answers: bool, work: &read::ReadWork,
 ) -> Result<AdapterRows> {
+    for query in queries { read::require_primary_ranges(query)?; }
     let placed_database = !head.shard_placement().is_absent();
     let indexed = queries.iter().any(|query| query.predicate.has_membership());
     let mut admission = storage.read_budget()?;
@@ -750,6 +752,48 @@ impl SectionSource for DurableSections<'_> {
         Ok(found)
     }
 
+    async fn primary_rows(&self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, budget: &mut ReadBudget) -> Result<RowWindow> {
+        let table = def.def.table.table_ref();
+        let mut allowance = RowWindowAllowance::new(limit);
+        let mut window = RowWindow::new(limit);
+        let wanted = limit.get() + 1;
+        let visibility = visibility_at_cut(self.head, &table, self.cut.basis);
+        let access = self.scope.for_table(visibility.is_some());
+        let visible = |cells: &StructFields<Value>| access.admits(visibility.and_then(|column| column.label(cells)));
+        let tables = BTreeSet::from([table.clone()]);
+        for range in ranges {
+            let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined) else { break; };
+            let owner_range;
+            let (captured, owner) = match self.placed.as_ref().filter(|_| self.placed_read(&table)) {
+                None => (&self.range, None),
+                Some(placed) => {
+                    let mut owners = match &range.place {
+                        Some(place) => self.owners_of(&table, place)?,
+                        None => placed.heads.keys().copied().collect(),
+                    };
+                    let Some(owner) = owners.pop_first().filter(|_| owners.is_empty()) else {
+                        return Err(Anomaly::from_code(rtdb_value::errors::ROW_PAGE_UNBOUNDED,
+                            "A primary key range shared by several shard owners has no bounded read port"));
+                    };
+                    let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;
+                    owner_range = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
+                    (&owner_range, Some(owner))
+                }
+            };
+            let keys = byte_range(range.keys.clone())?;
+            let found = captured.seek_row_window(&table, &keys, remaining, &mut allowance, budget).await?;
+            window.keys_examined += found.len();
+            for (id, events) in found {
+                visit_row_versions(captured, self.cut, self.cut.system_time, def, &id, &events, visible, |version, row| {
+                    if let Some(owner) = owner && !self.owns_version(owner, &table, &row.0.place, version)? { return Ok(()); }
+                    budget.charge(row.0.charged_bytes() as u64)?;
+                    window.push(row)
+                }).await?;
+            }
+        }
+        Ok(window)
+    }
+
     async fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut ReadBudget)
         -> Result<IndexSections>
     {
@@ -882,11 +926,22 @@ async fn row_versions(
     captured: &OrderedRanges<'_>, cut: Cut, live_at: Timestamp, defined: &Defined, id: &EntityId, events: &[StoredEvent],
     visible: impl Fn(&StructFields<Value>) -> bool,
 ) -> Result<Vec<(VersionId, AdapterRow)>> {
+    let mut rows = Vec::new();
+    visit_row_versions(captured, cut, live_at, defined, id, events, visible, |version, row| {
+        rows.push((version, row));
+        Ok(())
+    }).await?;
+    Ok(rows)
+}
+
+async fn visit_row_versions(
+    captured: &OrderedRanges<'_>, cut: Cut, live_at: Timestamp, defined: &Defined, id: &EntityId, events: &[StoredEvent],
+    visible: impl Fn(&StructFields<Value>) -> bool, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
+) -> Result<()> {
     let EntityId::Binary(id) = id else { return Err(not_typed(&defined.def.table)) };
     let table = defined.def.table.table_ref();
     let own = cut.basis.database_id();
     let mut covered = Vec::new();
-    let mut rows = Vec::new();
     for event in captured.history(&table, events) {
         let stored = match &event.operation {
             StoredOperation::Put(stored) => Some(stored),
@@ -903,13 +958,13 @@ async fn row_versions(
             for (from, to) in shown {
                 let row = cells::row(defined, id, Interval::from_micros(from, to)?, stored)?;
                 if row.live_at(live_at.0) {
-                    rows.push((version_of(&event), (row, origin)));
+                    visit(version_of(&event), (row, origin))?;
                 }
             }
         }
         rtdb_index::derive::cover(&mut covered, lo, hi);
     }
-    Ok(rows)
+    Ok(())
 }
 
 /// The typed tables defined at the captured cut, with the built-in `sys.held`.

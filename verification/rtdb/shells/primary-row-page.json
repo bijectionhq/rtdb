@@ -5,6 +5,24 @@
       "require": {
         "a Rows window cannot materialize beyond the limit plus one block": "(?s)fn seek_row_window\\(.*?wanted: Some\\(wanted\\.get\\(\\)\\).*?&\\|_\\| true, Some\\(allowance\\).*?let rows = limit\\.get\\(\\)\\.saturating_add\\(rtdb_format::trie::TrieConfig::default\\(\\)\\.page_limit\\(\\)\\);.*?Self \\{ unread: rows, unretained: rows \\}.*?self\\.unread\\.checked_sub\\(rows\\)\\.ok_or_else\\(row_window_exhausted\\)\\?;.*?self\\.unretained\\.checked_sub\\(1\\)\\.ok_or_else\\(row_window_exhausted\\)\\?;.*?if allowance\\.is_some\\(\\) && !ordered_live \\{ return Err\\(row_window_exhausted\\(\\)\\); \\}.*?allowance\\.read\\(1\\)\\?;.*?allowance\\.read\\(keyed\\[\\*trie\\]\\.page_rows\\(\\*page, &self\\.memory\\)\\.await\\?\\)\\?;.*?keyed\\[\\*trie\\]\\.events.*?allowance\\.retain\\(\\)\\?;.*?allowance\\.read\\(keyed\\.page_rows\\(page, &self\\.memory\\)\\.await\\?\\)\\?;.*?keyed\\.events\\(page"
       }
+    },
+    {
+      "paths": ["rust/crates/typed/src/read/primary.rs"],
+      "require": {
+        "primary Rows seek a bounded window after the storage key": "(?s)if let Some\\(\\(key, valid_start\\)\\) = after \\{.*?else \\{ seek::row_point\\(key\\)\\.1 \\}.*?let window = source\\.primary_rows\\(defined, &ranges\\(&query\\.predicate, after\\), rows, budget\\)\\.await\\?;.*?if page\\.len\\(\\) == limit \\{ return Ok\\(Answer::Rows \\{ rows: page, resume: last \\}\\); \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/feeds/adapter_read.rs"],
+      "require": {
+        "hosted primary Rows share one allowance across ranges and stop after one lookahead": "(?s)async fn primary_rows\\(.*?let mut allowance = RowWindowAllowance::new\\(limit\\);.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let Some\\(remaining\\) = NonZeroUsize::new\\(wanted - window\\.keys_examined\\) else \\{ break; \\};.*?captured\\.seek_row_window\\(&table, &keys, remaining, &mut allowance, budget\\)\\.await\\?;.*?window\\.keys_examined \\+= found\\.len\\(\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/memory/source.rs"],
+      "require": {
+        "embedded primary Rows hydrate only the bounded ordered prefix": "(?s)async fn primary_rows\\(.*?let wanted = limit\\.get\\(\\) \\+ 1;.*?let remaining = wanted - window\\.keys_examined;.*?table\\.rows\\.range\\(range\\.keys\\.0\\.clone\\(\\)\\.\\.\\).*?\\.take\\(remaining\\) \\{.*?window\\.keys_examined \\+= 1;.*?window\\.admit_history\\(history\\.len\\(\\), def\\.def\\.valid_time\\)\\?;"
+      }
     }
   ]
 }

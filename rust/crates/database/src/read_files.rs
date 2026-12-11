@@ -2,7 +2,7 @@ use super::read_capture::CapturedHead;
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_persisted::{HeadState, catalog::CatalogTrie, persisted::{self, KeySeek, RangeSeek, ReadKey, ReadSet}, catalog::Admission};
+use rtdb_fold_persisted::{HeadState, catalog::CatalogTrie, persisted::{self, KeySeek, RangeSeek, ReadKey, ReadSet, RowWindowAllowance}, catalog::Admission};
 use rtdb_format::event::StoredEvent;
 use rtdb_format::batch::EventBatch;
 use rtdb_unit_store::cache::BufferPool;
@@ -127,6 +127,13 @@ impl DatabaseFiles {
         counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
     ) -> Result<RangeSeek> {
         persisted::seek_ranges(head, &self.0, table, cut, seeks, counts, admission).await
+    }
+
+    pub(crate) async fn seek_row_window(
+        &self, head: &HeadState, table: &TableRef, cut: Cut, range: &rtdb_value::id::TypedRange,
+        wanted: std::num::NonZeroUsize, allowance: &mut RowWindowAllowance, admission: &mut Admission,
+    ) -> Result<RangeSeek> {
+        persisted::seek_row_window(head, &self.0, table, cut, range, wanted, allowance, admission).await
     }
 
     pub(crate) async fn visit_full_trie_events(

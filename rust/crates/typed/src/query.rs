@@ -79,6 +79,8 @@ pub enum Shape {
     Describe,
     /// A page of row identities in the member unit index's key order.
     UnitRows { project: Projection, limit: u32, after: Option<Keyset> },
+    /// A page in primary storage-key order.
+    PrimaryRows { project: Projection, limit: u32, after: Option<Keyset> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,6 +219,23 @@ impl Query {
                         || !(1..=crate::model::MAX_KEY_BYTES).contains(&id.len()) || !self.predicate.admits_place(place)
                     {
                         return Err("The unit cursor must name a row key in the selected places".into());
+                    }
+                }
+                Ok(())
+            }
+            Shape::PrimaryRows { project: projection, after, .. } => {
+                project(projection)?;
+                if !self.staged.is_empty() || self.section_after.is_some() {
+                    return Err("A primary row page requires a committed view and a storage-key continuation".into());
+                }
+                if let Some(after) = after {
+                    let (key, _) = crate::read::primary_cursor(after, def.valid_time)
+                        .ok_or("A primary row cursor holds a binary storage key and, for valid-time tables, a valid start")?;
+                    let Some((place, id)) = rtdb_value::place::split_key(key) else { return Err("Invalid primary row cursor key".into()); };
+                    if !(1..=super::model::MAX_KEY_BYTES).contains(&place.len())
+                        || !(1..=super::model::MAX_KEY_BYTES).contains(&id.len()) || !self.predicate.admits_place(place)
+                    {
+                        return Err("A primary row cursor must name a row key in the selected places".into());
                     }
                 }
                 Ok(())

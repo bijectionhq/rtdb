@@ -8,6 +8,7 @@ use crate::query::Answer;
 pub enum AccessPath {
     NoAccess,
     PlaceSeek,
+    PrimaryKeySeek,
     OrderedIndexSeek,
     UnitsSeek,
     WholeTable,

@@ -23,6 +23,14 @@ Every nominated identity counts against the window, including one with no surviv
 Before decoding a new block body the reader charges its Arrow row count to the allowance shared across the page's ranges.
 Live nominations and distinct block rows share a limit of the page size plus one default trie block.
 The reader also caps retained history versions at that limit and returns `rtdb.read/row-page-unbounded` if a layout or history exceeds the allowance.
+`typed.primary-rows` opts into `Query.primary_rows`, which uses the same evaluator for embedded and hosted reads.
+It reads explicit places in storage-key order or considers the table's entire key interval as one range.
+Its resume is a binary storage key with an extra valid start for a valid-time table.
+The resume is exclusive and independent of the retained cut, so an exact read can repeat the sweep basis and a head read can advance it.
+The evaluator considers at most the requested number of identities and one lookahead; when a sparse read cannot return an admitted continuation it refuses.
+A placed range uses the sole owner admitted at the cut, including on an independently seated replica.
+A range shared by several owners needs the SHARD bounded read port before the reader can serve it.
+`QueryWork.PRIMARY_KEY_SEEK` counts admitted row slices examined in the window.
 `rtdb-value::id::TableIids` binds table identities from the snapshot to lineage keying supplied by `rtdb-keys`.
 `rtdb-value::id::RowIids` applies the captured table's placement class to derive row identities through that same keying port.
 Index-time resolution reads through `CatalogSnapshot::overlaid`, which resolves tables only within its one database by construction, so no transaction-scope check remains.

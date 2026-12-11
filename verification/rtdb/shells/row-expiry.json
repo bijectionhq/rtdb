@@ -76,7 +76,7 @@
       ],
       "require": {
         "the typed row seek defaults to the cut's time": "live_at\\.unwrap_or\\(self\\.cut\\.system_time\\)",
-        "a typed read answers only rows live at its evaluation time": "if\\s+row\\.live_at\\(live_at\\.0\\)\\s*\\{\\s*rows\\.push"
+        "a typed read answers only rows live at its evaluation time": "if\\s+row\\.live_at\\(live_at\\.0\\)\\s*\\{\\s*visit\\(version_of\\(&event\\), \\(row, origin\\)\\)\\?;"
       }
     }
   ]

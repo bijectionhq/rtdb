@@ -18774,6 +18774,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
 
+    def test_primary_row_page_stops_after_the_window_in_both_sources(self):
+        for law, original, replacement in (
+            ("primary Rows seek a bounded window after the storage key",
+             "else { seek::row_point(key).1 }", "else { key.to_vec() }"),
+            ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
+             "NonZeroUsize::new(wanted - window.keys_examined)", "NonZeroUsize::new(wanted)"),
+            ("embedded primary Rows hydrate only the bounded ordered prefix",
+             ".take(remaining) {", ".take(usize::MAX) {"),
+        ):
+            self.check_rejected_replacements("primary-row-page", law, original, (replacement,))
+
     def test_embedded_ranked_answer_uses_the_serving_source_after_the_matcher(self):
         for law, original, replacement in (
             ("embedded ranked replay uses admitted sections and the assigned clock only after a possible change",

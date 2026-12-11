@@ -1355,6 +1355,42 @@ async fn a_typed_read_is_served_from_a_placed_database_without_a_sql_session() {
 }
 
 #[tokio::test]
+async fn primary_rows_report_one_page_of_work_on_a_large_live_table() {
+    use rtdb_typed::{model::Value, query::{Projection, Shape}, read::AccessPath};
+    use rtdb_value::place::row_key;
+
+    let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    submit_typed!(&writer, epoch, 0, vec![notes_definition()]);
+    for batch in 0..4u16 {
+        let start = batch * 1024;
+        let rows = (start..start + 1024).map(|key| note_write(&key.to_be_bytes(), Some("value"))).collect();
+        submit_typed!(&writer, epoch, (batch + 1) as u8, rows);
+    }
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let scope = rtdb_value::labels::ReaderScope::Unrestricted;
+    let mut after = None;
+    for first in [0u16, 4] {
+        let query = notes_query(Shape::PrimaryRows { project: Projection::All, limit: 4, after });
+        let (page, _) = driver.adapter_read(
+            vec![query], None, rtdb_database::feeds::AdapterReadEvidence::None, &scope, &cancel, true,
+        ).await.unwrap();
+        let (rows, resume) = answered_rows(&page);
+        let ids = rows.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids, (first..first + 4).map(|id| id.to_be_bytes().to_vec()).collect::<Vec<_>>());
+        assert_eq!(resume.as_ref().unwrap().0, vec![Value::Binary(row_key(b"public", &(first + 3).to_be_bytes()))]);
+        let [work] = page.work.as_slice() else { panic!("expected one query work report") };
+        assert_eq!(work.access, AccessPath::PrimaryKeySeek);
+        assert_eq!((work.rows_examined, work.rows_returned), (5, 4));
+        after = resume;
+    }
+}
+
+#[tokio::test]
 async fn typed_read_work_excludes_superseded_and_deleted_versions_across_files() {
     let mut writes = Vec::<(&[u8], Option<&str>)>::new();
     for (index, key) in [b"a" as &[u8], b"ab", b"b", b"ba", b"bb", b"c", b"ca", b"d"].into_iter().enumerate() {

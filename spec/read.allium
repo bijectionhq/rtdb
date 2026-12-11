@@ -114,6 +114,11 @@ entity TypedRead {
     -- It checks the block's row count before decoding its body and may process at most the page limit plus one default trie block of nominations and distinct block rows.
     -- Its retained versions are bounded independently by the same allowance.
     -- It refuses with a typed anomaly if the source cannot honor the bound.
+    -- PrimaryRows uses the same primary-key window in embedded and hosted reads.
+    -- Its continuation is exclusive by storage key and valid start where the table has valid time.
+    -- The caller can reopen a retained cut or use a new cut for the next page.
+    -- A continuation names an admitted returned row, and an unresolved empty matching prefix is refused.
+    -- A sharded primary range uses the cut's sole owner for that range until the shard read port provides bounded multi-owner merge.
     -- A query is sought at its places alone: every row at each place, or the rows named by an ordered index's entries at the cut.
     -- When resolving nominated row histories, a data page can be omitted if its authenticated system-time upper bound is strictly older than every candidate key's settling version that the page could contain.
     -- A key settles at an erase or when the versions already read cover every valid instant.

@@ -41,6 +41,7 @@
     "typed.place-set-interval-set",
     "typed.place-set-row-witness",
     "typed.place-set-union",
+    "typed.primary-rows",
     "typed.read-request-bytes",
     "typed.reaction-dues",
     "typed.shared-answer-recipe-budget",

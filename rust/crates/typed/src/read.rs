@@ -38,8 +38,11 @@ use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedR
 use crate::summary_witness::{CoveredInputs, GroupInputs, SummaryWitness};
 use crate::{index_projection::{ordered_slices, section_key}, filter::{Keyset, MembershipOperand, MembershipRegistry, MembershipSelectorRef, Predicate, ValidSelect}, model::{ColumnType, Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
 
+mod primary;
 mod work;
 
+pub use primary::{RowRange, RowWindow, require_primary_ranges};
+pub(crate) use primary::primary_cursor;
 pub use work::{AccessPath, QueryWork, ReadWork, WorkClock};
 
 /// An operation of a typed read at one cut.
@@ -189,6 +192,8 @@ pub trait SectionSource: OwnerSectionSource {
         -> impl Future<Output = Result<Vec<Vec<u8>>>> + Send;
     fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
+    fn primary_rows(&self, def: &Defined, ranges: &[RowRange], limit: std::num::NonZeroUsize, budget: &mut Self::Budget)
+        -> impl Future<Output = Result<RowWindow>> + Send;
     fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;
     fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
@@ -521,6 +526,7 @@ async fn answer_at<S: SectionSource>(
     }
     let names: BTreeSet<_> = queries.iter().filter(|query| !query.is_describe()).map(|query| query.predicate.table.clone()).collect();
     let staged_additions = queries.iter().map(|query| {
+        require_primary_ranges(query)?;
         let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
         query.check(&defined.def).map_err(invalid_predicate)?;
         if let Shape::Text { after: Some(after), .. } | Shape::Fuse { after: Some(after), .. }
@@ -588,7 +594,7 @@ async fn answer_at<S: SectionSource>(
     let visible_table = |name: &TableName| scope.for_table(captured.visibility_column(&name.table_ref()).is_some()) != RowAccess::Hidden;
     let remaining = queries.iter().enumerate().filter(|(number, query)| {
         !query.is_describe() && !units.contains_key(number) && !ordered_queries.contains_key(number) && !query.predicate.has_membership()
-            && visible_table(&query.predicate.table)
+            && !matches!(query.shape, Shape::PrimaryRows { .. }) && visible_table(&query.predicate.table)
     });
     let seeks = ordered_seeks(captured, remaining, definitions);
     let entry_tables = units.keys().map(|&number| &queries[number].predicate.table)
@@ -605,7 +611,7 @@ async fn answer_at<S: SectionSource>(
         if access == RowAccess::Hidden {
             for &(number, query) in &selected {
                 match &query.shape {
-                    Shape::UnitRows { .. } => {
+                    Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => {
                         section_answers.insert(number, (Answer::Rows { rows: Vec::new(), resume: None }, None));
                     }
                     Shape::Text { .. } => {
@@ -663,6 +669,16 @@ async fn answer_at<S: SectionSource>(
             }
         }
         for &(number, query) in &selected {
+            if matches!(query.shape, Shape::PrimaryRows { .. }) {
+                let mut telemetry = work.get_mut(number);
+                let started = clock.map(|now| now());
+                let result = primary::answer(captured, defined, query, admission, telemetry.as_deref_mut()).await;
+                if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
+                    telemetry.elapsed(clock, started);
+                }
+                section_answers.insert(number, (result?, None));
+                continue;
+            }
             if let Some(unit) = units.get(&number) {
                 let started = clock.map(|now| now());
                 let destinations = indexed[number].as_ref().map(|(places, _)| places);
@@ -764,6 +780,7 @@ async fn answer_at<S: SectionSource>(
         }
         let selected = selected.into_iter().filter(|(number, query)| {
             !units.contains_key(number) && !ordered_queries.contains_key(number) && !is_section_query(query)
+                && !matches!(query.shape, Shape::PrimaryRows { .. })
         });
         if selected.clone().next().is_none() {
             rows.insert(name.clone(), Vec::new());
@@ -2016,6 +2033,6 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
             Answer::Groups(groups.finish())
         }
         Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. }
-        | Shape::Describe | Shape::UnitRows { .. } => unreachable!(),
+        | Shape::Describe | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } => unreachable!(),
     }
 }

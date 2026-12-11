@@ -1652,6 +1652,40 @@ mod tests {
     }
 
     #[test]
+    fn primary_rows_resume_in_storage_order_at_fresh_and_pinned_cuts() {
+        use crate::filter::Keyset;
+        use rtdb_value::place::row_key;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let with_place = |id, place: &[u8]| {
+            let mut mutation = put(id, "row", b"subject");
+            let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+            row.place = place.to_vec();
+            mutation
+        };
+        apply(&mut db, 2, vec![with_place(1, b"aa"), with_place(3, b"z"), with_place(5, b"z")]);
+        let read = |db: &MemoryDatabase, at, after| {
+            let mut query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after }, ..text() };
+            query.predicate.places.clear();
+            let instant = std::time::Instant::now();
+            let clock = || instant;
+            let mut read = complete(db.read(&[query], at, &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, Some(&clock)))
+                .unwrap();
+            let Answer::Rows { rows, resume } = read.result.answers.remove(0).answer else { panic!("primary rows") };
+            assert_eq!(read.result.work[0].access, read::AccessPath::PrimaryKeySeek);
+            assert_eq!(read.result.work[0].rows_examined, 2);
+            (read.cut.basis.position(), rows[0].0.key(), resume)
+        };
+        let (cut, key, resume) = read(&db, None, None);
+        assert_eq!(key, row_key(b"z", &[3]));
+        assert_eq!(resume, Some(Keyset(vec![Value::Binary(key)])));
+        apply(&mut db, 3, vec![with_place(0, b"z"), with_place(4, b"z")]);
+        assert_eq!(read(&db, Some(cut), resume.clone()).1, row_key(b"z", &[5]));
+        assert_eq!(read(&db, None, resume).1, row_key(b"z", &[4]));
+    }
+
+    #[test]
     fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
         use crate::submit::UniqueCondition;
 

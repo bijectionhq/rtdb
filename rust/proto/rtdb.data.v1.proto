@@ -1354,6 +1354,16 @@ message Query {
     // no cut. Omit ReadRequest.at to choose a fresh cut for each page.
     Keyset after = 3;
   }
+  // One committed page in ascending primary storage-key order.
+  message PrimaryRows {
+    Projection project = 1;
+    // Number of visible row slices. Zero selects the default; at most 4096.
+    uint32 limit = 2;
+    // Echo Answer.Rows.resume, exclusive. It holds a binary storage key
+    // followed by a valid start on valid-time tables. Omit ReadRequest.at
+    // to select a fresh cut or supply a retained cut for a pinned sweep.
+    Keyset after = 3;
+  }
   message Aggregate {
     repeated string group_by = 1;
     repeated Measure measures = 2;
@@ -1471,6 +1481,7 @@ message Query {
     Fuse fuse = 21;
     Describe describe = 23;
     UnitRows unit_rows = 24;
+    PrimaryRows primary_rows = 25;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;
@@ -1605,6 +1616,7 @@ message QueryWork {
     SPATIAL = 9;
     FUSE = 10;
     TOTAL = 11;
+    PRIMARY_KEY_SEEK = 12;
   }
 
   AccessPath access = 1;
@@ -1707,8 +1719,8 @@ message Answer {
     // BM25 sorts descending. Spatial distance sorts ascending in metres.
     // Spatial containment and intersection matches have score zero.
     bytes arrow_ipc = 1;
-    // The last row's position when more rows follow. For Query.UnitRows this
-    // is one binary storage key independent of the page's cut.
+    // The last returned row's position if the scan can continue.
+    // UnitRows and PrimaryRows carry cut-independent positions.
     Keyset resume = 2;
     // The last hit's position when more ranked matches follow.
     RankedCursor ranked_resume = 3;

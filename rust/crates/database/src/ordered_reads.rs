@@ -1,7 +1,7 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
-use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, persisted::KeySeek};
+use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance}};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
 use rtdb_index::section::SectionKey;
 use rtdb_value::index_key::KeyRange;
@@ -45,6 +45,15 @@ impl<'a> OrderedRanges<'a> {
         let seek = self.storage.seek_ranges(&self.head, table, self.cut, &seeks, &counts, &mut budget.0).await?;
         tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
         Ok(seek.entries)
+    }
+
+    pub(crate) async fn seek_row_window(
+        &self, table: &TableRef, range: &TypedRange, wanted: std::num::NonZeroUsize,
+        allowance: &mut RowWindowAllowance, budget: &mut ReadBudget,
+    ) -> Result<Vec<(EntityId, Vec<StoredEvent>)>> {
+        let seek = self.storage.seek_row_window(&self.head, table, self.cut, range, wanted, allowance, &mut budget.0).await?;
+        tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
+        Ok(seek.entries.into_iter().next().expect("one storage-key range"))
     }
 
     pub fn visible<'e>(&self, table: &TableRef, events: &'e [StoredEvent]) -> Option<&'e StoredEvent> {

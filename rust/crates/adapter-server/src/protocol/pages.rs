@@ -402,6 +402,7 @@ pub(super) fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork
     let access = match work.access {
         AccessPath::NoAccess => Wire::NoAccess,
         AccessPath::PlaceSeek => Wire::PlaceSeek,
+        AccessPath::PrimaryKeySeek => Wire::PrimaryKeySeek,
         AccessPath::OrderedIndexSeek => Wire::OrderedIndexSeek,
         AccessPath::UnitsSeek => Wire::UnitsSeek,
         AccessPath::WholeTable => Wire::WholeTable,

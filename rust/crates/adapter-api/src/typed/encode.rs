@@ -310,6 +310,11 @@ pub fn query_to_wire(
             limit: *limit,
             after: after.as_ref().map(keyset_to_wire),
         }),
+        Shape::PrimaryRows { project, limit, after } => q::Shape::PrimaryRows(q::PrimaryRows {
+            project: projected(project),
+            limit: *limit,
+            after: after.as_ref().map(keyset_to_wire),
+        }),
         Shape::Count => q::Shape::Count(proto::Empty {}),
         Shape::Aggregate { group_by, measures } => q::Shape::Aggregate(q::Aggregate {
             group_by: group_by.clone(),

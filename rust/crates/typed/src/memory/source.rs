@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::{Arc, OnceLock}};
+use std::{collections::BTreeSet, num::NonZeroUsize, sync::{Arc, OnceLock}};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{
@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
-use crate::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, SectionSource, VectorRouting}, seek::places_key};
+use crate::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, RowRange, RowWindow, SectionSource, VectorRouting}, seek::places_key};
 
 use super::{CarryBook, State};
 
@@ -162,6 +162,29 @@ impl SectionSource for MemorySections<'_> {
             entries.push(rows);
         }
         Ok(entries)
+    }
+
+    async fn primary_rows(&self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, budget: &mut Budget) -> Result<RowWindow> {
+        let table = &self.state.tables[&def.def.table];
+        let visibility = table.visibility.as_ref();
+        let access = self.scope.for_table(visibility.is_some());
+        let wanted = limit.get() + 1;
+        let mut window = RowWindow::new(limit);
+        for range in ranges {
+            let remaining = wanted - window.keys_examined;
+            if remaining == 0 { break; }
+            for (_, history) in table.rows.range(range.keys.0.clone()..).take_while(|(key, _)| inside(&range.keys, key)).take(remaining) {
+                window.keys_examined += 1;
+                window.admit_history(history.len(), def.def.valid_time)?;
+                for (row, event) in table.visible(history, |event| event.erased(self.erased)) {
+                    if row.live_at(self.cut.system_time.0) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
+                        budget.charge(row.charged_bytes() as u64)?;
+                        window.push((row, event.origin(self.database)))?;
+                    }
+                }
+            }
+        }
+        Ok(window)
     }
 
     async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &[CommittedRouter], budget: &mut Budget) -> Result<HeldSections> {
