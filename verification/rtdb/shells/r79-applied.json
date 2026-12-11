@@ -7,9 +7,9 @@
       }
     },
     {
-      "paths": ["rust/crates/shard/src/plane.rs"],
+      "paths": ["rust/crates/shard/src/multi/sharded.rs"],
       "require": {
-        "an Exact placed receipt opens its owner's original archive or log (R79 §3.5)": "reads\\.exact_applied_frame\\(database\\.options\\(\\)\\.database, &receipt\\)\\.await\\?"
+        "an Exact placed receipt opens its owner's original archive or log (R79 §3.5)": "self\\.applied_through\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*let seal = match self\\.sharded\\(\\)\\.map\\(Sharded::reads\\) \\{\\s*Some\\(reads\\) if matches!\\(receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Applied \\{ \\.\\. \\}\\)\\)\\s*&& reads\\.placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) > 0\\s*&& receipt\\.basis\\.position\\(\\) >= reads\\.placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) =>\\s*\\{\\s*reads\\.exact_applied_frame\\(self\\.options\\(\\)\\.database, &receipt\\)\\.await\\?"
       }
     },
     {

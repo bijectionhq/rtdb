@@ -1595,6 +1595,8 @@ pub trait ShardedCore: Send + Sync {
     fn sharded_or_refuse(&mut self) -> Result<&mut Sharded>;
     /// Answers `request` through the shard writer that owns its anchor place ([`Sharded::transact`]).
     async fn shard_transact(&mut self, request: &GuardedWrite) -> Result<Receipt>;
+    /// Brings home's view through a durable typed receipt before opening the original seal of its batch.
+    async fn shard_seal(&mut self, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>;
     /// Routes `request` to the queue of the shard writer that owns its anchor place ([`Sharded::dispatch`]), which
     /// answers on `reply`; at N = 1 it is refused, as no shard runtime runs.
     fn shard_dispatch(&mut self, request: ShardRequest, reply: Reply);
@@ -2051,6 +2053,20 @@ impl ShardedCore for WriterCore {
 
     async fn shard_transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
         self.sharded_or_refuse()?.transact(request).await
+    }
+
+    async fn shard_seal(&mut self, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        self.applied_through(receipt.basis.position()).await?;
+        let seal = match self.sharded().map(Sharded::reads) {
+            Some(reads) if matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. }))
+                && reads.placement.mark_fold_state().placed_from() > 0
+                && receipt.basis.position() >= reads.placement.mark_fold_state().placed_from() =>
+            {
+                reads.exact_applied_frame(self.options().database, &receipt).await?
+            }
+            _ => self.write_view().adapter_exact_seal(&receipt).await?,
+        };
+        Ok((receipt, seal))
     }
 
     fn shard_dispatch(&mut self, request: ShardRequest, reply: Reply) {

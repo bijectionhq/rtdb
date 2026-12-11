@@ -157,7 +157,7 @@ impl Plane for ShardPlane {
     }
 
     async fn seal(&self, core: &mut WriterCore, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        shard_seal(core, receipt).await
+        core.shard_seal(receipt).await
     }
 
     async fn flush(&self, core: &mut WriterCore) -> Result<Option<Lsn>> { core.shard_flush().await }
@@ -709,23 +709,6 @@ pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::Unb
         }
     }
 }
-
-/// The Exact seal of a durable shard typed submit: the actor brings home's merged view through the receipt's frame, then
-/// reads the original seal of the batch holding it, as the main writer's `submit_seal` does.
-pub(crate) async fn shard_seal(database: &mut WriterCore, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-    database.applied_through(receipt.basis.position()).await?;
-    let seal = match database.sharded().map(Sharded::reads) {
-        Some(reads) if matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. }))
-            && reads.placement.mark_fold_state().placed_from() > 0
-            && receipt.basis.position() >= reads.placement.mark_fold_state().placed_from() =>
-        {
-            reads.exact_applied_frame(database.options().database, &receipt).await?
-        }
-        _ => database.write_view().adapter_exact_seal(&receipt).await?,
-    };
-    Ok((receipt, seal))
-}
-
 
 /// The assigned follower's head of every shard (SHARD-v1 §4), home's first: at one shard home's alone;
 /// across shards, beside home's, each shard home's placement gives places, folded from its root and its own

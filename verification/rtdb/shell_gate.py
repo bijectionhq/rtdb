@@ -6669,8 +6669,9 @@ class ShellTests(unittest.TestCase):
         law = "the actor never awaits a typed submit's answer or its seal inside shard_write (SHARD-v2 GroupCommitQueuedWrites)"
         original = "                    let seal_jobs = seal_jobs.clone();\n                    drop(tokio::spawn(async move {\n                        match answer.await {"
         self.check_forbidden_replacements(shell, law, original, (
-            "                    let result = match answer.await {\n                        Ok(receipt) => shard_seal(database, receipt).await,\n                        Err(error) => Err(error),\n                    };\n                    let _ = reply.send(result);\n" + original,
+            "                    let result = match answer.await {\n                        Ok(receipt) => database.shard_seal(receipt).await,\n                        Err(error) => Err(error),\n                    };\n                    let _ = reply.send(result);\n" + original,
             "                    let receipt = answer.await;\n" + original,
+            "                    let _ = database.shard_seal(receipt).await;\n" + original,
         ))
         for law, original, replacement in (
             ("an Exact typed submit's task follows its answer and hands the receipt to the actor to seal",
@@ -6678,6 +6679,8 @@ class ShellTests(unittest.TestCase):
              "if let Err(closed) = Err::<(), _>(std::sync::mpsc::SendError((receipt, reply))) {"),
             ("the actor seals a durable receipt between submissions",
              "let result = Box::pin(database.plane().seal(&mut database, receipt)).await;", "let result = Ok((receipt, None));"),
+            ("the shard plane seals a durable receipt through shard_seal",
+             "core.shard_seal(receipt).await", "Ok((receipt, None))"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -7006,10 +7009,23 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             ('a gap clears the owner vector before its next ask (R87 T5)',
              'update.from != held.to', ('false',)),
+            ('a gap clears the owner vector before its next ask (R87 T5)',
+             'update.home_epoch != held.home_epoch', ('false',)),
+            ('a gap clears the owner vector before its next ask (R87 T5)',
+             'update.top < held.top {\n                return;\n            }',
+             ('update.top < held.top {}',)),
             ('the cached grant bound must be covered by the durable head (R87 T5)',
-             'through <= held.top && last <= durable', ('through <= held.top',)),
+             'through <= held.top && last <= durable', ('through <= held.top', 'last <= durable')),
             ('an inconclusive vector asks Home for completeness (R87 T5)',
-             'self.home().completeness(shard, through).await\n    }\n\n    async fn mark', ('Ok(false)\n    }\n\n    async fn mark',)),
+             'self.home().completeness(shard, through).await\n    }\n\n    async fn mark',
+             ('Ok(true)\n    }\n\n    async fn mark', 'Ok(false)\n    }\n\n    async fn mark')),
+            ('a requested cut uses the grant proof when the applied head falls short (R87 T5)',
+             'self.port.completeness_at_head(self.shard, through, self.progress.applied()).await',
+             ('self.port.completeness(self.shard, through).await',
+              'self.port.completeness_at_head(self.shard, through, through).await')),
+            ('a fresh read judges completeness at its applied stream head (R87 T5)',
+             'self.port.completeness_at_head(self.shard, head, head)',
+             ('self.port.completeness(self.shard, head)', 'self.port.completeness_at_head(self.shard, head, Version(0))')),
             ('a memo replay supplies gossip after cloning the memoed grant (R87 T5)',
              'let mut reply = cell.get_or_try_init(|| self.local.grant(key, ask)).await?.clone();\n        if let Some(granted) = &mut reply {\n            granted.vector = self.home.grant_vector(epoch, seen);',
              ('let mut reply = cell.get_or_try_init(|| self.local.grant(key, ask)).await?.clone();\n        if let Some(granted) = &mut reply {\n            granted.vector = None;',)),
@@ -17746,7 +17762,10 @@ class ShellTests(unittest.TestCase):
             ("the placed coordinator records its ordered participants in each retained copy (R79 §3.5)",
              "share.with_xact_opening(receipt.xact_opening.clone())", ("share.with_xact_opening(None)",)),
             ("an Exact placed receipt opens its owner's original archive or log (R79 §3.5)",
-             "reads.exact_applied_frame(database.options().database, &receipt).await?", ("None",)),
+             "reads.exact_applied_frame(self.options().database, &receipt).await?", ("None",)),
+            ("an Exact placed receipt opens its owner's original archive or log (R79 §3.5)",
+             "self.applied_through(receipt.basis.position()).await?;\n        let seal = match",
+             ("let seal = match",)),
             ("the Xact opens at v plus one under the coordinator's control commitment (R79 §3.5)",
              "version.checked_add(1) == Some(frame.version)", ("version == frame.version",)),
             ("the placed watermark rises only after the actual acknowledgement frame verifies (R79 §3.5)",

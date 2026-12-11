@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/grant_vector.rs"
       ],
       "require": {
-        "a gap clears the owner vector before its next ask (R87 T5)": "let Some\\(mut held\\) = self\\.0\\.take\\(\\) else \\{ return \\};\\s*if update\\.home_epoch != held\\.home_epoch \\|\\| update\\.from != held\\.to"
+        "a gap clears the owner vector before its next ask (R87 T5)": "let Some\\(mut held\\) = self\\.0\\.take\\(\\) else \\{ return \\};\\s*if update\\.home_epoch != held\\.home_epoch \\|\\| update\\.from != held\\.to \\|\\| update\\.top < held\\.top \\{\\s*return;\\s*\\}"
       }
     },
     {
@@ -22,6 +22,15 @@
       ],
       "require": {
         "an inconclusive vector asks Home for completeness (R87 T5)": "if locked\\(&self\\.grant_vector\\)\\.proves\\(shard, through, durable\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*self\\.home\\(\\)\\.completeness\\(shard, through\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/fresh.rs"
+      ],
+      "require": {
+        "a requested cut uses the grant proof when the applied head falls short (R87 T5)": "pub async fn complete\\(&self, through: Version\\) -> Result<bool> \\{(?:\\s*//[^\\n]*)*\\s*if self\\.progress\\.applied\\(\\) >= through \\{\\s*return Ok\\(true\\);\\s*\\}\\s*self\\.port\\.completeness_at_head\\(self\\.shard, through, self\\.progress\\.applied\\(\\)\\)\\.await",
+        "a fresh read judges completeness at its applied stream head (R87 T5)": "if let Some\\(stream\\) = stream \\{\\s*self\\.progress\\.applied_through_at_least\\(stream\\)\\.await;\\s*\\}\\s*let head = self\\.progress\\.applied\\(\\);\\s*if self\\.port\\.completeness_at_head\\(self\\.shard, head, head\\)\\.await\\? \\{\\s*return Ok::<Version, Anomaly>\\(head\\);"
       }
     },
     {
