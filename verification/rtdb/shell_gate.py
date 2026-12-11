@@ -16934,6 +16934,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
+    def test_an_owner_cannot_defer_the_reaction_slot_outside_its_commit(self):
+        law = "the owner frame stages one reaction per custody key before the same append binds its roots (R73)"
+        for original, mutants in (
+            ("roots = edits.stage(&index, roots, &mut timers, &mut ended).await.map_err(before_append)?;",
+             ("roots = before;",)),
+            ("let append = bind(roots)", ("let append = bind(before)",)),
+            ("slots.observe_reaction(reactions.version.0, || edit.next_event)",
+             ("Ok(None)", "slots.observe_reaction(0, || edit.next_event)")),
+            ("slots.consume_reaction(event, through.0, || edit.next_event)", ("Ok(None)",)),
+            ("index.stage_rows_ending(roots, rows, self.transition)",
+             ("index.stage_rows_ending(roots, BTreeMap::new(), self.transition)",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
     def test_a_custody_duty_keeps_its_wake_separate_from_erasable_payload(self):
         shell = "row-deadline-head"
         placement = "a custody duty's rows use its placed key and have no lifetime (R63)"

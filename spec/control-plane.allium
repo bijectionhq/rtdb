@@ -1209,6 +1209,9 @@ value ReactionSlotTransition {
     fired_event_matches: Boolean
     consumed: Boolean
     replacement_eligible: Boolean
+    in_owner_decision: Boolean
+    roots_visible: Boolean
+    owner_append_committed: Boolean
 }
 
 rule AReactionSlotCoalescesMatchingCommits {
@@ -1218,6 +1221,17 @@ rule AReactionSlotCoalescesMatchingCommits {
         transition.observed_after >= transition.observed_before
         if transition.pending_before:
             transition.preserved_event = true
+}
+
+rule AReactionTransitionSettlesWithTheOwnerCommit {
+    -- The owner contributes at most one observation and cursor advance for a custody key at its deciding frame.
+    -- A matching change made by the cursor commit itself is judged before the cursor consumes the old generation.
+    -- The updated slot roots are reserved against that exact append and become visible with the append.
+    when: ReactionAppendStaged(transition)
+    ensures:
+        transition.in_owner_decision = true
+        if transition.roots_visible:
+            transition.owner_append_committed = true
 }
 
 rule AReactionCursorRearmsForUncoveredWork {

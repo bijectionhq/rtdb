@@ -43,6 +43,14 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+      ],
+      "require": {
+        "the owner frame stages one reaction per custody key before the same append binds its roots (R73)": "edits\\.iter\\(\\)\\.flatten\\(\\),\\s*\\|roots\\| RowDeadlineAppend::for_group\\(records, roots\\), segment,[\\s\\S]*?for edits in decisions\\.clone\\(\\) \\{\\s*roots = edits\\.stage\\(&index, roots, &mut timers, &mut ended\\)\\.await\\.map_err\\(before_append\\)\\?;\\s*\\}[\\s\\S]*?let append = bind\\(roots\\)[\\s\\S]*?log\\.reserve_row_deadline_append\\(observed, append\\)\\.await[\\s\\S]*?if let Some\\(reactions\\) = &self\\.reactions \\{\\s*for \\(address, edit\\) in &reactions\\.slots \\{[\\s\\S]*?slots\\.observe_reaction\\(reactions\\.version\\.0, \\|\\| edit\\.next_event\\)[\\s\\S]*?slots\\.consume_reaction\\(event, through\\.0, \\|\\| edit\\.next_event\\)[\\s\\S]*?index\\.stage_rows_ending\\(roots, rows, self\\.transition\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/row_deadlines.rs"
       ],
       "require": {

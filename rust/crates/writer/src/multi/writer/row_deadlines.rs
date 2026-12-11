@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, Versioned, WriteError};
 use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, ExpiryDeadline, RowDeadlineIndex, RowRemovals};
-use rtdb_history::row_deadline::RowAddress;
+use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_log::{DatabaseLog, append_capacity::AppendKind, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}, segment_log::{AppendFailure, SeatedLog, SegmentLogError, append_group_ranges}},
@@ -14,7 +14,8 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
-use rtdb_value::{error::{Anomaly, Result}, id::EntityId, time::Interval, timestamp::Timestamp, value::Value};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, TableRef}, time::Interval, timestamp::Timestamp, value::Value};
+use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority};
 
@@ -25,6 +26,7 @@ pub struct DeadlineEdits {
     edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>,
     transition: DeadlineTransition,
     automatic: AutomaticExpiryEdits,
+    reactions: Option<ReactionDecision>,
     /// The shard whose frame decided them, which a deadline they arm names as its hint (SHARD-v2 R4); `Unsharded` for a
     /// database of one shard.
     target: DueTarget,
@@ -36,7 +38,7 @@ impl DeadlineEdits {
     fn from_append(write: &Append) -> Result<Option<Self>> {
         let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections)? else {
             return Ok((!write.head_removals.is_empty())
-                .then(|| Self { removals: write.head_removals.clone(), edits: Vec::new(), transition: DeadlineTransition::LineageMask, automatic: AutomaticExpiryEdits::default(), target: DueTarget::Unsharded }));
+                .then(|| Self { removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, ..Self::transaction(RowRemovals::default(), Vec::new()) }));
         };
         let application = Self::of_transaction(&tx)?;
         let automatic = AutomaticExpiryEdits::of_transaction(&tx)?;
@@ -48,7 +50,17 @@ impl DeadlineEdits {
     }
 
     fn transaction(removals: RowRemovals, edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>) -> Self {
-        Self { removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), target: DueTarget::Unsharded }
+        Self { removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), reactions: None, target: DueTarget::Unsharded }
+    }
+
+    /// Add the reactions the owner judged for this exact frame, even when it has no ordinary
+    /// deadline edits. Their roots are reserved with the frame that changes rows or advances a cursor.
+    pub fn with_reactions(edits: Option<Self>, reactions: ReactionDecision) -> Option<Self> {
+        if reactions.slots.is_empty() { return edits; }
+        Some(Self {
+            reactions: Some(reactions),
+            ..edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()))
+        })
     }
 
     /// These edits as `shard`'s frame decided them: the deadlines they arm name it as their hint (SHARD-v2 R4).
@@ -96,6 +108,72 @@ impl DeadlineEdits {
             Ok((edit.clone(), receipt.clone()))
         }).collect::<Result<Vec<_>>>()?;
         Ok(Some(Self::transaction(removals, edits)))
+    }
+}
+
+/// One R73 custody key. The source table remains the fired index's discovery table.
+/// The prefix is outside every admitted typed row key, so no client row can own the slot.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ReactionAddress(RowAddress);
+
+impl ReactionAddress {
+    const PREFIX: [u8; 2] = u16::MAX.to_be_bytes();
+
+    /// An enrollment id identifies the member selector and its optional key hash range.
+    pub fn new(table: TableRef, place: &[u8], interest: Uuid) -> Option<Self> {
+        if place.is_empty() || place.len() > rtdb_typed::model::MAX_KEY_BYTES || interest.is_nil() { return None; }
+        let mut row_key = Self::PREFIX.to_vec();
+        row_key.extend(rtdb_value::place::row_key(place, interest.as_bytes()));
+        Some(Self(RowAddress { table, row_key }))
+    }
+
+    /// Recover the logical place and interest from a shared fired-deadline address.
+    pub fn parts(row_key: &[u8]) -> Option<(&[u8], Uuid)> {
+        let (place, id) = rtdb_value::place::split_key(row_key.strip_prefix(Self::PREFIX.as_slice())?)?;
+        let interest = Uuid::from_slice(id).ok()?;
+        (!place.is_empty() && place.len() <= rtdb_typed::model::MAX_KEY_BYTES && !interest.is_nil())
+            .then_some((place, interest))
+    }
+
+    pub fn row(&self) -> &RowAddress { &self.0 }
+}
+
+/// Passive input to the deadline append from one owner's ordered decision at `version`.
+/// Each matched custody key contributes at most one observation and one guarded cursor advance.
+pub struct ReactionDecision {
+    version: Version,
+    slots: BTreeMap<ReactionAddress, ReactionEdit>,
+}
+
+struct ReactionEdit {
+    observed: bool,
+    consumed: Option<(Uuid, Version)>,
+    next_event: Uuid,
+}
+
+impl ReactionDecision {
+    pub fn new(version: Version) -> Self { Self { version, slots: BTreeMap::new() } }
+
+    fn edit(&mut self, address: ReactionAddress) -> &mut ReactionEdit {
+        self.slots.entry(address).or_insert_with(|| ReactionEdit {
+            observed: false, consumed: None, next_event: Uuid::new_v4(),
+        })
+    }
+
+    pub fn observe(&mut self, address: ReactionAddress) {
+        self.edit(address).observed = true;
+    }
+
+    pub fn consume(&mut self, address: ReactionAddress, event: Uuid, through: Version) -> Result<()> {
+        if event.is_nil() || through >= self.version {
+            return Err(reaction_edit_refused("The reaction cursor must name an event and a position before its commit"));
+        }
+        let edit = self.edit(address);
+        if edit.consumed.is_some() {
+            return Err(reaction_edit_refused("The commit advances the same reaction cursor twice"));
+        }
+        edit.consumed = Some((event, through));
+        Ok(())
     }
 }
 
@@ -166,7 +244,7 @@ impl DeadlineBatch {
     pub(super) fn from_writes(writes: &[Append], objects: Option<&RegisterStore>) -> Result<Option<Self>> {
         let edits = writes.iter().map(DeadlineEdits::from_append).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
-            if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty()) {
+            if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty() || edits.reactions.is_some()) {
                 return Err(timer_unavailable());
             }
             return Ok(None);
@@ -402,6 +480,30 @@ impl DeadlineEdits {
                 timers.insert(timer_key, timer(armed));
             }
         }
+        if let Some(reactions) = &self.reactions {
+            for (address, edit) in &reactions.slots {
+                let row = address.row();
+                let slots = match rows.entry(row.clone()) {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, row).await?),
+                };
+                let mut armed = None;
+                if edit.observed {
+                    armed = slots.observe_reaction(reactions.version.0, || edit.next_event)
+                        .map_err(|error| reaction_edit_refused(format!("The reaction wake could not be set: {error:?}")))?;
+                }
+                if let Some((event, through)) = edit.consumed {
+                    armed = slots.consume_reaction(event, through.0, || edit.next_event)
+                        .map_err(|error| reaction_edit_refused(format!("The reaction wake could not be consumed: {error:?}")))?;
+                }
+                if let Some(armed) = armed {
+                    timers.insert((row.clone(), REACTION_PURPOSE.to_owned()), RowDeadlineDue {
+                        target: self.target, table: row.table.clone(), row_key: row.row_key.clone(), role: REACTION_PURPOSE.to_owned(),
+                        at_micros: armed.at_micros, event_id: armed.event_id,
+                    });
+                }
+            }
+        }
         let (next, fired) = index.stage_rows_ending(roots, rows, self.transition).await?;
         ended.extend(fired.into_iter().map(|fired| RowDeadlineDue {
             target: DueTarget::Unsharded,
@@ -462,6 +564,10 @@ fn refused(ordinal: u32, refusal: SlotRefusal) -> Anomaly {
         _ => crate::errors::ROW_DEADLINE_EDIT,
     };
     Anomaly::from_code(code, format!("Row deadline mutation {ordinal} was refused: {refusal:?}"))
+}
+
+fn reaction_edit_refused(message: impl Into<String>) -> Anomaly {
+    Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, message)
 }
 
 fn before_append(error: Anomaly) -> DeadlineAppendFailure {
@@ -571,5 +677,44 @@ mod tests {
         assert_eq!(edits().target, DueTarget::Unsharded);
         assert_eq!(edits().by_shard(ShardId(2)).target, DueTarget::Shard(ShardId(2)));
         assert_eq!(edits().by_shard(ShardId::HOME).target, DueTarget::Shard(ShardId::HOME));
+    }
+
+    #[tokio::test]
+    async fn a_matching_cursor_commit_rearms_through_its_own_write_in_the_deadline_append() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let interest = Uuid::from_u128(3);
+        let address = ReactionAddress::new(TableRef::new("app", "jobs"), b"place", interest).unwrap();
+        assert_eq!(ReactionAddress::parts(&address.row().row_key), Some((b"place".as_slice(), interest)));
+        assert_eq!(ReactionAddress::parts(&rtdb_value::place::row_key(b"place", interest.as_bytes())), None);
+        let mut timers = Timers::new();
+        let mut ended = Vec::new();
+
+        let mut matched = ReactionDecision::new(Version(10));
+        matched.observe(address.clone());
+        matched.observe(address.clone());
+        let roots = DeadlineEdits::with_reactions(None, matched).unwrap()
+            .stage(&index, RowDeadlineRoots::default(), &mut timers, &mut ended).await.unwrap();
+        assert!(ended.is_empty());
+        assert_eq!(timers.len(), 1);
+        let first = std::mem::take(&mut timers).into_values().next().unwrap();
+        let (roots, _) = index.stage_fire(roots, address.row().clone(), REACTION_PURPOSE, first.event_id, 200).await.unwrap().unwrap();
+
+        let mut cursor = ReactionDecision::new(Version(11));
+        cursor.consume(address.clone(), first.event_id, Version(10)).unwrap();
+        cursor.observe(address.clone());
+        let cursor_frame = DeadlineEdits::with_reactions(None, cursor).unwrap().by_shard(ShardId(2));
+        let next = cursor_frame.stage(&index, roots, &mut timers, &mut ended).await.unwrap();
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0].event_id, first.event_id);
+        assert!(next.fired.is_none());
+        assert_eq!(timers.len(), 1);
+        let second = timers.into_values().next().unwrap();
+        assert_ne!(second.event_id, first.event_id);
+        assert_eq!(second.at_micros, 0);
+        assert_eq!(second.target, DueTarget::Shard(ShardId(2)));
+        assert!(matches!(index.slots(next, address.row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::Armed(_))));
+        assert!(matches!(index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::FiredPending(_))));
     }
 }

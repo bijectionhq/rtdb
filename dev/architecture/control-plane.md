@@ -391,6 +391,9 @@ A reaction extends the R63 slot with the greatest matching commit position obser
 Later matching commits raise that position without replacing the armed or fired event.
 A cursor advance consumes the exact pending generation and schedules a fresh, immediately eligible event if any observed change remains past the cursor.
 The shared row-deadline indexes project the firing to the pool and carry the entire slot across an owner handoff.
+The owner's `ReactionDecision` gives the deadline append at most one observation and one guarded cursor advance per custody key at its deciding frame.
+When both occur, staging includes the frame's changes before consuming the old firing.
+The writer reserves the resulting roots against the same keeper group that ordered the changes or cursor.
 
 ## Due queue
 
