@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_db.rs"
+        "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
         "a shard database takes its seat only where its cell quota backstops the database's U (SHARD-v2 R59, the Logkeeper backstop)": "fn\\s+seated\\(&self,\\s+database:\\s+Uuid,\\s+won:\\s+Won\\)\\s+->\\s+Result<Arc<dyn\\s+HomeLog>>\\s+\\{\\s+rtdb_log::backstop\\(won\\.log\\.limits\\.quota_bytes,\\s+self\\.unpublished\\)\\?;"

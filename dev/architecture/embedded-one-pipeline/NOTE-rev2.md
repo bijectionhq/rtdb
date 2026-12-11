@@ -291,7 +291,7 @@ The in-tree concrete calls are `rust/crates/conformance/src/memory.rs:20–38,42
 The unrelated query fixture is defined at `rust/crates/query/src/context.rs:1556–1565`.
 Re-scan workspace imports and shell bindings immediately before the cutover.
 Bijection pins RTDB by Git rev in `Cargo.toml:90–100` at its cited revision.
-The reservation prose reference is also owned by SHARD (`rust/crates/shard/src/home/reservations.rs:49`). Request that its owner update that reference.
+The reservation prose reference is also owned by SHARD (`rust/crates/shard/src/multi/home/reservations.rs:49`). Request that its owner update that reference.
 
 ## 7. Owning specs, proof obligations and future regression cases
 

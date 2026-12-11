@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "the merge back copies the frames it applies, read from its own log, up to the Place": "let\\s*frames\\s*=\\s*own_tail\\(port\\.log\\(\\)\\.as_ref\\(\\),\\s*shard,\\s*giver_root\\.frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s*tail\\s*=\\s*copied_within\\(\\&frames,\\s*unpublished\\)\\?;[\\s\\S]*?home_writer\\.apply_tail\\(\\&frames,\\s*Vec::new\\(\\),\\s*handoff\\.place,\\s*\\&handoff\\.places\\)\\.await\\?;[\\s\\S]*?home_writer\\.append_merge_adopted\\(handoff\\.place,\\s*shard,\\s*&merge,\\s*tail\\)\\.await\\?\\s*\\};",

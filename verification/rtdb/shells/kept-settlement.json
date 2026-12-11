@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "the settle-once ledger of every place a handoff touches moves with it to the receiver (SHARD-v2 R44)": "let settled = giver\\.meta\\.moved_settlements\\(touched\\);[\\s\\S]*?meta = meta\\.with_carried_settlements\\(touched, &settled\\);"
@@ -134,7 +134,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "the evidence of the rows a mask ends is captured BEFORE the mask applies to a shard's census (SHARD-v2 R44)": "let mask = writer\\.head\\(\\)\\.capture_mask\\(\\&buffers,\\s*masks,\\s*\\&rtdb_tx::typed::cells::StoredGroups\\)\\.await\\?;\\s*captured\\.extend\\(mask\\.counted\\);\\s*erased\\.insert\\(shard,\\s*mask\\.erased\\);\\s*folded\\.push\\(\\(shard,\\s*writer\\.head\\(\\)\\.census_for_lineage_masks\\(time,\\s*masks\\)\\?\\)\\);",
@@ -179,7 +179,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a handoff carries the grouped residues of the places it moves, whole to a new owner and absorbed under (giver, Place version) beside an existing one (SHARD-v2 R44, R57 §3.1)": "(?s)let grouped_replaced = giver\\.meta\\.moved_grouped_carries\\(replace\\)\\?;\\s*let grouped_absorbed = giver\\.meta\\.moved_grouped_carries\\(absorb\\)\\?;.*?let mut meta = head\\.meta\\.with_handed_grouped_carries\\(replace, &grouped_replaced\\)\\?;.*?meta = meta\\.with_absorbed_grouped_carries\\(absorb, origin, &grouped_absorbed\\);"

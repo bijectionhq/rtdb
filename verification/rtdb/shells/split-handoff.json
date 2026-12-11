@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/topology.rs"
+        "rust/crates/shard/src/multi/topology.rs"
       ],
       "require": {
         "a split's giver applies the Place before it decides again": "let\\s+Bound\\s*\\{\\s*through,\\s*\\.\\.\\s*\\}\\s*=\\s*match\\s+seat\\s*\\{\\s*Some\\(seat\\)\\s*=>\\s*home\\.place_seated\\(places\\.clone\\(\\),\\s*receiver,\\s*epoch,\\s*seat\\)\\.await\\?,\\s*None\\s*=>\\s*home\\.place\\(places\\.clone\\(\\),\\s*receiver,\\s*epoch\\)\\.await\\?,?\\s*\\};\\s*giver\\.catch_up\\(\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*(?:giver\\.fold_own_headroom\\(\\)\\.await\\?;\\s*)?Ok\\(Handoff\\s*\\{",
@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a tail holding a transaction at or below the head is refused before anything is applied": "let\\s+applied\\s*=\\s*self\\.applied_through\\(\\);\\s*if\\s+frames\\.iter\\(\\)\\.any\\(\\|frame\\|\\s*frame\\.version\\s*<=\\s*applied\\s*\\&\\&\\s*holds_transaction\\(\\&frame\\.sections\\)\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SHARD_TAIL_BELOW_HEAD,",
@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "a receiver adopts once, and only once the giver is complete through the Place": "if\\s+receiver\\.adopted\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*adopt_tail\\(home\\.complete_through\\(handoff\\.giver,\\s*handoff\\.place\\),",
@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "the receiver takes the giver's frames in (frontier, Place] with home's global records and copies them": "let\\s+frames\\s*=\\s*own_tail\\(giver_log,\\s*handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+tail\\s*=\\s*copied_within\\(&frames,\\s*unpublished\\)\\?;\\s*let\\s+carried\\s*=\\s*stage_received\\(home_log,\\s*Some\\(giver_log\\),\\s*giver_head,\\s*handoff,\\s*receiver,\\s*frontier,\\s*&frames,\\s*floors\\)\\.await\\?;\\s*Ok\\(\\(tail,\\s*carried\\)\\)[\\s\\S]*?global_records\\(home_log,\\s*frontier\\.max\\(applied\\),\\s*handoff\\.place\\)\\.await\\?\\s*\\};\\s*receiver\\.apply_tail\\(\\&unapplied,\\s*globals,\\s*handoff\\.place,\\s*\\&handoff\\.places\\)\\.await\\?;"
@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "a merge takes the tail only once the giver is complete through the Place": "if\\s*!home\\.complete_through\\(shard,\\s*handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::GIVER_INCOMPLETE,\\s*\\\"The\\s+giver\\s+holds\\s+a\\s+version\\s+below\\s+the\\s+Place\\s+it\\s+has\\s+not\\s+written;\\s*merge\\s+once\\s+it\\s+is\\s+complete\\\"\\)\\);\\s*\\}\\s*(?://[^\\n]*\\s*)*let\\s+merge\\s*=\\s*MergeRoot[^;]*;\\s*let\\s+adopted\\s*=\\s*if\\s+home_writer\\.adopted\\(handoff\\.place\\)"

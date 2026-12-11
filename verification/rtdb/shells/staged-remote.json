@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home/staging_mail.rs"
+        "rust/crates/shard/src/multi/home/staging_mail.rs"
       ],
       "require": {
-        "a seat pulls and acknowledges staging edits only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R37, V9)": "if shard == ShardId::HOME \\|\\| placement\\.epoch\\(shard\\) != Some\\(epoch\\) \\|\\| placement\\.seat_of\\(shard\\)\\.is_none\\(\\) \\{\\s*return Err\\(super::super::port::stale",
+        "a seat pulls and acknowledges staging edits only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R37, V9)": "if shard == ShardId::HOME \\|\\| placement\\.epoch\\(shard\\) != Some\\(epoch\\) \\|\\| placement\\.seat_of\\(shard\\)\\.is_none\\(\\) \\{\\s*return Err\\(crate::port::stale",
         "an edit posted twice is pending once: its delivery is named by the digest of its entry (SHARD-v2 R37)": "if !queue\\.iter\\(\\)\\.any\\(\\|held\\| held\\.id == work\\.id\\) \\{\\s*queue\\.push\\(work\\);",
         "a seat's acknowledgement settles only the edits it names, and an id already settled is settled again (SHARD-v2 R37)": "queue\\.retain\\(\\|held\\| !ids\\.contains\\(&held\\.id\\)\\);",
         "a verb that waits for its seat is released only when no pending edit carries its id, and refuses busy after the wait (SHARD-v2 R37)": "self\\.staging_mail\\.until\\(shard, \\|pending\\| !pending\\.iter\\(\\)\\.any\\(\\|held\\| held\\.id == id\\)\\)\\.await",
@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/seated.rs"
+        "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
         "a seat acknowledges a staging edit only after it appended it to its own stream, and an edit that no longer applies is settled without an append (SHARD-v2 R37)": "Ok\\(edit\\) => writer\\.commit_staging_edit\\(edit, delivery\\.lease_cutoff\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\),\\s*\\};\\s*match outcome \\{\\s*Ok\\(\\(\\)\\) => settled\\.push\\(delivery\\.id\\),\\s*Err\\(error\\) if error\\.is\\(&Kind::Conflict\\(ConflictKind::PublicationMoved\\)\\) => settled\\.push\\(delivery\\.id\\),\\s*Err\\(error\\) => \\{\\s*failure = Some\\(error\\);\\s*break;",
@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/publication.rs"
+        "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
         "an edit for an owner seated on another node is posted to its seat, never appended from here, and the verb waits for the seat (SHARD-v2 R37, R4)": "None => \\{\\s*let id = self\\.home\\.post_staging\\(shard, &edit, lease_cutoff\\)\\?;\\s*posted\\.push\\(\\(shard, id, edit\\)\\);\\s*\\}",

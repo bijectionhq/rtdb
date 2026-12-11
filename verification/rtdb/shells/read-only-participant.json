@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/xacts.rs"
+        "rust/crates/shard/src/multi/xacts.rs"
       ],
       "require": {
         "a participant of a committed transaction whose share is empty only read: it owes no copy and its hold lifts with the decision, and only a commit releases it": "if\\s+end\\s+==\\s+XactEnd::Commit\\s+\\{\\s+open\\.writes\\s+=\\s+writes\\.iter\\(\\)\\.map\\(\\|share\\|\\s+\\(share\\.shard,\\s+share\\.payload\\.clone\\(\\)\\)\\)\\.collect\\(\\);\\s+let\\s+coordinator\\s+=\\s+open\\.coordinator;\\s+let\\s+readers:\\s+Vec<ShardId>\\s+=\\s+open\\.participants\\.iter\\(\\)\\.copied\\(\\)\\s+\\.filter\\(\\|shard\\|\\s+\\*shard\\s+!=\\s+coordinator\\s+\\&\\&\\s+open\\.writes\\.get\\(shard\\)\\.is_none_or\\(Vec::is_empty\\)\\)\\.collect\\(\\);\\s+open\\.copied\\.extend\\(readers\\);\\s+\\}"

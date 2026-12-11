@@ -25,7 +25,7 @@ Production correspondence (`shells/copied-tail.json`):
 - `tx/src/replay.rs`: `Committed::fold_adopted` (both arms keep a frame at or below the `Place`; each frame applies
   at its own version above the head, restricted by `retaining_places` to the scope's places).
 - `tx/src/log_entry.rs`: `copied_frame`, `decode_copied`.
-- `shard/src/own_log.rs`: `merge_own_into_home` (`tail_across` from the giver's root frontier through the
+- `shard/src/multi/own/own_log.rs`: `merge_own_into_home` (`tail_across` from the giver's root frontier through the
   `Place` with its `Stream`; `copied_within` of the frames `apply_tail` applies; the `Adopted`, then `Stream{nil}`,
   then the disposal), `fail_over_own` (the takeover before the fence), `dispose_prepared`.
 -/

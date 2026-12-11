@@ -237,7 +237,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a granted shard erasure passes a suspended scope only under erase rights": "Some\\(grant\\)\\s+=>\\s+\\{\\s+let\\s+kind\\s+=\\s+rtdb_writer::writer::granted_kind\\(&transact,\\s+grant\\.erases\\);\\s+self\\.shard_granted\\(epoch,\\s+grant\\.expiry,\\s+kind\\)\\.await\\?;"

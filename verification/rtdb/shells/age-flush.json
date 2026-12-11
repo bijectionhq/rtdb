@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home/mark.rs"
+        "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
         "a full Mark that lands makes the previous full Mark's w the age-bounded flush's bound (SHARD-v2 R60 F2)": "self\\.age_due\\s*=\\s*self\\.full_w\\.or\\(self\\.age_due\\);"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/mark.rs"
+        "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
         "home posts the age-bounded flush after every Mark it writes (SHARD-v2 R60 F2)": "self\\.age_flush\\(\\);"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/flush_mail.rs"
+        "rust/crates/shard/src/multi/home/flush_mail.rs"
       ],
       "require": {
         "the age-bounded flush reaches every owner below the previous full Mark that holds something above its root, and only those (SHARD-v2 R60 F2)": "frontier\\s*<\\s*w_prev\\s*\\&\\&\\s*above"
@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/flush_mail.rs"
+        "rust/crates/shard/src/multi/home/flush_mail.rs"
       ],
       "require": {
         "a shard holds something above its root by its durable issued bound, never by its retracting last grant (SHARD-v2 R60 F1, F2)": "placement\\.issued\\(shard\\)\\.is_some_and\\(\\|bound\\|\\s*Version\\(bound\\)\\s*>\\s*frontier\\)"
@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/flush_mail.rs"
+        "rust/crates/shard/src/multi/home/flush_mail.rs"
       ],
       "require": {
         "a lagging owner owes FlushThrough of the previous full Mark (SHARD-v2 R60 F2)": "self\\.flush_through\\(shard,\\s*w_prev\\);"

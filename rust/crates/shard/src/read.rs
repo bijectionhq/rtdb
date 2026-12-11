@@ -23,7 +23,7 @@ use tokio::sync::watch;
 
 use rtdb_fold_core::erasure::LineageErasures;
 
-use super::{port::ShardPort, read_lease::ReadLease};
+use crate::{port::ShardPort, multi::reads::read_lease::ReadLease};
 use rtdb_writer::read_pins::{ReadPin, ReadPins};
 
 /// The code of the refusal of a fresh read whose shard was not complete through the read's version within the read's
@@ -537,7 +537,7 @@ pub struct DeadlineOwner {
 /// reaction custody address whose member place one shard owns whole; or, for a reaction custody address whose member place
 /// several shards own cells of, every one of those owners, each holding its own custody slot of the cursor under the same
 /// address (R57 §1). A custody slot moves only with its giver's last cell of the place
-/// ([`crate::slots::MovedPlaces::holds_reaction`]), so every custody slot of a place lies at one of the place's current owners,
+/// ([`crate::multi::topology::handoff::MovedPlaces::holds_reaction`]), so every custody slot of a place lies at one of the place's current owners,
 /// and one firing's event lies in exactly one of their slots: the holder of one due is the custodian whose slot holds its event.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeadlineHolders {

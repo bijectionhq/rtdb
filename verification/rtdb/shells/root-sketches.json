@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "home and every placed shard are looked at, as flush_all flushes them": "pub\\(crate\\)\\s*fn\\s*roots_overtaken\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.writers\\.iter\\(\\)\\s*\\.filter\\(\\|\\(shard,\\s*writer\\)\\|\\s*\\*\\*shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*!writer\\.places\\(\\)\\.is_empty\\(\\)\\)\\s*\\.any\\(\\|\\(_,\\s*writer\\)\\|\\s*self\\.flush\\.drops_sketches\\(writer\\.head\\(\\)\\.catalog\\(\\)\\)\\)\\s*\\}[\\s\\S]*?pub\\s*async\\s*fn\\s*flush_all\\(&mut\\s*self\\)\\s*->\\s*Result<ShardRoot>\\s*\\{\\s*self\\.rest\\(\\)\\.await\\?;\\s*let\\s*shards:\\s*Vec<ShardId>\\s*=\\s*self\\.writers\\.iter\\(\\)\\s*\\.filter\\(\\|\\(shard,\\s*writer\\)\\|\\s*\\*\\*shard\\s*!=\\s*ShardId::HOME\\s*&&\\s*!writer\\.places\\(\\)\\.is_empty\\(\\)\\)",

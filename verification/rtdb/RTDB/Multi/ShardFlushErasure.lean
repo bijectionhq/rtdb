@@ -28,7 +28,7 @@ no shard mark, `shard_flush` is refused, and today's `cut_upload` masks and mark
 
 Production correspondence (`shells/shard-flush-erasure.json`):
 - `rust/crates/shard/src/catalog_flush.rs`: `CatalogFlush::{erasures, write, take_unrooted}`.
-- `rust/crates/shard/src/sharded.rs`: `MultiDatabase::{shard_flush, shards_rooted, shard_punctures}`.
+- `rust/crates/shard/src/multi/sharded.rs`: `MultiDatabase::{shard_flush, shards_rooted, shard_punctures}`.
 - `rust/crates/writer/src/multi/erasure.rs`: `ErasureWork::{masked_under, cover_unrooted, refresh_ledgers_reading}`.
 - `rust/crates/fold-core/src/erasure/ledger_mark.rs`: `LedgerMark::earliest`; `rust/crates/reclaim/src/physical.rs`:
   `needs_masking`; `rust/crates/writer/src/multi/flush.rs`: `cut_upload` (N = 1).

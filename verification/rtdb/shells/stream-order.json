@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a frame is admitted only above the last version appended for its own stream": "let\\s+mut\\s+previous\\s*=\\s*state\\.streams\\.get\\(\\&batch\\.shard\\)\\.copied\\(\\);\\s*for\\s+frame\\s+in\\s*\\&batch\\.frames\\s*\\{\\s*if\\s+previous\\.is_some_and\\(\\|previous\\|\\s*frame\\.version\\s*<=\\s*previous\\)\\s*\\{\\s*return\\s+Err\\(stale\\(\"The\\s+frame's\\s+version\\s+is\\s+not\\s+above\\s+the\\s+last\\s+one\\s+appended\\s+for\\s+its\\s+stream\"\\)\\);\\s*\\}\\s*previous\\s*=\\s*Some\\(frame\\.version\\);",

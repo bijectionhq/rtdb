@@ -79,8 +79,8 @@ pub async fn fold_exact(
         }
         // A staging-root edit of the owner's own stream (SHARD-v2 R37), and an owner's named floor (R76), fold at their version, as
         // its writer folded them.
-        if crate::named_floor::owner_control_sections(&frame.sections, own).next().is_some() {
-            for section in crate::named_floor::owner_control_sections(&frame.sections, own) {
+        if crate::multi::floors::named_floor::owner_control_sections(&frame.sections, own).next().is_some() {
+            for section in crate::multi::floors::named_floor::owner_control_sections(&frame.sections, own) {
                 state.fold_control(|meta| meta.fold_control(section, frame.version.0))?;
             }
             continue;

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a scoped erase's participant report carries the exact generations its authenticated copy purged (R80)": "fn scoped_evidence\\([\\s\\S]*?ScopedEraseEvidence \\{\\s*purged_generations: share\\.purged_generations\\(\\)\\?, \\.\\.Default::default\\(\\)\\s*\\};",
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/fork.rs"
+        "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
         "a composed birth's generation floors are the maximum of every listing's register (R80)": "let frontiers: Vec<&DbHead> = kept\\.iter\\(\\)\\.map\\(\\|\\(listing, _\\)\\| \\*listing\\)\\.collect\\(\\);[\\s\\S]*?let meta = frontiers\\.iter\\(\\)\\.fold\\(meta, \\|meta, listing\\| meta\\.with_generation_floors\\(listing\\.generation_floors\\(\\)\\)\\);"
@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a handoff receiver joins the giver's generation floors before its Adopted (R80)": "pub\\(crate\\) fn carry_kept_totals\\(&mut self, giver: &HeadState, place: Version, places: &\\[PlaceRange\\]\\) -> Result<bool> \\{\\s*let floors = self\\.carry_generation_floors\\(giver, place\\)\\?;[^{}]*?Ok\\(self\\.carry_moved_state\\(giver, place, places\\)\\? \\|\\| floors \\|\\| clearance\\)",

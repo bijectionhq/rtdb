@@ -68,7 +68,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a merge's Adopted composes before its readers are released (SHARD-v2 R60 P1 §3, M4)": "let\\s+composed\\s*=\\s*head\\.composed_with_census\\(place,\\s*at,\\s*&giver,\\s*census\\)\\.await\\?;\\s*let composed = rtdb_tx::typed::derive::TypedProjections\\.restore_adopted_total_clearance\\(\\s*&composed, &self\\.buffers, self\\.pipeline\\.durable\\(\\)\\.memory\\(\\), self\\.shard, place,\\s*\\)\\.await\\?;\\s*self\\.rebase\\(composed\\)\\?;\\s*\\}\\s*self\\.census_before_merge\\.remove\\(&place\\.0\\);\\s*self\\.owed_compositions\\.remove\\(&place\\.0\\);\\s*self\\.progress\\.note_adopted\\(place\\);"
@@ -84,7 +84,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "a merge composes from a listed root at or above the giver's last adopted Place, refused before its Place otherwise (SHARD-v2 R60 P1 M0)": "let\\s+last_place\\s*=\\s*home\\.placement\\(\\)\\.adopted_places\\(shard\\)\\.max\\(\\)\\.unwrap_or\\(0\\);\\s*match\\s+listed\\s*\\{\\s*Some\\(root\\)\\s+if\\s+root\\.frontier\\.0\\s*>=\\s*last_place\\s*=>\\s*Ok\\(root\\),\\s*_\\s*=>\\s*Err\\(Anomaly::from_code\\(crate::errors::MERGE_GIVER_UNROOTED,"
@@ -151,7 +151,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/model/differential.rs"
+        "rust/crates/shard/src/multi/tests/model/differential.rs"
       ],
       "require": {
         "the N = 1 structural law refuses a root in the masked format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES)": "if\\s*catalog\\.writes_masked_format\\(\\)\\?\\s*\\|\\|\\s*!catalog\\.pending_merges\\(\\)\\.is_empty\\(\\)\\s*\\|\\|\\s*!catalog\\.composed_merges\\(\\)\\.is_empty\\(\\)\\s*\\{[\\s\\S]*?if\\s*catalog\\.masked_files\\(\\&table\\)\\s*!=\\s*0\\s*\\|\\|\\s*catalog\\.tries\\(\\&table\\)\\.await\\?\\.files\\(\\)\\.iter\\(\\)\\.any\\(\\|file\\|\\s*file\\.serving_cells\\.is_some\\(\\)\\)\\s*\\{"

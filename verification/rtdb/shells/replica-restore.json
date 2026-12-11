@@ -64,7 +64,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "the live writer's restore record is the section's at the global record's version, applied by restored_shard": "position:\\s*position\\.0,\\s*cap:\\s*Timestamp\\(cap\\),\\s*at:\\s*version\\.0,\\s*through:\\s*at\\.0,\\s*root,",

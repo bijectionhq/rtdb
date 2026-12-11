@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "an own-log append carries each frame's automatic-expiry delta to its log (SHARD-v2 R69)": "sections:\\s*frame\\.sections\\.clone\\(\\),\\s*expiries:\\s*frame\\.expiries\\.clone\\(\\),"
@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a handoff carries the moved cells' automatic expiries in its slot snapshot, and the giver releases them once the receiver holds them (SHARD-v2 R69, R57 \u00a71)": "let\\s+expiries\\s*=\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.port\\.adopt_expiries\\(&moved,\\s*expiries\\.clone\\(\\)\\)\\.await\\?;\\s*if\\s+giver\\.moved_slots\\(&moved\\)\\.await\\?\\s*==\\s*slots\\s*&&\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?\\s*==\\s*expiries\\s*\\{\\s*giver\\.stage_automatic_expiries\\(vec!\\[AutomaticExpiryEdits::retiring\\(expiries\\)\\]\\)\\.await\\?;"

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "completeness answers from the stream head, or from the sequencer's last and no unwritten grant at or below": "let\\s*streamed\\s*=\\s*state\\.streams\\.get\\(\\&shard\\)\\.is_some_and\\(\\|head\\|\\s*\\*head\\s*>=\\s*through\\);\\s*let\\s*unwritten\\s*=\\s*state\\.outstanding\\.get\\(\\&shard\\)\\.is_some_and\\(\\|outstanding\\|\\s*outstanding\\.range\\(\\.\\.=through\\)\\.next\\(\\)\\.is_some\\(\\)\\);[\\s\\S]*?Ok\\(!slotted\\s*\\&\\&\\s*\\(streamed\\s*\\|\\|\\s*\\(through\\s*<=\\s*state\\.sequencer\\.last\\(\\)\\s*\\&\\&\\s*!unwritten\\)\\)\\)",

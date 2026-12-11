@@ -28,8 +28,8 @@ Production correspondence (`shells/aligned-switch.json`):
   multiplexed log and its witness fold under `FoldScope::Home`.
 - `rust/crates/shard/src/writer.rs` (`ShardWriter::fold_witnessed`) and
   `rust/crates/shard/src/catalog_flush.rs` (`fold_witnessed`, with `pending_witness`).
-- `rust/crates/shard/src/home.rs` (`ships_to_shards`),
-  `shard/src/topology.rs` (`global_records`) and `shard/src/writer.rs`
+- `rust/crates/shard/src/multi/home.rs` (`ships_to_shards`),
+  `shard/src/multi/topology.rs` (`global_records`) and `shard/src/writer.rs`
   (`ShardWriter::apply_global`): every shard writer folds `Prepare`, `Stream` and `VersionLease` at their versions.
 
 The stream index is modelled as the list of `(lsn, stream, version)` entries a replay records; the retained window is

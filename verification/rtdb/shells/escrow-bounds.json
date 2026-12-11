@@ -23,14 +23,14 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/slots.rs",
+        "rust/crates/shard/src/multi/topology/handoff.rs",
         "rust/crates/shard/src/claims.rs",
         "rust/crates/shard/src/placement/footprint.rs",
-        "rust/crates/shard/src/gate.rs",
-        "rust/crates/shard/src/xacts.rs",
-        "rust/crates/shard/src/marks.rs",
-        "rust/crates/shard/src/home/mark.rs",
-        "rust/crates/shard/src/home/times.rs"
+        "rust/crates/shard/src/multi/gate.rs",
+        "rust/crates/shard/src/multi/xacts.rs",
+        "rust/crates/shard/src/multi/marks.rs",
+        "rust/crates/shard/src/multi/home/mark.rs",
+        "rust/crates/shard/src/multi/home/times.rs"
       ],
       "forbid": {
         "escrow lease time never decides an ordering, a grant or a serializability outcome: a transient over-admission is the only effect of a lease drift (SHARD-v2 R59)": "rtdb_budget::escrow|\\bLEASE_MICROS\\b|\\bSPEND_MICROS\\b"

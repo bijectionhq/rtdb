@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_db.rs"
+        "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
         "a shard database settles into the deadline sink its owner gave it (SHARD-v2 R12)": "if let Some\\(deadlines\\) = &self\\.deadlines \\{\\s*segment = segment\\.with_deadlines\\(deadlines\\.clone\\(\\)\\);\\s*\\}"

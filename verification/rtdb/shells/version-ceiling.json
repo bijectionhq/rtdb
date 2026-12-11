@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/own.rs"
+        "rust/crates/shard/src/multi/home/own.rs"
       ],
       "require": {
         "a lease Mark is written only once the ceiling covers the lease": "let\\s*lease\\s*=\\s*next_lease\\(\\&self\\.lock\\(\\)\\);\\s*let\\s*renewed\\s*=\\s*match\\s*self\\.cover_lease\\(lease\\.through\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*self\\.write_mark\\(Some\\(lease\\)\\)\\.await\\.map\\(\\|_\\|\\s*\\(\\)\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\(error\\),\\s*\\};",

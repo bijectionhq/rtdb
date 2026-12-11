@@ -231,7 +231,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/model/laws.rs"
+        "rust/crates/shard/src/multi/tests/model/laws.rs"
       ],
       "require": {
         "the model's V11 refuses a time that falls with its version and no other": "if\\s+high_time\\s*<\\s*low_time\\s*\\{",

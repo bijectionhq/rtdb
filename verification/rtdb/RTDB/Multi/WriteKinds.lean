@@ -44,7 +44,7 @@ Production correspondence (`shells/write-kinds.json`):
 - `rust/crates/shard/src/writer.rs`: `ShardWriter::{run, decide_granted, admit_ready, route}`.
 - `rust/crates/shard/src/writer/entry.rs`: `Kind::check_grant`.
 - `rust/crates/shard/src/writer/cross.rs`: `peer_context`, `ShardWriter::{admit_cross, decide_cross}`.
-- `rust/crates/shard/src/port.rs`: `Ask::of`; `rust/crates/shard/src/home.rs`:
+- `rust/crates/shard/src/port.rs`: `Ask::of`; `rust/crates/shard/src/multi/home.rs`:
   `Home::grant_for` (`Slots::One`).
 - `rust/crates/shard/src/lane.rs`: `Routes::owner`, the `REROUTES` reroute of a `Moved`.
 - `rust/crates/shard/src/port.rs`: `SHARD_HOME_ONLY_ANCHOR_ELSEWHERE`, `home_only_anchor_elsewhere`,
@@ -52,7 +52,7 @@ Production correspondence (`shells/write-kinds.json`):
   reroute` in `shells/write-kinds.json` and `only a stale, overloaded or late refusal is definite` in
   `shells/refused-holes.json`); test
   `a_home_only_write_anchored_at_another_shard_s_place_is_refused_definitely_at_home`.
-- `rust/crates/writer/src/multi/writer.rs`: the N > 1 arms of `run`; `rust/crates/shard/src/sharded.rs`:
+- `rust/crates/writer/src/multi/writer.rs`: the N > 1 arms of `run`; `rust/crates/shard/src/multi/sharded.rs`:
   `WriterCore::{shard_granted, shard_adapter}`.
 - `rust/crates/tx/src/transact/decide.rs`: `decide_write`'s `not_before` check and decision time, `decide_ops`'s
   deadline.

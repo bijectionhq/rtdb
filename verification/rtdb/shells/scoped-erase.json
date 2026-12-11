@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a Place carries the giver's unit scopes with its kept totals before the Adopted (SHARD-v2 §5.1 K13)": "let\\s*scopes\\s*=\\s*self\\.carry_scopes\\(giver,\\s*place,\\s*places\\)\\?;\\s*Ok\\(counts\\s*\\|\\|\\s*epochs\\s*\\|\\|\\s*scopes\\)"
@@ -72,7 +72,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scoped.rs"
+        "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
         "a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)": "let\\s*frozen\\s*=\\s*self\\.commit_anchors\\(AnchorCommit::Freeze\\s*\\{\\s*plan,\\s*units:\\s*units\\.clone\\(\\)\\s*\\}\\)\\.await\\?;"
@@ -80,7 +80,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a scoped grant holds every owner of the family's places and anchors, once no Place is pending (SHARD-v2 §5.1 K5)": "if\\s*state\\.armed\\.places_pending\\(\\)\\s*\\{\\s*break\\s*'step\\s*\\(None,\\s*false\\);\\s*\\}\\s*if\\s*!scoped_owners\\(state\\.meta\\.shard_placement\\(\\),\\s*scoped\\)\\.is_subset\\(\\&ask\\.participants\\)\\s*\\{",
@@ -105,7 +105,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/xacts.rs"
+        "rust/crates/shard/src/multi/xacts.rs"
       ],
       "require": {
         "a scoped erase's committed Xact carries exactly its grant's scope (SHARD-v2 §5.1 K5)": "XactOutcome::Commit\\s*=>\\s*scoped\\s*==\\s*\\&open\\.scope,"
@@ -113,7 +113,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "the acknowledgement waits until every scoped grant through the erase is decided and the mark passed every committed one (SHARD-v2 §5.1 K8, X18)": "let\\s*owed\\s*=\\s*home\\.await_scoped_owed\\(through\\)\\.await\\?;",
@@ -122,7 +122,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/resolve.rs"
+        "rust/crates/shard/src/multi/writer/resolve.rs"
       ],
       "require": {
         "a member that scopes its erases resolves a family erase by its derived erase, a write-free scoped Xact (SHARD-v2 §5.1 K12)": "\"A\\s*member\\s*never\\s*placed\\s*is\\s*not\\s*scoped\\s*and\\s*resolves\\s*no\\s*family\\s*erase\"\\)\\);\\s*\\}\\s*self\\.derive_erase\\(resolution\\)\\.await"
@@ -130,7 +130,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/scoped.rs"
+        "rust/crates/shard/src/multi/home/scoped.rs"
       ],
       "require": {
         "a scoped grant's participants are every owner of each family place and each anchor (SHARD-v2 §5.1 K5, X11)": "places\\.chain\\(anchors\\)\\.chain\\(units\\)\\.collect\\(\\)"
@@ -146,7 +146,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/fold_set.rs"
+        "rust/crates/shard/src/multi/writer/fold_set.rs"
       ],
       "require": {
         "the fold set at the append is read again where the grant's mark names a newer own entry, home does not know it, or the chain is forked (SHARD-v2 §5.1 K9)": "let\\s*moved\\s*=\\s*granted\\.is_none_or\\(\\|marked\\|\\s*marked\\.0\\s*>\\s*read\\);\\s*let\\s*committed\\s*=\\s*if\\s*moved\\s*\\|\\|\\s*self\\.family\\.forked\\(\\)\\s*\\{"
@@ -154,7 +154,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/fold_set.rs"
+        "rust/crates/shard/src/multi/writer/fold_set.rs"
       ],
       "require": {
         "the fold set at the append closes a unit by the committed family mask or by a copy the shard folded (SHARD-v2 §5.1 K9)": "self\\.committed\\.closes\\(unit\\)\\s*\\|\\|\\s*self\\.copies\\.shard_placement\\(\\)\\.is_unit_erased\\(unit\\)"
@@ -162,7 +162,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/fold_set.rs"
+        "rust/crates/shard/src/multi/writer/fold_set.rs"
       ],
       "require": {
         "the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9)": "Effect::Put\\s*\\{\\s*cells,\\s*\\.\\.\\s*\\}\\s*=>\\s*rtdb_tx::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|unit\\|\\s*UnitDigest::of\\(\\&unit\\)\\.0\\)\\.collect::<Vec<_>>\\(\\),\\s*Effect::Marker\\s*\\{\\s*unit,\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Anchor\\s*\\{\\s*unit,\\s*change:\\s*AnchorChange::Register\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\}\\s*=>\\s*vec!\\[\\*unit\\],"
@@ -170,7 +170,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/fold_set.rs"
+        "rust/crates/shard/src/multi/writer/fold_set.rs"
       ],
       "require": {
         "a refusal at the append withdraws every decision from its version on, moving the speculative generation, and decides the suffix again (SHARD-v2 §5.1 K10)": "self\\.pipeline\\.withdraw_from\\(at\\.0\\);\\s*let\\s*\\(kept,\\s*withdrawn\\):\\s*\\(Vec<ShardFrame>,\\s*Vec<ShardFrame>\\)\\s*=\\s*frames\\.into_iter\\(\\)\\.partition\\(\\|frame\\|\\s*frame\\.version\\s*<\\s*at\\);\\s*released\\.extend\\(withdrawn\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame\\.version\\)\\);"
@@ -178,7 +178,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/fold_set.rs"
+        "rust/crates/shard/src/multi/writer/fold_set.rs"
       ],
       "require": {
         "a request decided over a refused one is withdrawn and decided again (SHARD-v2 §5.1 K10)": "self\\.cascaded\\.insert\\(index\\);\\s*decided_over_refused\\(\\)"
@@ -202,7 +202,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/scoped.rs"
+        "rust/crates/shard/src/multi/home/scoped.rs"
       ],
       "require": {
         "every grant carries home's mark, and the ledger writer's publication raises it (SHARD-v2 §5.1 K9)": "state\\.erased_through\\s*=\\s*Some\\(state\\.erased_through\\.map_or\\(newest,\\s*\\|known\\|\\s*known\\.max\\(newest\\)\\)\\);"
@@ -210,7 +210,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
         "a freeze is cleared only by its anchor's current owner, only while the unit is open, and only once it stands since before X8 (SHARD-v2 §5.1 K4)": "if\\s*anchor\\.closed\\.is_none\\(\\)\\s*\\&\\&\\s*erasing\\.since_micros\\s*<\\s*before\\.0\\s*\\&\\&\\s*placement\\.owner\\(anchor_cell\\(unit\\)\\)\\.shard\\s*==\\s*self\\.shard\\s*\\{"
@@ -218,7 +218,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
         "a freeze stands for X8, the bound a coordinator waits its participants by, before it is cleared (SHARD-v2 §5.1 K4, X8)": "pub\\s*const\\s*FREEZE_CLEAR_AFTER:\\s*Duration\\s*=\\s*SLOT_WINDOW_MAX;"
@@ -226,7 +226,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
         "a clear names the plan it clears and the bound it is cleared before (SHARD-v2 §5.1 K4)": "self\\.commit_anchors\\(AnchorCommit::Clear\\s*\\{\\s*plan,\\s*units,\\s*before\\s*\\}\\)\\.await\\?;"
@@ -242,7 +242,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
         "a unit's anchor compacts only once its purge receipt landed (SHARD-v2 §5.1 §2)": "\\.filter\\(\\|\\(at,\\s*_\\)\\|\\s*purged\\.contains\\(at\\)\\)"
@@ -290,7 +290,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scoped.rs"
+        "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
         "a coordinator arms the clear of each freeze at the owner of the anchor it freezes, before it decides the freeze (SHARD-v2 §5.1 K4, R56)": "self\\.arm_freeze_clears\\(\\&units\\)\\.await\\?;\\s*let\\s*frozen\\s*=\\s*self\\.commit_anchors\\(AnchorCommit::Freeze\\s*\\{\\s*plan,\\s*units:\\s*units\\.clone\\(\\)\\s*\\}\\)\\.await\\?;"
@@ -298,7 +298,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
         "one clear is armed per owner of the anchors a coordinator freezes (SHARD-v2 §5.1 K4, R56)": "units\\.iter\\(\\)\\.map\\(\\|unit\\|\\s*placement\\.owner\\(anchor_cell\\(unit\\)\\)\\.shard\\)\\.collect\\(\\);"
@@ -306,7 +306,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
         "a clear is armed for the instant X8 passes on the keeper-witnessed clock of the arming head, never on a wall clock (SHARD-v2 §5.1 K4, X8, R56)": "let\\s*at\\s*=\\s*Timestamp\\(self\\.head\\(\\)\\.cut\\(\\)\\.system_time\\.0\\.saturating_add\\(bound\\)\\);"
@@ -314,7 +314,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
         "a job with work left asks again at the instant it comes due on the keeper-witnessed clock (SHARD-v2 §5.1 K4, R56)": "report\\.until\\s*=\\s*self\\.next_freeze_clear\\(\\);\\s*report\\.waiting\\s*=\\s*report\\.until\\.is_some\\(\\);"
@@ -322,7 +322,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
         "the first freeze this owner holds passes the bound at its freeze instant plus X8, counting only open anchors it owns (SHARD-v2 §5.1 K4, R56)": "\\.filter\\(\\|\\(unit,\\s*anchor\\)\\|\\s*anchor\\.closed\\.is_none\\(\\)\\s*\\&\\&\\s*placement\\.owner\\(anchor_cell\\(unit\\)\\)\\.shard\\s*==\\s*self\\.shard\\)\\s*\\.filter_map\\(\\|\\(_,\\s*anchor\\)\\|\\s*anchor\\.erasing\\.map\\(\\|erasing\\|\\s*Timestamp\\(erasing\\.since_micros\\.saturating_add\\(bound\\)\\)\\)\\)\\s*\\.min\\(\\)"
@@ -394,7 +394,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a scoped erase's acknowledgement waits for K6: the units of each committed erase are discarded from every owner's staged parts (SHARD-v2 §5.1 K6, R56)": "owed\\.iter\\(\\)\\.filter\\(\\|erase\\|\\s*erase\\.end\\s*==\\s*crate::XactEnd::Commit\\)\\s*\\.flat_map\\(\\|erase\\|\\s*erase\\.scope\\.units\\.iter\\(\\)\\.copied\\(\\)\\.map\\(rtdb_value::unit_digest::UnitDigest\\)\\)\\.collect\\(\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*let\\s*ground\\s*=\\s*self\\.staging_ground\\(\\)\\?;\\s*let\\s*buffers\\s*=\\s*self\\.buffers\\(\\);\\s*self\\.sharded_or_refuse\\(\\)\\?\\.discard_closed_staged\\(&ground,\\s*&buffers,\\s*&closed\\)\\.await\\?;\\s*\\}"
@@ -402,7 +402,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/publication.rs"
+        "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
         "the K6 discard of a plain scoped erase edits each owner's own staging root, orders it on the owner's stream and then retires the keys no owner's root names (SHARD-v2 §5.1 K6, R37, R56)": "let\\s*removals\\s*=\\s*crate::staging::discard_closed_edits\\(ground,\\s*\\&heads,\\s*closed\\)\\.await\\?;\\s*//[^\\n]*\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_edits\\(removals,\\s*None,\\s*buffers\\)\\.await\\?;\\s*//[^\\n]*\\s*Self::retire_unheld\\(ground,\\s*\\&self\\.heads\\(buffers\\)\\.await\\?\\)\\.await"
@@ -418,7 +418,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scoped.rs"
+        "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
         "a scoped erase holds every owner of a cell its transaction guards, reads or claims, beside its family, anchors, writes and stages (SHARD-v2 §5.1 K5, R71)": "participants\\.extend\\(row_cells\\(&ready\\.transact,\\s*self\\.head\\(\\)\\)\\.into_iter\\(\\)\\.map\\(\\|cell\\|\\s*placement\\.owner\\(cell\\)\\.shard\\)\\);\\s*(?://[^\\n]*\\n\\s*)*participants\\.extend\\(self\\.scoped_read_owners\\(ready\\)\\.await\\);"
@@ -426,7 +426,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scoped.rs"
+        "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
         "a scoped erase's read owners are its typed guards' and conditions' places and its claims' footprints (SHARD-v2 §5.1 K5, R71)": "(?s)fn\\s+scoped_read_owners\\(.*?\\.read_owners\\(placement\\)\\).*?owners\\.extend\\(crate::placement::footprint::footprint_owners\\(&\\*opened,\\s*ready\\.transact\\.claims\\(\\),\\s*self\\.head\\(\\)\\)\\);"

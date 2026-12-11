@@ -58,7 +58,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/restore.rs"
+        "rust/crates/shard/src/multi/sharded/restore.rs"
       ],
       "require": {
         "a sharded Restored names the predecessor its restore authenticated, as a version of home's line (SHARD-v2 R60 §4, L6)": "let previous_marker = home_head\\.meta\\.last_restore_marker\\(\\);\\s+require_predecessor\\(previous_marker, context\\.predecessor\\)\\?;[\\s\\S]*?let section = rtdb_history::lineage::Restored \\{[\\s\\S]*?scope_change: None, previous_marker,\\s+\\};",
@@ -67,7 +67,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a sharded restore's predecessor resolves through the restore index to its signed opening, or is the successor's birth mark (SHARD-v2 R60 §4, L6, engine audit A9)": "if head\\.meta\\.birth_succession\\(\\) == Some\\(marker\\) \\{\\s+return Ok\\(Some\\(marker\\)\\);\\s+\\}[\\s\\S]*?if rtdb_unit_store::receipt_seals::restore_marker\\(store\\.as_ref\\(\\), &domain, &db, marker\\)\\.await\\?\\.is_some\\(\\) \\{\\s+return Ok\\(Some\\(marker\\)\\);\\s+\\}[\\s\\S]*?core\\.forks\\(\\)\\.publish_restore_marker\\(lsn\\)\\.await\\?;\\s+match rtdb_unit_store::receipt_seals::restore_marker\\(store\\.as_ref\\(\\), &domain, &db, marker\\)\\.await\\? \\{\\s+Some\\(_\\) => Ok\\(Some\\(marker\\)\\),\\s+None => Err\\(unresolved\\(\\)\\),\\s+\\}",
@@ -100,7 +100,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/restore.rs"
+        "rust/crates/shard/src/multi/sharded/restore.rs"
       ],
       "require": {
         "a rewind of shards cuts at the exact version asked, refusing one without a time or whose time a later batch shares (SHARD-v2 R60 §4, RC6)": "let time = line_time\\(heads, &context\\.buffers, version\\)\\.await\\?;\\s+if time == Timestamp::MIN \\{[\\s\\S]*?\\}\\s+if snap_ties\\(heads, &context\\.buffers, version\\)\\.await\\? != version \\{[\\s\\S]*?self\\.home\\.fix_cut\\(version\\);\\s+self\\.commit_restore\\(context, version, time, home_root, heads, vec!\\[Cause::Restore \\{ to_micros: time\\.0 \\}\\], &\\[\\], None\\)\\.await",

@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/xacts.rs"
+        "rust/crates/shard/src/multi/xacts.rs"
       ],
       "require": {
-        "a shard is held while an open transaction names it and it has not copied it": "pub\\(super\\)\\s*fn\\s*holds\\(\\&self,\\s*shard:\\s*ShardId\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.open\\.values\\(\\)\\.any\\(\\|open\\|\\s*open\\.participants\\.contains\\(\\&shard\\)\\s*\\&\\&\\s*!open\\.copied\\.contains\\(\\&shard\\)\\)\\s*\\}"
+        "a shard is held while an open transaction names it and it has not copied it": "pub\\(crate\\)\\s*fn\\s*holds\\(\\&self,\\s*shard:\\s*ShardId\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.open\\.values\\(\\)\\.any\\(\\|open\\|\\s*open\\.participants\\.contains\\(\\&shard\\)\\s*\\&\\&\\s*!open\\.copied\\.contains\\(\\&shard\\)\\)\\s*\\}"
       }
     },
     {
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a held shard is granted nothing": "let\\s+held\\s*=\\s*state\\.xacts\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*(?:!windowed\\s*\\&\\&\\s*)?!state\\.armed\\.gates\\(ask\\.shard\\)\\s*\\{",
@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/fork.rs"
+        "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
         "a restore of shards begins its Restored behind an open slot that holds home": "let\\s+pending\\s*=\\s*home\\.begin_global_after_slot\\(sections\\)\\.await\\?;"

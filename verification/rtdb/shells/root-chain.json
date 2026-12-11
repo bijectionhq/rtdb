@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "home appends the group's records, reads the chain through the record before its RootPublish, seals it and appends the RootPublish alone": "let\\s+at\\s*=\\s*self\\.log\\.next\\(\\)\\.0\\s*\\+\\s*logged\\.len\\(\\)\\s+as\\s+u64;\\s*if\\s+publish\\.through\\.0\\.checked_add\\(1\\)\\s*!=\\s*Some\\(at\\)\\s*\\|\\|\\s*from\\.0\\s*>\\s*at\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_writer::errors::FLUSH_CHAIN,[^)]*\\)\\);\\s*\\}\\s*self\\.log\\.append\\(logged\\)\\.await\\?;\\s*let\\s+sealed\\s*=\\s*self\\.log\\.chain\\(seed,\\s*from,\\s*Lsn\\(publish\\.through\\.0\\)\\)\\.await\\?;\\s*root\\.sections\\s*=\\s*sealed_root\\(std::mem::take\\(&mut\\s+root\\.sections\\),\\s*sealed\\)\\?;\\s*let\\s+appended\\s*=\\s*self\\.log\\.append\\(vec!\\[root\\]\\)\\.await\\?;\\s*Ok\\(\\(appended,\\s*Some\\(sealed\\)\\)\\)",
@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "the shard runtime takes home's anchor from today's flush": "let\\s+chain\\s*=\\s*self\\.flush_read\\(\\)\\.chain_from\\(\\);"

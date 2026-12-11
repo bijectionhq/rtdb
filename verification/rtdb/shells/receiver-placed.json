@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a receiver's deadline slots are carried only once the Place that names its shard is durable and folded (SHARD-v2 §2)": "async\\s+fn\\s+carry_slots\\(&self,\\s*giver:\\s*&dyn\\s+HomeLog,\\s*place:\\s*Version,\\s*places:\\s*&\\[PlaceRange\\]\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.require_placed\\(\\)\\?;",
@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a split's receiver is built and adopts only after the Place is appended (SHARD-v2 §2)": "let\\s+handoff\\s*=\\s*split_seated\\([^;]*\\)\\.await\\?;[\\s\\S]*?stage_adoption\\(",
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/custody.rs"
+        "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
         "a database home prepared for a shard no Place names is driven to its disposal receipt by home's collection, from the Prepare record (SHARD-v2 §2)": "for\\s+\\(shard,\\s*prepared\\)\\s+in\\s+self\\.home\\.placement\\(\\)\\.unplaced\\(\\)\\s*\\{\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.own\\.drive_disposal\\(prepared\\.database\\(\\),\\s*reclaim\\)\\.await"
@@ -30,7 +30,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "a split's receiver database is created empty after its Prepare and holds nothing till its Place (SHARD-v2 §2)": "ShardRecord::Prepare\\s*\\{\\s*shard,\\s*database\\s*\\}\\)\\)\\?\\.commit\\(\\)\\.await\\?;\\s*let\\s+log\\s*=\\s*databases\\.create\\(database\\)\\.await\\?;"
@@ -46,21 +46,21 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/remote_topology.rs"
+        "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
         "a receiver incarnation's database id derives from home's database, the shard and the version of its Prepare, which is unique per Prepare (SHARD-v2 §2)": "h\\.update\\(home\\.as_bytes\\(\\)\\);\\s*h\\.update\\(receiver\\.0\\.to_be_bytes\\(\\)\\);\\s*h\\.update\\(prepared_at\\.0\\.to_be_bytes\\(\\)\\);",
         "a split's Prepare is taken by begin_prepare, so the id is derived from the Prepare's own version and never handed in (SHARD-v2 §2)": "let\\s+\\(pending,\\s*database\\)\\s*=\\s*home\\.begin_prepare\\(shard,\\s*home_database\\)\\?;\\s*refuse_disposed\\(home,\\s*databases,\\s*database\\)\\.await\\?;\\s*pending\\.commit\\(\\)\\.await\\?;",
         "a repeat reuses the prepared database only while it still opens for reading; a disposed one takes a new Prepare (SHARD-v2 §2)": "Some\\(database\\)\\s+if\\s+databases\\.reader\\(database\\)\\.await\\.is_ok\\(\\)\\s*=>\\s*database,",
-        "a database id whose head shows a tombstone, or that home retired, is refused with a declared code (SHARD-v2 §2)": "if\\s+tombstoned\\s*\\|\\|\\s*retired\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(super::errors::DATABASE_DISPOSED,"
+        "a database id whose head shows a tombstone, or that home retired, is refused with a declared code (SHARD-v2 §2)": "if\\s+tombstoned\\s*\\|\\|\\s*retired\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::DATABASE_DISPOSED,"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home names a new receiver database by the version its Prepare takes (SHARD-v2 §2)": "let\\s+database\\s*=\\s*super::remote_topology::database_of\\(home_database,\\s*shard,\\s*pending\\.version\\);\\s*pending\\.record\\s*=\\s*Some\\(Record::Shard\\(ShardRecord::Prepare\\s*\\{\\s*shard,\\s*database\\s*\\}\\)\\);"
+        "home names a new receiver database by the version its Prepare takes (SHARD-v2 §2)": "let\\s+database\\s*=\\s*crate::multi::remote::topology::database_of\\(home_database,\\s*shard,\\s*pending\\.version\\);\\s*pending\\.record\\s*=\\s*Some\\(Record::Shard\\(ShardRecord::Prepare\\s*\\{\\s*shard,\\s*database\\s*\\}\\)\\);"
       }
     }
   ]

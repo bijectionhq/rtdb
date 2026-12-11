@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a shard grant is refused once the keepers' witnessed upper bound reaches its expiry": "self\\.home_writer_epoch\\(\\)\\?;\\s*self\\.require_scope_admitting\\(epoch,\\s*None,\\s*kind\\)\\.await\\?;\\s*if\\s+self\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_writer::errors::WORKLOAD_GRANT"

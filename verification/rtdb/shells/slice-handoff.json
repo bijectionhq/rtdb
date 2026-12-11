@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/slots.rs"
+        "rust/crates/shard/src/multi/topology/handoff.rs"
       ],
       "require": {
         "a handoff moves a row, its deadline slot and its index entries by the cell of the base row, never by file prefix (SHARD-v2 R57 §7, §1)": "pub fn holds\\(&self, row: &RowAddress\\) -> bool \\{\\s*if ReactionAddress::parts\\(&row\\.row_key\\)\\.is_some\\(\\) \\{ return self\\.holds_reaction\\(row\\); \\}\\s*matches!\\(self\\.slots, HandoffSlots::All\\) && self\\.holds_cell\\(self\\.places\\.cell\\(&row\\.table, &row\\.row_key\\)\\)\\s*\\}",
@@ -14,9 +14,9 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs",
-        "rust/crates/shard/src/topology.rs",
-        "rust/crates/shard/src/remote_topology.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs",
+        "rust/crates/shard/src/multi/topology.rs",
+        "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "forbid": {
         "no adopt or split refuses a range because it begins or ends inside a place (SHARD-v2 R57 §7)": "require_whole_places|is_place_aligned"
@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "the adopted tail is kept per row by its cell, the cells moved to the receiver and those it owned already (SHARD-v2 R57 §7 step 3)": "fn cell\\(&self, cell: RowCell\\) -> bool \\{ self\\.moved\\.iter\\(\\)\\.any\\(\\|range\\| range\\.holds\\(cell\\)\\) \\|\\| self\\.owned\\.cell\\(cell\\) \\}",

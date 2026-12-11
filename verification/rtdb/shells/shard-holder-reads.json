@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scoped.rs"
+        "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
         "a scoped erase's participant with no share of its own keeps a held copy and its entries at their source row's cell (SHARD-v2 R33, R56 K6, R75)": "None => base\\.retaining_places_and_routers\\(self\\.head\\(\\), &OwnedBy \\{ placement: &placement, shard \\}, self\\.typed_places\\)\\?"

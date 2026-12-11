@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/sharded/custody.rs"
+        "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
         "the retired-database pass disposes of a merged giver only once P2′ holds over it, on v_m⁺ home's line answers (SHARD-v2 R60 P1 §4)": "for\\s*\\(shard,\\s*database\\)\\s*in\\s*placement\\.retired\\(\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*if\\s*let\\s*Some\\(merged\\)\\s*=\\s*placement\\.merged_stream\\(database\\)\\s*\\&\\&\\s*!retention::giver_disposable\\(\\&merged,\\s*home_checkpoint,\\s*self\\.home\\.line_after\\(Version\\(merged\\.place\\(\\)\\)\\),\\s*\\&owners\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*custody\\.adopt\\(database\\)",
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/retention.rs"
+        "rust/crates/shard/src/multi/sharded/retention.rs"
       ],
       "require": {
         "P2′: the merge finished, home's checkpoint covers the Stream that ended it, and home and every owner are rooted at or above v_m⁺ (SHARD-v2 R60 P1 §4)": "let\\s*\\(Some\\(ended\\),\\s*Some\\(checkpoint\\),\\s*Some\\(after\\)\\)\\s*=\\s*\\(merged\\.ended\\(\\),\\s*home_checkpoint,\\s*after\\)\\s*else\\s*\\{\\s*return\\s*false\\s*\\};\\s*checkpoint\\.0\\s*>=\\s*ended\\s*\\&\\&\\s*checkpoint\\s*>=\\s*after\\s*\\&\\&\\s*owners\\.iter\\(\\)\\.all\\(\\|\\(_,\\s*frontier\\)\\|\\s*frontier\\.is_some_and\\(\\|frontier\\|\\s*frontier\\s*>=\\s*after\\)\\)",
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/times.rs"
+        "rust/crates/shard/src/multi/home/times.rs"
       ],
       "require": {
         "v⁺ is the first timed grant above v whose time exceeds the line's at v, bounded from above where the ledger holds nothing at v (SHARD-v2 R60 P1 §4)": "let\\s*at\\s*=\\s*self\\.at\\(v\\)\\.or_else\\(\\|\\|\\s*self\\.times\\.values\\(\\)\\.next\\(\\)\\.copied\\(\\)\\)\\?;\\s*self\\.times\\.range\\(Version\\(v\\.0\\.saturating_add\\(1\\)\\)\\.\\.\\)\\.find\\(\\|\\(_,\\s*time\\)\\|\\s*\\*\\*time\\s*>\\s*at\\)\\.map\\(\\|\\(version,\\s*_\\)\\|\\s*\\*version\\)"
@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/remote_topology.rs"
+        "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
         "a remote merge ends the giver's stream and disposes of no database: P2′ keeps the giver (SHARD-v2 R60 P1 §4)": "home\\.begin_global\\(Record::Shard\\(ShardRecord::Stream\\s*\\{\\s*shard:\\s*giver,\\s*database:\\s*Uuid::nil\\(\\)\\s*\\}\\)\\)\\?\\.commit\\(\\)\\.await\\?;\\s*\\}\\s*Ok\\(RemoteMerged\\s*\\{\\s*handoff,\\s*adopted\\s*\\}\\)"
@@ -64,11 +64,11 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/loss.rs"
+        "rust/crates/shard/src/multi/sharded/loss.rs"
       ],
       "require": {
         "a giver lost mid-merge has its merge completed by its successor before the Restored, rolling forward only (SHARD-v2 R60 P1 §3 L-a)": "for\\s*\\(shard,\\s*_,\\s*successor,\\s*_,\\s*_\\)\\s*in\\s*\\&declared\\s*\\{\\s*if\\s*self\\.home\\.placement\\(\\)\\.merged_stream\\(\\*successor\\)\\.is_some_and\\(\\|merged\\|\\s*merged\\.ended\\(\\)\\.is_none\\(\\)\\)\\s*\\{\\s*self\\.complete_lost_merge\\(\\*shard,\\s*\\*successor\\)\\.await\\?;\\s*heads\\.retain\\(\\|\\(owner,\\s*_\\)\\|\\s*owner\\s*!=\\s*shard\\);\\s*\\}\\s*\\}[\\s\\S]*?let\\s*restored\\s*=\\s*self\\.commit_restore\\(context,\\s*cut,\\s*cap,\\s*\\&home_root,\\s*\\&heads,\\s*causes,\\s*\\&above,\\s*None\\)\\.await\\?;",
-        "the successor's Adopted names the root home's root of roots lists under the merge's shard entry, at or above the giver's last Place (SHARD-v2 R60 P1 §3 L-a, M0)": "let\\s*root\\s*=\\s*self\\.roots\\.get\\(\\&shard\\)\\.cloned\\(\\)[^;]*;\\s*crate::own_log::merge_root\\(\\&self\\.home,\\s*shard,\\s*Some\\(\\&root\\)\\)\\?;[\\s\\S]*?crate::own_log::finish_merge_own\\(\\&self\\.home,\\s*\\&port,\\s*giver,\\s*home_writer,\\s*root,\\s*unpublished,\\s*handoff,\\s*Some\\(\\&self\\.flush\\)\\)\\.await\\?;"
+        "the successor's Adopted names the root home's root of roots lists under the merge's shard entry, at or above the giver's last Place (SHARD-v2 R60 P1 §3 L-a, M0)": "let\\s*root\\s*=\\s*self\\.roots\\.get\\(\\&shard\\)\\.cloned\\(\\)[^;]*;\\s*crate::multi::own::own_log::merge_root\\(\\&self\\.home,\\s*shard,\\s*Some\\(\\&root\\)\\)\\?;[\\s\\S]*?crate::multi::own::own_log::finish_merge_own\\(\\&self\\.home,\\s*\\&port,\\s*giver,\\s*home_writer,\\s*root,\\s*unpublished,\\s*handoff,\\s*Some\\(\\&self\\.flush\\)\\)\\.await\\?;"
       }
     },
     {
@@ -89,7 +89,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "home's CarriesFolded ships to every owner (SHARD-v2 R60 P1 K-a)": "if\\s*sections\\.section\\(<rtdb_fold_persisted::history::CarriesFolded\\s*as\\s*rtdb_value::schema::Schema>::NAME\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*true;\\s*\\}"
@@ -113,7 +113,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_loss.rs"
+        "rust/crates/shard/src/multi/loss/home_loss.rs"
       ],
       "require": {
         "a giver merged above C is a survivor on its retired database, given an H2 transient seat (SHARD-v2 R60 P1 §4, §7.1 H2)": "let\\s*merged_above\\s*=\\s*placement\\.merged_streams\\(\\)\\s*\\.filter\\(\\|\\(database,\\s*merged\\)\\|\\s*merged\\.held_at\\(cut\\.0\\)\\s*\\&\\&\\s*!own\\.values\\(\\)\\.any\\(\\|current\\|\\s*current\\s*==\\s*database\\)\\)[\\s\\S]*?let\\s*survivors\\s*=\\s*current\\.chain\\(merged_above\\)\\.collect\\(\\);",
@@ -124,7 +124,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/fork.rs"
+        "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
         "a birth's head reads its kept counts as of its own u, the fork's w or D′'s C (SHARD-v2 R60 P1 §4)": "birth_head_at\\(home,\\s*owners,\\s*composed,\\s*placement,\\s*locator,\\s*point,\\s*child,\\s*limits,\\s*Version\\(placement\\.version\\(\\)\\)\\)[\\s\\S]*?placement\\.owner_at\\(rtdb_value::cell::Cell::Home,\\s*u\\.0\\)\\?;"
@@ -157,7 +157,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_loss/successor.rs"
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
       ],
       "require": {
         "every survivor's database is taken over, fencing its orphaned writer, before any frame of it is read (SHARD-v2 R60 §2 H2)": "for\\s+survivor\\s+in\\s+&bound\\.survivors\\s+\\{\\s+match\\s+databases\\.take_over\\(survivor\\.database\\)\\.await\\s+\\{[\\s\\S]*?for\\s+seat\\s+in\\s+&mut\\s+seats\\s+\\{[\\s\\S]*?seat\\.coordinated\\s+=\\s+own_tail\\(",
@@ -185,7 +185,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/fork.rs"
+        "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
         "a birth's cap judges its inherited files on the version line, never at home's log position (SHARD-v2 R60 P1 §4, RV2)": "require_capped\\(composed\\.cap_floor,\\s+capped\\)\\?;[\\s\\S]*?let\\s+cap\\s+=\\s+ForkCap\\s*\\{\\s*at:\\s*capped\\.0,"
@@ -193,7 +193,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_loss/successor.rs"
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
       ],
       "require": {
         "D′ caps every inherited file through f_H and every surviving stream, below F′ (SHARD-v2 R60 RV2)": "capped:\\s+lost\\.frontier\\.max\\(highest\\),"
@@ -201,12 +201,12 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_loss/successor.rs"
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
       ],
       "require": {
         "X6 reads home's stream and every survivor's from the first retained position, below the checkpoint and the root as above (SHARD-v2 R60 §2 H2, X6, X9)": "let\\s+retained\\s+=\\s+home_log\\.stream_end\\(ShardId::HOME,\\s+Version\\(0\\)\\)\\.await\\?;[\\s\\S]*?seat\\.coordinated\\s+=\\s+own_tail\\(seat\\.log\\.as_ref\\(\\),\\s+seat\\.survivor\\.shard,\\s+Version\\(0\\),\\s+Version\\(u64::MAX\\)\\)\\.await\\?;\\s+seat\\.frames\\s+=\\s+seat\\.coordinated\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s+frame\\.version\\s+>\\s+after\\)[\\s\\S]*?seat\\.coordinated\\.iter\\(\\)\\.cloned\\(\\)\\)\\.chain\\(retained\\.iter\\(\\)\\.cloned\\(\\)\\)",
         "a survivor's stream ends at its last frame or its base root, whose frontier holds every copy at or below it (SHARD-v2 R60 §2 H2, X5, X6)": "let\\s+end\\s+=\\s+seat\\.frames\\.last\\(\\)\\.map_or\\(rooted,\\s+\\|frame\\|\\s+frame\\.version\\)\\.max\\(rooted\\);",
-        "a survivor's transient replay folds home's retained global records through C, never a shard record the checkpoint's map holds (SHARD-v2 R60 §2 H2)": "frame\\.version\\s+<=\\s+cut\\s+&&\\s+!matches!\\(frame\\.record,\\s+Record::Shard\\(_\\)\\)\\s+&&\\s+crate::home::ships_to_shards\\(",
+        "a survivor's transient replay folds home's retained global records through C, never a shard record the checkpoint's map holds (SHARD-v2 R60 §2 H2)": "frame\\.version\\s+<=\\s+cut\\s+&&\\s+!matches!\\(frame\\.record,\\s+Record::Shard\\(_\\)\\)\\s+&&\\s+crate::multi::home::ships_to_shards\\(",
         "a survivor's replay folds those records above its base root, through C (SHARD-v2 R60 §2 H2)": "let\\s+above:\\s+Vec<GlobalRecord>\\s+=\\s+globals\\.iter\\(\\)\\.filter\\(\\|global\\|\\s+global\\.version\\s+>\\s+base\\.frontier\\)\\.cloned\\(\\)\\.collect\\(\\);\\s+writer\\.replay_stream\\(&through,\\s+above,\\s+cut\\)\\.await\\?;"
       }
     },
@@ -220,7 +220,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_loss/disposal.rs"
+        "rust/crates/shard/src/multi/loss/home_loss/disposal.rs"
       ],
       "require": {
         "only a successor of a lost home drives disposals, and N = 1 reads nothing (SHARD-v2 R60 §2 H5)": "if\\s+head\\.meta\\.succeeds_loss\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+retired\\s+=\\s+retired_owners_of\\(",

@@ -1,0 +1,313 @@
+//! A shard's scoped-erase jobs (SHARD-v2 §5.1 §2, K4, R56): the stale-freeze clear and the post-purge compaction, and a fork
+//! member's derived erase run end to end. The fixtures are guesses and unrun.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex},
+};
+
+use async_trait::async_trait;
+use rtdb_fold_core::erasure::FamilyErase;
+use rtdb_fold_persisted::history::{AnchorChange, UnitAnchor, anchor_cell};
+use rtdb_format::log_record::shard::XactOutcome;
+use rtdb_tx::{anchors::AnchorCommit, request::FamilyResolution};
+use rtdb_value::unit_digest::UnitDigest;
+
+use super::{
+    executor::{cross_frames, family_before_erase, root_erases},
+    expiring::{applied, judged, typed},
+    placed::{anchored, defined, name_in, put_with, register_units, unit_anchored_at},
+    *,
+};
+use crate::{PurgeReceipts, ScopeDues, ScopeJobs};
+use rtdb_writer::due::{DuePurpose, DueReporter, DueSet, OwedScope, ReportPosition, ScopeJobDue};
+
+/// Folds `change` into `writer`'s own anchor table, as an owner that had folded the records of it holds it.
+fn inject(writer: &mut ShardWriter, unit: &[u8; 32], change: AnchorChange) {
+    let meta = writer.head().meta.fold_anchor(unit, &change).unwrap();
+    writer.rebase(writer.head().clone().with_meta(Arc::new(meta))).unwrap();
+}
+
+fn digest(unit: &[u8]) -> [u8; 32] { UnitDigest::of(unit).0 }
+
+fn anchor_of(writer: &ShardWriter, unit: &[u8; 32]) -> Option<UnitAnchor> {
+    writer.head().meta.shard_placement().unit_scopes().anchor(unit).cloned()
+}
+
+/// Purge receipts that landed for exactly `landed`.
+#[derive(Default)]
+struct Purges {
+    landed: BTreeSet<u64>,
+}
+
+#[async_trait]
+impl PurgeReceipts for Purges {
+    async fn purged(&self, positions: &BTreeSet<u64>) -> Result<BTreeSet<u64>> {
+        Ok(positions.intersection(&self.landed).copied().collect())
+    }
+}
+
+/// `writer` as the flush that writes its root leaves it (SHARD-v2 §5.1 §2): its catalog's image records its head, so the anchor
+/// table the root names holds the head's rows. GUESS: no page is stored; the image holds the rows in memory, as a written root's
+/// does, which is all [`ShardWriter::root_holds_purged_rows`] reads.
+fn rooted(writer: &mut ShardWriter) {
+    let catalog = writer.head().catalog().with_head_image(&writer.head().meta).unwrap();
+    writer.rebase(writer.head().clone().with_catalog(Arc::new(catalog))).unwrap();
+}
+
+/// SHARD-v2 §5.1 K4, X8: the owner of an anchor clears a freeze whose coordinator died, once `slot_window_max` passed since
+/// it, by the plan it names; a freeze younger than the bound is a live coordinator's and stands, a freeze of another plan stays,
+/// and a shard that does not own the anchor selects none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k4_a_stale_freeze_is_cleared_by_its_anchor_s_owner_after_x8_and_a_live_one_is_not() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let (stale, live) = (digest(&unit_anchored_at(&home, ShardId::HOME)), {
+        let placement = home.head().meta.shard_placement().clone();
+        let other = (0u32..).map(|number| format!("live-{number}").into_bytes())
+            .find(|unit| placement.owner(anchor_cell(&digest(unit))).shard == ShardId::HOME && digest(unit) != digest(&unit_anchored_at(&home, ShardId::HOME)))
+            .unwrap();
+        digest(&other)
+    });
+    let now = home.head().cut().system_time.0;
+    let (stale_plan, live_plan) = ([7; 32], [8; 32]);
+    inject(&mut home, &stale, AnchorChange::Erasing { plan: stale_plan, since_micros: now - 6_000_000 });
+    inject(&mut home, &live, AnchorChange::Erasing { plan: live_plan, since_micros: now });
+
+    let (plans, before) = home.stale_freezes();
+    assert_eq!(plans, BTreeMap::from([(stale_plan, vec![stale])]), "only the freeze older than X8 is stale");
+    assert_eq!(before.0, now - 5_000_000);
+    inject(&mut two, &stale, AnchorChange::Erasing { plan: stale_plan, since_micros: now - 6_000_000 });
+    assert!(two.stale_freezes().0.is_empty(), "a shard that does not own the anchor clears no freeze of it");
+
+    let wrong = home.commit_anchors(AnchorCommit::Clear { plan: [9; 32], units: vec![stale], before }).await;
+    assert!(wrong.is_ok(), "a clear of another plan is decided and changes nothing");
+    home.catch_up().await.unwrap();
+    assert!(anchor_of(&home, &stale).is_some_and(|anchor| anchor.erasing.is_some()), "another plan's clear leaves the freeze");
+
+    assert_eq!(home.clear_stale_freezes().await.unwrap(), 1);
+    home.catch_up().await.unwrap();
+    assert_eq!(anchor_of(&home, &stale).unwrap().erasing, None, "the stale freeze is cleared");
+    assert_eq!(anchor_of(&home, &stale).unwrap().plans, vec![stale_plan], "the plan history keeps the cleared plan");
+    assert!(anchor_of(&home, &live).is_some_and(|anchor| anchor.erasing.is_some_and(|erasing| erasing.plan == live_plan)), "a live freeze stands");
+    assert_eq!(home.clear_stale_freezes().await.unwrap(), 0, "nothing stale is left to clear");
+}
+
+/// SHARD-v2 §5.1 K4: a clear of a freeze whose erase closed the unit in the meantime changes nothing: only an open, frozen anchor
+/// of the named plan clears.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k4_a_clear_leaves_a_closed_unit_s_anchor_as_it_is() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let unit = digest(&unit_anchored_at(&home, ShardId::HOME));
+    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
+    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9 });
+    assert!(home.stale_freezes().0.is_empty(), "a closed unit holds no freeze to clear");
+    home.commit_anchors(AnchorCommit::Clear { plan: [7; 32], units: vec![unit], before: Timestamp(i64::MAX) }).await.unwrap();
+    home.catch_up().await.unwrap();
+    assert_eq!(anchor_of(&home, &unit).unwrap().closed, Some(9));
+}
+
+/// SHARD-v2 §2: once a closed unit's purge receipt landed, its anchor is compacted in the live row, and the root the owner wrote
+/// before still holds its older row until the owner's next root, whose anchor table holds the tombstone alone; a unit whose receipt
+/// has not landed keeps its row, and the tombstone holds no place id.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s2_compaction_leaves_no_place_ids_once_the_purge_receipt_landed() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let (purged, waiting) = (digest(&unit_anchored_at(&home, ShardId::HOME)), {
+        let placement = home.head().meta.shard_placement().clone();
+        let first = digest(&unit_anchored_at(&home, ShardId::HOME));
+        digest(&(0u32..).map(|number| format!("waiting-{number}").into_bytes())
+            .find(|unit| placement.owner(anchor_cell(&digest(unit))).shard == ShardId::HOME && digest(unit) != first).unwrap())
+    });
+    let place = rtdb_value::id::Place::At([0x5a, 0x6b, 0x7c, 0x8d]);
+    for (unit, at) in [(purged, 9), (waiting, 12)] {
+        inject(&mut home, &unit, AnchorChange::Register { place });
+        inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
+        inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at });
+    }
+    rooted(&mut home);
+    assert!(!home.root_holds_purged_rows(), "no unit is purged yet");
+    let receipts = Purges { landed: BTreeSet::from([9]) };
+    assert_eq!(home.compact_purged(&receipts).await.unwrap(), 1, "only the unit whose receipt landed compacts");
+    home.catch_up().await.unwrap();
+    let tombstone = anchor_of(&home, &purged).unwrap();
+    assert!(tombstone.compacted && tombstone.places.is_empty() && tombstone.children.is_empty() && tombstone.parent.is_none(),
+        "the live row holds no place id: {tombstone:?}");
+    assert_eq!((tombstone.closed, tombstone.plans.clone()), (Some(9), vec![[7; 32]]));
+    assert!(!anchor_of(&home, &waiting).unwrap().compacted && anchor_of(&home, &waiting).unwrap().places.contains(&place));
+    assert!(home.root_holds_purged_rows(), "the root written before the compaction still holds the purged unit's places");
+    assert_eq!(home.head().catalog().anchor_table().rows()[&purged].places, BTreeSet::from([place]));
+    rooted(&mut home);
+    assert!(!home.root_holds_purged_rows(), "the owner's next root holds the tombstone alone");
+    assert_eq!(home.head().catalog().anchor_table().rows().get(&purged), Some(&tombstone));
+    assert!(home.head().catalog().anchor_table().rows()[&waiting].places.contains(&place), "an unpurged unit's row stays");
+    assert_eq!(home.compact_purged(&receipts).await.unwrap(), 0, "a compacted anchor is compacted once");
+}
+
+/// SHARD-v2 §2 (R56; unrun): an owner whose root names an anchor table that holds no row of the purged unit, as a Bloom miss
+/// finds it, has no root to write: the compaction is done once the live row is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s2_an_owner_whose_root_holds_no_purged_unit_writes_no_root() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    rooted(&mut home);
+    let unit = {
+        let placement = home.head().meta.shard_placement().clone();
+        let anchored = home.head().catalog().anchor_table().rows().clone();
+        digest(&(0u32..).map(|number| format!("unrooted-{number}").into_bytes())
+            .find(|unit| placement.owner(anchor_cell(&digest(unit))).shard == ShardId::HOME && !anchored.contains_key(&digest(unit))).unwrap())
+    };
+    inject(&mut home, &unit, AnchorChange::Register { place: rtdb_value::id::Place::Home });
+    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
+    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9 });
+    let report = home.run_scope_job(OwedScope::Compaction, &jobs_over(Arc::new(Purges { landed: BTreeSet::from([9]) }))).await.unwrap();
+    assert_eq!((report.compacted, report.waiting), (1, false));
+    assert!(anchor_of(&home, &unit).unwrap().compacted, "the live row is compacted");
+    assert!(!home.root_holds_purged_rows(), "the root never held the unit: nothing is written");
+}
+
+/// SHARD-v2 §5.1 §2 (R56; unrun): a compaction a seat ran is answered as it ran while the seat's current root names no purged
+/// unit's older anchor row; while it does, a seat that holds no flush of its own cannot write its root away and answers work left,
+/// and once its root holds the tombstone alone the compaction is done. GUESS: home's writer of the two-shard fixture stands in for
+/// the seat, and [`rooted`] for its flush.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s2_a_compaction_is_done_only_once_the_seat_s_root_holds_the_tombstone_alone() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let unit = digest(&unit_anchored_at(&home, ShardId::HOME));
+    inject(&mut home, &unit, AnchorChange::Register { place: rtdb_value::id::Place::At([0x5a, 0x6b, 0x7c, 0x8d]) });
+    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
+    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9 });
+    rooted(&mut home);
+    let ran = crate::JobsReport { compacted: 1, ..crate::JobsReport::default() };
+    assert_eq!(crate::multi::remote::seated::rerooted(&mut home, None, ran.clone()).await.unwrap(), ran, "no unit is purged yet");
+    inject(&mut home, &unit, AnchorChange::Compact);
+    let left = crate::multi::remote::seated::rerooted(&mut home, None, ran.clone()).await.unwrap();
+    assert!(left.waiting && left.compacted == 1, "the root still names the purged unit's places and the seat has no flush: {left:?}");
+    rooted(&mut home);
+    assert_eq!(crate::multi::remote::seated::rerooted(&mut home, None, ran.clone()).await.unwrap(), ran, "the root holds the tombstone alone");
+}
+
+/// SHARD-v2 §5.1 K12 (R56; unrun, the fixture's family root is the ledger fixture's): a fork member resolves a family erase by a
+/// derived scoped `Xact` of its own, which gates no grant and closes the unit at the member's anchor and at the owner of the
+/// place its row lies in; once the member's purge receipt landed, the member compacts the anchor of its inherited reference.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k12_a_fork_member_derives_the_family_erase_and_compacts_its_anchor_after_its_purge() {
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let (own, root) = (uuid::Uuid::from_u128(0xd0), uuid::Uuid::from_u128(0xd1));
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    home.with_family(Arc::clone(&family));
+    two.with_family(Arc::clone(&family));
+
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let unit = unit_anchored_at(&two, ShardId::HOME);
+    let unit_digest = digest(&unit);
+    let write = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
+    assert!(applied(&judged(&mut two, write).await), "the member's row of the unit lands and registers its place");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let registered = anchor_of(&home, &unit_digest).unwrap().places;
+    assert!(!registered.is_empty());
+
+    root_erases(&database, &marks, root, &[&unit]).await;
+    let erase = FamilyErase { issuer: *root.as_bytes(), position: 4, units: BTreeSet::from([unit_digest]) };
+    home.derive_erase(&FamilyResolution { erase }).await.unwrap();
+    assert!(database.home.uncommitted_globals().is_empty(), "the derived erase gates no grant");
+    assert!(cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
+        ShardRecord::Xact { outcome: XactOutcome::Commit, scoped: Some(scope), .. }
+            if scope.units == vec![unit_digest] && scope.resolves == Some((*root.as_bytes(), 4)))), "the member's own Xact names the erase it resolves");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let closed = anchor_of(&home, &unit_digest).unwrap();
+    assert!(closed.closed.is_some() && closed.erasing.is_none(), "the anchor closed under the derived erase");
+    assert!(two.head().meta.shard_placement().is_unit_erased(&unit_digest), "the owner of the family's place folded the closure");
+
+    rooted(&mut home);
+    let receipts = Purges { landed: BTreeSet::from([closed.closed.unwrap()]) };
+    assert_eq!(home.compact_purged(&receipts).await.unwrap(), 1);
+    home.catch_up().await.unwrap();
+    let tombstone = anchor_of(&home, &unit_digest).unwrap();
+    assert!(tombstone.compacted && tombstone.places.is_empty(), "the member's anchor holds no place id after its purge: {tombstone:?}");
+    assert!(home.root_holds_purged_rows(), "the member's root still holds its inherited reference's places");
+    rooted(&mut home);
+    assert_eq!(home.head().catalog().anchor_table().rows().get(&unit_digest), Some(&tombstone),
+        "the member's next root holds the inherited reference as the tombstone");
+}
+
+/// A due reporter that records what is armed, in order, as the pool's would arm it.
+#[derive(Default)]
+struct Armed(Mutex<Vec<(uuid::Uuid, ScopeJobDue, i64)>>);
+
+impl Armed {
+    fn jobs(&self) -> Vec<(uuid::Uuid, ScopeJobDue, i64)> { self.0.lock().unwrap().clone() }
+}
+
+impl DueReporter for Armed {
+    fn report<'a>(
+        &'a self, database: uuid::Uuid, _: ReportPosition, set: &'a DueSet,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async move {
+            for purpose in &set.entries {
+                if let DuePurpose::ScopeJob { due, at_micros } = purpose {
+                    self.0.lock().unwrap().push((database, *due, *at_micros));
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+fn jobs_over(purges: Arc<Purges>) -> ScopeJobs { ScopeJobs { receipts: purges } }
+
+/// SHARD-v2 §5.1 K4, X8, R56 (unrun): a coordinator arms the clear of a freeze at the owner of each anchor it is about to freeze, for
+/// the instant the bound passes on the keeper-witnessed clock of its own head: the owner's due, not a lane's clock, clears it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k4_a_coordinator_arms_the_freeze_clear_at_each_anchor_s_owner_for_the_instant_x8_passes() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let (armed, issuer) = (Arc::new(Armed::default()), uuid::Uuid::from_u128(0xd0));
+    let mut two = two.with_scope_dues(Some(ScopeDues::new(armed.clone(), issuer)));
+    let (at_home, at_two) = (digest(&unit_anchored_at(&two, ShardId::HOME)), digest(&unit_anchored_at(&two, ShardId(2))));
+    two.arm_freeze_clears(&[at_home, at_two, at_home]).await.unwrap();
+    let bound = two.head().cut().system_time.0 + i64::try_from(crate::FREEZE_CLEAR_AFTER.as_micros()).unwrap();
+    let jobs = armed.jobs();
+    assert_eq!(jobs.iter().map(|(_, due, at)| (due.job, due.shard(), *at)).collect::<BTreeSet<_>>(), BTreeSet::from([
+        (OwedScope::FreezeClear, Some(ShardId::HOME), bound), (OwedScope::FreezeClear, Some(ShardId(2)), bound),
+    ]), "one clear per owner, however many anchors it holds, at the bound on the head's witnessed time");
+}
+
+/// SHARD-v2 §5.1 R56 (unrun): a job the due runner fires runs what it owes and answers whether work is left: a freeze clear clears the
+/// stale freeze and waits on the live one; a compaction compacts what its receipts allow; a database never placed, which registers
+/// no unit, owes no clear and no compaction.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
+    let jobs = jobs_over(Arc::new(Purges::default()));
+    let (_never, mut alone) = super::executor::placed(1, super::executor::plain, Arc::new(NoClaims)).await;
+    let mut lone = alone.remove(0);
+    assert!(!lone.head().meta.shard_placement().registers_units(), "a database never placed registers nothing");
+    assert_eq!(lone.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap(), crate::JobsReport::default(), "nothing owed before the first Place");
+    assert_eq!(lone.run_scope_job(OwedScope::Compaction, &jobs).await.unwrap(), crate::JobsReport::default());
+
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let (stale, live) = (digest(&unit_anchored_at(&home, ShardId::HOME)), {
+        let placement = home.head().meta.shard_placement().clone();
+        let first = digest(&unit_anchored_at(&home, ShardId::HOME));
+        digest(&(0u32..).map(|number| format!("young-{number}").into_bytes())
+            .find(|unit| placement.owner(anchor_cell(&digest(unit))).shard == ShardId::HOME && digest(unit) != first).unwrap())
+    });
+    let now = home.head().cut().system_time.0;
+    inject(&mut home, &stale, AnchorChange::Erasing { plan: [7; 32], since_micros: now - 6_000_000 });
+    inject(&mut home, &live, AnchorChange::Erasing { plan: [8; 32], since_micros: now });
+    let first = home.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap();
+    assert_eq!((first.cleared, first.waiting), (1, true), "the stale freeze clears and the live one waits for a later fire");
+    assert_eq!(first.until, Some(Timestamp(now + 5_000_000)), "which comes due when the live freeze passes the bound");
+    home.catch_up().await.unwrap();
+    assert_eq!(anchor_of(&home, &stale).unwrap().erasing, None);
+    inject(&mut home, &live, AnchorChange::Clear { plan: [8; 32] });
+    let second = home.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap();
+    assert_eq!((second.cleared, second.waiting, second.until), (0, false, None), "nothing is left for a later fire");
+}

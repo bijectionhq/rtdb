@@ -17,7 +17,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a tail a receiver adopts keeps a router generation where its logical place lies (SHARD-v2 ix-routers I3)": "tx\\.retaining_places_and_routers\\(&head,\\s*&owns,\\s*self\\.typed_places\\)",
@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a router change goes to every shard that owns a cell of its place at home's placement map (SHARD-v2 ix-routers I3, R57 §3)": "let owners = self\\.home\\.placement\\(\\)\\.owner_shards\\(located\\);",

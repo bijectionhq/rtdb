@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "while home is Restoring no grant is given, home's own included (SHARD-v2 R60 A1, L1)": "//\\s+SHARD-v2\\s+R60\\s+A1,\\s+L1:\\s+no\\s+client\\s+commit,[^\\n]*\\n\\s+state\\.check_not_restoring\\(\\)\\?;\\s+//\\s+SHARD-v2\\s+§7\\s+step\\s+4:\\s+a\\s+resumed\\s+home\\s+grants\\s+nothing",
@@ -11,8 +11,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/own.rs",
-        "rust/crates/shard/src/home/restoring.rs"
+        "rust/crates/shard/src/multi/home/own.rs",
+        "rust/crates/shard/src/multi/home/restoring.rs"
       ],
       "require": {
         "an owner's batch is checked against the acknowledgement hold before its append (SHARD-v2 R60 L1, A1)": "pub\\(crate\\)\\s+async\\s+fn\\s+admit_own\\(&self,\\s+batch:\\s+&FrameBatch,\\s+on_behalf:\\s+bool\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+(?://[^\\n]*\\n\\s+)*self\\.await_acknowledgement_hold\\(batch,\\s+on_behalf\\)\\.await\\?;\\s+let\\s+state\\s+=\\s+self\\.lock\\(\\);\\s+Self::admit_batch\\(&state,\\s+&state\\.meta,\\s+batch\\)\\?;",
@@ -23,20 +23,20 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/restore.rs"
+        "rust/crates/shard/src/multi/sharded/restore.rs"
       ],
       "require": {
         "a restore of shards pauses, and leaves the pause whatever it answered (SHARD-v2 R60 A1)": "self\\.home\\.enter_restoring\\(Version\\(u64::MAX\\)\\);\\s+let\\s+restored\\s+=\\s+self\\.restore_paused\\(context,\\s+to,\\s+&owners\\)\\.await;\\s+self\\.home\\.leave_restoring\\(\\);",
-        "every owner settles, every owner's rows go into files and the root of roots is published before the cut is chosen and the record begun (SHARD-v2 R60 M1, A2)": "self\\.home\\.await_owners_settled\\(owners,\\s+DETECTION_INTERVAL\\)\\.await\\?;\\s+(?://[^\\n]*\\n\\s+)*let\\s+\\(home_root,\\s+heads\\)\\s+=\\s+self\\.flush_owners\\(owners\\)\\.await\\?;[\\s\\S]*?line_batch_at\\(heads,\\s+&context\\.buffers,\\s+time\\)\\.await\\?[\\s\\S]*?self\\.home\\.flush_through\\(\\*shard,\\s+head\\);\\s+flushing\\.push\\(\\(\\*shard,\\s+head\\)\\);[\\s\\S]*?if\\s+self\\.writers\\.get\\(&shard\\)\\.is_some_and\\(\\|writer\\|\\s+writer\\.head\\(\\)\\.live\\(\\)\\.row_count\\(\\)\\s+!=\\s+0\\)\\s+\\{\\s+self\\.flush_shard\\(shard\\)\\.await\\?;\\s+\\}[\\s\\S]*?self\\.await_published\\(&flushing\\)\\.await\\?;\\s+let\\s+home_root\\s+=\\s+self\\.publish\\(\\)\\.await\\?;[\\s\\S]*?crate::fork::restore_with\\(",
+        "every owner settles, every owner's rows go into files and the root of roots is published before the cut is chosen and the record begun (SHARD-v2 R60 M1, A2)": "self\\.home\\.await_owners_settled\\(owners,\\s+DETECTION_INTERVAL\\)\\.await\\?;\\s+(?://[^\\n]*\\n\\s+)*let\\s+\\(home_root,\\s+heads\\)\\s+=\\s+self\\.flush_owners\\(owners\\)\\.await\\?;[\\s\\S]*?line_batch_at\\(heads,\\s+&context\\.buffers,\\s+time\\)\\.await\\?[\\s\\S]*?self\\.home\\.flush_through\\(\\*shard,\\s+head\\);\\s+flushing\\.push\\(\\(\\*shard,\\s+head\\)\\);[\\s\\S]*?if\\s+self\\.writers\\.get\\(&shard\\)\\.is_some_and\\(\\|writer\\|\\s+writer\\.head\\(\\)\\.live\\(\\)\\.row_count\\(\\)\\s+!=\\s+0\\)\\s+\\{\\s+self\\.flush_shard\\(shard\\)\\.await\\?;\\s+\\}[\\s\\S]*?self\\.await_published\\(&flushing\\)\\.await\\?;\\s+let\\s+home_root\\s+=\\s+self\\.publish\\(\\)\\.await\\?;[\\s\\S]*?crate::multi::fork::restore_with\\(",
         "the cut of a restore to a time is the lowest, over the owners whose head is later than the time, of their last version at it (SHARD-v2 R60 §1, RC6)": "for\\s+\\(_,\\s+head\\)\\s+in\\s+heads\\s+\\{\\s+if\\s+head\\.cut\\(\\)\\.system_time\\s+<=\\s+time\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+at\\s+=\\s+Version\\(rtdb_fold_persisted::persisted::batch_at\\(head,\\s+buffers,\\s+time\\)\\.await\\?\\);\\s+cut\\s+=\\s+Some\\(cut\\.map_or\\(at,\\s+\\|cut\\|\\s+cut\\.min\\(at\\)\\)\\);\\s+\\}",
         "every owner's held answers before the record retire (SHARD-v2 R60 §3, R42)": "self\\.retire_held_answers\\(context\\.database,\\s+bound\\.through\\)\\.await\\?;",
-        "the restore admits only a placement whose destinations adopted their slots (SHARD-v2 R60 §3, P1 §4)": "BirthDeadlines::at\\(&placement,\\s*home_head\\.catalog\\(\\)\\.shard_roots\\(\\),\\s*context\\.database,\\s*placed_at,\\s*crate::Unadopted::Refuse\\)\\?;[\\s\\S]*?crate::fork::restore_with\\(",
+        "the restore admits only a placement whose destinations adopted their slots (SHARD-v2 R60 §3, P1 §4)": "BirthDeadlines::at\\(&placement,\\s*home_head\\.catalog\\(\\)\\.shard_roots\\(\\),\\s*context\\.database,\\s*placed_at,\\s*crate::Unadopted::Refuse\\)\\?;[\\s\\S]*?crate::multi::fork::restore_with\\(",
         "home answers only after all owners applied the ROW restore (SHARD-v2 R60 §3, S2)": "self\\.home\\.await_restore_applied\\(marker, DETECTION_INTERVAL\\)\\.await\\?;\\s*return Ok\\(Some\\(RestoredShards[\\s\\S]*?let bound = bound\\?;\\s*self\\.home\\.await_restore_applied\\(bound\\.through, DETECTION_INTERVAL\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/fork.rs"
+        "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
         "a writer that wrote above the cut with a live row is refused before the restore's record is begun (SHARD-v2 R60 A2)": "for\\s+writer\\s+in\\s+writers\\.iter\\(\\)\\s+\\{\\s+writer\\.check_restorable\\(restored\\.position\\)\\?;\\s+\\}\\s+let\\s+recarried\\s*=\\s*require_exact_reactions\\(home,\\s*writers,\\s*restored\\.position\\)\\.await\\?;\\s+let\\s+pending\\s+=\\s+home\\.begin_global_after_slot\\(sections\\)\\.await\\?;"
@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a shard applies a restore only with no live row above the cut (SHARD-v2 R60 A2)": "=\\s+section\\.decode\\(\\)\\?;\\s+self\\.check_restorable\\(position\\)\\?;[\\s\\S]*?if\\s+head\\.cut\\(\\)\\.basis\\.position\\(\\)\\s+>\\s+position\\.0\\s+&&\\s+head\\.live\\(\\)\\.row_count\\(\\)\\s+!=\\s+0\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(rtdb_writer::errors::RESTORE_UNFLUSHED,"
@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "each owner reconciles ordinary ROW deadlines before its restored head is applied (SHARD-v2 R60 §3, S2)": "self\\.restore_row_deadlines\\(position,\\s*Timestamp\\(cap\\),\\s*version\\)\\.await\\?;\\s*self\\.rebase\\(restored\\.with_census\\(census\\)\\)\\?;"
@@ -60,7 +60,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/row_restore.rs"
+        "rust/crates/shard/src/multi/row_restore.rs"
       ],
       "require": {
         "the preserved placement decides each restored slot's custody (SHARD-v2 R60 §3, P1 §4)": "cells_of_at\\(self\\.shard,\\s*self\\.marker\\.0\\.saturating_sub\\(1\\)\\)\\?[\\s\\S]*?deadline_owner_in_at\\(placement,\\s*roots,\\s*home,\\s*cell_of\\(row\\),\\s*at,\\s*crate::Unadopted::Refuse\\)\\?;"
@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "home resumes an interrupted ROW rewind before it starts the owners (SHARD-v2 R60 §3, A1)": "home_head\\.cut\\(\\)\\.basis\\.position\\(\\) <= restore\\.at[\\s\\S]*?\\.restore_row_deadlines\\(Version\\(restore\\.position\\), restore\\.cap, Version\\(restore\\.at\\)\\)\\.await\\?;[\\s\\S]*?self\\.wake_own_shards"
@@ -86,7 +86,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/fork.rs"
+        "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
         "reaction recarry leaves reconciled ordinary ROW slots alone (SHARD-v2 R60 §3, R73)": "let moved = locating\\.moved_places\\(change\\.places\\.clone\\(\\), Version\\(change\\.version\\)\\)\\.reactions_only\\(\\);"

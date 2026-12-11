@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a home resumed below the home epoch its log names is refused": "pub\\s*fn\\s*resuming\\(log:\\s*Arc<dyn\\s*HomeLog>,\\s*stream:\\s*FrameCoordinates,\\s*home_epoch:\\s*WriterEpoch,\\s*meta:\\s*DbHead,\\s*resume:\\s*HomeResume\\)\\s*\\->\\s*Result<Arc<Self>>\\s*\\{\\s*if\\s*home_epoch\\.0\\s*<\\s*resume\\.home_epoch\\s*\\{\\s*return\\s*Err\\(",
@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/resume.rs"
+        "rust/crates/shard/src/multi/home/resume.rs"
       ],
       "require": {
         "of_frames takes the highest version and time its log names": "resume\\.last\\s*=\\s*resume\\.last\\.max\\(version\\);\\s*resume\\.stream\\s*=\\s*Some\\(resume\\.stream\\.map_or\\(version,\\s*\\|head\\|\\s*head\\.max\\(version\\)\\)\\);\\s*resume\\.observe\\(\\&frame\\.record,\\s*\\&frame\\.sections\\)\\?;[\\s\\S]*?if\\s*let\\s*Some\\(tx\\)\\s*=\\s*tx\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;\\s*self\\.last_time\\s*=\\s*Some\\(self\\.last_time\\.map_or\\(time,\\s*\\|last\\|\\s*last\\.max\\(time\\)\\)\\);",
@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "forbid": {
         "a resumed home rebuilds its shipped globals only from its log's frames, never by a later restore": "fn\\s+restore_globals\\b"

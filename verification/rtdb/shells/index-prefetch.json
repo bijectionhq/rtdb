@@ -68,7 +68,7 @@
     {
       "paths": [
         "rust/crates/shard/src/writer.rs",
-        "rust/crates/shard/src/writer/adoption.rs",
+        "rust/crates/shard/src/multi/writer/adoption.rs",
         "rust/crates/shard/src/writer/cross.rs"
       ],
       "forbid": {

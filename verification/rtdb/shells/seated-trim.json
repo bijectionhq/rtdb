@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/seated.rs"
+        "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
         "a seated node trims its shard's own log only below a root home's root of roots lists, held with the seat epoch it was published at, and only as that seat (SHARD-v2 R1, R4)": "let\\s+Some\\(root\\)\\s*=\\s*listed\\.at\\(writer\\.epoch\\(\\)\\)\\s*else\\s*\\{\\s*return\\s*\\};",
@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_db.rs"
+        "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
         "a shard database's trim drops each covered segment through drop_journalled_segment, so the settled extents tile the log and the collection evidence advances (SHARD-v2 R1)": "rtdb_writer::cut_evidence::drop_journalled_segment\\(store,\\s*log,\\s*&segment,\\s*end,\\s*covering\\)\\.await\\s*\\}\\)"

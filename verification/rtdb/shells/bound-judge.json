@@ -124,7 +124,7 @@
       "paths": [
         "rust/crates/tx/src/transact.rs",
         "rust/crates/shard/src/writer.rs",
-        "rust/crates/shard/src/writer/resolve.rs",
+        "rust/crates/shard/src/multi/writer/resolve.rs",
         "rust/crates/shard/src/exact.rs"
       ],
       "require": {

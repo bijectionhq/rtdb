@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home_loss.rs"
+        "rust/crates/shard/src/multi/loss/home_loss.rs"
       ],
       "require": {
         "R60 §1: a home loss cuts at C = min(f_H, f_s of each other lost owner and of each shard lost with home)": "\\.chain\\(with_home\\)\\s*\\.fold\\(home_frontier,\\s*Version::min\\);",

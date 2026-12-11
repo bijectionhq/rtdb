@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a gating global waits on A20 unless it is a loss record, which decides what A20 waits for (SHARD-v2 R60 R1)": "let\\s+a20\\s+=\\s+self\\.waits_on_a20\\(\\);[\\s\\S]*?if\\s+a20\\s+\\{\\s+self\\.home\\.decided_below\\(self\\.version\\)\\.await\\?;\\s+\\}",
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/loss.rs"
+        "rust/crates/shard/src/multi/home/loss.rs"
       ],
       "require": {
         "a declared loss pauses writes at the lowest bound declared (SHARD-v2 R60 L1, L7)": "entry\\.c0\\s+=\\s+entry\\.c0\\.min\\(c0\\);\\s+self\\.restoring\\s+=\\s+Some\\(super::restoring::Restoring::lowered\\(self\\.restoring,\\s+c0\\)\\);",
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/own.rs"
+        "rust/crates/shard/src/multi/home/own.rs"
       ],
       "require": {
         "an owner's batch is checked against the declared owners before its append (SHARD-v2 R60 L1)": "if\\s+!on_behalf\\s+\\{\\s+for\\s+frame\\s+in\\s+&batch\\.frames\\s+\\{\\s+state\\.check_not_naming_declared\\(&frame\\.record\\)\\?;\\s+\\}\\s+\\}"
@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/xacts.rs"
+        "rust/crates/shard/src/multi/xacts.rs"
       ],
       "require": {
         "undone by cut takes every undecided transaction above the cut that names the lost shard out of the open set, owing no copy (SHARD-v2 R60 L3)": "self\\.open\\.range\\(Version\\(cut\\.0\\.saturating_add\\(1\\)\\)\\.\\.\\)\\s+\\.filter\\(\\|\\(_,\\s+open\\)\\|\\s+open\\.end\\.is_none\\(\\)\\s+&&\\s+\\(open\\.coordinator\\s+==\\s+shard\\s+\\|\\|\\s+open\\.participants\\.contains\\(&shard\\)\\)\\)[\\s\\S]*?self\\.open\\.remove\\(&v\\);\\s+self\\.waiting\\.retain\\(\\|owed\\|\\s+owed\\.v\\s+!=\\s+v\\);"

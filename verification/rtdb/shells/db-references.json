@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "a reference names a giver's own database, and none for a giver in home's log (SHARD-v2 R60 P1 §6)": "let\\s*Some\\(own\\)\\s*=\\s*home\\.placement\\(\\)\\.stream_of\\(giver\\)\\s*else\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\)\\s*\\};[\\s\\S]*?databases\\.reference\\(referrer,\\s*own\\.database\\(\\)\\)\\.await",
@@ -48,23 +48,23 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/remote_topology.rs"
+        "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
-        "a remote merge's reference from home to the giver stands before its Place (SHARD-v2 R60 P1 §6)": "super::own_log::refer_to_giver\\(home,\\s*databases,\\s*giver,\\s*None\\)\\.await\\?;\\s*\\}\\s*let\\s*handoff\\s*=\\s*give_back_remote\\(home,\\s*home_log,\\s*giver\\)\\.await\\?;"
+        "a remote merge's reference from home to the giver stands before its Place (SHARD-v2 R60 P1 §6)": "crate::multi::own::own_log::refer_to_giver\\(home,\\s*databases,\\s*giver,\\s*None\\)\\.await\\?;\\s*\\}\\s*let\\s*handoff\\s*=\\s*give_back_remote\\(home,\\s*home_log,\\s*giver\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a split's receiver refers to its giver before the Place, here and on another node (SHARD-v2 R60 P1 §6)": "super::own_log::refer_to_giver\\(\\&self\\.home,\\s*self\\.own\\.as_ref\\(\\),\\s*giver,\\s*Some\\(database\\)\\)\\.await\\?;[\\s\\S]*?let\\s*handoff\\s*=\\s*split_seated\\([\\s\\S]*?super::own_log::refer_to_giver\\(\\&self\\.home,\\s*self\\.own\\.as_ref\\(\\),\\s*giver,\\s*Some\\(database\\)\\)\\.await\\?;[\\s\\S]*?let\\s*handoff\\s*=\\s*split_remote\\("
+        "a split's receiver refers to its giver before the Place, here and on another node (SHARD-v2 R60 P1 §6)": "crate::multi::own::own_log::refer_to_giver\\(\\&self\\.home,\\s*self\\.own\\.as_ref\\(\\),\\s*giver,\\s*Some\\(database\\)\\)\\.await\\?;[\\s\\S]*?let\\s*handoff\\s*=\\s*split_seated\\([\\s\\S]*?crate::multi::own::own_log::refer_to_giver\\(\\&self\\.home,\\s*self\\.own\\.as_ref\\(\\),\\s*giver,\\s*Some\\(database\\)\\)\\.await\\?;[\\s\\S]*?let\\s*handoff\\s*=\\s*split_remote\\("
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_db.rs"
+        "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
         "a shard database refers through home's root of roots, home's alone (SHARD-v2 R60 P1 §6)": "Some\\(referrer\\)\\s*=>\\s*CollectionReference\\s*\\{\\s*referrer,\\s*listing_catalog:\\s*Some\\(home\\)\\s*\\},\\s*None\\s*=>\\s*CollectionReference\\s*\\{\\s*referrer:\\s*home,\\s*listing_catalog:\\s*None\\s*\\},"

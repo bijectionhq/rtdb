@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "home hands a batch ask's window to its sequencer": "time:\\s+ask\\.time,\\s+window:\\s+ask\\.window,\\s+slots:\\s+Slots::One,",

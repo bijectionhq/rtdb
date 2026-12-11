@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "home takes a shard's forwarded call as its acknowledgement of the globals through globals_after, never the reader's none (SHARD-v2 A13)": "if\\s+shard\\s+!=\\s+ShardId::HOME\\s+&&\\s+globals_after\\.0\\s+!=\\s+u64::MAX\\s+\\{",
@@ -37,11 +37,11 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a raise is answered only after every shard acknowledged folding it (SHARD-v2 A13, A21)": "append_global_sections\\(sections\\)\\.await\\?;\\s+self\\.acknowledge_globals\\(\\)\\.await\\?;\\s+Ok\\(version\\)",
-        "an idle shard folds the raise before it is acknowledged, and home waits for every placed shard's acknowledgement": "if\\s+\\*shard\\s+!=\\s+ShardId::HOME\\s+\\{\\s+writer\\.catch_up\\(\\)\\.await\\?;\\s+\\}\\s+\\}\\s+self\\.home\\.await_globals_applied\\(self\\.home\\.last_global\\(\\),\\s+super::read::READ_PATIENCE\\)\\.await"
+        "an idle shard folds the raise before it is acknowledged, and home waits for every placed shard's acknowledgement": "if\\s+\\*shard\\s+!=\\s+ShardId::HOME\\s+\\{\\s+writer\\.catch_up\\(\\)\\.await\\?;\\s+\\}\\s+\\}\\s+self\\.home\\.await_globals_applied\\(self\\.home\\.last_global\\(\\),\\s+crate::read::READ_PATIENCE\\)\\.await"
       }
     },
     {

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home/scope_mail.rs"
+        "rust/crates/shard/src/multi/home/scope_mail.rs"
       ],
       "require": {
         "a seat pulls and answers scoped-erase jobs only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R56, R4, V9)": "pub\\s*fn\\s*scope_work\\(\\&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64\\)\\s*\\->\\s*Result<Vec<ScopeJobDue>>\\s*\\{\\s*self\\.require_seat\\(shard,\\s*epoch\\)\\?;",
@@ -16,10 +16,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "the owner of a due that runs on another node runs it there, through its seat's scope mail, and nothing runs here (SHARD-v2 R4, R56)": "if\\s*elsewhere\\s*\\{\\s*if\\s*let\\s*Some\\(report\\)\\s*=\\s*self\\.home\\.take_scope_report\\(shard,\\s*due\\)\\s*\\{\\s*return\\s*Ok\\(ScopeRun::Ran\\(super::JobsReport\\s*\\{\\s*elsewhere:\\s*true,\\s*\\.\\.report\\s*\\}\\)\\);\\s*\\}\\s*self\\.home\\.post_scope_job\\(shard,\\s*\\*due\\);\\s*return\\s*Ok\\(ScopeRun::Mailed\\(Arc::clone\\(\\&self\\.home\\)\\)\\);\\s*\\}"
+        "the owner of a due that runs on another node runs it there, through its seat's scope mail, and nothing runs here (SHARD-v2 R4, R56)": "if\\s*elsewhere\\s*\\{\\s*if\\s*let\\s*Some\\(report\\)\\s*=\\s*self\\.home\\.take_scope_report\\(shard,\\s*due\\)\\s*\\{\\s*return\\s*Ok\\(ScopeRun::Ran\\(crate::JobsReport\\s*\\{\\s*elsewhere:\\s*true,\\s*\\.\\.report\\s*\\}\\)\\);\\s*\\}\\s*self\\.home\\.post_scope_job\\(shard,\\s*\\*due\\);\\s*return\\s*Ok\\(ScopeRun::Mailed\\(Arc::clone\\(\\&self\\.home\\)\\)\\);\\s*\\}"
       }
     },
     {
@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/seated.rs"
+        "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
         "a seat answers a job only after it ran it on its own writer, over what home appended, with its own node's grounds (SHARD-v2 R56, R4)": "let\\s*jobs\\s*=\\s*scope\\.jobs\\.jobs\\(scope\\.issuer,\\s*\\&due\\)\\.await\\?;\\s*writer\\.catch_up\\(\\)\\.await\\?;\\s*writer\\.run_scope_job\\(due\\.job,\\s*\\&jobs\\)\\.await",

@@ -291,7 +291,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/seated.rs"
+        "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
         "a shard writer seated away from home stamps the configured legal erasure bound (K11)": "let\\ durable\\ =\\ durable\\.with_legal_erasure_bound\\(self\\.legal_erasure_bound\\);"

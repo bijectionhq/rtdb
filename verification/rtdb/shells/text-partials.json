@@ -167,7 +167,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "the corrections owed and settled at the places a handoff touches move with it, joined to the receiver's (SHARD-v2 R57 §3.1, R51)": "let corrections = giver\\.meta\\.moved_text_corrections\\(touched\\);[\\s\\S]*?meta = meta\\.with_carried_text_corrections\\(touched, &corrections\\);",
@@ -185,12 +185,12 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "the anchors sample on the tick after every serial commit, over writers at rest, as an unsplit place advances at its own commit (SHARD-v2 R57 §3.1)": "self\\.rest\\(\\)\\.await\\?;\\s*//[^\\n]*\\n\\s*//[^\\n]*\\n\\s*self\\.sample_text\\(\\)\\.await\\?;\\s*self\\.enforce_flush\\(\\)\\.await\\?;",
         "a tick samples a place only over the pinned complete cut of its owners, and leaves it to the next tick where they are not complete (SHARD-v2 R57 §3.1, V5')": "reads\\.pin_cut_for\\(&BTreeSet::from\\(\\[place\\]\\), at\\)\\.await \\{\\s*Ok\\(cut\\) => cut,\\s*Err\\(error\\) if error\\.code\\.name == rtdb_writer::errors::INCOMPLETE\\.name => continue,",
-        "a tick appends a sample only where it is due, so an idle place appends nothing (SHARD-v2 R57 §3.1)": "if super::sample_due\\(&writer\\.head\\(\\)\\.meta, &record\\) \\{\\s*writer\\.publish_text_record\\(&record\\)\\.await\\?;",
+        "a tick appends a sample only where it is due, so an idle place appends nothing (SHARD-v2 R57 §3.1)": "if crate::sample_due\\(&writer\\.head\\(\\)\\.meta, &record\\) \\{\\s*writer\\.publish_text_record\\(&record\\)\\.await\\?;",
         "a tick never samples at or below the version the history stands at (SHARD-v2 R57 §3.1)": "is_some_and\\(\\|history\\| history\\.through\\(\\) >= at\\)"
       }
     },
@@ -220,7 +220,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "the sharded mask's record holds the subjects the owners retire (SHARD-v2 R57 \u00a73.1, R51)": "rows, subjects,\\s*\\}\\)\\?\\.into_untyped\\(\\);"
@@ -228,7 +228,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a place born split is found by its owners' partials and started by the shard that owns its anchor cell (SHARD-v2 R57 \u00a73.1)": "for \\(key, name, place, anchor\\) in writer\\.shared_text_places\\(\\)\\?[\\s\\S]*?places\\.extend\\(born\\.remove\\(shard\\)"
@@ -236,7 +236,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a database none of whose places is shared holds no partial and no history, and its tick appends nothing (SHARD-v2 R57 \u00a73.1)": "text_history_places\\(\\)\\.is_empty\\(\\) && writer\\.head\\(\\)\\.meta\\.text_partial_places\\(\\)\\.is_empty\\(\\)"

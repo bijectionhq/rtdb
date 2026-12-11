@@ -31,7 +31,7 @@ use rtdb_unit_store::held_answers::{HeldAnswers, HeldManifest, HeldPart};
 use rtdb_value::{coord::Version, error::Result};
 use uuid::Uuid;
 
-use super::own_log::ShardDatabases;
+use crate::multi::own::own_log::ShardDatabases;
 
 /// Where a database's held sets lie: home's manifest and each owner's part, in the databases of the owners the placement names.
 #[derive(Clone)]
@@ -144,7 +144,7 @@ pub fn judge_held_record<'h>(manifest: &HeldManifest, record: &[u8], heads: impl
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::own_log::MemoryShardDatabases;
+    use crate::multi::own::own_log::MemoryShardDatabases;
 
     fn custody() -> (HeldCustody, Arc<MemoryShardDatabases>) {
         let databases = Arc::new(MemoryShardDatabases::new());

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home/flush_mail.rs"
+        "rust/crates/shard/src/multi/home/flush_mail.rs"
       ],
       "require": {
         "a seat pulls the flush home owes it only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R60 S3, R4, V9)": "pub\\s*fn\\s*flush_work\\(\\&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64\\)\\s*\\->\\s*Result<Option<Version>>\\s*\\{\\s*self\\.require_seat\\(shard,\\s*epoch\\)\\?;",
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/own.rs"
+        "rust/crates/shard/src/multi/home/own.rs"
       ],
       "require": {
         "a root of roots listed wakes the waits for a covering root (SHARD-v2 R60 S3)": "\\*entry\\s*=\\s*\\(\\*entry\\)\\.max\\(key\\);\\s*\\}\\s*\\}\\s*self\\.flush_mail\\.rooted\\(\\);"
@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/seated.rs"
+        "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
         "a seat pulls the flush home owes it on start and at every wake (SHARD-v2 R60 S3)": "let\\s*mut\\s*flush_due\\s*=\\s*flushing\\.is_some\\(\\);",
@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "the flush pipeline flushes every writer it runs that home owes a flush and that applied what its root does not hold (SHARD-v2 R60 S3)": "for\\s*shard\\s*in\\s*owed\\s*\\{\\s*if\\s*!due\\.contains\\(\\&shard\\)\\s*\\&\\&\\s*self\\.unrooted\\(shard\\)\\s*\\{\\s*due\\.push\\(shard\\);\\s*\\}\\s*\\}",

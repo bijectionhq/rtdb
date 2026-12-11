@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/model/differential.rs"
+        "rust/crates/shard/src/multi/tests/model/differential.rs"
       ],
       "require": {
         "the N = 1 structural law refuses a PLACED or HEADER_CONTROL header written through today's writer (R79 CR8)": "if\\s+header\\.placed\\(\\)\\s+\\{\\s*broken\\.push\\([\\s\\S]*?if\\s+header\\.control\\(\\)\\.is_some\\(\\)\\s+\\{\\s*broken\\.push\\("

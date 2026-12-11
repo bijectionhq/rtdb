@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a refused batch takes every version it names out of its shard's outstanding set at once": "let\\s*refused:\\s*Vec<Version>\\s*=\\s*batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame\\.version\\)\\.chain\\(batch\\.released\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\);\\s*if\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*state\\.outstanding\\.get_mut\\(\\&batch\\.shard\\)\\s*\\{\\s*for\\s*version\\s*in\\s*\\&refused\\s*\\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}",

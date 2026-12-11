@@ -34,7 +34,7 @@ use sha2::{Digest, Sha256};
 
 use crate::placement::tiling::{Answer, require_tiling};
 
-use super::{errors::{DUE_INVENTORY_CURSOR, DUE_INVENTORY_INVALID}, evidence::{CutCertificate, OwnerSeal}, read::ShardReads};
+use crate::{errors::{DUE_INVENTORY_CURSOR, DUE_INVENTORY_INVALID}, evidence::{CutCertificate, OwnerSeal}, read::ShardReads};
 
 const COVERAGE_DOMAIN: &[u8] = b"rtdb.shard/due-inventory-coverage/v1\0";
 const CURSOR_DOMAIN: &[u8] = b"rtdb.shard/due-inventory-cursor/v1\0";

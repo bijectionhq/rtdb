@@ -63,7 +63,7 @@ use super::super::claims::SHARD_CROSS_SHARD;
 use super::super::exact::fold_exact;
 use super::super::port::{AppendTerms, Ask, FrameBatch, Granted, ScopedAsk, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
 use super::super::read::{READ_PATIENCE, ShardReader, retired_below};
-use super::super::xacts::XactEnd;
+use crate::multi::xacts::XactEnd;
 use super::entry::{Kind, Ready};
 use super::{Admitted, Planned, READMISSIONS, ShardWriter, home_only, may_gate, replies_of, row_cells, stream_record};
 
@@ -112,7 +112,7 @@ impl PeerContext<'_> {
     /// deadline at that instant is judged there. The writer's own grant requests are not waited on: a participant's writer may be waiting on this very slot.
     ///
     /// **A shard that only reads takes no hold (SHARD-v2 R56).** Its read at `v − 1` waits for home's completeness answer
-    /// ([`super::super::remote_peers::answers`]): every grant to it below `v` is framed and durable or voided, so what the
+    /// ([`crate::multi::remote::peers::answers`]): every grant to it below `v` is framed and durable or voided, so what the
     /// coordinator reads is exactly the shard's durable prefix through `v − 1` (X2). Nothing the decision writes lies on
     /// this shard, and the shard's own later writes take versions above `v`, after the decision in the version order
     /// (V1), so they cannot change what the decision read, and the decision changes none of the rows they read. The
@@ -127,8 +127,8 @@ impl PeerContext<'_> {
         let complete = async {
             let mut pause = FIRST_PAUSE;
             // X2: home's Mark through `before`, then its completeness answer, as a participant on another machine is
-            // asked ([`super::super::remote_peers::answers`]).
-            while !super::super::remote_peers::answers(self.port.as_ref(), shard, self.before).await? {
+            // asked ([`crate::multi::remote::peers::answers`]).
+            while !crate::multi::remote::peers::answers(self.port.as_ref(), shard, self.before).await? {
                 tokio::time::sleep(pause).await;
                 pause = (pause * 2).min(LONGEST_PAUSE);
             }

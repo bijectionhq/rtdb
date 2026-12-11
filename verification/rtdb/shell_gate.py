@@ -37,17 +37,25 @@ STALE_ALLOW = HERE / "selftest-stale.allow"
 FROZEN_STALE_CONTROLS = frozenset()
 
 
-def shell_paths(root, patterns):
+def shell_paths(root, patterns, exclude=()):
     resolved_root = root.resolve()
-    files = set()
-    for pattern in patterns:
+
+    def matching(pattern):
         path = Path(pattern)
         if path.is_absolute() or ".." in path.parts:
             raise ValueError(f"shell path must stay in the repository: {pattern}")
-        matched = {path for path in root.glob(pattern) if path.is_file() and path.resolve().is_relative_to(resolved_root)}
+        return {path for path in root.glob(pattern) if path.is_file() and path.resolve().is_relative_to(resolved_root)}
+
+    files = set()
+    for pattern in patterns:
+        matched = matching(pattern)
         if not matched:
             raise ValueError(f"shell path matched no files: {pattern}")
         files.update(matched)
+    for pattern in exclude:
+        files.difference_update(matching(pattern))
+    if not files:
+        raise ValueError(f"shell paths matched no files after exclusions: {patterns}")
     return sorted(files)
 
 
@@ -105,12 +113,12 @@ def check_shell(root, manifest):
         raise ValueError(f"{manifest.name}: no shell checks")
     failures = []
     for check in checks:
-        allowed = {"paths", "require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "note"}
+        allowed = {"paths", "exclude", "require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas", "note"}
         if not check.get("paths") or check.keys() - allowed:
             raise ValueError(f"{manifest.name}: invalid shell check {check}")
         if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https", "terraform_outputs", "shard_areas")):
             raise ValueError(f"{manifest.name}: shell check has no expressions")
-        sources = {path: path.read_text() for path in shell_paths(root, check["paths"])}
+        sources = {path: path.read_text() for path in shell_paths(root, check["paths"], check.get("exclude", ()))}
         if law := check.get("cargo_aws_https"):
             failures.extend(cargo_aws_https_failures(root, sources, manifest.stem, law))
         if check.get("shard_areas"):
@@ -134,7 +142,7 @@ VISIBLE_DISPATCH = "at N > 1 a scoped write is refused and every other write rea
 
 
 # SHARD-v2 model laws (V5', V6', V7', V9', V10) bound to the checkers that carry them in the testkit model
-# (`rust/crates/shard/src/model`): each row is (law, source text, mutants); every mutant must fail the law.
+# (`rust/crates/shard/src/multi/tests/model`): each row is (law, source text, mutants); every mutant must fail the law.
 MODEL_LAWS = (
     ("V5' no owed copy or committed frame at or below a reported version lands after the report",
      'filter(|record| record.step > report.step)',
@@ -1041,7 +1049,7 @@ class ShellTests(unittest.TestCase):
         if check is None:
             self.stale_control(control_id, f"{shell}: no bound law {law!r}")
         paths = check["paths"]
-        sources = {path.relative_to(source_root): path.read_text() for path in shell_paths(source_root, paths)}
+        sources = {path.relative_to(source_root): path.read_text() for path in shell_paths(source_root, paths, check.get("exclude", ()))}
         matches = [relative for relative, source in sources.items() if original in source]
         if not matches:
             self.stale_control(control_id, f"{shell}: {law}: mutation source is absent: {original!r}")
@@ -1056,7 +1064,7 @@ class ShellTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(source)
             manifest = root / f"{shell}.json"
-            manifest.write_text(json.dumps({"checks": [{"paths": paths, "require": {law: check["require"][law]}}]}))
+            manifest.write_text(json.dumps({"checks": [{"paths": paths, "exclude": check.get("exclude", ()), "require": {law: check["require"][law]}}]}))
             self.assertEqual(check_shell(root, manifest), [])
             for replacement in replacements:
                 with self.subTest(replacement=replacement):
@@ -1069,7 +1077,7 @@ class ShellTests(unittest.TestCase):
                       if law in check.get("forbid", {})), None)
         self.assertIsNotNone(check, f"{shell}: no bound forbid law {law!r}")
         paths = check["paths"]
-        sources = {path.relative_to(source_root): path.read_text() for path in shell_paths(source_root, paths)}
+        sources = {path.relative_to(source_root): path.read_text() for path in shell_paths(source_root, paths, check.get("exclude", ()))}
         matches = [relative for relative, source in sources.items() if original in source]
         self.assertEqual(len(matches), 1, (law, original))
         relative, = matches
@@ -1082,7 +1090,7 @@ class ShellTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(source)
             trial = root / f"{shell}.json"
-            trial.write_text(json.dumps({"checks": [{"paths": paths, "forbid": {law: check["forbid"][law]}}]}))
+            trial.write_text(json.dumps({"checks": [{"paths": paths, "exclude": check.get("exclude", ()), "forbid": {law: check["forbid"][law]}}]}))
             self.assertEqual(check_shell(root, trial), [])
             for replacement in replacements:
                 with self.subTest(replacement=replacement):
@@ -4837,7 +4845,7 @@ class ShellTests(unittest.TestCase):
         lost = "a giver is lost after its Place exactly when the database that held its stream there is neither its current one nor one a merge gave back (SHARD-v2 R60 L8)"
         for law, original, replacement in (
             ("a receiver whose giver was declared lost after the Place adopts with no tail, before it reads any giver log (SHARD-v2 R60 L8, S4)",
-             "    if super::own_log::giver_lost(received.placement, &handoff) {", "    if false {"),
+             "    if crate::multi::own::own_log::giver_lost(received.placement, &handoff) {", "    if false {"),
             ("a live giver's tail is read from the database that held its stream at the Place (SHARD-v2 R60 L8, P1 §4)",
              "received.placement.database_at(handoff.giver, handoff.place.0)", "received.placement.stream_of(handoff.giver).map(|own| own.database())"),
             (lost, "stream.since >= place", "stream.since < place"),
@@ -4873,10 +4881,10 @@ class ShellTests(unittest.TestCase):
             ("an owner no listed root holds is a split receiver whose f_s is the Place that gave it its places (SHARD-v2 R60 L8, §1)",
              "let bound = self.loss_bound(loss.shard, durable.frontier())?;", "let bound = self.loss_bound(loss.shard, Version(0))?;"),
             # The giver's own loss ignored: the lost giver's log would be read for a tail that no longer exists.
-            (readopt, "if declared.contains(&handoff.giver) || crate::own_log::giver_lost(", "if crate::own_log::giver_lost("),
+            (readopt, "if declared.contains(&handoff.giver) || crate::multi::own::own_log::giver_lost(", "if crate::multi::own::own_log::giver_lost("),
             # The live giver's tail skipped: the successor would lack every frame the giver-trim rule kept for it.
-            (readopt, "            let complete = self.home.complete_through(handoff.giver, handoff.place);\n            crate::own_log::stage_adoption(\n                complete,",
-             "            let complete = self.home.complete_through(handoff.giver, handoff.place);\n            crate::own_log::stage_lost_adoption(\n                complete,"),
+            (readopt, "            let complete = self.home.complete_through(handoff.giver, handoff.place);\n            crate::multi::own::own_log::stage_adoption(\n                complete,",
+             "            let complete = self.home.complete_through(handoff.giver, handoff.place);\n            crate::multi::own::own_log::stage_lost_adoption(\n                complete,"),
             (readopt, "let complete = self.home.complete_through(handoff.giver, handoff.place);", "let complete = true;"),
             (durable, "        if root.frontier <= handoff.place {", "        if false {"),
             (durable, "        self.publish().await?;\n        self.home.record_adoption(shard, handoff.place).await?;", "        self.home.record_adoption(shard, handoff.place).await?;"),
@@ -6848,7 +6856,7 @@ class ShellTests(unittest.TestCase):
     def test_a_cross_shard_decision_asks_x2_through_home_s_mark_and_completeness(self):
         self.check_rejected_replacements(
             "remote-port", "a cross-shard decision asks X2 through home's Mark and completeness, as for a participant on another machine",
-            "while !super::super::remote_peers::answers(self.port.as_ref(), shard, self.before).await? {",
+            "while !crate::multi::remote::peers::answers(self.port.as_ref(), shard, self.before).await? {",
             ("while !self.port.completeness(shard, self.before).await? {",))
 
     def test_every_remote_topology_step_is_idempotent(self):
@@ -6914,7 +6922,7 @@ class ShellTests(unittest.TestCase):
         shell = "remote-port"
         for law, original, replacement in (
             ("home's endpoint is built once, when the writer opens the front for a shard seated elsewhere",
-             "self.endpoint.get_or_init(|| Arc::new(super::HomeEndpoint::new(", "Arc::new(super::HomeEndpoint::new("),
+             "self.endpoint.get_or_init(|| Arc::new(crate::HomeEndpoint::new(", "Arc::new(crate::HomeEndpoint::new("),
             ("a node serving home to remote shards builds the one shard peer front", "ShardFront::new()", "ShardFront::new(Vec::new())"),
             ("a node whose shards run in process builds no shard peer front", "ShardHome::Local => None,", "ShardHome::Local => Some(Arc::new(crate::shard_front::ShardFront::new())),"),
             ("a node admits a shard peer only to a home its writer opened, waking a parked one first",
@@ -7348,7 +7356,7 @@ class ShellTests(unittest.TestCase):
              "                    Ok(cut) => cut,\n                    Err(error) if error.code.name == rtdb_writer::errors::INCOMPLETE.name => continue,",
              ("                    Ok(cut) => cut,\n                    Err(error) if error.code.name == rtdb_writer::errors::INCOMPLETE.name => return Ok(sampled),",)),
             ("a tick appends a sample only where it is due, so an idle place appends nothing (SHARD-v2 R57 §3.1)",
-             "                if super::sample_due(&writer.head().meta, &record) {", ("                if true {",)),
+             "                if crate::sample_due(&writer.head().meta, &record) {", ("                if true {",)),
             ("a tick never samples at or below the version the history stands at (SHARD-v2 R57 §3.1)",
              "|history| history.through() >= at)", ("|history| history.through() > at)",)),
         ):
@@ -7876,7 +7884,7 @@ class ShellTests(unittest.TestCase):
             ("",))
         self.check_rejected_replacements(
             shell, "an idle shard folds the raise before it is acknowledged, and home waits for every placed shard's acknowledgement",
-            "self.home.await_globals_applied(self.home.last_global(), super::read::READ_PATIENCE).await",
+            "self.home.await_globals_applied(self.home.last_global(), crate::read::READ_PATIENCE).await",
             ("Ok(())",))
         self.check_rejected_replacements(
             shell, "an idle shard folds the raise before it is acknowledged, and home waits for every placed shard's acknowledgement",
@@ -7984,8 +7992,8 @@ class ShellTests(unittest.TestCase):
              "frames.iter().find(|frame| frame.lsn.0 > collected).map_or(raised.0, |frame| frame.version.0)",))
         self.check_rejected_replacements(
             shell, "each shard the placement names reports at its placement epoch, and one that shows nothing is left out (SHARD-v2 R1)",
-            "if let Some(collected_before) = crate::collection_evidence::home_line(&view, raised) {",
-            ("if let Some(collected_before) = crate::collection_evidence::home_line(&view, raised).or(Some(Lsn(raised.0))) {",))
+            "if let Some(collected_before) = crate::multi::collection_evidence::home_line(&view, raised) {",
+            ("if let Some(collected_before) = crate::multi::collection_evidence::home_line(&view, raised).or(Some(Lsn(raised.0))) {",))
         self.check_rejected_replacements(
             shell, "every storage incarnation a shard retired is read before the shard reports (SHARD-v2 R1)",
             "for database in placement.retired_of(shard) {",
@@ -8107,8 +8115,8 @@ class ShellTests(unittest.TestCase):
             ("Ok(reclaim.dispose_ended(&log.pool(), ended).await? != crate::reclaim::DisposalProgress::Gone)",
              "Ok(true)",))
         self.check_rejected_replacements(
-            shell, driven, "match self.dispose(database).await {\n            Ok(()) => {}\n            Err(error) if super::is_database_gone(&error) => return self.disposal_settled(&log, database).await,",
-            ("match Ok::<(), Anomaly>(()) {\n            Ok(()) => {}\n            Err(error) if super::is_database_gone(&error) => return self.disposal_settled(&log, database).await,",))
+            shell, driven, "match self.dispose(database).await {\n            Ok(()) => {}\n            Err(error) if crate::is_database_gone(&error) => return self.disposal_settled(&log, database).await,",
+            ("match Ok::<(), Anomaly>(()) {\n            Ok(()) => {}\n            Err(error) if crate::is_database_gone(&error) => return self.disposal_settled(&log, database).await,",))
         self.check_rejected_replacements(
             shell, "every database a merge retired is driven to its disposal receipt by home's collection, resuming after a crash (SHARD-v2 R1)",
             "for (shard, database) in placement.retired() {",
@@ -8162,7 +8170,7 @@ class ShellTests(unittest.TestCase):
 
     def test_a_receiver_incarnation_has_a_database_id_of_its_own_derived_from_its_prepare(self):
         shell = "receiver-placed"
-        remote = "rust/crates/shard/src/remote_topology.rs"
+        remote = "rust/crates/shard/src/multi/remote/topology.rs"
         derived = "a receiver incarnation's database id derives from home's database, the shard and the version of its Prepare, which is unique per Prepare (SHARD-v2 §2)"
         self.check_rejected_replacements(
             shell, derived, "    h.update(prepared_at.0.to_be_bytes());\n", ("",))
@@ -8185,9 +8193,9 @@ class ShellTests(unittest.TestCase):
             "if tombstoned || retired {", ("if false {", "if tombstoned {"))
         self.check_rejected_replacements(
             shell, "home names a new receiver database by the version its Prepare takes (SHARD-v2 §2)",
-            "let database = super::remote_topology::database_of(home_database, shard, pending.version);",
-            ("let database = super::remote_topology::database_of(home_database, shard, Version(0));",
-             "let database = super::remote_topology::database_of(home_database, shard, Version(shard.0.into()));"))
+            "let database = crate::multi::remote::topology::database_of(home_database, shard, pending.version);",
+            ("let database = crate::multi::remote::topology::database_of(home_database, shard, Version(0));",
+             "let database = crate::multi::remote::topology::database_of(home_database, shard, Version(shard.0.into()));"))
 
     def test_a_shard_root_records_the_restorable_floor_of_its_own_database(self):
         shell = "restorable-floor"
@@ -8800,7 +8808,7 @@ class ShellTests(unittest.TestCase):
         # owner seated on another node, posts it to the seat's staging mail, and the seat pulls it, appends it to its own stream and
         # only then acknowledges it. Delivery is idempotent by edit; the verb answers when the owner's durable head holds the result.
         shell = "staged-remote"
-        mail = "rust/crates/shard/src/home/staging_mail.rs"
+        mail = "rust/crates/shard/src/multi/home/staging_mail.rs"
         for law, original, mutants in (
             ("a seat pulls and acknowledges staging edits only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R37, V9)",
              "if shard == ShardId::HOME || placement.epoch(shard) != Some(epoch) || placement.seat_of(shard).is_none() {",
@@ -9149,9 +9157,9 @@ class ShellTests(unittest.TestCase):
              ".map(|rival| self.lapse.map_or(rival.lapse, |lapse| lapse.min(rival.lapse)))",
              (".map(|rival| rival.lapse)", ".map(|rival| self.lapse.map_or(rival.lapse, |lapse| lapse.max(rival.lapse)))")),
             ("a turn on an owner seated on another node is ordered by what home's book answers, judged by its owner, never refused unsupported (SHARD-v2 R40)",
-             "let check = self.check_turn(ask.check()).await?;\n        Ok(super::TurnOrder { turn: check.turn, defer: check.defer(ask.changes, ask.delta) })",
+             "let check = self.check_turn(ask.check()).await?;\n        Ok(crate::TurnOrder { turn: check.turn, defer: check.defer(ask.changes, ask.delta) })",
              ("let _ = ask;\n        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, \"This home's transport carries no reservation book\"))",
-              "let check = self.check_turn(ask.check()).await?;\n        Ok(super::TurnOrder { turn: check.turn, defer: None })")),
+              "let check = self.check_turn(ask.check()).await?;\n        Ok(crate::TurnOrder { turn: check.turn, defer: None })")),
             ("a reservation is made once: a repeat after a lost reply would issue a second turn (SHARD-v2 R40)",
              "async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { self.inner.reserve(ask).await }",
              ("async fn reserve(&self, ask: ReserveAsk) -> Result<rtdb_typed::reservation::Grant> { resending(self.attempts, || self.inner.reserve(ask)).await }",)),
@@ -10088,7 +10096,7 @@ class ShellTests(unittest.TestCase):
             ("let log = databases.take_over(database).await?;\n    if let (Some(seating), Some(successor)) = (seating, node.as_deref()) {\n        seating.record(shard, placement.ranges_of(shard), successor, next).await?;\n    }",))
         for law, path, original, replacement in (
             ("a split to another node goes through the seat journal when the node has one",
-             "rust/crates/shard/src/sharded.rs", "places, node, seating).await?", "places, node, None).await?"),
+             "rust/crates/shard/src/multi/sharded.rs", "places, node, seating).await?", "places, node, None).await?"),
             ("a writer opened by the node carries the node's seat journal",
              "rust/crates/writer/src/opener.rs", "plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::multi::plane::NoPlane)),", "plane: Arc::new(crate::multi::plane::NoPlane),"),
             ("the node's writers record remote seat intents in the pool's private journal",
@@ -10244,10 +10252,10 @@ class ShellTests(unittest.TestCase):
              "meta.oldest_pin().map_or(horizon, |pin| horizon.min(pin))",
              ("meta.oldest_pin().map_or(horizon, |_| horizon)", "meta.oldest_pin().map_or(horizon, |pin| horizon.max(pin))")),
             ("an owner's job is planned and published under its own floor's horizon (R76)",
-             "head.map_or(horizon, |head| crate::named_floor::owner_horizon(&head.meta, horizon))",
+             "head.map_or(horizon, |head| crate::multi::floors::named_floor::owner_horizon(&head.meta, horizon))",
              ("head.map_or(horizon, |_| horizon)",)),
             ("an owner's job is decided under its own floor's horizon (R76)",
-             "let horizon = crate::named_floor::owner_horizon(&head.meta, horizon);",
+             "let horizon = crate::multi::floors::named_floor::owner_horizon(&head.meta, horizon);",
              ("let horizon = horizon;",)),
             ("no owner's restorable floor rises past a frame a named hold it keeps reads (R76)",
              "let keep_from = self.named_floor(*shard).map_or(raised_to, |named| raised_to.min(Version(named.0.saturating_add(1))));",
@@ -12057,7 +12065,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(
             shell, "the shard runtime starts the failover timer once, above one shard, where a node is named and the pool seat candidates are known (SHARD-v2 §4 X9, §7)",
-            "super::failover_driver::FailoverDriver::of_node(", ("super::failover_driver::Unstarted::of_node(",))
+            "crate::multi::failover::driver::FailoverDriver::of_node(", ("crate::multi::failover::driver::Unstarted::of_node(",))
 
     def test_seat_failover_chooses_from_pool_membership_by_rendezvous(self):
         shell = "seat-candidates"
@@ -12542,7 +12550,7 @@ class ShellTests(unittest.TestCase):
             (replay, "succession.or_else(|| state.transactions.head().meta.fork_line_start(first_lsn.0))", "succession"),
             (frontier, "        .fold(at, Version::max)", "        .fold(Version(0), Version::max)"),
             (frontier, "capped: root_frontier(home, &listings, at) }", "capped: at }"),
-            (frontier + " at the awake runtime", "let capped = crate::fork::root_frontier(&home_head, &listings, at);", "let capped = at;"),
+            (frontier + " at the awake runtime", "let capped = crate::multi::fork::root_frontier(&home_head, &listings, at);", "let capped = at;"),
             (filtered, "            head.meta = Arc::new(head.meta.materialized_through(capped));\n", ""),
         ):
             self.check_rejected_replacements("r60-birth", law, original, (replacement,))
@@ -12841,9 +12849,9 @@ class ShellTests(unittest.TestCase):
             ("a merge's reference from home to the giver stands before its Place (SHARD-v2 R60 P1 §6)",
              "    refer_to_giver(home, databases, shard, None).await?;\n", ""),
             ("a remote merge's reference from home to the giver stands before its Place (SHARD-v2 R60 P1 §6)",
-             "        super::own_log::refer_to_giver(home, databases, giver, None).await?;\n", ""),
+             "        crate::multi::own::own_log::refer_to_giver(home, databases, giver, None).await?;\n", ""),
             ("a split's receiver refers to its giver before the Place, here and on another node (SHARD-v2 R60 P1 §6)",
-             "        super::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;\n        let giving",
+             "        crate::multi::own::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;\n        let giving",
              "        let giving"),
             ("a shard database refers through home's root of roots, home's alone (SHARD-v2 R60 P1 §6)",
              "Some(referrer) => CollectionReference { referrer, listing_catalog: Some(home) },", "Some(referrer) => CollectionReference { referrer, listing_catalog: None },"),
@@ -12910,7 +12918,7 @@ class ShellTests(unittest.TestCase):
         listed = "the successor's Adopted names the root home's root of roots lists under the merge's shard entry, at or above the giver's last Place (SHARD-v2 R60 P1 §3 L-a, M0)"
         for law, original, replacement in (
             (roll, "                self.complete_lost_merge(*shard, *successor).await?;\n", ""),
-            (listed, "        crate::own_log::merge_root(&self.home, shard, Some(&root))?;\n", ""),
+            (listed, "        crate::multi::own::own_log::merge_root(&self.home, shard, Some(&root))?;\n", ""),
             # The s′ root listed after the Adopted: a root the successor flushes now, which no root of roots lists before the Adopted.
             (listed, "let root = self.roots.get(&shard).cloned()", "let root = Some(self.flush_shard(shard).await?)"),
         ):
@@ -14894,7 +14902,7 @@ class ShellTests(unittest.TestCase):
             (f"a typed submission's rows lie at the cells it reaches ({v})",
              "cells.extend(rtdb_tx::typed::spread::reach(head.snapshot(), submit).cells().iter().copied());", ("",)),
             ("an admitted typed submission is anchored at the place its reach names, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)",
-             "transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(super::writer::typed_global_mixed)?;",
+             "transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(crate::writer::typed_global_mixed)?;",
              ("transact.anchor = reach.anchor(head.meta.shard_placement()).unwrap_or(Place::Home);",)),
             ("an expiry sweep alone is its owner's, and every other typed submission is row work at the places it names (SHARD-v2 §4)",
              "if ready.transact.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_some()) {\n            return None;\n        }", ("",
@@ -20095,7 +20103,7 @@ class ShellTests(unittest.TestCase):
             (remote, "        self.home.custody_firing(custodian, interest, place).await", ("        Err(owns_no_stream())",)),
             (remote_service, "            paths::CUSTODY_FIRING => call!(custody_firing),\n", ("",)),
             (absent, "!here.contains(shard) && !placement.ranges_of(*shard).is_empty()", ("false && !placement.ranges_of(*shard).is_empty()",)),
-            (home, "    super::ShardPort::restore_reactions(home.as_ref(), restored.position, cap, marker, ShardId::HOME).await?;\n", ("",)),
+            (home, "    crate::ShardPort::restore_reactions(home.as_ref(), restored.position, cap, marker, ShardId::HOME).await?;\n", ("",)),
             (applied, "        self.port.restore_reactions(position, Timestamp(cap), version, self.shard).await?;\n", ("",)),
             (applied, "self.port.restore_reactions(position, Timestamp(cap), version, self.shard)", ("self.port.restore_reactions(position, Timestamp(cap), position, self.shard)",)),
             (memory, "if staged != before { checkpoints.push((decision.version(), staged.clone())); }", ("",)),
@@ -22982,6 +22990,23 @@ class ShellTests(unittest.TestCase):
             tested.write_text("")
             placement.write_text("use crate::owner::Owner;\n")
             self.assertTrue(check_shell(root, manifest))
+
+    def test_shell_exclusions_keep_only_the_bound_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            (root / "tests" / "fixture.rs").write_text("forbidden")
+            (root / "owner.rs").write_text("required")
+            manifest = root / "scope.json"
+            manifest.write_text(json.dumps({"checks": [{
+                "paths": ["**/*.rs"],
+                "exclude": ["tests/**/*.rs"],
+                "require": {"owner": "required"},
+                "forbid": {"test text": "forbidden"},
+            }]}))
+            self.assertEqual(check_shell(root, manifest), [])
+            (root / "owner.rs").write_text("required forbidden")
+            self.assertEqual(check_shell(root, manifest), ["owner.rs:1: scope: forbidden test text"])
 
     def test_empty_glob_fails(self):
         with tempfile.TemporaryDirectory() as directory:

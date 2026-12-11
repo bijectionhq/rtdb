@@ -169,7 +169,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_db.rs"
+        "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
         "a shard database's trim root records the restorable floor in force on that shard's own database (SHARD-v2 R1)": "let\\s+history_floor\\s+=\\s+rtdb_writer::flush::history_floor_in_force\\(&seat\\.log\\)\\.await\\?;[\\s\\S]*?writer_history_floor:\\s+history_floor,"

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/certified.rs"
+        "rust/crates/shard/src/multi/reads/certified.rs"
       ],
       "require": {
         "a certification round starts only once the round before it ended (SHARD-v2 R49)": "let _turn = self\\.running\\.lock\\(\\)\\.await;",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "home reads its newest granted version first and answers it only once a durable Mark under its tenure covers it (SHARD-v2 R49)": "let granted = self\\.lock\\(\\)\\.sequencer\\.last\\(\\);\\s*self\\.mark_through\\(granted\\)\\.await\\?;\\s*Ok\\(granted\\)"

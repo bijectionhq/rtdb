@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "home answers a round only under the shard's current epoch and home's": "async\\s+fn\\s+stream_round\\(&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*->\\s*Result<StreamRound>\\s*\\{\\s*let\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(&state,\\s*&state\\.meta,\\s*shard,\\s*epoch,\\s*home_epoch\\)\\s*\\{\\s*return\\s+Err\\(stale\\(",

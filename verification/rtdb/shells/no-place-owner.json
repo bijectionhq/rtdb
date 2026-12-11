@@ -23,6 +23,7 @@
         "rust/crates/edge/src/**/*.rs",
         "rust/crates/shard/src/writer.rs",
         "rust/crates/shard/src/writer/**/*.rs",
+        "rust/crates/shard/src/multi/writer/**/*.rs",
         "rust/crates/shard/src/read.rs",
         "rust/crates/shard/src/pinned.rs",
         "rust/crates/shard/src/ranked.rs",
@@ -30,8 +31,8 @@
         "rust/crates/shard/src/plane.rs",
         "rust/crates/shard/src/claims.rs",
         "rust/crates/shard/src/placement/footprint.rs",
-        "rust/crates/shard/src/topology.rs",
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/topology.rs",
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "forbid": {
         "no production site asks a Place for its owner: a row asks by its cell, a place by owners_at or sole_owner_at": "\\.owner(?:_at)?\\(\\s*(?:rtdb_value::id::)?Place::"

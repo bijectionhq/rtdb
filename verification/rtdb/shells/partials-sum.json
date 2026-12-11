@@ -1,6 +1,7 @@
 {
   "checks": [
     {
+      "exclude": ["rust/crates/shard/src/multi/tests.rs", "rust/crates/shard/src/multi/tests/**/*.rs"],
       "paths": [
         "rust/crates/tx/src/[!t]*.rs",
         "rust/crates/tx/src/t[!e]*.rs",
@@ -15,8 +16,7 @@
         "rust/crates/shard/src/[!t]*.rs",
         "rust/crates/shard/src/t[!e]*.rs",
         "rust/crates/shard/src/writer/**/*.rs",
-        "rust/crates/shard/src/sharded/**/*.rs",
-        "rust/crates/shard/src/home/**/*.rs",
+        "rust/crates/shard/src/multi/**/*.rs",
         "rust/crates/shard/src/placement/**/*.rs",
         "rust/crates/database/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",

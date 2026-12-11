@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "home grants an ordinary batch one version per write, no terminal": "pub\\(crate\\)\\s+async\\s+fn\\s+grant_for\\([^)]*\\)\\s*->\\s*Result<Option<Granted>>\\s*\\{[^;]*;[^;]*;[^;]*;\\s*let\\s+requests\\s*=\\s*ask\\.asks\\.iter\\(\\)\\.map\\(\\|ask\\|\\s*GrantRequest\\s*\\{\\s*floor:\\s*if\\s+ask\\.floor\\s*==\\s*Timestamp::MIN\\s*\\{\\s*witnessed\\s*\\}\\s*else\\s*\\{\\s*ask\\.floor\\s*\\},\\s*time:\\s*ask\\.time,\\s*window:\\s*ask\\.window,\\s*slots:\\s*Slots::One,"
@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry": "async\\s+fn\\s+shard_granted\\([^)]*\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.home_writer_epoch\\(\\)\\?;\\s*self\\.require_scope_admitting\\(epoch,\\s*None,\\s*kind\\)\\.await\\?;\\s*if\\s+self\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{",
@@ -132,7 +132,7 @@
     {
       "paths": [
         "rust/crates/shard/src/port.rs",
-        "rust/crates/shard/src/remote_peers.rs",
+        "rust/crates/shard/src/multi/remote/peers.rs",
         "rust/crates/shard-api/src/*.rs",
         "rust/proto/rtdb.shard.v1.proto"
       ],

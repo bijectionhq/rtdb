@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a split's receiver opens from the giver's root at its frontier": "pub\\s*async\\s*fn\\s*split\\(\\&mut\\s*self,\\s*giver:\\s*ShardId,\\s*receiver:\\s*ShardId,\\s*places:\\s*Vec<PlaceRange>\\)\\s*\\->\\s*Result<Handoff>\\s*\\{[\\s\\S]*?let\\s*frontier\\s*=\\s*if\\s*giver\\s*==\\s*ShardId::HOME\\s*\\{\\s*self\\.publish\\(\\)\\.await\\?\\.frontier\\s*\\}\\s*else\\s*\\{\\s*self\\.flush_shard\\(giver\\)\\.await\\?\\.frontier\\s*\\};[\\s\\S]*?let\\s*giving",

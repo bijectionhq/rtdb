@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut": "self\\.sharded_or_refuse\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_before_flush\\(\\)\\.await\\?;\\s*let\\s+mut\\s+root\\s*=\\s*self\\.sharded_or_refuse\\(\\)\\?\\.flush_all\\(\\)\\.await\\?;\\s*root\\s*=\\s*self\\.cut_overtaken_roots\\(root\\)\\.await\\?;\\s*self\\.shards_rooted\\(\\)\\.await;",

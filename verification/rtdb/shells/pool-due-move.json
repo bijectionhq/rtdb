@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/park.rs"
+        "rust/crates/shard/src/multi/topology/park.rs"
       ],
       "note": "SHARD-v2 §2 and R46: the park uses the same home-history predicate as SealedChanges.",
       "require": {
@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a park merges remote owners and checks the local merge before dropping the shard runtime": "let remote: Vec<ShardId> = sharded\\.placement\\(\\)\\.own_streams\\(\\)\\s*\\.map\\(\\|\\(shard, _\\)\\| shard\\)\\s*\\.filter\\(\\|&shard\\| sharded\\.seated_elsewhere\\(shard\\)\\)\\s*\\.collect\\(\\);\\s*for shard in remote \\{\\s*self\\.merge_shard_remote\\(shard\\)\\.await\\?;\\s*\\}\\s*self\\.sharded_or_refuse\\(\\)\\?\\.merge_for_park\\(\\)\\.await\\?;\\s*drop\\(self\\.take_plane\\(\\)\\);"
@@ -144,7 +144,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a sharded database parks only through merge_for_park, which checks it parks as one": "merged\\.push\\(self\\.merge\\(shard\\)\\.await\\?\\);\\s*\\}\\s*let home_writer = [^\\n]*;\\s*parks_as_one\\(&self\\.home, home_writer\\)\\?;"

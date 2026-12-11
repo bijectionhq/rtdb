@@ -38,7 +38,7 @@ Production correspondence (`shells/suspension.json`):
   erase`.
 - `writer/src/multi/adapter_submit.rs` `Writes::adapter_writer` (`bindingAdmits`): `an adapter binding admits the
   erasure kind and reads no submit`.
-- `writer/src/multi/writer.rs` `granted_kind`, `require_granted_scope` and `shard/src/sharded.rs`
+- `writer/src/multi/writer.rs` `granted_kind`, `require_granted_scope` and `shard/src/multi/sharded.rs`
   `shard_adapter` (`grantedKind`): `a granted erasure passes a suspended scope only under erase rights`, `a granted
   shard erasure passes a suspended scope only under erase rights`.
 - `writer/src/multi/grant.rs` `WriterAdmission::require_scope_for` (`scopeAdmits`): `a suspended scope admits the

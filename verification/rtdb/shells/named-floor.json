@@ -2,16 +2,16 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "no owner trims below an admitted named floor: a trim waits while its root's frontier lies above the lowest cursor a named hold the owner keeps (R76)": "pub\\(super\\)\\s+fn\\s+clears_named_floor\\(root:\\s*&ShardRoot,\\s*named:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*named\\.is_none_or\\(\\|floor\\|\\s*root\\.frontier\\s*<=\\s*floor\\)\\s*\\}",
+        "no owner trims below an admitted named floor: a trim waits while its root's frontier lies above the lowest cursor a named hold the owner keeps (R76)": "pub\\(crate\\)\\s+fn\\s+clears_named_floor\\(root:\\s*&ShardRoot,\\s*named:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*named\\.is_none_or\\(\\|floor\\|\\s*root\\.frontier\\s*<=\\s*floor\\)\\s*\\}",
         "home's trim of the owners it runs takes each owner's own named floor (R76)": "\\.then\\(\\|\\|\\s*\\(\\*shard,\\s*port\\.database\\(\\),\\s*root\\.clone\\(\\)\\)\\)\\s*(?://[^\\n]*\\s*)*\\.filter\\(\\|_\\|\\s*clears_named_floor\\(root,\\s*self\\.named_floor\\(\\*shard\\)\\)\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/seated.rs"
+        "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
         "a seated owner's trim takes its own named floor, read from its own head, never from home's leases (R76)": "if\\s*!clears_named_floor\\(&root,\\s*writer\\.named_floor\\(\\)\\)\\s*\\{\\s*return;\\s*\\}",
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/named_floor.rs"
+        "rust/crates/shard/src/multi/floors/named_floor.rs"
       ],
       "require": {
         "an owner's named floor is the lowest cursor of a named hold its own head keeps, a time pin keeping the whole log (R76)": "meta\\.pins\\(\\)\\.filter\\(\\|\\(_,\\s*pin\\)\\|\\s*pin\\.cursor_started\\.is_none\\(\\)\\)\\.map\\(\\|\\(_,\\s*pin\\)\\|\\s*Version\\(pin\\.after\\.unwrap_or\\(0\\)\\)\\)\\.min\\(\\)",
@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/named_floors.rs"
+        "rust/crates/shard/src/multi/home/named_floors.rs"
       ],
       "require": {
         "a hold is admitted only once every owner with a stream of its own acknowledged the set's stamp (R76)": "owners\\.iter\\(\\)\\.copied\\(\\)\\.find\\(\\|shard\\|\\s*book\\.taken\\.get\\(shard\\)\\.is_none_or\\(\\|taken\\|\\s*\\*taken\\s*<\\s*through\\)\\)",
@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "a receiver keeps every named hold before its Adopted, so the floor follows the data (R76)": "receiver\\.zero_census_moments\\(\\)\\?;\\s*(?://[^\\n]*\\s*)*receiver\\.take_named_floors\\(floors\\)\\.await\\?;[\\s\\S]*?Ok\\(carried\\s*\\|\\|\\s*clearance\\s*\\|\\|\\s*staged\\)"
@@ -73,7 +73,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/named_floor.rs"
+        "rust/crates/shard/src/multi/floors/named_floor.rs"
       ],
       "require": {
         "an owner never takes a named hold below the history it retired (R76)": "if\\s+meta\\.raised_floor\\(\\)\\.is_some_and\\(\\|raised\\|\\s*Timestamp\\(pin\\.time\\)\\s*<\\s*raised\\.time\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_writer::errors::CUT_RETIRED,",
@@ -82,16 +82,16 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/owner_jobs.rs"
+        "rust/crates/shard/src/multi/sharded/owner_jobs.rs"
       ],
       "require": {
-        "an owner's job is planned and published under its own floor's horizon (R76)": "head\\.map_or\\(horizon,\\s*\\|head\\|\\s*crate::named_floor::owner_horizon\\(&head\\.meta,\\s*horizon\\)\\)",
-        "an owner's job is decided under its own floor's horizon (R76)": "let\\s+horizon\\s*=\\s*crate::named_floor::owner_horizon\\(&head\\.meta,\\s*horizon\\);\\s*let\\s+decision\\s*=\\s*PublicationView"
+        "an owner's job is planned and published under its own floor's horizon (R76)": "head\\.map_or\\(horizon,\\s*\\|head\\|\\s*crate::multi::floors::named_floor::owner_horizon\\(&head\\.meta,\\s*horizon\\)\\)",
+        "an owner's job is decided under its own floor's horizon (R76)": "let\\s+horizon\\s*=\\s*crate::multi::floors::named_floor::owner_horizon\\(&head\\.meta,\\s*horizon\\);\\s*let\\s+decision\\s*=\\s*PublicationView"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "no owner's restorable floor rises past a frame a named hold it keeps reads (R76)": "let\\s+keep_from\\s*=\\s*self\\.named_floor\\(\\*shard\\)\\.map_or\\(raised_to,\\s*\\|named\\|\\s*raised_to\\.min\\(Version\\(named\\.0\\.saturating_add\\(1\\)\\)\\)\\);[\\s\\S]*?frames\\.iter\\(\\)\\.find\\(\\|frame\\|\\s*frame\\.version\\s*>=\\s*keep_from\\)"
@@ -115,7 +115,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scope_jobs.rs"
+        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
         "a seat's scoped compaction rewrites only the anchors of purged units, never a held row's history (R76, SHARD-v2 §5.1 K11)": "\\.filter\\(\\|\\(at,\\s*_\\)\\|\\s*purged\\.contains\\(at\\)\\)"

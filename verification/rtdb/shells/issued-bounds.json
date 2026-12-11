@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a take stays within the durable issued bound of every shard writing its own log that its versions name (SHARD-v2 R60 §1 F1)": "self\\.check_issued\\(state,\\s*\\&issued,\\s*last\\)\\?;"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a take waiting on the lease asks its shards' issued bounds raised by the renewal it waits on (SHARD-v2 R60 §1 F1)": "state\\.want_issued\\(\\&issued,\\s*last\\);"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a cross-shard transaction's versions name every participant (SHARD-v2 R60 §1 F1)": "self\\.take\\(\\&mut\\s*state,\\s*seat,\\s*gate,\\s*\\&request,\\s*true,\\s*\\&participants\\)"
@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a Place's version names its receiver (SHARD-v2 R60 §1 F1)": "Record::Shard\\(ShardRecord::Place\\s*\\{\\s*shard,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*vec!\\[\\*shard\\],"
@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/issued.rs"
+        "rust/crates/shard/src/multi/home/issued.rs"
       ],
       "require": {
         "a shard's issued bound is raised to the lease's bound, once per lease (SHARD-v2 R60 §1 F1)": "\\*wanted\\s*=\\s*\\(\\*wanted\\)\\.max\\(last\\)\\.max\\(lease\\);"
@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/issued.rs"
+        "rust/crates/shard/src/multi/home/issued.rs"
       ],
       "require": {
         "a raise rides the renewal Mark, to the bound of the lease it carries (SHARD-v2 R60 §1 F1)": "\\*wanted\\s*=\\s*\\(\\*wanted\\)\\.max\\(lease\\.through\\);"
@@ -50,7 +50,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/issued.rs"
+        "rust/crates/shard/src/multi/home/issued.rs"
       ],
       "require": {
         "a full Mark names every durable issued bound (SHARD-v2 R60 §1 F1)": "listing\\.extend\\(self\\.meta\\.shard_placement\\(\\)\\.issued_bounds\\(\\)\\);"
@@ -58,7 +58,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/issued.rs"
+        "rust/crates/shard/src/multi/home/issued.rs"
       ],
       "require": {
         "a cut is chosen from the durable bound home's metadata folded, never from the vector of last grants (SHARD-v2 R60 §1 F1)": "self\\.lock\\(\\)\\.meta\\.shard_placement\\(\\)\\.issued\\(shard\\)\\.map\\(Version\\)"
@@ -66,7 +66,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/mark.rs"
+        "rust/crates/shard/src/multi/home/mark.rs"
       ],
       "require": {
         "every Mark names the issued bounds asked, each riding a renewal's lease (SHARD-v2 R60 §1 F1)": "let\\s*issued\\s*=\\s*state\\.issued_listing\\(last_grant\\.is_full\\(\\),\\s*lease\\);"

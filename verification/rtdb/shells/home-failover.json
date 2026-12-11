@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home/failover.rs"
+        "rust/crates/shard/src/multi/home/failover.rs"
       ],
       "require": {
         "V9': a frame the old home granted is valid only at or below the lease's version and time, and below no uncommitted gating global (SHARD-v2 §7 conditions 1 and 4)": "if\\s*version\\s*>\\s*self\\.lease_v\\s*\\{\\s*return\\s*Err\\(Void::AboveLeaseVersion\\);\\s*\\}\\s*if\\s*time\\.is_some_and\\(\\|time\\|\\s*time\\s*>\\s*self\\.lease_t\\)\\s*\\{\\s*return\\s*Err\\(Void::AboveLeaseTime\\);\\s*\\}\\s*match\\s*self\\.gating\\.iter\\(\\)\\.find\\(\\|global\\|\\s*\\*\\*global\\s*<\\s*version\\)\\s*\\{\\s*Some\\(global\\)\\s*=>\\s*Err\\(Void::AboveGatingGlobal\\(\\*global\\)\\)",
@@ -16,7 +16,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "V9': a resumed home awaits every shard that writes its own log under an epoch and holds ranges, and decides the old home's frames against the lease it resumed above": "let\\s*awaiting:\\s*BTreeSet<ShardId>\\s*=\\s*\\{[\\s\\S]*?placement\\.epoch\\(\\*shard\\)\\.is_some\\(\\)\\s*&&\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)[\\s\\S]*?let\\s*takeover\\s*=\\s*lease\\.map\\(\\|lease\\|\\s*failover::Takeover::new\\(Version\\(lease\\.through_version\\),\\s*Timestamp\\(lease\\.through_micros\\),\\s*gating\\)\\);",
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/resume.rs"
+        "rust/crates/shard/src/multi/home/resume.rs"
       ],
       "require": {
         "V9': a resume's gating set is the assigned visible-class globals less those the installed end holds": "self\\.gating\\s*=\\s*assigned\\.into_iter\\(\\)\\.filter\\(\\|version\\|\\s*!landed\\.contains\\(version\\)\\)\\.collect\\(\\);"
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "V9': a shard registers with the home its port turns to": "\\*locked\\(&self\\.home\\)\\s*=\\s*Arc::new\\(LocalHome\\(Arc::clone\\(&home\\)\\)\\)\\s*as\\s*Arc<dyn HomeSide>;\\s*home\\.registered\\(self\\.shard\\);",
@@ -46,7 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_side.rs"
+        "rust/crates/shard/src/multi/remote/home_side.rs"
       ],
       "require": {
         "V9': a frame of an older home epoch lands before what the new home owes the shard, never after its beacon": "if\\s*owing\\.owes\\s*&&\\s*batch\\.home_epoch\\s*>=\\s*home\\.home_epoch\\(\\)\\.await\\?\\s*\\{\\s*let\\s*mail\\s*=\\s*home\\.mail\\(shard\\)\\.await\\?;"
@@ -54,7 +54,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "V9': a woken shard registers its epoch once its database is taken over and its writer is open": "home\\.registered\\(shard\\);\\s*sharded\\.writers\\.insert\\(shard,\\s*writer\\);"
@@ -70,7 +70,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/own.rs"
+        "rust/crates/shard/src/multi/home/own.rs"
       ],
       "require": {
         "V9': the new home reads back the old home's possibly-landed gating globals before it beacons": "self\\.ensure_lease\\(\\)\\.await\\?;[\\s\\S]*?Arc::clone\\(self\\)\\.recover_lost\\(\\)\\.await;[\\s\\S]*?self\\.owe_beacon\\(&mut state,\\s*shard\\)\\?;"

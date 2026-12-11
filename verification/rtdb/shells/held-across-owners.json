@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/custody.rs"
+        "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
         "home adopts a retired owner's held parts before its disposal, and skips the disposal if it cannot (SHARD-v2 R42)": "for\\s+\\(shard,\\s+database\\)\\s+in\\s+placement\\.retired\\(\\)\\s+\\{[\\s\\S]*?\\{\\s*continue;\\s*\\}\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+custody\\.adopt\\(database\\)\\.await\\s+\\{[^}]*?continue;\\s+\\}\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.own\\.drive_disposal\\(database,\\s+reclaim\\)\\.await"
@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/custody.rs"
+        "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
         "the raise's authoritative floor retires the holds of home and of every owner (SHARD-v2 R42)": "self\\.held_custody\\(home\\)\\.retire_before\\(floor\\.0\\)\\.await",
@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_db.rs"
+        "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
         "a shard database keeps its held answers in the node's store, under its own prefix (SHARD-v2 R42, R66)": "fn\\s+held\\(&self,\\s+database:\\s+Uuid\\)\\s+->\\s+Option<rtdb_unit_store::held_answers::HeldAnswers>\\s+\\{\\s+Some\\(rtdb_unit_store::held_answers::HeldAnswers::new\\(Arc::clone\\(&self\\.store\\),\\s+database\\)\\)"
@@ -60,7 +60,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/publication.rs"
+        "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
         "a placed Publish opens its witness and answer guards through home's custody at rest before it is decided (ix-placeset, SHARD-v2 R42, R52)": "let\\s+resting\\s+=\\s+crate::held::RestingAnswers\\s+\\{\\s+custody:\\s+self\\.held_custody\\(guards\\.database\\),\\s+heads:\\s+&heads\\s+\\};\\s+let\\s+request\\s+=\\s+request\\.open_adapter_witnesses\\(guards\\.database,\\s+guards\\.tokens\\.as_ref\\(\\),\\s+&resting\\)\\.await;"

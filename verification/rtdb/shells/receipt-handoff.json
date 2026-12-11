@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a live receiver restricts each adopted transaction to the cells it owns by the placement at the fold": "let\\s+own\\s*=\\s*self\\.shard;\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*&OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*own\\s*\\},\\s*self\\.typed_places\\)\\?;\\s*self\\.pipeline\\.durable_mut\\(\\)\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"

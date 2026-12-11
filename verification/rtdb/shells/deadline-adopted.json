@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a handoff's slot snapshot is read again once the receiver holds it, and only a snapshot the giver still shows is the handoff's (SHARD-v2 R63)": "let\\s+slots\\s*=\\s*giver\\.moved_slots\\(&moved\\)\\.await\\?;\\s*let\\s+expiries\\s*=\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.port\\.adopt_expiries\\(&moved,\\s*expiries\\.clone\\(\\)\\)\\.await\\?;\\s*if\\s+giver\\.moved_slots\\(&moved\\)\\.await\\?\\s*==\\s*slots\\s*&&\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?\\s*==\\s*expiries\\s*\\{\\s*giver\\.stage_automatic_expiries\\(vec!\\[AutomaticExpiryEdits::retiring\\(expiries\\)\\]\\)\\.await\\?;\\s*return\\s+Ok\\(\\(\\)\\);",
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/seated.rs"
+        "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
         "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a seated start)": "writer\\.note_rooted\\(root\\.frontier\\);\\s*//\\s*A\\s*root\\s*above"
@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a restart)": "writer\\.note_rooted\\(root\\.frontier\\);\\s*\\}\\s*writer\\.replay_stream"
@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/remote_peers.rs"
+        "rust/crates/shard/src/multi/remote/peers.rs"
       ],
       "require": {
         "a follower's participant head carries the adoptions its stream tail and listed root show (SHARD-v2 R63)": "for\\s+place\\s+in\\s+&read\\.adoption\\.places\\s*\\{\\s*progress\\.note_adopted\\(Version\\(\\*place\\)\\);\\s*\\}\\s*progress\\.note_rooted\\(read\\.adoption\\.rooted\\);"
@@ -75,7 +75,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/adoption.rs"
+        "rust/crates/shard/src/multi/home/adoption.rs"
       ],
       "require": {
         "home records a receiver's Adopted once, as a control record that gates no grant, and never for home (SHARD-v2 R63)": "if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*self\\.placement\\(\\)\\.adopted\\(shard,\\s*place\\.0\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let\\s+pending\\s*=\\s*self\\.begin_global\\(Record::Shard\\(ShardRecord::Adoption\\s*\\{\\s*place:\\s*place\\.0,\\s*shard\\s*\\}\\)\\)\\?;",
@@ -85,7 +85,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/own.rs"
+        "rust/crates/shard/src/multi/home/own.rs"
       ],
       "require": {
         "a shard of its own log tells home of its landed Adopted (SHARD-v2 R63) (stage 2)": "self\\.adopted_landed\\(shard,\\s*frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*&frame\\.record\\)\\);",
@@ -94,7 +94,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a shard of stage 1 tells home of its landed Adopted (SHARD-v2 R63) (stage 1)": "if\\s+let\\s+Some\\(home\\)\\s*=\\s*self\\.this\\.upgrade\\(\\)\\s*\\{\\s*for\\s+\\(shard,\\s*place\\)\\s+in\\s+adopted\\s*\\{\\s*home\\.adopted_places_landed\\(shard,\\s*vec!\\[place\\]\\);\\s*\\}\\s*\\}",

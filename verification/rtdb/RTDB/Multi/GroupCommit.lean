@@ -23,7 +23,7 @@ Laws:
   unique across streams by V1), so an adapter submission's Exact seal is the seal of its own append.
 
 Production correspondence (`shells/group-commit.json`):
-- `rust/crates/shard/src/home.rs`: `take_group`, `GROUP_FRAMES`, `Home::lead`'s use of it;
+- `rust/crates/shard/src/multi/home.rs`: `take_group`, `GROUP_FRAMES`, `Home::lead`'s use of it;
 - `rust/crates/shard/src/writer/entry.rs`: `ShardRequest::alone` (an adapter submission);
 - `rust/crates/shard/src/writer.rs`: `ShardWriter::{run, attempt}` (an adapter submission runs alone in its
   batch and marks it `alone`);

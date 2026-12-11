@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_loss/successor.rs"
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
       ],
       "require": {
         "the lost head's placement is the checkpoint's plus the placement records its log holds past it, and a database never placed has the N = 1 successor (SHARD-v2 R60 H3, G2)": "let\\s+tail:\\s+Vec<CommittedFrame>\\s+=\\s+retained\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s+frame\\.version\\s+>\\s+lost\\.frontier\\)\\.cloned\\(\\)\\.collect\\(\\);\\s+let\\s+past\\s+=\\s+PlacementPast::fold\\(home\\.meta\\.shard_placement\\(\\),\\s+&tail\\)\\?;\\s+if\\s+!past\\.placed\\(\\)\\s+\\{\\s+return\\s+Ok\\(None\\);",

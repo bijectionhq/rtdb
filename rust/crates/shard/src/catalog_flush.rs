@@ -42,7 +42,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{Lsn, Version}, 
 
 use rtdb_writer::flush_cut::{PublicationStores, flush_cut};
 use rtdb_writer::flush::{CATALOG_CODEC, Publications};
-use super::{FamilyClosure, Home, ShardFlush, ShardWriter};
+use crate::{FamilyClosure, Home, ShardFlush, ShardWriter};
 
 /// The stage-1 flush of every shard of one database into its own catalog.
 pub struct CatalogFlush {
@@ -222,7 +222,7 @@ impl CatalogFlush {
     /// is not appended anywhere; home's next root lists it.
     async fn flush_shard(&self, writer: &mut ShardWriter) -> Result<ShardRoot> {
         let shard = writer.shard();
-        let places: Vec<PlaceRange> = writer.places().iter().map(super::topology::place_range).collect();
+        let places: Vec<PlaceRange> = writer.places().iter().map(crate::multi::topology::place_range).collect();
         if places.is_empty() {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A shard that owns no place has no root to publish"));
         }

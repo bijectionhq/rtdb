@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home/cursor_holds.rs"
+        "rust/crates/shard/src/multi/home/cursor_holds.rs"
       ],
       "require": {
         "a cursor hold only moves up (SHARD-v2 R62)": "hold\\.after = hold\\.after\\.max\\(after\\);",
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a shard's read floor is the lower of its leases and the cursor holds": "\\[state\\.read_leases\\.floor\\(shard, std::time::Instant::now\\(\\)\\), state\\.cursors\\.floor\\(lo\\)\\]\\.into_iter\\(\\)\\.flatten\\(\\)\\.min\\(\\)",
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/custody.rs"
+        "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
         "what a shard certifies as collected never passes a live cursor hold": "collected_before\\.min\\(Lsn\\(cursor\\.0\\)\\)"
@@ -70,7 +70,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/cursor_holds.rs"
+        "rust/crates/shard/src/multi/home/cursor_holds.rs"
       ],
       "require": {
         "home resumes the live cursor pins of its head, at their last acknowledged cut and fixed deadline": "window: CursorPinWindow::from_expiry\\(pin\\.expires\\),"
@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a home that starts or takes over holds the cursor pins its head already records": "let cursors = cursor_holds::CursorHolds::resumed\\(meta\\.pins\\(\\)\\);"
@@ -97,7 +97,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/cursor_cover.rs"
+        "rust/crates/shard/src/multi/reads/cursor_cover.rs"
       ],
       "require": {
         "a position no certified cut covers is refused, home certifying a newer cut only for a position above the newest durable Mark": "let mut certified = home\\.marked_through\\(\\);\\s*if after > certified \\{\\s*certified = self\\.certify\\(\\)\\.await\\?;\\s*\\}\\s*if after > certified \\{\\s*return Err\\(basis_retired\\(\\)\\);",

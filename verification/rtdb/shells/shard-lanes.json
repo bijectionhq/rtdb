@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "rest takes back each lane's writer and queue": "Ok\\(\\(writer,\\s*queue\\)\\)\\s*=>\\s*\\{\\s*self\\.writers\\.insert\\(shard,\\s*writer\\);\\s*self\\.queues\\.insert\\(shard,\\s*queue\\);",

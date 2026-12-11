@@ -49,9 +49,9 @@ Production correspondence (`shells/lost-resolution.json`; the definite set and t
 - `rust/crates/shard/src/writer.rs`: `ShardWriter::{transact_batch, attempt, append_control_frame,
   reopen_lost, stream_applied}`.
 - `rust/crates/shard/src/port.rs`: `is_definite`.
-- `rust/crates/shard/src/home.rs`: `<Home as ShardPort>::reopen`, `Home::fence`, `Home::append_marker`,
+- `rust/crates/shard/src/multi/home.rs`: `<Home as ShardPort>::reopen`, `Home::fence`, `Home::append_marker`,
   `Home::release`.
-- `rust/crates/shard/src/tests/lost_global.rs`: `home_s_reopen_*`.
+- `rust/crates/shard/src/multi/tests/lost_global.rs`: `home_s_reopen_*`.
 -/
 
 namespace RTDB.Multi.LostResolution

@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home/own.rs"
+        "rust/crates/shard/src/multi/home/own.rs"
       ],
       "require": {
-        "home accepts a published shard root only from the seated writer at the current seat epoch, and refuses any other stale (SHARD-v2 R4, V9)": "placement\\.epoch\\(shard\\)\\s*!=\\s*Some\\(epoch\\)\\s*\\|\\|\\s*placement\\.seat_of\\(shard\\)\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(super::super::port::stale\\(",
+        "home accepts a published shard root only from the seated writer at the current seat epoch, and refuses any other stale (SHARD-v2 R4, V9)": "placement\\.epoch\\(shard\\)\\s*!=\\s*Some\\(epoch\\)\\s*\\|\\|\\s*placement\\.seat_of\\(shard\\)\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(crate::port::stale\\(",
         "a published root is keyed and monotone: only a root newer than the one held is recorded, so a repeat after a lost reply changes nothing (SHARD-v2 R4)": "let\\s+newer\\s*=\\s*state\\.own\\.published\\.get\\(&shard\\)\\.is_none_or\\(\\|held\\|\\s*\\(held\\.frontier,\\s*held\\.through\\)\\s*<\\s*key\\);",
         "a published root is listed only once home's root of roots, durable, lists a root at least as new (SHARD-v2 R4)": "let\\s+listed\\s*=\\s*state\\.own\\.listed\\.get\\(&shard\\)\\.is_some_and\\(\\|listed\\|\\s*\\*listed\\s*>=\\s*key\\);"
       }
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/seated.rs"
+        "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
         "a seated node's flush publishes the flushed root to home through PublishShardRoot at the shard's seat epoch and returns only once home lists it, so the receiver's files are reachable through its own listed root and it is a member of the erase plan (SHARD-v2 R4, R5c; reachability: ObjectRef life edges 252085a0ab; erasure: 0896b8cc5f)": "if\\s+self\\.home\\.publish_shard_root\\(self\\.shard,\\s*self\\.epoch,\\s*root\\.clone\\(\\)\\)\\.await\\?\\s*\\{\\s*self\\.listed\\.record\\(self\\.epoch,\\s*&root\\);\\s*return\\s+Ok\\(root\\);\\s*\\}",
@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "the root published before the Adopted is due for a carry and for an unlisted base (SHARD-v2 R4, ix-guard R28)": "let\\s+due\\s*=\\s*carried\\s*\\|\\|\\s*self\\.unrooted_base;"
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/topology.rs"
+        "rust/crates/shard/src/multi/topology.rs"
       ],
       "require": {
         "the receiver's base takes over the giver's files by reference under the receiver's catalog id, with no copy and no listed shard roots (SHARD-v1 \u00a79 step 6; reachability through the receiver's own root, SHARD-v2 R4)": "base\\.catalog\\(\\)\\.with_catalog_id\\(catalog\\)\\.with_places\\(Some\\(places\\)\\)\\?\\.with_shard_roots\\(Vec::new\\(\\)\\)\\?"
@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "the in-process split builds its receiver's base through the same function the seated adoption does (SHARD-v1 \u00a79 step 6)": "super::topology::split_receiver_base\\(&base,\\s*catalog_id\\(self\\.database,\\s*receiver\\),\\s*places\\)\\?",

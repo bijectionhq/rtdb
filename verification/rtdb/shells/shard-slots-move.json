@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "a split's receiver carries the moved places' deadline slots into its own database before its Adopted (SHARD-v2 R12, SHARD-v1 V8)": "if\\s+let\\s+Some\\(giver_log\\)\\s*=\\s*giver_log\\s*\\{\\s*receiver\\.carry_slots\\(giver_log,\\s*handoff\\.place,\\s*&handoff\\.places\\)\\.await\\?;\\s*\\}(?:\\s*//[^\\n]*|\\s*let\\s+carried\\s*=\\s*receiver\\.carry_kept_totals\\([^;]*;|\\s*let\\s+clearance\\s*=\\s*receiver\\.restore_received_clearance\\(handoff\\.place\\)\\.await\\?;|\\s*let\\s+staged\\s*=\\s*receiver\\.carry_staged_parts\\(giver_head,\\s*handoff\\.place,\\s*&handoff\\.places\\)\\.await\\?;)*\\s*Ok\\(carried\\s*\\|\\|\\s*clearance\\s*\\|\\|\\s*staged\\)",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/remote_topology.rs"
+        "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
         "a merge driven from home carries the giver's slots, read from its taken-over database, before home's Adopted (SHARD-v2 R12, V8)": "home_writer\\.carry_slots\\(log\\.as_ref\\(\\),\\s*handoff\\.place,\\s*&handoff\\.places\\)\\.await\\?;(?:\\s*//[^\\n]*|\\s*let\\s+followed[^;]*;|\\s*(?:let\\s+carried\\s*=\\s*)?(?:receiver|home_writer)\\.carry_kept_totals\\([^;]*;|\\s*let\\s+staged\\s*=\\s*receiver\\.carry_staged_parts\\(giver_head,\\s*handoff\\.place,\\s*&handoff\\.places\\)\\.await\\?;|\\s*let\\s+carried\\s*=\\s*home_writer\\.carry_staged_parts\\((?:giver\\.head\\(\\)|&followed),\\s*handoff\\.place,\\s*&handoff\\.places\\)\\.await\\?\\s*\\|\\|\\s*carried;|\\s*home_writer\\.publish_carries\\(flush,\\s*carried\\)\\.await\\?;)*\\s*(?:adopted\\s*=\\s*)?home_writer\\.append_merge_adopted\\("
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "home's port holds the slots of a merge in home's own database (SHARD-v2 R12, V8)": "async fn adopt_slots\\(&self,[^{]*\\{\\s*self\\.log\\.adopt_slots\\(moved,\\s*slots\\)\\.await"
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a handoff reads the giver's slots of the moved places and gives them to the receiver's port (SHARD-v2 R12, V8)": "let slots = giver\\.moved_slots\\(&moved\\)\\.await\\?;\\s*let expiries = giver\\.moved_expiries\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\.clone\\(\\)\\)\\.await"

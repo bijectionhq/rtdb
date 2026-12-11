@@ -13,25 +13,25 @@
       }
     },
     {
-      "paths": ["rust/crates/shard/src/writer/adoption.rs"],
+      "paths": ["rust/crates/shard/src/multi/writer/adoption.rs"],
       "require": {
         "the staged-part carry is keyed by the Place: once adopted it does nothing (SHARD-v2 R57 §7)": "if self\\.adopted\\(place\\) \\|\\| giving == &rtdb_fold_persisted::history::StagingRoot::EMPTY \\{"
       }
     },
     {
-      "paths": ["rust/crates/shard/src/own_log.rs"],
+      "paths": ["rust/crates/shard/src/multi/own/own_log.rs"],
       "require": {
         "every adoption carries the moved staged parts before the receiver's Adopted (SHARD-v2 R37, R57 §7 step 3)": "let staged = receiver\\.carry_staged_parts\\(giver_head, handoff\\.place, &handoff\\.places\\)\\.await\\?;\\s*Ok\\(carried \\|\\| clearance \\|\\| staged\\)"
       }
     },
     {
-      "paths": ["rust/crates/shard/src/topology.rs"],
+      "paths": ["rust/crates/shard/src/multi/topology.rs"],
       "require": {
         "a split receiver starts with none of its giver's staged parts: they reach it by the handoff of their cells (SHARD-v2 R37, R57 §7)": "let meta = Arc::new\\(base\\.meta\\.without_staging\\(\\)\\);"
       }
     },
     {
-      "paths": ["rust/crates/shard/src/sharded.rs"],
+      "paths": ["rust/crates/shard/src/multi/sharded.rs"],
       "require": {
         "the giver retires the moved staged parts after the receiver's Adopted is durable and before its own flush (SHARD-v2 R57 §7 step 7)": "giving\\.retire_staged_parts\\(&handoff\\.places\\)\\.await\\?;\\s*\\}\\s*if giver != ShardId::HOME \\{\\s*self\\.flush_shard\\(giver\\)"
       }

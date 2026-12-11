@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/stream_merge.rs"
+        "rust/crates/shard/src/multi/remote/stream_merge.rs"
       ],
       "require": {
         "a stream is complete through its last frame or its newest fence": "pub\\s*fn\\s*reached\\(\\&self\\)\\s*\\->\\s*Version\\s*\\{\\s*let\\s*last\\s*=\\s*self\\.frames\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|frame\\|\\s*!matches!\\(\\&frame\\.record,\\s*Record::Shard\\(ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\);\\s*last\\.map_or\\(Version\\(0\\),\\s*\\|frame\\|\\s*frame\\.version\\)\\.max\\(self\\.fenced_through\\)\\s*\\}",

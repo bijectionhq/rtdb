@@ -154,7 +154,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/publication.rs"
+        "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
         "the assembled publication decision carries its turn to whichever owner or coordinator decides it (SHARD-v2 R40)": "let request = request\\.with_turn\\(turn\\);\\s*let request = match expiry \\{"
@@ -240,7 +240,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/reservations.rs"
+        "rust/crates/shard/src/multi/home/reservations.rs"
       ],
       "require": {
         "a reservation sequence is issued only below the durable lease bound (SHARD-v2 R40, V9′)": "if state\\.reservations\\.sequence\\(\\) < leased \\{",
@@ -271,7 +271,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a resumed home rebuilds its book from the turns its log holds live and issues no sequence at or below the newest durable bound (SHARD-v2 R40, V9′)": "let reservations = reservations::Reservations::resumed\\(meta\\.shard_placement\\(\\)\\);",
@@ -333,10 +333,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_side.rs"
+        "rust/crates/shard/src/multi/remote/home_side.rs"
       ],
       "require": {
-        "a turn on an owner seated on another node is ordered by what home's book answers, judged by its owner, never refused unsupported (SHARD-v2 R40)": "let check = self\\.check_turn\\(ask\\.check\\(\\)\\)\\.await\\?;\\s*Ok\\(super::TurnOrder \\{ turn: check\\.turn, defer: check\\.defer\\(ask\\.changes, ask\\.delta\\) \\}\\)",
+        "a turn on an owner seated on another node is ordered by what home's book answers, judged by its owner, never refused unsupported (SHARD-v2 R40)": "let check = self\\.check_turn\\(ask\\.check\\(\\)\\)\\.await\\?;\\s*Ok\\(crate::TurnOrder \\{ turn: check\\.turn, defer: check\\.defer\\(ask\\.changes, ask\\.delta\\) \\}\\)",
         "a reservation is made once: a repeat after a lost reply would issue a second turn (SHARD-v2 R40)": "async fn reserve\\(&self, ask: ReserveAsk\\) -> Result<rtdb_typed::reservation::Grant> \\{ self\\.inner\\.reserve\\(ask\\)\\.await \\}"
       },
       "forbid": {
@@ -515,7 +515,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a shard runtime's home charges its grants by the database's live policy (SHARD-v2 R40)": "let \\(home, log, mut home_writer, factory\\) = runtime\\.into_parts\\(\\);[^\\n]*\\n[^\\n]*\\n\\s*home\\.set_reservation_policy\\(self\\.reservation_limits_source\\(\\)\\);"
@@ -576,7 +576,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "home's live Restored fences its book at its own record (SHARD-v2 R60 §3)": "self\\.meta\\s*=\\s*self\\.meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\);\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*self\\.meta\\.shard_placement\\(\\)\\.reservation_fence\\(\\)\\s*\\{\\s*self\\.reservations\\.restored\\(fence\\);"
@@ -584,7 +584,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/resume.rs"
+        "rust/crates/shard/src/multi/home/resume.rs"
       ],
       "require": {
         "home's replayed Restored fences its book at its own record (SHARD-v2 R60 §3)": "if\\s*let\\s*Some\\(restored\\)\\s*=\\s*restored_section\\(sections\\)\\?\\s*\\{\\s*meta\\s*=\\s*meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\);"
@@ -592,7 +592,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/reservations.rs"
+        "rust/crates/shard/src/multi/home/reservations.rs"
       ],
       "require": {
         "a home that takes over holds the restore fence its placement map folded (SHARD-v2 R60 §3)": "if\\s*let\\s*Some\\(fence\\)\\s*=\\s*placement\\.reservation_fence\\(\\)\\s*\\{\\s*reservations\\.book\\.fence\\(fence\\);",

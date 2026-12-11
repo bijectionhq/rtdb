@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/own_db.rs"
+        "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
         "a shard database's log is where the hosted resolver says it lies under the logical database, never a sibling assumed in home's pool (rt-movedues 6993ff71c6)": "pub\\s+async\\s+fn\\s+log_of\\(&self,\\s+database:\\s+Uuid\\)\\s+->\\s+Result<DatabaseLog>\\s+\\{\\s+Ok\\(self\\.owners\\.owner_pool\\(Db\\(self\\.home\\.database\\(\\)\\),\\s+database\\)\\.await\\?\\.database\\(database\\)\\)",
@@ -25,7 +25,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/custody.rs"
+        "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
         "home's collection resolves each own database's pool before it collects it (rt-movedues 6993ff71c6)": "let\\s+log\\s+=\\s+match\\s+self\\.own\\.database_log\\(stream\\.database\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(Some\\(log\\)\\)\\s+=>\\s+log,"

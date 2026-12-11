@@ -53,6 +53,7 @@ use rtdb_value::{cell::Cell as RowCell, error::{Anomaly, Result}, id::{EntityId,
 
 use rtdb_writer::writer::FEATURES;
 use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
+#[path = "multi/writer/adoption.rs"]
 mod adoption;
 mod carries;
 mod cross;
@@ -60,15 +61,20 @@ mod cross;
 pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, split_keys};
 mod entry;
 mod fence;
+#[path = "multi/writer/first_split.rs"]
 mod first_split;
+#[path = "multi/writer/fold_set.rs"]
 mod fold_set;
 #[cfg(test)]
 pub(in crate) use fold_set::AppendFolds;
 pub use row_expiry::{row_cell, row_cell_by};
+#[path = "multi/writer/resolve.rs"]
 mod resolve;
 mod routers;
 mod row_expiry;
+#[path = "multi/writer/scope_jobs.rs"]
 mod scope_jobs;
+#[path = "multi/writer/scoped.rs"]
 mod scoped;
 mod system;
 mod turns;
@@ -756,7 +762,7 @@ impl ShardWriter {
     /// (SHARD-v2 R37), as [`Self::commit_staging_edit`] folded them when they landed, and at an owner other than home its named floor
     /// (R76), as [`Self::take_named_floors`] did. A replay, a catch-up and a reopen fold the same root and the same floor.
     pub(crate) fn fold_own_controls(&mut self, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
-        for section in crate::named_floor::owner_control_sections(sections, self.shard) {
+        for section in crate::multi::floors::named_floor::owner_control_sections(sections, self.shard) {
             self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
         }
         Ok(())
@@ -772,7 +778,7 @@ impl ShardWriter {
             return Ok(());
         }
         let meta = &self.pipeline.durable().head().meta;
-        let sections = crate::named_floor::floor_sections(meta, floors, meta.witnessed_lo())?;
+        let sections = crate::multi::floors::named_floor::floor_sections(meta, floors, meta.witnessed_lo())?;
         if sections.is_empty() {
             return Ok(());
         }
@@ -784,8 +790,8 @@ impl ShardWriter {
     }
 
     /// The lowest cursor a named history hold this owner keeps in its own stream holds (R76): no trim of its own log drops a frame
-    /// above it ([`crate::sharded::clears_named_floor`]). `None` while it keeps none.
-    pub fn named_floor(&self) -> Option<Version> { crate::named_floor::named_floor_of(&self.head().meta) }
+    /// above it ([`crate::multi::sharded::clears_named_floor`]). `None` while it keeps none.
+    pub fn named_floor(&self) -> Option<Version> { crate::multi::floors::named_floor::named_floor_of(&self.head().meta) }
 
     /// Logs the K11 completion of each of `passes`, purge passes of the erase at `erased_at` of `issuer` whose rewrite claims
     /// named `database`, the one this shard's stream lives in, among the placed owners that await a checkpoint (R60 RE5(a)):

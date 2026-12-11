@@ -15,7 +15,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::WriterEpoch;
 use rtdb_value::{error::Result, coord::{Lsn, Version}};
 
-use super::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, ShardWriter, StreamRound};
+use crate::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, ShardWriter, StreamRound};
 
 /// Flushes one shard writer into its own catalog (SHARD-v1 §8 "Flush").
 #[async_trait::async_trait]

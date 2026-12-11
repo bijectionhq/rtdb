@@ -27,7 +27,7 @@ The sort is Lean's `List.mergeSort` by version, a stable sort as `sort_by_key` i
 permutation sorted by version.
 
 Production correspondence (`shells/stream-merge.json`):
-- `shard/src/stream_merge.rs`: `StreamRead::complete_through`, `merge_streams`, `fences`,
+- `shard/src/multi/remote/stream_merge.rs`: `StreamRead::complete_through`, `merge_streams`, `fences`,
   `WriterCore::follower_merge_with` (every `Place` of home's stream read for the fences, each stream given its own).
 -/
 

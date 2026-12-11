@@ -33,7 +33,7 @@ Production correspondence (`shells/replica-restore.json`):
 - `rust/crates/fold-persisted/src/head.rs`: `HeadState::restored_shard`.
 - `rust/crates/tx/src/transact/state.rs`, `rust/crates/writer/src/speculation.rs`: `fold_global`.
 - `rust/crates/shard/src/writer.rs` (`ShardWriter::apply_global`),
-  `rust/crates/shard/src/writer/adoption.rs` (`ShardWriter::apply_restored`), `rust/crates/tx/src/replay.rs`
+  `rust/crates/shard/src/multi/writer/adoption.rs` (`ShardWriter::apply_restored`), `rust/crates/tx/src/replay.rs`
   (`Committed::{fold_global, fold_global_effects}`).
 
 Not modelled: a full definition history's eviction (home evicts above its image's floor, a shard at `MIN`; the laws take

@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/publication.rs"
+        "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
         "a Stage of an abandoned publication is refused at every owner while one retains its receipt (SHARD-v2 R37)": "if directory\\.retains_abandonment\\(meta\\.staging_root\\(\\), id, meta\\.witnessed_lo\\(\\)\\)\\.await\\? \\{\\s*return Err",
@@ -57,7 +57,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scoped.rs"
+        "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
         "a Stage's attach holds the owner of every cell it marks (SHARD-v2 R56 K3, R37)": "if let AnchorCommit::Stage \\{ attaches \\} = &commit \\{\\s*owners\\.extend\\(attaches\\.iter\\(\\)\\.map\\(\\|attach\\| placement\\.owner\\(attach\\.cell\\)\\.shard\\)\\);\\s*\\}",
@@ -83,7 +83,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a replay folds the staging edits of the shard's own stream (SHARD-v2 R37)": "else \\{\\s*self\\.fold_own_controls\\(frame\\.version, &frame\\.sections\\)\\?;\\s*continue;\\s*\\};"

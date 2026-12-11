@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a group holds at most today's group size": "const\\s+GROUP_FRAMES:\\s*usize\\s*=\\s*64;",

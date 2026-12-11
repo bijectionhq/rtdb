@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/slots.rs"
+        "rust/crates/shard/src/multi/topology/handoff.rs"
       ],
       "require": {
         "a giver's partial of a place moves only when every cell it owned of the place just below the Place lies in the moved ranges (SHARD-v2 R57 §3.1)": "Ok\\(!held\\.is_empty\\(\\) && held\\.iter\\(\\)\\.all\\(\\|range\\| moved\\.iter\\(\\)\\.any\\(\\|run\\| run\\.covers\\(range\\)\\)\\)\\)",
@@ -60,7 +60,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a giver's aggregate deltas never replay from its tail: a partial moves whole, by its carry": "fn partial_place\\(&self, _: Place\\) -> bool \\{ false \\}\\s*fn partial\\(&self, _: RowCell\\) -> bool \\{ false \\}",

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/sharded/loss.rs"
+        "rust/crates/shard/src/multi/sharded/loss.rs"
       ],
       "require": {
         "c_s is the line's head where the issued bound is at or below the durable frontier, else that frontier (SHARD-v2 R60 §1, F1)": "Some\\(issued\\)\\s+if\\s+issued\\s+<=\\s+frontier\\s+=>\\s+Ok\\(None\\),\\s+Some\\(_\\)\\s+=>\\s+Ok\\(Some\\(frontier\\)\\),",
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/restoring.rs"
+        "rust/crates/shard/src/multi/home/restoring.rs"
       ],
       "require": {
         "a held acknowledgement is answered once the cut is fixed: not applied, naming the cut, above it (SHARD-v2 R60 L1)": "match\\s+pause\\.cut\\s+\\{\\s+Some\\(cut\\)\\s+if\\s+held\\.iter\\(\\)\\.any\\(\\|version\\|\\s+\\*version\\s+>\\s+cut\\)\\s+=>\\s+Err\\(restoring\\(cut\\)\\),\\s+Some\\(_\\)\\s+=>\\s+Ok\\(Vec::new\\(\\)\\),\\s+None\\s+=>\\s+Ok\\(held\\),\\s+\\}",
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/restore.rs"
+        "rust/crates/shard/src/multi/sharded/restore.rs"
       ],
       "require": {
         "every restore of shards writes its causes and the owners it undid beside its Restored (SHARD-v2 R60 S7)": "Framed::encode\\(&section\\)\\?\\.into_untyped\\(\\),\\s+Framed::encode\\(&CensusSnapshot\\s+\\{\\s+entries:\\s+census\\s+\\}\\)\\?\\.into_untyped\\(\\),\\s+Framed::encode\\(&cause\\)\\?\\.into_untyped\\(\\),"
@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)": "let\\s+restored\\s+=\\s+self\\.sharded_or_refuse\\(\\)\\?\\.restore_to_time\\(context,\\s+time,\\s+keep_undone\\)\\.await\\?;\\s+publish_marker\\(self,\\s+&restored\\)\\.await\\?;[\\s\\S]*?let\\s+restored\\s+=\\s+self\\.sharded_or_refuse\\(\\)\\?\\.lose_owners\\(context,\\s+losses,\\s+None\\)\\.await\\?;\\s+publish_marker\\(self,\\s+&restored\\)\\.await\\?;"
@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_db.rs"
+        "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
         "a lost owner's successor is born before its database's head is sealed lost to it (SHARD-v2 R60 L1)": "match\\s+successor_log\\.create\\(cold\\.root\\.clone\\(\\)\\)\\.await\\s+\\{[\\s\\S]*?let\\s+next\\s+=\\s+Next::End\\(logkeeper_contract::Ending::Lost\\s+\\{"

@@ -28,12 +28,12 @@ use rtdb_writer::{
     turns::TurnAuthority,
     writer::{Origin, Reply, SealJob},
 };
-use super::{
+use crate::{
     DeadlineSink, Handoff, LogShardDatabases, MarkVector, Marks, SeatCandidates, SeatIntents, SeatedFactory,
     SectionSource, ShardReads, ShardRequest, ShardServing, Sharded,
     ShardReply,
     HomeTurns,
-    own_db::OwnDbCore, runtime::RuntimeCore, seated::SeatedCore, sharded::ShardedCore, stream_merge::MergeCore,
+    multi::own::own_db::OwnDbCore, runtime::RuntimeCore, multi::remote::seated::SeatedCore, multi::sharded::ShardedCore, multi::remote::stream_merge::MergeCore,
 };
 
 /// The shard runtime of a node: what a database's writer starts when it runs more than one shard (SHARD-v2 R4).
@@ -185,7 +185,7 @@ impl Plane for ShardPlane {
     }
 
     async fn dispose_lost_owners(&self, core: &WriterCore, reclaim: &dyn WriterReclaim) {
-        if let Err(error) = super::home_loss::disposal::dispose_lost_owners(core, reclaim).await {
+        if let Err(error) = crate::multi::loss::home_loss::disposal::dispose_lost_owners(core, reclaim).await {
             tracing::warn!(code = %error.code.name, database = %core.options().database, "Could not drive a lost home's retired owners to disposal");
         }
     }
@@ -302,7 +302,7 @@ impl Plane for ShardPlane {
         &self, core: &mut WriterCore, ground: rtdb_writer::publication::StagingGround, op: rtdb_writer::publication::PublicationOp,
     ) -> Result<rtdb_writer::publication::PublicationAnswer> {
         let buffers = core.buffers();
-        let guards = crate::sharded::GuardKeys { database: core.options().database, tokens: core.token_keys() };
+        let guards = crate::multi::sharded::GuardKeys { database: core.options().database, tokens: core.token_keys() };
         core.sharded_or_refuse()?.publication(ground, op, buffers, guards).await
     }
 
@@ -345,18 +345,18 @@ impl Plane for ShardPlane {
     async fn compose_successor(
         &self, core: &mut WriterCore, lost: rtdb_writer::plane::LostHome,
     ) -> Result<Option<rtdb_writer::plane::ComposedSuccessor>> {
-        crate::home_loss::compose_successor(core, lost).await
+        crate::multi::loss::home_loss::compose_successor(core, lost).await
     }
 
     async fn require_unplaced_since(&self, core: &WriterCore, log: &rtdb_log::DatabaseLog, after: logkeeper_contract::Lsn) -> Result<()> {
-        crate::home_loss::require_unplaced_since(core, log, after).await
+        crate::multi::loss::home_loss::require_unplaced_since(core, log, after).await
     }
 
     async fn publish_owner_job(
         &self, core: &mut WriterCore, owner: ShardId, request: rtdb_fold_persisted::catalog::PublicationRequest, horizon: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision> {
         let (record, planned) = request.into_planned()?;
-        super::sharded::owner_jobs::publish_owner_job(core, owner, record, planned, horizon).await
+        crate::multi::sharded::owner_jobs::publish_owner_job(core, owner, record, planned, horizon).await
     }
 
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer> {
@@ -374,8 +374,8 @@ impl Plane for ShardPlane {
             Request::RestoreToVersion(version) => Answer::RestoredToVersion(core.restore_shards_to(version).await?),
             Request::ScopeJob { due, jobs } => {
                 match core.sharded_or_refuse()?.run_scope_job(&due, &jobs).await? {
-                    super::sharded::ScopeRun::Ran(report) => Answer::ScopeJob(report),
-                    super::sharded::ScopeRun::Mailed(home) => Answer::ScopeMailed(home),
+                    crate::multi::sharded::ScopeRun::Ran(report) => Answer::ScopeJob(report),
+                    crate::multi::sharded::ScopeRun::Mailed(home) => Answer::ScopeMailed(home),
                 }
             }
         };

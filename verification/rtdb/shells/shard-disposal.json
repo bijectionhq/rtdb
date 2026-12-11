@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/own_db.rs"
+        "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
         "every segment a shard's trim drops is journalled through the drop-intent path, after a pending drop resumes (SHARD-v2 R1)": "resume_segment_drops\\(&seat\\.log,\\s+Some\\(&checkpoint\\)\\)\\.await\\?;[\\s\\S]*?db_log\\.drop_covered_with\\(&checkpoint,\\s+&fetch,\\s+through,\\s+\\|segment,\\s+end\\|\\s+async\\s+move\\s+\\{\\s+rtdb_writer::cut_evidence::drop_journalled_segment\\(store,\\s+log,\\s+&segment,\\s+end,\\s+covering\\)\\.await\\s+\\}\\)",
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/custody.rs"
+        "rust/crates/shard/src/multi/sharded/custody.rs"
       ],
       "require": {
         "every database a merge retired is driven to its disposal receipt by home's collection, resuming after a crash (SHARD-v2 R1)": "for\\s+\\(shard,\\s+database\\)\\s+in\\s+placement\\.retired\\(\\)\\s+\\{[\\s\\S]*?if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.own\\.drive_disposal\\(database,\\s+reclaim\\)\\.await"

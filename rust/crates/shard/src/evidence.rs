@@ -19,7 +19,7 @@ use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
-use super::{errors::CERTIFICATE_INVALID, marks::MarkVector, pinned::PinnedCut, read::{ShardReads, not_running}};
+use crate::{errors::CERTIFICATE_INVALID, multi::marks::MarkVector, pinned::PinnedCut, read::{ShardReads, not_running}};
 
 /// One owner's signed head: the writer's seal of the tip of its own log, with the genesis of its segment (`WriterSeal::bytes`), the
 /// database it seals and the log position it holds.

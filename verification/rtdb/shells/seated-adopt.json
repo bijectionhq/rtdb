@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/seated.rs",
+        "rust/crates/shard/src/multi/remote/seated.rs",
         "rust/crates/shard/src/errors.rs"
       ],
       "require": {
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/remote_topology.rs"
+        "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
         "the Place a shard was seated by is read from durable records, the shard's first epoch, never from a process's fold alone (SHARD-v2 \u00a72, R4)": "let\\s+epoch\\s*=\\s*1;\\s*let\\s+Some\\(placed\\)\\s*=\\s*places_to\\(placement,\\s*home_log,\\s*receiver,\\s*epoch,\\s*Version\\(0\\)\\)"

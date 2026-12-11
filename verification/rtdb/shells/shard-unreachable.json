@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "no gating global begins while an undecided Xact names an owner past X8 (SHARD-v2 R60 M2)": "if\\s+reach\\.is_some\\(\\)\\s+\\{\\s+state\\.check_reachable\\(&record\\)\\?;\\s+\\}",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/loss.rs"
+        "rust/crates/shard/src/multi/home/loss.rs"
       ],
       "require": {
         "only a loss record is exempt from the unreachable-owner refusal, which reads every undecided Xact (SHARD-v2 R60 M2)": "pub\\(super\\)\\s+fn\\s+check_reachable\\(&self,\\s+record:\\s+&Record\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+exempt_from_a20\\(record\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+match\\s+self\\.xacts\\.undecided_naming\\(Version\\(u64::MAX\\),\\s+&self\\.unreachable\\)"
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/xacts.rs"
+        "rust/crates/shard/src/multi/xacts.rs"
       ],
       "require": {
         "an undecided Xact names an owner as its coordinator or a participant (SHARD-v2 R60 M2)": "self\\.open\\.range\\(\\.\\.version\\)\\.filter\\(\\|\\(_,\\s+open\\)\\|\\s+open\\.end\\.is_none\\(\\)\\)\\.find_map\\(\\|\\(_,\\s+open\\)\\|\\s+\\{\\s+std::iter::once\\(&open\\.coordinator\\)\\.chain\\(open\\.participants\\.iter\\(\\)\\)\\.find\\(\\|shard\\|\\s+unreachable\\.contains\\(shard\\)\\)"
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/remote_topology.rs"
+        "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
         "an owner waited on past X8 is marked unreachable (SHARD-v2 R60 M2)": "for\\s+shard\\s+in\\s+home\\.await_stalled\\(detection\\)\\.await\\s+\\{\\s+(?://[^\\n]*\\n\\s+)*home\\.mark_unreachable\\(shard\\);"

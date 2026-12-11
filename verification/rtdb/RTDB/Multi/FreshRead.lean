@@ -27,7 +27,7 @@ Production correspondence (`shells/fresh-read.json`): `rust/crates/shard/src/rea
 `ShardProgress::{request, settled}`, `GrantRequested::drop`, `ShardReader::fresh` (the round, then `settled(issued())`,
 then the writer's head through the round's), `fresh_across`; `rust/crates/shard/src/writer.rs`
 `ShardWriter::attempt` and the control-frame path (the guard taken before `port.grant` and dropped as the attempt ends,
-after `acknowledge`); `rust/crates/shard/src/home.rs` `Home::stream_round`.
+after `acknowledge`); `rust/crates/shard/src/multi/home.rs` `Home::stream_round`.
 -/
 
 namespace RTDB.Multi.FreshRead

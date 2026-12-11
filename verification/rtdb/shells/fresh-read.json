@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "only a current writer's round answers": "async\\s*fn\\s*stream_round\\(\\&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*\\->\\s*Result<StreamRound>\\s*\\{\\s*let\\s*state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(\\&state,\\s*\\&state\\.meta,\\s*shard,\\s*epoch,\\s*home_epoch\\)\\s*\\{\\s*return\\s*Err\\(stale\\(\"The\\s*read's\\s*shard\\s*epoch\\s*or\\s*home\\s*epoch\\s*is\\s*no\\s*longer\\s*current\"\\)\\);\\s*\\}"

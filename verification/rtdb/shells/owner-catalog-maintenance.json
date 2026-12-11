@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/owner_jobs.rs"
+        "rust/crates/shard/src/multi/sharded/owner_jobs.rs"
       ],
       "require": {
         "a shard's publication is decided above both its applied cut and its catalog's last fold (engine audit A39)": "let at = Version\\(writer\\.applied_through\\(\\)\\.0\\.max\\(head\\.catalog\\(\\)\\.at\\(\\)\\.0\\)\\.saturating_add\\(1\\)\\);",
@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a shard's writer admits its writes behind the removal standing of the database its stream lives in (SHARD-v2 §5.1 K11, X20)": "let budget = UnpublishedBudget::behind\\(self\\.limits, self\\.reclaim\\.erasure_behind\\(database\\)\\)\\?;"

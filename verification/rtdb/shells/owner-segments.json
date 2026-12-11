@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_db.rs"
+        "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
         "every owner seat home can register with is an owner's seat (R79 §3.2, CR9)": "\\.with_append_capacity\\(append_capacity\\)[\\s\\S]*?\\.with_owner\\(self\\.registering\\)[\\s\\S]*?\\.attributed_to\\(Some\\(self\\.home\\.database\\(\\)\\)\\)\\),"
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "a port registers its segment under the batch's epoch before it appends the batch (R79 §3.2, CR9)": "log\\.register_owner\\(registrar,\\s+batch\\.shard,\\s+batch\\.epoch\\)\\.await\\?;\\s*let\\s+appended\\s+=\\s+log\\.append\\(logged\\)\\.await\\?;"
@@ -46,7 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/segments.rs"
+        "rust/crates/shard/src/multi/home/segments.rs"
       ],
       "require": {
         "home refuses a stale epoch, a zombie seat and position 0, and appends the OwnerSegment as its own control record, outside the registration wait (R79 §3.2, S2, S3)": "if\\s+entry\\.base_lsn\\s+==\\s+0\\s+\\|\\|\\s+!placement\\.accepts_segment\\(shard,\\s+entry\\.epoch,\\s+seat\\)\\s+\\{\\s*return\\s+Err\\(refused\\(entry,\\s+seat\\)\\);[\\s\\S]*?let\\s+bound\\s+=\\s+self\\.begin_record\\(record,\\s+rtdb_history::Entry::default\\(\\),\\s+false,\\s+false\\)\\?\\.commit\\(\\)\\.await\\?;",

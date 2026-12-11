@@ -24,7 +24,7 @@ Production correspondence (`shells/reader-epoch.json`):
 - `rust/crates/shard/src/read.rs`: `ShardProgress::{epoch, hold_epoch}`, `ShardReader` (no epoch field)
   and its rounds in `fresh`;
 - `rust/crates/shard/src/writer.rs`: `ShardWriter::{hold_epoch, reader, reopen_lost}`;
-- `rust/crates/shard/src/home.rs`: `<Home as ShardPort>::{stream_round, reopen}`, `Home::current`.
+- `rust/crates/shard/src/multi/home.rs`: `<Home as ShardPort>::{stream_round, reopen}`, `Home::current`.
 -/
 
 namespace RTDB.Multi.ReaderEpoch

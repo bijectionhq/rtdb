@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "home's shard flush is fenced against the family it decides under (SHARD-v2 R52, R53)": "sharded\\.flush\\.fence_family\\(family\\);",
@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/seated.rs"
+        "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
         "a seated shard's flush is fenced against the family it decides under (SHARD-v2 R52, R53)": "flush\\.fence_family\\(Arc::clone\\(\\&self\\.family\\)\\);"

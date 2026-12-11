@@ -26,7 +26,7 @@ covered shard covered (`a_marker_raises_no_content`, `a_marked_shard_no_longer_l
 
 Production correspondence (`shells/idle-cover.json`; the marker section's writers and readers in
 `shells/idle-marker.json`):
-- `rust/crates/shard/src/home.rs`: `HomeState::content` (raised only by a non-marker frame, on the append
+- `rust/crates/shard/src/multi/home.rs`: `HomeState::content` (raised only by a non-marker frame, on the append
   and on the lost-append path), `<Home as ShardPort>::lags`.
 - `rust/crates/shard/src/writer.rs`: `ShardWriter::{mark_idle, append_control_frame}`.
 - `rust/crates/shard/src/lane.rs`: `drive`, `cover`, `IDLE_MARK`.

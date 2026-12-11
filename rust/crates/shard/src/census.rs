@@ -68,7 +68,7 @@ use sha2::{Digest, Sha256};
 
 use crate::placement::custody::{certify_inventory, custodian, keep_custody};
 
-use super::{
+use crate::{
     pinned::PinnedCut,
     read::{ShardReads, retired_below},
 };

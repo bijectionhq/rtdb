@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/publication.rs"
+        "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
         "a lease-bearing part lands, or its lease renews, only at an append granted before the cutoff computed over its custodian's own root, before the part is consumed (SHARD-v2 R37, R71)": "let lease_cutoff = directory\\.stage_lease_cutoff\\(head\\.meta\\.staging_root\\(\\), id, &key, &part\\)\\.await\\?;\\s*let prepared = match protected"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/publication.rs"
+        "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
         "the cutoff reaches the owner's append whether its writer runs here or on its seat, and the seat is posted it with the edit (SHARD-v2 R37, R71)": "Some\\(writer\\) => writer\\.commit_staging_edit\\(edit, lease_cutoff\\)\\.await\\?,\\s*None => \\{\\s*let id = self\\.home\\.post_staging\\(shard, &edit, lease_cutoff\\)\\?;"
@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/publication.rs"
+        "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
         "a leased Stage first discards the parts whose lease lapsed, so a lease never holds stock past its deadline (SHARD-v2 R71)": "if part\\.stage_lease\\(\\)\\.is_some\\(\\) \\{\\s*self\\.discard_lapsed_staged\\(&ground, &buffers\\)\\.await\\?;\\s*\\}"
@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/publication.rs"
+        "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
         "a lease lapses on the keepers' witnessed lower bound read through home's log, never on a wall clock (SHARD-v2 R71)": "let witnessed_lo = self\\.log\\.commit_window\\(Timestamp::MIN\\)\\.await\\?\\.0;"
@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/publication.rs"
+        "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
         "a lapsed part is discarded by an edit of its owner's own root, ordered on its stream, and the keys no owner's root names then retire (SHARD-v2 R37, R71)": "discard_lapsed_edits\\(ground, &heads, witnessed_lo\\)\\.await\\?;\\s*let lapsed = removals\\.len\\(\\);\\s*//[^\\n]*\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_edits\\(removals, None, buffers\\)\\.await\\?;\\s*//[^\\n]*\\s*Self::retire_unheld\\(ground, &self\\.heads\\(buffers\\)\\.await\\?\\)\\.await\\?;"
@@ -98,7 +98,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home/staging_mail.rs"
+        "rust/crates/shard/src/multi/home/staging_mail.rs"
       ],
       "require": {
         "the cutoff names the delivery and travels with it to the seat (SHARD-v2 R37, R71)": "if let Some\\(cutoff\\) = lease_cutoff \\{\\s*digest\\.update\\(cutoff\\.0\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*Ok\\(Self \\{ id: digest\\.finalize\\(\\)\\.into\\(\\), sections, lease_cutoff \\}\\)"

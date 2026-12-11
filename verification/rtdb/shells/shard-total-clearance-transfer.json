@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a receiver installs the giver's handed contributions before its Adopted (R85)": "pub\\(crate\\) fn carry_kept_totals\\([^)]*\\) -> Result<bool> \\{[^{}]*?self\\.receive_total_clearance\\(giver, place\\)\\?;[^{}]*?Ok\\(",
@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "an owner's clearance image is installed from its root before its tail replays (R85)": "let head = rtdb_tx::typed::derive::TypedProjections\\.restore_owner_total_clearance\\(&head, &self\\.buffers\\(\\), &self\\.options\\(\\)\\.memory, shard\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream\\(&frames, globals, globals_through\\)\\.await\\?;",
@@ -69,7 +69,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/seated.rs"
+        "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
         "a seated receiver restores clearance from its root before adoption or participant replay (R85)": "let head = rtdb_tx::typed::derive::TypedProjections\\.restore_owner_total_clearance\\(\\s*head, &factory\\.buffers, &factory\\.memory, shard,\\s*\\)\\.await\\?;[\\s\\S]*?adopt_received\\(&received, &mut writer, &frames, listed\\.as_ref\\(\\), frontier\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream\\(&above, globals, globals_through\\)\\.await\\?;"
@@ -77,7 +77,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/remote_peers.rs"
+        "rust/crates/shard/src/multi/remote/peers.rs"
       ],
       "require": {
         "a followed participant installs the checkpoint clearance before folding any of its suffix (R85)": "let head = home\\.shard_root_head\\(listed\\)\\.await\\?;\\s*let head = rtdb_tx::typed::derive::TypedProjections\\.restore_owner_total_clearance\\(&head, buffers, memory, shard\\)\\.await\\?;[\\s\\S]*?let mut state = TransactState::new\\(head, Arc::clone\\(memory\\)\\);\\s*fold_exact\\(&mut state, buffers, &frames, &globals, through, shard\\)\\.await\\?;"
@@ -93,7 +93,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/own_log.rs"
+        "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
         "a receiver without the live carry rebuilds from signed sections before publishing the adoption (R85)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*let clearance = receiver\\.restore_received_clearance\\(handoff\\.place\\)\\.await\\?;[\\s\\S]*?Ok\\(carried \\|\\| clearance \\|\\| staged\\)"

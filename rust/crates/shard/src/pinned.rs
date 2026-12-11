@@ -32,7 +32,7 @@ use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use crate::placement::tiling::{Answer, require_tiling};
 use super::index_read::{IndexSections, SectionSource};
 use super::read::{ShardReader, ShardReads, not_running};
-use super::read_lease::ReadLease;
+use crate::multi::reads::read_lease::ReadLease;
 use rtdb_writer::read_pins::ReadPin;
 
 /// One shard's part of a [`PinnedCut`]: its reader, pinned at the cut's version, and the state the shard published once

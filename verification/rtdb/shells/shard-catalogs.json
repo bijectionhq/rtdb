@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a group takes the log only with no group holding it and no begun record in flight": "if\\s*!state\\.appending\\s*\\&\\&\\s*state\\.begun\\.is_empty\\(\\)\\s*\\{\\s*state\\.appending\\s*=\\s*true;",

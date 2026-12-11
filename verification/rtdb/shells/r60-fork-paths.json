@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a fork point flushes every owner, resolves the cut on the line and publishes home's root of roots with every P* owner at its fork frontier (SHARD-v2 R60 S1, P1 §4)": "let\\s*\\(_,\\s*heads\\)\\s*=\\s*self\\.flush_owners\\(&owners\\)\\.await\\?;\\s*let\\s*cut\\s*=\\s*restore::line_cut\\(self\\.database,\\s*from,\\s*&heads,\\s*buffers\\)\\.await\\?;[\\s\\S]*?let\\s*home_root\\s*=\\s*self\\.fork_roots\\(Version\\(cut\\.basis\\.position\\(\\)\\)\\)\\.await\\?;",
@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/restore.rs"
+        "rust/crates/shard/src/multi/sharded/restore.rs"
       ],
       "require": {
         "a fork at the head cuts at the line's head, the greatest version and time any owner's head holds (SHARD-v2 R60 §1)": "let\\s*head_version\\s*=\\s*heads\\.iter\\(\\)\\.map\\(\\|\\(_,\\s*head\\)\\|\\s*head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\.max\\(\\)[\\s\\S]*?let\\s*head_time\\s*=\\s*heads\\.iter\\(\\)\\.map\\(\\|\\(_,\\s*head\\)\\|\\s*head\\.cut\\(\\)\\.system_time\\)\\.max\\(\\)[\\s\\S]*?ForkFrom::Head\\s*=>\\s*\\(head_version,\\s*head_time\\),",
@@ -46,7 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/fork.rs"
+        "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
         "a cold fork of a root of roots composes home's image with every owner root it lists at the root's placement, each reaching its fork frontier (SHARD-v2 R60 P1 §8)": "let\\s*cut\\s*=\\s*listed_cut\\(home,\\s*parent,\\s*from,\\s*buffers\\)\\.await\\?;\\s*let\\s*placement\\s*=\\s*home\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);[\\s\\S]*?let\\s*listings\\s*=\\s*birth_listings\\(home,\\s*home\\.catalog\\(\\)\\.shard_roots\\(\\),\\s*&placement,\\s*Version\\(cut\\.basis\\.position\\(\\)\\)\\)\\.await\\?;\\s*let\\s*composed\\s*=\\s*child_catalog\\(home\\.catalog\\(\\),\\s*&listings,\\s*database_id\\(child\\),\\s*at\\)\\.await\\?;",
@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/restore.rs"
+        "rust/crates/shard/src/multi/sharded/restore.rs"
       ],
       "require": {
         "a pin of a database of shards is protected before any record naming it: the child's edge on the root of roots and home's reference to every owner database (SHARD-v2 R60 S1, P1 §6)": "rtdb_unit_store::crypt::lineage::open_edge\\(store,\\s*self\\.database,\\s*child,\\s*now,\\s*Some\\(\\(at,\\s*root\\)\\)\\)\\.await\\?;\\s*rtdb_unit_store::crypt::lineage::root_edge\\(store,\\s*self\\.database,\\s*child,\\s*at,\\s*root\\)\\.await\\?;\\s*for\\s*owner\\s*in\\s*crate::birth_owner_databases\\(&self\\.home\\.placement\\(\\)\\)\\s*\\{\\s*self\\.own\\.reference\\(None,\\s*owner\\)\\.await\\?;",

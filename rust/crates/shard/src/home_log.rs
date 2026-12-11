@@ -15,8 +15,8 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp}
 use sha2::{Digest, Sha256};
 
 use super::port::CommittedFrame;
-use super::slots::{DeadlineSlots, HandedExpiries, MovedPlaces};
-use super::{StreamTail, stream_shard};
+use crate::multi::topology::handoff::{DeadlineSlots, HandedExpiries, MovedPlaces};
+use crate::{StreamTail, stream_shard};
 use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, ErasedReactions, GuardedElsewhere, DeadlineBatch, DeadlineEdits, DeadlineWriter, MemoryDeadlines, attempt_anomaly, settle as settle_deadlines};
 use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
 use rtdb_log::deadline::RowDeadlineRoots;

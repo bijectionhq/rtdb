@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/failover_driver.rs"
+        "rust/crates/shard/src/multi/failover/driver.rs"
       ],
       "require": {
         "a failover round chooses from the port's live nodes and, with none, fails nothing over (SHARD-v2 \u00a77)": "let\\s+nodes\\s*=\\s*self\\.candidates\\.live\\(\\);\\s*if\\s+nodes\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(Vec::new\\(\\)\\);\\s*\\}"
@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/topology.rs"
+        "rust/crates/shard/src/multi/topology.rs"
       ],
       "require": {
         "the successor is the rendezvous first of the candidates for database, shard and new seat epoch, other than the failed node (SHARD-v2 \u00a77)": "let\\s+key\\s*=\\s*format!\\(\"\\{database\\}/\\{\\}/\\{seat_epoch\\}\",\\s*shard\\.0\\);\\s*rtdb_value::rendezvous::rank\\(SHARD_FAILOVER_DOMAIN,\\s*&key,\\s*candidates,[\\s\\S]*?\\.find\\(\\|node\\|\\s*node\\.as_str\\(\\)\\s*!=\\s*failed\\)"
@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/remote_topology.rs"
+        "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
         "a failover with no live candidate but the failed node refuses before its intent, takeover and fence (SHARD-v2 \u00a77)": "let\\s+Some\\(successor\\)\\s*=\\s*node\\.as_deref\\(\\)\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SEAT_NO_CANDIDATE,[^;]*?\\)\\);\\s*\\};\\s*if\\s+let\\s+Some\\(seating\\)\\s*=\\s*seating\\s*\\{[\\s\\S]*?let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;"

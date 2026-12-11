@@ -32,91 +32,57 @@
 mod catalog_flush;
 mod due_inventory;
 mod census;
-mod certified;
 mod change_scan;
-mod cursor_cover;
-mod collection_evidence;
 mod claims;
 mod exact;
 mod family;
 mod kept_owner;
 mod flush;
-mod birth_deadlines;
-mod fork;
-mod gate;
 mod held;
-mod home;
-mod home_loss;
 mod home_log;
-mod home_side;
 mod lane;
 mod evidence;
-mod marks;
-mod named_floor;
 mod errors;
-mod failover_driver;
-mod own_db;
-mod own_log;
-mod park;
 mod pinned;
 mod index_read;
 mod key_frontier;
 mod ranked;
 mod witness;
-mod read_lease;
-mod retired_history;
-mod remote_peers;
-mod remote_topology;
 mod plane;
 mod port;
 mod read;
 mod runtime;
-mod slots;
-mod row_restore;
 mod placement;
+mod multi;
 mod turns;
 mod text_sum;
-mod seated;
-mod seat_candidates;
-mod seat_intents;
-mod serving;
-mod sharded;
 mod staging;
-mod xacts;
-mod stream_merge;
-mod topology;
 mod writer;
 #[cfg(test)]
-pub(crate) mod model;
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod test_support;
-#[cfg(test)]
-mod writer_tests;
 
 use std::sync::Arc;
 
-pub use home::{ATTACH_TTL, Attached, FLOOR_WAIT, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SCOPE_MAIL_WAIT, SCOPE_REPORTS_HELD, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TurnOrder};
-pub use own_log::{
+pub use multi::home::{ATTACH_TTL, Attached, FLOOR_WAIT, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SCOPE_MAIL_WAIT, SCOPE_REPORTS_HELD, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TurnOrder};
+pub use multi::own::own_log::{
     MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
 };
-pub use own_db::{LogShardDatabases, OwnDbCore};
+pub use multi::own::own_db::{LogShardDatabases, OwnDbCore};
 pub use held::{HeldCustody, judge_held_record};
 pub use turns::HomeTurns;
 pub use text_sum::{anchor_sample, owner_text_corrections, owner_text_sum, sample_due};
-pub use remote_peers::{Adoption, DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads, RemotePeers};
+pub use multi::remote::peers::{Adoption, DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads, RemotePeers};
 #[cfg(test)]
-pub(crate) use remote_topology::repeated_split_for_tests;
-pub use remote_topology::{ReadTail, RemoteMerged, Seat, adopt_over, adopt_over_lost, complete_registration, database_of, fail_over_remote, fail_over_stalled, give_back_remote, merge_remote, prepare_own, split_remote};
-pub use home_side::{BatchGranted, CallKey, DropReplies, HomeEndpoint, HomeSide, LocalHome, LossyHome, Owing, RemoteShardPort, Report, Resending, SubmitAnswer, grant_batch_over, submit_over, is_peer_lost, peer_lost, resending};
-pub use seated::{SeatedCore, Assigned, SeatScope, SeatScopeJobs, Plan, Reconciled, RunningShard, SeatedFactory, SeatedHost, ShardHandle, ShardNode, assigned, plan, start_seated};
-pub use seat_candidates::SeatCandidates;
-pub use seat_intents::{SeatIntents, Seating};
-pub use serving::ShardServing;
-pub use slots::{DeadlineSlots, HandedExpiries, MovedPlaces};
-pub use row_restore::RowRestore;
+pub(crate) use multi::remote::topology::repeated_split_for_tests;
+pub use multi::remote::topology::{ReadTail, RemoteMerged, Seat, adopt_over, adopt_over_lost, complete_registration, database_of, fail_over_remote, fail_over_stalled, give_back_remote, merge_remote, prepare_own, split_remote};
+pub use multi::remote::home_side::{BatchGranted, CallKey, DropReplies, HomeEndpoint, HomeSide, LocalHome, LossyHome, Owing, RemoteShardPort, Report, Resending, SubmitAnswer, grant_batch_over, submit_over, is_peer_lost, peer_lost, resending};
+pub use multi::remote::seated::{SeatedCore, Assigned, SeatScope, SeatScopeJobs, Plan, Reconciled, RunningShard, SeatedFactory, SeatedHost, ShardHandle, ShardNode, assigned, plan, start_seated};
+pub use multi::remote::seat_candidates::SeatCandidates;
+pub use multi::remote::seat_intents::{SeatIntents, Seating};
+pub use multi::remote::serving::ShardServing;
+pub use multi::topology::handoff::{DeadlineSlots, HandedExpiries, MovedPlaces};
+pub use multi::row_restore::RowRestore;
 pub use home_log::{DeadlineSink, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
     AppendTerms, Ask, Bound, CommittedFrame, ReserveAsk, TurnAsk, TurnCheckAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
@@ -128,12 +94,12 @@ pub mod reservation {
     pub use rtdb_typed::reservation::{AfterConflict, Check, ConflictId, Footprint, Grant, InvalidDescriptor, Refusal, Requirement, Rival, Standing, Ticket, Turn};
 }
 pub(crate) use port::late;
-pub use xacts::XactEnd;
-pub use marks::{MarkVector, Marks};
+pub use multi::xacts::XactEnd;
+pub use multi::marks::{MarkVector, Marks};
 pub use evidence::{CutCertificate, LogSealers, MarkEvidence, OwnerEvidence, OwnerSeal, OwnerSealer, SealedHead};
 pub use due_inventory::{DueInventoryPage, InventoryCursor, OwnerCoverage, OwnerDueSource, OwnerDues, inventory_page};
 pub use placement::tiling::Answer;
-pub use stream_merge::{FollowerMerge, MergeCore, StreamRead, fences, merge_streams, merge_streams_over};
+pub use multi::remote::stream_merge::{FollowerMerge, MergeCore, StreamRead, fences, merge_streams, merge_streams_over};
 pub use catalog_flush::CatalogFlush;
 pub use census::{OwnerOccupancy, census_erasure, merged_occupancy, offer_owner_occupancy};
 pub use rtdb_fold_persisted::catalog::ShardRoot;
@@ -143,23 +109,23 @@ pub use placement::cell_owner::CellOwnerEvidence;
 pub use kept_owner::{ InheritedSettlement, settle_inherited, settle_masked_rows};
 pub use exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};
 pub use flush::{ShardFlush, Unpublished, UnpublishedGate};
-pub use fork::{
+pub use multi::fork::{
     BirthPoint, FORK_UNFLUSHED, OwnerListing, birth_head, birth_head_at, birth_listings, birth_listings_at, birth_owner_databases, child_catalog, fork_frontier,
     fork_frontier_at, restore,
     roots_for_fork, shards_to_flush,
 };
-pub use birth_deadlines::{BirthDeadlineSources, BirthDeadlines, DeadlineListing, Recarry};
-pub use home_loss::{CarriedHold, HomeLossPlan, Survivor, carry_places, require_versioned_listings, successor_head, successor_listings};
+pub use multi::birth_deadlines::{BirthDeadlineSources, BirthDeadlines, DeadlineListing, Recarry};
+pub use multi::loss::home_loss::{CarriedHold, HomeLossPlan, Survivor, carry_places, require_versioned_listings, successor_head, successor_listings};
 pub use read::{
     FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads, DeadlineHolders, DeadlineOwner,
     BirthCellOf, Unadopted, birth_cell_of, deadline_owner_in, deadline_owner_in_at, fresh_across, reaction_holders_in, reaction_holders_in_at, retired_below,
 };
-pub use certified::CertifiedRounds;
+pub use multi::reads::certified::CertifiedRounds;
 pub use placement::custody::{EventAddress, EventPosition, admits_historical, historical_owners};
 pub use change_scan::{Access, AddressEvents, Marker, address_events, admits_reader, MergedPage, OwnerPage, PageLimits, ScanEvent, merge as merge_change_pages, scan_historical_owner as scan_historical_change_owner, scan_owner as scan_change_owner};
 pub use pinned::{PinnedCut, PinnedShard, RegistryAdmission};
 pub use ranked::{OwnerStatistics, RankedCut, observed_epochs};
-pub use read_lease::ReadLease;
+pub use multi::reads::read_lease::ReadLease;
 pub use index_read::{IndexSections, SectionSource};
 pub use key_frontier::{MergedKeys, OwnerKeys, merge_key_frontiers};
 pub use rtdb_fold_persisted::history::PlacementChange;
@@ -167,10 +133,10 @@ pub use plane::{ShardPlane, WriterShards, seated_factory, shard_databases};
 pub use runtime::{RuntimeCore, ShardRuntime};
 pub use lane::REROUTES;
 pub(crate) use lane::Reply as ShardReply;
-pub use sharded::{OwnerLoss, PlacementPolicy, ProposedSplit, RestoredShards, Sharded, ShardedCore};
+pub use multi::sharded::{OwnerLoss, PlacementPolicy, ProposedSplit, RestoredShards, Sharded, ShardedCore};
 pub use placement::parts::{part_custodian, part_owners};
-pub use park::parks_as_one;
-pub use topology::{
+pub use multi::topology::park::parks_as_one;
+pub use multi::topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, appended_split, give_back, merged_at, retire, split, split_seated,
     stream_shard, successor_node,
 };

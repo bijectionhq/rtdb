@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/slots.rs"
+        "rust/crates/shard/src/multi/topology/handoff.rs"
       ],
       "require": {
         "a reaction custody slot moves only with the giver's last cell of its member place (SHARD-v2 R73, R57 §3.1)": "Ok\\(Some\\(giver\\)\\) => self\\.gives_partial\\(placement, giver, place, \\*at\\)\\.unwrap_or\\(false\\),[\\s\\S]*?if ReactionAddress::parts\\(&row\\.row_key\\)\\.is_some\\(\\) \\{ return self\\.holds_reaction\\(row\\); \\}"
@@ -50,7 +50,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a handoff joins the giver's enrollments into the receiver's custody root, and decides custody under its Place, before carrying slots (SHARD-v2 R73)": "\\.with_custody\\(head\\.meta\\.shard_placement\\(\\), place\\.0\\);\\s*self\\.port\\.adopt_reaction_enrollments\\(giver\\.reaction_enrollments\\(\\)\\.await\\?\\)\\.await\\?;\\s*for _ in 0\\.\\.SNAPSHOT_ATTEMPTS"
@@ -107,7 +107,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded/publication.rs"
+        "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
         "a Publish whose parts or terminal carry reaction edits involves every custody owner and settles in the one reaction Xact (SHARD-v2 R73, R37, R57 §7)": "if crate::writer::reacts\\(&request\\) \\{\\s*involved\\.extend\\(crate::writer::custody_owners\\(placement\\)\\);\\s*\\}\\s*let request = if !scoped && involved\\.iter\\(\\)\\.all\\(\\|shard\\| \\*shard == ShardId::HOME\\)"
@@ -115,7 +115,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/scoped.rs"
+        "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
         "a scoped erase carrying reaction edits reaches every custody owner (SHARD-v2 R73, §5.1 K5)": "if super::reacts\\(&ready\\.transact\\) \\{\\s*participants\\.extend\\(super::custody_owners\\(&placement\\)\\);\\s*\\}\\s*self\\.transact_cross_from\\("
@@ -207,18 +207,18 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/fork.rs"
+        "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
         "a restore of shards judges every custody root's exact reaction checkpoint at the cut before its record is begun (SHARD-v2 R73, R60 §4)": "let\\s+recarried\\s*=\\s*require_exact_reactions\\(home,\\s*writers,\\s*restored\\.position\\)\\.await\\?;\\s*let\\s+pending\\s*=\\s*home\\.begin_global_after_slot\\(sections\\)\\.await\\?;",
         "a custody root holding an enrollment at the cut that no checkpoint there records refuses the restore, and every Place above a receiver's checkpoint is answered to be carried again (SHARD-v2 R73, R60 §4)": "if\\s+basis\\.unrecorded\\s*\\{\\s*return\\s+Err\\(reaction_restore_inexact\\([\\s\\S]*?let\\s+from\\s*=\\s*basis\\.checkpoint\\.unwrap_or\\(cut\\);[\\s\\S]*?\\.filter\\(\\|change\\|\\s*change\\.version\\s*>\\s*checkpoints\\.get\\(&change\\.to\\.shard\\)\\.copied\\(\\)\\.unwrap_or\\(cut\\)\\.0\\)",
         "an owner whose custody lies in its own database and runs no writer here refuses the restore (SHARD-v2 R73, R60 §4)": "placement\\.own_streams\\(\\)\\.find\\(\\|\\(shard,\\s*_\\)\\|\\s*!here\\.contains\\(shard\\)\\s*&&\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)",
-        "home's own custody root adopts its checkpoint at the cut under the record's marker once the record commits (SHARD-v2 R73, R60 §4)": "let\\s+bound\\s*=\\s*pending\\.commit\\(\\)\\.await\\?;[\\s\\S]*?super::ShardPort::restore_reactions\\(home\\.as_ref\\(\\),\\s*restored\\.position,\\s*cap,\\s*marker,\\s*ShardId::HOME\\)\\.await\\?;"
+        "home's own custody root adopts its checkpoint at the cut under the record's marker once the record commits (SHARD-v2 R73, R60 §4)": "let\\s+bound\\s*=\\s*pending\\.commit\\(\\)\\.await\\?;[\\s\\S]*?crate::ShardPort::restore_reactions\\(home\\.as_ref\\(\\),\\s*restored\\.position,\\s*cap,\\s*marker,\\s*ShardId::HOME\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/adoption.rs"
+        "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
         "a shard applying a Restored adopts its own custody root's checkpoint at the cut, under the record's version, before it rebases (SHARD-v2 R73, R60 §4, R63)": "self\\.port\\.restore_reactions\\(position,\\s*Timestamp\\(cap\\),\\s*version,\\s*self\\.shard\\)\\.await\\?;[\\s\\S]*?self\\.rebase\\(restored\\.with_census\\(census\\)\\)\\?;"
@@ -252,7 +252,7 @@
       "paths": [
         "rust/crates/shard/src/writer.rs",
         "rust/crates/shard/src/writer/row_expiry.rs",
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "an owner reads the rows a scoped erase's closure ends off its head before the closure folds (SHARD-v2 R73, §5.1 K6)": "let rows = self\\.pipeline\\.durable\\(\\)\\.head\\(\\)\\.closed_unit_rows\\(&self\\.buffers, &units\\)\\.await\\?;\\n\\s*self\\.note_erased\\(at, rows\\);",
@@ -262,7 +262,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/fork.rs"
+        "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
         "a restore carries again, over the restored roots, the custody each handoff above a receiver's checkpoint moved, before any later fold (SHARD-v2 R73, R60 §4)": "recarry_reaction_custody\\(home,\\s*writers,\\s*recarried\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*for writer in writers\\.iter_mut\\(\\) \\{\\s*writer\\.fold_after_restore\\(\\)\\.await\\?;",
@@ -271,7 +271,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home_side.rs"
+        "rust/crates/shard/src/multi/remote/home_side.rs"
       ],
       "require": {
         "a port that reaches home over the network reads a reaction cursor's custody through home's seat of the pool (SHARD-v2 R73)": "/// Read through home's seat of the pool \\(SHARD-v2 R73\\): a node that runs no writer reads no pool of its own\\.\\n\\s*async fn custody_firing\\(&self, custodian: Option<Uuid>, interest: Uuid, place: &\\[u8\\]\\) -> Result<Option<Uuid>> \\{\\s*self\\.home\\.custody_firing\\(custodian, interest, place\\)\\.await\\s*\\}"

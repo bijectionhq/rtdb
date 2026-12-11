@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/home/own.rs"
+        "rust/crates/shard/src/multi/home/own.rs"
       ],
       "require": {
         "check_lease admits a grant only within the lease home holds, and refuses it before the first": "Some\\(lease\\)\\s*if\\s*last\\s*<=\\s*lease\\.through\\s*\\&\\&\\s*time\\s*<=\\s*lease\\.time\\s*\\&\\&\\s*ceiled\\s*=>\\s*\\{[\\s\\S]*?_\\s*=>\\s*\\{\\s*let\\s*\\(version,\\s*at\\)\\s*=\\s*state\\.own\\.wanted\\.unwrap_or\\(\\(last,\\s*time\\)\\);[\\s\\S]*?Err\\(lease_due\\(\\)\\)",
@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/home.rs"
+        "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
         "a grant to a shard writing its own log is checked against the lease before it is taken": "if\\s*state\\.meta\\.shard_placement\\(\\)\\.stream_of\\(seat\\.shard\\)\\.is_some\\(\\)\\s*\\&\\&\\s*let\\s*Err\\(error\\)\\s*=\\s*self\\.check_lease\\(state,\\s*\\&grants\\)\\s*\\{[\\s\\S]*?return\\s*Err\\(error\\);\\s*\\}[\\s\\S]*?self\\.check_issued\\(state,\\s*\\&issued,\\s*last\\)\\?;\\s*\\}\\s*if\\s*let\\s*Some\\(last\\)\\s*=\\s*grants\\.last\\(\\)\\s*\\{\\s*state\\.sequencer\\.took\\(last\\.last\\(\\)\\);",

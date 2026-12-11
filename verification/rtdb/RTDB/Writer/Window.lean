@@ -26,7 +26,7 @@ Production correspondence (`shells/window-pending.json`):
   time; a group decides each request through the same step (`stepAll`).
 - `rust/crates/shard/src/{writer,writer/cross}.rs`: `ShardWriter::{decide_granted, decide_cross}` decide
   at `ShardGrant::witnessed_lo`, which `Home::{grant_for, grant_slot_for}` take from `HomeLog::commit_window`
-  (`rust/crates/shard/src/{home,home_log}.rs`; `grantLo`).
+  (`rust/crates/shard/src/multi/home.rs`, `rust/crates/shard/src/home_log.rs`; `grantLo`).
 
 Deadline judged at ordering (Pass E item 6, `DeadlineJudgedAtOrdering`, RTDB e91b742fc2): a write with a deadline
 `before` is judged on its assigned time `t = assign(predecessor, hi)` (`decide_request`'s `decision_time`, the later of

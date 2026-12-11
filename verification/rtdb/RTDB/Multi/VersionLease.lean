@@ -23,8 +23,8 @@ versions home chose, in version order with the shard's own frames, each once.
 (e) Home's log admits no frame of a moved shard above its `Stream` (`in_home_log`).
 
 Production correspondence (`shells/version-lease.json`):
-- `shard/src/home/own.rs`: `Home::{check_lease, beacon, landed_own, remail}`, `OwnStreams::leased`.
-- `shard/src/home.rs`: `Home::{open, take, append_group, grant_slot_for, admit_batch, in_home_log}`.
+- `shard/src/multi/home/own.rs`: `Home::{check_lease, beacon, landed_own, remail}`, `OwnStreams::leased`.
+- `shard/src/multi/home.rs`: `Home::{open, take, append_group, grant_slot_for, admit_batch, in_home_log}`.
 -/
 
 namespace RTDB.Multi.VersionLease

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/model/laws.rs"
+        "rust/crates/shard/src/multi/tests/model/laws.rs"
       ],
       "require": {
         "V5' no owed copy or committed frame at or below a reported version lands after the report": "filter\\(\\|record\\|\\s*record\\.step\\s*>\\s*report\\.step\\)",
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/model/protocol.rs"
+        "rust/crates/shard/src/multi/tests/model/protocol.rs"
       ],
       "require": {
         "the model's participant fails the coordinator over before it voids a copy (X7)": "self\\.fail_over\\(coordinator\\);\\s*let kind = self\\.xact_outcome\\(coordinator, v\\)\\.map_or\\(CopyOf::Void, copy_of\\);",

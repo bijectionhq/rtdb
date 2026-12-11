@@ -22,7 +22,7 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use super::writer::{BATCH, ShardRequest, home_only};
-use super::{Home, PeerReads, ShardReader, ShardWriter, UnpublishedGate};
+use crate::{Home, PeerReads, ShardReader, ShardWriter, UnpublishedGate};
 
 /// How many times a request a writer answered `Moved` is routed again: once for the move it raced, once more for a
 /// second move landing meanwhile.

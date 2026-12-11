@@ -49,7 +49,7 @@ pub const MERGE_GIVER_UNROOTED: Code = Code::new("rtdb.shard/merge-giver-unroote
 /// object is the lost database's durable point.
 pub const SUCCESSOR_UNROOTED: Code = Code::new("rtdb.shard/successor-unrooted", Kind::Busy(BusyKind::Busy));
 pub const GIVER_INCOMPLETE: Code = Code::new(super::GIVER_INCOMPLETE, Kind::Busy(BusyKind::Busy));
-pub const HOME_SLOT_HELD: Code = Code::new(super::home::HOME_SLOT_HELD, Kind::Busy(BusyKind::Busy));
+pub const HOME_SLOT_HELD: Code = Code::new(crate::multi::home::HOME_SLOT_HELD, Kind::Busy(BusyKind::Busy));
 /// A call to home whose reply never arrived, or that the transport refused before home saw it: it may or may not have run,
 /// and repeating it with its key is safe (SHARD-v2 §0 R4).
 pub const HOME_UNREACHABLE: Code = Code::new("rtdb.shard/home-unreachable", Kind::Unavailable(UnavailableKind::PeerIo));
@@ -114,7 +114,7 @@ pub const FLOOR_UNTAKEN: Code = Code::new("rtdb.shard/floor-untaken", Kind::Busy
 pub const SHARD_TAIL_BELOW_HEAD: Code = Code::new(super::SHARD_TAIL_BELOW_HEAD, Kind::Busy(BusyKind::Busy));
 pub const SHARD_TAIL_OVER_U: Code = Code::new(super::SHARD_TAIL_OVER_U, Kind::Busy(BusyKind::Busy));
 pub const SHARD_WRITER_TASK: Code = Code::new("rtdb/shard-writer-task", Kind::Fault(FaultKind::Internal));
-/// A split of a place that a `Place` split less than [`MIN_SPLIT_INTERVAL`](crate::topology::MIN_SPLIT_INTERVAL) versions ago (SHARD-v2 R57 §7): the
+/// A split of a place that a `Place` split less than [`MIN_SPLIT_INTERVAL`](crate::multi::topology::MIN_SPLIT_INTERVAL) versions ago (SHARD-v2 R57 §7): the
 /// planner's gate, not a rule of the placement map; the caller splits again later.
 pub const SPLIT_TOO_SOON: Code = Code::new("rtdb.shard/split-too-soon", Kind::Busy(BusyKind::Busy));
 pub const TOPOLOGY_INVALID: Code = Code::new(super::TOPOLOGY_INVALID, Kind::Incorrect(IncorrectKind::Invalid));

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/fork.rs"
+        "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
         "a fork needs each owner's root at the fork's version or the owner's last adopted Place, whichever is later (SHARD-v2 R60 P1 §4)": "pub\\s+fn\\s+fork_frontier\\(placement:\\s*&ShardPlacement,\\s*shard:\\s*ShardId,\\s*c:\\s*Version\\)\\s*->\\s*Version\\s*\\{\\s*fork_frontier_at\\(placement,\\s*shard,\\s*c,\\s*Version\\(placement\\.version\\(\\)\\)\\)\\s*\\}[\\s\\S]*?Version\\(placement\\.adopted_places\\(shard\\)\\.filter\\(\\|place\\|\\s*\\*place\\s*<=\\s*u\\.0\\)\\.max\\(\\)\\.unwrap_or\\(0\\)\\.max\\(c\\.0\\)\\)",
@@ -51,8 +51,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/fork.rs",
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/fork.rs",
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
         "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4)": "(?=[\\s\\S]*pub\\(crate\\) fn root_frontier\\(home: &HeadState, owners: &\\[OwnerListing\\], at: Version\\) -> Version \\{\\s+owners\\.iter\\(\\)\\.map\\(\\|owner\\| owner\\.head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s+\\.chain\\(std::iter::once\\(home\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\)\\s+\\.fold\\(at, Version::max\\))(?=[\\s\\S]*capped: root_frontier\\(home, &listings, at\\) \\})"
@@ -60,10 +60,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/sharded.rs"
+        "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4) at the awake runtime": "let capped = crate::fork::root_frontier\\(&home_head, &listings, at\\);\\s+let birth = crate::fork::BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped \\};"
+        "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4) at the awake runtime": "let capped = crate::multi::fork::root_frontier\\(&home_head, &listings, at\\);\\s+let birth = crate::multi::fork::BirthPoint \\{ parent: self\\.database, at, root: point\\.root, cut, capped \\};"
       }
     },
     {

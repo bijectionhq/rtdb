@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/birth_deadlines.rs"
+        "rust/crates/shard/src/multi/birth_deadlines.rs"
       ],
       "require": {
         "a birth's deadline holders at u take an unadopted owner's cells from its giver at D′ and refuse them at a fork (SHARD-v2 R60 P1 §4, owner's ruling)": "let\\s+custody\\s*=\\s*birth_custody\\(placement,\\s*cell,\\s*at,\\s*u,\\s*&at_u,\\s*unadopted\\)\\?;\\s*match\\s+custody\\.place\\.filter\\(\\|_\\|\\s*!custody\\.adopted\\)\\s*\\{\\s*None\\s*=>\\s*held\\.entry\\(custody\\.owner\\.shard\\)[\\s\\S]*?Unadopted::Refuse\\s*=>\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::DEADLINE_HOLDER_UNADOPTED,[\\s\\S]*?Unadopted::Giver\\s*=>\\s*work\\.push\\(\\(a,\\s*b,\\s*place\\.checked_sub\\(1\\)",
