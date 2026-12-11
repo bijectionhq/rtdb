@@ -1279,13 +1279,31 @@ impl SubmitJudge {
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
         let judged = AtCommit { view, visibility, work, time: time.0 };
         let (branch, writes, ops) = selected(&judged, head, submit)?;
+        // Some mutations order metadata outside the materialized writes and results.
+        let may_validate_without_append = |op: &Mutation| match op {
+            Mutation::Define(_)
+            | Mutation::DefineGoverned { .. }
+            | Mutation::DefineWithCoverage { .. }
+            | Mutation::Stage { .. }
+            | Mutation::DropTable { .. }
+            | Mutation::Put { .. }
+            | Mutation::Delete { .. }
+            | Mutation::Add(_)
+            | Mutation::Erase(_)
+            | Mutation::RowDeadline(_)
+            | Mutation::SweepExpired(_)
+            | Mutation::Retract { .. }
+            | Mutation::MoveBounds(_)
+            | Mutation::RequireUnique(_) => true,
+            Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) => false,
+        };
         if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {
             return Ok(Resolution::Validated { head, branch });
         }
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
         let outcome = judge_arm(&judged, submit, branch, writes, ops, identity)?;
         if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, .. } = &outcome
-            && !ops.iter().any(|op| matches!(op, Mutation::Reaction(_)))
+            && ops.iter().all(may_validate_without_append)
             && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()
         {
             return Ok(Resolution::Validated { head, branch: *branch });

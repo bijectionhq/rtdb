@@ -21025,6 +21025,24 @@ class ShellTests(unittest.TestCase):
             ("if let Write::Put { table, row } = &write {", "if let Write::Put { table, row } = &write && false {"),
             occurrences=2,
         )
+        append = "an accepted selected generation floor raise or reaction appends even without row writes or results"
+        self.check_rejected_replacements(
+            shell, append,
+            "Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) => false,",
+            ("Mutation::RaiseGenerationFloor { .. } => true, Mutation::Reaction(_) => false,",
+             "Mutation::RaiseGenerationFloor { .. } => false, Mutation::Reaction(_) => true,"),
+        )
+        self.check_rejected_replacements(
+            shell, append,
+            "&& ops.iter().all(may_validate_without_append)",
+            ("&& !ops.iter().any(|op| matches!(op, Mutation::Reaction(_)))",
+             "&& ops.iter().all(|_| true)"),
+        )
+        self.check_rejected_replacements(
+            shell, append,
+            "if writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() {",
+            ("if writes.is_empty() && submit.unique_conditions().is_empty() {",),
+        )
         self.check_rejected_replacements(
             shell, "a generation floor change is visible to other owners before their grants",
             "if entry.sections.section(<rtdb_fold_persisted::history::GenerationFloorSection as Schema>::NAME).is_some() {",

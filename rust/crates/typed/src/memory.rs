@@ -1679,7 +1679,7 @@ mod tests {
         filter::ValidSelect,
         model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef},
         query::{AggregateFragment, Answer, Projection, Shape},
-        submit::{EraseUnits, Instant, PutRow, SWEEP_PRINCIPAL, Term},
+        submit::{Branch, EraseUnits, Instant, PutRow, SWEEP_PRINCIPAL, Term},
     };
     use rtdb_index::total::TotalFrame;
     use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
@@ -2170,6 +2170,42 @@ mod tests {
             ops: vec![put(1, "stale", &last.to_unit())], alternative: None, within: None };
         assert_eq!(child.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3)),
             Err(Refusal::GenerationBelowFloor { mutation: 0, protection: last.protection, generation: u64::MAX, floor: GenerationFloor::Exhausted }));
+    }
+
+    #[test]
+    fn standalone_generation_floor_raises_apply_and_retry_at_their_original_cut() {
+        use crate::generation_floor::GenerationFloor;
+        use rtdb_value::unit_digest::GenerationUnit;
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let protection = [6; 32];
+        let raise = |key, minimum| Submit {
+            database_id: LogId::of(DatabaseId([1; 16])).bytes(), retry_key: vec![key; 16], guards: vec![],
+            ops: vec![Mutation::RaiseGenerationFloor { protection, minimum }], alternative: None, within: None,
+        };
+        let visibility = DecisionVisibility::unrestricted();
+        let first = raise(2, 7);
+        let applied = db.submit(&first, [4; 32], &visibility, Timestamp(2)).unwrap();
+        assert!(matches!(applied, Evidence::Applied { head, branch: Branch::Primary, .. }
+            if head.cut.through == Version(2) && head.time == Some(Timestamp(2))));
+
+        for (key, minimum) in [(3, 7), (4, 0)] {
+            let evidence = db.submit(&raise(key, minimum), [4; 32], &visibility, Timestamp(i64::from(key))).unwrap();
+            assert!(matches!(evidence, Evidence::Applied { head, branch: Branch::Primary, .. }
+                if head.cut.through == Version(u64::from(key)) && head.time == Some(Timestamp(i64::from(key)))));
+            assert_eq!(db.state.generation_floors.get(&protection), GenerationFloor::AtLeast(7));
+        }
+
+        let after = db.cut();
+        assert_eq!(db.submit(&first, [4; 32], &visibility, Timestamp(5)), Ok(applied));
+        assert_eq!(db.cut(), after);
+        let stale = Submit {
+            ops: vec![put(1, "stale", &GenerationUnit { protection, generation: 6 }.to_unit())],
+            retry_key: vec![5; 16], ..first
+        };
+        assert_eq!(db.submit(&stale, [4; 32], &visibility, Timestamp(5)),
+            Err(Refusal::GenerationBelowFloor { mutation: 0, protection, generation: 6, floor: GenerationFloor::AtLeast(7) }));
     }
 
     #[test]
