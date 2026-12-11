@@ -86,12 +86,12 @@ use crate::{
     census::{CensusFold, CensusHostRegister, LiveRows},
     sections::{
         CatalogPublish, FlushCut, HistoryFloorRaised, HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask, Punctured, Removed,
-        RootPublish, RowAddresses, SketchesDropped, TxBatch,
+        KeyedRowAddress, RootPublish, RowAddresses, SketchesDropped, TxBatch,
     },
 };
 use rtdb_format::log_record::{Record, shard::ShardRecord};
 use rtdb_value::{
-    coord::{Cut, TimedCut},
+    coord::{Cut, TimedCut, Version},
     error::{Anomaly, Result},
     id::TableRef,
     timestamp::Timestamp,
@@ -323,6 +323,14 @@ impl IndexHead {
         -> impl Iterator<Item = &RowAddresses>
     {
         self.row_addresses.range(versions)
+    }
+
+    /// Ordered point routes in a certified owner window, before reader authorization or image materialization.
+    pub fn keyed_row_addresses(
+        &self, table: &TableRef, place: rtdb_value::id::Iid, range: rtdb_value::cell::KeyHashRange,
+        first: std::ops::Bound<(Version, [u8; 32])>, through: Version,
+    ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
+        self.row_addresses.keyed(table, place, range, first, through)
     }
 
     fn record_row_addresses(&mut self, record: RowAddresses) -> Result<()> {

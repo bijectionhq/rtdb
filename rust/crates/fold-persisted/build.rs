@@ -82,6 +82,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut positioned = canonical.clone();
             let file = positioned.file.iter_mut().find(|file| file.name() == "addresses.proto")
                 .ok_or("the address file is absent")?;
+            file.message_type.retain(|message| message.name() != "KeyedRowAddress");
+            remove_address_field(file, 6, "keyed_rows")?;
+            let id: [u8; 32] = Sha256::digest(positioned.encode_to_vec()).into();
+            writeln!(schemas, "pub const BEFORE_KEYED_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+            let file = positioned.file.iter_mut().find(|file| file.name() == "addresses.proto")
+                .ok_or("the address file is absent")?;
             file.message_type.retain(|message| message.name() != "RowSlot");
             remove_address_field(file, 5, "slots")?;
             let id: [u8; 32] = Sha256::digest(positioned.encode_to_vec()).into();

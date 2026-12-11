@@ -23,7 +23,7 @@ use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_fold_persisted::row_deadlines::{RowRemovals};
-use rtdb_fold_persisted::sections::{RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
+use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
 use rtdb_history::row_deadline::RowAddress;
 use crate::typed::derive::RowHistories;
@@ -679,6 +679,7 @@ fn stage_over(
         && before.admitted_schemas().schemas().any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID);
     let mut row_addresses = Vec::new();
     let mut row_slots = Vec::new();
+    let mut keyed_rows = Vec::new();
     // A held copy and its index entries are addressed at the copy's source row's cell, where they lie (SHARD-v2 R33, R57 §1, R75).
     let held = crate::typed::hold_places::HeldSources::of(effects);
     let held_cell = |effect: &Effect| held.source(effect).map(|(source, key)| crate::typed::placer::declared_cell(base, &source, &key));
@@ -800,6 +801,9 @@ fn stage_over(
         if address_admitted && let Some((table, header)) = addressed_event(&buffer, effect)?
         {
             let receipt = rtdb_format::event::writer_change_key(table, header);
+            if let Some(address) = keyed_row_address(base.snapshot().lineage_keys(), effect, table, header.iid, receipt) {
+                keyed_rows.push(address);
+            }
             if before.shard_placement().is_absent() {
                 row_slots.push(RowSlot { table: table.clone(), writer_receipt: receipt });
             } else {
@@ -908,11 +912,11 @@ fn stage_over(
     if !row_slots.is_empty() {
         sections.row_addresses = Some(RowAddresses::from_local_slots(
             cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), row_slots,
-        )?);
+        )?.with_keyed_rows(keyed_rows)?);
     } else if !row_addresses.is_empty() {
         sections.row_addresses = Some(RowAddresses::from_writer(
             cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), row_addresses,
-        )?);
+        )?.with_keyed_rows(keyed_rows)?);
     }
     if let RecordRowAddresses::Replay(carried) = address_source {
         sections.row_addresses = carried.cloned();
@@ -963,6 +967,40 @@ fn addressed_event<'a, S: TransactionBase>(
     }
     let header = buffer.last_buffered_event(table).ok_or_else(super::invalid_record)?;
     Ok(Some((table, header)))
+}
+
+fn keyed_row_address(
+    keys: &LineageKeys, effect: &Effect, table: &TableRef, iid: Iid, writer_receipt: [u8; 32],
+) -> Option<KeyedRowAddress> {
+    if !rtdb_typed::model::typed_table(&table.schema, &table.table) { return None; }
+    let key = match effect {
+        Effect::Put { cells, .. } => match cells.get(rtdb_typed::model::ID) {
+            Some(Value::Binary(key)) => key,
+            _ => return None,
+        },
+        Effect::Delete { id: EntityId::Binary(key), .. } | Effect::DeletePlaced { id: EntityId::Binary(key), .. } => key,
+        _ => return None,
+    };
+    let (place, _) = rtdb_value::place::split_key(key)?;
+    Some(KeyedRowAddress {
+        writer_receipt, iid, place_digest: keys.change_place(table, place), row_hash: keys.row_coordinate(table, key),
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
+    let keys = LineageKeys::derive(&[8; 32]).unwrap();
+    let table = TableRef::new("app", "jobs");
+    let row = rtdb_value::place::row_key(b"input", b"x");
+    let iid = Iid([5; 16]);
+    let effect = Effect::Delete { table: table.clone(), id: EntityId::Binary(row.clone()), valid: Interval::ALL };
+    let position = keyed_row_address(&keys, &effect, &table, iid, [4; 32]).unwrap();
+    assert_eq!(position.writer_receipt, [4; 32]);
+    assert_eq!(position.iid, iid);
+    assert_eq!(position.row_hash, crate::typed::placer::coordinate_of(&keys, &table, &row));
+    assert_eq!(position.place_digest, keys.change_place(&table, b"input"));
+    assert_ne!(position.place_digest, keys.change_place(&table, b"output"));
 }
 
 /// The payload-free address of the event `effect` wrote (SHARD-v2 R61): its row's cell, or `source`, the cell of the source row

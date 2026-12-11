@@ -206,15 +206,22 @@
   "rtdb.fold.RowAddressHistory": {
    "crate": "rtdb-fold-persisted",
    "type": "RowAddressHistory",
-   "schema_id": "proto:58f19df5a25b6c4c7ca2bfe467639a86e3531a0dfd794e8e1a5d3aa066f56bd2",
-   "ancestors": [],
+   "schema_id": "proto:39cc4c643ee6fb7994cb6a507cb33b63b3755396fce509ce796aacc7dccf6625",
+   "ancestors": [
+    "expr:BEFORE_KEYED_ROW_ADDRESS_HISTORY_ID",
+    "expr:POSITIONED_ROW_ADDRESS_HISTORY_ID"
+   ],
    "proto_scope": "rtdb.fold.RowAddressHistory"
   },
   "rtdb.fold.RowAddresses": {
    "crate": "rtdb-fold-persisted",
    "type": "RowAddresses",
-   "schema_id": "proto:4fbf6df17a9d1aa243a8db4efbc47083aac02c3bc5add61165a7a5e7249b80ea",
-   "ancestors": [],
+   "schema_id": "proto:1802dfdc1deff39eb6a0ef78eeba575f29572b1eecc9e70df8de915d94e76f27",
+   "ancestors": [
+    "expr:BEFORE_KEYED_ROW_ADDRESSES_ID",
+    "expr:POSITIONED_ROW_ADDRESSES_ID",
+    "expr:ROUTING_ROW_ADDRESSES_ID"
+   ],
    "proto_scope": "rtdb.fold.RowAddresses"
   },
   "rtdb.fold.ScopedHoldEdit": {
@@ -4862,6 +4869,10 @@
    "rtdb.fold.IndexSinceEntry.since=2",
    "rtdb.fold.KeptNameEntry.child=1",
    "rtdb.fold.KeptNameEntry.name=2",
+   "rtdb.fold.KeyedRowAddress.iid=2",
+   "rtdb.fold.KeyedRowAddress.place_digest=3",
+   "rtdb.fold.KeyedRowAddress.row_hash=4",
+   "rtdb.fold.KeyedRowAddress.writer_receipt=1",
    "rtdb.fold.LastGrantEntry.shard=1",
    "rtdb.fold.LastGrantEntry.version=2",
    "rtdb.fold.LineageMask.erases=1",
@@ -5009,6 +5020,7 @@
    "rtdb.fold.RowAddress.table_schema=1",
    "rtdb.fold.RowAddressHistory.commits=1",
    "rtdb.fold.RowAddresses.database=1",
+   "rtdb.fold.RowAddresses.keyed_rows=6",
    "rtdb.fold.RowAddresses.rows=3",
    "rtdb.fold.RowAddresses.slots=5",
    "rtdb.fold.RowAddresses.version=2",
@@ -7432,6 +7444,7 @@
    "rtdb.fold.IndexDefinitionEntry",
    "rtdb.fold.IndexSinceEntry",
    "rtdb.fold.KeptNameEntry",
+   "rtdb.fold.KeyedRowAddress",
    "rtdb.fold.LastGrantEntry",
    "rtdb.fold.LineageMask",
    "rtdb.fold.LineageMaskEntry",

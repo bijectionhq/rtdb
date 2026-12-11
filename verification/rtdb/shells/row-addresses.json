@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/history/address_history.rs"],
       "require": {
-        "the checkpoint folds local slots as well as positioned routes": "if addresses\\.positioned_rows\\(\\)\\.is_some\\(\\) \\|\\| addresses\\.local_slots\\(\\)\\.is_some\\(\\) \\{\\s*self\\.0\\.insert\\(addresses\\.version\\(\\), Arc::new\\(addresses\\)\\);"
+        "the checkpoint folds local slots as well as positioned routes": "if addresses\\.positioned_rows\\(\\)\\.is_some\\(\\) \\|\\| addresses\\.local_slots\\(\\)\\.is_some\\(\\) \\{\\s*let version = addresses\\.version\\(\\);[\\s\\S]*?self\\.commits\\.insert\\(version, Arc::new\\(addresses\\)\\);"
       }
     },
     {
@@ -47,7 +47,7 @@
         "an address section holds at least one row and a commit's own version": "if version\\.0 == 0 \\|\\| rows\\.is_empty\\(\\) \\{",
         "each route has one original receipt in writer order": "receipts\\.len\\(\\) != rows\\.len\\(\\) \\|\\| !receipts\\.is_sorted_by\\(\\|left, right\\| left < right\\)",
         "filtering preserves the original receipt rather than renumbering the addresses": "(?s)for \\(index, row\\) in routed\\.rows\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*if keep\\(row\\).*?kept\\.push\\(receipts\\[index\\]\\);",
-        "the previous signed schema carries only routing evidence": "(?s)fn decode_routing\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{.*?if !frame\\.writer_receipts\\.is_empty\\(\\) \\|\\| !frame\\.slots\\.is_empty\\(\\) \\{\\s*return Err\\(invalid\\(\\)\\);.*?Ancestor \\{ id: ROUTING_ROW_ADDRESSES_ID, decode_and_upgrade: Self::decode_routing \\}"
+        "the previous signed schema carries only routing evidence": "(?s)fn decode_routing\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{.*?if !frame\\.writer_receipts\\.is_empty\\(\\) \\|\\| !frame\\.slots\\.is_empty\\(\\) \\|\\| !frame\\.keyed_rows\\.is_empty\\(\\) \\{\\s*return Err\\(invalid\\(\\)\\);.*?Ancestor \\{ id: ROUTING_ROW_ADDRESSES_ID, decode_and_upgrade: Self::decode_routing \\}"
       },
       "forbid": {
         "an address holds no payload": "pub (cells|value|image|payload|document)\\b",

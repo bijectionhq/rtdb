@@ -1,15 +1,17 @@
 //! Payload-free row event addresses (SHARD-v2 R61).
 
+use std::collections::BTreeMap;
+
 use prost::Message;
 use rtdb_value::{
     cell::Cell,
     coord::Version,
     error::{Anomaly, Result},
-    id::TableRef,
+    id::{Iid, TableRef},
     schema::{Ancestor, Schema, SchemaId},
 };
 
-use crate::{proto, schemas::{POSITIONED_ROW_ADDRESSES_ID, ROUTING_ROW_ADDRESSES_ID, ROW_ADDRESSES_ID, ROW_ADDRESSES_NAME}};
+use crate::{proto, schemas::{BEFORE_KEYED_ROW_ADDRESSES_ID, POSITIONED_ROW_ADDRESSES_ID, ROUTING_ROW_ADDRESSES_ID, ROW_ADDRESSES_ID, ROW_ADDRESSES_NAME}};
 
 /// One row event's address: which table, where it lies, who owned it at the commit's cut, and whether the table governs visibility.
 /// It holds no cell value, no image, no row key and no label, so nothing erasable survives in it (SHARD-v2 R61: positions are
@@ -32,12 +34,23 @@ pub struct RowSlot {
     pub writer_receipt: [u8; 32],
 }
 
+/// A point seek for the same retained receipt in a keyed Changes interest.
+/// The place namespace and the row's storage identity are lineage-keyed digests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyedRowAddress {
+    pub writer_receipt: [u8; 32],
+    pub iid: Iid,
+    pub place_digest: Iid,
+    pub row_hash: u32,
+}
+
 /// The addresses of the row events of the commit at `version`, in the order the commit wrote them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowAddresses {
     database: [u8; 16],
     version: Version,
     events: Events,
+    keyed_rows: BTreeMap<[u8; 32], KeyedRowAddress>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,7 +71,7 @@ impl RowAddresses {
         if version.0 == 0 || rows.is_empty() {
             return Err(invalid());
         }
-        Ok(Self { database, version, events: Events::Routed(Routed { rows, writer_receipts: None }) })
+        Ok(Self { database, version, events: Events::Routed(Routed { rows, writer_receipts: None }), keyed_rows: BTreeMap::new() })
     }
 
     /// Addresses signed with their writer event identities in writer order.
@@ -71,14 +84,14 @@ impl RowAddresses {
         if version.0 == 0 || rows.is_empty() || receipts.len() != rows.len() || !receipts.is_sorted_by(|left, right| left < right) {
             return Err(invalid());
         }
-        Ok(Self { database, version, events: Events::Routed(Routed { rows, writer_receipts: Some(receipts) }) })
+        Ok(Self { database, version, events: Events::Routed(Routed { rows, writer_receipts: Some(receipts) }), keyed_rows: BTreeMap::new() })
     }
 
     pub fn from_local_slots(database: [u8; 16], version: Version, slots: Vec<RowSlot>) -> Result<Self> {
         if version.0 == 0 || slots.is_empty() || !slots.is_sorted_by(|left, right| left.writer_receipt < right.writer_receipt) {
             return Err(invalid());
         }
-        Ok(Self { database, version, events: Events::Local(slots) })
+        Ok(Self { database, version, events: Events::Local(slots), keyed_rows: BTreeMap::new() })
     }
 
     pub fn database(&self) -> [u8; 16] { self.database }
@@ -113,6 +126,39 @@ impl RowAddresses {
         }
     }
 
+    pub fn with_keyed_rows(mut self, rows: Vec<KeyedRowAddress>) -> Result<Self> {
+        let mut keyed_rows = BTreeMap::new();
+        for row in rows {
+            let receipt = row.writer_receipt;
+            if self.table_for_receipt(receipt).is_none() || keyed_rows.insert(receipt, row).is_some() {
+                return Err(invalid());
+            }
+        }
+        self.keyed_rows = keyed_rows;
+        Ok(self)
+    }
+
+    fn table_for_receipt(&self, receipt: [u8; 32]) -> Option<&TableRef> {
+        match &self.events {
+            Events::Routed(routed) => {
+                let index = routed.writer_receipts.as_ref()?.binary_search(&receipt).ok()?;
+                Some(&routed.rows[index].table)
+            }
+            Events::Local(slots) => {
+                let index = slots.binary_search_by_key(&receipt, |slot| slot.writer_receipt).ok()?;
+                Some(&slots[index].table)
+            }
+        }
+    }
+
+    pub(crate) fn keyed_rows(&self) -> impl Iterator<Item = (&TableRef, &KeyedRowAddress)> {
+        self.keyed_rows.values().map(|row| {
+            (self.table_for_receipt(row.writer_receipt).expect("a keyed route has a signed address or slot"), row)
+        })
+    }
+
+    pub(crate) fn keyed_row(&self, receipt: [u8; 32]) -> Option<&KeyedRowAddress> { self.keyed_rows.get(&receipt) }
+
     /// These addresses, keeping the rows `keep` holds; `None` where it keeps none.
     pub fn retaining(&self, mut keep: impl FnMut(&RowAddress) -> bool) -> Option<Self> {
         let Events::Routed(routed) = &self.events else { return None; };
@@ -126,12 +172,15 @@ impl RowAddresses {
                 }
             }
         }
-        (!rows.is_empty()).then_some(Self { events: Events::Routed(Routed { rows, writer_receipts }), ..*self })
+        let keyed_rows = writer_receipts.iter().flatten().filter_map(|receipt| {
+            self.keyed_rows.get(receipt).map(|row| (*receipt, row.clone()))
+        }).collect();
+        (!rows.is_empty()).then_some(Self { events: Events::Routed(Routed { rows, writer_receipts }), keyed_rows, ..*self })
     }
 
     fn decode_routing(bytes: &[u8]) -> Result<Self> {
         let frame = proto::RowAddresses::decode(bytes).map_err(|_| invalid())?;
-        if !frame.writer_receipts.is_empty() || !frame.slots.is_empty() {
+        if !frame.writer_receipts.is_empty() || !frame.slots.is_empty() || !frame.keyed_rows.is_empty() {
             return Err(invalid());
         }
         let database = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
@@ -171,13 +220,26 @@ impl RowAddresses {
             database: Some(self.database.to_vec()),
             version: Some(self.version.0),
             rows, writer_receipts, slots,
+            keyed_rows: self.keyed_rows.values().map(|row| proto::KeyedRowAddress {
+                writer_receipt: Some(row.writer_receipt.to_vec()),
+                iid: Some(row.iid.0.to_vec()),
+                place_digest: Some(row.place_digest.0.to_vec()),
+                row_hash: Some(row.row_hash),
+            }).collect(),
         })
     }
 
-    pub(crate) fn from_proto(frame: proto::RowAddresses, admits_slots: bool) -> Result<Self> {
+    pub(crate) fn from_proto(frame: proto::RowAddresses, admits_slots: bool, admits_keyed: bool) -> Result<Self> {
         let database = frame.database.and_then(|id| id.try_into().ok()).ok_or_else(invalid)?;
         let version = Version(frame.version.ok_or_else(invalid)?);
-        if !frame.slots.is_empty() {
+        if !admits_keyed && !frame.keyed_rows.is_empty() { return Err(invalid()); }
+        let keyed_rows = frame.keyed_rows.into_iter().map(|row| Ok(KeyedRowAddress {
+            writer_receipt: row.writer_receipt.and_then(|value| value.try_into().ok()).ok_or_else(invalid)?,
+            iid: Iid(row.iid.and_then(|value| value.try_into().ok()).ok_or_else(invalid)?),
+            place_digest: Iid(row.place_digest.and_then(|value| value.try_into().ok()).ok_or_else(invalid)?),
+            row_hash: row.row_hash.ok_or_else(invalid)?,
+        })).collect::<Result<Vec<_>>>()?;
+        let addresses = if !frame.slots.is_empty() {
             if !admits_slots || !frame.rows.is_empty() || !frame.writer_receipts.is_empty() {
                 return Err(invalid());
             }
@@ -185,11 +247,13 @@ impl RowAddresses {
                 table: TableRef::new(slot.table_schema.ok_or_else(invalid)?, slot.table_name.ok_or_else(invalid)?),
                 writer_receipt: slot.writer_receipt.and_then(|receipt| receipt.try_into().ok()).ok_or_else(invalid)?,
             })).collect::<Result<Vec<_>>>()?;
-            return Self::from_local_slots(database, version, slots);
-        }
-        let receipts = frame.writer_receipts.into_iter()
-            .map(|receipt| receipt.try_into().map_err(|_| invalid())).collect::<Result<Vec<_>>>()?;
-        Self::from_positioned(database, version, Self::decode_rows(frame.rows)?, receipts)
+            Self::from_local_slots(database, version, slots)?
+        } else {
+            let receipts = frame.writer_receipts.into_iter()
+                .map(|receipt| receipt.try_into().map_err(|_| invalid())).collect::<Result<Vec<_>>>()?;
+            Self::from_positioned(database, version, Self::decode_rows(frame.rows)?, receipts)?
+        };
+        addresses.with_keyed_rows(keyed_rows)
     }
 }
 
@@ -197,8 +261,11 @@ impl Schema for RowAddresses {
     const NAME: &'static str = ROW_ADDRESSES_NAME;
     const ID: SchemaId = ROW_ADDRESSES_ID;
     const ANCESTORS: &'static [Ancestor<Self>] = &[
+        Ancestor { id: BEFORE_KEYED_ROW_ADDRESSES_ID, decode_and_upgrade: |bytes| {
+            Self::from_proto(proto::RowAddresses::decode(bytes).map_err(|_| invalid())?, true, false)
+        } },
         Ancestor { id: POSITIONED_ROW_ADDRESSES_ID, decode_and_upgrade: |bytes| {
-            Self::from_proto(proto::RowAddresses::decode(bytes).map_err(|_| invalid())?, false)
+            Self::from_proto(proto::RowAddresses::decode(bytes).map_err(|_| invalid())?, false, false)
         } },
         Ancestor { id: ROUTING_ROW_ADDRESSES_ID, decode_and_upgrade: Self::decode_routing },
     ];
@@ -208,7 +275,7 @@ impl Schema for RowAddresses {
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        Self::from_proto(proto::RowAddresses::decode(bytes).map_err(|_| invalid())?, true)
+        Self::from_proto(proto::RowAddresses::decode(bytes).map_err(|_| invalid())?, true, true)
     }
 }
 
@@ -229,6 +296,25 @@ mod tests {
         let rows = vec![(address(Cell::At(7 << 32 | 3), true), [1; 32]), (address(Cell::Home, false), [2; 32])];
         let addresses = RowAddresses::from_writer([4; 16], Version(9), rows).unwrap();
         assert_eq!(RowAddresses::try_decode(&addresses.encode().unwrap()).unwrap(), addresses);
+    }
+
+    #[test]
+    fn keyed_routes_carry_only_the_receipts_selected_by_the_owner_share() {
+        let route = |receipt, hash| KeyedRowAddress {
+            writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: Iid([5; 16]), row_hash: hash,
+        };
+        let addresses = RowAddresses::from_writer([4; 16], Version(9), vec![
+            (address(Cell::At(7 << 32 | 3), true), [1; 32]),
+            (address(Cell::Home, false), [2; 32]),
+        ]).unwrap();
+        assert!(addresses.clone().with_keyed_rows(vec![route(3, 0)]).is_err());
+        assert!(addresses.clone().with_keyed_rows(vec![route(1, 0), route(1, 1)]).is_err());
+        let addresses = addresses.with_keyed_rows(vec![route(1, 3), route(2, 4)]).unwrap();
+        assert_eq!(RowAddresses::try_decode(&addresses.encode().unwrap()).unwrap(), addresses);
+        let kept = addresses.retaining(|row| row.cell.is_home()).unwrap();
+        assert!(kept.keyed_row([1; 32]).is_none());
+        assert_eq!(kept.keyed_row([2; 32]), Some(&route(2, 4)));
+        assert!(RowAddresses::from_proto(addresses.to_proto().unwrap(), true, false).is_err());
     }
 
     #[test]

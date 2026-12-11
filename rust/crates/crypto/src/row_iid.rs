@@ -21,8 +21,17 @@ impl RowIidKey {
 
     /// The keyed typed handle digest, truncated to sixteen bytes.
     pub fn iid(&self, table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
+        self.derive_iid(b"rtdb/iid/v1\0", table, tag, payload)
+    }
+
+    /// The private posting namespace of an exact logical place in the typed change feed.
+    pub fn change_place(&self, table: &TableRef, place: &[u8]) -> Iid {
+        self.derive_iid(b"rtdb/change-place/v1\0", table, 0, place)
+    }
+
+    fn derive_iid(&self, domain: &[u8], table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
         let mut context = self.hmac.context();
-        context.update(b"rtdb/iid/v1\0");
+        context.update(domain);
         for part in [table.schema.as_bytes(), table.table.as_bytes()] {
             context.update(&(part.len() as u64).to_be_bytes());
             context.update(part);

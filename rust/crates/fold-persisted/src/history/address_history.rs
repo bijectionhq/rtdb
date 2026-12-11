@@ -1,62 +1,97 @@
-use std::{ops::RangeInclusive, sync::Arc};
+use std::{ops::{Bound, RangeInclusive}, sync::Arc};
 
 use prost::Message;
-use rtdb_value::{coord::{Cut, Version}, error::Result, schema::{Ancestor, Schema, SchemaId}};
+use rtdb_index::change_positions::HashRangeIndex;
+use rtdb_value::{
+    cell::KeyHashRange, coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Ancestor, Schema, SchemaId},
+};
 
 use crate::{
     meta::Map, proto,
-    schemas::{POSITIONED_ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_NAME},
-    sections::RowAddresses,
+    schemas::{BEFORE_KEYED_ROW_ADDRESS_HISTORY_ID, POSITIONED_ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_NAME},
+    sections::{KeyedRowAddress, RowAddresses},
 };
+
+type Position = (Version, [u8; 32]);
+type PlacePostings = Map<Iid, HashRangeIndex<Position>>;
 
 /// Signed addresses on this owner's version line, independent of its row images and retained log entries.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct RowAddressHistory(Map<Version, Arc<RowAddresses>>);
+pub(crate) struct RowAddressHistory {
+    commits: Map<Version, Arc<RowAddresses>>,
+    keyed: Map<TableRef, PlacePostings>,
+}
 
 impl RowAddressHistory {
-    pub(crate) fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub(crate) fn is_empty(&self) -> bool { self.commits.is_empty() }
 
     pub(crate) fn record(&mut self, addresses: RowAddresses) {
         // A routing-only ancestor does not authenticate any event positions.
         if addresses.positioned_rows().is_some() || addresses.local_slots().is_some() {
-            self.0.insert(addresses.version(), Arc::new(addresses));
+            let version = addresses.version();
+            self.remove(version);
+            for (table, row) in addresses.keyed_rows() {
+                self.keyed.entry(table.clone()).or_default().entry(row.place_digest).or_default()
+                    .insert(row.row_hash, (version, row.writer_receipt));
+            }
+            self.commits.insert(version, Arc::new(addresses));
         }
     }
 
     pub(crate) fn range(&self, versions: RangeInclusive<Version>) -> impl Iterator<Item = &RowAddresses> {
-        self.0.range(versions).map(|(_, addresses)| addresses.as_ref())
+        self.commits.range(versions).map(|(_, addresses)| addresses.as_ref())
+    }
+
+    pub(crate) fn keyed(
+        &self, table: &TableRef, place: Iid, range: KeyHashRange, first: Bound<Position>, through: Version,
+    ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
+        self.keyed.get(table).and_then(|places| places.get(&place)).into_iter()
+            .flat_map(move |postings| postings.read(range, first, (through, [u8::MAX; 32])))
+            .map(move |(version, receipt)| {
+                let addresses = &self.commits[&version];
+                (version, addresses.keyed_row(receipt).expect("a keyed posting keeps its signed address"))
+            })
+    }
+
+    fn remove(&mut self, version: Version) {
+        let Some(addresses) = self.commits.remove(&version) else { return; };
+        for (table, row) in addresses.keyed_rows() {
+            let places = self.keyed.get_mut(table).expect("the commit registered its keyed table");
+            let postings = places.get_mut(&row.place_digest).expect("the commit registered its keyed place");
+            postings.remove(row.row_hash, (version, row.writer_receipt));
+            if postings.is_empty() { places.remove(&row.place_digest); }
+            if places.is_empty() { self.keyed.remove(table); }
+        }
     }
 
     pub(crate) fn trim_below(&mut self, floor: Version) {
-        while let Some((version, _)) = self.0.get_min() {
+        while let Some((version, _)) = self.commits.get_min() {
             if *version >= floor { break; }
-            let version = *version;
-            self.0.remove(&version);
+            self.remove(*version);
         }
     }
 
     pub(crate) fn rewind(&mut self, cap: Version) {
-        while let Some((version, _)) = self.0.get_max() {
+        while let Some((version, _)) = self.commits.get_max() {
             if *version <= cap { break; }
-            let version = *version;
-            self.0.remove(&version);
+            self.remove(*version);
         }
     }
 
     pub(crate) fn validate(&self, cut: Cut, floor: Version) -> Result<()> {
-        if self.is_empty() || self.0.iter().any(|(version, record)| {
+        if self.is_empty() || self.commits.iter().any(|(version, record)| {
             *version < floor || *version > cut.version() || record.database() != cut.database_id()
         }) {
             return Err(super::invalid("The row address checkpoint lies outside its retained version line"));
         }
         Ok(())
     }
-    fn decode(bytes: &[u8], admits_slots: bool) -> Result<Self> {
+    fn decode(bytes: &[u8], admits_slots: bool, admits_keyed: bool) -> Result<Self> {
         let frame = proto::RowAddressHistory::decode(bytes).map_err(|_| super::invalid("Invalid row address checkpoint"))?;
         let mut history = Self::default();
         let mut previous = Version(0);
         for commit in frame.commits {
-            let addresses = RowAddresses::from_proto(commit, admits_slots)?;
+            let addresses = RowAddresses::from_proto(commit, admits_slots, admits_keyed)?;
             let version = addresses.version();
             if version <= previous {
                 return Err(super::invalid("The row address checkpoint is out of version order"));
@@ -72,15 +107,50 @@ impl Schema for RowAddressHistory {
     const NAME: &'static str = ROW_ADDRESS_HISTORY_NAME;
     const ID: SchemaId = ROW_ADDRESS_HISTORY_ID;
     const ANCESTORS: &'static [Ancestor<Self>] = &[
-        Ancestor { id: POSITIONED_ROW_ADDRESS_HISTORY_ID, decode_and_upgrade: |bytes| Self::decode(bytes, false) },
+        Ancestor { id: BEFORE_KEYED_ROW_ADDRESS_HISTORY_ID, decode_and_upgrade: |bytes| Self::decode(bytes, true, false) },
+        Ancestor { id: POSITIONED_ROW_ADDRESS_HISTORY_ID, decode_and_upgrade: |bytes| Self::decode(bytes, false, false) },
     ];
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let commits = self.0.values().map(|record| record.to_proto()).collect::<Result<_>>()?;
+        let commits = self.commits.values().map(|record| record.to_proto()).collect::<Result<_>>()?;
         Ok(proto::RowAddressHistory { commits }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        Self::decode(bytes, true)
+        Self::decode(bytes, true, true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sections::RowSlot;
+
+    #[test]
+    fn keyed_address_checkpoint_rebuilds_postings_and_trims_with_history() {
+        let table = TableRef::new("app", "jobs");
+        let mut history = RowAddressHistory::default();
+        let place = Iid([8; 16]);
+        let commit = |version, receipt: u8, hash| {
+            RowAddresses::from_local_slots([7; 16], Version(version), vec![
+                RowSlot { table: table.clone(), writer_receipt: [receipt; 32] },
+            ]).unwrap().with_keyed_rows(vec![KeyedRowAddress {
+                writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: place, row_hash: hash,
+            }]).unwrap()
+        };
+        history.record(commit(3, 9, 1));
+        history.record(commit(4, 3, 16));
+        history.record(commit(5, 1, 1));
+        let mut history = RowAddressHistory::try_decode(&history.encode().unwrap()).unwrap();
+        let ids = |history: &RowAddressHistory, first| {
+            history.keyed(&table, place, KeyHashRange::new(1, 2).unwrap(), first, Version(8))
+                .map(|(version, row)| (version, row.writer_receipt[0])).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&history, Bound::Unbounded), [(Version(3), 9), (Version(5), 1)]);
+        assert_eq!(ids(&history, Bound::Excluded((Version(3), [9; 32]))), [(Version(5), 1)]);
+        history.trim_below(Version(4));
+        assert_eq!(ids(&history, Bound::Unbounded), [(Version(5), 1)]);
+        history.rewind(Version(4));
+        assert!(ids(&history, Bound::Unbounded).is_empty());
     }
 }

@@ -426,7 +426,12 @@ rule RecordInPlaceRestore {
 
 -- The owner head folds each signed RowAddresses section at its own commit.
 -- The routing-only ancestor refuses writer receipts and local slots and authenticates no event positions.
--- A single-owner commit records only the table and opaque writer receipt of each addressable event.
+-- A single-owner commit records the table and opaque writer receipt of each addressable event without an ownership cell.
+-- R74 attaches point routes to existing typed put and delete receipts.
+-- A keyed route carries the lineage-keyed logical place, row-id hash and storage IID, with no row key, label or image.
+-- A carried owner share retains exactly the routes for the writer receipts it keeps.
+-- The owner derives its keyed postings from those routes on append and when a checkpoint opens.
+-- The posting lists seek to the selected hash range and writer receipt window before fetching row history.
 -- Its checkpoint keeps those positions independently of the row images and of log entry collection.
 -- A raised floor discards positions strictly below it, and restore discards the suffix beyond its cap.
 -- A fork starts its own change line.

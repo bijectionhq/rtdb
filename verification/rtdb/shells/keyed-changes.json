@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/history/address_history.rs"],
+      "require": {
+        "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)": "(?s)for \\(table, row\\) in addresses\\.keyed_rows\\(\\).*?\\.insert\\(row\\.row_hash, \\(version, row\\.writer_receipt\\)\\);.*?postings\\.remove\\(row\\.row_hash, \\(version, row\\.writer_receipt\\)\\);.*?history\\.record\\(addresses\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/sections/addresses.rs"],
+      "require": {
+        "an owner share keeps only the keyed routes of its retained receipts (R74)": "(?s)pub fn retaining\\(.*?let keyed_rows = writer_receipts\\.iter\\(\\)\\.flatten\\(\\)\\.filter_map\\(\\|receipt\\| \\{\\s*self\\.keyed_rows\\.get\\(receipt\\)\\.map"
+      }
+    },
+    {
       "paths": [
         "rust/crates/index/src/change_positions.rs"
       ],

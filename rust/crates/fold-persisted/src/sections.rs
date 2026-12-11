@@ -6,7 +6,7 @@ mod addresses;
 mod text_erase;
 mod text_writes;
 pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FlushCut, Removed, RootPublish, SketchesDropped};
-pub use addresses::{RowAddress, RowAddresses, RowSlot};
+pub use addresses::{KeyedRowAddress, RowAddress, RowAddresses, RowSlot};
 pub use rows::TxBatch;
 pub use text_erase::{TextEraseCorrections, TextErasePartitions, TextEraseSources};
 pub use text_writes::{SqlTextWriteEdit, SqlTextWriteProjections, TextEvidenceShare, TextWriteEdit, TextWriteProjections, TextWriteUpdates};

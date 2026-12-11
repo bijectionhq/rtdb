@@ -44,6 +44,12 @@ Recovery selects the newest complete published root image at or above `restorabl
 For R61, the head folds signed `RowAddresses` from the transaction's entry into a version-ordered owner register.
 The routing-only ancestor rejects receipts and local slots, and serves no event positions.
 Single-owner commits record the table and original writer receipt at that commit, with the key, label and ownership cell absent.
+For R74 the transaction adds a point route for each addressable typed put or delete, keyed by its original receipt.
+The route stores the lineage-keyed logical place, row-id coordinate and storage IID.
+The address section carries no cleartext place, row key, label or image.
+Owner shares restrict these routes by the same receipts as their routed addresses.
+The owner builds copy-on-write range postings from the signed routes at append and checkpoint install.
+Trimming history and rewinding the head remove the same signed positions and their postings together.
 The name-bearing checkpoint section `RowAddressHistory` keeps those records after their log entries are collected.
 The register keeps the floor commit for within-commit resume, removes earlier commits at a floor raise, and drops the undone suffix on restore.
 A fork starts a fresh register on its own change line.

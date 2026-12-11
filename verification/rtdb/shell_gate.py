@@ -10222,7 +10222,8 @@ class ShellTests(unittest.TestCase):
             ("filtering preserves the original receipt rather than renumbering the addresses",
              "kept.push(receipts[index]);", ("kept.push(receipts[kept.len()]);",)),
             ("the previous signed schema carries only routing evidence",
-             "if !frame.writer_receipts.is_empty() || !frame.slots.is_empty() {", ("if false {",)),
+             "if !frame.writer_receipts.is_empty() || !frame.slots.is_empty() || !frame.keyed_rows.is_empty() {",
+             ("if false {", "if !frame.writer_receipts.is_empty() || !frame.slots.is_empty() {")),
             ("the fold refuses an address section that names another commit than the one it rides in",
              "if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {",
              ("if false {", "if record.database() != self.cut.basis.database_id() {")),
@@ -23007,6 +23008,13 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, ordered, "if self.delivered != Some(position) {", ("if true {",))
         self.check_rejected_replacements(shell, projection,
             "stored.select(rows, valid, scope, &erased, time)", ("Some(stored.change.clone())",))
+        self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
+            "history.record(addresses);", ("history.commits.insert(version, Arc::new(addresses));",))
+        self.check_rejected_replacements(shell, "an owner share keeps only the keyed routes of its retained receipts (R74)",
+            "let keyed_rows = writer_receipts.iter().flatten().filter_map(|receipt| {\n"
+            "            self.keyed_rows.get(receipt).map(|row| (*receipt, row.clone()))\n"
+            "        }).collect();",
+            ("let keyed_rows = self.keyed_rows.clone();",))
 
     def test_shard_dynamic_family_witness_mutants(self):
         shell = "shard-dynamic-family-witness"
