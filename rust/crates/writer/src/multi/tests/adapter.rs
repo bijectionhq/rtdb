@@ -8,7 +8,7 @@ use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Ke
 use rtdb_index::total::Overflow;
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::settlement::Outcome;
-use rtdb_value::error::ADAPTER_FENCED;
+use rtdb_value::error::{ADAPTER_FENCED, ConflictKind, Kind};
 
 use super::*;
 

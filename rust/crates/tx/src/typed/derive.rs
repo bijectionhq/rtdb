@@ -1143,7 +1143,7 @@ mod tests {
         let mut decided = base.meta.advance(now)?;
         derive_write(&write, 3, &histories, &base, &mut decided, None, TextPublication::Author {
             writes: &mut captured, sql: &mut sql, erases: &mut retiring,
-        })?;
+        }, None)?;
         let encoded = Framed::encode(&TextWriteUpdates::new(now, captured, sql)?)?.into_untyped();
         let evidence = encoded.decode()?;
 
@@ -1152,7 +1152,7 @@ mod tests {
         let masked = base.with_lineage_erasures(Arc::new(masks));
         let mut replayed = masked.meta.advance(now)?;
         let missing = Histories { definition, previous: None };
-        derive_write(&write, 3, &missing, &masked, &mut replayed, None, TextPublication::Replay(&evidence))?;
+        derive_write(&write, 3, &missing, &masked, &mut replayed, None, TextPublication::Replay(&evidence), None)?;
         let stats = |head: &rtdb_fold_persisted::history::DbHead| {
             head.text_epochs(&key, b"home").unwrap().statistics(Version(3), &[]).unwrap()
         };
@@ -1219,7 +1219,7 @@ mod tests {
             (cells::DEFINITION_CELL.into(), cells::encode_definition(&defined)?),
         ])));
         let mut decided = base.meta.advance(now)?;
-        derive_write(&write, 3, &Histories { definition }, &base, &mut decided, None, TextPublication::Derived)?;
+        derive_write(&write, 3, &Histories { definition }, &base, &mut decided, None, TextPublication::Derived, None)?;
         // Guessed fixture (unrun): the owner's share is read only as the sum of its partials, never one partial on its own.
         assert!(decided.holds_text_partials(&key, b"home"), "the owner keeps the place as partials");
         let sum = decided.text_partial_sum(&key, b"home")?;

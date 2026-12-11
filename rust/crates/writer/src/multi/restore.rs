@@ -553,7 +553,7 @@ impl Forks<'_> {
     }
 
     async fn reconcile_awake_row_deadlines(
-        &self, log: &DatabaseLog, position: u64, cap: Timestamp, restore_at: u64, witnessed_upper: Timestamp,
+        &mut self, log: &DatabaseLog, position: u64, cap: Timestamp, restore_at: u64, witnessed_upper: Timestamp,
     ) -> Result<()> {
         use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers};
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};

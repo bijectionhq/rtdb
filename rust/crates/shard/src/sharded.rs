@@ -38,6 +38,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, ti
 
 use rtdb_writer::{Parked, WriterCore, flush::Publications};
 use super::lane::{Job, Lane, Queue, Reply, Routes, Work};
+use super::fork::placed_ranges;
 use super::own_log::{require_readmittable, stage_adoption};
 use super::runtime::{RuntimeCore as _, ShardFactory};
 use super::own_db::OwnDbCore as _;
@@ -1427,7 +1428,7 @@ impl Sharded {
     /// [`child_catalog`], R60 P1), while home's writer is at rest, as [`Sharded::fork_roots`] leaves it.
     pub fn fork_catalog(&self, roots: Vec<ShardRoot>, c: Version) -> Result<BoundedCatalog> {
         let home_writer = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        child_catalog(home_writer.head().catalog(), roots, &super::placed_ranges(&self.home.placement()), c)
+        child_catalog(home_writer.head().catalog(), roots, &placed_ranges(&self.home.placement()), c)
     }
 
     /// Sets the policy [`WriterCore::apply_placement_policy`] asks.
@@ -1617,7 +1618,6 @@ pub trait ShardedCore: Send + Sync {
     async fn park_shards(&mut self) -> Result<Parked>;
 }
 
-#[async_trait::async_trait]
 /// What a restore of the database of shards reads off its writer before it takes the runtime (SHARD-v2 R60 §4).
 async fn restore_context(core: &mut WriterCore) -> Result<restore::RestoreContext> {
     let epoch = core.authority()?;
@@ -1641,6 +1641,7 @@ async fn publish_marker(core: &mut WriterCore, restored: &RestoredShards) -> Res
     }
 }
 
+#[async_trait::async_trait]
 impl ShardedCore for WriterCore {
     fn sharded(&self) -> Option<&Sharded> { self.plane_state().and_then(|state| state.downcast_ref::<Sharded>()) }
 
