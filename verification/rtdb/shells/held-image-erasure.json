@@ -65,6 +65,22 @@
       "require": {
         "R53 patches each retained file using that file's held attachment selection": "let held = pages\\.held_versions\\(table, &slug, descriptor, &trie\\)\\.await\\?;\\s*let with_held = held\\.as_ref\\(\\)\\.map\\(\\|held\\| super::plan::held_subjects\\(subjects, table, &held\\.versions\\)\\);[\\s\\S]*?patcher\\.patch_file\\(&site, file_subjects,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/unit_digest.rs"
+      ],
+      "require": {
+        "generation selection binds both the protection and the exact generation": "\\[Self::DOMAIN, &self\\.protection, &self\\.generation\\.to_be_bytes\\(\\)\\]\\.concat\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/model.rs"
+      ],
+      "require": {
+        "a row has one generation per protection and bounds both attachment kinds": "if !protections\\.insert\\(generation\\.protection\\) \\{ return false; \\}[\\s\\S]*?protections\\.len\\(\\) <= MAX_ROW_UNITS && ordinary <= MAX_ROW_UNITS"
+      }
     }
   ]
 }

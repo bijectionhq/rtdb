@@ -498,9 +498,11 @@ message Put {
   Table table = 1;
   uint32 row = 2;
   repeated CommitTerm terms = 3;
-  // One extra erasure attachment, even when the row carries 64 ordinary units.
-  // A reseal writes the successor generation on the replacement row.
+  // The single-generation spelling. It is counted with generation_units.
   GenerationUnit generation_unit = 4;
+  // One exact generation per wrapping protection, up to 64.
+  // A reseal writes a whole replacement row with the new set.
+  repeated GenerationUnit generation_units = 5;
 }
 
 // An exact generation of a caller-assigned protection identity.

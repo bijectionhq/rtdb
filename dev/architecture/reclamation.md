@@ -115,9 +115,11 @@ It creates the permanent disposal receipt only after the tombstone, root objects
 Both disposal progress and retired shard storage require this receipt and a keeper witness past its lease deadline.
 
 A typed erase with a source-place hold derives each held copy's placement from the erased version in the selected history, including when reapplying an erase to a restored cut.
-Native puts can carry one generation attachment beyond the 64 ordinary units.
+Native puts can carry up to 64 generation attachments alongside up to 64 ordinary units.
+Each wrapping protection contributes at most one exact generation.
 The attachment encodes a fixed tag, the caller's 32-byte protection identity and one big-endian generation.
-A reseal replaces the row with the successor attachment and can then close the old attachment through ordinary family erasure.
+A reseal replaces the whole row with the current wrapping generations.
+Closing a generation through family erasure selects every version wrapped under that exact generation, even when other protections also wrap it.
 Fork and restore preserve the original bytes and the inherited closure.
 The derived writes and masks commit in the same decision.
 The judge, unit index and masks select held copies by the hold unit or an exact protection generation in the canonical image.

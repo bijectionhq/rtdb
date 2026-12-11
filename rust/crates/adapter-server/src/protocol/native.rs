@@ -560,13 +560,16 @@ fn generation_unit(unit: &proto::GenerationUnit) -> Result<Vec<u8>, Status> {
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
 fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<SubmitRow>>) -> Result<tx::Mutation, Status> {
     use proto::commit_term::Term;
-    use rtdb_typed::model::{EXPIRES, VALID_FROM, VALID_TO};
+    use rtdb_typed::model::{EXPIRES, MAX_ROW_UNITS, VALID_FROM, VALID_TO};
 
     let table = typed_wire::table(put.table.as_ref())?;
     let row = rows.get(&table).and_then(|rows| rows.get(put.row as usize))
         .ok_or_else(|| invalid_request_status("a put names a missing typed row"))?;
     let mut put_row = row.put();
-    if let Some(unit) = &put.generation_unit {
+    if put.generation_units.len() + usize::from(put.generation_unit.is_some()) > MAX_ROW_UNITS {
+        return Err(invalid_request_status("a put exceeds its generation unit cap"));
+    }
+    for unit in put.generation_unit.iter().chain(&put.generation_units) {
         put_row.units.insert(generation_unit(unit)?);
     }
     for term in &put.terms {
@@ -808,10 +811,11 @@ mod tests {
             table: table.clone(), columns: vec![], indexes: vec![], valid_time: true, expires: true, place_by: None,
         };
         let generation = rtdb_value::unit_digest::GenerationUnit { protection: [8; 32], generation: 2 };
+        let second = rtdb_value::unit_digest::GenerationUnit { protection: [7; 32], generation: 4 };
         let make_put = |table: &TableName, id: &[u8], data, valid_from, valid_to| tx::Mutation::Put {
             table: table.clone(),
             row: tx::PutRow {
-                id: id.to_vec(), place: b"home".to_vec(), units: [b"unit".to_vec(), generation.to_unit()].into(),
+                id: id.to_vec(), place: b"home".to_vec(), units: [b"unit".to_vec(), generation.to_unit(), second.to_unit()].into(),
                 valid_from, valid_to,
                 expires: Some(tx::Instant::CommitTime { plus_micros: 5 }),
                 columns: [
@@ -855,7 +859,7 @@ mod tests {
                         lease: StageLease { owner: b"builder".to_vec(), expires_at_micros: 120 },
                     },
                     tx::Mutation::Add(bounded.clone()),
-                    tx::Mutation::Erase(tx::EraseUnits { units: [generation.to_unit()].into(), permit: [9; 32], hold: None }),
+                    tx::Mutation::Erase(tx::EraseUnits { units: [generation.to_unit(), second.to_unit()].into(), permit: [9; 32], hold: None }),
                 ],
                 alternative: Some(tx::Alternative {
                     condition,

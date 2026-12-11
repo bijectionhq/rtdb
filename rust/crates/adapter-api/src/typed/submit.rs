@@ -177,14 +177,15 @@ fn mutations_to_wire<'a>(
             Mutation::Put { table, row } => {
                 let rows = puts.entry(table).or_default();
                 let ordinal = u32::try_from(rows.len()).map_err(|_| invalid("a submit has too many puts in one table"))?;
-                let mut generations = row.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit));
-                let generation_unit = generations.next().map(generation_unit_to_wire);
-                if generations.next().is_some() {
-                    return Err(invalid("a put admits one generation unit"));
+                let mut generation_units: Vec<_> = row.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
+                    .map(generation_unit_to_wire).collect();
+                if generation_units.len() > rtdb_typed::model::MAX_ROW_UNITS {
+                    return Err(invalid("a put exceeds its generation unit cap"));
                 }
+                let generation_unit = if generation_units.len() == 1 { generation_units.pop() } else { None };
                 let (row, terms) = put_image(row)?;
                 rows.push(row);
-                Op::Put(proto::Put { table: Some(table_to_wire(table)), row: ordinal, terms, generation_unit })
+                Op::Put(proto::Put { table: Some(table_to_wire(table)), row: ordinal, terms, generation_unit, generation_units })
             }
             Mutation::Delete { table, place, id } => Op::Delete(row_id(table, place, id)),
             Mutation::Add(add) => Op::Add(add_to_wire(add)),

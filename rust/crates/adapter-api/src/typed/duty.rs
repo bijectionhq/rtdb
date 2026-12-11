@@ -21,7 +21,7 @@ pub fn enroll(address: &DutyAddress, payload: Vec<u8>, units: BTreeSet<Vec<u8>>,
     let enrollment = address.enrollment(payload, units, at_micros)
         .ok_or_else(|| invalid("a duty requires valid erasure units and due time"))?;
     let table = Some(table_to_wire(address.table()));
-    let put = |row| proto::Mutation { op: Some(Op::Put(proto::Put { table: table.clone(), row, terms: vec![], generation_unit: None })) };
+    let put = |row| proto::Mutation { op: Some(Op::Put(proto::Put { table: table.clone(), row, terms: vec![], generation_unit: None, generation_units: vec![] })) };
     let deadline = proto::Mutation { op: Some(Op::RowDeadline(proto::RowDeadlineEdit {
         address: Some(proto::RowDeadlineAddress {
             table: table.clone(), row_key: enrollment.deadline.address.key.bytes, purpose: enrollment.deadline.address.role,

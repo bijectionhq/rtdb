@@ -1758,9 +1758,15 @@ mod tests {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let old = GenerationUnit { protection: [3; 32], generation: 8 };
         let successor = GenerationUnit { generation: 9, ..old };
+        let other_protections = (0..crate::model::MAX_ROW_UNITS - 1).map(|id| {
+            let mut protection = [4; 32];
+            protection[0] = id as u8;
+            GenerationUnit { protection, generation: 12 }.to_unit()
+        }).collect::<Vec<_>>();
         let put_generation = |generation: GenerationUnit| {
             let Mutation::Put { table, mut row } = put(1, "protected", b"subject") else { unreachable!() };
             row.units = (0..crate::model::MAX_ROW_UNITS).map(|id| vec![id as u8]).collect();
+            row.units.extend(other_protections.iter().cloned());
             row.units.insert(generation.to_unit());
             Mutation::Put { table, row }
         };
@@ -1788,9 +1794,10 @@ mod tests {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let old = GenerationUnit { protection: [8; 32], generation: 1 };
         let next = GenerationUnit { generation: 2, ..old };
+        let independent = GenerationUnit { protection: [7; 32], generation: 3 };
         let image = |id, subject, generation: GenerationUnit| {
             let Mutation::Put { table, mut row } = put(id, "protected", subject) else { unreachable!() };
-            row.units.insert(generation.to_unit());
+            row.units.extend([independent.to_unit(), generation.to_unit()]);
             Mutation::Put { table, row }
         };
         let erase = |unit, hold| Mutation::Erase(EraseUnits { units: [unit].into(), permit: [1; 32], hold });

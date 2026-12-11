@@ -3688,6 +3688,7 @@
    "rtdb.data.v1.PurgeReceipt.surfaces=8",
    "rtdb.data.v1.PurgeReceipt.target_micros=6",
    "rtdb.data.v1.Put.generation_unit=4",
+   "rtdb.data.v1.Put.generation_units=5",
    "rtdb.data.v1.Put.row=2",
    "rtdb.data.v1.Put.table=1",
    "rtdb.data.v1.Put.terms=3",

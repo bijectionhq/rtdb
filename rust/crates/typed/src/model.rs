@@ -39,7 +39,7 @@ pub const MAX_VECTOR_DIMS: u16 = 4096;
 pub const MAX_DECIMAL_PRECISION: u8 = 38;
 /// The longest `_id`, place or unit, in bytes.
 pub const MAX_KEY_BYTES: usize = 1024;
-/// The most units one row version carries; a wider set is carried by a derived unit whose parts `sys.unit_parts` names.
+/// The cap on ordinary row units and, independently, on exact wrapping generations.
 pub const MAX_ROW_UNITS: usize = 64;
 /// The most places one read, guard or feed selection names.
 pub const MAX_PLACES: usize = 64;
@@ -806,10 +806,20 @@ impl Row {
     }
 }
 
-/// The ordinary unit limit and the row's single additional generation attachment.
+/// A row can attach one exact generation per wrapping protection, up to the unit cap.
 pub(crate) fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
-    let generations = units.iter().filter(|unit| rtdb_value::unit_digest::GenerationUnit::from_unit(unit).is_some()).count();
-    generations <= 1 && units.len() - generations <= MAX_ROW_UNITS
+    use rtdb_value::unit_digest::GenerationUnit;
+
+    let mut protections = BTreeSet::new();
+    let mut ordinary = 0;
+    for unit in units {
+        if let Some(generation) = GenerationUnit::from_unit(unit) {
+            if !protections.insert(generation.protection) { return false; }
+        } else {
+            ordinary += 1;
+        }
+    }
+    protections.len() <= MAX_ROW_UNITS && ordinary <= MAX_ROW_UNITS
 }
 
 /// The table held copies live in.
@@ -1030,5 +1040,23 @@ mod tests {
         assert!(!json.contains("bound"), "{json}");
         let with = serde_json::to_string(&bounded(&[], bound("count", 7, &[]))).unwrap();
         assert_eq!(serde_json::from_str::<TableDef>(&with).unwrap(), bounded(&[], bound("count", 7, &[])));
+    }
+}
+
+#[cfg(test)]
+mod wrapping_generation_tests {
+    use super::*;
+    use rtdb_value::unit_digest::GenerationUnit;
+
+    #[test]
+    fn a_row_refuses_two_generations_of_one_protection_or_more_than_the_generation_cap() {
+        let old = GenerationUnit { protection: [7; 32], generation: 1 };
+        let next = GenerationUnit { generation: 2, ..old };
+        assert!(!admitted_row_units(&BTreeSet::from([old.to_unit(), next.to_unit()])));
+
+        let protections: BTreeSet<_> = (0..=MAX_ROW_UNITS).map(|id| {
+            GenerationUnit { protection: [id as u8; 32], generation: 1 }.to_unit()
+        }).collect();
+        assert!(!admitted_row_units(&protections));
     }
 }
