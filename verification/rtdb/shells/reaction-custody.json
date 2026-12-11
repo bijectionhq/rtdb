@@ -161,7 +161,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a split reaction place's due is verified at the custodian whose slot holds its event, listed from it alone, and spurious only where no custodian holds it (SHARD-v2 R73)": "SlotHolders::Custodians\\(custodians\\) => self\\.custodian_standing\\(pool, due, custodians\\)\\.await\\?,[\\s\\S]*?FiredStanding::Pending \\{ writer_epoch, slot \\} => return Ok\\(FiredStanding::Pending \\{ writer_epoch, slot \\}\\),\\s*FiredStanding::Undecided => standing = FiredStanding::Undecided,\\s*FiredStanding::Spurious => \\{\\}"
+        "a split reaction place's due is verified at the custodian whose slot holds its event, listed from it alone, and spurious only where no custodian holds it (SHARD-v2 R73)": "SlotHolders::Custodians\\(custodians\\) => self\\.custodian_standing\\(pool, due, custodians\\)\\.await\\?,[\\s\\S]*?for \\(owner, custodian\\) in custodians \\{\\s*match self\\.standing_at\\(pool, due, \\*owner, \\*custodian\\)\\.await\\? \\{\\s*pending @ FiredStanding::Pending \\{ \\.\\. \\} => return Ok\\(pending\\),\\s*FiredStanding::Undecided => standing = FiredStanding::Undecided,\\s*FiredStanding::Spurious => \\{\\}"
       }
     },
     {

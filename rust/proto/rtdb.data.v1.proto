@@ -667,6 +667,10 @@ message RowDueEvent {
   optional string range_shard = 9;
   sint64 at_micros = 10;
   sint64 fired_at_micros = 11;
+  // The shard whose slot the read accepted, including explicit zero for home.
+  optional uint32 owner = 12;
+  // The 16-byte founding database id of the logical database's fork family.
+  optional bytes lineage_id = 13;
 }
 
 // PendingRowDues is a unary Exact read with no Arrow rows. Its dues come in row order (table, then row key), each

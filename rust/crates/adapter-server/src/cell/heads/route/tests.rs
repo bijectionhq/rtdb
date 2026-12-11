@@ -3058,6 +3058,8 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
 
 #[tokio::test]
 async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_resuming() {
+    use rtdb_cell::head_access::SealedChangesReader;
+    use rtdb_unit_store::crypt::lineage_secrets::write_birth;
     use proto::fired_deadlines_page::Remainder;
     use rtdb_cell::{fired_dues::FiredDue, grant_roots::GrantRoots, records::ControlFamily};
 use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
@@ -3074,6 +3076,10 @@ use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlin
     let memory = MemoryBudget::new(1 << 20);
     let objects = fixture.registers.shared().objects();
     let log = fixture.logs.of(&pool).unwrap();
+    let storage = crate::test_support::placed_cell::PlacedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
+    let founder = Uuid::from_u128(101);
+    write_birth(storage.storage().store(), founder, founder).await.unwrap();
+    fixture.heads.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), storage.storage().clone()));
     for (name, feed, ordinal) in [
         ("leases_a", b'b', 1_u128),
         ("leases_b", b'a', 2),
@@ -3081,6 +3087,7 @@ use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlin
         ("leases_d", b'a', 4),
     ] {
         let db = fixture.create(name, (u128::from(feed) << 120) | ordinal).await;
+        write_birth(storage.storage().store(), db.0, founder).await.unwrap();
         let table = TableRef::new("app", name);
         let row_key = b"lease".to_vec();
         let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
@@ -3119,6 +3126,8 @@ use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlin
     let first = backend.fired_deadlines(request.clone().try_into().unwrap()).await.unwrap();
     let [due] = first.dues.as_slice() else { panic!("expected one readable due on the first page"); };
     assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_b");
+    assert_eq!(due.owner, Some(0));
+    assert_eq!(due.lineage_id.as_deref(), Some(founder.as_bytes().as_slice()));
     let Some(Remainder::Continuation(continuation)) = first.remainder else { panic!("expected a continuation"); };
     let cursor = proto::FiredDeadlinesCursor::decode(continuation.clone()).unwrap();
     assert!(cursor.after.ends_with(&Uuid::from_u128(2).simple().to_string()));
@@ -3128,6 +3137,8 @@ use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlin
     }.try_into().unwrap()).await.unwrap();
     let [due] = last.dues.as_slice() else { panic!("expected one readable due on the last page"); };
     assert_eq!(due.address.as_ref().unwrap().table.as_ref().unwrap().name, "leases_d");
+    assert_eq!(due.owner, Some(0));
+    assert_eq!(due.lineage_id.as_deref(), Some(founder.as_bytes().as_slice()));
     assert_eq!(last.remainder, Some(Remainder::Complete(Empty {})));
 }
 

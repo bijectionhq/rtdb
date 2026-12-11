@@ -14060,10 +14060,11 @@ class ShellTests(unittest.TestCase):
              "let Some(holders) = owners.deadline_holders(due.db, &due.timer.table, &due.timer.row_key).await?",
              "let Some(holders) = owners.deadline_holders(due.db, &due.timer.table, &[]).await?"),
             ("the pool's fired-index check resolves the row's slot through the placement owner, and reads that owner's database (SHARD-v2 R12)",
-             "SlotHolders::One(_, holder) => self.standing_at(pool, due, *holder).await?,", "SlotHolders::One(_, holder) => self.standing_at(pool, due, due.db).await?,"),
+             "SlotHolders::One(owner, holder) => self.standing_at(pool, due, *owner, *holder).await?,",
+             "SlotHolders::One(owner, holder) => self.standing_at(pool, due, *owner, due.db).await?,"),
             ("a slot whose owner cannot be resolved here is never judged spurious (SHARD-v2 R12)",
              "else {\n            return Ok(FiredStanding::Undecided);\n        };",
-             "else {\n            return self.standing_at(pool, due, due.db).await;\n        };"),
+             "else {\n            return self.standing_at(pool, due, ShardId::HOME, due.db).await;\n        };"),
             ("a slot whose owner cannot be resolved here is never judged spurious (SHARD-v2 R12)",
              "if owners.deadline_holders(due.db, &due.timer.table, &due.timer.row_key).await?.as_ref() != Some(&holders) {", "if false {"),
             ("the fired-index check reads the slots of the database it resolved, not the due's (SHARD-v2 R12)",
@@ -19201,7 +19202,9 @@ class ShellTests(unittest.TestCase):
              ("first_cells.entry(owner.shard).or_insert(place.anchor_cell());",)),
             (resolved, "return reaction_holders_in(&self.placement, listed, home, place,", ("let _ = reaction_holders_in(&self.placement, listed, home, place,",)),
             (verified, "SlotHolders::Custodians(custodians) => self.custodian_standing(pool, due, custodians).await?,",
-             ("SlotHolders::Custodians(custodians) => self.standing_at(pool, due, custodians[0].1).await?,",)),
+             ("SlotHolders::Custodians(custodians) => self.standing_at(pool, due, custodians[0].0, custodians[0].1).await?,",)),
+            (verified, "match self.standing_at(pool, due, *owner, *custodian).await? {",
+             ("match self.standing_at(pool, due, ShardId::HOME, *custodian).await? {",)),
             (verified, "FiredStanding::Undecided => standing = FiredStanding::Undecided,", ("FiredStanding::Undecided => {}",)),
             (fired, "if row_deadlines::holds_event(&self.registers, &self.log, &self.pool, *database, &timer).await? {", ("if true {",)),
             (event, "Some(rtdb_history::row_deadline::Slot::Armed(armed)) => armed.event_id == due.event_id,",
@@ -19349,6 +19352,20 @@ class ShellTests(unittest.TestCase):
              "BatchOutcome::Refused(cause) => return Err(recorded_refusal(cause)),"),
         ):
             self.check_rejected_replacements("adapter-window", law, original, (replacement,))
+
+    def test_due_coordinates_come_from_the_read_source(self):
+        pending = "pending dues retain the source index owner and the captured home lineage (R82)"
+        for law, original, mutants in (
+            (pending, "let lineage = head.state().meta.lineage_id().0;", ("let lineage = *database.as_bytes();",)),
+            (pending, "rows.push(list(shard, row));", ("rows.push(list(ShardId::HOME, row));",)),
+            (pending, "visible_deferred.push(list(shard, row));", ("visible_deferred.push(list(ShardId::HOME, row));",)),
+            ("fired discovery returns the owner of the verified slot (R82)",
+             "listed(due, writer_epoch, owner, slot)", ("listed(due, writer_epoch, ShardId::HOME, slot)",)),
+            ("the shared due event encoder emits the owner and lineage (R82)",
+             "owner: Some(owner.0), lineage_id: Some(Bytes::copy_from_slice(&lineage))",
+             ("owner: None, lineage_id: Some(Bytes::copy_from_slice(&lineage))", "owner: Some(owner.0), lineage_id: None")),
+        ):
+            self.check_rejected_replacements("due-coordinates", law, original, mutants)
 
     def test_pending_dues_accept_encoder_sized_resume_fields(self):
         bounds = "pending dues size both envelopes with the maximum escaped fired key (R83)"

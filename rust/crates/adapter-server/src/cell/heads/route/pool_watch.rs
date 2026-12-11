@@ -559,8 +559,10 @@ impl PoolWatch {
             if left == 0 { break; }
             let fired = node.access.fired_row_deadlines_of(&self.pool, rtdb_cell::head_access::Db(db), left)
                 .await.map_err(|error| refusal(&error))?;
+            if fired.is_empty() { continue; }
+            let lineage = node.fired_due_lineage(rtdb_cell::head_access::Db(db)).await?;
             for due in fired {
-                dues.push(self.wire_row_due(node, principal, due.db.0, due.writer_epoch, due.row, None)?);
+                dues.push(self.wire_row_due(node, principal, due, lineage)?);
             }
         }
         Ok(dues)

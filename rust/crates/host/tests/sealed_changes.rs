@@ -793,6 +793,8 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     assert_eq!(open.dues.len(), 1);
     let pending = &open.dues[0];
     assert_eq!(pending.event_id.as_ref(), fired_event.as_bytes());
+    assert_eq!(pending.owner, Some(0));
+    assert_eq!(pending.lineage_id.as_deref(), Some(db.0.as_bytes().as_slice()));
     assert_eq!(pending.address.as_ref().unwrap().row_key.as_ref(), b"seat");
     let ticket = Signed::<Attestation<RowDueStatement>>::from_bytes(&pending.ticket).unwrap();
     let statement = Attestation::verify_at(&ticket, &signer.slot(), Timestamp(100)).unwrap().statement;
@@ -824,6 +826,8 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     assert_eq!(frozen.sealed.unwrap().kind, i32::from(proto::SealKind::Exact));
     assert_eq!(frozen.dues.len(), 1);
     assert_eq!(frozen.dues[0].event_id.as_ref(), fired_event.as_bytes());
+    assert_eq!(frozen.dues[0].owner, Some(0));
+    assert_eq!(frozen.dues[0].lineage_id, pending.lineage_id);
 
     cell.logs().set_time(retain_until.0 + 1_000_000);
     let backend = route().bind(principal, None);

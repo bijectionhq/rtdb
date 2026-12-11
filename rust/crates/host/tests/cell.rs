@@ -151,9 +151,9 @@ async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
     let reader = SealedChangesReader::new(pool.clone(), node.storage().clone());
     let range = || rtdb_cell::head_access::PendingScope::of_rows(RowRange { table: Some(&table_ref), start: b"", end: None });
     let page = heads.pending_row_dues(&reader, pool.as_str(), custody.0, range(), None, 2).await.unwrap();
-    assert_eq!(page.rows, vec![listed[0].row.clone()]);
+    assert_eq!(page.rows, listed);
     let (_, snapshot) = heads.snapshot_row_dues(&reader, pool.as_str(), custody.0, page.cut, [row.clone()]).await.unwrap();
-    assert_eq!(snapshot[&row], page.rows);
+    assert_eq!(snapshot[&row], vec![page.rows[0].row.clone()]);
 
     for at in [Some(enrolled.basis.position()), None] {
         let (after, delivery) = read(at).await.unwrap();

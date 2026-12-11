@@ -4208,6 +4208,8 @@
    "rtdb.data.v1.RowDueEvent.edit_generation=5",
    "rtdb.data.v1.RowDueEvent.event_id=4",
    "rtdb.data.v1.RowDueEvent.fired_at_micros=11",
+   "rtdb.data.v1.RowDueEvent.lineage_id=13",
+   "rtdb.data.v1.RowDueEvent.owner=12",
    "rtdb.data.v1.RowDueEvent.range_shard=9",
    "rtdb.data.v1.RowDueEvent.scope=1",
    "rtdb.data.v1.RowDueEvent.sequence=8",

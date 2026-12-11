@@ -79,12 +79,13 @@ impl<'a> PendingScope<'a> {
 
 pub struct PendingRowDues {
     pub writer_epoch: u64,
+    pub lineage: [u8; 16],
     pub cut: u64,
     pub time_micros: Option<i64>,
     pub terminal: bool,
     pub seal: Option<WriterSeal>,
     pub last_restore: Option<RestoreMark>,
-    pub rows: Vec<FiredRow>,
+    pub rows: Vec<FiredRowDue>,
     pub resume: Option<PendingRowPosition>,
     /// The last listed due's position, when the page lists any (SHARD-v2 R78).
     pub watermark: Option<PendingWatermark>,
@@ -104,6 +105,14 @@ impl From<Anomaly> for PendingRowDuesError {
 
 impl From<SealedChangesError> for PendingRowDuesError {
     fn from(error: SealedChangesError) -> Self { Self::Read(error) }
+}
+
+impl SealedChangesReader {
+    /// The immutable fork-family identity of the database whose dues are being listed.
+    pub async fn due_lineage(&self, database: Uuid) -> Result<[u8; 16]> {
+        rtdb_unit_store::crypt::lineage_secrets::lineage_of(self.opener.store().as_ref(), database)
+            .await.map(|lineage| *lineage.as_bytes())
+    }
 }
 
 /// A shard's own database that holds deadline slots of the rows it owns (SHARD-v2 R12): its head as observed, and the
@@ -251,12 +260,12 @@ pub const ARMED_DEADLINE_SCAN: usize = 1024;
 /// The most fired-index entries one page of fired, unclaimed deadlines examines.
 pub const FIRED_DEADLINE_SCAN: usize = 1024;
 
-/// One fired, unclaimed row deadline, as its database's head holds it: the database, its writer epoch at that head,
-/// and the pending fired slot.
+/// One fired, unclaimed row deadline: the logical database, writer epoch, and owner whose slot the read accepted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FiredRowDue {
     pub db: Db,
     pub writer_epoch: u64,
+    pub owner: ShardId,
     pub row: FiredRow,
 }
 
@@ -270,7 +279,7 @@ pub struct FiredDuePage {
 /// What a database's head says of one entry of the pool's fired index.
 enum FiredStanding {
     /// Its slot holds the entry's event fired and pending: it is listed.
-    Pending { writer_epoch: u64, slot: FiredPending },
+    Pending { writer_epoch: u64, owner: ShardId, slot: FiredPending },
     /// The fire or its new placement can still publish the event. Keep the entry hidden until then.
     Undecided,
     /// The head no longer holds the event (claimed, re-armed, cleared, its fire undone or lost) or can never be claimed
@@ -386,7 +395,7 @@ impl HeadAccess {
     /// reader never forgets a pending deadline.
     async fn verified_fired(&self, pool: &Pool, due: FiredDue) -> Result<Option<FiredRowDue>> {
         match self.fired_standing(pool, &due).await? {
-            FiredStanding::Pending { writer_epoch, slot } => Ok(Some(listed(due, writer_epoch, slot))),
+            FiredStanding::Pending { writer_epoch, owner, slot } => Ok(Some(listed(due, writer_epoch, owner, slot))),
             FiredStanding::Undecided => Ok(None),
             FiredStanding::Spurious => {
                 let fired = self.registers.fired_dues();
@@ -404,13 +413,13 @@ impl HeadAccess {
             return Ok(FiredStanding::Undecided);
         }
         let Some(owners) = self.owners.get() else {
-            return self.standing_at(pool, due, due.db).await;
+            return self.standing_at(pool, due, ShardId::HOME, due.db).await;
         };
         let Some(holders) = owners.deadline_holders(due.db, &due.timer.table, &due.timer.row_key).await? else {
             return Ok(FiredStanding::Undecided);
         };
         let standing = match &holders {
-            SlotHolders::One(_, holder) => self.standing_at(pool, due, *holder).await?,
+            SlotHolders::One(owner, holder) => self.standing_at(pool, due, *owner, *holder).await?,
             SlotHolders::Custodians(custodians) => self.custodian_standing(pool, due, custodians).await?,
         };
         if owners.deadline_holders(due.db, &due.timer.table, &due.timer.row_key).await?.as_ref() != Some(&holders) {
@@ -424,9 +433,9 @@ impl HeadAccess {
     /// hidden while one still holds it armed or cannot be read, and is spurious only where none holds it.
     async fn custodian_standing(&self, pool: &Pool, due: &FiredDue, custodians: &[(ShardId, Db)]) -> Result<FiredStanding> {
         let mut standing = FiredStanding::Spurious;
-        for (_, custodian) in custodians {
-            match self.standing_at(pool, due, *custodian).await? {
-                FiredStanding::Pending { writer_epoch, slot } => return Ok(FiredStanding::Pending { writer_epoch, slot }),
+        for (owner, custodian) in custodians {
+            match self.standing_at(pool, due, *owner, *custodian).await? {
+                pending @ FiredStanding::Pending { .. } => return Ok(pending),
                 FiredStanding::Undecided => standing = FiredStanding::Undecided,
                 FiredStanding::Spurious => {}
             }
@@ -435,7 +444,7 @@ impl HeadAccess {
     }
 
     /// What `holder`'s head says of `due`: `holder` is the database whose slots are read.
-    async fn standing_at(&self, pool: &Pool, due: &FiredDue, holder: Db) -> Result<FiredStanding> {
+    async fn standing_at(&self, pool: &Pool, due: &FiredDue, owner: ShardId, holder: Db) -> Result<FiredStanding> {
         let log = self.logs.of(pool)?.database(holder.0);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
@@ -459,7 +468,7 @@ impl HeadAccess {
         let row = RowAddress { table: due.timer.table.clone(), row_key: due.timer.row_key.clone() };
         Ok(match index.slots(roots, &row).await?.get(&due.timer.role) {
             Some(Slot::FiredPending(slot)) if slot.armed.event_id == due.timer.event_id =>
-                FiredStanding::Pending { writer_epoch: observed.writer_epoch, slot },
+                FiredStanding::Pending { writer_epoch: observed.writer_epoch, owner, slot },
             Some(Slot::Armed(armed)) if armed.event_id == due.timer.event_id => FiredStanding::Undecided,
             _ => FiredStanding::Spurious,
         })
@@ -548,6 +557,7 @@ impl HeadAccess {
         let head = read.handle.current_head().await?;
         let files = read.handle.files();
         let cut = head.cut().basis.position();
+        let lineage = head.state().meta.lineage_id().0;
         let writer_epoch = read.observed.writer_epoch;
         let last_restore = match head.restore_coverage(cut) {
             RestoreCoverage::Last(mark) => Some(RestoreMark {
@@ -595,6 +605,7 @@ impl HeadAccess {
         let sources: Vec<(ShardId, Db, RowDeadlineRoots)> = home_roots.map(|roots| (ShardId::HOME, Db(database), roots)).into_iter()
             .chain(shards.iter().map(|held| (held.shard, held.db, held.roots)))
             .collect();
+        let list = |owner, row| FiredRowDue { db: Db(database), writer_epoch, owner, row };
         let mut rows = Vec::new();
         for &(shard, db, roots) in &sources {
             let index = RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, db);
@@ -616,14 +627,14 @@ impl HeadAccess {
                     // A shard's removal of a row ends its slots in the same append (R12): a slot its database holds is a
                     // live row's. Home's rows are read at home's cut, as at one shard.
                     if shard == ShardId::HOME && !row_is_visible(&head, &files, &row.row).await? { continue; }
-                    rows.push(row);
+                    rows.push(list(shard, row));
                     found += 1;
                     if found > limit { break; }
                 }
                 if complete { break; }
             }
         }
-        rows.sort_by_key(FiredRow::key);
+        rows.sort_by_key(|due| due.row.key());
         rows.truncate(limit + 1);
         if suspended && sources.iter().any(|(_, _, roots)| roots.slots.is_some()) {
             let now_micros = KeeperTime::new(&read.log).bounded().await?.lower().0;
@@ -658,22 +669,22 @@ impl HeadAccess {
             let mut visible_deferred = Vec::new();
             for (shard, row) in deferred {
                 if shard == ShardId::HOME && !row_is_visible(&head, &files, &row.row).await? { continue; }
-                visible_deferred.push(row);
+                visible_deferred.push(list(shard, row));
                 if visible_deferred.len() > limit { break; }
             }
             if !visible_deferred.is_empty() {
                 rows.extend(visible_deferred);
-                rows.sort_by_key(FiredRow::key);
+                rows.sort_by_key(|due| due.row.key());
                 rows.truncate(limit + 1);
             }
         }
         let resume = if rows.len() > limit {
             rows.pop();
             cursor_root.zip(rows.last()).map(|(root, last)| PendingRowPosition {
-                root, cut, writer_epoch, terminal: read.terminal, after: last.key(),
+                root, cut, writer_epoch, terminal: read.terminal, after: last.row.key(),
             })
         } else { None };
-        let watermark = rows.last().map(|last| PendingWatermark { cut, after: last.key() });
+        let watermark = rows.last().map(|last| PendingWatermark { cut, after: last.row.key() });
         let seal = if cut == 0 { None } else {
             let exact = read.handle.adapter_exact_seal(cut).await?;
             Some(exact.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FRAME_UNAVAILABLE, "The pending due cut has no Exact seal"))?)
@@ -683,16 +694,16 @@ impl HeadAccess {
         if suspended && !is_suspended().await? { return Err(changed().into()); }
         if read.terminal { self.confirm_sealed_hold(reader, pool, database).await?; }
         Ok(PendingRowDues {
-            writer_epoch, cut, time_micros: (cut > 0).then_some(head.cut().system_time.0),
+            writer_epoch, lineage, cut, time_micros: (cut > 0).then_some(head.cut().system_time.0),
             terminal: read.terminal, seal, last_restore, rows, resume, watermark,
         })
     }
 }
 
-fn listed(due: FiredDue, writer_epoch: u64, slot: FiredPending) -> FiredRowDue {
+fn listed(due: FiredDue, writer_epoch: u64, owner: ShardId, slot: FiredPending) -> FiredRowDue {
     let FiredDue { db, timer } = due;
     FiredRowDue {
-        db, writer_epoch,
+        db, writer_epoch, owner,
         row: FiredRow { row: RowAddress { table: timer.table, row_key: timer.row_key }, role: timer.role, slot },
     }
 }

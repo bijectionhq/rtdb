@@ -377,6 +377,9 @@ The due runner populates the family projection from existing exact-table fired i
 New fires, settles and restores maintain the family projection alongside the exact-table index.
 The pool watch reads the fired index by database for each change that advanced a fired root.
 The pending-dues continuation and watermark byte bounds use the fired-key codec on the maximum escaped address and account for each protobuf envelope's metadata (R83).
+Every fired-deadline event carries the verified slot owner's shard id and the logical database's immutable fork-family id, including explicit owner zero at home (R82).
+Pending pages retain the owner of each contributing index as they merge by fired key, and take the lineage from the captured home head.
+Pool discovery checks which custodian holds the event and reads the logical database's birth lineage once per database on the page.
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
 Cell.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
 Unary PoolWatch and streaming Watch use the same decoded pool, selected intervals, starting position and database evidence.

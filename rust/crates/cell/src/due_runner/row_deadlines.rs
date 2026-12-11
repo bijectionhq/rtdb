@@ -644,15 +644,16 @@ mod tests {
         assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(two), &crate::due::RowDeadlineDue::from(&at_two)).await.unwrap());
         let listed = heads.fired_row_deadlines_of(pool.as_str(), home, 8).await.unwrap();
         assert_eq!(listed.len(), 1, "the due is listed once, from the custodian whose slot holds it fired");
+        assert_eq!(listed[0].owner, ShardId(2));
         assert_eq!(listed[0].row.slot.armed.event_id, at_two.event_id);
         assert_eq!(listed[0].row.row, row);
 
         // The first custodian's fire lists its own due beside it: two slots of one cursor, each listed from its custodian.
         assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(one), &crate::due::RowDeadlineDue::from(&at_one)).await.unwrap());
-        let mut events: Vec<Uuid> = heads.fired_row_deadlines_of(pool.as_str(), home, 8).await.unwrap()
-            .into_iter().map(|due| due.row.slot.armed.event_id).collect();
+        let mut events: Vec<_> = heads.fired_row_deadlines_of(pool.as_str(), home, 8).await.unwrap()
+            .into_iter().map(|due| (due.owner, due.row.slot.armed.event_id)).collect();
         events.sort();
-        assert_eq!(events, vec![at_one.event_id, at_two.event_id]);
+        assert_eq!(events, vec![(ShardId(1), at_one.event_id), (ShardId(2), at_two.event_id)]);
 
         // A due whose event no custodian holds is a quiet end at whichever custodian it is fired at.
         let ended = timer(1, 23);
@@ -1040,7 +1041,7 @@ mod tests {
         let pending_before = pending().await.ok().expect("expected the adopted database's Exact pending page");
         assert!(!pending_before.terminal);
         assert!(pending_before.seal.is_some());
-        assert_eq!(pending_before.rows, earlier);
+        assert_eq!(pending_before.rows.into_iter().map(|due| due.row).collect::<Vec<_>>(), earlier);
         assert_eq!(heads.fired_row_deadlines_of(to.as_str(), db, 8).await.unwrap().iter().map(|due| due.row.clone()).collect::<Vec<_>>(), earlier);
         assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().is_empty(), "the pool it left can no longer claim it");
         assert!(registers.fired_dues().of_database(&from, db, 8).await.unwrap().is_empty(), "and forgets it");
@@ -1062,10 +1063,10 @@ mod tests {
         assert_eq!(to_db.head().await.unwrap(), fired_head);
         let after = pending().await.ok().expect("expected both pending dues");
         assert_eq!(after.rows.len(), 2);
-        assert_eq!(after.rows[0], earlier[0]);
-        assert_eq!(after.rows[1].slot.armed.event_id, armed.event_id);
-        assert_eq!(after.rows[1].slot.armed.at_micros, armed.at_micros);
-        assert!(after.rows[1].slot.fired_at_micros >= armed.at_micros);
+        assert_eq!(after.rows[0].row, earlier[0]);
+        assert_eq!(after.rows[1].row.slot.armed.event_id, armed.event_id);
+        assert_eq!(after.rows[1].row.slot.armed.at_micros, armed.at_micros);
+        assert!(after.rows[1].row.slot.fired_at_micros >= armed.at_micros);
 
         let annex = rtdb_log::head_annex::HeadAnnex::decode(&fired_head.annex).unwrap();
         assert!(matches!(
@@ -1262,20 +1263,20 @@ mod tests {
         assert!(!while_suspended.terminal);
         assert!(while_suspended.seal.is_some());
         assert_eq!(
-            while_suspended.rows.iter().map(|row| (row.slot.armed.event_id, row.slot.armed.at_micros)).collect::<Vec<_>>(),
+            while_suspended.rows.iter().map(|due| (due.row.slot.armed.event_id, due.row.slot.armed.at_micros)).collect::<Vec<_>>(),
             vec![(earlier_fired.event_id, 0), (due_during.event_id, 20_000)],
         );
         let page_one = heads.pending_row_dues(&reader, pool.as_str(), db.0,
             crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None }), None, 1)
             .await.ok().expect("first suspended page");
         assert_eq!(page_one.rows.len(), 1);
-        assert_eq!(page_one.rows[0].slot.armed.event_id, earlier_fired.event_id);
+        assert_eq!(page_one.rows[0].row.slot.armed.event_id, earlier_fired.event_id);
         let page_two = heads.pending_row_dues(&reader, pool.as_str(), db.0,
             crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None }), page_one.resume.map(Into::into), 1)
             .await.ok().expect("second suspended page");
         assert_eq!(page_two.rows.len(), 1);
-        assert_eq!(page_two.rows[0].slot.armed.event_id, due_during.event_id);
-        assert_eq!(page_two.rows[0].slot.armed.at_micros, 20_000);
+        assert_eq!(page_two.rows[0].row.slot.armed.event_id, due_during.event_id);
+        assert_eq!(page_two.rows[0].row.slot.armed.at_micros, 20_000);
         assert!(page_two.resume.is_none());
         assert_eq!(log.head().await.unwrap(), suspended_head);
 
@@ -1287,7 +1288,7 @@ mod tests {
             use rtdb_format::log_record::shard::ShardId;
             let everything = || RowRange { table: None, start: b"", end: None };
             let watermark = page_one.watermark.clone().expect("a page that lists a due carries its watermark");
-            assert_eq!(watermark.after, page_one.rows[0].key());
+            assert_eq!(watermark.after, page_one.rows[0].row.key());
             let resumed = heads.pending_row_dues(&reader, pool.as_str(), db.0, PendingScope::of_rows(everything()),
                 Some(PendingResume::Watermark(watermark)), 1).await.ok().expect("a watermark resumes");
             assert_eq!(resumed.rows, page_two.rows);
@@ -1322,13 +1323,13 @@ mod tests {
         assert_eq!(log.head().await.unwrap(), fired_head);
 
         let after_resume = heads.pending_row_dues(&reader, pool.as_str(), db.0,
-            RowRange { table: None, start: b"", end: None }, None, 4)
+            crate::head_access::PendingScope::of_rows(selection), None, 4)
             .await.ok().expect("pending_row_dues after resume");
         assert_eq!(after_resume.rows.len(), 2);
-        assert_eq!(after_resume.rows[0].slot.armed.event_id, earlier_fired.event_id);
-        assert_eq!(after_resume.rows[1].slot.armed.event_id, due_during.event_id);
-        assert_eq!(after_resume.rows[1].slot.armed.at_micros, 20_000);
-        assert!(after_resume.rows[1].slot.fired_at_micros >= 20_000);
+        assert_eq!(after_resume.rows[0].row.slot.armed.event_id, earlier_fired.event_id);
+        assert_eq!(after_resume.rows[1].row.slot.armed.event_id, due_during.event_id);
+        assert_eq!(after_resume.rows[1].row.slot.armed.at_micros, 20_000);
+        assert!(after_resume.rows[1].row.slot.fired_at_micros >= 20_000);
 
         let before_annex = rtdb_log::head_annex::HeadAnnex::decode(&suspended_head.annex).unwrap();
         let after_annex = rtdb_log::head_annex::HeadAnnex::decode(&fired_head.annex).unwrap();
@@ -1482,7 +1483,7 @@ mod tests {
 
         let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new(cell_id.as_str()));
         let reader = SealedChangesReader::new(pool.clone(), storage.clone());
-        let selection = || RowRange { table: None, start: b"", end: None };
+        let selection = || crate::head_access::PendingScope::of_rows(RowRange { table: None, start: b"", end: None });
         let pre_restore_page = heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), None, 1)
             .await.ok().expect("pre-restore pending_row_dues page 1");
         assert!(pre_restore_page.last_restore.is_none());
@@ -1528,7 +1529,7 @@ mod tests {
             cap: r1.basis.position(), at: restore_at, cap_time_micros: Some(r1.system_time.0),
         };
         assert!(matches!(
-            heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(pre_restore_cursor), 4).await,
+            heads.pending_row_dues(&reader, pool.as_str(), db.0, selection(), Some(pre_restore_cursor.into()), 4).await,
             Err(PendingRowDuesError::Restored(mark)) if mark == expected_mark
         ));
 
@@ -1538,9 +1539,9 @@ mod tests {
             .await.ok().expect("post-restore pending_row_dues succeeds");
         assert_eq!(post_restore.last_restore, Some(expected_mark));
         assert_eq!(post_restore.rows.len(), 1);
-        assert_eq!(post_restore.rows[0].role, "fire_above");
-        assert_eq!(post_restore.rows[0].slot.armed.event_id, expected_rekeyed);
-        assert_ne!(post_restore.rows[0].slot.armed.event_id, fire_above_id);
+        assert_eq!(post_restore.rows[0].row.role, "fire_above");
+        assert_eq!(post_restore.rows[0].row.slot.armed.event_id, expected_rekeyed);
+        assert_ne!(post_restore.rows[0].row.slot.armed.event_id, fire_above_id);
 
         let refired_head = log.head().await.unwrap();
         let refired_annex = rtdb_log::head_annex::HeadAnnex::decode(&refired_head.annex).unwrap();

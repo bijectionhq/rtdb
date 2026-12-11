@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/cell/src/head_access/row_deadlines.rs"],
+      "require": {
+        "pending dues retain the source index owner and the captured home lineage (R82)": "(?s)let lineage = head\\.state\\(\\)\\.meta\\.lineage_id\\(\\)\\.0;.*?let list = \\|owner, row\\| FiredRowDue \\{ db: Db\\(database\\), writer_epoch, owner, row \\};.*?rows\\.push\\(list\\(shard, row\\)\\);.*?visible_deferred\\.push\\(list\\(shard, row\\)\\);.*?PendingRowDues \\{\\s*writer_epoch, lineage,",
+        "fired discovery returns the owner of the verified slot (R82)": "(?s)FiredStanding::Pending \\{ writer_epoch, owner, slot \\} => Ok\\(Some\\(listed\\(due, writer_epoch, owner, slot\\)\\)\\),.*?return self\\.standing_at\\(pool, due, ShardId::HOME, due\\.db\\)\\.await;.*?SlotHolders::One\\(owner, holder\\) => self\\.standing_at\\(pool, due, \\*owner, \\*holder\\)\\.await\\?,"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"],
+      "require": {
+        "the shared due event encoder emits the owner and lineage (R82)": "owner: Some\\(owner\\.0\\), lineage_id: Some\\(Bytes::copy_from_slice\\(&lineage\\)\\)"
+      }
+    }
+  ]
+}

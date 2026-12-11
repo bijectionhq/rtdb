@@ -63,6 +63,7 @@
     "typed.reaction-dues",
     "typed.row-deadline-commit-time",
     "typed.row-deadline-minimum",
+    "typed.row-due-owner-lineage",
     "typed.shared-answer-recipe-budget",
     "typed.stage-lease",
     "typed.speculative-read",

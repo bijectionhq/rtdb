@@ -1597,6 +1597,8 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- Pages follow fired-key order and a continuation resumes strictly after the last fired key a page returned.
     -- The admitted PendingRowDues request decodes its database and selection before lookup, and the continuation remains bound to that selection, cell and pool.
     -- R83: the size bounds admit every continuation and watermark the encoder issues, including the longest escaped fired key.
+    -- R82: each due names the owner whose index supplied the slot and the logical database's fork-family lineage.
+    -- The same coordinates accompany pool fired-deadline discovery, with home named explicitly as owner zero.
     when: PendingRowDuesRead(db, page)
 
     ensures:

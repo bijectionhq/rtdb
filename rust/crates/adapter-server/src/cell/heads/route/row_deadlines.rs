@@ -1,7 +1,7 @@
-use rtdb_history::row_deadline::{FiredKey, FiredRow, RowRange};
+use rtdb_history::row_deadline::{FiredKey, RowRange};
 use prost::Message;
 use rtdb_cell::head_access::{PendingResume, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, SealedChangesError};
-use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredRowDue, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer};
 use rtdb_database::feeds::ExpiredRestore;
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -12,11 +12,18 @@ use crate::{protocol::PendingRowDuesResponse, cell::{decode::FiredDeadlineTable,
 
 use super::*;
 
+impl NodeHeads {
+    pub(super) async fn fired_due_lineage(&self, database: Db) -> Reply<[u8; 16]> {
+        let reader = self.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+        reader.due_lineage(database.0).await.map_err(|error| refusal(&error))
+    }
+}
+
 impl pool_watch::PoolWatch {
     pub(super) fn wire_row_due(
-        &self, node: &NodeHeads, principal: &Principal, database: Uuid, writer_epoch: u64,
-        row: FiredRow, feed_position: Option<(&str, u64)>,
+        &self, node: &NodeHeads, principal: &Principal, due: FiredRowDue, lineage: [u8; 16],
     ) -> Reply<proto::RowDueEvent> {
+        let FiredRowDue { db: Db(database), writer_epoch, owner, row } = due;
         let armed = row.slot.armed;
         let statement = RowDueStatement {
             cell: node.access.cell().into(), pool: self.serving_pool().to_owned(), database: *database.as_bytes(), writer_epoch,
@@ -37,7 +44,8 @@ impl pool_watch::PoolWatch {
             }),
             at_micros: statement.at_micros, fired_at_micros: statement.fired_at_micros,
             event_id: Bytes::copy_from_slice(&statement.event_id), edit_generation: Bytes::copy_from_slice(&statement.edit_generation),
-            ticket, sequence: feed_position.map(|(_, sequence)| sequence), range_shard: feed_position.map(|(shard, _)| shard.to_owned()),
+            ticket, sequence: None, range_shard: None,
+            owner: Some(owner.0), lineage_id: Some(Bytes::copy_from_slice(&lineage)),
         })
     }
 }
@@ -90,8 +98,8 @@ impl BoundHeads {
         let through = proto::Cut { database_id, position: page.cut, time_micros: page.time_micros };
         let sealed = if page.cut == 0 { None } else { Some(sealed_exactly(page.seal, &through)?) };
         let mut dues = Vec::with_capacity(page.rows.len());
-        for row in page.rows {
-            dues.push(watch.wire_row_due(&self.heads, &self.principal, database, page.writer_epoch, row, None)?);
+        for due in page.rows {
+            dues.push(watch.wire_row_due(&self.heads, &self.principal, due, page.lineage)?);
         }
         if page.terminal {
             self.heads.access.confirm_sealed_hold(reader, &pool, database).await.map_err(|error| match error {
@@ -212,8 +220,17 @@ impl BoundHeads {
         let page = self.heads.access.fired_row_deadlines(request.pool.as_str(), &selection, resume.as_ref(), request.limit, admits)
             .await.map_err(|error| refusal(&error))?;
         let mut dues = Vec::with_capacity(page.dues.len());
+        let mut lineages = std::collections::BTreeMap::new();
         for due in page.dues {
-            dues.push(watch.wire_row_due(&self.heads, &self.principal, due.db.0, due.writer_epoch, due.row, None)?);
+            let lineage = match lineages.get(&due.db) {
+                Some(&lineage) => lineage,
+                None => {
+                    let lineage = self.heads.fired_due_lineage(due.db).await?;
+                    lineages.insert(due.db, lineage);
+                    lineage
+                }
+            };
+            dues.push(watch.wire_row_due(&self.heads, &self.principal, due, lineage)?);
         }
         capability.check(now).map_err(|error| refusal(&error))?;
         let remainder = match page.resume {
