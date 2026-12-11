@@ -76,6 +76,10 @@ impl FenceEdits {
             changed |= register
                 .record_issuer(self.namespace, operation)
                 .map_err(|_| invalid("A fence edit's issuer cannot advance the local floor"))?;
+            if let Some(issuer) = operation.issuer() {
+                changed |= register.mark_enrolled(self.namespace, ledger, issuer)
+                    .map_err(|_| invalid("A fence edit conflicts with the enrolled issuer"))?;
+            }
             // A whole seal dominates an enrolling raise without creating another entry.
             if matches!(operation, FenceWrite::Raise { key, .. } if register.get(FenceId { namespace: self.namespace, key: *key })
                 .is_some_and(|state| state.value == FenceValue::Sealed))
@@ -83,11 +87,7 @@ impl FenceEdits {
                 continue;
             }
             if !register.is_enrolled(self.namespace, ledger) {
-                if operation.issuer().is_none() {
-                    return Err(invalid("An enrolling fence raise has no issuer"));
-                }
-                register.mark_enrolled(self.namespace, ledger);
-                changed = true;
+                return Err(invalid("An enrolling fence raise has no issuer"));
             }
             if let Some(mutation) = operation.mutation() {
                 changed |= register.apply(self.namespace, mutation, self.incarnation, at);

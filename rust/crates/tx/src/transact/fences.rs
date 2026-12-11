@@ -99,7 +99,9 @@ pub(super) fn prepare_fence_edits(
         authorization.filter(|auth| auth.namespace == namespace && auth.incarnation == incarnation);
     for operation in edits.operations() {
         let ledger = operation.ledger();
-        let enrolling = !head.fence_floors().is_enrolled(namespace, ledger);
+        let tag = head.fence_floors().enrollment(namespace, ledger);
+        let enrolling = tag.is_none() || operation.issuer().zip(tag)
+            .is_some_and(|(issued, tag)| issued.store_epoch != tag.store_epoch);
         let sealed_retry = matches!(operation, FenceWrite::Raise { key, issued_under: None, .. }
             if head.fence_floors().get(FenceId { namespace, key: *key }).is_some_and(|state| state.value == FenceValue::Sealed));
         if operation.issuer().is_none() && (!enrolling || sealed_retry) {

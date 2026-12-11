@@ -66,7 +66,7 @@
   "rtdb.fold.FenceFloors": {
    "crate": "rtdb-fold-persisted",
    "type": "FenceFloors",
-   "schema_id": "proto:f8282448181e73c01cb38349495efcdb6c3ebc1ec725cf7448c11bb3396915c1",
+   "schema_id": "proto:78f47e810cd335078dd8569c1897e5aafcbbb5ab5ee304a6feba35091d854f23",
    "ancestors": [],
    "proto_scope": "rtdb.fold.FenceFloors"
   },
@@ -4550,6 +4550,7 @@
    "rtdb.fold.FenceFloors.Issuer.store_epoch=3",
    "rtdb.fold.FenceFloors.Ledger.confirmations=6",
    "rtdb.fold.FenceFloors.Ledger.enrolled=3",
+   "rtdb.fold.FenceFloors.Ledger.enrollment=7",
    "rtdb.fold.FenceFloors.Ledger.entries=4",
    "rtdb.fold.FenceFloors.Ledger.ledger_id=2",
    "rtdb.fold.FenceFloors.Ledger.namespace=1",

@@ -33,6 +33,7 @@ message FenceFloors {
     repeated Entry entries = 4;
     repeated Seal seals = 5;
     repeated Confirmation confirmations = 6;
+    Issuer enrollment = 7;
   }
   message Issuer {
     uint64 generation = 1;

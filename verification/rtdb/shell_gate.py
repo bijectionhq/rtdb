@@ -19044,10 +19044,22 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("shard-tenure-fences", law, original, (mutant,), occurrences=occurrences)
 
     def test_tenure_fences_keep_floors_and_reset_admission_at_birth(self):
-        law = "a new incarnation joins source floors and resets confirmations and enrollment (R84 F1, F2, F5)"
+        law = "a new incarnation joins source floors and resets confirmations (R84 F1, F2)"
         for line in ('floors\n                .join(listing)\n                .map_err(|_| invalid("Fence floor listings disagree on namespace authority"))?;',
-                     "floors.reset_confirmations();", "floors.reset_enrollments();"):
+                     "floors.reset_confirmations();"):
             self.check_rejected_replacements("tenure-fences", law, line, ("",))
+        self.check_rejected_replacements(
+            "tenure-fences", "RC7 joins the newest durable enrollment tags (R84 Appendix F G2)",
+            "joined.mark_enrolled(namespace, ledger, issuer)?;", ("let _ = issuer;",),
+        )
+        self.check_rejected_replacements(
+            "tenure-fences", "the open and the folded tag both gate a claim (R84 Appendix F G1)",
+            "tag.lineage == fence.key.lineage", ("true",),
+        )
+        self.check_rejected_replacements(
+            "tenure-fences", "the open and the folded tag both gate a claim (R84 Appendix F G1)",
+            "if !open_enrolled", ("if false",),
+        )
         self.check_rejected_replacements(
             "tenure-fences", "an untouched database writes no fence snapshot (R84 F4)",
             "if !self.fence_floors.0.is_empty() {", ("if true {",),

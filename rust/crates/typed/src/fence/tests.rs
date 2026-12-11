@@ -25,6 +25,10 @@ fn id(epoch: u32, slot: u32) -> FenceId {
     }
 }
 
+fn enrollment(lineage: FenceLineage) -> FenceIssuer {
+    FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage }
+}
+
 fn raise(register: &mut FenceRegister, fence: FenceId, value: u64, at: u64) -> bool {
     register.apply(
         fence.namespace,
@@ -76,7 +80,7 @@ fn fence_claim_requires_current_open_enrollment_current_confirmation_and_exact_v
         Err(FenceRefusal::FencesUnenrolled { fence })
     );
 
-    register.mark_enrolled(NAMESPACE, LEDGER);
+    register.mark_enrolled(NAMESPACE, LEDGER, enrollment(fence.key.lineage)).unwrap();
     assert_eq!(
         judge_fence_claims(&register, BIRTH, true, claims),
         Err(FenceRefusal::FencesUnconfirmed { fence })
@@ -89,6 +93,15 @@ fn fence_claim_requires_current_open_enrollment_current_confirmation_and_exact_v
         Err(FenceRefusal::FencesUnenrolled { fence })
     );
     assert_eq!(judge_fence_claims(&register, BIRTH, true, claims), Ok(()));
+    let mut switched = register.clone();
+    switched.mark_enrolled(NAMESPACE, LEDGER, FenceIssuer {
+        generation: NonZeroU64::new(2).unwrap(),
+        ..enrollment(lineage(5))
+    }).unwrap();
+    assert_eq!(
+        judge_fence_claims(&switched, BIRTH, true, claims),
+        Err(FenceRefusal::FencesUnenrolled { fence })
+    );
     assert_eq!(
         judge_fence_claims(
             &register,
@@ -181,7 +194,7 @@ fn fence_rc7_joins_values_and_receipt_floors_without_inheriting_admission() {
     let later_sealed = id(4, 1);
     assert!(raise(&mut head, fence, 12, 14));
     assert!(seal(&mut head, 4, FenceUpper::IdEnd, 15));
-    head.mark_enrolled(NAMESPACE, LEDGER);
+    head.mark_enrolled(NAMESPACE, LEDGER, enrollment(fence.key.lineage)).unwrap();
     assert!(head.apply(
         NAMESPACE,
         FenceMutation::Confirm(lineage(3)),
@@ -195,8 +208,11 @@ fn fence_rc7_joins_values_and_receipt_floors_without_inheriting_admission() {
     let mut child = FenceRegister::default();
     child.join(&head).unwrap();
     child.join(&other).unwrap();
-    assert!(!child.is_enrolled(NAMESPACE, LEDGER));
+    assert_eq!(child.enrollment(NAMESPACE, LEDGER), Some(enrollment(fence.key.lineage)));
     assert!(!child.confirms(fence, BIRTH));
+    assert_eq!(judge_fence_claims(&child, BIRTH, false, &[FenceClaim {
+        fence, value: NonZeroU64::new(12).unwrap(),
+    }]), Err(FenceRefusal::FencesUnenrolled { fence }));
     assert_eq!(
         child.get(fence),
         Some(FenceState {
@@ -291,7 +307,6 @@ fn a_fence_birth_joins_the_newest_issuer_even_when_its_stamp_is_elsewhere() {
     );
     successor.join(&origin).unwrap();
     successor.reset_confirmations();
-    successor.reset_enrollments();
     let authority = successor.authority(NAMESPACE).unwrap();
     assert_eq!(authority.floor(), current);
     assert_eq!(authority.highest_stamp(), Some(&stamp));

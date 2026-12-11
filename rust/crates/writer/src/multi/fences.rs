@@ -38,8 +38,12 @@ impl super::WriterCore {
         let cell = Cell::new(seat.log.scope().cell.as_str());
         let database = DatabaseId::from_uuid(seat.log.database());
         let incarnation = head.fence_incarnation();
-        let enrolled: BTreeSet<_> = operations.iter().map(|op| op.ledger())
-            .filter(|&ledger| !head.fence_floors().is_enrolled(namespace, ledger)).collect();
+        let enrolled: BTreeSet<_> = operations.iter().filter_map(|op| {
+            let ledger = op.ledger();
+            let issued = op.issuer()?;
+            head.fence_floors().enrollment(namespace, ledger)
+                .is_none_or(|tag| tag.store_epoch != issued.store_epoch).then_some(ledger)
+        }).collect();
 
         for &ledger in &enrolled {
             registers.enroll(&cell, namespace, ledger, database).await?;

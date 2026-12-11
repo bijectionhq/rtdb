@@ -37,7 +37,9 @@ fn at(position: u64, time: i64) -> TimedCut {
 fn enrolled_head() -> Result<DbHead> {
     let head = DbHead::genesis(PARENT.0).advance(at(8, 800))?;
     let mut image = FenceRegister::default();
-    image.mark_enrolled(NAMESPACE, LEDGER);
+    image.mark_enrolled(NAMESPACE, LEDGER, FenceIssuer {
+        store_epoch: 0, generation: NonZeroU64::MIN, lineage: LINEAGE,
+    }).unwrap();
     image.raise(FENCE, FenceValue::at(15).unwrap(), Version(6));
     image.seal(
         NAMESPACE,
@@ -133,7 +135,8 @@ fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -
     );
     assert_eq!(child.fence_floors().seals().count(), 1);
     assert_eq!(child.fence_floors().confirmations().count(), 0);
-    assert!(!child.fence_floors().is_enrolled(NAMESPACE, LEDGER));
+    assert_eq!(child.fence_floors().enrollment(NAMESPACE, LEDGER),
+               head.fence_floors().enrollment(NAMESPACE, LEDGER));
     let reopened = DbHead::restore(&child.snapshots()?, &host_inventory())?;
     assert_eq!(reopened.fence_floors(), child.fence_floors());
     Ok(())
@@ -149,6 +152,17 @@ fn fence_floors_reject_an_empty_image_a_zero_raise_and_duplicate_ledger_scopes()
     encoded.ledgers.pop();
     encoded.ledgers[0].entries[0].value = Some(wire::entry::Value::At(0));
     assert!(FenceFloors::try_decode(&encoded.encode_to_vec()).is_err());
+    Ok(())
+}
+
+#[test]
+fn fence_floor_legacy_enrollment_without_a_lineage_tag_requires_readmission() -> Result<()> {
+    let head = enrolled_head()?;
+    let mut encoded = FenceFloors(head.fence_floors().clone()).wire();
+    encoded.ledgers[0].enrollment = None;
+    let opened = FenceFloors::try_decode(&encoded.encode_to_vec())?.0;
+    assert!(!opened.is_enrolled(NAMESPACE, LEDGER));
+    assert_eq!(opened.get(FENCE), head.fence_floors().get(FENCE));
     Ok(())
 }
 

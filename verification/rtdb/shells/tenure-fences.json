@@ -41,7 +41,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/history/fence_floors.rs"],
       "require": {
-        "a new incarnation joins source floors and resets confirmations and enrollment (R84 F1, F2, F5)": "let mut floors = self\\.fence_floors\\(\\)\\.clone\\(\\);\\s*for listing in listings \\{\\s*floors\\s*\\.join\\(listing\\)\\s*\\.map_err\\(\\|_\\| invalid\\(\"Fence floor listings disagree on namespace authority\"\\)\\)\\?;\\s*\\}\\s*floors\\.reset_confirmations\\(\\);\\s*floors\\.reset_enrollments\\(\\);\\s*Ok\\(self\\.with_fence_floors\\(floors\\)\\)"
+        "a new incarnation joins source floors and resets confirmations (R84 F1, F2)": "let mut floors = self\\.fence_floors\\(\\)\\.clone\\(\\);\\s*for listing in listings \\{\\s*floors\\s*\\.join\\(listing\\)\\s*\\.map_err\\(\\|_\\| invalid\\(\"Fence floor listings disagree on namespace authority\"\\)\\)\\?;\\s*\\}\\s*floors\\.reset_confirmations\\(\\);\\s*Ok\\(self\\.with_fence_floors\\(floors\\)\\)"
       }
     },
     {
@@ -68,6 +68,18 @@
       "paths": ["rust/crates/writer/src/multi/fences.rs"],
       "require": {
         "home enrolls before it reads the lineage and marks the ledger before returning append admission (R84 F5, F7, G3)": "for &ledger in &enrolled \\{\\s*registers\\.enroll\\(&cell, namespace, ledger, database\\)\\.await\\?;\\s*\\}\\s*let current_lineage = registers\\.current_lineage\\(&cell, namespace\\)\\.await\\?;[\\s\\S]*?mark_lineage_stamp\\(seat\\.epoch\\.0, namespace\\.0\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;[\\s\\S]*?request\\.with_fence_admission\\("
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/fence.rs"],
+      "require": {
+        "RC7 joins the newest durable enrollment tags (R84 Appendix F G2)": "if let Some\\(issuer\\) = incoming\\.enrollment \\{\\s*joined\\.mark_enrolled\\(namespace, ledger, issuer\\)\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/judge/fence.rs"],
+      "require": {
+        "the open and the folded tag both gate a claim (R84 Appendix F G1)": "if !open_enrolled\\s*\\|\\| !predecessor\\.enrollment\\(fence\\.namespace, fence\\.key\\.lineage\\.ledger\\)\\s*\\.is_some_and\\(\\|tag\\| tag\\.lineage == fence\\.key\\.lineage\\)\\s*\\{\\s*return Err\\(FenceRefusal::FencesUnenrolled \\{ fence \\}\\);"
       }
     }
   ]

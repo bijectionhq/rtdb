@@ -286,7 +286,7 @@ impl FenceRefusal {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct LedgerFences {
-    enrolled: bool,
+    enrollment: Option<FenceIssuer>,
     entries: BTreeMap<FenceKey, (FenceValue, Version)>,
     sealed: BTreeMap<FenceLineage, (FenceUpper, Version)>,
     confirmed: BTreeMap<FenceLineage, (FenceIncarnation, Version)>,
@@ -406,20 +406,35 @@ impl FenceRegister {
     }
 
     pub fn is_enrolled(&self, namespace: FenceNamespace, ledger: DatabaseId) -> bool {
-        self.ledgers
-            .get(&(namespace, ledger))
-            .is_some_and(|group| group.enrolled)
+        self.enrollment(namespace, ledger).is_some()
     }
 
-    pub fn ledgers(&self) -> impl Iterator<Item = (FenceNamespace, DatabaseId, bool)> + '_ {
+    pub fn enrollment(&self, namespace: FenceNamespace, ledger: DatabaseId) -> Option<FenceIssuer> {
+        self.ledgers
+            .get(&(namespace, ledger))
+            .and_then(|group| group.enrollment)
+    }
+
+    pub fn ledgers(&self) -> impl Iterator<Item = (FenceNamespace, DatabaseId, Option<FenceIssuer>)> + '_ {
         self.ledgers
             .iter()
-            .map(|(&(namespace, ledger), group)| (namespace, ledger, group.enrolled))
+            .map(|(&(namespace, ledger), group)| (namespace, ledger, group.enrollment))
     }
 
     /// Record the enrollment acknowledged before the ordered append.
-    pub fn mark_enrolled(&mut self, namespace: FenceNamespace, ledger: DatabaseId) {
-        self.ledger_mut(namespace, ledger).enrolled = true;
+    pub fn mark_enrolled(
+        &mut self, namespace: FenceNamespace, ledger: DatabaseId, issuer: FenceIssuer,
+    ) -> Result<bool, FenceAuthorityRefusal> {
+        let current = self.enrollment(namespace, ledger);
+        let chosen = match current {
+            Some(current) => authority::pick_issuer(current, issuer)?,
+            None => issuer,
+        };
+        if current == Some(chosen) {
+            return Ok(false);
+        }
+        self.ledger_mut(namespace, ledger).enrollment = Some(chosen);
+        Ok(true)
     }
 
     /// Remember a ledger that must be enrolled when its inherited image opens.
@@ -548,19 +563,17 @@ impl FenceRegister {
         true
     }
 
-    /// RC7 joins durable floors, keeping this database's local enrollment state.
+    /// RC7 joins durable floors and lineage tags. Claim permission is installed by the new open.
     pub fn join(&mut self, other: &Self) -> Result<(), FenceAuthorityRefusal> {
-        let mut authorities = self.authorities.clone();
+        let mut joined = self.clone();
         for (namespace, authority) in other.authorities() {
-            let merged = match authorities.get(&namespace) {
-                Some(local) => local.join(authority)?,
-                None => authority.clone(),
-            };
-            Arc::make_mut(&mut authorities).insert(namespace, merged);
+            joined.restore_authority(namespace, authority.clone())?;
         }
-        self.authorities = authorities;
         for (&(namespace, ledger), incoming) in other.ledgers.iter() {
-            let group = self.ledger_mut(namespace, ledger);
+            if let Some(issuer) = incoming.enrollment {
+                joined.mark_enrolled(namespace, ledger, issuer)?;
+            }
+            let group = joined.ledger_mut(namespace, ledger);
             for (&from, &(upper, at)) in &incoming.sealed {
                 group.seal(FenceSpan { from, upper }, at, true);
             }
@@ -568,6 +581,7 @@ impl FenceRegister {
                 group.join_entry(key, value, at);
             }
         }
+        *self = joined;
         Ok(())
     }
 
@@ -628,11 +642,6 @@ impl FenceRegister {
         }
     }
 
-    pub fn reset_enrollments(&mut self) {
-        for group in Arc::make_mut(&mut self.ledgers).values_mut() {
-            Arc::make_mut(group).enrolled = false;
-        }
-    }
 }
 
 #[cfg(test)]

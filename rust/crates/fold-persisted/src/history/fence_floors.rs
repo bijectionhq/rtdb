@@ -28,16 +28,17 @@ impl FenceFloors {
         let mut ledgers: BTreeMap<_, _> = self
             .0
             .ledgers()
-            .map(|(namespace, ledger, enrolled)| {
+            .map(|(namespace, ledger, enrollment)| {
                 (
                     (namespace, ledger),
                     wire::Ledger {
                         namespace: Some(namespace.0.to_vec()),
                         ledger_id: Some(ledger.0.to_vec()),
-                        enrolled,
+                        enrolled: enrollment.is_some(),
                         entries: Vec::new(),
                         seals: Vec::new(),
                         confirmations: Vec::new(),
+                        enrollment: enrollment.map(issuer_to_wire),
                     },
                 )
             })
@@ -124,8 +125,9 @@ impl Schema for FenceFloors {
             let namespace = FenceNamespace(fixed(ledger.namespace.as_deref())?);
             let id = DatabaseId(fixed(ledger.ledger_id.as_deref())?);
             image.remember_ledger(namespace, id);
-            if ledger.enrolled {
-                image.mark_enrolled(namespace, id);
+            if let Some(enrollment) = ledger.enrollment.as_ref() {
+                let issuer = issuer_of(Some(enrollment))?;
+                image.mark_enrolled(namespace, id, issuer).map_err(|_| invalid("Conflicting enrollment stamps"))?;
             }
             for seal in &ledger.seals {
                 let from = FenceLineage::from_bytes(fixed(seal.from.as_deref())?);
@@ -262,7 +264,6 @@ impl super::DbHead {
                 .map_err(|_| invalid("Fence floor listings disagree on namespace authority"))?;
         }
         floors.reset_confirmations();
-        floors.reset_enrollments();
         Ok(self.with_fence_floors(floors))
     }
 }

@@ -226,7 +226,7 @@ impl FenceAuthority {
     }
 }
 
-fn pick_issuer(
+pub(super) fn pick_issuer(
     left: FenceIssuer,
     right: FenceIssuer,
 ) -> Result<FenceIssuer, FenceAuthorityRefusal> {
