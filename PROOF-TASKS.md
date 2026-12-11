@@ -3306,3 +3306,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: The reopened receiver reconstructs the exact signed clearance image of its cells under the committed erase mask before replaying subsequent owner frames.
 - maps-to: `spec/transaction.allium` Total group clearance, and `verification/rtdb/RTDB/Multi/OwnWake.lean`.
 - mutation-controls: Omit the receiver checkpoint for clearance-only carries, fold a participant suffix before opening its owner image, or retain contributions from outside the receiving owner’s cells.
+## SHARD-v2 R60 §3 and S2: an in-place restore reconciles ordinary ROW deadlines at every owner
+
+- status: todo
+- files: `rust/crates/shard/src/row_restore.rs`, `rust/crates/shard/src/home_log.rs` (`SegmentHomeLog::restore_row_deadlines`), `rust/crates/shard/src/writer/adoption.rs` (`apply_restored`), `rust/crates/shard/src/sharded.rs` (`start_shards`), `rust/crates/fold-persisted/src/row_deadlines.rs` (`restored_row_slots`, `row_restore_marker`, `record_row_restore`).
+- obligation: each seated owner folds ordinary ROW arming history at C for the cells it holds in the preserved placement, drops slots armed above C and re-arms a firing above C under the restore's new event, while a surviving firing keeps its fired index entry.
+  The slot and fired roots publish with the same restore marker, so replay can finish timer reporting and leaves later durable transitions in place.
+  A reaction-custody handoff replay cannot change ordinary slots.
+- maps-to: SHARD-v2 R60 §3, §4 and S2, P1 §4 seam D; `spec/shard.allium`; `verification/rtdb/shells/shard-restore-in-place.json`.
+- mutation-controls: skip an owner's ROW rewind, read the current head instead of C, remove its cell filter, omit deletion of slots absent at C, publish without its marker, or replay ordinary handoff slots along with reaction custody.

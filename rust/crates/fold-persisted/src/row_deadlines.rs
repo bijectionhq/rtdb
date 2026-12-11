@@ -56,6 +56,7 @@ const EXPIRY_DEADLINE_FORMAT: u32 = 6;
 const AUTOMATIC_BY_TIME: u8 = 2;
 const AUTOMATIC_BY_ROW: u8 = 3;
 const AUTOMATIC_COVERAGE: u8 = 4;
+const ROW_RESTORE_MARKER: u8 = 10;
 
 /// One automatic expiry of a typed row. Multiple valid-time slices can share a deadline.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
@@ -647,17 +648,41 @@ impl<'a> RowDeadlineIndex<'a> {
     /// one share at `u`.
     #[allow(clippy::too_many_arguments)]
     pub async fn stage_fork_row_deadlines_into(
-        &self, acc: RowDeadlineRoots, parent: &Self, roots: RowDeadlineRoots, mut folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
+        &self, acc: RowDeadlineRoots, parent: &Self, roots: RowDeadlineRoots, folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
         cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp, selector: &RowSelector<'_>,
     ) -> Result<RowDeadlineRoots> {
-        let ordinary = |row: &RowAddress| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none() && selector.selects(row);
-        folded.retain(|row, _| ordinary(row));
-        parent.drop_masked_armings(roots, &mut folded).await?;
-        let mut before = parent.all_slots(roots).await?;
-        before.retain(|row, _| ordinary(row));
-        let restored = reconcile_restored_slots(folded, &before, cut.system_time, marker, cut.basis.position(), witnessed_upper);
+        let before = parent.moved_slots(roots, &|row| selector.selects(row)).await?;
+        let restored = parent.restored_row_slots(roots, folded, &before, cut, marker, witnessed_upper, selector).await?;
         if restored.is_empty() { return Ok(acc); }
         self.stage_rows(acc, restored).await
+    }
+
+    /// The ordinary slots a fork or a sharded restore derives from the folded rows at the cut and the custody index.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn restored_row_slots(
+        &self, roots: RowDeadlineRoots, mut folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>, before: &BTreeMap<RowAddress, Slots>,
+        cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp, selector: &RowSelector<'_>,
+    ) -> Result<BTreeMap<RowAddress, Slots>> {
+        folded.retain(|row, _| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none() && selector.selects(row));
+        self.drop_masked_armings(roots, &mut folded).await?;
+        Ok(reconcile_restored_slots(folded, before, cut.system_time, marker, cut.basis.position(), witnessed_upper))
+    }
+
+    /// The highest in-place restore of shards already published here, so replay can leave later slot edits intact.
+    pub async fn row_restore_marker(&self, roots: RowDeadlineRoots) -> Result<Option<u64>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(None) };
+        let entries = cow_tree::scan(&self.pages, &root, prefix_keys(vec![ROW_RESTORE_MARKER]), self.memory).await?;
+        entries.first().map(|row| {
+            let marker = row.value.as_slice().try_into().map_err(|_| invalid("Invalid ROW restore marker"))?;
+            Ok(u64::from_be_bytes(marker))
+        }).transpose()
+    }
+
+    /// Stages the marker beside the slot and fired roots it certifies, for the same head CAS.
+    pub async fn record_row_restore(&self, roots: RowDeadlineRoots, marker: u64) -> Result<RowDeadlineRoots> {
+        let base = self.pages.root(roots.slots).await?;
+        let slots = self.apply(roots.slots, base.as_ref(), BTreeMap::from([(vec![ROW_RESTORE_MARKER], Some(marker.to_be_bytes().to_vec()))])).await?;
+        Ok(RowDeadlineRoots { slots, ..roots })
     }
 
     pub async fn stage_fire(&self, roots: RowDeadlineRoots, row: RowAddress, role: &str, event_id: Uuid, witnessed_micros: i64)

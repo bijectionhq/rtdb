@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use logkeeper_contract::{Lsn, Refusal, WriteError};
-use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowSelector, armed_timers, pending_timers};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
@@ -50,6 +50,16 @@ impl DeadlineSink {
         reporter: Option<Arc<dyn rtdb_writer::due::DueReporter>>, home: rtdb_store::register::Db, keys: LineageKeys,
     ) -> Self {
         Self { objects, memory, reporter, home, keys }
+    }
+
+    async fn arm_restored_rows(&self, shard: ShardId, slots: &DeadlineSlots) -> Result<()> {
+        if let Some(reporter) = &self.reporter {
+            let target = rtdb_writer::due::DueTarget::Shard(shard);
+            for timer in armed_timers(slots) {
+                reporter.arm_row_deadline(self.home.0, &RowDeadlineDue { target, ..RowDeadlineDue::from(&timer) }).await?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -262,6 +272,9 @@ pub trait HomeLog: Send + Sync {
         let _ = cut;
         Ok(None)
     }
+
+    /// Reconciles ordinary ROW deadlines before this owner applies a sharded restore.
+    async fn restore_row_deadlines(&self, _restore: &super::RowRestore<'_>) -> Result<()> { Ok(()) }
 
     /// Rewinds this log's database's reaction custody to its exact checkpoint at `cut`, under the restore whose `Restored` frame
     /// lies at `marker` and caps time at `cap` (SHARD-v2 R73 at N > 1, R60 §4, R63): the same transition the single owner's
@@ -592,6 +605,83 @@ impl HomeLog for SegmentHomeLog {
     async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
         let Some((index, roots)) = self.open_index().await? else { return Ok(None) };
         index.reaction_restore_basis(roots, cut).await
+    }
+
+    /// Publishes an owner's ordinary slots, fired order and restore marker in one fenced head CAS.
+    async fn restore_row_deadlines(&self, restore: &super::RowRestore<'_>) -> Result<()> {
+        let Some(sink) = &self.deadlines else { return Ok(()) };
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let segment = seat.segment().id;
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
+        let marker = restore.marker.0;
+        let cut = restore.cut();
+        let mut folded = None;
+        let mut witnessed_upper = None;
+        for _ in 0..8 {
+            rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
+            let observed = seat.log.head().await.map_err(rtdb_log::log_error)?;
+            if observed.value.segment().is_none_or(|current| current.id != segment) {
+                return Err(rtdb_log::no_writer());
+            }
+            let roots = match RowDeadlineHead::from_head(&observed) {
+                Ok(RowDeadlineHead::Open(roots)) => roots,
+                Ok(_) => return Err(rtdb_log::no_writer()),
+                Err(Refusal::Busy) => continue,
+                Err(error) => return Err(rtdb_log::log_error(error)),
+            };
+            let applied = index.row_restore_marker(roots).await?;
+            if applied.is_some_and(|applied| applied > marker) { return Ok(()); }
+            let own = restore.share()?;
+            let cell_of = restore.cell_of();
+            let selector = RowSelector::Cells { ranges: &own, home: restore.shard == ShardId::HOME, cell_of: &*cell_of };
+            let ordinary = |row: &RowAddress| ReactionAddress::parts(&row.row_key).is_none() && selector.selects(row);
+            let before = index.moved_slots(roots, &ordinary).await?;
+            if applied == Some(marker) {
+                // A previous attempt can publish the slots before it reports their new invitations.
+                return sink.arm_restored_rows(restore.shard, &before).await;
+            }
+            if folded.is_none() {
+                let rows = rtdb_fold_persisted::persisted::folded_row_deadlines(restore.head, restore.buffers, &sink.memory, cut).await?;
+                restore.check_custody(sink.home.0, rows.keys(), &cell_of, selector)?;
+                folded = Some(rows);
+            }
+            let folded = folded.as_ref().expect("the owner folded its ROW deadlines at the cut");
+            let upper = match witnessed_upper {
+                None if folded.is_empty() => Timestamp::MIN,
+                Some(upper) => upper,
+                None => {
+                    let upper = rtdb_log::KeeperTime::new(&seat.log).witness(rtdb_log::time::fresh_nonce()).await?.upper();
+                    witnessed_upper = Some(upper);
+                    upper
+                }
+            };
+            let restored = index.restored_row_slots(roots, folded.clone(), &before, cut, marker, upper, &selector).await?;
+            let mut changes: DeadlineSlots = before.keys().map(|row| (row.clone(), Default::default())).collect();
+            changes.extend(restored.clone());
+            let next = index.stage_rows(roots, changes).await?;
+            let marked = index.record_row_restore(next, marker).await?;
+
+            let target = rtdb_writer::due::DueTarget::Shard(restore.shard);
+            match seat.log.compare_row_deadline_roots(observed, marked).await {
+                Ok(_) => {
+                    sink.arm_restored_rows(restore.shard, &restored).await?;
+                    if let Some(reporter) = &sink.reporter {
+                        let kept: std::collections::BTreeSet<_> = armed_timers(&restored).into_iter().chain(pending_timers(&restored))
+                            .map(|timer| timer.event_id).collect();
+                        let ended: Vec<_> = armed_timers(&before).into_iter().chain(pending_timers(&before))
+                            .filter(|timer| !kept.contains(&timer.event_id)).map(|timer| RowDeadlineDue { target, ..RowDeadlineDue::from(&timer) }).collect();
+                        if let Err(error) = reporter.row_deadlines_ended(sink.home.0, &ended).await {
+                            tracing::warn!(code = %error.code, "The pool did not forget stale ROW deadlines; their slots no longer validate them");
+                        }
+                    }
+                    return Ok(());
+                }
+                Err(WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Busy)) => {}
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+        }
+        Err(rtdb_log::log_error(Refusal::Busy))
     }
 
     /// Stages the rewind over the roots this database's frames settled, after any reservation an earlier append left is decided,

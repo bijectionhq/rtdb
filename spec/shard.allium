@@ -342,8 +342,16 @@ entity DueInventoryAtCut {
 -- An owner nominates one page through the keepers' witnessed lower bound, only at rows whose cell it owns at its cut.
 -- The page is decided as a typed sweep at the owner's grant, and a page that only validates retires its exact nominations.
 -- No owner walks a head's expiry index to serve.
--- At N > 1 fork and restore stay refused (R60): home's index holds every automatic deadline from N = 1 and a receiver's cells arrive by handoff.
+-- This is the automatic expiry index; the ordinary ROW deadline restore follows R60 §3 below.
 -- Implemented in the shard writer's row_expiry, the shard ports and logs, and writer::row_deadlines; the shell is shard-sweep.
+
+-- SHARD-v2 R60 §3 and S2: an in-place restore reconciles ordinary ROW deadlines before each owner applies the restore record.
+-- Every owner folds ordinary ROW deadlines at the cut for the cells it holds in the preserved placement.
+-- Armings above the cut are absent, fires above the cut are re-armed under the restore marker and surviving fires stay pending.
+-- Each owner publishes its updated slot and fired indexes with the same restore marker so replay leaves later updates in place.
+-- Home waits for every seated owner to acknowledge applying the record before answering a restore.
+-- A restore recarries reaction custody without changing the ordinary slots that were reconciled.
+-- At D′ a cell whose owner had not adopted by the cut takes its folded deadlines and slots from its giver's listing.
 
 -- SHARD-v2 R59: the database's quota U is one escrowed bound whose maximum is the absolute limit, never a static share per owner.
 -- It is a runtime bound held in the escrow's rows (sys.bounds, sys.bound_blocks), the one mechanism every bound uses: no home holds a parent of it in memory, and no owner calls one.

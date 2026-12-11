@@ -356,7 +356,7 @@ pub(crate) async fn recarry_reaction_custody(home: &Arc<Home>, writers: &[ShardW
     };
     for change in changes {
         let receiver = port(change.to.shard)?;
-        let moved = locating.moved_places(change.places.clone(), Version(change.version));
+        let moved = locating.moved_places(change.places.clone(), Version(change.version)).reactions_only();
         for giver in change.from.iter().copied().filter(|giver| *giver != change.to.shard) {
             let giver = port(giver)?;
             receiver.adopt_reaction_enrollments(giver.reaction_enrollments().await?).await?;

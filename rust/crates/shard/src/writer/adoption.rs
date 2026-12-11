@@ -767,9 +767,20 @@ impl ShardWriter {
         let durable = self.pipeline.durable();
         let restored = durable.head().restored_shard(restore.clone())?;
         let census = restored.load_restore_census(&restore, &snapshot.entries, Some(self.shard)).await?;
+        self.restore_row_deadlines(position, Timestamp(cap), version).await?;
         self.rebase(restored.with_census(census))?;
         self.restored_fold_due = true;
         Ok(())
+    }
+
+    pub(crate) async fn restore_row_deadlines(&self, position: Version, cap: Timestamp, marker: Version) -> Result<()> {
+        let head = self.head();
+        if head.meta.shard_placement().is_absent() {
+            return Ok(());
+        }
+        self.port.restore_row_deadlines(&crate::RowRestore {
+            head, buffers: &self.buffers, position, cap, marker, shard: self.shard, typed_places: self.typed_places,
+        }).await
     }
 
     /// Runs the escrow fold a `Restored` this shard applied left due (SHARD-v2 R60 §3, R59): its own headroom folds back into each

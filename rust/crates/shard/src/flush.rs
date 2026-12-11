@@ -143,6 +143,10 @@ impl ShardPort for UnpublishedGate {
         self.port.reaction_restore_basis(cut).await
     }
 
+    async fn restore_row_deadlines(&self, restore: &super::RowRestore<'_>) -> Result<()> {
+        self.port.restore_row_deadlines(restore).await
+    }
+
     async fn restore_reactions(
         &self, cut: rtdb_value::coord::Version, cap: rtdb_value::timestamp::Timestamp, marker: rtdb_value::coord::Version, shard: ShardId,
     ) -> Result<()> {

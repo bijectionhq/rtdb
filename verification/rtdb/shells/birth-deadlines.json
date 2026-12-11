@@ -20,8 +20,8 @@
       ],
       "require": {
         "a row at Home is taken from home's listing alone (SHARD-v2 R60 P1 §4)": "rtdb_value::cell::Cell::Home\\ =>\\ \\*home,",
-        "a birth takes from each listing only the ordinary rows its share selects (SHARD-v2 R60 P1 §4)": "let\\ ordinary\\ =\\ \\|row:\\ \\&RowAddress\\|\\ rtdb_typed::submit::reaction::ReactionAddress::parts\\(\\&row\\.row_key\\)\\.is_none\\(\\)\\ \\&\\&\\ selector\\.selects\\(row\\);",
-        "a birth rewinds each listing's rows to exactly the cut, an arming a lineage mask ended staying ended (SHARD-v2 R60 P1 §4)": "folded\\.retain\\(\\|row,\\ _\\|\\ ordinary\\(row\\)\\);\\s*parent\\.drop_masked_armings\\(roots,\\s*&mut\\s+folded\\)\\.await\\?;[\\s\\S]*?reconcile_restored_slots\\(folded,\\ \\&before,\\ cut\\.system_time,\\ marker,\\ cut\\.basis\\.position\\(\\),\\ witnessed_upper\\);\\s*if\\s+restored\\.is_empty\\(\\)"
+        "a birth takes from each listing only the ordinary rows its share selects (SHARD-v2 R60 P1 §4)": "folded\\.retain\\(\\|row, _\\| rtdb_typed::submit::reaction::ReactionAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\) && selector\\.selects\\(row\\)\\);",
+        "a birth rewinds each listing's rows to exactly the cut, an arming a lineage mask ended staying ended (SHARD-v2 R60 P1 §4)": "let restored = parent\\.restored_row_slots\\(roots,\\s*folded,\\s*&before,\\s*cut,\\s*marker,\\s*witnessed_upper,\\s*selector\\)\\.await\\?;[\\s\\S]*?self\\.drop_masked_armings\\(roots,\\s*&mut folded\\)\\.await\\?;\\s*Ok\\(reconcile_restored_slots\\(folded,\\s*before,\\s*cut\\.system_time,\\s*marker,\\s*cut\\.basis\\.position\\(\\),\\s*witnessed_upper\\)\\)"
       }
     },
     {

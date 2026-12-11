@@ -72,6 +72,7 @@ mod port;
 mod read;
 mod runtime;
 mod slots;
+mod row_restore;
 mod tiling;
 mod turns;
 mod text_sum;
@@ -115,6 +116,7 @@ pub use seat_candidates::SeatCandidates;
 pub use seat_intents::{SeatIntents, Seating};
 pub use serving::ShardServing;
 pub use slots::{DeadlineSlots, HandedExpiries, MovedPlaces};
+pub use row_restore::RowRestore;
 pub use home_log::{DeadlineSink, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
     AppendTerms, Ask, Bound, CommittedFrame, ReserveAsk, TurnAsk, TurnCheckAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,

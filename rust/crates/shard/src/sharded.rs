@@ -1776,6 +1776,11 @@ impl ShardedCore for WriterCore {
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
         sharded.erasures(self.erasure_reader().current(), self.erasure_reader().read_mark());
         sharded.flush.fence_family(family);
+        // A crash can land home's Restored before its writer applies the slot rewind.
+        // No later row write can land before that apply, though home can publish a Mark.
+        if let Some(restore) = home_head.meta.restores().last().filter(|restore| home_head.cut().basis.position() <= restore.at) {
+            sharded.writers[&ShardId::HOME].restore_row_deadlines(Version(restore.position), restore.cap, Version(restore.at)).await?;
+        }
         let placement = home.placement();
         if placement.own_streams().next().is_some() {
             self.wake_own_shards(&mut sharded, &home_head).await?;

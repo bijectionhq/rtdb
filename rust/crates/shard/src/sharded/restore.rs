@@ -16,8 +16,9 @@
 //!    time inside an earlier restore's undone interval goes to that restore's cut, as at N = 1.
 //! 4. **The record.** Home begins `Restored{cap, position: C}` with every owner's persisted census at the cut, after any open slot of
 //!    home (A20), commits it once every `Xact` below it is decided, and every writer here applies it before any later version: an
-//!    owner on another node applies it with its next grant ([`ShardWriter::apply_restored`]). Home leaves *Restoring*.
-//! 5. **The new incarnation.** Each owner folds its escrow headroom back (R59), home folds the blocks of owners the placement no
+//!    owner on another node applies it on home's push ([`ShardWriter::apply_restored`]). Home waits for every owner's acknowledgement.
+//! 5. **The new incarnation.** Each owner reconciles ordinary ROW deadline slots and the fired order at `C` before applying the record.
+//!    Each owner folds its escrow headroom back (R59), home folds the blocks of owners the placement no
 //!    longer names, every owner's held answers before the record are retired (R42), and home publishes the root of roots that names
 //!    the caps.
 //!
@@ -339,6 +340,7 @@ impl Sharded {
                 continue;
             }
             let Some(cause) = frame.sections.decode_section::<RestoreCause>()? else { continue };
+            self.home.await_restore_applied(marker, DETECTION_INTERVAL).await?;
             return Ok(Some(RestoredShards {
                 restored: rtdb_writer::Restored { cap: last.cap, at: last.through, root: last.root, kept: None },
                 marker: Some(frame.lsn),
@@ -442,6 +444,10 @@ impl Sharded {
         causes: Vec<Cause>, lost: &[ShardId], kept: Option<rtdb_history::lineage::KeptFork>,
     ) -> Result<RestoredShards> {
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        // Restoration keeps today's placement. Every destination must already hold its cells' slots and retained files.
+        let placement = self.home.placement();
+        let placed_at = self.home.stream_head(ShardId::HOME).unwrap_or(home_root.frontier).max(Version(placement.version()));
+        crate::BirthDeadlines::at(&placement, home_head.catalog().shard_roots(), context.database, placed_at, crate::Unadopted::Refuse)?;
         // 4. The record, with every owner's census at the cut. Its predecessor is the restore home's head folded last, which the
         // context authenticated on the version line before the pause: a head that folded another since names no predecessor here.
         let previous_marker = home_head.meta.last_restore_marker();
@@ -493,6 +499,7 @@ impl Sharded {
             self.writers.insert(writer.shard(), writer);
         }
         let bound = bound?;
+        self.home.await_restore_applied(bound.through, DETECTION_INTERVAL).await?;
         // 5. Every owner's held answers before the record retire with home's (R42), and the root of roots names the caps.
         self.retire_held_answers(context.database, bound.through).await?;
         if let Err(error) = self.flush_all().await {

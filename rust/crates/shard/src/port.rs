@@ -527,6 +527,9 @@ pub trait ShardPort: Send + Sync {
         Ok(None)
     }
 
+    /// Reconciles ordinary ROW deadlines before this owner applies a sharded restore.
+    async fn restore_row_deadlines(&self, _restore: &super::RowRestore<'_>) -> Result<()> { Ok(()) }
+
     /// Rewinds the reaction custody of the database this port appends to, to its exact checkpoint at `cut`
     /// ([`super::HomeLog::restore_reactions`]). A port whose frames lie in home's log holds none of its own.
     async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {

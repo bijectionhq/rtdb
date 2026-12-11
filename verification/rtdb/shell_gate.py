@@ -4590,6 +4590,42 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_a_sharded_restore_reconciles_every_owners_ordinary_row_deadlines(self):
+        for law, original, mutant in (
+            ("each owner reconciles ordinary ROW deadlines before its restored head is applied (SHARD-v2 R60 §3, S2)",
+             "        self.restore_row_deadlines(position, Timestamp(cap), version).await?;\n", ""),
+            ("the restore admits only a placement whose destinations adopted their slots (SHARD-v2 R60 §3, P1 §4)",
+             "placed_at, crate::Unadopted::Refuse)?;", "placed_at, crate::Unadopted::Giver)?;"),
+            ("the preserved placement decides each restored slot's custody (SHARD-v2 R60 §3, P1 §4)",
+             "cells_of_at(self.shard, self.marker.0.saturating_sub(1))", "cells_of_at(self.shard, self.position.0)"),
+            ("the preserved placement decides each restored slot's custody (SHARD-v2 R60 §3, P1 §4)",
+             "cell_of(row), at, crate::Unadopted::Refuse", "cell_of(row), self.position, crate::Unadopted::Giver"),
+            ("an owner folds the ordinary ROW state at the cut for its own cells (SHARD-v2 R60 §3, S2)",
+             "let selector = RowSelector::Cells { ranges: &own, home: restore.shard == ShardId::HOME, cell_of: &*cell_of };",
+             "let selector = RowSelector::All;"),
+            ("an owner folds the ordinary ROW state at the cut for its own cells (SHARD-v2 R60 §3, S2)",
+             "folded_row_deadlines(restore.head, restore.buffers, &sink.memory, cut)",
+             "folded_row_deadlines(restore.head, restore.buffers, &sink.memory, restore.head.cut())"),
+            ("a ROW slot absent at C is removed and both indexes publish with the marker (SHARD-v2 R60 §3, S2)",
+             "let mut changes: DeadlineSlots = before.keys().map(|row| (row.clone(), Default::default())).collect();",
+             "let mut changes = DeadlineSlots::new();"),
+            ("a ROW slot absent at C is removed and both indexes publish with the marker (SHARD-v2 R60 §3, S2)",
+             "            let marked = index.record_row_restore(next, marker).await?;\n", "            let marked = next;\n"),
+            ("replaying a ROW restore leaves the marked roots in place and can still arm their timers (SHARD-v2 R60 §3, S2)",
+             "return sink.arm_restored_rows(restore.shard, &before).await;", "return Ok(());"),
+            ("replaying a ROW restore leaves the marked roots in place and can still arm their timers (SHARD-v2 R60 §3, S2)",
+             "if applied.is_some_and(|applied| applied > marker) { return Ok(()); }", ""),
+            ("home resumes an interrupted ROW rewind before it starts the owners (SHARD-v2 R60 §3, A1)",
+             "            sharded.writers[&ShardId::HOME].restore_row_deadlines(Version(restore.position), restore.cap, Version(restore.at)).await?;\n", ""),
+            ("home answers only after all owners applied the ROW restore (SHARD-v2 R60 §3, S2)",
+             "        self.home.await_restore_applied(bound.through, DETECTION_INTERVAL).await?;\n", ""),
+            ("home answers only after all owners applied the ROW restore (SHARD-v2 R60 §3, S2)",
+             "            self.home.await_restore_applied(marker, DETECTION_INTERVAL).await?;\n", ""),
+            ("reaction recarry leaves reconciled ordinary ROW slots alone (SHARD-v2 R60 §3, R73)",
+             "Version(change.version)).reactions_only();", "Version(change.version));"),
+        ):
+            self.check_rejected_replacements("shard-restore-in-place", law, original, (mutant,))
+
     def test_a_restore_of_shards_names_its_cut_and_causes(self):
         # SHARD-v2 R60 S7: the receipt fields and the RestoreCause section of a restore in place of a database of shards.
         shell = "shard-restore-receipt"
@@ -8260,7 +8296,7 @@ class ShellTests(unittest.TestCase):
         shell = "slice-handoff"
         for law, original, mutants in (
             ("a handoff moves a row, its deadline slot and its index entries by the cell of the base row, never by file prefix (SHARD-v2 R57 \u00a77, \u00a71)",
-             "        self.holds_cell(self.places.cell(&row.table, &row.row_key))\n    }",
+             "        matches!(self.slots, HandoffSlots::All) && self.holds_cell(self.places.cell(&row.table, &row.row_key))\n    }",
              ("        self.holds_cell(Cell::Home)\n    }",
               "        self.holds_place(self.places.place(&row.table, &row.row_key))\n    }")),
             ("a place-scoped aggregate moves only with the whole place, never with a slice of it (the giver keeps its partial, R57 \u00a73)",
@@ -12624,9 +12660,9 @@ class ShellTests(unittest.TestCase):
             ("a row at Home is taken from home's listing alone (SHARD-v2 R60 P1 §4)",
              'rtdb_value::cell::Cell::Home => *home,', 'rtdb_value::cell::Cell::Home => true,'),
             ('a birth takes from each listing only the ordinary rows its share selects (SHARD-v2 R60 P1 §4)',
-             'let ordinary = |row: &RowAddress| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none() && selector.selects(row);', 'let ordinary = |row: &RowAddress| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none();'),
+             'folded.retain(|row, _| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none() && selector.selects(row));', 'folded.retain(|row, _| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none());'),
             ("a birth rewinds each listing's rows to exactly the cut, an arming a lineage mask ended staying ended (SHARD-v2 R60 P1 §4)",
-             '        parent.drop_masked_armings(roots, &mut folded).await?;\n', ''),
+             '        self.drop_masked_armings(roots, &mut folded).await?;\n        Ok(reconcile_restored_slots', '        Ok(reconcile_restored_slots'),
             ("a custody slot several holders held at u is joined by the handoff's rule (SHARD-v2 R60 P1 §4)",
              'Some(_) => forked.reconcile_reaction(&self.slots(child, &row).await?).0,', 'Some(_) => forked,'),
             ("a listing's custody slot is taken only where the birth's selector names it (SHARD-v2 R60 P1 §4)",

@@ -676,6 +676,25 @@ impl Home {
     /// serves, and this call is refused Busy [`rtdb_writer::errors::FLOOR_UNACKED`] naming the first such shard; a repeat of
     /// the raise finishes it.
     pub async fn await_globals_applied(&self, through: Version, patience: std::time::Duration) -> Result<()> {
+        self.wait_for_owner_globals(through, patience, |shard| {
+            Anomaly::from_code(rtdb_writer::errors::FLOOR_UNACKED,
+                "A shard did not acknowledge folding the history floor raise within the detection interval")
+                .with_context("shard", shard.0.into())
+        }).await
+    }
+
+    /// A sharded restore answers after every seated owner applies its record, including the ROW deadline rewind (R60 §3, S2).
+    pub(crate) async fn await_restore_applied(&self, marker: Version, patience: std::time::Duration) -> Result<()> {
+        self.wait_for_owner_globals(marker, patience, |shard| {
+            Anomaly::from_code(crate::errors::OWNER_UNREACHABLE,
+                "An owner did not acknowledge applying the restore within the detection interval")
+                .with_context("shard", shard.0.into()).with_context("restore", marker.0.into())
+        }).await
+    }
+
+    async fn wait_for_owner_globals(
+        &self, through: Version, patience: std::time::Duration, missed: impl FnOnce(ShardId) -> Anomaly + Send,
+    ) -> Result<()> {
         let mut changed = self.applied.subscribe();
         let wait = async {
             loop {
@@ -684,7 +703,7 @@ impl Home {
                 }
                 if changed.changed().await.is_err() {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER,
-                        "Home stopped while a history floor raise waited for the shards"));
+                        "Home stopped while a global record waited for the shards"));
                 }
             }
         };
@@ -695,9 +714,7 @@ impl Home {
                 if silent.is_empty() {
                     return Ok(());
                 }
-                Err(Anomaly::from_code(rtdb_writer::errors::FLOOR_UNACKED,
-                    "A shard did not acknowledge folding the history floor raise within the detection interval")
-                    .with_context("shard", silent[0].0.into()))
+                Err(missed(silent[0]))
             }
         }
     }
@@ -2169,6 +2186,10 @@ impl ShardPort for Home {
     /// Home's own custody root's basis for an exact restore (SHARD-v2 R73 at N > 1, R60 §4).
     async fn reaction_restore_basis(&self, cut: Version) -> Result<Option<rtdb_fold_persisted::row_deadlines::ReactionBasis>> {
         self.log.reaction_restore_basis(cut).await
+    }
+
+    async fn restore_row_deadlines(&self, restore: &super::RowRestore<'_>) -> Result<()> {
+        self.log.restore_row_deadlines(restore).await
     }
 
     /// Rewinds home's own custody root to its exact checkpoint at `cut` (SHARD-v2 R73 at N > 1, R60 §4).

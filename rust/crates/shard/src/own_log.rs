@@ -470,6 +470,10 @@ impl ShardPort for OwnLogPort {
         self.log().reaction_restore_basis(cut).await
     }
 
+    async fn restore_row_deadlines(&self, restore: &super::RowRestore<'_>) -> Result<()> {
+        self.log().restore_row_deadlines(restore).await
+    }
+
     /// Rewinds this shard's own custody root to its exact checkpoint at `cut` (SHARD-v2 R73 at N > 1, R60 §4).
     async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
         self.log().restore_reactions(cut, cap, marker, shard).await

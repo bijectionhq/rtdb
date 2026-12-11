@@ -38,22 +38,29 @@ pub struct MovedPlaces {
     /// The placement map and the version of the `Place` this handoff runs under, which decide whether it hands over a
     /// reaction custody slot (SHARD-v2 R73): `None` where the handoff carries no reaction custody.
     custody: Option<(ShardPlacement, u64)>,
+    slots: HandoffSlots,
 }
+
+#[derive(Clone, Debug)]
+enum HandoffSlots { All, Reactions }
 
 impl MovedPlaces {
     /// The places `ranges` name, with typed row names located by `places`, the placer bound to the head they are carried at.
     pub fn new(ranges: &[PlaceRange], places: Locator) -> Self {
-        Self { ranges: ranges.iter().map(PlacedRange::from).collect(), places, custody: None }
+        Self { ranges: ranges.iter().map(PlacedRange::from).collect(), places, custody: None, slots: HandoffSlots::All }
     }
 
     /// The places `ranges` name as a `Place` folded them ([`rtdb_fold_persisted::history::PlacementChange::places`]), with typed row
     /// names located by `places`: a handoff read back from the placement trail, as a restore that rebuilds its custody replays it.
-    pub fn of_placed(ranges: Vec<PlacedRange>, places: Locator) -> Self { Self { ranges, places, custody: None } }
+    pub fn of_placed(ranges: Vec<PlacedRange>, places: Locator) -> Self { Self { ranges, places, custody: None, slots: HandoffSlots::All } }
 
     /// This handoff, run under the `Place` at `place` of `placement`, which decides the reaction custody it hands over.
     pub fn with_custody(self, placement: &ShardPlacement, place: u64) -> Self {
         Self { custody: Some((placement.clone(), place)), ..self }
     }
+
+    /// Replays the reaction part of a handoff after a restore reconciled each owner's ordinary slots.
+    pub(crate) fn reactions_only(self) -> Self { Self { slots: HandoffSlots::Reactions, ..self } }
 
     /// Whether the handoff hands over the giver's reaction custody slot of the logical cursor at `row` (SHARD-v2 R73, R57
     /// §3.1). Custody is cell-scoped: each owner holds its own slot of a cursor for the cells of the member place it owns,
@@ -101,7 +108,7 @@ impl MovedPlaces {
     /// moves by [`Self::holds_reaction`], never by the cell an ordinary row of its key would lie at.
     pub fn holds(&self, row: &RowAddress) -> bool {
         if ReactionAddress::parts(&row.row_key).is_some() { return self.holds_reaction(row); }
-        self.holds_cell(self.places.cell(&row.table, &row.row_key))
+        matches!(self.slots, HandoffSlots::All) && self.holds_cell(self.places.cell(&row.table, &row.row_key))
     }
 
     /// Whether the handoff moves some cell of `place`, whole or in part.

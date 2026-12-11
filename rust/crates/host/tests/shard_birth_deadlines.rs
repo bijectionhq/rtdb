@@ -17,17 +17,17 @@ use rtdb_cell::lifecycle::shard_topology::{PrefixRange, ShardSplit};
 use rtdb_cell::peer::Verdict;
 use rtdb_cell::records::LifecycleOutcome;
 use rtdb_database::DatabaseHandle;
-use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
-use rtdb_history::row_deadline::{RowAddress, Slot};
-use rtdb_log::deadline::RowDeadlineHead;
+use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+use rtdb_fold_persisted::{history::ShardPlacement, row_deadlines::{RowDeadlineIndex, RowSelector}};
+use rtdb_history::row_deadline::{RowAddress, RowRange, Slot};
+use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
 use rtdb_store::register::Db;
 use rtdb_typed::{
     duty::{self, DutyAddress},
     model::TableName,
     submit::{AdapterReceipt, Evidence, Guard, Mutation, PutRow, Submit, SubmitSeal, Term},
 };
-use rtdb_value::{coord::{DatabaseId, LogId}, labels::DecisionVisibility};
+use rtdb_value::{cell::Cell as RowCell, coord::{DatabaseId, LogId, Version}, labels::DecisionVisibility, timestamp::Timestamp};
 
 // The cell harness `cell.rs` drives end to end; this binary uses part of it, as `fixtures/mod.rs` is shared.
 #[allow(dead_code, unused_imports)]
@@ -217,5 +217,121 @@ async fn a_loss_successor_born_through_the_seats_holds_each_shares_deadline_once
         assert!(matches!(inherited.get(row), Some(Some(Slot::Armed(slot))) if slot.event_id == *event),
             "{row:?} is held on D′ armed with the event of its arming, and has fired on none");
     }
+    node.kill().await;
+}
+
+/// GUESSED fixture: the duty places lie on both owners and the line cut follows both owners' enrollments.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_in_place_restore_rewinds_ordinary_deadlines_at_both_owners() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let (db, handle, armed) = two_shards_with_duties(&node).await;
+    let reads = handle.shard_reads().await.unwrap().unwrap();
+    let mut owners = BTreeMap::new();
+    for (row, event) in armed {
+        let owner = *reads.deadline_holders(db.0, &row.table, &row.row_key).unwrap().one().unwrap();
+        owners.entry(owner.shard).or_insert((Db(owner.database), row, event));
+    }
+    assert_eq!(owners.keys().copied().collect::<Vec<_>>(), vec![ShardId::HOME, ShardId(1)]);
+    let fence = submit(&handle, 50, vec![], vec![Mutation::Define(duty::definition(TableName::new("app", "restore_cut").unwrap()))]).await;
+    assert!(matches!(fence.adapter, Some(Evidence::Applied { .. })));
+    let cut = fence.basis.position();
+
+    let mut undone = Vec::new();
+    for (i, (owner, row, event)) in owners.into_values().enumerate() {
+        let (place, _) = rtdb_value::place::split_key(&row.row_key).unwrap();
+        let (later, _) = enroll(&handle, 60 + i as u8, place, now_micros() + 3_600_000_000).await;
+        assert!(matches!(ordinary_slots(&node, owner).await[&later], Some(Slot::Armed(_))));
+
+        let log = node.log().database(owner.0);
+        let observed = log.head().await.unwrap();
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("owner is open") };
+        let pool = node.pool();
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
+        let index = RowDeadlineIndex::new(node.storage().row_deadline_store().unwrap(), &memory, &pool, owner);
+        let Some(Slot::Armed(armed)) = index.slots(roots, &row).await.unwrap().get(duty::PURPOSE) else { panic!("armed at C") };
+        let (fired_roots, fired) = index.stage_fire(roots, row.clone(), duty::PURPOSE, event, armed.at_micros).await.unwrap().unwrap();
+        log.publish_row_deadline_fire(observed, fired_roots).await.unwrap();
+        assert_eq!(fired.slot.armed.event_id, event);
+        undone.push((owner, row, event, later));
+    }
+
+    assert!(node.restore(db, cut, None).await.unwrap().is_some());
+    for (owner, row, event, later) in undone {
+        let slots = ordinary_slots(&node, owner).await;
+        assert!(!slots.contains_key(&later));
+        assert!(matches!(slots.get(&row), Some(Some(Slot::Armed(armed))) if armed.event_id != event));
+
+        let log = node.log().database(owner.0);
+        let observed = log.head().await.unwrap();
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("owner is open") };
+        let pool = node.pool();
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
+        let index = RowDeadlineIndex::new(node.storage().row_deadline_store().unwrap(), &memory, &pool, owner);
+        index.visit_fired(roots.fired, RowRange { table: Some(&row.table), start: &row.row_key, end: None }, None, |fired| {
+            assert_ne!(fired.row, row);
+            Ok(true)
+        }).await.unwrap();
+    }
+    node.kill().await;
+}
+
+/// GUESSED fixture: the receiver's real root holds none of the home row's deadlines.
+/// Fold a Place at C without an Adoption and supply the receiver's listing above C.
+#[tokio::test(flavor = "multi_thread")]
+async fn d_prime_reads_an_unadopted_cells_deadline_from_the_givers_listing() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let (db, handle, armed) = two_shards_with_duties(&node).await;
+    let reads = handle.shard_reads().await.unwrap().unwrap();
+    let receiver = reads.placement.stream_of(ShardId(1)).unwrap().database();
+    let (row, event) = armed.into_iter().skip(8).find(|(row, _)| {
+        reads.deadline_holders(db.0, &row.table, &row.row_key).unwrap().one().unwrap().shard == ShardId::HOME
+    }).unwrap();
+    let seat = node.seats().held(db).unwrap();
+    seat.maintenance().flush().await.unwrap();
+    let home = seat.maintenance().applied_head().await.unwrap();
+    let cut = home.cut();
+    let at = cut.basis.version();
+    let cell_of = rtdb_tx::typed::placer::declared_cell(&home, &row.table, &row.row_key);
+    let RowCell::At(cell) = cell_of else { panic!("the duty is placed") };
+    let placement = ShardPlacement::default()
+        .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: receiver }, 1).unwrap()
+        .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: receiver }, 2).unwrap()
+        .fold_record(&ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],
+            shard: ShardId(1), epoch: 1, seat: None,
+        }, at.0).unwrap();
+    assert_eq!(placement.owner_at(cell_of, at.0).unwrap().shard, ShardId(1));
+    assert!(!placement.adopted(ShardId(1), at.0));
+
+    let mut listed = home.catalog().shard_roots().iter().find(|root| root.shard == ShardId(1)).unwrap().clone();
+    listed.frontier = Version(at.0 + 1);
+    let meta = std::sync::Arc::new(home.meta.with_shard_placement(placement));
+    let home = home.with_meta(meta);
+    let sources = rtdb_shard::BirthDeadlineSources::of_successor(home, db.0, cut, &[(receiver, listed)]).await.unwrap().unwrap();
+    let holder = sources.deadlines.listings.iter().find(|listing| listing.share.holds(cell_of)).unwrap();
+    assert_eq!(holder.database, db.0);
+    let (giver, _, is_home) = sources.folds().into_iter().find(|(_, cells, _)| cells.holds(cell_of)).unwrap();
+    assert!(is_home);
+
+    let memory = &node.storage().settings().memory;
+    let buffers = node.storage().buffers();
+    let receiver_rows = rtdb_fold_persisted::persisted::folded_row_deadlines(&sources.owners[0].head, &buffers, memory, cut).await.unwrap();
+    assert!(!receiver_rows.contains_key(&row), "the receiver listing cannot supply the arming");
+    let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(giver, &buffers, memory, cut).await.unwrap();
+    let log = node.log().database(db.0);
+    let observed = log.head().await.unwrap();
+    let roots = RowDeadlineRoots { slots: log.retained_deadline_slots(&observed).await.unwrap(), fired: None };
+    let pool = node.pool();
+    let objects = node.storage().row_deadline_store().unwrap();
+    let giver = RowDeadlineIndex::new(objects, memory, &pool, db);
+    let successor = RowDeadlineIndex::new(objects, memory, &pool, Db(uuid::Uuid::new_v4()));
+    let locate = sources.cell_of();
+    let share = RowSelector::Cells { ranges: &holder.share, home: holder.home, cell_of: &*locate };
+    let born = successor.stage_fork_row_deadlines_into(
+        RowDeadlineRoots::default(), &giver, roots, folded, cut, at.0, Timestamp(now_micros()), &share,
+    ).await.unwrap();
+    assert!(matches!(successor.slots(born, &row).await.unwrap().get(duty::PURPOSE), Some(Slot::Armed(armed)) if armed.event_id == event));
     node.kill().await;
 }
