@@ -66,6 +66,9 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     if error.is(&Kind::Route(RouteRefusal::NoWriter)) {
         return Some(Reason::NotWriter(Empty {}));
     }
+    if error.is(&Kind::Unsupported(rtdb_value::error::UnsupportedKind::ReservationDisabled)) {
+        return Some(Reason::ReservationDisabled(Empty {}));
+    }
     if error.category() == AnomalyCategory::Unsupported {
         let feature = error
             .context
@@ -80,6 +83,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::HeadMoved) => return head_moved(error),
         Kind::Conflict(ConflictKind::CutUndone) => return cut_undone(error),
         Kind::Conflict(ConflictKind::KeyConflict) => Reason::KeyConflict(Empty {}),
+        Kind::Conflict(ConflictKind::AssertFailed) => Reason::AssertFailed(Default::default()),
         Kind::Conflict(ConflictKind::Fenced) => Reason::Fenced(Fenced {
             epoch: error.context.get("epoch").and_then(|epoch| epoch.as_u64()),
             ..Default::default()
@@ -510,6 +514,8 @@ mod tests {
             (Kind::Conflict(ConflictKind::PoolNotEmpty), Reason::PoolNotEmpty(Empty {})),
             (Kind::Conflict(ConflictKind::PoolClosed), Reason::PoolClosed(Empty {})),
             (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(UnknownTable { table: None })),
+            (Kind::Conflict(ConflictKind::AssertFailed), Reason::AssertFailed(Default::default())),
+            (Kind::Unsupported(UnsupportedKind::ReservationDisabled), Reason::ReservationDisabled(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(Empty {})),
             (Kind::Incorrect(IncorrectKind::UnitIdTooShort), Reason::UnitIdTooShort(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), Reason::InvalidReadWitness(Empty {})),

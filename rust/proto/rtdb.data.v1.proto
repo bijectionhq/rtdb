@@ -3629,14 +3629,14 @@ message Refusal {
   message AssertFailed {
     // After common guards (including expect_global) and condition guards,
     // Observe indices count primary observations, then false-arm observations.
-    uint32 guard_index = 1;
+    optional uint32 guard_index = 1;
     // Opaque evidence of the deciding guard's footprint, bound to this database and caller.
     bytes reservation_conflict = 2;
     // The durable grant for the next attempt, including the stock charge.
     ReservationGrant reservation = 3;
   }
   message CounterBound { uint32 mutation_index = 1; }
-  message BasisAfterPredecessor { uint32 guard_index = 1; uint64 predecessor = 2; }
+  message BasisAfterPredecessor { optional uint32 guard_index = 1; uint64 predecessor = 2; }
   message CounterType {
     // Diagnostic index within the ordered condition or the selected mutation arm.
     uint32 mutation_index = 1;
@@ -4062,6 +4062,7 @@ message Refusal {
     Empty global_changed = 119;
     BindingClosed binding_closed = 120;
     Empty ranked_continuation_stale = 121;
+    Empty reservation_disabled = 122;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

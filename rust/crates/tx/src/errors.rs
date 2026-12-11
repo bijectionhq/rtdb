@@ -99,7 +99,7 @@ pub const RESERVATION_SUCCEEDED: Code = Code::new("rtdb/reservation-succeeded", 
 /// A reservation whose footprint is empty or cannot be held (SHARD-v2 R40).
 pub const RESERVATION_FOOTPRINT: Code = Code::new("rtdb.tx/reservation-footprint", Kind::Incorrect(IncorrectKind::Invalid));
 /// A reservation asked of an owner that takes none (SHARD-v2 R40).
-pub const RESERVATION_DISABLED: Code = Code::new("rtdb.tx/reservation-disabled", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const RESERVATION_DISABLED: Code = Code::new("rtdb.tx/reservation-disabled", Kind::Unsupported(UnsupportedKind::ReservationDisabled));
 pub const REPLAY_REMOVED: Code = Code::new("rtdb/replay-removed", Kind::Fault(FaultKind::Internal));
 pub const REQUIREMENT_FAILED: Code = Code::new("rtdb/requirement-failed", Kind::Conflict(ConflictKind::Conflict));
 pub const RETRY_UNVERIFIABLE: Code = Code::new("rtdb/retry-unverifiable", Kind::Conflict(ConflictKind::Conflict));

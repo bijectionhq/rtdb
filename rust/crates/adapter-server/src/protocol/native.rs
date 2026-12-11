@@ -200,18 +200,12 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
             floor: Some(floor.0),
             guard_index: index(guard),
         }),
-        tx::Refusal::BasisAfterPredecessor { guard, predecessor } => {
-            index(guard).map_or(Reason::IncompleteHistory(Empty {}), |guard_index| {
-                Reason::BasisAfterPredecessor(refusal::BasisAfterPredecessor {
-                    guard_index,
-                    predecessor: predecessor.0,
-                })
-            })
-        }
-        tx::Refusal::AssertFailed { guard } => index(guard)
-            .map_or(Reason::IncompleteHistory(Empty {}), |guard_index| {
-                Reason::AssertFailed(refusal::AssertFailed { guard_index, ..Default::default() })
-            }),
+        tx::Refusal::BasisAfterPredecessor { guard, predecessor } => Reason::BasisAfterPredecessor(refusal::BasisAfterPredecessor {
+            guard_index: index(guard), predecessor: predecessor.0,
+        }),
+        tx::Refusal::AssertFailed { guard } => Reason::AssertFailed(refusal::AssertFailed {
+            guard_index: index(guard), ..Default::default()
+        }),
         tx::Refusal::CounterBound { mutation } => index(mutation)
             .map_or(Reason::IncompleteHistory(Empty {}), |mutation_index| {
                 Reason::CounterBound(refusal::CounterBound { mutation_index })

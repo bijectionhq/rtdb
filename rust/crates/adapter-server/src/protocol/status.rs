@@ -112,6 +112,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::VectorWork(_)
         | Reason::Forbidden(_)
         | Reason::Unsupported(_)
+        | Reason::ReservationDisabled(_)
         | Reason::PinConflict(_)
         | Reason::NameTaken(_)
         | Reason::NoDecision(_)
@@ -178,7 +179,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::AppendEnvelopeExceeded(_)
         | Reason::LimitExceeded(_)
         | Reason::VectorWork(_) => Code::InvalidArgument,
-        Reason::Unsupported(_) => Code::Unimplemented,
+        Reason::Unsupported(_) | Reason::ReservationDisabled(_) => Code::Unimplemented,
         Reason::Overloaded(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_)
         | Reason::ReservationStockExhausted(_) | Reason::SpanBusy(_) => Code::ResourceExhausted,
         Reason::UnitErasedSinceDecision(_) | Reason::EraseRetired(_) => Code::Aborted,

@@ -368,6 +368,8 @@ rule CommitTransaction {
 -- A grant receipt survives settlement and lapse, including checkpoint and replay, and replaying its redemption cannot reopen the turn.
 -- Admission checks the count of raw sets and tokens, token widths, and nonempty sets before sorting and deduplicating.
 -- An invalid requirement or standing refuses InvalidReservationDescriptor.
+-- An ordering owner with reservations disabled refuses ReservationDisabled.
+-- A refusal supplies a guard ordinal or a missing-table name only when the deciding evidence names it.
 -- A requirement is covered if each of its sets is a superset of some standing set.
 -- Public is covered by every standing, including empty standing, which covers only Public.
 -- The live requirement is retained in the journal and checkpoint, and replay derives the same holder stock digest.

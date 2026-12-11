@@ -78,7 +78,7 @@ fn all_reasons() -> Vec<Reason> {
         }),
         Reason::LeadsTooFar(Empty {}),
         Reason::AssertFailed(refusal::AssertFailed {
-            guard_index: 0,
+            guard_index: Some(0),
             reservation_conflict: Bytes::from_static(b"conflict evidence"),
             reservation: Some(proto::ReservationGrant {
                 ticket: Some(proto::ReservationTicket {
@@ -101,7 +101,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::IncompleteHistory(Empty {}),
         Reason::ClockExhausted(Empty {}),
         Reason::BasisAfterPredecessor(refusal::BasisAfterPredecessor {
-            guard_index: 0,
+            guard_index: Some(0),
             predecessor: 1,
         }),
         Reason::CounterType(refusal::CounterType { mutation_index: 0 }),
@@ -322,7 +322,7 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
             position: 7,
             time_micros: Some(51),
         },
-        Reason::AssertFailed(refusal::AssertFailed { guard_index: 2, ..Default::default() }),
+        Reason::AssertFailed(refusal::AssertFailed { guard_index: Some(2), ..Default::default() }),
     );
     assert_eq!(recorded.effect(), Effect::NotApplied);
     assert!(recorded.recorded_cut.is_some());

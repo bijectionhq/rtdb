@@ -158,11 +158,11 @@ fn cause(reason: Reason) -> Result<Refusal> {
             floor: Version(reason.floor.ok_or("missing retired floor")?),
         },
         Reason::BasisAfterPredecessor(reason) => Refusal::BasisAfterPredecessor {
-            guard: reason.guard_index as usize,
+            guard: ordinal(reason.guard_index)?,
             predecessor: Version(reason.predecessor),
         },
         Reason::AssertFailed(reason) => Refusal::AssertFailed {
-            guard: reason.guard_index as usize,
+            guard: ordinal(reason.guard_index)?,
         },
         Reason::CounterBound(reason) => Refusal::CounterBound {
             mutation: reason.mutation_index as usize,

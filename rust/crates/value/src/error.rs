@@ -170,6 +170,7 @@ pub enum UnsupportedKind {
     Unsupported,
     /// The request needs a persisted schema this node cannot read yet: a node that reads it takes the request.
     BehindSchema,
+    ReservationDisabled,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -639,6 +640,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)) => "rtdb.error/incorrect-limit-exceeded-row-count",
             Self::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowDeadlines)) => "rtdb.error/incorrect-limit-exceeded-row-deadlines",
             Self::Unsupported(UnsupportedKind::Unsupported) => "rtdb.error/unsupported",
+            Self::Unsupported(UnsupportedKind::ReservationDisabled) => "rtdb.error/reservation-disabled",
             Self::Unsupported(UnsupportedKind::BehindSchema) => "rtdb.error/unsupported-behind-schema",
             Self::NotFound(NotFoundKind::NotFound) => "rtdb.error/not-found",
             Self::NotFound(NotFoundKind::Database) => "rtdb.error/not-found-database",
