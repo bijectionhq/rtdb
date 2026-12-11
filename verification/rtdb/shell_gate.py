@@ -18505,13 +18505,18 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_fold_meta_a_floor_raise_is_a_control_family_that_moves_the_catalog_floor_and_never_falls(self):
+        controls = (
+            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n"
+            "        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n        FencesEnrolled::NAME,\n"
+            "        CarriesFolded::NAME,\n    ];"
+        )
         self.check_rejected_replacements(
             "fold-meta",
             "the control families include the staging root edit alongside the existing fork and retention controls",
-            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n        CarriesFolded::NAME,\n    ];",
-            ("        HistoryWindow::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n        CarriesFolded::NAME,\n    ];",
-             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        TextSamplePublished::NAME,\n        PurgeLogged::NAME,\n        CarriesFolded::NAME,\n    ];",
-             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n        CarriesFolded::NAME,\n    ];"),
+            controls,
+            tuple(controls.replace(f"        {family}::NAME,\n", "") for family in (
+                "HistoryFloorRaised", "StagingRootEdit", "PurgeLogged", "FencesEnrolled",
+            )),
         )
         self.check_rejected_replacements(
             "fold-meta", "a control fold that raises the history floor raises the head catalog's read floor in the same fold",

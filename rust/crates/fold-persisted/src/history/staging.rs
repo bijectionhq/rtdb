@@ -378,9 +378,9 @@ mod tests {
 
     #[test]
     fn a_staging_directory_survives_a_checkpoint_without_advancing_the_row_cut() {
-        use crate::{catalog::roots::host_inventory, history::{DbHead, control_section}};
+        use crate::{catalog::roots::host_inventory, history::{DbHead, control_section}, sections::HistoryPin};
 
-        let initial = DbHead::genesis([1; 16]);
+        let initial = DbHead::genesis([1; 16]).witnessed(Timestamp(10));
         let directory = RootRef {
             address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
@@ -388,8 +388,13 @@ mod tests {
         let custody = RootRef { digest: PageDigest([8; 32]), ..directory.clone() };
         let held = StagingRoot::new(Some(directory.clone()), 2048, None, Some(custody)).unwrap();
         let stage = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: held.clone() };
-        let head = initial.fold_control(&control_section(&stage), 7).unwrap();
+        let pin = HistoryPin {
+            name: "reader".into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None,
+        };
+        let head = initial.fold_control(&control_section(&pin), 6).unwrap()
+            .fold_control(&control_section(&stage), 7).unwrap();
         assert_eq!(head.head(), initial.head());
+        assert_eq!(head.index().history_pin("reader").unwrap().at, Some(6));
         let recovered = DbHead::restore(&head.snapshots().unwrap(), &host_inventory()).unwrap();
         assert_eq!(recovered.staging_root(), &held);
         assert!(recovered.fold_control(&control_section(&stage), 8).is_err());

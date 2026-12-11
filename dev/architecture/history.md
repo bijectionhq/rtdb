@@ -141,4 +141,5 @@ Current catalog roots reach the staging tree, its live part bodies and its retai
 Fork birth references exclude the parent's staging graph.
 When a checkpoint supersedes that graph, its retirement record compares the objects reachable from the two checkpoints.
 Its control edit compares the exact predecessor and advances the register without moving the visible row cut.
+That edit uses the same control fold as fork pins, retention and current-open fence enrollments.
 Fork birth and restore start with an empty pending directory.

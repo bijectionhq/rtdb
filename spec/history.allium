@@ -507,6 +507,7 @@ rule ControlEntryFoldsAtTheHead {
     -- A frame that carries no transaction folds at the head without advancing its cut: the head cut is the last transaction folded (Pass B §3.4 reading, bx-switch).
     -- Its keeper witness raises the head's witnessed lower bound, which never falls, and expires the pins it passes.
     -- Its control sections (fork pins, their release and materialization, history pins and their release, the history window) route through the index's one section routing, stamped at the frame's version, so a history pin records the version it was logged at and a renewal names an earlier one.
+    -- Staging root edits and fence enrollments also fold through that routing at the frame's version without moving the transaction cut.
     -- A writer checks a control record against its head by folding the very section it is about to log; a refusal leaves the head standing.
     when: ControlEntryFolded(fold, frame)
     requires: frame.version.value > fold.head.version.value
