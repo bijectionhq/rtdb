@@ -202,6 +202,7 @@ entity TypedRead {
     -- Collection releases held records below the authoritative floor.
     -- A restore retires prior-incarnation records.
     -- A family erase retires the single-log held records intersecting the erase under its purge work.
+    -- A placed Publish opens its answer guards at rest through home's custody, judging the record's premise against every owner head and the authoritative floor.
     -- The family erase judges each placed record whole through its manifest and retires only an intersecting record, the manifest first and then every extent it names.
     -- The recorded answer compares its digest after a candidate change and retains the signed ranges and clocks of the observation.
     -- The summary inputs used to update live counts, groups and totals are absent from the recorded answer dependency.

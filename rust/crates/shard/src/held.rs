@@ -23,10 +23,12 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
+use rtdb_typed::recorded_answer::RecordedAnswer;
 use rtdb_unit_store::held_answers::{HeldAnswers, HeldManifest, HeldPart};
-use rtdb_value::error::Result;
+use rtdb_value::{coord::Version, error::Result};
 use uuid::Uuid;
 
 use super::own_log::ShardDatabases;
@@ -77,6 +79,9 @@ impl HeldCustody {
         Ok((manifest, record))
     }
 
+    /// The held body `address` names at home: a whole record one log served, or a placed set's manifest.
+    async fn at_home(&self, address: AnswerHandle) -> Result<bytes::Bytes> { self.at(self.home)?.get(address).await }
+
     /// Adopts the parts the retired owner database `database` holds into home's before its disposal sweeps them (SHARD-v2 R42):
     /// a set that names the retired database stays whole while its cut is retained, and its adopted parts lapse with home's
     /// floor. A database the node no longer keeps has nothing left to adopt.
@@ -94,6 +99,35 @@ impl HeldCustody {
             }
         }
         Ok(())
+    }
+}
+
+/// The held answers a writer redeems while it holds every owner at rest, as a placed Publish opens its answer guards
+/// (ix-placeset SHARD handoff): the writer cannot ask its own control queue for custody then, so it judges each placed record
+/// against the owners' heads it already holds at rest. A record one log served is answered as is; its premise is judged where
+/// the guard is decided. A placed record is judged here under the same dependency-scoped certificate (SHARD-v2 R52) and
+/// authoritative floor (R42) as a read's redemption.
+pub(crate) struct RestingAnswers<'a> {
+    pub(crate) custody: HeldCustody,
+    /// Every owner's head at rest: home's and every owner's that owns cells.
+    pub(crate) heads: &'a BTreeMap<ShardId, HeadState>,
+}
+
+#[async_trait::async_trait]
+impl<'a> rtdb_tx::transact::AnswerHolds for RestingAnswers<'a> {
+    async fn redeem(&self, address: AnswerHandle) -> Result<bytes::Bytes> {
+        let body = self.custody.at_home(address).await?;
+        if RecordedAnswer::is_held_body(&body) { return Ok(body); }
+        let (manifest, record) = self.custody.redeem(address).await?;
+        let at = Version(manifest.position());
+        let floor = self.heads.values().filter_map(|head| head.meta.raised_floor()).max_by_key(|raised| raised.position);
+        crate::read::retired_below(floor, at).map_err(|_| AnswerReadToken::invalid())?;
+        let erasure = RecordedAnswer::held_erasure(&record)?;
+        for head in self.heads.values() {
+            head.check_not_undone(at.0).map_err(|_| AnswerReadToken::invalid())?;
+            head.check_answer_erasure(&erasure)?;
+        }
+        Ok(record.into())
     }
 }
 
@@ -160,6 +194,27 @@ mod tests {
         }
         assert!(custody.redeem(reached).await.is_err(), "the reached set is retired");
         assert!(custody.redeem(unrelated).await.is_ok(), "the unrelated set is kept, every part with it");
+    }
+
+    /// ix-placeset SHARD handoff: a Publish's answer guard opens at rest through the same custody. A record one log served is
+    /// answered as is, and a placed set whose joined record carries no admitted dependencies is refused, never judged as
+    /// premise-free. Written unrun; the held-body tag bytes are a guessed fixture of `rtdb_typed::recorded_answer`.
+    #[tokio::test]
+    async fn a_publish_opens_held_answers_at_rest_under_the_scoped_premise() {
+        use rtdb_tx::transact::AnswerHolds as _;
+        let (custody, databases) = custody();
+        let whole = b"rtdb.held-answer\x02 one log's record".to_vec();
+        let single = AnswerHandle::from_body(5, &whole);
+        databases.held(Uuid::from_u128(10)).unwrap().put(single, whole.clone()).await.unwrap();
+        let heads = BTreeMap::from([(ShardId::HOME, HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &rtdb_unit_store::memory::writer(),
+            rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+            rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
+        ))]);
+        let resting = RestingAnswers { custody: custody.clone(), heads: &heads };
+        assert_eq!(resting.redeem(single).await.unwrap().as_ref(), whole.as_slice());
+        let placed = custody.hold(5, parts()).await.unwrap();
+        assert!(resting.redeem(placed).await.is_err(), "a placed record is judged through its own premise");
     }
 
     /// SHARD-v2 R42: a set survives the retirement of an owner it names: home adopts the owner's part before its database is

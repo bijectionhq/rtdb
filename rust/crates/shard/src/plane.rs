@@ -238,7 +238,8 @@ impl Plane for ShardPlane {
         &self, core: &mut WriterCore, ground: rtdb_writer::publication::StagingGround, op: rtdb_writer::publication::PublicationOp,
     ) -> Result<rtdb_writer::publication::PublicationAnswer> {
         let buffers = core.buffers();
-        core.sharded_or_refuse()?.publication(ground, op, buffers).await
+        let guards = crate::sharded::GuardKeys { database: core.options().database, tokens: core.token_keys() };
+        core.sharded_or_refuse()?.publication(ground, op, buffers, guards).await
     }
 
     fn owner_job_roots(&self, core: &WriterCore, horizon: Timestamp, epoch: u64) -> Vec<rtdb_maintenance::jobs::JobRoot> {

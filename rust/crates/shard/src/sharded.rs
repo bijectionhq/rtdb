@@ -50,6 +50,7 @@ use super::{
 
 pub(crate) mod owner_jobs;
 mod publication;
+pub(crate) use publication::GuardKeys;
 
 /// Whether a runtime on `node` starts the shard seated on `seat` (SHARD-v2 R4): a node starts exactly the shards seated on
 /// it. A shard no `Place` seated starts only in the in-process configuration, which names no node; a production node seats

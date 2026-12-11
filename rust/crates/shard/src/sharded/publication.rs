@@ -37,10 +37,19 @@ use crate::{DatabaseHeads, HomeView, ParticipantHeads, ShardRequest, StreamTail,
 
 fn moved(message: &'static str) -> Anomaly { Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, message) }
 
+/// What opens a Publish's witness and answer guards: home's database and the token keys its seals are made under.
+pub(crate) struct GuardKeys {
+    pub(crate) database: uuid::Uuid,
+    pub(crate) tokens: Arc<dyn rtdb_keys::tokens::TokenKeyRing>,
+}
+
 impl Sharded {
     /// Runs `op` over writers at rest with `ground`, the staging ground the writer supplied for it; `buffers` are the writer's, which
-    /// read an owner seated on another node at its durable head.
-    pub(crate) async fn publication(&mut self, ground: StagingGround, op: PublicationOp, buffers: Arc<BufferPool>) -> Result<PublicationAnswer> {
+    /// read an owner seated on another node at its durable head. `guards` are home's database and token keys, which open a
+    /// Publish's witness and answer guards.
+    pub(crate) async fn publication(
+        &mut self, ground: StagingGround, op: PublicationOp, buffers: Arc<BufferPool>, guards: GuardKeys,
+    ) -> Result<PublicationAnswer> {
         self.rest().await?;
         match op {
             PublicationOp::Stage { id, key, expected, part, protected } => {
@@ -50,7 +59,8 @@ impl Sharded {
                 self.abandon_across(&ground, &buffers, &id, manifest, witnessed_lo, expires_at).await.map(PublicationAnswer::Abandoned)
             }
             PublicationOp::Publish { id, manifest, tail, within, visibility, expiry, turn } => {
-                self.publish_across(&ground, &buffers, &id, manifest, tail, within, visibility, expiry, turn).await.map(PublicationAnswer::Published)
+                self.publish_across(&ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn).await
+                    .map(PublicationAnswer::Published)
             }
         }
     }
@@ -278,7 +288,8 @@ impl Sharded {
 
     #[allow(clippy::too_many_arguments)]
     async fn publish_across(
-        &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, id: &PublicationId, manifest: Digest, tail: Option<Part>,
+        &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, guards: &GuardKeys, id: &PublicationId, manifest: Digest,
+        tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, expiry: Option<Timestamp>, turn: rtdb_typed::reservation::Turn,
     ) -> Result<Receipt> {
         let heads = self.heads(buffers).await?;
@@ -288,6 +299,11 @@ impl Sharded {
         let request = ground.directory().prepare_publish_across(
             &holdings, id, manifest, tail.as_ref(), within, visibility.clone(), home.snapshot(),
         ).await?;
+        // The publication's witness and answer guards open here, as one owner's Publish opens them before it decides
+        // (ix-placeset SHARD handoff). A placed answer is redeemed through home's custody and judged against the owners' heads
+        // this writer holds at rest, under its own dependencies and the authoritative floor (SHARD-v2 R42, R52).
+        let resting = crate::held::RestingAnswers { custody: self.held_custody(guards.database), heads: &heads };
+        let request = request.open_adapter_witnesses(guards.database, guards.tokens.as_ref(), &resting).await;
         // SHARD-v2 §5.1 K1, K4-K6 (R56): a Publish whose terminal part erases by unit is one scoped erase `Xact`, the erase and the
         // parts' writes atomic at its one grant: its coordinator freezes the units, takes the scoped grant over their family, every
         // settling owner and every owner its rows land at, and puts the units' closure in every share, with each owner's
