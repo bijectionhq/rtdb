@@ -495,7 +495,6 @@ impl LifecycleActs {
                                 dropped_set,
                                 SealOp::End { expected_version: version, decision },
                                 version + 1,
-                                lsn,
                             );
                             let tenancy = self.residency.tenancy(child);
                             match self.execute_seal_plan_locked(child, &tenancy, plan, Vec::new()).await? {
@@ -562,7 +561,6 @@ impl LifecycleActs {
             dropped,
             SealOp::End { expected_version: version, decision },
             version + 1,
-            lsn,
         );
         match self.execute_seal_plan(db, plan, records).await? {
             SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: lsn }),
@@ -645,7 +643,6 @@ impl LifecycleActs {
             after,
             SealOp::End { expected_version: version, decision },
             version + 1,
-            lsn,
         );
         match self.execute_seal_plan(db, plan, Vec::new()).await? {
             SealOutcome::Sealed { .. } => {
@@ -702,7 +699,6 @@ impl LifecycleActs {
             after,
             SealOp::DeclareLost { expected_version: version, successor, end_position: lsn, evidence },
             version + 1,
-            lsn,
         );
         match self.execute_seal_plan(db, plan, records(born.loss_cut.clone())).await {
             Ok(SealOutcome::Sealed { .. }) => Ok(loss_outcome(db, successor, lsn, born)),
@@ -785,7 +781,6 @@ impl LifecycleActs {
             seal: SealOp::Restore { expected_version: version, target_position, next_standing: current, retry_digest, kept },
             exact: after,
             successor_version: version + 1,
-            sealed_lsn: target_position,
         };
         match self.execute_seal_plan(db, plan, Vec::new()).await? {
             SealOutcome::Sealed { writer_epoch, lsn: marker_position, .. } => {
@@ -818,7 +813,7 @@ impl LifecycleActs {
         let decision = TerminalDecision::Moved { to_pool: to_pool.as_str().to_owned(), end_position: lsn };
         current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
         let moved = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
-        let plan = SealPlan::unbracketed(SealOp::End { expected_version: version, decision }, moved, version + 1, lsn);
+        let plan = SealPlan::unbracketed(SealOp::End { expected_version: version, decision }, moved, version + 1);
         match self.execute_seal_plan(db, plan, Vec::new()).await? {
             SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
             SealOutcome::Equivocated(_) => Err(quarantined_during("pool move")),
@@ -830,7 +825,7 @@ impl LifecycleActs {
     /// both reports of the destination's derivation, and binds `name` here after the seal. The
     /// route still names `from_pool`: the desk moves it once this name binds.
     pub async fn adopt(&self, db: Db, name: Option<&DatabaseName>, from_pool: Pool) -> Result<LifecycleOutcome> {
-        let (source_version, lsn, carried) = self.heads.moved_standing(db, &from_pool).await?;
+        let (source_version, _, carried) = self.heads.moved_standing(db, &from_pool).await?;
         let version = source_version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
         let next_standing = carried
             .step(StandingEvent::PoolMove { next_head_version: version })
@@ -841,7 +836,6 @@ impl LifecycleActs {
             after,
             SealOp::Adopt { from_pool, next_standing },
             version,
-            lsn,
         );
         let records = name.map(|name| PostSealRecord::Name(NameWrite::Bind { name: name.clone(), db, route: RouteClaim::Keep }))
             .into_iter().collect();
@@ -881,12 +875,12 @@ impl LifecycleActs {
 
     /// [`Self::park`] for a caller that already holds `tenancy`'s turn.
     pub(super) async fn park_locked(&self, db: Db, tenancy: &Tenancy) -> Result<SealOutcome> {
-        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        let (version, _, current) = self.heads.read_standing(db).await?;
         if let Standing::Ended(_) = current {
             return Err(ended(db));
         }
         let parked = self.heads.derive(db, Disposition::Parked).await?;
-        let plan = SealPlan::for_park(parked, SealOp::Park { expected_version: version, next_standing: current }, version + 1, lsn);
+        let plan = SealPlan::for_park(parked, SealOp::Park { expected_version: version, next_standing: current }, version + 1);
         self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await
     }
 
@@ -938,10 +932,10 @@ impl LifecycleActs {
             verified
         };
         self.heads.install_quarantine_successor(db, &evidence, seal, verified_through).await?;
-        let (version, lsn, _) = self.heads.read_standing(db).await?;
+        let (version, _, _) = self.heads.read_standing(db).await?;
         let next_standing = verified.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
-        let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: version, next_standing }, exact, version + 1, lsn);
+        let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: version, next_standing }, exact, version + 1);
         if let SealOutcome::Equivocated(_) = self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
             return Err(quarantined_during("quarantine clearance"));
         }
@@ -997,7 +991,6 @@ impl LifecycleActs {
             dropped_set,
             SealOp::End { expected_version: view.version, decision },
             view.version + 1,
-            view.position,
         );
         match self.execute_seal_plan_locked(db, tenancy, plan, vec![PostSealRecord::DropEvidence(drop_record)]).await? {
             SealOutcome::Sealed { .. } => Ok(true),

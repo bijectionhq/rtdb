@@ -5,8 +5,8 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "the drop plan records drop evidence and seals via SealPlan::for_drop": "let\\s+records\\s*=\\s*vec!\\[\\s*PostSealRecord::DropEvidence\\(record\\),\\s*PostSealRecord::Name\\(NameWrite::Drop\\s*\\{\\s*name:\\s*name\\.clone\\(\\),\\s*db\\s*\\}\\),\\s*\\];[\\s\\S]*?let\\s+plan\\s*=\\s*SealPlan::for_drop\\(\\s*&standing,\\s*dropped,\\s*SealOp::End\\s*\\{\\s*expected_version:\\s*version,\\s*decision\\s*\\},\\s*version\\s*\\+\\s*1,\\s*lsn,\\s*\\);",
-        "an unbound end seals via SealPlan::for_drop": "let\\s+plan\\s*=\\s*SealPlan::for_drop\\(\\s*&standing,\\s*dropped,\\s*SealOp::End\\s*\\{\\s*expected_version:\\s*version,\\s*decision\\s*\\},\\s*version\\s*\\+\\s*1,\\s*lsn,\\s*\\);"
+        "the drop plan records drop evidence and seals via SealPlan::for_drop": "let\\s+records\\s*=\\s*vec!\\[\\s*PostSealRecord::DropEvidence\\(record\\),\\s*PostSealRecord::Name\\(NameWrite::Drop\\s*\\{\\s*name:\\s*name\\.clone\\(\\),\\s*db\\s*\\}\\),\\s*\\];[\\s\\S]*?let\\s+plan\\s*=\\s*SealPlan::for_drop\\(\\s*&standing,\\s*dropped,\\s*SealOp::End\\s*\\{\\s*expected_version:\\s*version,\\s*decision\\s*\\},\\s*version\\s*\\+\\s*1,\\s*\\);",
+        "an unbound end seals via SealPlan::for_drop": "async\\s+fn\\s+end_unbound_locked\\([\\s\\S]*?let\\s+plan\\s*=\\s*SealPlan::for_drop\\(\\s*&standing_set,\\s*dropped_set,\\s*SealOp::End\\s*\\{\\s*expected_version:\\s*view\\.version,\\s*decision\\s*\\},\\s*view\\.version\\s*\\+\\s*1,\\s*\\);"
       }
     },
     {

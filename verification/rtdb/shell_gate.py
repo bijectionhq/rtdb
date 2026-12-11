@@ -4256,11 +4256,20 @@ class ShellTests(unittest.TestCase):
                 "            dropped,\n"
                 "            SealOp::End { expected_version: version, decision },\n"
                 "            version + 1,\n"
-                "            lsn,\n"
                 "        );")
         self.check_rejected_replacements(
-            "drop-deadline", "an unbound end seals via SealPlan::for_drop",
+            "drop-deadline", "the drop plan records drop evidence and seals via SealPlan::for_drop",
             plan, (plan.replace("SealPlan::for_drop", "SealPlan::unbracketed"),),
+        )
+        unbound = ("let plan = SealPlan::for_drop(\n"
+                   "            &standing_set,\n"
+                   "            dropped_set,\n"
+                   "            SealOp::End { expected_version: view.version, decision },\n"
+                   "            view.version + 1,\n"
+                   "        );")
+        self.check_rejected_replacements(
+            "drop-deadline", "an unbound end seals via SealPlan::for_drop",
+            unbound, (unbound.replace("SealPlan::for_drop", "SealPlan::unbracketed"),),
         )
 
     def test_drop_record_cannot_replace_the_first_deadline(self):
@@ -4917,12 +4926,14 @@ class ShellTests(unittest.TestCase):
              "std::cmp::Ordering::Less => ReportApplied::Updated { position: incoming_pos, set: normalized, superseded: Vec::new() },"),
             (derive, "if disposition == Disposition::Parked &&", "if disposition != Disposition::Ended(EndDisposition::Moved) &&"),
             (derive, "Disposition::Ended(EndDisposition::Moved) => return DueSet::empty(),", "Disposition::Ended(EndDisposition::Moved) => {}"),
-            ("a seal plan's cover joins the standing set with the exact one, and its reports sit at the successor version, cover then sealed",
+            ("a seal plan joins the standing set with the exact one and reports the cover at the planned successor version",
              "let joined = standing.join(&exact);", "let joined = exact.clone();"),
-            ("a seal plan's cover joins the standing set with the exact one, and its reports sit at the successor version, cover then sealed",
-             "ReportPosition::cover(self.successor_version)", "ReportPosition::sealed(self.successor_version, self.sealed_lsn)"),
+            ("a seal plan joins the standing set with the exact one and reports the cover at the planned successor version",
+             "ReportPosition::cover(self.successor_version)", "ReportPosition::cover(0)"),
             ("a seal plan reports its cover before the seal and its exact set after it",
              "            self.due_reporter.report(db.0, plan.cover_position(), cover).await?;\n", "            let _ = cover;\n"),
+            ("a seal plan reports its cover before the seal and its exact set after it",
+             "ReportPosition::sealed(*version, *lsn)", "ReportPosition::sealed(plan.successor_version, plan.sealed_lsn)"),
             (fire, "HeadFireState::Suspended => Ok(FireOutcome::Deferred),", "HeadFireState::Suspended => Ok(FireOutcome::Superseded),"),
             ("a report arms its invitations before the record CAS",
              "for due in crate::due::due_commit(&set) {", "for due in Vec::<crate::due::Due>::new() {"),

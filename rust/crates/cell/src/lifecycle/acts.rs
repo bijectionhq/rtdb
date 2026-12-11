@@ -48,10 +48,9 @@ pub struct SealPlan<S> {
     pub cover: Option<DueSet>,
     /// The seal transition to apply on the head register.
     pub seal: S,
-    /// Mandatory post-seal exact report written at `(successor_version, Sealed(sealed_lsn))`.
+    /// Mandatory post-seal exact report at the confirmed head version and LSN.
     pub exact: DueSet,
     pub successor_version: u64,
-    pub sealed_lsn: u64,
 }
 
 impl<S> SealPlan<S> {
@@ -62,17 +61,16 @@ impl<S> SealPlan<S> {
         exact: DueSet,
         seal: S,
         successor_version: u64,
-        sealed_lsn: u64,
     ) -> Self {
         let joined = standing.join(&exact);
         let cover = (joined != *standing).then_some(joined);
-        Self { cover, seal, exact, successor_version, sealed_lsn }
+        Self { cover, seal, exact, successor_version }
     }
 
     /// Park always writes BOTH cover and exact (after the serving region has ended and its
     /// supervisors have joined; T11a-C).
-    pub fn for_park(parked_set: DueSet, seal: S, successor_version: u64, sealed_lsn: u64) -> Self {
-        Self { cover: Some(parked_set.clone()), seal, exact: parked_set, successor_version, sealed_lsn }
+    pub fn for_park(parked_set: DueSet, seal: S, successor_version: u64) -> Self {
+        Self { cover: Some(parked_set.clone()), seal, exact: parked_set, successor_version }
     }
 
     /// Drop always writes BOTH cover (`standing ⊔ dropped`) and exact (`dropped`).
@@ -81,23 +79,18 @@ impl<S> SealPlan<S> {
         dropped_set: DueSet,
         seal: S,
         successor_version: u64,
-        sealed_lsn: u64,
     ) -> Self {
         let cover = standing.join(&dropped_set);
-        Self { cover: Some(cover), seal, exact: dropped_set, successor_version, sealed_lsn }
+        Self { cover: Some(cover), seal, exact: dropped_set, successor_version }
     }
 
     /// Unbracketed plan when the cover adds nothing (wake, takeover, resume reseal, move-out).
-    pub fn unbracketed(seal: S, exact: DueSet, successor_version: u64, sealed_lsn: u64) -> Self {
-        Self { cover: None, seal, exact, successor_version, sealed_lsn }
+    pub fn unbracketed(seal: S, exact: DueSet, successor_version: u64) -> Self {
+        Self { cover: None, seal, exact, successor_version }
     }
 
     pub const fn cover_position(&self) -> ReportPosition {
         ReportPosition::cover(self.successor_version)
-    }
-
-    pub const fn exact_position(&self) -> ReportPosition {
-        ReportPosition::sealed(self.successor_version, self.sealed_lsn)
     }
 }
 
@@ -403,7 +396,6 @@ impl LifecycleActs {
         post_seal_records: Vec<PostSealRecord>,
     ) -> Result<SealOutcome> {
         let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::End { .. } | SealOp::DeclareLost { .. });
-        let exact_position = plan.exact_position();
 
         // 1. Pre-seal cover report (when needed).
         if let Some(cover) = &plan.cover {
@@ -412,10 +404,13 @@ impl LifecycleActs {
 
         // 2. Execute seal; abort before End on equivocation and record quarantine instead.
         let outcome = self.heads.apply_seal(db, plan.seal).await?;
-        if let SealOutcome::Equivocated(report) = &outcome {
-            self.record_equivocation_quarantine(db, tenancy, report).await?;
-            return Ok(outcome);
-        }
+        let exact_position = match &outcome {
+            SealOutcome::Sealed { version, lsn, .. } => ReportPosition::sealed(*version, *lsn),
+            SealOutcome::Equivocated(report) => {
+                self.record_equivocation_quarantine(db, tenancy, report).await?;
+                return Ok(outcome);
+            }
+        };
 
         // Once a Park or End seal has landed, tenancy release is obligatory; exact report and
         // hygiene failures are retried separately without leaving a seat held on Suspended/Ended.
@@ -500,7 +495,6 @@ impl LifecycleActs {
             parked_set,
             SealOp::Park { expected_version: version, next_standing: suspended },
             version + 1,
-            lsn,
         );
         let outcome = self.execute_seal_plan(db, plan, Vec::new()).await?;
 
@@ -558,8 +552,8 @@ impl LifecycleActs {
             }
             outcome
         };
-        let (seated_version, seated_lsn) = match seat_outcome {
-            SealOutcome::Sealed { version, lsn, .. } => (version, lsn),
+        let seated_version = match seat_outcome {
+            SealOutcome::Sealed { version, .. } => version,
             SealOutcome::Equivocated(_) => {
                 return Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "Writer equivocated while seating resume successor; database quarantined"));
             }
@@ -573,7 +567,6 @@ impl LifecycleActs {
             SealOp::CommitStanding { expected_version: seated_version, next_standing: serving },
             serving_set,
             seated_version + 1,
-            seated_lsn,
         );
         let outcome = self.execute_seal_plan(db, plan, Vec::new()).await?;
         match outcome {
@@ -604,11 +597,13 @@ mod tests {
     #[derive(Default)]
     struct Trace {
         events: Mutex<Vec<String>>,
+        reports: Mutex<Vec<ReportPosition>>,
         standing: Mutex<(u64, u64, Standing)>,
         equivocate_next: Mutex<bool>,
         fail_next_seat: Mutex<bool>,
         fail_next_exact_report: Mutex<bool>,
         fail_next_hygiene: Mutex<bool>,
+        restore_marker_lsn: Mutex<Option<u64>>,
         epoch: Mutex<u64>,
         births: Mutex<Vec<(Db, BirthPlan)>>,
         windows: Mutex<Vec<(Db, Duration)>>,
@@ -640,6 +635,7 @@ mod tests {
                 format!("exact:v{}", position.head_version)
             };
             self.events.lock().push(label);
+            self.reports.lock().push(position);
             Box::pin(async { Ok(()) })
         }
     }
@@ -712,7 +708,7 @@ mod tests {
                 SealOp::Restore { expected_version, target_position, next_standing, .. } => {
                     assert_eq!(state.0, expected_version, "restore expected_version mismatch");
                     state.0 += 1;
-                    state.1 = target_position;
+                    state.1 = (*self.restore_marker_lsn.lock()).unwrap_or(target_position);
                     state.2 = next_standing;
                     self.events.lock().push(format!("restore:v{}:@{target_position}", state.0));
                 }
@@ -950,7 +946,6 @@ mod tests {
             dropped_set,
             SealOp::End { expected_version: 7, decision: TerminalDecision::Dropped { end_position: 10 } },
             8,
-            10,
         );
         let res = acts.execute_seal_plan(db, drop_plan, Vec::new()).await.unwrap();
         assert!(matches!(res, SealOutcome::Equivocated(_)));
@@ -1265,6 +1260,17 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(past.code.name, "rtdb.multi/restore-target");
+    }
+
+    #[tokio::test]
+    async fn restore_due_report_is_sealed_at_the_confirmed_marker_lsn() {
+        let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(31));
+        *trace.restore_marker_lsn.lock() = Some(11);
+
+        acts.restore(db, 6, None, Duration::from_secs(60), [1; 32]).await.unwrap();
+
+        assert_eq!(*trace.reports.lock(), [ReportPosition::cover(5), ReportPosition::sealed(5, 11)]);
     }
 
     #[tokio::test]
