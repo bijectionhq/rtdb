@@ -880,6 +880,11 @@ impl ShardPlacement {
     /// The version of the last `Place` folded: the map's version, which a `Moved` refusal names.
     pub fn version(&self) -> u64 { self.version }
 
+    /// The oldest cut the map answers: the version its trail of `Place` folds begins at, or its own version where it holds no
+    /// trail (a map restored from a root). A `Place` at or below it is named by no change of the map, so a cell a shard other
+    /// than home owns with no `Place` found was moved to it there (SHARD-v2 R60 P1 §4, D′'s evidence of adoption).
+    pub fn trail_floor(&self) -> u64 { self.trail.0.first().map_or(self.version, |step| step.version) }
+
     /// The shard that owns `cell`, and its epoch: the row-scoped owner at the map's version.
     pub fn owner(&self, cell: Cell) -> Owner { self.owner_in(&self.ranges, &self.epochs, cell) }
 
@@ -903,6 +908,16 @@ impl ShardPlacement {
     /// not adopted. Replays from the map alone, so a recovered home, a follower and the cell's hot-home replay give the
     /// verdict the shard's own readers give.
     pub fn custody_at(&self, cell: Cell, at: u64, roots: &[crate::catalog::ShardRoot]) -> Result<Custody> {
+        self.custody_judged(cell, at, at, roots)
+    }
+
+    /// [`Self::custody_at`] with the adoption judged at `judged` (at or above `at`) rather than at `at` (SHARD-v2 R60 P1 §4, the
+    /// owner's ruling on D′): the owner of `cell` at `at` and the `Place` at or below `at` that gave it the cell, adopted where
+    /// home recorded its `Adopted` at or below `judged`, or one of `roots` lies above the `Place`. A birth at `u` that finds a
+    /// cell's owner had not adopted its `Place` by `u` asks the giver, the owner just below that `Place`, and judges the giver's
+    /// own adoption at `u` as well: home records an `Adopted` after the receiver's stream holds it, so a giver's record may land
+    /// after it gave the cell on.
+    pub fn custody_judged(&self, cell: Cell, at: u64, judged: u64, roots: &[crate::catalog::ShardRoot]) -> Result<Custody> {
         let owner = self.owner_at(cell, at)?;
         if owner.shard == ShardId::HOME {
             return Ok(Custody { owner, place: None, adopted: true });
@@ -911,7 +926,7 @@ impl ShardPlacement {
             .find(|change| change.to == owner && change.places.iter().any(|range| range.holds(cell)))
             .map(|change| change.version);
         let adopted = place.is_none_or(|place| {
-            self.adoptions.get(&owner.shard.0).and_then(|places| places.get(&place)).is_some_and(|recorded| *recorded <= at)
+            self.adoptions.get(&owner.shard.0).and_then(|places| places.get(&place)).is_some_and(|recorded| *recorded <= judged)
                 || roots.iter().any(|root| root.shard == owner.shard && root.frontier.0 > place)
         });
         Ok(Custody { owner, place, adopted })

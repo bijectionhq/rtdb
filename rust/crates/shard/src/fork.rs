@@ -39,7 +39,13 @@ pub const FORK_UNFLUSHED: &str = "rtdb.shard/fork-unflushed";
 /// is later. A root below the `Place` that gave the shard its cells lists the files of its giver's base by reference without
 /// the cells' rows the shard adopted since, so Lemma A answers those cells from it only at or above that `Place`.
 pub fn fork_frontier(placement: &ShardPlacement, shard: ShardId, c: Version) -> Version {
-    Version(placement.adopted_places(shard).max().unwrap_or(0).max(c.0))
+    fork_frontier_at(placement, shard, c, Version(placement.version()))
+}
+
+/// [`fork_frontier`] of a birth at `u` read from a map that may have moved on since: `c`, or the last `Place` the shard adopted
+/// at or below `u` where that is later. A `Place` above `u` gave it nothing the birth reads.
+pub fn fork_frontier_at(placement: &ShardPlacement, shard: ShardId, c: Version, u: Version) -> Version {
+    Version(placement.adopted_places(shard).filter(|place| *place <= u.0).max().unwrap_or(0).max(c.0))
 }
 
 /// The shards other than home that own a place and whose root `listed` names no frontier at or above [`fork_frontier`]: those a
@@ -93,14 +99,24 @@ pub struct OwnerListing {
 /// installed through `home`, home's head at rest, and its cells at `u` as its share. Refused [`FORK_UNFLUSHED`] where such an owner
 /// lists no root reaching it: a child born short of one would miss that owner's rows below `c`. None at N = 1.
 pub async fn birth_listings(home: &HeadState, roots: &[ShardRoot], placement: &ShardPlacement, c: Version) -> Result<Vec<OwnerListing>> {
-    let u = placement.version();
+    birth_listings_at(home, roots, placement, c, Version(placement.version())).await
+}
+
+/// [`birth_listings`] at the birth's one `u` read from a map that may have moved on since (SHARD-v2 R60 P1 §4): every owner other
+/// than home that held a cell at `u`, its cells at `u` as its share, with the newest of `roots` reaching `c` and the last `Place` it
+/// adopted at or below `u`. A child's deadline state is composed after its catalog, from home's head as it stands then, and reads
+/// each listing at the birth's `u`, never at the map's head. Refused [`FORK_UNFLUSHED`] as [`birth_listings`] is, and
+/// `PLACEMENT_TRIMMED` where the trail no longer reaches `u`.
+pub async fn birth_listings_at(
+    home: &HeadState, roots: &[ShardRoot], placement: &ShardPlacement, c: Version, u: Version,
+) -> Result<Vec<OwnerListing>> {
     let mut listings = Vec::new();
     for shard in placement.shards().filter(|&shard| shard != ShardId::HOME) {
-        let share = CellMask::of(placement.cells_of_at(shard, u)?);
+        let share = CellMask::of(placement.cells_of_at(shard, u.0)?);
         if share.is_empty() {
             continue;
         }
-        let needed = fork_frontier(placement, shard, c);
+        let needed = fork_frontier_at(placement, shard, c, u);
         let root = roots.iter().filter(|root| root.shard == shard && root.frontier >= needed)
             .max_by_key(|root| (root.frontier, root.through)).cloned()
             .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_UNFLUSHED,

@@ -160,7 +160,7 @@ fn a_split_member_place_names_each_of_its_owners_as_a_custodian_of_the_cursor() 
 fn a_birth_resolves_each_deadline_holder_at_its_version_not_at_the_head() {
     use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
     use rtdb_fold_persisted::history::ShardPlacement;
-    use crate::{DeadlineHolders, deadline_owner_in, deadline_owner_in_at, reaction_holders_in_at};
+    use crate::{DeadlineHolders, Unadopted, deadline_owner_in, deadline_owner_in_at, reaction_holders_in_at};
     let home = uuid::Uuid::from_u128(1);
     let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
     let (low, high) = (0x50u64 << 56, 0x51u64 << 56);
@@ -172,20 +172,155 @@ fn a_birth_resolves_each_deadline_holder_at_its_version_not_at_the_head() {
         .fold_record(&ShardRecord::Adoption { place: 20, shard: ShardId(2) }, 22).unwrap();
     let cell = rtdb_value::cell::Cell::At(low | 0x8000_0000);
 
-    assert_eq!(deadline_owner_in_at(&placement, &[], home, cell, Version(9)).unwrap().shard, ShardId::HOME, "before the Place, home's");
-    let unadopted = deadline_owner_in_at(&placement, &[], home, cell, Version(12)).unwrap_err();
+    assert_eq!(deadline_owner_in_at(&placement, &[], home, cell, Version(9), Unadopted::Refuse).unwrap().shard, ShardId::HOME, "before the Place, home's");
+    let unadopted = deadline_owner_in_at(&placement, &[], home, cell, Version(12), Unadopted::Refuse).unwrap_err();
     assert_eq!(unadopted.code, crate::errors::DEADLINE_HOLDER_UNADOPTED, "at 12 shard 1 owned the cell but had not adopted it");
-    let at_u = deadline_owner_in_at(&placement, &[], home, cell, Version(15)).unwrap();
+    let at_u = deadline_owner_in_at(&placement, &[], home, cell, Version(15), Unadopted::Refuse).unwrap();
     assert_eq!((at_u.shard, at_u.place), (ShardId(1), Some(Version(10))), "at 15 the holder is shard 1, though shard 2 holds it now");
     assert_eq!(deadline_owner_in(&placement, &[], home, cell, |_, _| false).unwrap().shard, ShardId(2), "the head's holder is shard 2");
 
     let split = rtdb_value::id::Place::At([0x50, 0, 0, 0]);
-    let holders = reaction_holders_in_at(&placement, &[], home, split, Version(15)).unwrap();
+    let holders = reaction_holders_in_at(&placement, &[], home, split, Version(15), Unadopted::Refuse).unwrap();
     let DeadlineHolders::Custodians(custodians) = &holders else { panic!("a place split at u names its custodians: {holders:?}") };
     assert_eq!(custodians.iter().map(|owner| owner.shard).collect::<Vec<_>>(), vec![ShardId::HOME, ShardId(1)]);
     let whole = rtdb_value::id::Place::At([0x60, 0, 0, 0]);
-    assert_eq!(reaction_holders_in_at(&placement, &[], home, whole, Version(15)).unwrap().one().map(|owner| owner.shard), Some(ShardId::HOME));
-    assert_eq!(reaction_holders_in_at(&placement, &[], home, split, Version(12)).unwrap_err().code, crate::errors::DEADLINE_HOLDER_UNADOPTED);
+    assert_eq!(reaction_holders_in_at(&placement, &[], home, whole, Version(15), Unadopted::Refuse).unwrap().one().map(|owner| owner.shard), Some(ShardId::HOME));
+    assert_eq!(reaction_holders_in_at(&placement, &[], home, split, Version(12), Unadopted::Refuse).unwrap_err().code, crate::errors::DEADLINE_HOLDER_UNADOPTED);
+}
+
+/// A root of `shard`'s own at `frontier` home lists, with no file: the adoption evidence a birth at `u` reads from roots at or
+/// below `u`.
+fn listed_root(shard: ShardId, frontier: u64) -> rtdb_fold_persisted::catalog::ShardRoot {
+    use rtdb_fold_persisted::catalog::{root_name, shard_catalog_id};
+    rtdb_fold_persisted::catalog::ShardRoot {
+        shard, places: Vec::new(),
+        root: rtdb_value::object::ObjectRef {
+            name: root_name(shard_catalog_id(rtdb_value::coord::SpaceId([0; 32]), shard), rtdb_value::coord::Lsn(frontier)), digest: [7; 32],
+        },
+        frontier: Version(frontier), through: rtdb_value::coord::Lsn(frontier),
+    }
+}
+
+/// SHARD-v2 R60 P1 §4, the owner's ruling on `DEADLINE_HOLDER_UNADOPTED` at D′: an owner holds a cell's deadline slots at `C`
+/// only if it had adopted its `Place` by `C`; otherwise they are the giver's, the shard that held the cell just below that
+/// `Place`, judged by the same rule at `C`. Adoption is judged at `C`, never at the map's head. GUESSED fixture as
+/// [`a_birth_resolves_each_deadline_holder_at_its_version_not_at_the_head`]: shard 1 took the upper half of place 0x50 from home
+/// at 10 (home recorded its `Adoption` at 14), shard 2 took it from shard 1 at 20 (recorded at 22).
+#[test]
+fn at_d_prime_an_unadopted_owner_s_cells_take_the_giver_s_slots_judged_at_c() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_fold_persisted::history::ShardPlacement;
+    use crate::{DeadlineHolders, Unadopted, deadline_owner_in_at, reaction_holders_in_at};
+    let home = uuid::Uuid::from_u128(1);
+    let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
+    let (low, high) = (0x50u64 << 56, 0x51u64 << 56);
+    let moved = cells(low | 0x8000_0000, high);
+    let placement = ShardPlacement::default()
+        .fold_record(&ShardRecord::Place { places: vec![moved.clone()], shard: ShardId(1), epoch: 1, seat: None }, 10).unwrap()
+        .fold_record(&ShardRecord::Adoption { place: 10, shard: ShardId(1) }, 14).unwrap()
+        .fold_record(&ShardRecord::Place { places: vec![moved], shard: ShardId(2), epoch: 1, seat: None }, 20).unwrap()
+        .fold_record(&ShardRecord::Adoption { place: 20, shard: ShardId(2) }, 22).unwrap();
+    let cell = rtdb_value::cell::Cell::At(low | 0x8000_0000);
+
+    let at_12 = deadline_owner_in_at(&placement, &[], home, cell, Version(12), Unadopted::Giver).unwrap();
+    assert_eq!(at_12.shard, ShardId::HOME, "at C = 12 shard 1 had not adopted the Place at 10: home, its giver, held the slots");
+    let at_21 = deadline_owner_in_at(&placement, &[], home, cell, Version(21), Unadopted::Giver).unwrap();
+    assert_eq!((at_21.shard, at_21.place), (ShardId(1), Some(Version(10))),
+        "at C = 21 shard 2 had not adopted the Place at 20 (recorded at 22): shard 1, its giver, adopted at 14, held them");
+    assert_eq!(deadline_owner_in_at(&placement, &[], home, cell, Version(21), Unadopted::Refuse).unwrap_err().code,
+        crate::errors::DEADLINE_HOLDER_UNADOPTED, "a fork at the same u refuses retryably instead");
+    assert_eq!(deadline_owner_in_at(&placement, &[], home, cell, Version(23), Unadopted::Giver).unwrap().shard, ShardId(2),
+        "adopted at 22: by C = 23 the owner holds them");
+    // Adoption is judged at C, never at the head: the map's head records both adoptions, yet at C = 13 neither had landed.
+    assert_eq!(deadline_owner_in_at(&placement, &[], home, cell, Version(13), Unadopted::Giver).unwrap().shard, ShardId::HOME);
+
+    // A root of shard 2's own at or below C above its Place proves its adoption there; one above C proves nothing at C.
+    let adopted_by_root = deadline_owner_in_at(&placement, &[listed_root(ShardId(2), 21)], home, cell, Version(21), Unadopted::Giver);
+    assert_eq!(adopted_by_root.unwrap().shard, ShardId(2));
+    let root_above_c = deadline_owner_in_at(&placement, &[listed_root(ShardId(2), 30)], home, cell, Version(21), Unadopted::Giver);
+    assert_eq!(root_above_c.unwrap().shard, ShardId(1));
+
+    let split = rtdb_value::id::Place::At([0x50, 0, 0, 0]);
+    let holders = reaction_holders_in_at(&placement, &[], home, split, Version(12), Unadopted::Giver).unwrap();
+    assert!(matches!(&holders, DeadlineHolders::One(owner) if owner.shard == ShardId::HOME),
+        "both runs of the split place resolve to home at C = 12, named once: {holders:?}");
+    let holders = reaction_holders_in_at(&placement, &[], home, split, Version(21), Unadopted::Giver).unwrap();
+    let DeadlineHolders::Custodians(custodians) = &holders else { panic!("home and shard 1 held the cursor at 21: {holders:?}") };
+    assert_eq!(custodians.iter().map(|owner| owner.shard).collect::<Vec<_>>(), vec![ShardId::HOME, ShardId(1)]);
+}
+
+/// SHARD-v2 R60 P1 §4, the owner's ruling: a holder that cannot be determined at `C` (the trail no longer reaches the version it
+/// is judged at) is refused retryably at D′, never guessed; a fork keeps the trail's own error. GUESSED fixture: a map read back
+/// from its serialized form holds no trail, and answers cuts from its own version on.
+#[test]
+fn at_d_prime_an_undeterminable_holder_is_refused_retryably() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_fold_persisted::history::ShardPlacement;
+    use crate::{BirthDeadlines, Unadopted, deadline_owner_in_at};
+    let home = uuid::Uuid::from_u128(1);
+    let moved = PlaceRange::Cells { start: (0x50u64 << 56).to_be_bytes(), end: Some((0x51u64 << 56).to_be_bytes()) };
+    let live = ShardPlacement::default()
+        .fold_record(&ShardRecord::Place { places: vec![moved], shard: ShardId(1), epoch: 1, seat: None }, 10).unwrap();
+    let restored: ShardPlacement = serde_json::from_slice(&serde_json::to_vec(&live).unwrap()).unwrap();
+    let cell = rtdb_value::cell::Cell::At(0x50u64 << 56);
+    let refused = deadline_owner_in_at(&restored, &[], home, cell, Version(9), Unadopted::Giver).unwrap_err();
+    assert_eq!(refused.code, crate::errors::DEADLINE_HOLDER_UNADOPTED, "the trail does not reach 9");
+    assert_eq!(BirthDeadlines::at(&restored, &[], home, Version(9), Unadopted::Giver).unwrap_err().code,
+        crate::errors::DEADLINE_HOLDER_UNADOPTED);
+    assert_eq!(BirthDeadlines::at(&restored, &[], home, Version(10), Unadopted::Giver).unwrap_err().code,
+        crate::errors::DEADLINE_HOLDER_UNADOPTED, "unadopted at 10, its giver lies below the trail: undeterminable");
+    assert_eq!(deadline_owner_in_at(&restored, &[], home, cell, Version(9), Unadopted::Refuse).unwrap_err().code,
+        rtdb_fold_persisted::errors::PLACEMENT_TRIMMED, "a fork keeps the trail's own error");
+}
+
+/// SHARD-v2 R60 P1 §4, seam D: a birth's deadline holders tile the cell space at `u`, each cell's slots taken from the one database
+/// that held them: an adopted owner's own, else (D′) its giver's; a place several holders held names each as a custodian of the
+/// cursor; with no shard holding a cell at `u` there is nothing to compose, and an owner change after `u` changes nothing. GUESSED
+/// fixture: shard 1 (its own database `A`) took `[0x50.., 0x51..)` at 10, adopted at 14; shard 2 (database `B`) took the upper
+/// half of place 0x60 at 20, not adopted.
+#[test]
+fn a_birth_s_deadline_holders_tile_the_cells_at_u_each_from_the_database_that_held_them() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_fold_persisted::history::ShardPlacement;
+    use rtdb_value::{cell::Cell, id::Place};
+    use crate::{BirthDeadlines, Unadopted};
+    let (home, a, b) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(0xa), uuid::Uuid::from_u128(0xb));
+    let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
+    let placement = ShardPlacement::default()
+        .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: a }, 1).unwrap()
+        .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: a }, 2).unwrap()
+        .fold_record(&ShardRecord::Place { places: vec![cells(0x50 << 56, 0x51 << 56)], shard: ShardId(1), epoch: 1, seat: None }, 10).unwrap()
+        .fold_record(&ShardRecord::Adoption { place: 10, shard: ShardId(1) }, 14).unwrap()
+        .fold_record(&ShardRecord::Prepare { shard: ShardId(2), database: b }, 15).unwrap()
+        .fold_record(&ShardRecord::Stream { shard: ShardId(2), database: b }, 16).unwrap()
+        .fold_record(&ShardRecord::Place { places: vec![cells((0x60 << 56) | 0x8000_0000, 0x61 << 56)], shard: ShardId(2), epoch: 1, seat: None }, 20)
+        .unwrap();
+
+    assert!(BirthDeadlines::at(&ShardPlacement::default(), &[], home, Version(30), Unadopted::Refuse).unwrap().is_none(), "N = 1: nothing to compose");
+    assert!(BirthDeadlines::at(&placement, &[], home, Version(5), Unadopted::Refuse).unwrap().is_none(), "no shard held a cell at 5");
+    assert_eq!(BirthDeadlines::at(&placement, &[], home, Version(21), Unadopted::Refuse).unwrap_err().code,
+        crate::errors::DEADLINE_HOLDER_UNADOPTED, "a fork refuses an owner that had not adopted at u");
+
+    let at_c = BirthDeadlines::at(&placement, &[], home, Version(21), Unadopted::Giver).unwrap().expect("placed at 21");
+    let listed: Vec<(ShardId, uuid::Uuid, bool)> = at_c.listings.iter().map(|listing| (listing.shard, listing.database, listing.home)).collect();
+    assert_eq!(listed, vec![(ShardId::HOME, home, true), (ShardId(1), a, false)], "shard 2's unadopted cells are home's, its giver's");
+    let in_place = |place: u8, coordinate: u32| Cell::in_place(Place::At([place, 0, 0, 0]), coordinate);
+    assert!(at_c.listings[1].share.holds(in_place(0x50, 7)), "shard 1's adopted cells are its own");
+    assert!(at_c.listings[0].share.holds(in_place(0x60, 0x8000_0001)), "shard 2's unadopted cells go to the giver");
+    assert!(!at_c.listings[0].share.holds(in_place(0x50, 7)), "each cell lies in exactly one share");
+    assert_eq!(at_c.reaction_holders(Place::At([0x50, 0, 0, 0])), [ShardId(1)].into());
+    assert_eq!(at_c.reaction_holders(Place::Home), [ShardId::HOME].into());
+
+    let adopted = placement.fold_record(&ShardRecord::Adoption { place: 20, shard: ShardId(2) }, 22).unwrap();
+    let at_u = BirthDeadlines::at(&adopted, &[], home, Version(23), Unadopted::Refuse).unwrap().expect("placed at 23");
+    assert_eq!(at_u.listings.iter().map(|listing| (listing.shard, listing.database)).collect::<Vec<_>>(),
+        vec![(ShardId::HOME, home), (ShardId(1), a), (ShardId(2), b)]);
+    assert_eq!(at_u.reaction_holders(Place::At([0x60, 0, 0, 0])), [ShardId::HOME, ShardId(2)].into(),
+        "a place two holders held at u names both as custodians");
+    let moved_on = adopted
+        .fold_record(&ShardRecord::Place { places: vec![cells(0x50 << 56, 0x51 << 56)], shard: ShardId(2), epoch: 1, seat: None }, 40).unwrap();
+    assert_eq!(BirthDeadlines::at(&moved_on, &[], home, Version(23), Unadopted::Refuse).unwrap(), Some(at_u),
+        "an owner change after u changes nothing at u");
 }
 
 /// Shard 1's port, reading every owner's custody as a pool read of its index answers it (SHARD-v2 R73): home's database from

@@ -615,50 +615,116 @@ pub fn deadline_owner_in(
     Ok(DeadlineOwner { shard: owner.shard, database, place: custody.place.map(Version), epoch: owner.epoch })
 }
 
+/// What a birth at `u` does with a cell whose owner at `u` had not adopted the `Place` that gave it the cell (SHARD-v2 R60 P1 §4,
+/// D-a): until the receiver's `Adopted`, the giver's slot is the exact one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unadopted {
+    /// Refused retryably ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)), as a live read is: a fork at
+    /// `u = w` cut again later finds the `Place` adopted.
+    Refuse,
+    /// The giver's (the owner's ruling for D′ at `u = C`, whose cut is fixed by the loss): the shard that held the cell just
+    /// below that `Place`, judged by the same rule at `u` in turn. A cell whose holder at `u` cannot be determined, the trail no
+    /// longer reaching the versions it is judged at, is refused retryably.
+    Giver,
+}
+
 /// [`deadline_owner_in`] as of the version `u` of a birth (SHARD-v2 R60 P1 §4, D-a): the owner of `cell` at `u`
 /// (`owner_at(cell, u)`, never the map's head), the `Place` at or below `u` that gave it the cell and its epoch under it,
-/// answered only where the owner adopted that `Place` at or below `u`: home recorded its `Adopted` at a version at or below
-/// `u`, or one of `roots` of the owner's own reaches past the `Place` with a frontier at or below `u`. A root whose frontier
-/// lies above `u` proves no adoption at `u`, and no live stream is consulted, since a birth's `u` is fixed. Where the owner had
-/// not adopted at `u` the giver's slot was the exact one there, and the birth is refused retryably
-/// ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)), as a live read is: a fork re-cut later finds it
-/// adopted. The database is the one that holds the owner's stream now, whose roots the birth lists. At N = 1 no `Place` exists
-/// and every cell is home's at every `u`.
+/// answered where the owner adopted that `Place` at or below `u`: home recorded its `Adopted` at a version at or below `u`, or
+/// one of `roots` of the owner's own reaches past the `Place` with a frontier at or below `u`. A root whose frontier lies above
+/// `u` proves no adoption at `u`, and no live stream is consulted, since a birth's `u` is fixed.
+///
+/// Where the owner had not adopted at `u`, the giver's slot was the exact one there, and `unadopted` decides: a fork refuses
+/// retryably ([`Unadopted::Refuse`]); D′ takes the giver, the owner of `cell` just below that `Place`, its own adoption judged
+/// at `u` too ([`Unadopted::Giver`], [`ShardPlacement::custody_judged`]), and refuses retryably only where the trail does not
+/// reach the version a holder is judged at. The database is the one that held the holder's stream at `u`
+/// ([`ShardPlacement::database_at`]: a giver merged above `u` is its retired database), home's for home and for a shard whose
+/// stream lies in home's log. At N = 1 no `Place` exists and every cell is home's at every `u`.
+///
+/// [`ShardPlacement::custody_judged`]: rtdb_fold_persisted::history::ShardPlacement::custody_judged
+/// [`ShardPlacement::database_at`]: rtdb_fold_persisted::history::ShardPlacement::database_at
 pub fn deadline_owner_in_at(
     placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
-    cell: rtdb_value::cell::Cell, u: Version,
+    cell: rtdb_value::cell::Cell, u: Version, unadopted: Unadopted,
 ) -> Result<DeadlineOwner> {
     let at_u: Vec<rtdb_fold_persisted::catalog::ShardRoot> = roots.iter().filter(|root| root.frontier <= u).cloned().collect();
-    let custody = placement.custody_at(cell, u.0, &at_u)?;
-    let owner = custody.owner;
-    if let Some(place) = custody.place.filter(|_| !custody.adopted && owner.shard != ShardId::HOME) {
-        let unadopted = Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,
-            "At the birth's version the shard that owned the row's place had not adopted the Place that gave it the place");
-        return Err(unadopted.with_context("shard", owner.shard.0.into()).with_context("place", place.into()).with_context("at", u.0.into()));
+    let mut at = u.0;
+    loop {
+        let custody = birth_custody(placement, cell, at, u, &at_u, unadopted)?;
+        let owner = custody.owner;
+        let Some(place) = custody.place.filter(|_| !custody.adopted && owner.shard != ShardId::HOME) else {
+            let database = placement.database_at(owner.shard, u.0).unwrap_or(home);
+            return Ok(DeadlineOwner { shard: owner.shard, database, place: custody.place.map(Version), epoch: owner.epoch });
+        };
+        match unadopted {
+            Unadopted::Refuse => {
+                let refused = Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,
+                    "At the birth's version the shard that owned the row's place had not adopted the Place that gave it the place");
+                return Err(refused.with_context("shard", owner.shard.0.into()).with_context("place", place.into()).with_context("at", u.0.into()));
+            }
+            // The giver held the cell just below the `Place`; its own custody is judged at `u` by the same rule.
+            Unadopted::Giver => at = place.checked_sub(1).ok_or_else(|| undeterminable_at(u))?,
+        }
     }
-    let database = placement.stream_of(owner.shard).map_or(home, |own| own.database());
-    Ok(DeadlineOwner { shard: owner.shard, database, place: custody.place.map(Version), epoch: owner.epoch })
+}
+
+/// The custody of `cell` at `at`, judged at a birth's `u` against `at_u`, the listed roots at or below `u`
+/// ([`ShardPlacement::custody_judged`](rtdb_fold_persisted::history::ShardPlacement::custody_judged)). Under
+/// [`Unadopted::Giver`] (D′), a holder that cannot be determined is refused retryably, never guessed: where the trail does not
+/// reach `at`, and where a shard other than home owns the cell by a `Place` at or below the trail's floor (a map restored from
+/// a root holds no trail), whose adoption only a root of the owner's own at or below `u` above that floor proves. A fork keeps
+/// the custody's own verdict.
+pub(crate) fn birth_custody(
+    placement: &rtdb_fold_persisted::history::ShardPlacement, cell: rtdb_value::cell::Cell, at: u64, u: Version,
+    at_u: &[rtdb_fold_persisted::catalog::ShardRoot], unadopted: Unadopted,
+) -> Result<rtdb_fold_persisted::history::Custody> {
+    let custody = placement.custody_judged(cell, at, u.0, at_u).map_err(|error| undeterminable(error, unadopted, u))?;
+    if unadopted == Unadopted::Giver && custody.owner.shard != ShardId::HOME && custody.place.is_none() {
+        let floor = placement.trail_floor();
+        if !at_u.iter().any(|root| root.shard == custody.owner.shard && root.frontier.0 > floor) {
+            return Err(undeterminable_at(u).with_context("shard", custody.owner.shard.0.into()));
+        }
+    }
+    Ok(custody)
+}
+
+/// A holder D′ cannot determine at `u` (the owner's ruling): refused retryably, never guessed. A fork keeps the trail's own error.
+pub(crate) fn undeterminable(error: Anomaly, unadopted: Unadopted, u: Version) -> Anomaly {
+    if unadopted == Unadopted::Giver && error.code == rtdb_fold_persisted::errors::PLACEMENT_TRIMMED { undeterminable_at(u) } else { error }
+}
+
+/// The retryable refusal of a holder D′ cannot determine at `u`.
+pub(crate) fn undeterminable_at(u: Version) -> Anomaly {
+    Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,
+        "The holder of a cell's deadline slots at the birth's version cannot be determined: the placement trail does not reach it")
+        .with_context("at", u.0.into())
 }
 
 /// [`reaction_holders_in`] as of the version `u` of a birth (SHARD-v2 R60 P1 §4, D-a): the owners of `place` at `u`
-/// (`owners_at(place, u)`), each resolved by [`deadline_owner_in_at`] at `u`. A place one shard held whole at `u` has that
-/// shard as its one holder, judged on the place's anchor cell; a place several shards held at `u` names each as a custodian,
-/// judged on the first cell it held of the place, and a birth joins their custody slots of the cursor by the rule a handoff
-/// joins them (`Slots::reconcile_reaction`). An owner change after `u` changes nothing here.
+/// (`owners_at(place, u)`), each resolved by [`deadline_owner_in_at`] at `u` under `unadopted`. A place one shard held whole at
+/// `u` has that shard's holder as its one holder, judged on the place's anchor cell; a place several shards held at `u` names
+/// the holder of each run as a custodian, judged on the first cell it held of the place, each once (a run D′ gives to its giver
+/// may name a holder another run names), and a birth joins their custody slots of the cursor by the rule a handoff joins them
+/// (`Slots::reconcile_reaction`). An owner change after `u` changes nothing here.
 pub fn reaction_holders_in_at(
     placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
-    place: rtdb_value::id::Place, u: Version,
+    place: rtdb_value::id::Place, u: Version, unadopted: Unadopted,
 ) -> Result<DeadlineHolders> {
-    let runs = placement.owners_at(place, u.0)?;
+    let runs = placement.owners_at(place, u.0).map_err(|error| undeterminable(error, unadopted, u))?;
     let mut first_cells: BTreeMap<ShardId, rtdb_value::cell::Cell> = BTreeMap::new();
     for (range, owner) in &runs {
         first_cells.entry(owner.shard).or_insert_with(|| rtdb_value::cell::Cell::At(range.start));
     }
     if first_cells.len() < 2 {
-        return deadline_owner_in_at(placement, roots, home, place.anchor_cell(), u).map(DeadlineHolders::One);
+        return deadline_owner_in_at(placement, roots, home, place.anchor_cell(), u, unadopted).map(DeadlineHolders::One);
     }
-    first_cells.into_values().map(|cell| deadline_owner_in_at(placement, roots, home, cell, u)).collect::<Result<Vec<_>>>()
-        .map(DeadlineHolders::Custodians)
+    let mut holders: BTreeMap<ShardId, DeadlineOwner> = BTreeMap::new();
+    for cell in first_cells.into_values() {
+        let holder = deadline_owner_in_at(placement, roots, home, cell, u, unadopted)?;
+        holders.entry(holder.shard).or_insert(holder);
+    }
+    let mut holders: Vec<DeadlineOwner> = holders.into_values().collect();
+    Ok(if holders.len() == 1 { DeadlineHolders::One(holders.remove(0)) } else { DeadlineHolders::Custodians(holders) })
 }
 
 /// The cell a birth's deadline selector reads a row's slots at (SHARD-v2 R60 P1 §4): `row_cell_by` over the

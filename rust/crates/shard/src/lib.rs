@@ -40,6 +40,7 @@ mod exact;
 mod family;
 mod kept_owner;
 mod flush;
+mod birth_deadlines;
 mod fork;
 mod gate;
 mod held;
@@ -137,13 +138,15 @@ pub use kept_owner::{CellOwnerEvidence, InheritedSettlement, settle_inherited, s
 pub use exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};
 pub use flush::{ShardFlush, Unpublished, UnpublishedGate};
 pub use fork::{
-    BirthPoint, FORK_UNFLUSHED, OwnerListing, birth_head, birth_head_at, birth_listings, birth_owner_databases, child_catalog, fork_frontier, restore,
+    BirthPoint, FORK_UNFLUSHED, OwnerListing, birth_head, birth_head_at, birth_listings, birth_listings_at, birth_owner_databases, child_catalog, fork_frontier,
+    fork_frontier_at, restore,
     roots_for_fork, shards_to_flush,
 };
+pub use birth_deadlines::{BirthDeadlineSources, BirthDeadlines, DeadlineListing};
 pub use home_loss::{CarriedHold, HomeLossPlan, Survivor, carry_places, require_versioned_listings, successor_head, successor_listings};
 pub use read::{
     FreshRead, GrantRequested, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardProgress, ShardReader, ShardReads, DeadlineHolders, DeadlineOwner,
-    BirthCellOf, birth_cell_of, deadline_owner_in, deadline_owner_in_at, fresh_across, reaction_holders_in, reaction_holders_in_at, retired_below,
+    BirthCellOf, Unadopted, birth_cell_of, deadline_owner_in, deadline_owner_in_at, fresh_across, reaction_holders_in, reaction_holders_in_at, retired_below,
 };
 pub use certified::CertifiedRounds;
 pub use change_scan::{Access, AddressEvents, EventAddress, Marker, address_events, admits_historical, admits_reader, EventPosition, MergedPage, OwnerPage, PageLimits, ScanEvent, historical_owners, merge as merge_change_pages, scan_historical_owner as scan_historical_change_owner, scan_owner as scan_change_owner};
