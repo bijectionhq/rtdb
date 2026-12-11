@@ -14,7 +14,7 @@
         "rust/crates/fold-persisted/src/history/definitions.rs"
       ],
       "require": {
-        "a definition is stamped at the cut it is folded at": "history\\.push\\(Defined\\s*\\{\\s*basis:\\s*head\\.basis,\\s*system_time:\\s*Some\\(head\\.system_time\\),\\s*definition,\\s*carried:\\s*Carried::default\\(\\)\\s*\\}\\);"
+        "a definition is stamped at the cut it is folded at": "history\\.push\\(Defined\\s*\\{\\s*basis:\\s*head\\.basis,\\s*system_time:\\s*Some\\(head\\.system_time\\),\\s*definition,\\s*tenancy_namespace:\\s*namespace,\\s*carried:\\s*Carried::default\\(\\),?\\s*\\}\\);"
       }
     },
     {

@@ -11207,6 +11207,8 @@ class ShellTests(unittest.TestCase):
              'self.system_time.is_none_or(|set| set < time)'),
             (law2, 'system_time: Some(head.system_time), definition,',
              'system_time: None, definition,'),
+            (law2, 'basis: head.basis, system_time: Some(head.system_time), definition,',
+             'basis: Basis::new(head.basis.database, 0), system_time: Some(head.system_time), definition,'),
             (law3, 'self.tables = definitions_set_by(&self.tables, cap);',
              'let _ = cap;'),
             (law4, 'let definitions = definitions_set_by(&self.tables, cap);',

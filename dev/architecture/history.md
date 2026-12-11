@@ -81,6 +81,7 @@ Fork birth inherits the parent's raised version floor so an earlier exact versio
 Fork and restore caps retain the resolved time and version in the catalog.
 Primary scans, signed index sections and rewrites apply that same cut, including when a parent file straddles the cut at one system time.
 Census reconstruction also takes each table's definition from the rebuilt version.
+A definition and its optional placement qualifier use the fold's assigned version and system time.
 Deadline reconstruction applies later row and table removals by commit version, preserving an arm in the same commit as a removal.
 Each in-place restore opens a writer incarnation at its marker and retires the one before it; `RestorableFloors` (`rtdb.data.v1`, `rtdb_cell::head_access::IncarnationFloors`) answers one floor per incarnation, live and retired, in one head observation, so a reader keys its records by incarnation and never pairs restore records itself.
 The live incarnation takes the database's restorable floor `F`; a retired one takes `F` where `F` lies at or below the cap of the restore that retired it, otherwise that cap; an incarnation the chain does not list lies wholly below `F`.

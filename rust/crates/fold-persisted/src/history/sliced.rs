@@ -181,6 +181,8 @@ mod tests {
         let checkpoint = sliced.snapshots()?;
         let restored = Head::<()>::restore(&checkpoint, &inventory)?;
         assert_eq!(restored.index().tenancy_namespace(&table, at), Some(NAMESPACE));
+        assert!(restored.index().definition_at(&table, Timestamp(2)).is_none());
+        assert!(restored.index().definition_at(&table, Timestamp(3)).is_some());
         assert!(restored.fold(Cut::new(DATABASE, 4), Some(Timestamp(4)), None,
             &Entry::new(definition(table)?)?, &inventory).is_err());
         assert!(IndexHead::is_named_snapshot(SlicedDefinitionsSnapshot::NAME));
