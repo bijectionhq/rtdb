@@ -22,7 +22,7 @@ use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_format::trie::TrieConfig;
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
-use rtdb_fold_persisted::index::{Maintained, Repair, derive_section_runs, unsectioned};
+use rtdb_fold_persisted::index::{Repair, derive_section_runs, unsectioned};
 use rtdb_index::section::{Section, SectionKey};
 use rtdb_unit_store::cache::BufferPool;
 use crate::{allocation::FreshNames, key_tables::put_section};
@@ -348,7 +348,7 @@ impl DomainJobs {
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let head = self.root_head(db_id, &catalog).await?;
         let storage = self.section_storage();
-        let projections = self.maintained(&head, &storage, Some(table)).await?;
+        let projections = self.derived_kinds.sections().maintained(&head, &storage, self.stage_time(), table).await?;
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
             Arc::clone(&self.memory), MergeConfig::default())?
             .with_projections(projections, storage);
@@ -373,9 +373,8 @@ impl DomainJobs {
         Arc::new(BufferPool::new(Arc::clone(&self.store), SECTION_POOL_BYTES, Arc::clone(&self.monotonic)))
     }
 
-    async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>, table: Option<&TableRef>) -> Result<Maintained> {
-        let now = Timestamp(self.wall.now().as_micros());
-        self.derived_kinds.sections().maintained(head, storage, now, table).await
+    fn stage_time(&self) -> Timestamp {
+        Timestamp(self.wall.now().as_micros())
     }
 
     /// The missing index sections at `root`, each published independently.
@@ -384,11 +383,16 @@ impl DomainJobs {
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let head = self.root_head(db_id, &catalog).await?;
-        let maintained = self.maintained(&head, &self.section_storage(), None).await?;
+        let storage = self.section_storage();
+        let stage_time = self.stage_time();
         let mut requests = Vec::new();
-        for key in maintained.keys {
-            for trie in unsectioned(head.snapshot(), &key) {
-                requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
+        for table in catalog.tables() {
+            if head.snapshot().trie_entries(table).is_empty() { continue; }
+            let maintained = self.derived_kinds.sections().maintained(&head, &storage, stage_time, table).await?;
+            for key in maintained.keys {
+                for trie in unsectioned(head.snapshot(), &key) {
+                    requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
+                }
             }
         }
         Ok(requests)
@@ -401,7 +405,7 @@ impl DomainJobs {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let head = self.root_head(db_id, &catalog).await?;
         let storage = self.section_storage();
-        let maintained = self.maintained(&head, &storage, Some(&key.table)).await?;
+        let maintained = self.derived_kinds.sections().maintained(&head, &storage, self.stage_time(), &key.table).await?;
         if !maintained.keys.contains(key) { return Ok(None); }
         let snapshot = head.snapshot();
         let Some(input) = unsectioned(snapshot, key).into_iter().find(|input| input.key.to_string() == trie)

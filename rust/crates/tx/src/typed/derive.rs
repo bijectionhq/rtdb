@@ -933,10 +933,10 @@ pub struct TypedProjections;
 #[async_trait::async_trait]
 impl Projections for TypedProjections {
     async fn maintained(
-        &self, head: &HeadState, storage: &Arc<BufferPool>, now: Timestamp, table: Option<&TableRef>,
+        &self, head: &HeadState, storage: &Arc<BufferPool>, now: Timestamp, table: &TableRef,
     ) -> Result<Maintained> {
         let cut = head.cut();
-        self.maintained_for(head, storage, cut, now.max(cut.system_time), table).await
+        self.maintained_for(head, storage, cut, now.max(cut.system_time), Some(table)).await
     }
 }
 
@@ -1041,14 +1041,19 @@ impl TypedProjections {
             let id = cells::definition_id(&table);
             rtdb_columnar::EntityIdRef::Binary(&id).iid_in(&head.snapshot().lineage_keys().table(&registry))
         });
-        let definition_read = point.map_or_else(|| whole_table(&registry), |iid| ReadKey::Point { table: registry.clone(), iid });
-        let mut keys = BTreeSet::from([definition_read]);
+        let mut keys = BTreeSet::new();
+        match (table, point) {
+            (None, _) => { keys.insert(whole_table(&registry)); }
+            (Some(_), Some(iid)) => { keys.insert(ReadKey::Point { table: registry.clone(), iid }); }
+            (Some(_), None) => {}
+        }
         let routed = head.snapshot().contains_table(&router_tables[0]);
         if routed { keys.extend(router_tables.iter().map(whole_table)); }
         let reads = rtdb_fold_persisted::persisted::read_with_limit(head, storage, &keys, cut, REGISTRY_READ_BYTES).await?;
-        let definitions = match point {
-            Some(iid) => registry_definitions(reads.point(&registry, iid)?.to_vec())?,
-            None => registry_definitions(reads.catalog_rows(&registry)?.into_iter().flatten().collect())?,
+        let definitions = match (table, point) {
+            (_, Some(iid)) => registry_definitions(reads.point(&registry, iid)?.to_vec())?,
+            (None, None) => registry_definitions(reads.catalog_rows(&registry)?.into_iter().flatten().collect())?,
+            (Some(_), None) => BTreeMap::new(),
         };
         let routers = if routed {
             committed_routers(&reads.catalog_rows(&router_tables[0])?, &reads.catalog_rows(&router_tables[1])?, head.snapshot())?
@@ -1072,7 +1077,7 @@ impl TypedProjections {
         }
         // The SQL declarations resolve here beside the typed definitions, at the same cut: one resolution path.
         let declarations = rtdb_fold_persisted::index::declarations_at(&head.meta, cut.basis.version());
-        let sql = SqlDerivation::at(&head.meta, head.snapshot(), cut.basis.version())?;
+        let sql = SqlDerivation::at(&head.meta, head.snapshot(), cut.basis.version(), table)?;
         keys.extend(sql.keys().cloned());
         for router in &routers {
             if sql.router_target(router)?.is_some() {

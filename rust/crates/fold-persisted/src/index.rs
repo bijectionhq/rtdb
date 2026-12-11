@@ -248,7 +248,7 @@ pub fn declarations_at(meta: &crate::history::DbHead, version: rtdb_value::coord
 #[async_trait::async_trait]
 pub trait Projections: Send + Sync {
     async fn maintained(
-        &self, head: &HeadState, storage: &Arc<BufferPool>, now: Timestamp, table: Option<&TableRef>,
+        &self, head: &HeadState, storage: &Arc<BufferPool>, now: Timestamp, table: &TableRef,
     ) -> Result<Maintained>;
 }
 
@@ -258,7 +258,7 @@ pub struct NoIndexes;
 #[async_trait::async_trait]
 impl Projections for NoIndexes {
     async fn maintained(
-        &self, _head: &HeadState, _storage: &Arc<BufferPool>, _now: Timestamp, _table: Option<&TableRef>,
+        &self, _head: &HeadState, _storage: &Arc<BufferPool>, _now: Timestamp, _table: &TableRef,
     ) -> Result<Maintained> {
         Ok(Maintained { keys: Vec::new(), derivation: Box::new(NoIndexes), declarations: Vec::new() })
     }

@@ -168,9 +168,10 @@ pub struct SqlDerivation {
 }
 
 impl SqlDerivation {
-    pub fn at(meta: &DbHead, snapshot: &Snapshot, version: rtdb_value::coord::Version) -> Result<Self> {
+    pub fn at(meta: &DbHead, snapshot: &Snapshot, version: rtdb_value::coord::Version, only: Option<&TableRef>) -> Result<Self> {
         let mut targets = BTreeMap::new();
         for (table, definition) in meta.tables_at_version(version) {
+            if only.is_some_and(|wanted| wanted != table) { continue; }
             let class = snapshot.placement(table);
             for declaration in definition.maintained_sql_indexes() {
                 for target in self::targets(declaration, definition.generation)? {
@@ -562,7 +563,7 @@ mod tests {
         let live = Arc::new(LiveIndex::new(None, TrieConfig::default()));
         let snapshot = Snapshot::new(Arc::default(), Arc::default(), live, rtdb_keys::memory::lineage_keys());
         let key = targets(&declaration, 0).unwrap().pop().unwrap().key;
-        assert!(SqlDerivation::at(&head, &snapshot, at(1).basis.version()).unwrap().maintains(&key));
+        assert!(SqlDerivation::at(&head, &snapshot, at(1).basis.version(), None).unwrap().maintains(&key));
         assert!(declarations_at(&head, at(1).basis.version()).is_empty());
 
         let activated = IndexDeclaration { generation: 2, ..declaration };
@@ -575,7 +576,7 @@ mod tests {
             stamped.define(table, definition, Timestamp::MIN)
         }).unwrap();
         assert_eq!(head.head().basis, at(1).basis);
-        assert!(SqlDerivation::at(&head, &snapshot, at(2).basis.version()).unwrap().maintains(&key));
+        assert!(SqlDerivation::at(&head, &snapshot, at(2).basis.version(), None).unwrap().maintains(&key));
         assert!(declarations_at(&head, at(1).basis.version()).is_empty());
         assert_eq!(declarations_at(&head, at(2).basis.version()), [activated]);
     }
