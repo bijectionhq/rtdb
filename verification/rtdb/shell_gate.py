@@ -17091,6 +17091,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
+    def test_a_reaction_is_decided_with_its_source_append(self):
+        law = "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)"
+        for original, mutants in (
+            ("owner.interests.decide(&tx, &owner.head)?", ("ReactionDecision::new(write.version)",)),
+            ("application = Self::with_reactions(application, decision);", ("let _ = decision;",)),
+        ):
+            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
+
     def test_a_reaction_interest_matches_a_group_of_changes_once(self):
         law = "a reaction interest is considered once per changed table and member after grouping its rows (R73)"
         for original, mutants in (

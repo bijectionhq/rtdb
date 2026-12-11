@@ -1360,6 +1360,8 @@ pub(super) struct Append {
 pub(super) struct Authority {
     db_log: SegmentLog,
     row_deadline_store: Option<RegisterStore>,
+    reaction_head: Option<rtdb_tx::transact::HeadState>,
+    owner_reactions: Option<row_deadlines::OwnerReactions>,
     restore: u64,
     census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -1498,8 +1500,15 @@ impl Authority {
                 }
             }
         }
-        let row_deadlines = row_deadlines::DeadlineBatch::from_writes(&mut writes, self.row_deadline_store.as_ref(), self.restore)
-            .map_err(AttemptError::BeforeAppend)?;
+        use rtdb_fold_persisted::sections::TxBatch;
+        use rtdb_value::schema::Schema;
+
+        if writes.iter().any(|write| write.entry.sections.section(TxBatch::NAME).is_some()) {
+            self.open_owner_reactions().await.map_err(AttemptError::BeforeAppend)?;
+        }
+        let row_deadlines = row_deadlines::DeadlineBatch::from_writes(
+            &mut writes, self.row_deadline_store.as_ref(), self.restore, self.owner_reactions.as_ref(),
+        ).map_err(AttemptError::BeforeAppend)?;
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         self.next = next(expected).map_err(AttemptError::Local)?;
         Ok(Prepared { records, row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
@@ -3570,6 +3579,8 @@ impl WriteView<'_> {
         Ok(Authority {
             db_log: self.database.db_log.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),
+            reaction_head: (!self.database.is_sharded()).then(|| self.database.head()),
+            owner_reactions: None,
             restore: self.database.head().meta.restores().last().map_or(0, |mark| mark.at),
             census_fence_reader: self.database.options.census_fence_reader.clone(),
             memory: Arc::clone(&self.database.options.memory),

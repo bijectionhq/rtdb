@@ -50,6 +50,21 @@ impl RowDeadlineIndex<'_> {
         Ok(enrollments)
     }
 
+    /// The bounded active registry, opened once per ordered writer burst.
+    pub async fn reaction_enrollments(&self, roots: RowDeadlineRoots) -> Result<Vec<ReactionEnrollment>> {
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Vec::new()); };
+        let mut enrollments = Vec::new();
+        cow_tree::visit(&self.pages, &root, prefix_keys(vec![BY_ID]), &|_| true, self.memory, |row| {
+            let enrollment: ReactionEnrollment = decode_envelope(FORMAT, &row.value)?;
+            if row.key != id_key(enrollment.interest.id) || enrollments.len() >= MAX_DATABASE_INTERESTS as usize {
+                return Err(invalid("The reaction registry differs from its admitted stock"));
+            }
+            enrollments.push(enrollment);
+            Ok(true)
+        }).await?;
+        Ok(enrollments)
+    }
+
     pub async fn reaction_enrollment(&self, roots: RowDeadlineRoots, id: Uuid) -> Result<Option<ReactionEnrollment>> {
         let root = self.pages.root(roots.slots).await?;
         self.enrollment_at(root.as_ref(), id).await

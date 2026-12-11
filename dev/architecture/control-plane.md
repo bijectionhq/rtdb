@@ -399,6 +399,9 @@ The owner's `ReactionDecision` gives the deadline append at most one observation
 When both occur, staging includes the frame's changes before consuming the old firing.
 The writer reserves the resulting roots against the same keeper group that ordered the changes or cursor.
 The owner's passive matcher groups the decided typed row effects by table and logical place.
+At one owner, the append authority opens the bounded enrollment view for a writer burst.
+Each transaction's resolved effects enter the matcher while the authority is preparing the exact append.
+Retry answers never reach that path.
 An enrolled member selector uses explicit places or a place family.
 An optional half-open hash range uses the typed storage key's existing, lineage-keyed placement coordinate.
 The matcher sweeps sorted changed hashes and enrolled range starts, visiting each candidate interest once per affected place and emitting at most one observation.

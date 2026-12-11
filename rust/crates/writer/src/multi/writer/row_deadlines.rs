@@ -20,6 +20,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timesta
 use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority};
+use reactions::ReactionInterests;
 
 /// The row-deadline changes a record decides: the rows it removes, whose deadlines all end first
 /// (NoDeadlineOutlivesItsRow), then its own deadline edits.
@@ -37,12 +38,16 @@ pub struct DeadlineEdits {
 impl DeadlineEdits {
     /// Every transaction's removals count, however it was decided: a typed or SQL delete, erase or drop, the expired-row
     /// sweep, or an erase resolution ([`rtdb_tx::transact::db_writer::row_removals`]).
-    fn from_append(write: &Append, restore: u64) -> Result<Option<Self>> {
+    fn from_append(write: &Append, restore: u64, reactions: Option<&OwnerReactions>) -> Result<Option<Self>> {
         let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections)? else {
             return Ok((!write.head_removals.is_empty())
                 .then(|| Self { removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, ..Self::transaction(RowRemovals::default(), Vec::new()) }));
         };
-        let application = Self::of_transaction(&tx)?;
+        let mut application = Self::of_transaction(&tx)?;
+        if let Some(owner) = reactions {
+            let decision = owner.interests.decide(&tx, &owner.head)?;
+            application = Self::with_reactions(application, decision);
+        }
         let automatic = AutomaticExpiryEdits::of_transaction(&tx, write.automatic_expiries.clone(), restore)?;
         if automatic.is_empty() { return Ok(application); }
         Ok(Some(Self {
@@ -222,8 +227,10 @@ impl DeadlineBatch {
         edits.iter().any(Option::is_some).then_some(Self(edits))
     }
 
-    pub(super) fn from_writes(writes: &mut [Append], objects: Option<&RegisterStore>, restore: u64) -> Result<Option<Self>> {
-        let edits = writes.iter().map(|write| DeadlineEdits::from_append(write, restore)).collect::<Result<Vec<_>>>()?;
+    pub(super) fn from_writes(
+        writes: &mut [Append], objects: Option<&RegisterStore>, restore: u64, reactions: Option<&OwnerReactions>,
+    ) -> Result<Option<Self>> {
+        let edits = writes.iter().map(|write| DeadlineEdits::from_append(write, restore, reactions)).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
             if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty() || edits.reactions.is_some()) {
                 return Err(timer_unavailable());
@@ -235,6 +242,33 @@ impl DeadlineBatch {
                 .filter_map(|(deadline, armed)| armed.then_some(deadline.at_micros)).min();
         }
         Ok(edits.iter().any(Option::is_some).then_some(Self(edits)))
+    }
+}
+
+/// The passive enrollment view of a single owner. Enrollment mutations are ordering barriers,
+/// so no other frame can change this view while the append authority owns a burst.
+pub(super) struct OwnerReactions {
+    pub(super) head: rtdb_tx::transact::HeadState,
+    interests: ReactionInterests,
+}
+
+impl Authority {
+    pub(super) async fn open_owner_reactions(&mut self) -> Result<()> {
+        let Some(head) = self.reaction_head.take() else { return Ok(()); };
+        let Some(writer) = self.deadline_writer() else { return Ok(()); };
+        let log = &writer.seat.log;
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)? else {
+            return Err(rtdb_log::no_writer());
+        };
+        let pool = Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(&writer.objects, &writer.memory, &pool, writer.db);
+        let enrollments = index.reaction_enrollments(roots).await?;
+        if !enrollments.is_empty() {
+            let interests = ReactionInterests::from_enrollments(enrollments.into_iter().map(|entry| entry.interest))?;
+            self.owner_reactions = Some(OwnerReactions { head, interests });
+        }
+        Ok(())
     }
 }
 
