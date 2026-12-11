@@ -141,7 +141,10 @@ It nets that read's transaction-local events with the retained sections and appl
   Floating groups and extrema can use covered prefixes, with floating comparison predicates evaluated on the decoded values in typed order.
   Their bounded section pages continue at an authenticated prefix position under the same retained cut.
   At ordering, an indexed place-set observation replays the signed aggregate or ranked page over the resolved membership at the predecessor.
-  At a fixed valid-time instant, signed text, vector and fused replay hydrate the visible predecessor slices before comparing the logical page.
+  Signed text, vector and fused replay hydrate the visible predecessor slices admitted by the recorded valid selector before comparing the logical page.
+  Text score and vector work are counted per effective slice, including when a later row version divides an earlier version into two surviving slices.
+  Multi-slice ranked continuations break tied rows by valid start before physical origin and resume after the logical slice.
+  A flagged replay over an unindexed family enumerates the current member places from the predecessor's place index.
   `IndexDef.Total.keeps_erased` selects a distinct total projection identity.
   An expiry-folded count combines carries strictly below the surviving history floor within their projection and place.
   It keeps the individual entries at and above the floor for retained reads and signed witness matching.

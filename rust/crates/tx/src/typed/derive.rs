@@ -1209,7 +1209,7 @@ mod tests {
             rank_text(&text, &[(&places, IndexRead::new(&sections, cut, mask))], &staged, staged.additions(now)).hits
         };
         let unmasked = EraseMask::default();
-        assert!(matches!(hits(1, 15, 20, "FOX", &unmasked)[0].document, Document::Stored { version, partition: 0 } if version == version_of(&older)));
+        assert!(matches!(hits(1, 15, 20, "FOX", &unmasked)[0].document, Document::Stored { version, partition: 0, .. } if version == version_of(&older)));
         assert!(hits(2, 15, 20, "fox", &unmasked).is_empty());
         assert_eq!(hits(2, 5, 20, "fox", &unmasked).len(), 1);
         assert_eq!(hits(2, 15, 24, "owl", &unmasked).len(), 1);
@@ -1292,8 +1292,8 @@ mod tests {
             scored.extend(text.score(&right_source, &statistics, &staged, 1).unwrap());
             let hits = text.finish(statistics, scored).hits;
             let single = rank_text(&text, &[(&both_places, IndexRead::new(&joined, cut, &mask))], &staged, staged.additions(10)).hits;
-            assert!(matches!(hits[0].document, Document::Stored { version, partition: 0 } if version == version_of(&left)));
-            assert!(matches!(hits[1].document, Document::Stored { version, partition: 1 } if version == version_of(&right)));
+            assert!(matches!(hits[0].document, Document::Stored { version, partition: 0, .. } if version == version_of(&left)));
+            assert!(matches!(hits[1].document, Document::Stored { version, partition: 1, .. } if version == version_of(&right)));
             assert_eq!(hits.iter().map(|hit| (&hit.id, &hit.place, hit.score)).collect::<Vec<_>>(),
                 single.iter().map(|hit| (&hit.id, &hit.place, hit.score)).collect::<Vec<_>>());
             let (n, avg) = if cut == 1 { (3.0_f64, 2.0) } else { (2.0, 1.5) };

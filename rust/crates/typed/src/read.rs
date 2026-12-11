@@ -1395,11 +1395,11 @@ async fn score_vector_candidates<S: RankedPageSource>(
     loop {
         let batch = candidates.by_ref().take(32).collect::<Result<Vec<_>>>()?;
         if batch.is_empty() { break; }
-        let versions: BTreeSet<_> = batch.iter().map(|candidate| candidate.version).collect();
+        let versions: BTreeSet<_> = batch.iter().map(|candidate| (candidate.version, defined.def.valid_time.then_some(candidate.slice))).collect();
         let keys: BTreeSet<_> = batch.iter().map(|candidate| &candidate.key).collect();
         let found = captured.rows(defined, keys.into_iter().map(|key| index::row_point(key)).collect(), budget).await?;
         for (version, (row, origin)) in found.into_iter().flatten() {
-            if versions.contains(&version) {
+            if versions.contains(&(version, visible_rank_slice(defined, &row))) {
                 if let Some(work) = &mut work && valid.admits(&row.valid) { work.examined(1, true); }
                 ranking.add(&row, &origin, Some(version))?;
             }
@@ -1598,7 +1598,8 @@ async fn text_page<S: RankedPageSource>(
         generation.update(key.identity);
     }
     let mut window = match boundary {
-        RankBoundary::Captured(cut) => query.text_window(cut, generation.finalize().into(), ranking_digest(&ranked.hits)).map_err(invalid_predicate)?,
+        RankBoundary::Captured(cut) => query.text_window(cut, generation.finalize().into(),
+            ranking_digest(&ranked.hits, defined.def.valid_time && !matches!(valid, ValidSelect::At(_)))).map_err(invalid_predicate)?,
         RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis),
     };
     let start = ranked.hits.partition_point(|hit| !window.may_include(hit.score, &hit.id, &hit.place));
@@ -1620,14 +1621,14 @@ async fn text_page<S: RankedPageSource>(
             let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
             for (version, row) in found.into_iter().flatten() {
                 if query.predicate.matches(&row.0) && text.matches_row(&row.0, column) {
-                    passing.entry((partition, version)).or_default().push(row);
+                    passing.entry((partition, version, visible_rank_slice(defined, &row.0))).or_default().push(row);
                 }
             }
         }
         for hit in candidates {
             match hit.document {
-                Document::Stored { partition, version } => {
-                    for (row, origin) in passing.remove(&(partition, version)).into_iter().flatten() {
+                Document::Stored { partition, version, slice } => {
+                    for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time.then_some(slice))).into_iter().flatten() {
                         window.add_version(&row, &origin, hit.score, version);
                     }
                 }
@@ -1644,19 +1645,28 @@ async fn text_page<S: RankedPageSource>(
     Ok(Answer::Ranked(page))
 }
 
+fn visible_rank_slice(defined: &Defined, row: &Row) -> Option<rtdb_index::section::ValidSlice> {
+    defined.def.valid_time.then(|| ValidSelect::Overlaps(row.valid).section_window())
+}
+
 /// Bind the cursor to candidate order and scores after erasure, visibility and staged edits.
-fn ranking_digest(ranked: &[Hit<'_>]) -> [u8; 32] {
+fn ranking_digest(ranked: &[Hit<'_>], slices: bool) -> [u8; 32] {
     let mut digest = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.ranking\0");
+    if slices { digest.update(b"valid-slices\0"); }
     for hit in ranked {
         for key in [&hit.id, &hit.place] {
             digest.update((key.len() as u64).to_be_bytes());
             digest.update(key);
         }
         match hit.document {
-            Document::Stored { version, .. } => {
+            Document::Stored { version, slice, .. } => {
                 digest.update([0]);
                 digest.update(version.system_from.to_be_bytes());
                 digest.update(version.ordinal.to_be_bytes());
+                if slices {
+                    digest.update(slice.from.to_be_bytes());
+                    digest.update(slice.to.to_be_bytes());
+                }
             }
             Document::Staged(row) => {
                 digest.update([1]);

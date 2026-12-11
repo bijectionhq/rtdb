@@ -732,10 +732,18 @@ fn answer_changed(
     };
     if answer.requires_local_signed_replay() {
         let Some((replays, key)) = replay else { return Ok(WitnessCheck::Invalid); };
+        let places = match members {
+            Some(places) => places,
+            None => {
+                let selection = PlaceSeeks::of(&query.predicate);
+                let members = family_members(view, table, &selection)?;
+                selection.with_members(members)
+            }
+        };
         let agrees = replays.request(key, || super::answer_replay::Observation {
             answer: answer.clone(), defined: defined.clone(),
             generation: view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation),
-            places: members.unwrap_or_else(|| query.predicate.places.clone()),
+            places,
             scope: scope.clone(), visibility: label.map(str::to_owned), time,
         })?;
         return Ok(conflict(!agrees));
@@ -789,12 +797,17 @@ fn router_model_change(view: &View<'_>, answer: &RecordedAnswer) -> Result<Optio
     let at = answer.witness().cut();
     let footprint = answer.witness().footprint();
     let indexed = footprint.memberships().next().is_some();
-    let selected = &answer.query().predicate.places;
+    let predicate = &answer.query().predicate;
     let rows = view.reads.range(&models, &[], &[])?;
     for event in rows.iter().flat_map(|(_, events)| events).filter(|event| event.system_from > at.system_time) {
         let StoredOperation::Put(cells) = &event.operation else { continue; };
         let scope = model_id(cells)?.scope;
-        if (selected.contains(&scope.place) || indexed && footprint.covers_place(&scope.place)) && footprint.sections().any(|key| {
+        let selected = if indexed {
+            predicate.places.contains(&scope.place) || footprint.covers_place(&scope.place)
+        } else {
+            predicate.admits_place(&scope.place)
+        };
+        if selected && footprint.sections().any(|key| {
             key.table == scope.table && key.generation == scope.table_generation && key.identity == scope.projection
         }) {
             return Ok(Some(view.cut.basis.version()));
@@ -1410,9 +1423,13 @@ fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> 
 /// whole table where it selects every place.
 fn selected_rows(view: &View<'_>, table: &TableName, predicate: &Predicate) -> Result<Vec<KeyRange>> {
     let selection = PlaceSeeks::of(predicate);
-    let families = seeks(view, &Index::Places.of(table), selection.family_ranges())?;
-    let members = families.into_iter().flatten().filter_map(|(key, _)| split_ordered_place(key).map(|(place, _)| place));
+    let members = family_members(view, table, &selection)?;
     Ok(selection.row_ranges(members))
+}
+
+fn family_members<'v>(view: &'v View<'_>, table: &TableName, selection: &PlaceSeeks) -> Result<impl Iterator<Item = Vec<u8>> + use<'v>> {
+    let families = seeks(view, &Index::Places.of(table), selection.family_ranges())?;
+    Ok(families.into_iter().flatten().filter_map(|(key, _)| split_ordered_place(key).map(|(place, _)| place)))
 }
 
 /// The visible versions an `absent` guard may match ([`GuardSeek`]): the rows the required unit's entries name at its

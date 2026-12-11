@@ -3181,6 +3181,99 @@ async fn vector_and_fused_guards_replay_scored_pages_and_serving_evidence() {
 }
 
 #[tokio::test]
+async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_members() {
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_typed::{
+        model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value},
+        query::{Answer, Nearness, Projection, Shape, TextProbe, VectorProbe},
+        recorded_answer::RecordedAnswer,
+        submit::{Evidence, Instant, Mutation, Refusal, SubmitSeal, Term},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new(Arc::new(move || Timestamp(clock.fetch_add(1, Ordering::SeqCst))));
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+    def.valid_time = true;
+    def.columns.push(ColumnDef { name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None });
+    def.indexes = vec![
+        IndexDef { name: "words".into(), kind: IndexKind::Text { analyzer: Default::default(), column: "text".into(), filter_fields: Vec::new() } },
+        IndexDef { name: "vectors".into(), kind: IndexKind::Vector {
+            column: "embedding".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default(),
+        } },
+    ];
+    let row = |place: &[u8], from, to, text, components: [f32; 2]| {
+        let Mutation::Put { table, mut row } = note_write(b"event", Some(text)) else { unreachable!() };
+        row.place = place.to_vec();
+        row.valid_from = Some(Instant::At(from));
+        row.valid_to = Some(Instant::At(to));
+        row.columns.insert("embedding".into(), Term::Value(Value::Vector(components.into_iter().map(F32).collect())));
+        Mutation::Put { table, row }
+    };
+    let place = b"tenant\0a";
+    let base = row(place, 10, 40, "fox", [1.0, 0.0]);
+    let middle = row(place, 20, 30, "owl", [0.0, 1.0]);
+    assert!(matches!(submit_typed!(&writer, epoch, 1, vec![Mutation::Define(def), base]).adapter, Some(Evidence::Applied { .. })));
+    assert!(matches!(submit_typed!(&writer, epoch, 2, vec![middle]).adapter, Some(Evidence::Applied { .. })));
+
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let scope = ReaderScope::Unrestricted;
+    let cancel = CancellationToken::new();
+    let vector = vec![F32(1.0), F32(0.0)];
+    let near = Some(Nearness::Exact);
+    let mut guards = Vec::new();
+    for shape in [
+        Shape::Text { index: "words".into(), query: "fox".into(), project: Projection::All, limit: 1, after: None },
+        Shape::Vector { index: "vectors".into(), vector: vector.clone(), near, project: Projection::All, limit: 1, after: None },
+        Shape::Fuse { text: TextProbe { index: "words".into(), query: "fox".into(), limit: 3 },
+            vector: VectorProbe { index: "vectors".into(), vector, near, limit: 3 }, project: Projection::All, limit: 1, after: None },
+    ] {
+        let mut query = notes_query(shape);
+        query.predicate.places.clear();
+        query.predicate.families.insert(b"tenant".to_vec());
+        let (page, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+        let after = match &page.answers[0].answer {
+            Answer::Ranked(page) | Answer::Nearest { page, .. } => page.resume.clone().unwrap(),
+            Answer::Fused { page, .. } => page.resume.clone().unwrap(),
+            _ => panic!("expected a ranked page"),
+        };
+        assert_eq!(after.position.valid_from, 10);
+        match &mut query.shape {
+            Shape::Text { after: cursor, .. } | Shape::Vector { after: cursor, .. } | Shape::Fuse { after: cursor, .. } => *cursor = Some(after),
+            _ => unreachable!(),
+        }
+        let (page, _) = driver.adapter_read(vec![query.clone()], Some(page.cut.basis.position()), AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+        let valid_from = match &page.answers[0].answer {
+            Answer::Ranked(page) | Answer::Nearest { page, .. } => page.rows[0].0.0.valid.from,
+            Answer::Fused { page, .. } => page.rows[0].0.row.0.valid.from,
+            _ => panic!("expected a ranked continuation"),
+        };
+        assert_eq!(valid_from, 30);
+        let answer = RecordedAnswer::capture(page.cut, page.incarnation, &scope, page.erasure_fingerprint, &query, &page.answers[0]).unwrap().unwrap();
+        guards.push(driver.read_tokens().seal_answer(&answer).await.unwrap().guard());
+    }
+
+    let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
+    let check = |retry, guard: &rtdb_typed::submit::Guard| {
+        let mut request = typed_submit(driver.database_id(), retry, Vec::new());
+        request.guards.push(guard.clone());
+        request
+    };
+    submit(typed_submit(driver.database_id(), 3, vec![row(place, 10, 20, "fox", [1.0, 0.0])])).await.unwrap();
+    for (retry, guard) in (4..).zip(&guards) {
+        assert!(matches!(submit(check(retry, guard)).await.unwrap().0.adapter, Some(Evidence::Validated { .. })));
+    }
+    submit(typed_submit(driver.database_id(), 7, vec![row(b"tenant\0b", 10, 20, "fox fox", [1.0, 0.0])])).await.unwrap();
+    for (retry, guard) in (8..).zip(&guards) {
+        assert!(matches!(submit(check(retry, guard)).await.unwrap().0.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+    }
+}
+
+#[tokio::test]
 async fn a_family_resolution_folds_only_the_expired_child_event() {
     use rtdb_typed::{model::{IndexDef, IndexKind, OnExpire}, query::{Answer, Shape}, submit::{EraseUnits, Evidence, Instant, Mutation}};
     use rtdb_value::labels::ReaderScope;

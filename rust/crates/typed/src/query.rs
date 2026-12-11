@@ -273,12 +273,12 @@ impl Query {
     ) -> Result<RankedWindow<'_, R>, String> {
         let Shape::Spatial { index, area, project, limit, after } = &self.shape else { unreachable!() };
         let ranking = self.ranked_digest(cut, project, *limit, (2u8, index, area, admission));
-        RankedWindow::new(RankOrder::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
+        RankedWindow::new(RankOrder::Spatial, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 
     pub(crate) fn spatial_replay_window(&self, cut: Cut) -> RankedWindow<'_, ()> {
         let Shape::Spatial { project, limit, after, .. } = &self.shape else { unreachable!() };
-        RankedWindow::replay_ascending(cut, after.as_ref(), project, *limit, (&self.predicate).into())
+        RankedWindow::replay(RankOrder::Spatial, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid)
     }
 
     pub fn text_window<R: Clone>(
@@ -291,7 +291,7 @@ impl Query {
 
     pub(crate) fn text_replay_window<R: Clone>(&self, cut: Cut) -> RankedWindow<'_, R> {
         let Shape::Text { project, limit, after, .. } = &self.shape else { unreachable!() };
-        RankedWindow::replay(RankOrder::Descending, cut, after.as_ref(), project, *limit, (&self.predicate).into())
+        RankedWindow::replay(RankOrder::Descending, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid)
     }
 
     fn ranked_digest(&self, cut: TimedCut, project: &Projection, limit: u32, probe: impl Serialize) -> [u8; 32] {
@@ -322,10 +322,11 @@ impl Query {
         let mode = near.unwrap_or(Nearness::Approximate { recall: recall.unwrap_or(F64(0.95)) });
         let window = match generation {
             Some(generation) => {
-                let ranking = self.ranked_digest(cut, project, *limit, (1u8, index, vector, mode));
+                let cursor_layout = if def.valid_time && !matches!(self.predicate.valid, crate::filter::ValidSelect::At(_)) { 4u8 } else { 1u8 };
+                let ranking = self.ranked_digest(cut, project, *limit, (cursor_layout, index, vector, mode));
                 RankedWindow::new(RankOrder::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?
             }
-            None => RankedWindow::replay_ascending(cut.basis, after.as_ref(), project, *limit, (&self.predicate).into()),
+            None => RankedWindow::replay(RankOrder::Ascending, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
         };
         let candidates = VectorCandidates::new(&self.predicate, filter_fields, cut.system_time.0, vector.len(), &self.staged);
         Ok((candidates, VectorRanking {
@@ -343,7 +344,7 @@ impl Query {
         let Shape::Vector { index, vector, near, project, limit, after } = &self.shape else { return None; };
         let Some(IndexKind::Vector { column, recall, .. }) = def.index(index).map(|index| &index.kind) else { return None; };
         let mode = near.unwrap_or(Nearness::Approximate { recall: recall.unwrap_or(F64(0.95)) });
-        let window = RankedWindow::replay_ascending(cut, after.as_ref(), project, *limit, (&self.predicate).into());
+        let window = RankedWindow::replay(RankOrder::Ascending, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid);
         Some(VectorRanking {
             column, components: vector, predicate: &self.predicate, mode,
             window, examined: 0, budget: vector::VectorBudget::Exact,

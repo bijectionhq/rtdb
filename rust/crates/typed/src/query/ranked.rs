@@ -73,6 +73,7 @@ pub(super) enum RankOrder {
     Ascending,
     Descending,
     Fused,
+    Spatial,
 }
 
 impl RankOrder {
@@ -80,7 +81,7 @@ impl RankOrder {
         let other_id = other.id.as_slice();
         let other_place = other.place.as_slice();
         match self {
-            Self::Ascending => (score, id, place).cmp(&(other.score, other_id, other_place)),
+            Self::Ascending | Self::Spatial => (score, id, place).cmp(&(other.score, other_id, other_place)),
             Self::Descending => other.score.cmp(&score)
                 .then_with(|| (id, place).cmp(&(other_id, other_place))),
             Self::Fused => other.score.cmp(&score)
@@ -90,8 +91,9 @@ impl RankOrder {
 
     fn compare_suffix(self, system_from: i64, ordinal: u64, valid_from: i64, other: &RankedPosition) -> Ordering {
         match self {
-            Self::Ascending | Self::Descending => (system_from, ordinal, valid_from)
-                .cmp(&(other.system_from, other.ordinal, other.valid_from)),
+            Self::Ascending | Self::Descending => (valid_from, system_from, ordinal)
+                .cmp(&(other.valid_from, other.system_from, other.ordinal)),
+            Self::Spatial => (system_from, ordinal, valid_from).cmp(&(other.system_from, other.ordinal, other.valid_from)),
             Self::Fused => valid_from.cmp(&other.valid_from),
         }
     }
@@ -136,11 +138,12 @@ pub struct RankedWindow<'q, R> {
 enum After<'q> {
     Version(&'q RankedPosition),
     Row(&'q RankedPosition),
+    Slice(&'q RankedPosition),
 }
 
 impl<'q> After<'q> {
     fn position(&self) -> &'q RankedPosition {
-        match *self { Self::Version(position) | Self::Row(position) => position }
+        match *self { Self::Version(position) | Self::Row(position) | Self::Slice(position) => position }
     }
 }
 
@@ -158,19 +161,20 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         Ok(Self::at_position(order, cut, generation, ranking, after.map(|cursor| After::Version(&cursor.position)), project, limit, footprint))
     }
 
-    /// Replays an authenticated ascending cursor on a table with one visible version per row key.
-    /// The logical boundary is the scored row, including when that row has since been replaced.
-    pub(super) fn replay_ascending(
-        cut: Cut, after: Option<&'q RankedCursor>, project: &'q Projection, limit: u32, footprint: ReadFootprint,
-    ) -> Self {
-        Self::replay(RankOrder::Ascending, cut, after, project, limit, footprint)
-    }
-
+    /// Replay text, vector and fused cursors by logical slice when the read can see several slices.
     pub(super) fn replay(
         order: RankOrder, cut: Cut, after: Option<&'q RankedCursor>, project: &'q Projection, limit: u32, footprint: ReadFootprint,
+        valid: crate::filter::ValidSelect,
     ) -> Self {
+        let after = after.map(|cursor| {
+            if matches!(order, RankOrder::Spatial) || matches!(valid, crate::filter::ValidSelect::At(_)) {
+                After::Row(&cursor.position)
+            } else {
+                After::Slice(&cursor.position)
+            }
+        });
         Self::at_position(
-            order, cut, [0; 32], [0; 32], after.map(|cursor| After::Row(&cursor.position)), project, limit, footprint,
+            order, cut, [0; 32], [0; 32], after, project, limit, footprint,
         )
     }
 
@@ -214,6 +218,8 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             let order = match after {
                 After::Version(position) => compare(position),
                 After::Row(position) => self.order.compare_prefix(score, &row.id, &row.place, position),
+                After::Slice(position) => self.order.compare_prefix(score, &row.id, &row.place, position)
+                    .then_with(|| row.valid.from.cmp(&position.valid_from)),
             };
             !order.is_gt()
         })

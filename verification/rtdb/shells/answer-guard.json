@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "a router model or calibration change can reach a scoped ranked observation without changing rows": "(?s)first\\.is_none\\(\\) && access == RowAccess::All && answer\\.uses_rank_routers\\(\\) \\{\\s*router_model_change\\(view, answer\\)\\?.*?model_id\\(cells\\)\\?\\.scope;\\s*if \\(selected\\.contains\\(&scope\\.place\\) \\|\\| indexed && footprint\\.covers_place\\(&scope\\.place\\)\\) && footprint\\.sections\\(\\)\\.any\\(\\|key\\| \\{\\s*key\\.table == scope\\.table && key\\.generation == scope\\.table_generation && key\\.identity == scope\\.projection"
+        "a router model or calibration change can reach a scoped ranked observation without changing rows": "(?s)first\\.is_none\\(\\) && access == RowAccess::All && answer\\.uses_rank_routers\\(\\) \\{\\s*router_model_change\\(view, answer\\)\\?.*?model_id\\(cells\\)\\?\\.scope;\\s*let selected = if indexed \\{\\s*predicate\\.places\\.contains\\(&scope\\.place\\) \\|\\| footprint\\.covers_place\\(&scope\\.place\\)\\s*\\} else \\{\\s*predicate\\.admits_place\\(&scope\\.place\\)\\s*\\};\\s*if selected && footprint\\.sections\\(\\)\\.any\\(\\|key\\| \\{\\s*key\\.table == scope\\.table && key\\.generation == scope\\.table_generation && key\\.identity == scope\\.projection"
       }
     },
     {
@@ -22,7 +22,7 @@
       "paths": ["rust/crates/tx/src/transact/answer_replay/ranked.rs"],
       "require": {
         "text replay uses signed predecessor sections and admits the published corpus at the assigned clock": "(?s)let resident = head\\.make_resident\\(std::slice::from_ref\\(&table\\)\\)\\.await\\?;.*?published_text_statistics_at_clock\\(self\\.head, self\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), key, place, terms, access,\\s*cut\\.basis\\.version\\(\\), cut\\.system_time, self\\.clock, limit\\).*?repaired_sections_at\\(self\\.head\\.snapshot\\(\\), self\\.buffers, key, range, cut,",
-        "temporal ranked replay requires one valid instant and loads the admitted predecessor slices": "(?s)if observation\\.defined\\.def\\.valid_time && !matches!\\(query\\.predicate\\.valid, rtdb_typed::filter::ValidSelect::At\\(_\\)\\) \\{\\s*return Ok\\(false\\);.*?budget\\.0\\)\\.await\\?;.*?access\\.admits_cell\\(self\\.visibility\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\).*?let slices = if def\\.def\\.valid_time \\{ usize::MAX \\} else \\{ 1 \\};.*?cells::visible_versions\\(def, id, history\\.iter\\(\\)\\.take\\(slices\\), admitted\\)\\?"
+        "temporal ranked replay loads all admitted predecessor slices": "(?s)budget\\.0\\)\\.await\\?;.*?access\\.admits_cell\\(self\\.visibility\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\).*?let slices = if def\\.def\\.valid_time \\{ usize::MAX \\} else \\{ 1 \\};.*?cells::visible_versions\\(def, id, history\\.iter\\(\\)\\.take\\(slices\\), admitted\\)\\?"
       }
     },
     {
@@ -42,7 +42,7 @@
       "require": {
         "only an observation flagged by its matcher requests a signed comparison": "(?s)if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| answer\\.clock_at_ordering\\(time\\) < expiry\\) && !answer\\.staged_expired_at\\(time, access, label\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?let agrees = replays\\.request\\(key,.*?return Ok\\(conflict\\(!agrees\\)\\);",
         "an aggregate page matches prefix changes independently of valid time": "let valid = \\(!aggregate_page\\)\\.then_some\\(predicate\\.valid\\);\\s*crate::typed::derive::witness_commits\\(defined, generation, histories, at, valid,",
-        "signed comparison uses the current members from every sealed registry dependency": "(?s)let mut memberships = answer\\.witness\\(\\)\\.footprint\\(\\)\\.memberships\\(\\)\\.peekable\\(\\);.*?for membership in memberships.*?replay_members\\(\\s*&registry\\.def, generation, membership, registry_rows\\.iter\\(\\), scope\\.for_table\\(label\\.is_some\\(\\)\\), label,\\s*\\).*?members\\.extend\\(places\\);.*?if answer\\.requires_local_signed_replay\\(\\).*?places: members\\.unwrap_or_else\\(\\|\\| query\\.predicate\\.places\\.clone\\(\\)\\),"
+        "signed comparison uses the current members from every sealed registry dependency": "(?s)let mut memberships = answer\\.witness\\(\\)\\.footprint\\(\\)\\.memberships\\(\\)\\.peekable\\(\\);.*?for membership in memberships.*?replay_members\\(\\s*&registry\\.def, generation, membership, registry_rows\\.iter\\(\\), scope\\.for_table\\(label\\.is_some\\(\\)\\), label,\\s*\\).*?members\\.extend\\(places\\);.*?if answer\\.requires_local_signed_replay\\(\\).*?let places = match members \\{\\s*Some\\(places\\) => places,.*?let agrees = replays\\.request\\(key,.*?places,"
       }
     },
     {
@@ -173,13 +173,37 @@
         "spatial replay scores admitted rows after applying the staged overlay": "(?s)fn agrees_spatial.*?if def\\.valid_time \\{ return Ok\\(false\\); \\}.*?let additions = admitted_staged_rows\\(&self\\.query, time, access, visibility\\);.*?spatial_replay_window\\(self\\.witness\\.cut\\(\\)\\.basis\\);.*?rows_with_staged\\(&self\\.query, rows\\.map\\(\\|row\\| \\(row, &\\(\\)\\)\\), additions, &\\(\\)\\).*?probe\\.row_score\\(row\\).*?digest\\(&Answer::Ranked\\(window\\.finish\\(\\)\\)\\)\\? == Some\\(self\\.digest\\)",
         "spatial observations compare logical positions and scores": "(?s)Answer::Ranked\\(page\\) => AnswerValue::Spatial \\{.*?\\(projected\\(row\\), \\*score\\),?\\s*.*?resume: logical_rank_resume\\(page\\),.*?fn logical_rank_resume.*?\\(position\\.score, position\\.id\\.as_slice\\(\\), position\\.place\\.as_slice\\(\\)\\)",
         "vector replay uses the exact ranked scorer and keeps its candidate count": "(?s)fn agrees_exact_vector.*?self\\.query\\.exact_vector_replay\\(def, self\\.witness\\.cut\\(\\)\\.basis\\).*?rows_with_staged.*?rank\\.add\\(row, &\\(\\), None\\)\\?;.*?digest\\(&rank\\.finish\\(\\)\\)\\?.*?Answer::Nearest \\{ page, served \\} if served\\.exact && served\\.mode == Nearness::Exact.*?AnswerValue::ExactVector \\{ rows, resume, examined: served\\.examined \\}",
-        "an approximate vector observation captures and replays only the scoped exact-flat path": "(?s)let access = scope\\.for_table\\(answer\\.visibility_column\\.is_some\\(\\)\\);\\s*let indexed = query\\.predicate\\.has_membership\\(\\);\\s*let signed_vector = Self::is_signed_vector_query\\(query, indexed\\) && \\(access == RowAccess::All \\|\\| fixed_rank\\);.*?if !signed_vector && !Self::admits_vector_mode\\(query, access\\) \\{ return Ok\\(None\\); \\}.*?Shape::Vector \\{ near, \\.\\. \\} => matches!\\(near, Some\\(Nearness::Exact\\)\\) \\|\\| matches!\\(access, RowAccess::Labels\\(_\\)\\).*?if def\\.valid_time \\|\\| !Self::admits_vector_mode\\(&self\\.query, access\\) \\{ return Ok\\(false\\); \\}.*?Answer::Nearest \\{ page, served \\} if served\\.exact => \\{.*?AnswerValue::ScopedFlatVector \\{ rows, resume: logical_rank_resume\\(page\\), recall, bound: served\\.bound, examined: served\\.examined \\}"
+        "an approximate vector observation captures and replays only the scoped exact-flat path": "(?s)let access = scope\\.for_table\\(answer\\.visibility_column\\.is_some\\(\\)\\);\\s*let indexed = query\\.predicate\\.has_membership\\(\\);\\s*let signed_vector = matches!\\(query\\.shape, Shape::Vector \\{ near, \\.\\. \\}\\s*if answer\\.def\\.valid_time \\|\\| \\(access == RowAccess::All && near != Some\\(Nearness::Exact\\)\\)\\);.*?if !signed_vector && !Self::admits_vector_mode\\(query, access\\) \\{ return Ok\\(None\\); \\}.*?Shape::Vector \\{ near, \\.\\. \\} => matches!\\(near, Some\\(Nearness::Exact\\)\\) \\|\\| matches!\\(access, RowAccess::Labels\\(_\\)\\).*?if def\\.valid_time \\|\\| !Self::admits_vector_mode\\(&self\\.query, access\\) \\{ return Ok\\(false\\); \\}.*?Answer::Nearest \\{ page, served \\} if served\\.exact => \\{.*?AnswerValue::ScopedFlatVector \\{ rows, resume: logical_rank_resume\\(page\\), recall, bound: served\\.bound, examined: served\\.examined \\}"
       }
     },
     {
       "paths": ["rust/crates/typed/src/query/ranked.rs"],
       "require": {
-        "a spatial answer replay excludes the same logical cursor row": "(?s)After::Version\\(position\\) => compare\\(position\\),\\s*After::Row\\(position\\) => self\\.order\\.compare_prefix\\(score, &row\\.id, &row\\.place, position\\),\\s*\\};\\s*!order\\.is_gt\\(\\)"
+        "a spatial answer replay excludes the same logical cursor row": "(?s)After::Version\\(position\\) => compare\\(position\\),\\s*After::Row\\(position\\) => self\\.order\\.compare_prefix\\(score, &row\\.id, &row\\.place, position\\),.*?\\};\\s*!order\\.is_gt\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/query/ranked.rs"],
+      "require": {
+        "signed ranked continuations compare the valid start ahead of physical origin": "(?s)Self::Ascending \\| Self::Descending => \\(valid_from, system_from, ordinal\\).*?After::Slice\\(&cursor\\.position\\).*?After::Slice\\(position\\) => self\\.order\\.compare_prefix\\(score, &row\\.id, &row\\.place, position\\)\\s*\\.then_with\\(\\|\\| row\\.valid\\.from\\.cmp\\(&position\\.valid_from\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/text.rs"],
+      "require": {
+        "text scores each effective slice of a posting once": "(?s)scores\\.entry\\(\\(id, place, entry\\.version, slice\\)\\).*?document: Document::Stored \\{ version, partition, slice \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/read.rs"],
+      "require": {
+        "the signed candidate hydrates only its own valid slice in vector and text scoring": "(?s)candidate\\.version, defined\\.def\\.valid_time\\.then_some\\(candidate\\.slice\\).*?versions\\.contains\\(&\\(version, visible_rank_slice\\(defined, &row\\)\\)\\).*?passing\\.entry\\(\\(partition, version, visible_rank_slice\\(defined, &row\\.0\\)\\)\\).*?passing\\.remove\\(&\\(partition, version, defined\\.def\\.valid_time\\.then_some\\(slice\\)\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "signed ranked replay enumerates current unindexed family members only after the matcher flags the observation": "(?s)if first\\.is_none\\(\\) && expiry.*?return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?if answer\\.requires_local_signed_replay\\(\\) \\{.*?let places = match members \\{\\s*Some\\(places\\) => places,\\s*None => \\{\\s*let selection = PlaceSeeks::of\\(&query\\.predicate\\);\\s*let members = family_members\\(view, table, &selection\\)\\?;\\s*selection\\.with_members\\(members\\).*?fn family_members.*?seeks\\(view, &Index::Places\\.of\\(table\\), selection\\.family_ranges\\(\\)\\)\\?"
       }
     },
     {

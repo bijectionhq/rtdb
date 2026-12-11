@@ -87,15 +87,15 @@ impl RankedText<'_> {
 #[derive(Clone, Copy)]
 pub enum Document<'r> {
     /// Point-read this version in its originating partition.
-    Stored { version: VersionId, partition: usize },
+    Stored { version: VersionId, partition: usize, slice: ValidSlice },
     Staged(&'r Row),
 }
 
 impl Document<'_> {
-    fn version_order(self) -> Option<(i64, u64)> {
+    fn slice_order(self) -> (i64, i64, u64) {
         match self {
-            Self::Stored { version, .. } => Some((version.system_from, version.ordinal)),
-            Self::Staged(_) => None,
+            Self::Stored { version, slice, .. } => (slice.from, version.system_from, version.ordinal),
+            Self::Staged(row) => (row.valid.from, 0, 0),
         }
     }
 }
@@ -354,7 +354,7 @@ impl<'a> TextRead<'a> {
         let average = corpus.statistics.average();
         let prefix = ordered_place(source.place());
         let read = source.sections();
-        let mut scores = BTreeMap::<(Vec<u8>, Vec<u8>, VersionId), (f64, TextCandidate)>::new();
+        let mut scores = BTreeMap::<(Vec<u8>, Vec<u8>, VersionId, ValidSlice), (f64, TextCandidate)>::new();
         if self.include_documents {
             let range = prefix_range([prefix.as_slice(), &[TEXT_DOCUMENT]].concat());
             for entry in read.scan_valid(&range, self.window, self.now) {
@@ -362,7 +362,8 @@ impl<'a> TextRead<'a> {
                 if staged.edits(&row_key(&place, &id)) { continue; }
                 if !self.covered.matches(&id, &entry.payload).ok_or_else(corrupt_document)? { continue; }
                 let length = u32::try_from(entry.summary.length).map_err(|_| corrupt_document())?;
-                scores.insert((id, place, entry.version), (0.0, TextCandidate { length, frequencies: Vec::new() }));
+                let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_document)?;
+                scores.insert((id, place, entry.version, slice), (0.0, TextCandidate { length, frequencies: Vec::new() }));
             }
         }
         for (index, (term, &idf)) in self.terms.iter().zip(&corpus.idfs).enumerate() {
@@ -371,7 +372,8 @@ impl<'a> TextRead<'a> {
                 let Posting { place, id, frequency, length, fields } = posting(entry)?;
                 if !staged.is_empty() && staged.edits(&row_key(&place, &id)) { continue; }
                 if !self.covered.matches(&id, fields).ok_or_else(corrupt_posting)? { continue; }
-                let (score, candidate) = scores.entry((id, place, entry.version))
+                let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt_posting)?;
+                let (score, candidate) = scores.entry((id, place, entry.version, slice))
                     .or_insert_with(|| (0.0, TextCandidate { length, frequencies: Vec::new() }));
                 if let Some(idf) = idf {
                     *score += contribution(idf, Some(average), frequency, length);
@@ -379,8 +381,8 @@ impl<'a> TextRead<'a> {
                 }
             }
         }
-        Ok(scores.into_iter().map(|((id, place, version), (score, candidate))| {
-            Hit { document: Document::Stored { version, partition }, id, place, score: F64(score), candidate }
+        Ok(scores.into_iter().map(|((id, place, version, slice), (score, candidate))| {
+            Hit { document: Document::Stored { version, partition, slice }, id, place, score: F64(score), candidate }
         }).collect())
     }
 
@@ -402,7 +404,7 @@ impl<'a> TextRead<'a> {
         }));
         hits.sort_unstable_by(|left, right| {
             right.score.cmp(&left.score).then_with(|| left.id.cmp(&right.id)).then_with(|| left.place.cmp(&right.place))
-                .then_with(|| left.document.version_order().cmp(&right.document.version_order()))
+                .then_with(|| left.document.slice_order().cmp(&right.document.slice_order()))
         });
         RankedText { hits, statistics: corpus.statistics }
     }

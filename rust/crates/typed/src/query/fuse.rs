@@ -87,7 +87,7 @@ impl Query {
                 let ranking = self.ranked_digest(cut, project, *limit, (3u8, text, vector, ranks));
                 RankedWindow::new(RankOrder::Fused, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?
             }
-            None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into()),
+            None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
         };
         for (row, extra, score, ranks) in candidates.into_values() {
             window.add(&row, &(extra, ranks), F64(score));

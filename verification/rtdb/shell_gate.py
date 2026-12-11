@@ -17739,17 +17739,29 @@ class ShellTests(unittest.TestCase):
             ("a router model or calibration change can reach a scoped ranked observation without changing rows",
              "router_model_change(view, answer)?", "None"),
             ("a router model or calibration change can reach a scoped ranked observation without changing rows",
-             "if (selected.contains(&scope.place) || indexed && footprint.covers_place(&scope.place)) && footprint.sections().any",
+             "if selected && footprint.sections().any",
              "if footprint.sections().any"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
-    def test_temporal_signed_rank_replays_only_one_valid_instant_with_full_slice_evidence(self):
+    def test_temporal_signed_rank_replays_effective_slices_and_logical_boundaries(self):
         for law, original, replacement in (
-            ("temporal ranked replay requires one valid instant and loads the admitted predecessor slices",
-             "!matches!(query.predicate.valid, rtdb_typed::filter::ValidSelect::At(_))", "false"),
-            ("temporal ranked replay requires one valid instant and loads the admitted predecessor slices",
+            ("temporal ranked replay loads all admitted predecessor slices",
              "let slices = if def.def.valid_time { usize::MAX } else { 1 };", "let slices = 1;"),
+            ("signed ranked continuations compare the valid start ahead of physical origin",
+             ".then_with(|| row.valid.from.cmp(&position.valid_from))", ""),
+            ("signed ranked continuations compare the valid start ahead of physical origin",
+             "(valid_from, system_from, ordinal)", "(system_from, ordinal, valid_from)"),
+            ("text scores each effective slice of a posting once",
+             "scores.entry((id, place, entry.version, slice))", "scores.entry((id, place, entry.version))"),
+            ("the signed candidate hydrates only its own valid slice in vector and text scoring",
+             "defined.def.valid_time.then_some(candidate.slice)", "None"),
+            ("the signed candidate hydrates only its own valid slice in vector and text scoring",
+             "passing.remove(&(partition, version, defined.def.valid_time.then_some(slice)))", "passing.remove(&(partition, version, None))"),
+            ("signed ranked replay enumerates current unindexed family members only after the matcher flags the observation",
+             "selection.with_members(members)", "selection.with_members([])"),
+            ("signed ranked replay enumerates current unindexed family members only after the matcher flags the observation",
+             "seeks(view, &Index::Places.of(table), selection.family_ranges())?", "Vec::new()"),
             ("a denied or deleted version still covers earlier valid slices during rank hydration",
              "cover(&mut covered, lo, hi);", "let _ = (lo, hi);"),
         ):
@@ -17759,7 +17771,7 @@ class ShellTests(unittest.TestCase):
         law = "signed comparison uses the current members from every sealed registry dependency"
         for original, replacement in (
             ("members.extend(places);", "let _ = places;"),
-            ("places: members.unwrap_or_else(|| query.predicate.places.clone()),", "places: query.predicate.places.clone(),"),
+            ("Some(places) => places,\n            None => {", "Some(_) => query.predicate.places.clone(),\n            None => {"),
             ("membership, registry_rows.iter(), scope.for_table(label.is_some()), label,", "membership, registry_rows.iter(), RowAccess::All, label,"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))

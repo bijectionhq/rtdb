@@ -25,9 +25,6 @@ pub(super) async fn compare(
     observation: Observation, head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, admission: &mut Admission,
 ) -> Result<bool> {
     let query = observation.answer.query();
-    if observation.defined.def.valid_time && !matches!(query.predicate.valid, rtdb_typed::filter::ValidSelect::At(_)) {
-        return Ok(false);
-    }
     let table = query.predicate.table.table_ref();
     let resident = head.make_resident(std::slice::from_ref(&table)).await?;
     let source = SignedRanks {

@@ -19,6 +19,7 @@ const MAX_SECTION_CANDIDATES: usize = 1 << 16;
 pub struct VectorCandidate {
     pub key: Vec<u8>,
     pub version: VersionId,
+    pub slice: ValidSlice,
 }
 
 /// Section population at the cut, before residual visibility checks and exact scoring.
@@ -96,6 +97,7 @@ impl<'q> VectorCandidates<'q> {
 
     fn candidate(&self, entry: &SignedEntry) -> Result<Option<VectorCandidate>> {
         let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A vector section has an invalid entry");
+        let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt)?;
         let (place, rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
         let depth = usize::from(*rest.get(8).ok_or_else(corrupt)?);
         let (id, rest) = rest.get(9 + depth * 4..).and_then(split_ordered_place).ok_or_else(corrupt)?;
@@ -103,7 +105,7 @@ impl<'q> VectorCandidates<'q> {
         let key = row_key(&place, &id);
         let end = entry.payload.len().checked_sub(self.code_bytes + 8).ok_or_else(corrupt)?;
         let passes = self.filter.matches(&id, &entry.payload[..end]).ok_or_else(corrupt)?;
-        Ok((passes && !self.staged.edits(&key)).then_some(VectorCandidate { key, version: entry.version }))
+        Ok((passes && !self.staged.edits(&key)).then_some(VectorCandidate { key, version: entry.version, slice }))
     }
 }
 
