@@ -5,7 +5,7 @@
 //! writes the parent, a reclaim writes every other owner's block. A spend within its owner's headroom writes only its own block,
 //! so it stays the owner's single-shard write. At N = 1 every row lies at `Home` and none of this reaches another shard.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
@@ -22,7 +22,7 @@ pub(crate) fn legacy_unplaced_bounds() -> Anomaly {
 
 /// A durable parent row must already carry its placed IID. Opening never rekeys a legacy checkpoint (R87 §2.7.2).
 pub async fn check_opening_bounds(
-    head: &HeadState, buffers: &rtdb_unit_store::cache::BufferPool, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<()> {
     use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, prefetch}};
     let table = bounds_table().table.table_ref();
